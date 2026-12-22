@@ -1,0 +1,147 @@
+//! Tables for people (markdown). All times are estimates.
+
+use crate::*;
+use std::collections::BTreeMap;
+
+/// Models to show side by side, each with a name for the table header.
+pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
+
+fn time(m: &dyn CostModel, w: &Work) -> Result<Seconds, String> {
+    match w {
+        Work::Compute(c) => m.compute(c),
+        Work::Comm(c) => m.comm(c),
+    }
+}
+
+fn kind(w: &Work) -> &'static str {
+    match w {
+        Work::Compute(c) => c.kind,
+        Work::Comm(c) => c.kind,
+    }
+}
+
+/// A sum of times, and the number of instructions without a time.
+#[derive(Default, Clone, Copy)]
+struct Sum {
+    seconds: Seconds,
+    known: usize,
+    unknown: usize,
+}
+
+impl Sum {
+    fn add(&mut self, t: &Result<Seconds, String>) {
+        match t {
+            Ok(s) => {
+                self.seconds += s;
+                self.known += 1;
+            }
+            Err(_) => self.unknown += 1,
+        }
+    }
+
+    fn show(&self) -> String {
+        match (self.known, self.unknown) {
+            (0, 0) => String::new(),
+            (0, _) => "—".to_string(),
+            (_, 0) => format!("{:.3e}", self.seconds),
+            (_, n) => format!("{:.3e} (+ {n} without a time)", self.seconds),
+        }
+    }
+}
+
+fn row(cells: impl IntoIterator<Item = String>) -> String {
+    format!("| {} |\n", cells.into_iter().collect::<Vec<_>>().join(" | "))
+}
+
+fn head(cells: Vec<String>) -> String {
+    let line = row(cells.iter().map(|_| "---".to_string()));
+    row(cells) + &line
+}
+
+/// Table of the instructions of one file, with totals.
+pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
+    let mut out = format!("## {file}\n\n");
+    let mut names: Vec<String> = ["instruction", "kind", "read (B)", "written (B)", "multiplications", "groups", "links crossed"].map(String::from).to_vec();
+    names.extend(models.iter().map(|(n, _)| format!("{n} estimate (s)")));
+    out += &head(names);
+    let mut sums = vec![Sum::default(); models.len()];
+    let mut why: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    for f in facts {
+        let mut cells = vec![f.at.clone(), kind(&f.work).to_string()];
+        cells.extend(match &f.work {
+            Work::Compute(c) => {
+                let muls = c.muls.map_or("—".to_string(), |n| n.to_string());
+                [c.bytes_read.to_string(), c.bytes_written.to_string(), muls, String::new(), String::new()]
+            }
+            Work::Comm(c) => {
+                let bw = |l: &LinkUse| l.bw.map_or("unknown bw".to_string(), |b| b.to_string());
+                let links: Vec<_> = c.links.iter().map(|l| format!("{} {} ×{}", l.kind, bw(l), l.sharing)).collect();
+                [c.bytes_in.to_string(), c.bytes_out.to_string(), String::new(), format!("{} devices × {}", c.group_size, c.groups), links.join(", ")]
+            }
+        });
+        for (i, (_, m)) in models.iter().enumerate() {
+            let t = time(*m, &f.work);
+            sums[i].add(&t);
+            cells.push(match t {
+                Ok(s) => format!("{s:.3e}"),
+                Err(e) => {
+                    *why.entry((i, e)).or_default() += 1;
+                    "—".to_string()
+                }
+            });
+        }
+        out += &row(cells);
+    }
+    let mut last = vec![String::new(); 7];
+    last[0] = "total".to_string();
+    last.extend(sums.iter().map(Sum::show));
+    out += &row(last);
+    out += "\nLinks are written `kind bandwidth(GB/s in one direction) ×number of groups sharing it`. Totals add up the estimates of single instructions; they are not the running time.\n";
+    for ((i, e), n) in why {
+        out += &format!("- {}: {n} instructions without a time: {e}\n", models[i].0);
+    }
+    out
+}
+
+/// One row of the comparison: per file, (number of instructions, sum per model).
+type Side = Vec<(usize, Vec<Sum>)>;
+
+/// Files side by side: count and sum of estimates per binary and kind of instruction.
+pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
+    let mut rows: BTreeMap<(String, &str), Side> = BTreeMap::new();
+    let empty = vec![(0, vec![Sum::default(); models.len()]); files.len()];
+    let mut total = empty.clone();
+    for (k, (_, facts)) in files.iter().enumerate() {
+        for f in facts {
+            let r = rows.entry((f.binary.clone(), kind(&f.work))).or_insert_with(|| empty.clone());
+            for (n, sums) in [&mut r[k], &mut total[k]] {
+                *n += 1;
+                sums.iter_mut().zip(models).for_each(|(s, (_, m))| s.add(&time(*m, &f.work)));
+            }
+        }
+    }
+    let mut out = String::from("## Comparison\n\n");
+    for (k, (name, _)) in files.iter().enumerate() {
+        out += &format!("- ({}) {name}\n", k + 1);
+    }
+    let mut names = vec!["binary".to_string(), "kind".to_string()];
+    names.extend((1..=files.len()).map(|k| format!("({k}) count")));
+    for (m, _) in models {
+        names.extend((1..=files.len()).map(|k| format!("({k}) {m} estimate (s)")));
+    }
+    out += "\n";
+    out += &head(names);
+    let mut line = |a: &str, b: &str, r: &[(usize, Vec<Sum>)]| {
+        let mut cells = vec![a.to_string(), b.to_string()];
+        cells.extend(r.iter().map(|(n, _)| n.to_string()));
+        for m in 0..models.len() {
+            cells.extend(r.iter().map(|(_, s)| s[m].show()));
+        }
+        out += &row(cells);
+    };
+    for ((binary, kind), r) in &rows {
+        line(binary, kind, r);
+    }
+    line("total", "", &total);
+    out
+}

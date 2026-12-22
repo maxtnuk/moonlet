@@ -1,0 +1,7 @@
+dim tok:8, hidden:4, ffn:16
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+net(x : {tok, hidden}, p : Mlp):
+  return x - x

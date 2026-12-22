@@ -1,0 +1,143 @@
+# moonlet-logical
+
+The model, before anyone thinks about devices: functions of tensors whose axes have names. This crate reads such a file, checks names and axes, and writes it out with one computation per line, for a compiler that places the computations on devices.
+
+It does not place anything itself yet, and it executes nothing.
+
+## Five minutes
+
+A file has three kinds of things: sizes (`dim`), groups of weights (`params`), and functions. This is all of [`examples/mlp.logical.moonlet`](examples/mlp.logical.moonlet):
+
+```text
+dim tok:8, hidden:4, ffn:16
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+mlp(x : {tok, hidden}, p : Mlp):
+  gate = silu(x *[hidden] p.gate)
+  return (gate * (x *[hidden] p.up)) *[ffn] p.down
+```
+
+`moonlet logical` checks it and prints one computation per line:
+
+```console
+$ moonlet logical examples/mlp.logical.moonlet
+mlp(x : {tok:8, hidden:4},
+    p_gate : {hidden:4, ffn:16},
+    p_up : {hidden:4, ffn:16},
+    p_down : {ffn:16, hidden:4}):
+  gate_gate = x ·[hidden] p_gate
+  gate = silu(gate_gate)
+  up = x ·[hidden] p_up
+  mul = gate ⊙ up
+  mlp = mul ·[ffn] p_down
+  return mlp
+```
+
+The names of the values come from the text around them, so they stay when you add a line elsewhere. The symbols `·[…]`, `⊙` and `→` are an older way to write `*[…]`, `*` and `->`. They can be read as well.
+
+### Computations
+
+| Text | Meaning |
+|---|---|
+| `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
+| `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, `rotate_half(x, axis=…)`, `silu(x)`, `sort(x, over=…)` and `v, i = top_k(x, over=expert, k=best:2)`. |
+| `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
+| `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
+| `x[layer=3]` | One entry. |
+| `rename(k, tok -> t)` | The same values, with another name for an axis. |
+| `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
+
+`*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` last.
+
+An axis has one size in the whole file. If a value needs the same axis twice, as in attention, rename one of them.
+
+### Functions and layers
+
+A function can call others. Its inputs need no types if something in the file calls it. A name can be used again: `x = x + y` makes a new value, and the old one is out of reach.
+
+```text
+params Net:
+  first  : Mlp
+  layers : Mlp over layer
+
+net(x : {tok, hidden}, p : Net):
+  x = x + mlp(x, p.first)
+  return repeat mlp over layer (x, p.layers)
+```
+
+`Mlp over layer` is one `Mlp` for each `layer`. `repeat` calls `mlp` once per layer: the first argument is what goes from layer to layer, and the others give each layer its part. More forms:
+
+- `repeat f over layer[0..2] (x, p)`: only layers 0, 1 and 2. **The last number is included.**
+- `x, y = repeat f over layer (x, y ; p)`: two values go from layer to layer. Whatever `f` returns beyond that can be read with `[layer=…]`.
+- `mlp(x, p, ffn=wide)`: in this call, the axis `ffn` of `mlp` is `wide`. For its weights write `Mlp(ffn=wide)`.
+
+If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`.
+
+Complete examples: [Llama 3](examples/llama3-8b.logical.moonlet), [two kinds of layers](examples/mixed-layers.logical.moonlet), [the same function with another axis](examples/mlp-twice.logical.moonlet), [mixture of experts](examples/moe.logical.moonlet), [a cache](examples/decode.logical.moonlet).
+
+### Mistakes
+
+All mistakes are reported at once, with the calls that led to them:
+
+```console
+$ moonlet logical tests/invalid/several.moonlet
+tests/invalid/several.moonlet:8:19: there is no axis hiden in the left side {tok, hidden}
+  | gate = silu(x *[hiden] p.gate)
+  |                 ^
+  help: did you mean hidden?
+  in mlp, called in line 13: y = mlp(x, p)
+tests/invalid/several.moonlet:9:22: p has no weight upp. It has gate, up, down
+  | up = x *[hidden] p.upp
+  |                    ^
+  help: did you mean up?
+  in mlp, called in line 13: y = mlp(x, p)
+tests/invalid/several.moonlet:14:7: softmax needs more: softmax(x, over=<axis>). The value is {tok, hidden}
+  | z = softmax(x)
+  |     ^
+tests/invalid/several.moonlet:15:18: there is no value w
+  | return y + z + w
+  |                ^
+```
+
+The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>` prints the file in canonical form instead; comments stay.
+
+## What it cannot do
+
+- **Constants, subtraction and division.** There are no numbers in formulas, so a factor such as `1/sqrt(hd)` in attention cannot be written.
+- **Training.** There are no gradients, losses or optimizers.
+- **Convolution**, pooling, and anything else where neighbours along an axis matter.
+- **Shapes from data**, conditions, loops other than `repeat`, random numbers, and types of numbers such as `f16`.
+- **Joining, cutting or reshaping axes.** One axis cannot become two.
+- **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
+- Operations not in the table above. The list is [`src/ops.rs`](src/ops.rs), and will later come from the IR.
+- A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can.
+
+## Files written by a program
+
+A program can write text, or, in Rust, build a `File` and call `flatten`; all types are public. The text is easy to write, one line for each step, with these things to know:
+
+- **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `dim`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `where`.
+- **Long formulas:** a line can have at most 96 operators and 32 brackets in brackets. Give the parts names. Expressions and calls together can be at most 250 deep, and calls 48.
+- **Layers:** a loop in the program gives one call per layer. For one function for all layers, the program has to notice that they are equal, stack their weights (`Mlp over layer`) and write `repeat`.
+- **Axes** need names. A program that knows only positions and sizes has to invent them, and has to see when an axis occurs twice in a value.
+- **Weights** have to be declared, in `params` or as inputs of a function. A formula cannot create one. The order of the things in a file does not matter.
+- Problems have a line and column in the generated text. The program has to know which of its own lines wrote it.
+
+## In Rust
+
+```rust
+use moonlet_logical::{flatten, File, Options};
+
+let text = "f(x : {t:8, h:4}, w : {h}):\n  return silu(x) * w\n";
+let file = File::parse(text).unwrap();
+let (flat, _warnings) = flatten(&file, Options::default()).unwrap();
+let f = &flat.functions[0];
+assert_eq!(f.steps.len(), 2);
+assert_eq!(f.steps[0].outputs[0].to_string(), "silu : {t:8, h:4}");
+```
+
+With `Options { unroll: true }` all layers are written out one by one.

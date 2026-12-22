@@ -1,0 +1,3 @@
+missing-axis.moonlet:7:10: softmax needs more: softmax(x, over=<axis>). The value is {tok, ffn}
+  | return softmax(x *[hidden] p.gate)
+  |        ^

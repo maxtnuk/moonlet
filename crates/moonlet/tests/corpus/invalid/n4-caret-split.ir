@@ -1,0 +1,33 @@
+topology
+  level chip device
+  level node = chip × 8  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  split chip = chip⟨4⟩ × chip⟨2⟩
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4} ^
+  chip:ld2: load w ← ext → w : {hidden:4} ^
+  chip:ld3: load W ← ext → W : {hidden:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}
+  chip:ld4: load V ← ext → V : {hidden:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩
+  chip:ld5: load O ← ext → O : {kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2, hidden:4}
+  chip:ld6: load c ← ext → c : {tok:4, hd:2} ^
+  chip:e1: rmsnorm x[tok, hidden] over=hidden → xn : {tok:4, hidden:4} ^  after(chip:ld1)
+  chip:e2: mul xn[tok, hidden], w[hidden] → n : {tok:4, hidden:4} ^  after(chip:e1, chip:ld2)
+  chip:m1: matmul n[tok, hidden], W[hidden, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] contract=hidden → q : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:e2, chip:ld3)
+  chip:m2: matmul n[tok, hidden], V[hidden, kv/(node·chip⟨4⟩), hd] contract=hidden → k0 : {tok:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨4⟩  after(chip:e2, chip:ld4)
+  chip:e3: rotate_half q[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] axis=hd → qr : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:m1)
+  chip:e4: mul qr[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], c[tok, hd] → qc : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:e3, chip:ld6)
+  chip:e5: rotate_half k0[tok, kv/(node·chip⟨4⟩), hd] axis=hd → k1 : {tok:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩  after(chip:m2)
+  chip:e6: mul k1[tok, kv/(node·chip⟨4⟩), hd], c[tok, hd] → k2 : {tok:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩  after(chip:e5, chip:ld6)
+  chip:e7: add k2[tok, kv/(node·chip⟨4⟩), hd], k0[tok, kv/(node·chip⟨4⟩), hd] → k3 : {tok:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩  after(chip:e6, chip:m2)
+  chip:e8: rename k3[tok, kv/(node·chip⟨4⟩), hd] tok→t → k : {t:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩  after(chip:e7)
+  chip:m3: matmul qc[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], k[t, kv/(node·chip⟨4⟩), hd] contract=hd → s : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, t:4}  after(chip:e4, chip:e8)
+  chip:e9: softmax s[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, t] over=t → p : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, t:4}  after(chip:m3)
+  chip:m4: matmul p[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, t], k[t, kv/(node·chip⟨4⟩), hd] contract=t → a : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:e9, chip:e8)
+  chip:e10: silu a[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] → b : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:m4)
+  chip:e11: add a[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], b[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] → j : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:m4, chip:e10)
+  chip:m5: matmul j[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], O[kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd, hidden] contract=kv,g,hd → o.p : {tok:4, hidden:4} +node +chip⟨4⟩ +chip⟨2⟩  after(chip:e11, chip:ld5)
+  nvswitch:ar1: all_reduce o.p group=chip op=sum → o.c1 : {tok:4, hidden:4} +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m5)
+  ib:ar2: all_reduce o.c1 group=node op=sum → o : {tok:4, hidden:4} ^  after(nvswitch:ar1)
+  chip:e12: add x[tok, hidden], o[tok, hidden] → y : {tok:4, hidden:4} ^  after(chip:ld1, ib:ar2)
+  return y

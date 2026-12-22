@@ -1,0 +1,4 @@
+layer-range.moonlet:12:26: layer[0..3] is outside of layer, which goes from 0 to 2
+  | return repeat mlp over layer[0..3] (x, p.l)
+  |                        ^
+  help: a range includes its last number

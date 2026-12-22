@@ -1,0 +1,387 @@
+//! The text of device programs and of the run plan. **Provisional.** Reading is strict, as in `moonlet`: text that is not in
+//! canonical form is an error, so text that is read prints back byte for byte.
+
+use crate::{Crew, Fingerprint, Machine};
+use moonlet::ops::{Instructions, Kind, Party};
+use moonlet::*;
+use std::fmt::{self, Display};
+use std::sync::Arc;
+
+const PROGRAM_TITLE: &str = "moonlet device program (provisional)";
+const PLAN_TITLE: &str = "moonlet run plan (provisional)";
+
+/// What one device does. Devices that do the same share a program and differ only by their number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceProgram {
+    /// The system that this program was made from.
+    pub source: Fingerprint,
+    /// The name of the program of the system that this device runs. `None` if it has none.
+    pub section: Option<Name>,
+    /// The devices of all named programs, in the order of the system. Empty if the program has no name.
+    pub crews: Vec<Crew>,
+    /// The levels of this program. For a named program, devices are numbered within it here; see [`DeviceProgram::local`].
+    pub machine: Machine,
+    /// The definitions that the system brings (`op` lines).
+    pub ops: Vec<Arc<OpDef>>,
+    /// In the order of the system. All devices follow this order when they communicate.
+    pub steps: Vec<Step>,
+    /// The value returned, if this device holds it.
+    pub returns: Option<ValueName>,
+}
+
+/// One line of a device program: the line of the system, or the receiving side of a `send`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// The name of the program of the system that has the line. It differs from that of the device on the sending side of a `move`.
+    pub section: Option<Name>,
+    /// The line of the system, unchanged. Its `after` can name instructions of other devices; this device does not wait for those.
+    pub placed: Placed,
+    /// This device gets the value from another one: a `send` that is written `recv`, or a `move` of its own program.
+    pub receives: bool,
+}
+
+impl Step {
+    /// The full name of the instruction, which is the same on all devices.
+    pub fn id(&self) -> InstrRef {
+        InstrRef { section: self.section.clone(), binary: self.placed.binary.clone(), id: self.placed.instr.id.clone() }
+    }
+
+    /// The values that this device reads for the line.
+    pub fn reads(&self) -> Vec<&ValueName> {
+        match self.placed.instr.op.kind() {
+            _ if self.receives => vec![],
+            Kind::Move { x, .. } => vec![x],
+            _ => self.placed.instr.op.inputs(),
+        }
+    }
+}
+
+impl DeviceProgram {
+    /// Reads the text of a `.prog` file. `file` is the name to use in errors.
+    pub fn parse(file: &str, text: &str) -> Result<DeviceProgram, ParseError> {
+        DeviceProgram::parse_with(file, text, &ops::known())
+    }
+
+    /// Like [`DeviceProgram::parse`], with another table of instructions than the default one.
+    pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<DeviceProgram, ParseError> {
+        read(file, text, |c| {
+            c.exact(PROGRAM_TITLE)?;
+            let source = c.after("source ")?.parse()?;
+            let (mut section, mut crews, mut splits, mut ops) = (None, vec![], vec![], vec![]);
+            let first = c.next()?;
+            let machine = if let Some(name) = first.strip_prefix("section ") {
+                let name = Name::new(name).ok_or("expected the name of a program")?;
+                loop {
+                    match c.next()? {
+                        "" => break,
+                        line if defines(line, &mut ops, known)? => {}
+                        line => crews.push(crew(line)?),
+                    }
+                }
+                let own = crews.iter().find(|c| c.name == name).ok_or_else(|| format!("no line says which devices {name} has"))?;
+                section = Some(name);
+                own.machine.clone()
+            } else {
+                let levels = levels(first.strip_prefix("levels ").ok_or("expected a line that starts with 'levels '")?)?;
+                let mut line = c.next()?;
+                while !line.is_empty() {
+                    if !defines(line, &mut ops, known)? {
+                        splits.push(line.parse()?);
+                    }
+                    line = c.next()?;
+                }
+                Machine::new(levels, splits)?
+            };
+            c.exact("program")?;
+            let (mut steps, mut returns) = (vec![], None);
+            while let Ok(line) = c.next() {
+                let line = line.strip_prefix("  ").ok_or("expected a line indented by two spaces")?;
+                match line.strip_prefix("return ") {
+                    Some(v) => returns = Some(v.parse()?),
+                    None => steps.push(step(line, section.as_ref(), &ops, known)?),
+                }
+            }
+            Ok(DeviceProgram { source, section, crews, machine, ops, steps, returns })
+        })
+    }
+
+    /// The type of a value that this program makes or receives.
+    pub fn type_of(&self, value: &ValueName) -> Option<&Type> {
+        self.steps.iter().filter(|s| s.section == self.section).flat_map(|s| s.placed.instr.outs()).find(|v| v.name == *value).map(|v| &v.ty)
+    }
+
+    /// The devices of the named program `name`.
+    pub fn crew(&self, name: &Name) -> Result<&Crew, String> {
+        self.crews.iter().find(|c| c.name == *name).ok_or_else(|| format!("there is no program {name}"))
+    }
+
+    /// The number of a device of the run within this program, which is the one that [`Machine`] uses.
+    /// They are the same if the program has no name.
+    pub fn local(&self, device: usize) -> Result<usize, String> {
+        let Some(name) = &self.section else { return Ok(device) };
+        self.crew(name)?.devices.iter().position(|d| *d == device).ok_or_else(|| format!("device {device} does not run {name}"))
+    }
+
+    /// The devices that take part in a line of this program together with `device`, or `None` if it is not communication.
+    /// Like [`DeviceProgram::group`], and for a `move` first the sender and then the receivers.
+    pub fn members(&self, s: &Step, device: usize) -> Result<Option<Vec<usize>>, String> {
+        let i = &s.placed.instr;
+        let Kind::Move { from, .. } = i.op.kind() else { return self.group(i, device) };
+        let to = self.crew(s.section.as_ref().ok_or("a move needs named programs")?)?;
+        let [sender] = self.crew(from)?.devices[..] else { return Err(format!("a move from several devices is not supported yet: {}", i.op)) };
+        let mut all = vec![sender];
+        for (k, d) in to.devices.iter().enumerate() {
+            if to.machine.holds(&i.out.ty.owner, k)? {
+                all.push(*d);
+            }
+        }
+        Ok(Some(all))
+    }
+
+    /// The devices that take part in an instruction of this program together with `device`, or `None` if it is not communication.
+    ///
+    /// For a collective they are in the order of their numbers within the group, to which `order=[…]` refers.
+    /// For `send` and `recv` they are the sender and the receiver. For `move`, see [`DeviceProgram::members`].
+    ///
+    /// All numbers are those of the run.
+    pub fn group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, String> {
+        let Some(name) = &self.section else { return self.local_group(i, device) };
+        let crew = self.crew(name)?;
+        let group = self.local_group(i, self.local(device)?)?;
+        Ok(group.map(|g| g.into_iter().map(|d| crew.devices[d]).collect()))
+    }
+
+    fn local_group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, String> {
+        let (m, op) = (&self.machine, &i.op);
+        let c = match op.kind() {
+            Kind::Load { .. } | Kind::Compute(_) => return Ok(None),
+            Kind::Move { .. } => return Err(format!("not supported yet: {op}")),
+            Kind::Send { hops, .. } => {
+                let (from, to) = m.ends(hops, device)?.ok_or_else(|| format!("device {device} is at neither end of {op}"))?;
+                return Ok(Some(vec![from, to]));
+            }
+            // on the other devices of the group, no line of this program makes the value read
+            Kind::Collective(c) if c.root(op).is_some() => return Err(format!("not supported yet: {op}")),
+            Kind::Collective(c) => c,
+        };
+        let input = |x| self.type_of(x).ok_or_else(|| format!("no instruction of this program makes {x}"));
+        let inputs = op.inputs().into_iter().map(input).collect::<Result<Vec<_>, _>>()?;
+        let group = match c.party(op, &inputs, &i.out.ty) {
+            Party::Digits(digits) => m.group(&digits, device)?,
+            Party::Pieces(digits) => {
+                let group = m.group(&digits, device)?;
+                // Piece k must be on the k-th device; with digits in another order, the meaning of order= is open
+                for (k, d) in group.iter().enumerate() {
+                    if m.piece(&digits, *d)? != k {
+                        return Err(format!("pieces over several digits in this order are undecided (SPEC 6.6): {op}"));
+                    }
+                }
+                group
+            }
+            Party::Stage { level, sets, partial } => {
+                if !m.covers(&partial, level) {
+                    return Err(format!("a stage over a part of {level} is not supported yet: {op}"));
+                }
+                m.stage(level, sets, device)?
+            }
+        };
+        Ok(Some(group))
+    }
+}
+
+impl Display for DeviceProgram {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{PROGRAM_TITLE}\nsource {}\n", self.source)?;
+        match &self.section {
+            None => write!(f, "{}", self.machine)?,
+            Some(name) => {
+                writeln!(f, "section {name}")?;
+                self.crews.iter().try_for_each(|c| writeln!(f, "{c}"))?;
+            }
+        }
+        self.ops.iter().try_for_each(|d| writeln!(f, "op {d}"))?;
+        f.write_str("\nprogram\n")?;
+        for s in &self.steps {
+            f.write_str("  ")?;
+            if s.section != self.section {
+                s.section.iter().try_for_each(|n| write!(f, "{n}/"))?;
+            }
+            writeln!(f, "{s}")?;
+        }
+        self.returns.iter().try_for_each(|v| writeln!(f, "  return {v}"))
+    }
+}
+
+impl Display for Step {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let line = self.placed.to_string();
+        // the first ": " ends the name of the instruction
+        f.write_str(&if self.receives { line.replacen(": send ", ": recv ", 1) } else { line })
+    }
+}
+
+impl std::str::FromStr for Step {
+    type Err = String;
+    /// Reads a line of a program without a name.
+    fn from_str(line: &str) -> Result<Step, String> {
+        own_step(line, &[], &ops::known())
+    }
+}
+
+/// Whether a line is the definition of an instruction, which is then added to `ops`.
+fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Result<bool, String> {
+    let Some(def) = line.strip_prefix("op ") else { return Ok(false) };
+    known.declare(ops, def.parse()?)?;
+    Ok(true)
+}
+
+fn own_step(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, String> {
+    let receives = line.split_once(": ").is_some_and(|(_, op)| op.starts_with("recv "));
+    let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }?;
+    Ok(Step { section: None, placed, receives })
+}
+
+/// A line of the program `own`. `train/pcie:mv1: …` is a line of another one.
+fn step(line: &str, own: Option<&Name>, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, String> {
+    let other = line.split_once(':').and_then(|(binary, _)| binary.split_once('/')).filter(|_| own.is_some());
+    let Some((name, _)) = other else {
+        let s = own_step(line, ops, known)?;
+        let receives = s.receives || matches!(s.placed.instr.op.kind(), Kind::Move { .. });
+        return Ok(Step { section: own.cloned(), receives, ..s });
+    };
+    let s = own_step(&line[name.len() + 1..], ops, known)?;
+    Ok(Step { section: Some(Name::new(name).ok_or("expected the name of a program before '/'")?), ..s })
+}
+
+/// `devices train on chip 0 1  levels chip × 2`. A program on a single device can have no levels.
+impl Display for Crew {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "devices {} on {}", self.name, self.kind)?;
+        self.devices.iter().try_for_each(|d| write!(f, " {d}"))?;
+        let levels = self.machine.levels();
+        if levels.is_empty() { Ok(()) } else { write!(f, "  levels {levels}") }
+    }
+}
+
+fn crew(line: &str) -> Result<Crew, String> {
+    let wrong = || format!("expected 'devices <program> on <kind> <number> …  levels …', found '{line}'");
+    let (left, all) = line.split_once("  levels ").map_or((line, None), |(l, r)| (l, Some(r)));
+    let (name, rest) = left.strip_prefix("devices ").and_then(|l| l.split_once(" on ")).ok_or_else(wrong)?;
+    let (kind, devices) = rest.split_once(' ').ok_or_else(wrong)?;
+    let devices = devices.split(' ').map(|d| d.parse().map_err(|_| wrong())).collect::<Result<Vec<_>, _>>()?;
+    let machine = Machine::new(all.map_or(Ok(vec![]), levels)?, vec![])?;
+    if devices.len() != machine.devices() {
+        return Err(format!("the levels make {} devices, but there are {}: '{line}'", machine.devices(), devices.len()));
+    }
+    Ok(Crew { name: Name::new(name).ok_or_else(wrong)?, kind: Name::new(kind).ok_or_else(wrong)?, devices, machine })
+}
+
+/// Which device runs which program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunPlan {
+    pub source: Fingerprint,
+    pub devices: Vec<PlanLine>,
+}
+
+/// `device 5 node:1 chip:1 runs p0`, or `device 2 cpu cpu:0 runs p1` in a system with named programs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanLine {
+    pub device: usize,
+    /// The kind of device. `None` if the programs of the system have no names, because then there is only one kind.
+    pub kind: Option<Name>,
+    /// Outermost level first.
+    pub coords: Vec<Coord>,
+    /// Name of the file without `.prog`.
+    pub program: Name,
+}
+
+impl RunPlan {
+    /// Reads the text of `run.plan`. `file` is the name to use in errors.
+    pub fn parse(file: &str, text: &str) -> Result<RunPlan, ParseError> {
+        read(file, text, |c| {
+            c.exact(PLAN_TITLE)?;
+            let source = c.after("source ")?.parse()?;
+            let mut devices = vec![];
+            while let Ok(line) = c.next() {
+                devices.push(plan_line(line).ok_or("expected 'device <number> [<kind>] <level>:<number> … runs <program>'")?);
+            }
+            Ok(RunPlan { source, devices })
+        })
+    }
+}
+
+impl Display for RunPlan {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{PLAN_TITLE}\nsource {}\n", self.source)?;
+        self.devices.iter().try_for_each(|d| writeln!(f, "{d}"))
+    }
+}
+
+impl Display for PlanLine {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "device {}", self.device)?;
+        self.kind.iter().try_for_each(|k| write!(f, " {k}"))?;
+        self.coords.iter().try_for_each(|c| write!(f, " {c}"))?;
+        write!(f, " runs {}", self.program)
+    }
+}
+
+fn plan_line(line: &str) -> Option<PlanLine> {
+    let (left, program) = line.strip_prefix("device ")?.split_once(" runs ")?;
+    let mut left = left.split(' ').peekable();
+    let device = left.next()?.parse().ok()?;
+    let kind = left.next_if(|w| !w.contains(':')).map(Name::new);
+    if kind == Some(None) {
+        return None;
+    }
+    let coord = |c: &str| {
+        let (level, index) = c.split_once(':')?;
+        Some(Coord { digit: Digit { level: Name::new(level)?, part: None }, index: index.parse().ok()? })
+    };
+    Some(PlanLine { device, kind: kind.flatten(), coords: left.map(coord).collect::<Option<_>>()?, program: Name::new(program)? })
+}
+
+fn levels(s: &str) -> Result<Vec<(Name, usize)>, String> {
+    s.split(", ").map(level).collect()
+}
+
+fn level(s: &str) -> Result<(Name, usize), String> {
+    let l = s.split_once(" × ").and_then(|(l, n)| Some((Name::new(l)?, n.parse().ok()?)));
+    l.ok_or_else(|| format!("expected '<level> × <count>', found '{s}'"))
+}
+
+/// Consumes lines from the front.
+struct Cursor<'a> {
+    lines: std::str::Lines<'a>,
+    /// Number of the line last read (from 1).
+    at: usize,
+}
+
+impl<'a> Cursor<'a> {
+    fn next(&mut self) -> Result<&'a str, String> {
+        self.at += 1;
+        self.lines.next().ok_or_else(|| "the text ends too early".to_string())
+    }
+
+    fn after(&mut self, start: &str) -> Result<&'a str, String> {
+        self.next()?.strip_prefix(start).ok_or_else(|| format!("expected a line that starts with '{start}'"))
+    }
+
+    fn exact(&mut self, want: &str) -> Result<(), String> {
+        if self.next()? == want { Ok(()) } else { Err(format!("expected '{want}'")) }
+    }
+}
+
+/// Reads with `item`, which may be lenient about spacing, and then compares with the canonical text.
+fn read<T: Display>(file: &str, text: &str, item: impl FnOnce(&mut Cursor) -> Result<T, String>) -> Result<T, ParseError> {
+    let fail = |line, reason| ParseError { file: file.to_string(), line, column: 0, reason, rule: None };
+    let mut c = Cursor { lines: text.lines(), at: 0 };
+    let x = item(&mut c).map_err(|e| fail(c.at, e))?;
+    let canonical = x.to_string();
+    if canonical != text {
+        let same = canonical.split('\n').zip(text.split('\n')).take_while(|(a, b)| a == b).count();
+        let want = canonical.split('\n').nth(same).unwrap_or("");
+        return Err(fail(same + 1, format!("the canonical form has '{want}' here")));
+    }
+    Ok(x)
+}

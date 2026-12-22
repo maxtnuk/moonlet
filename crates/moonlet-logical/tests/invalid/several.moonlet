@@ -1,0 +1,15 @@
+dim tok:8, hidden:4, ffn:16, layer:4
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+mlp(x, p):
+  gate = silu(x *[hiden] p.gate)
+  up = x *[hidden] p.upp
+  return (gate * up) *[ffn] p.down
+
+net(x : {tok, hidden}, p : Mlp):
+  y = mlp(x, p)
+  z = softmax(x)
+  return y + z + w

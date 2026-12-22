@@ -1,0 +1,316 @@
+//! `moonlet build`: executables made from device programs do the same as the interpreter.
+
+mod common;
+
+use common::*;
+use moonlet::SystemFile;
+use moonlet_codegen::{Library, Sources};
+use moonlet_runtime::{npy, whole_shape, Tensor};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::{Mutex, MutexGuard};
+
+/// One test at a time, because of the processes of a run.
+fn alone() -> MutexGuard<'static, ()> {
+    static GATE: Mutex<()> = Mutex::new(());
+    GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Where cargo works for all tests, so that it compiles Moonlet for the executables only once.
+fn work() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")
+}
+
+fn output(c: &mut Command) -> (i32, String, String) {
+    let Output { status, stdout, stderr } = c.output().unwrap();
+    (status.code().unwrap(), String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
+}
+
+fn moonlet(args: &[&str]) -> (i32, String, String) {
+    // nothing may be downloaded
+    output(Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true"))
+}
+
+/// Stage by stage with devices that a stage does not list: they keep their value.
+const UNLISTED: &str = "\
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:3, hidden:4/chip}
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:5}
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:3, ffn:5} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip[{0 1}] op=sum → y.p1 : {tok:3, ffn:5} +chip  after(chip:m1)
+  nvswitch:ar2: all_reduce y.p1 group=chip[{2 3}] op=sum → y.p2 : {tok:3, ffn:5} +chip  after(nvswitch:ar1)
+  nvswitch:ar3: all_reduce y.p2 group=chip[{0 2}{1 3}] op=sum → y : {tok:3, ffn:5} ^  after(nvswitch:ar2)
+  return y
+";
+
+struct Case {
+    name: String,
+    dir: PathBuf,
+    parts: PathBuf,
+    inputs: PathBuf,
+    matrices: Vec<(String, Tensor)>,
+    shape: Vec<usize>,
+    returns: String,
+    devices: usize,
+}
+
+fn case(name: &str, text: &str) -> Case {
+    let dir = folder(&format!("build-{name}"));
+    let (inputs, matrices) = inputs(&dir, text, 11);
+    let sys = SystemFile::parse(name, text).unwrap();
+    let returned = sys.sections.iter().find_map(|s| s.program.instrs.iter().map(|p| &p.instr.out).find(|v| Some(&v.name) == s.returns.as_ref())).unwrap();
+    let parts = split(&dir, text);
+    let devices = std::fs::read_to_string(parts.join("run.plan")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
+    Case { name: name.to_string(), shape: whole_shape(&returned.ty).unwrap(), returns: returned.name.to_string(), dir, parts, inputs, matrices, devices }
+}
+
+impl Case {
+    fn new(name: &str) -> Case {
+        case(name, &system(name))
+    }
+
+    fn path(&self, f: &str) -> String {
+        s(&self.dir.join(f)).to_string()
+    }
+
+    /// Builds the executables with the command. The compiler must have nothing to say.
+    fn build(&self) -> String {
+        let built = self.path("built");
+        let (code, out, err) = moonlet(&["build", s(&self.parts), "-o", &built]);
+        assert_eq!((code, err.as_str()), (0, ""), "{}: {out}", self.name);
+        built
+    }
+
+    /// Runs all devices, and gives the files of the results.
+    fn run(&self, results: &str, more: &[&str]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+        let results = self.path(results);
+        let args = [&["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", &results, "--timeout", "5"], more].concat();
+        let (code, _, err) = moonlet(&args);
+        if code != 0 { Err(err) } else { Ok(files(&results)) }
+    }
+
+    fn is_the_product(&self, results: &str) -> Result<(), String> {
+        let y = npy::read(&self.dir.join(results).join(format!("{}.npy", self.returns)), &self.shape).unwrap();
+        let factors = match self.name.as_str() {
+            "prep-train" => &["raw", "P", "W"][..],
+            "sections" => &["p", "A", "B", "C"],
+            name => factors(name),
+        };
+        compare(&y, &self.matrices, factors)
+    }
+
+    /// The command for one device: its executable, or the interpreter.
+    fn device(&self, device: usize, built: bool, results: &str) -> Command {
+        let mut c = if built {
+            let plan = std::fs::read_to_string(self.parts.join("run.plan")).unwrap();
+            let line = plan.lines().find(|l| l.starts_with(&format!("device {device} ")));
+            // a device that does not exist gets the first program
+            Command::new(self.dir.join("built").join(line.map_or("p0", |l| l.rsplit(' ').next().unwrap())))
+        } else {
+            let mut c = Command::new(MOONLET);
+            c.args(["run", s(&self.parts)]);
+            c
+        };
+        c.args(["--inputs", s(&self.inputs), "--results", &self.path(results), "--device", &device.to_string()]);
+        c
+    }
+}
+
+fn files(folder: &str) -> BTreeMap<String, Vec<u8>> {
+    let each = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
+    each.map(|p| (p.file_name().unwrap().to_str().unwrap().to_string(), std::fs::read(&p).unwrap())).collect()
+}
+
+#[test]
+fn executables_give_the_same_bits_as_the_interpreter() {
+    let _g = alone();
+    let cases = PRODUCTS.iter().chain(&PIPELINES).map(|name| Case::new(name)).chain([case("unlisted", UNLISTED), case("prep-train", PREP_TRAIN), case("sections", THERE_AND_BACK)]);
+    for c in cases {
+        let built = c.build();
+        let interpreted = c.run("interpreted", &[]).unwrap();
+        let joint = c.run("joint", &["--built", &built, "--record", &c.path("recording")]).unwrap_or_else(|e| panic!("{}: {e}", c.name));
+        assert!(joint == interpreted, "{}", c.name);
+        c.is_the_product("joint").unwrap_or_else(|e| panic!("{}: {e}", c.name));
+        // every executable alone, with what it received
+        let mut alone = 0;
+        for device in 0..c.devices {
+            let (code, out, err) = output(c.device(device, true, "alone").args(["--replay", &c.path("recording")]));
+            assert_eq!((code, err.as_str()), (0, ""), "{}", c.name);
+            alone += !out.contains("returns nothing") as usize;
+        }
+        let whole = format!("{}.npy", c.returns);
+        assert!(files(&c.path("alone")).iter().all(|(f, bytes)| joint[f] == *bytes));
+        assert_eq!(alone, joint.keys().filter(|f| **f != whole).count(), "{}", c.name);
+        std::fs::remove_dir_all(&c.dir).unwrap();
+    }
+}
+
+#[test]
+fn executables_and_interpreted_devices_work_together() {
+    let _g = alone();
+    for name in ["hidden-chip-3", "there-and-back"] {
+        let c = Case::new(name);
+        c.build();
+        let mut want = c.run("interpreted", &[]).unwrap();
+        want.remove(&format!("{}.npy", c.returns));
+        for (k, built) in [[true, false, true], [false, true, false]].iter().enumerate() {
+            let out = format!("mixed{k}");
+            let mut host = c.device(0, built[0], &out).args(["--join", "127.0.0.1:0"]).stdout(Stdio::piped()).spawn().unwrap();
+            let mut printed = BufReader::new(host.stdout.take().unwrap());
+            let mut line = String::new();
+            printed.read_line(&mut line).unwrap();
+            let at = line.trim().strip_prefix("device 0 listens at ").unwrap();
+            let others: Vec<_> = (1..c.devices).map(|d| c.device(d, built[d], &out).args(["--join", at]).stdout(Stdio::null()).spawn().unwrap()).collect();
+            for mut child in others.into_iter().chain([host]) {
+                assert!(child.wait().unwrap().success(), "{name}: {built:?}");
+            }
+            assert!(files(&c.path(&out)) == want, "{name}: {built:?}");
+        }
+    }
+}
+
+/// Every device of a kind can be an executable, the interpreter, or a program of its own.
+#[test]
+fn a_kind_with_its_own_program_does_not_need_an_executable() {
+    let _g = alone();
+    let c = case("prep-train", PREP_TRAIN);
+    let built = c.build();
+    let want = c.run("interpreted", &[]).unwrap();
+    // the CPU runs p1
+    let source = std::fs::read_to_string(c.dir.join("built/rust-source/src/p1.rs")).unwrap();
+    assert!(source.contains("group: &[device, 0], device }, &x.block(&[0..8, 0..2])") && source.contains("group: &[device, 1], device }, &x.block(&[0..8, 2..4])"), "{source}");
+    std::fs::remove_file(c.dir.join("built/p1")).unwrap();
+    assert!(c.run("missing", &["--built", &built]).unwrap_err().contains("p1 is missing"));
+    assert!(c.run("mixed", &["--built", &built, "--device-program", &format!("cpu={MOONLET}")]).unwrap() == want);
+    // the inputs of both programs have the same name
+    let text = PREP_TRAIN.replace("load P ← ext → P", "load W ← ext → W").replace("P[feat, hidden]", "W[feat, hidden]");
+    let same = case("prep-train-names", &text);
+    let built = same.build();
+    assert!(same.run("joint", &["--built", &built]).unwrap() == same.run("interpreted", &[]).unwrap());
+}
+
+/// Source with a mistake in it must not pass the comparisons of these tests.
+#[test]
+fn wrong_source_is_noticed() {
+    let _g = alone();
+    let wrong = [
+        ("hidden-chip", "1 => [0..8, 2..4]", "1 => [0..8, 0..2]"),              // the piece of another device
+        ("hidden-chip", "y[i * 16 + j] += x", "y[i * 16 + j] = x"),             // no sum
+        ("hidden-chip", "for k in 0..2", "for k in 0..1"),                      // a part of the sum
+        ("hidden-chip", "b[k * 16 + j]", "b[j / 8 * 16 + j]"),                  // other cells
+        ("ffn-chip-3", "&[0, 1, 2], &", "&[1, 0, 2], &"),                       // pieces in another order
+        ("hidden-node2-chip3", "3 => (3, 4)", "3 => (2, 3)"),                   // other cells next to the padding
+        ("ffn-chip-3", "x[i0 * 18 + i1]", "x[i0 * 18 + i1 + 1]"),               // the wrong end of the padding is cut off
+        ("stage-2", "0 | 2 => [0, 2],\n        1 | 3 => [1, 3]", "0 | 1 => [0, 1],\n        2 | 3 => [2, 3]"), // the wrong group
+    ];
+    let mut cases: BTreeMap<&str, (Case, Sources)> = BTreeMap::new();
+    let mut all = None;
+    for (k, (name, right, mistake)) in wrong.iter().enumerate() {
+        let (_, sources) = cases.entry(name).or_insert_with(|| {
+            let c = Case::new(name);
+            let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
+            (c, moonlet_codegen::sources(&texts).unwrap())
+        });
+        let text = &sources.programs["p0"];
+        assert!(text.contains(right), "{name} has no '{right}':\n{text}");
+        let all = all.get_or_insert_with(|| Sources { system: sources.system, programs: BTreeMap::new() });
+        all.programs.insert(format!("wrong{k}"), text.replacen(right, mistake, 1));
+    }
+    // all in one package: one call of cargo
+    let dir = folder("build-wrong");
+    moonlet_codegen::write(all.as_ref().unwrap(), &Library::find(None).unwrap(), &dir.join("package")).unwrap();
+    moonlet_codegen::compile(all.as_ref().unwrap(), &dir.join("package"), &dir, Some(&work())).unwrap();
+    for (k, (name, _, mistake)) in wrong.iter().enumerate() {
+        let (c, _) = &cases[name];
+        let (built, out) = (dir.join(format!("built{k}")), format!("out{k}"));
+        std::fs::create_dir(&built).unwrap();
+        std::fs::rename(dir.join(format!("wrong{k}")), built.join("p0")).unwrap();
+        let result = c.run(&out, &["--built", s(&built)]).and_then(|_| c.is_the_product(&out));
+        let e = result.expect_err(mistake);
+        let noticed = ["the undivided product has", "should have the same copy"];
+        assert!(noticed.iter().any(|n| e.contains(n)), "{name}, {mistake}: {e}");
+        println!("{name}: {mistake}: {}", e.lines().next().unwrap());
+    }
+}
+
+/// The same for the sending side of a `move`: every receiver gets the block of the other one.
+#[test]
+fn wrong_blocks_for_another_program_are_noticed() {
+    let _g = alone();
+    let c = case("prep-train", PREP_TRAIN);
+    let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
+    let mut sources = moonlet_codegen::sources(&texts).unwrap();
+    let prep = sources.programs.get_mut("p1").unwrap();
+    let wrong = prep.replace("[0..8, 0..2]", "@").replace("[0..8, 2..4]", "[0..8, 0..2]").replace('@', "[0..8, 2..4]");
+    assert_ne!(*prep, wrong);
+    *prep = wrong;
+    let built = c.dir.join("built");
+    moonlet_codegen::write(&sources, &Library::find(None).unwrap(), &built.join("package")).unwrap();
+    moonlet_codegen::compile(&sources, &built.join("package"), &built, Some(&work())).unwrap();
+    c.run("out", &["--built", s(&built)]).unwrap();
+    assert!(c.is_the_product("out").unwrap_err().contains("the undivided product has"));
+}
+
+#[test]
+fn executables_of_another_system_or_device_are_refused() {
+    let _g = alone();
+    let (a, b, two) = (Case::new("hidden-chip"), Case::new("x-hidden-chip"), Case::new("there-and-back"));
+    let built = [&a, &b, &two].map(|c| c.build());
+    let e = a.run("out", &["--built", &built[1]]).unwrap_err();
+    assert!(e.contains("device 0: this executable was built from another system: its fingerprint is fnv1a64:"), "{e}");
+    assert!(!a.dir.join("out").exists());
+
+    // started by hand, they notice it when they meet
+    let mut host = a.device(0, true, "out").args(["--join", "127.0.0.1:0"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(host.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let mut other = b.device(1, true, "out");
+    other.args(["--join", line.trim().strip_prefix("device 0 listens at ").unwrap()]);
+    for (code, _, e) in [output(&mut other), { let o = host.wait_with_output().unwrap(); (o.status.code().unwrap(), String::new(), String::from_utf8(o.stderr).unwrap()) }] {
+        assert!(code == 1 && e.contains("device 1 runs a program of another system"), "{e}");
+    }
+
+    // the programs of two devices exchanged
+    let p = |f: &str| two.dir.join("built").join(f);
+    std::fs::rename(p("p0"), p("x")).unwrap();
+    std::fs::rename(p("p1"), p("p0")).unwrap();
+    let e = two.run("out", &["--built", &built[2]]).unwrap_err();
+    assert!(e.contains("p1 is missing"), "{e}");
+    std::fs::rename(p("x"), p("p1")).unwrap();
+    let e = two.run("out", &["--built", &built[2]]).unwrap_err();
+    assert!(e.contains("device 0: this executable is the program of other devices: 1"), "{e}");
+
+    // mistakes that an executable finds before it meets the others
+    let (code, _, e) = output(a.device(7, true, "out").args(["--join", "127.0.0.1:1"]));
+    assert!(code == 1 && e.contains("device 7: there is no such device; there are 2"), "{e}");
+    std::fs::remove_file(a.inputs.join("x.npy")).unwrap();
+    let (code, _, e) = output(a.device(1, true, "out").args(["--join", "127.0.0.1:1"]));
+    assert!(code == 1 && e.contains("device 1: 1 inputs cannot be used:") && e.contains("x.npy: No such file"), "{e}");
+    let (code, _, e) = output(&mut a.device(1, true, "out"));
+    assert!(code == 2 && e.starts_with("usage:"), "{e}");
+}
+
+#[test]
+fn what_cannot_be_built_is_refused_before_cargo_starts() {
+    let _g = alone();
+    let silu = system("hidden-chip").replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
+    let c = case("silu", &silu);
+    let (parts, out) = (s(&c.parts), c.path("built"));
+    let (code, _, e) = moonlet(&["build", parts, "-o", &out]);
+    assert!(code == 1 && e.contains("1 instructions cannot be built:\n  p0.prog: chip:s1: silu: not implemented"), "{e}");
+    let (code, _, e) = moonlet(&["build", parts, "-o", &out, "--moonlet", &c.path("nothing")]);
+    assert!(code == 2 && e.contains("the source of Moonlet is not at") && e.contains("--moonlet <folder>"), "{e}");
+    assert!(!Path::new(&out).exists());
+
+    let good = Case::new("hidden-chip");
+    let (code, _, e) = output(Command::new(MOONLET).args(["build", s(&good.parts), "-o", &good.path("built")]).env("CARGO", "/nowhere/cargo"));
+    assert!(code == 1 && e.contains("cannot run /nowhere/cargo, which is needed to build") && !good.dir.join("built").exists(), "{e}");
+    let (code, _, e) = moonlet(&["build", s(&good.parts), "-o", s(&good.inputs)]);
+    assert!(code == 2 && e.contains("already exists"), "{e}");
+}

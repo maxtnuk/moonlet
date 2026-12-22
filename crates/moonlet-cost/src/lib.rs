@@ -1,0 +1,86 @@
+//! Computes **facts** about every instruction of a Moonlet system IR ([`facts`]); a [`CostModel`] that you write turns them into time.
+//!
+//! Facts exclude everything that depends on the communication algorithm (ring, tree): how many bytes each link carries is up to the model.
+//! Only single instructions are timed. Overlap between communications and the total running time are not covered.
+//! Nothing here has been compared with measured times, so every time is an estimate.
+
+mod facts;
+pub mod json;
+pub mod models;
+pub mod table;
+
+pub use facts::facts;
+
+/// Seconds.
+pub type Seconds = f64;
+
+/// `Err(reason)` if the time cannot be determined: the bandwidth of a link is unknown, or the model does not cover the instruction. Returning 0 would silently shrink the totals.
+pub trait CostModel {
+    /// Time of one compute instruction.
+    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, String>;
+    /// Time of one communication instruction.
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, String>;
+}
+
+/// The facts of one instruction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Fact {
+    /// `chip:m1@3`: binary and instruction name.
+    pub at: String,
+    pub binary: String,
+    pub work: Work,
+}
+
+/// What an instruction does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Work {
+    Compute(ComputeFacts),
+    Comm(CommFacts),
+}
+
+/// All sizes are for one device and include padding.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ComputeFacts {
+    /// Instruction name: `matmul`, `load`, `rotate_half`, …
+    pub kind: &'static str,
+    /// Bytes read from values on the device. 0 for `load`, which reads from outside.
+    pub bytes_read: u64,
+    pub bytes_written: u64,
+    /// `None` for `rmsnorm`, `rmsnorm_apply`, `softmax` and `silu`: they mix in divisions, roots and exponentials, so a count of multiplications does not describe them.
+    /// Also `None` if the definition of an instruction does not say it ([`moonlet::ops::Muls`]).
+    pub muls: Option<u64>,
+}
+
+/// Facts of a communication instruction.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommFacts {
+    /// Instruction name: `all_reduce`, `send`, …
+    pub kind: &'static str,
+    /// Bytes of the value one device puts in (with padding). For `scatter` and `broadcast` the root device, for `send` the sending one.
+    pub bytes_in: u64,
+    /// Bytes of the value one device ends up with.
+    pub bytes_out: u64,
+    /// Number of devices in one group.
+    pub group_size: usize,
+    /// Number of groups that do this at the same time.
+    pub groups: usize,
+    /// The links crossed, collected by equal kind, bandwidth and sharing.
+    pub links: Vec<LinkUse>,
+}
+
+/// One direction of a link.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct LinkUse {
+    pub kind: String,
+    /// GB/s in one direction (10⁹ bytes). `None` if the topology does not say.
+    pub bw: Option<u64>,
+    /// Number of groups that share this direction of this link.
+    pub sharing: usize,
+    /// How many such links there are, counting each direction separately.
+    pub count: usize,
+}
+
+/// Compiles the example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

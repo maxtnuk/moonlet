@@ -1,0 +1,362 @@
+//! Expands topology text into elements and links.
+//!
+//! The address of an element is its numbers from outer to inner, without the single outermost element: `chip[1,3]` = chip 3 of node 1.
+//! Each group has one switch element `sw.<level>[…]`, linked to what is below it (devices, or the switches of the level below).
+
+use super::*;
+use crate::verify::Switch;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+/// The elements and links that a topology expands to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Graph {
+    /// Outermost first, after `insert`s are applied.
+    pub levels: Vec<GraphLevel>,
+    /// (element, kind). Devices come first and have the kind `device`.
+    pub elements: Vec<(ElementId, Name)>,
+    /// Links removed by `replace` are not included.
+    pub edges: Vec<GraphEdge>,
+    /// Levels whose links were removed. Their switch elements remain.
+    pub replaced: Vec<Name>,
+}
+
+/// One level after `insert`s are applied: one `name` groups `count` of `sub`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphLevel {
+    pub name: Name,
+    pub sub: Name,
+    /// Groups changed by an override (`level node[1] = …`) can differ from this.
+    pub count: usize,
+    pub link: Link,
+    /// Attached directly to the switch of the next outer level, with no switch of its own (an `insert` written without a link).
+    pub inherited: bool,
+}
+
+/// One element: a name and its numbers, such as `chip[1,3]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ElementId {
+    pub base: BinaryName,
+    pub index: Vec<usize>,
+}
+
+/// One link between two elements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphEdge {
+    pub a: ElementId,
+    pub b: ElementId,
+    pub link: Link,
+    /// The level that made this link. `None` if an `edge` line made it.
+    pub level: Option<Name>,
+}
+
+impl fmt::Display for ElementId {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.base)?;
+        if self.index.is_empty() {
+            return Ok(());
+        }
+        f.write_str("[")?;
+        crate::print::list(f, &self.index, ",")?;
+        f.write_str("]")
+    }
+}
+
+/// One address: numbers from outer to inner.
+type Addr = Vec<usize>;
+
+impl Graph {
+    /// Kinds of the remaining links, in order of first appearance.
+    pub fn link_kinds(&self) -> Vec<Name> {
+        first_seen(self.edges.iter().map(|e| &e.link.kind))
+    }
+
+    /// Names of elements without their numbers, in order of first appearance.
+    pub fn element_bases(&self) -> Vec<BinaryName> {
+        first_seen(self.elements.iter().map(|(e, _)| &e.base))
+    }
+
+    /// The binaries of this system, sorted by name: element names and link kinds.
+    pub fn binaries(&self) -> Vec<BinaryName> {
+        let all: BTreeSet<_> = self.element_bases().into_iter().chain(self.link_kinds().iter().map(binary)).collect();
+        all.into_iter().collect()
+    }
+
+    /// The switches that join a whole group: elements linked, by the link kind of a level, to its devices (or to the switches of the level below). Inner levels first.
+    pub(super) fn switches(&self, device: &Name) -> Vec<Switch> {
+        let device = binary(device);
+        let mut out: Vec<Switch> = vec![];
+        for l in self.levels.iter().rev() {
+            for e in self.edges.iter().filter(|e| e.link.kind == l.link.kind) {
+                let (a, b) = (&e.a.base, &e.b.base);
+                let below = |x: &BinaryName| *x == device || out.iter().any(|s| s.element == *x);
+                let switch = if a == b {
+                    continue;
+                } else if below(a) && *b != device {
+                    b
+                } else if below(b) && *a != device {
+                    a
+                } else {
+                    continue;
+                };
+                if !below(switch) {
+                    out.push(Switch { element: switch.clone(), level: l.sub.clone() });
+                }
+            }
+        }
+        out
+    }
+}
+
+fn first_seen<'a, T: Clone + Ord + 'a>(items: impl Iterator<Item = &'a T>) -> Vec<T> {
+    let mut seen = BTreeSet::new();
+    items.filter(|x| seen.insert(*x)).cloned().collect()
+}
+
+impl Topology {
+    /// `Err` if the lines do not fit together (they name a level or element that does not exist).
+    pub fn graph(&self) -> Result<Graph, String> {
+        let levels = self.with_inserts()?;
+        let tree = Tree::new(&levels, &self.overrides)?;
+        let mut g = Graph { levels: levels.clone(), elements: vec![], edges: vec![], replaced: vec![] };
+        self.groups(&tree, &mut g);
+        self.lines(&tree, &mut g)?;
+        g.edges.retain(|e| !e.level.as_ref().is_some_and(|l| g.replaced.contains(l)));
+        if let Some(k) = g.link_kinds().iter().map(binary).find(|k| g.elements.iter().any(|(e, _)| e.base == *k)) {
+            return Err(format!("link kind {k} is also the name of an element"));
+        }
+        Ok(g)
+    }
+
+    /// Outermost first.
+    fn with_inserts(&self) -> Result<Vec<GraphLevel>, String> {
+        let mut levels: Vec<_> = self
+            .levels
+            .iter()
+            .rev()
+            .map(|l| GraphLevel { name: l.name.clone(), sub: l.sub.clone(), count: l.count, link: l.link.clone(), inherited: false })
+            .collect();
+        for (i, l) in levels.iter().enumerate() {
+            let inner = levels.get(i + 1).map_or(&self.device, |x| &x.name);
+            if l.sub != *inner || l.name == self.device || levels[..i].iter().any(|x| x.name == l.name) {
+                return Err(format!("level {} does not join the others in a single chain", l.name));
+            }
+        }
+        if levels.is_empty() {
+            return Err("no level groups the devices".to_string());
+        }
+        for x in &self.inserts {
+            if x.name == self.device || levels.iter().any(|l| l.name == x.name) {
+                return Err(format!("level name already used: {x}"));
+            }
+            let at = levels.iter().position(|l| l.name == x.within).ok_or_else(|| format!("no level {}: {x}", x.within))?;
+            let up = &mut levels[at];
+            if up.sub != x.sub {
+                return Err(format!("directly below {} is {}: {x}", x.within, up.sub));
+            }
+            if x.count == 0 || up.count % x.count != 0 {
+                return Err(format!("does not divide the count of {}, {}: {x}", x.within, up.count));
+            }
+            up.count /= x.count;
+            up.sub = x.name.clone();
+            let link = x.link.clone().unwrap_or_else(|| up.link.clone());
+            let new = GraphLevel { name: x.name.clone(), sub: x.sub.clone(), count: x.count, link, inherited: x.link.is_none() };
+            levels.insert(at + 1, new);
+        }
+        for (i, o) in self.overrides.iter().enumerate() {
+            let l = levels.iter().find(|l| l.name == o.name).ok_or_else(|| format!("no level {}: {o}", o.name))?;
+            // if an inserted level and an overridden group overlap, it is not defined which count wins
+            if self.inserts.iter().any(|x| x.within == o.name || x.name == o.name) {
+                return Err(format!("an inserted level cannot be overridden: {o}"));
+            }
+            if l.sub != o.sub {
+                return Err(format!("directly below {} is {}: {o}", o.name, l.sub));
+            }
+            if self.overrides[..i].iter().any(|p| (&p.name, p.index) == (&o.name, o.index)) {
+                return Err(format!("the same group is overridden twice: {o}"));
+            }
+        }
+        Ok(levels)
+    }
+
+    /// Devices, one switch per group, and the links between them.
+    fn groups(&self, tree: &Tree, g: &mut Graph) {
+        let device_kind = Name::new("device").unwrap();
+        let depth = tree.levels.len();
+        g.elements = tree.addrs[depth].iter().map(|a| (tree.id(&self.device, depth, a), device_kind.clone())).collect();
+        for (i, l) in tree.levels.iter().enumerate().filter(|(_, l)| !l.inherited) {
+            for a in &tree.addrs[i] {
+                let link = tree.link(i, a);
+                let switch = tree.id(&self.device, i, a);
+                g.elements.push((switch.clone(), link.kind.clone()));
+                // skip levels without a switch of their own and link to what is below
+                let (mut below, mut j) = (vec![a.clone()], i);
+                loop {
+                    below = below.iter().flat_map(|b| tree.members(j, b)).collect();
+                    j += 1;
+                    if !tree.levels.get(j).is_some_and(|l| l.inherited) {
+                        break;
+                    }
+                }
+                for b in below {
+                    g.edges.push(GraphEdge { a: tree.id(&self.device, j, &b), b: switch.clone(), link: link.clone(), level: Some(l.name.clone()) });
+                }
+            }
+        }
+    }
+
+    /// The `element` and `edge` lines.
+    fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), String> {
+        // n = number of the group just above the device, c = device number within it
+        let devices: Vec<Addr> = g.elements.iter().map(|(e, _)| e.index.clone()).take(tree.addrs[tree.levels.len()].len()).collect();
+        let mut range: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+        for (v, back) in [("c", 1), ("n", 2)] {
+            if let Some(max) = devices.iter().filter_map(|a| Some(a[a.len().checked_sub(back)?])).max() {
+                range.insert(v, (0..=max).collect());
+            }
+        }
+        // numbers at each position, per element name; lines with the same name are merged
+        let mut own: BTreeMap<&BinaryName, Vec<BTreeSet<usize>>> = BTreeMap::new();
+        for l in &self.elements {
+            let mut each: Vec<Vec<usize>> = vec![];
+            for i in &l.index {
+                each.push(match i {
+                    ElementIndex::One(n) => vec![*n],
+                    ElementIndex::Range(a, b) if a <= b => (*a..=*b).collect(),
+                    ElementIndex::Range(..) => return Err(format!("the range ends before it starts: {l}")),
+                    ElementIndex::Var(v) => range.get(v.as_str()).cloned().ok_or_else(|| format!("variable {v} has no range: {l}"))?,
+                });
+            }
+            for index in product(&each) {
+                g.elements.push((ElementId { base: l.base.clone(), index }, l.kind.clone()));
+            }
+            let sets = own.entry(&l.base).or_insert_with(|| vec![BTreeSet::new(); each.len()]);
+            if sets.len() != each.len() {
+                return Err(format!("the same element has different numbers of indices: {l}"));
+            }
+            sets.iter_mut().zip(each).for_each(|(s, e)| s.extend(e));
+        }
+        let mut have = BTreeSet::new();
+        if let Some((e, _)) = g.elements.iter().find(|(e, _)| !have.insert(e)) {
+            return Err(format!("element {e} appears twice"));
+        }
+        let mut new = vec![];
+        for l in &self.edges {
+            let mut vars: BTreeMap<&Name, Vec<usize>> = BTreeMap::new();
+            for end in [&l.a, &l.b] {
+                for (at, i) in end.index.iter().enumerate() {
+                    let IndexStart::Var(v) = &i.start else { continue };
+                    if vars.contains_key(v) {
+                        continue;
+                    }
+                    let here = || own.get(&end.base)?.get(at).map(|s| s.iter().copied().collect());
+                    let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| format!("variable {v} has no range: {l}"))?;
+                    vars.insert(v, r);
+                }
+            }
+            let ranges: Vec<_> = vars.values().cloned().collect();
+            let before = new.len();
+            for pick in product(&ranges) {
+                let env: BTreeMap<_, _> = vars.keys().copied().zip(pick).collect();
+                let at = |e: &Endpoint| ElementId { base: e.base.clone(), index: e.index.iter().map(|i| i.value(&env)).collect() };
+                let (a, b) = (at(&l.a), at(&l.b));
+                // when groups have different sizes, some pairs name elements that do not exist
+                if have.contains(&a) && have.contains(&b) {
+                    new.push(GraphEdge { a, b, link: l.link.clone(), level: None });
+                }
+            }
+            if new.len() == before {
+                return Err(format!("connects no elements: {l}"));
+            }
+            if let Some(r) = &l.replace {
+                if !tree.levels.iter().any(|x| x.name == *r) {
+                    return Err(format!("no level {r}: {l}"));
+                }
+                if !g.replaced.contains(r) {
+                    g.replaced.push(r.clone());
+                }
+            }
+        }
+        g.edges.extend(new);
+        Ok(())
+    }
+}
+
+impl EndIndex {
+    fn value(&self, env: &BTreeMap<&Name, usize>) -> usize {
+        let start = match &self.start {
+            IndexStart::Num(n) => *n,
+            IndexStart::Var(v) => env[v],
+        };
+        self.divide.iter().fold(start, |n, d| n / d)
+    }
+}
+
+/// Every way to pick one item per position; the first position changes slowest.
+fn product(each: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    each.iter().fold(vec![vec![]], |all, r| {
+        all.iter()
+            .flat_map(|a| {
+                r.iter().map(move |x| {
+                    let mut b = a.clone();
+                    b.push(*x);
+                    b
+                })
+            })
+            .collect()
+    })
+}
+
+/// The tree of groups. Depth 0 is the single outermost element (address `[]`), the last depth is the devices.
+struct Tree<'a> {
+    levels: &'a [GraphLevel],
+    overrides: &'a [OverrideLine],
+    addrs: Vec<Vec<Addr>>,
+}
+
+impl<'a> Tree<'a> {
+    fn new(levels: &'a [GraphLevel], overrides: &'a [OverrideLine]) -> Result<Tree<'a>, String> {
+        let mut t = Tree { levels, overrides, addrs: vec![vec![vec![]]] };
+        for i in 0..levels.len() {
+            let next = t.addrs[i].iter().flat_map(|a| t.members(i, a)).collect();
+            t.addrs.push(next);
+        }
+        for o in overrides {
+            let i = levels.iter().position(|l| l.name == o.name);
+            if !i.is_some_and(|i| t.addrs[i].iter().any(|a| a.last() == Some(&o.index))) {
+                return Err(format!("no {}[{}]: {o}", o.name, o.index));
+            }
+        }
+        Ok(t)
+    }
+
+    fn over(&self, i: usize, a: &Addr) -> Option<&'a OverrideLine> {
+        self.overrides.iter().find(|o| o.name == self.levels[i].name && a.last() == Some(&o.index))
+    }
+
+    fn link(&self, i: usize, a: &Addr) -> &'a Link {
+        self.over(i, a).map_or(&self.levels[i].link, |o| &o.link)
+    }
+
+    /// What group `a` at depth `i` contains.
+    fn members(&self, i: usize, a: &Addr) -> Vec<Addr> {
+        let n = self.over(i, a).map_or(self.levels[i].count, |o| o.count);
+        (0..n).map(|k| a.iter().copied().chain([k]).collect()).collect()
+    }
+
+    /// The element at depth `i`. The number of a level without its own switch is folded into the number below it, giving the same number as before the insert.
+    fn id(&self, device: &Name, i: usize, a: &Addr) -> ElementId {
+        let (mut index, mut carry) = (vec![], 0);
+        for (k, x) in a.iter().enumerate() {
+            let v = carry * self.levels[k].count + x;
+            if self.levels.get(k + 1).is_some_and(|l| l.inherited) {
+                carry = v;
+            } else {
+                index.push(v);
+                carry = 0;
+            }
+        }
+        let base = self.levels.get(i).map_or(binary(device), |l| BinaryName::new(&format!("sw.{}", l.name)).expect("a name with sw. in front"));
+        ElementId { base, index }
+    }
+}

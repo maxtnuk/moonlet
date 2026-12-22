@@ -1,0 +1,76 @@
+//! The path between two elements: a shortest widest path.
+//!
+//! The path whose slowest link is fastest; among those the shortest; among those the first by element names.
+//! Links without a bandwidth cannot be compared. They are used only if the others do not connect the two elements; the path is then the shortest over all links.
+
+use super::Graph;
+use std::collections::{BTreeSet, HashMap};
+
+/// The links of a topology, prepared for finding paths.
+pub struct Net {
+    names: Vec<String>,
+    /// Per element: (neighbour, link number).
+    near: Vec<Vec<(usize, usize)>>,
+    /// Per link: (kind, bandwidth).
+    pub edges: Vec<(String, Option<u64>)>,
+    /// The bandwidths that occur, fastest first.
+    speeds: Vec<u64>,
+}
+
+/// One direction of a link: (link number, element it leaves).
+pub type Hop = (usize, usize);
+
+impl Net {
+    /// Elements are numbered in the order of `g.elements`, devices first.
+    pub fn new(g: &Graph) -> Net {
+        let at: HashMap<_, _> = g.elements.iter().enumerate().map(|(i, (e, _))| (e, i)).collect();
+        let mut near = vec![vec![]; g.elements.len()];
+        for (k, e) in g.edges.iter().enumerate() {
+            let (a, b) = (at[&e.a], at[&e.b]);
+            near[a].push((b, k));
+            near[b].push((a, k));
+        }
+        let speeds: BTreeSet<u64> = g.edges.iter().filter_map(|e| e.link.bw).collect();
+        Net {
+            names: g.elements.iter().map(|(e, _)| e.to_string()).collect(),
+            near,
+            edges: g.edges.iter().map(|e| (e.link.kind.to_string(), e.link.bw)).collect(),
+            speeds: speeds.into_iter().rev().collect(),
+        }
+    }
+
+    /// The path from one element to another. An error if there is none.
+    pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, String> {
+        let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
+        fast.or_else(|| self.shortest(from, to, |_| true))
+            .ok_or_else(|| format!("no path from {} to {}", self.names[from], self.names[to]))
+    }
+
+    fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<u64>) -> bool) -> Option<Vec<Hop>> {
+        let next = |x: usize| self.near[x].iter().copied().filter(|&(_, k)| usable(self.edges[k].1));
+        let mut left = vec![usize::MAX; self.names.len()];
+        left[to] = 0;
+        let mut queue = vec![to];
+        let mut i = 0;
+        while let Some(&x) = queue.get(i) {
+            i += 1;
+            for (y, _) in next(x) {
+                if left[y] == usize::MAX {
+                    left[y] = left[x] + 1;
+                    queue.push(y);
+                }
+            }
+        }
+        if left[from] == usize::MAX {
+            return None;
+        }
+        let (mut path, mut x) = (vec![], from);
+        while x != to {
+            let closer = next(x).filter(|&(y, _)| left[y] + 1 == left[x]);
+            let (y, k) = closer.min_by_key(|&(y, k)| (&self.names[y], &self.edges[k].0, k))?;
+            path.push((k, x));
+            x = y;
+        }
+        Some(path)
+    }
+}

@@ -1,0 +1,245 @@
+//! Types of the IR. The crate documentation explains why they are shaped this way.
+
+use crate::ops::Op;
+use std::fmt;
+
+/// One name (axis, level, instruction name, or one part of a value name): Unicode letters, digits and `_` only, never empty.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Name(String);
+
+impl Name {
+    /// `None` if `s` is not a valid name.
+    pub fn new(s: &str) -> Option<Name> {
+        (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.to_string()))
+    }
+    pub(crate) fn allows(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
+    }
+    /// The name as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Name of a binary: [`Name`]s joined with dots (`chip`, `sw.node`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BinaryName(String);
+
+impl BinaryName {
+    /// `None` if `s` is not a valid name.
+    pub fn new(s: &str) -> Option<BinaryName> {
+        s.split('.').all(|p| Name::new(p).is_some()).then(|| BinaryName(s.to_string()))
+    }
+    /// The name as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// One instruction. Which binary executes it is in [`crate::Placed`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instr {
+    pub id: InstrId,
+    pub op: Op,
+    /// The result, or the first one. An instruction makes at least one value.
+    pub out: Value,
+    /// The other results. Only some compute instructions have any, and [`Instr::outs`] gives all.
+    pub more: Vec<Value>,
+    /// Instructions that must finish first on the same device.
+    pub after: Vec<InstrRef>,
+}
+
+/// Instruction name `m1`, or `m1@15` (layer 15).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstrId {
+    pub name: Name,
+    pub layer: Option<usize>,
+}
+
+/// Reference to another instruction: `chip:m1@15`, or `prep/cpu:m1` for one of another program of the file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InstrRef {
+    /// The name of the program that has the instruction. In an `after`, `None` means the same program.
+    pub section: Option<Name>,
+    pub binary: BinaryName,
+    pub id: InstrId,
+}
+
+/// Value name `residual2@15.to1` = base `residual2`, layer 15, suffix `to1`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ValueName {
+    pub base: Name,
+    pub layer: Option<usize>,
+    pub suffix: Vec<Name>,
+}
+
+/// Name and type of a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Value {
+    pub name: ValueName,
+    pub ty: Type,
+}
+
+/// Type of a value: its axes, how it is distributed, and which devices hold it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Type {
+    pub axes: Vec<Axis>,
+    pub placement: Placement,
+    /// `@node:0`: only the devices at these coordinates hold the value. Empty means all devices.
+    pub owner: Vec<Coord>,
+}
+
+/// One axis of a type: `kv:8/(node·chip⟨4⟩)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Axis {
+    pub name: Name,
+    pub size: Size,
+    /// The digits that split this axis, most significant first. Empty means not split.
+    pub split: Vec<Digit>,
+}
+
+impl Axis {
+    pub(crate) fn is_padded(&self) -> bool {
+        matches!(self.size, Size::Padded { .. })
+    }
+
+    /// Neither split nor padded.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.split.is_empty() && !self.is_padded()
+    }
+}
+
+/// Size of an axis (of the whole axis, before splitting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Size {
+    /// An axis written without a size: `tok`.
+    Unknown,
+    /// `ffn:16`.
+    Exact(usize),
+    /// `ffn:16▹18{0}`: the actual size 16 padded to 18 with the value 0.
+    Padded { actual: usize, to: usize, value: u64 },
+}
+
+/// A topology level (`chip`), or one digit of a level that is used as several (`chip⟨4⟩`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Digit {
+    pub level: Name,
+    /// The n of `⟨n⟩`. `None` means the whole level.
+    pub part: Option<usize>,
+}
+
+/// One device coordinate: `node:0`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Coord {
+    pub digit: Digit,
+    pub index: usize,
+}
+
+/// Distribution state other than splits, written after the axes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// `^`: whole on every digit.
+    Full,
+    /// `+node ^chip`: only the digits listed. Empty means no tail: just the piece described by the splits.
+    Marks(Vec<Mark>),
+}
+
+/// One mark of a tail: `+node` or `^chip`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub kind: MarkKind,
+    pub digit: Digit,
+}
+
+/// The kind of a [`Mark`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkKind {
+    /// `^d`: whole (replicated) over d.
+    Replicated,
+    /// `+d`: a partial sum over d.
+    Partial,
+}
+
+/// A value that an instruction reads: `x[tok, hidden/chip]`, or only `x`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Operand {
+    pub value: ValueName,
+    pub axes: Vec<OperandAxis>,
+}
+
+/// One axis of an operand, with the digits that split the part being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperandAxis {
+    pub name: Name,
+    pub split: Vec<Digit>,
+}
+
+/// The group that `group=` names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReduceGroup {
+    /// `chip`: the whole level.
+    Level(Name),
+    /// `chip[{0 1}{2 3}]`: one stage within a level, as groups of device numbers of that level.
+    Stage { level: Name, sets: Vec<Vec<usize>> },
+}
+
+/// How a reduction combines values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReduceOp {
+    /// Addition.
+    Sum,
+}
+
+/// The coordinates between which a `send` moves along one digit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hop {
+    pub digit: Digit,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Range condition on the new axis made by a rename. There are two ways to write it and both are kept as written (whether to merge them is undecided).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Range {
+    /// `{tok → t:tok ≤ tok}`.
+    UpTo(Bound),
+    /// `{tok → t:tok | same req(tok, t) ∧ t ≤ tok}`.
+    Where(Vec<Cond>),
+}
+
+/// One condition of [`Range::Where`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cond {
+    /// `same req(tok, t)`: positions on the two axes belong to the same `dim`. `new_first` means it was written `(t, tok)`.
+    Same { dim: Name, new_first: bool },
+    /// `t ≤ tok`.
+    UpTo(Bound),
+}
+
+/// The upper end of a range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    /// `tok`.
+    Axis(Name),
+    /// `slot[tok]`: a table looked up by an axis.
+    Table { table: Name, axis: Name },
+}
+
+impl Instr {
+    /// All results, in the order of the text.
+    pub fn outs(&self) -> impl Iterator<Item = &Value> + Clone {
+        std::iter::once(&self.out).chain(&self.more)
+    }
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Display for BinaryName {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}

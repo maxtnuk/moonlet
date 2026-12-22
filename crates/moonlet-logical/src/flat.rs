@@ -1,0 +1,148 @@
+//! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
+//! what a compiler reads to place the computations on devices.
+
+use crate::print::head;
+use std::fmt::{self, Display, Formatter};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Flat {
+    /// Axes whose size is not a number, and the text that describes it.
+    pub symbolic: Vec<(String, String)>,
+    /// A function that is repeated stands before the one that repeats it.
+    pub functions: Vec<FlatFunction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlatFunction {
+    pub name: String,
+    pub inputs: Vec<FlatInput>,
+    pub steps: Vec<Step>,
+    pub returns: Vec<String>,
+}
+
+/// A tensor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Value {
+    pub name: String,
+    /// The axes and their sizes. `None` if the size is not known.
+    pub axes: Vec<(String, Option<usize>)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlatInput {
+    pub value: Value,
+    /// Where it comes from in the logical file: `p.layers.attn.q`.
+    pub path: String,
+    /// If it is only one entry of the weights at that path: which one.
+    pub entry: Option<(String, usize)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    /// One, except for operations with several results.
+    pub outputs: Vec<Value>,
+    pub compute: Compute,
+    /// The layer this step was written out for, if layers were written out one by one: `("layer", 3)`.
+    pub layers: Vec<(String, usize)>,
+}
+
+/// What a step computes from the values it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Compute {
+    Contract { left: String, right: String, over: Vec<String> },
+    Mul(String, String),
+    Add(String, String),
+    /// An operation of [`crate::ops`].
+    Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)> },
+    Rename { input: String, from: String, to: String, until: Option<Until>, same: Option<String> },
+    /// One entry of an axis.
+    Entry { input: String, axis: String, index: usize },
+    Lookup { table: String, axis: String, ids: String },
+    Update { table: String, axis: String, ids: String, value: String },
+    /// Calls `function` once per entry of `axis`. The first argument is `first` in entry 0 and then the result of the
+    /// entry before. Of an input with this axis, each call gets its own entry. The output has all results.
+    Repeat { function: String, axis: String, first: String, args: Vec<String> },
+}
+
+/// `new axis <= axis` or `new axis <= value[axis]`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Until {
+    Axis(String),
+    Entry { value: String, axis: String },
+}
+
+/// The text form, in the older symbols (`·[a]`, `⊙`, `→`). [`crate::File::parse`] reads it as well.
+impl Display for Flat {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        self.symbolic.iter().try_for_each(|(a, s)| writeln!(f, "dim {a} : {s}"))?;
+        for (n, g) in self.functions.iter().enumerate() {
+            if n > 0 || !self.symbolic.is_empty() {
+                writeln!(f)?;
+            }
+            write!(f, "{g}")?;
+        }
+        Ok(())
+    }
+}
+
+impl Display for FlatFunction {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let inputs: Vec<_> = self.inputs.iter().map(|i| i.value.to_string()).collect();
+        writeln!(f, "{}", head(&self.name, &inputs, ":"))?;
+        self.steps.iter().try_for_each(|s| writeln!(f, "  {s}"))?;
+        writeln!(f, "  return {}", self.returns.join(", "))
+    }
+}
+
+/// `x : {tok:8, hidden:4}`
+impl Display for Value {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let axes: Vec<_> = self.axes.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect();
+        write!(f, "{} : {{{}}}", self.name, axes.join(", "))
+    }
+}
+
+impl Display for Step {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let names: Vec<_> = self.outputs.iter().map(|v| v.name.as_str()).collect();
+        write!(f, "{} = ", names.join(", "))?;
+        match &self.compute {
+            Compute::Contract { left, right, over } => write!(f, "{left} ·[{}] {right}", over.join(", "))?,
+            Compute::Mul(a, b) => write!(f, "{a} ⊙ {b}")?,
+            Compute::Add(a, b) => write!(f, "{a} + {b}")?,
+            // the one operation with a symbol of its own
+            Compute::Op { name, input, axis: Some(a), .. } if name == "rotate_half" => write!(f, "{input}⟨π {a}⟩")?,
+            Compute::Op { name, input, axis: Some(a), new_axis: None } => write!(f, "{name} over {a} ({input})")?,
+            Compute::Op { name, input, axis, new_axis } => {
+                write!(f, "{name}({input}")?;
+                axis.iter().try_for_each(|a| write!(f, ", over={a}"))?;
+                new_axis.iter().try_for_each(|(a, n)| write!(f, ", k={a}:{n}"))?;
+                write!(f, ")")?;
+            }
+            Compute::Rename { input, from, to, until, same } => {
+                let until = until.as_ref().map(|u| match u {
+                    Until::Axis(a) => a.clone(),
+                    Until::Entry { value, axis } => format!("{value}[{axis}]"),
+                });
+                write!(f, "rename {input} {{{from} → {to}")?;
+                match (same, until) {
+                    (None, None) => {}
+                    (None, Some(u)) => write!(f, ":{from} ≤ {u}")?,
+                    (Some(s), None) => write!(f, ":{from} | same {s}({from}, {to})")?,
+                    (Some(s), Some(u)) => write!(f, ":{from} | same {s}({from}, {to}) ∧ {to} ≤ {u}")?,
+                }
+                write!(f, "}}")?;
+            }
+            Compute::Entry { input, axis, index } => write!(f, "{input}[{axis}={index}]")?,
+            Compute::Lookup { table, axis, ids } => write!(f, "{table}[{axis} = {ids}]")?,
+            Compute::Update { table, axis, ids, value } => write!(f, "{table}[{axis} = {ids} ← {value}]")?,
+            Compute::Repeat { function, axis, first, args } => {
+                write!(f, "{function}(shift({}, {axis}, +1, fill={first})", names.join(", "))?;
+                args.iter().try_for_each(|a| write!(f, ", {a}"))?;
+                write!(f, ")")?;
+            }
+        }
+        let layers: Vec<_> = self.layers.iter().map(|(a, n)| format!("{a}={n}")).collect();
+        if layers.is_empty() { Ok(()) } else { write!(f, "  # {}", layers.join(" ")) }
+    }
+}

@@ -1,0 +1,164 @@
+//! The definitions of `sort` and `top_k` against what is computed, and whole runs with one process per device against the
+//! undivided computation. The latter is written here a second time, in another way.
+
+use moonlet::Op;
+use moonlet_runtime::{check_rules, npy, random, Kernels, Outcome, Tensor};
+use sort_top_k::{backend, emitters};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// `moonlet` of the workspace around this example.
+fn moonlet(args: &[&str]) -> String {
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+    let out = Command::new(env!("CARGO")).args(["run", "--quiet", "--manifest-path", manifest, "--bin", "moonlet", "--"]).args(args).output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap();
+    assert!(out.status.success(), "moonlet {args:?}: {text}");
+    text
+}
+
+fn system(name: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("systems/{name}.ir"))).unwrap()
+}
+
+/// How many cells of the line are smaller, or equal and before cell `i`: its place in ascending order.
+fn place(line: &[f64], i: usize) -> usize {
+    (0..line.len()).filter(|&j| line[j] < line[i] || line[j] == line[i] && j < i).count()
+}
+
+/// Sorts every row of a matrix.
+fn sorted(x: &Tensor) -> Tensor {
+    let n = x.shape()[1];
+    let mut y = Tensor::full(x.shape().to_vec(), f64::NAN);
+    for (row, line) in x.data().chunks(n).enumerate() {
+        (0..n).for_each(|i| y.data_mut()[row * n + place(line, i)] = line[i]);
+    }
+    y
+}
+
+/// The k largest values of every row, and their indices.
+fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
+    let (rows, n) = (x.shape()[0], x.shape()[1]);
+    let [mut v, mut at] = [(); 2].map(|_| Tensor::full(vec![rows, k], f64::NAN));
+    for (row, line) in x.data().chunks(n).enumerate() {
+        for i in 0..n {
+            let before = (0..n).filter(|&j| line[j] > line[i] || line[j] == line[i] && j < i).count();
+            if before < k {
+                v.data_mut()[row * k + before] = line[i];
+                at.data_mut()[row * k + before] = i as f64;
+            }
+        }
+    }
+    [v, at]
+}
+
+/// Runs a system on four processes, split with `moonlet split`, and compares with `want`. With `build`, the devices are the
+/// executables made from generated source.
+fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
+    std::fs::write(at("system.ir"), text).unwrap();
+    npy::write(&dir.join("inputs/x.npy"), x).unwrap();
+    moonlet(&["check", &at("system.ir")]);
+    moonlet(&["split", &at("system.ir"), "-o", &at("parts")]);
+    let device = format!("chip={}", env!("CARGO_BIN_EXE_sort-top-k"));
+    let (parts, inputs, results) = (at("parts"), at("inputs"), at("results"));
+    let mut args = vec!["run", &parts, "--inputs", &inputs, "--results", &results];
+    let built = at("built");
+    if build {
+        executables(&dir.join("parts"), &dir.join("built"));
+        args.extend(["--built", &built]);
+    } else {
+        args.extend(["--device-program", &device]);
+    }
+    let said = moonlet(&args);
+    assert!(said.starts_with("4 devices, one process each"), "{said}");
+    let y = npy::read(&dir.join(format!("results/{returns}.npy")), want.shape()).unwrap();
+    assert!(y.same_bits(want), "{name}: {y:?}\ninstead of {want:?}");
+}
+
+fn executables(parts: &Path, out: &PathBuf) {
+    let files = moonlet_device::read_folder(parts.to_str().unwrap()).unwrap();
+    let sources = moonlet_codegen::sources_with(&files, &emitters()).unwrap();
+    let library = moonlet_codegen::Library::find(None).unwrap();
+    std::fs::create_dir(out).unwrap();
+    moonlet_codegen::build(&sources, &library, out).unwrap();
+}
+
+/// Few different values, so that many are equal.
+fn coarse(shape: &[usize], seed: u64) -> Tensor {
+    let x = random(shape, seed);
+    Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 3.0).round() + 0.0).collect())
+}
+
+/// For `top-k-split-…`: the axis that is split, and the shape of x.
+const INPUTS: [(&str, [usize; 2]); 2] = [("tok", [8, 6]), ("expert", [5, 8])];
+
+#[test]
+fn sort_on_four_processes() {
+    for (name, shape) in [("sort-split-tok", [8, 6]), ("sort-split-hidden", [5, 8])] {
+        for (seed, x) in [(1, random(&shape, 1)), (2, coarse(&shape, 2))] {
+            run(&format!("{name}-{seed}"), &system(name), &x, "y", &sorted(&x), false);
+        }
+    }
+}
+
+#[test]
+fn top_k_on_four_processes() {
+    for ((axis, shape), k) in INPUTS.into_iter().zip([2, 3]) {
+        for (seed, x) in [(1, random(&shape, 1)), (2, coarse(&shape, 2))] {
+            let [v, i] = largest(&x, k);
+            let text = system(&format!("top-k-split-{axis}"));
+            run(&format!("top-k-{axis}-v-{seed}"), &text, &x, "v", &v, false);
+            run(&format!("top-k-{axis}-i-{seed}"), &text.replace("return v", "return i"), &x, "i", &i, false);
+        }
+    }
+}
+
+#[test]
+fn executables_on_four_processes() {
+    let x = coarse(&[8, 6], 3);
+    run("built-sort", &system("sort-split-tok"), &x, "y", &sorted(&x), true);
+    run("built-top-k", &system("top-k-split-tok").replace("return v", "return i"), &x, "i", &largest(&x, 2)[1], true);
+}
+
+/// What the devices compute alone, put together as the definition says, is the undivided result.
+#[test]
+fn the_rules_are_right() {
+    // only a program that reads lines without a file has to register them
+    for def in [sort_top_k::SORT, sort_top_k::TOP_K] {
+        moonlet::ops::register(def.parse::<moonlet::OpDef>().unwrap()).unwrap();
+    }
+    for op in ["sort x[tok, hidden, z] over=hidden", "top_k x[tok, hidden, z] over=hidden k=best:2"] {
+        let op: Op = op.parse().unwrap();
+        let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2}".parse().unwrap(), random(&[4, 6, 2], 5))], &backend()).unwrap();
+        let split: Vec<_> = tried.iter().filter(|t| t.outcome == Outcome::Same).map(|t| (t.axis.as_str(), t.devices)).collect();
+        assert_eq!(split, [("tok", 2), ("tok", 4), ("z", 2)]);
+        assert!(tried.iter().all(|t| (t.axis.as_str() == "hidden") == matches!(t.outcome, Outcome::Refused(_))));
+    }
+}
+
+/// A sort whose definition says that every piece of the sorted axis can be sorted alone.
+#[test]
+fn a_wrong_rule_is_found() {
+    let wrong: moonlet::OpDef = "piecewise_sort x{*, over} → {*, over} keep over".parse().unwrap();
+    moonlet::ops::register(wrong.clone()).unwrap();
+    let mut backend = Kernels::new("test");
+    backend.add_fn(wrong, |_, x| Ok(vec![sort_top_k::sort(x[0], 1)])).unwrap();
+    let op: Op = "piecewise_sort x[tok, hidden] over=hidden".parse().unwrap();
+    let e = check_rules(&op, &[("{tok:4, hidden:6}".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err();
+    assert!(e.starts_with("hidden split over 2 devices"), "{e}");
+}
+
+/// The standard backend does not know the instructions, and says so before any device starts.
+#[test]
+fn other_backends_refuse_before_the_run() {
+    let files = moonlet_split::split(&system("top-k-split-tok")).unwrap();
+    let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
+    let missing = moonlet_runtime::unsupported(&program, 0, &moonlet_cpu::Cpu);
+    assert!(missing.len() == 1 && missing[0].contains("chip:t1: top_k"), "{missing:?}");
+    let e = moonlet_codegen::sources(&files).unwrap_err();
+    assert!(e.contains("chip:t1: top_k") && e.contains("not implemented"), "{e}");
+    assert!(moonlet_runtime::unsupported(&program, 0, &backend()).is_empty());
+}

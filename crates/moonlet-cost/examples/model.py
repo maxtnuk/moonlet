@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Example of a cost model without Rust: reads only the JSON of `moonlet-cost --facts`. All times are estimates.
+
+  moonlet-cost --elem-bytes 2 --facts a.ir b.ir | python3 examples/model.py
+"""
+import json
+import sys
+
+LATENCY = 1e-6  # illustrative value, in seconds
+
+
+def comm(f):
+    """Latency + ring bytes × sharing ÷ bandwidth. None if it cannot be determined."""
+    k = f["group_size"]
+    ring = {"all_reduce": 2 * (k - 1) / k * f["bytes_in"], "all_gather": (k - 1) / k * f["bytes_out"], "send": f["bytes_in"]}
+    if f["kind"] not in ring or any(link["bw"] is None for link in f["links"]):
+        return None
+    return LATENCY + max((ring[f["kind"]] * link["sharing"] / (link["bw"] * 1e9) for link in f["links"]), default=0)
+
+
+for file in json.load(sys.stdin)["files"]:
+    times = [(i["at"], comm(i["comm"])) for i in file["instrs"] if "comm" in i]
+    print(file["file"])
+    for at, t in times:
+        print(f"  {at}  " + ("no time" if t is None else f"estimate {t:.6e} s"))
+    print(f"  communication total  estimate {sum(t for _, t in times if t is not None):.6e} s ({sum(t is None for _, t in times)} without a time)")

@@ -1,0 +1,18 @@
+[package]
+name = "moonlet-cost"
+description = "Per-instruction facts (bytes, multiplications, links used) from Moonlet IR, and estimated times from a cost model you supply"
+readme = "README.md"
+keywords = ["ir", "cost-model", "tensor", "distributed", "network"]
+categories = ["compilers", "simulation"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moonlet.workspace = true
+
+[[bin]]
+name = "moonlet-cost"
+path = "src/main.rs"

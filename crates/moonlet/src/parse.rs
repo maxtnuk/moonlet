@@ -1,0 +1,518 @@
+//! Reading IR text. Anything not in canonical form is an error; the crate documentation says why.
+
+use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Op, OpDef, Pattern, Slot, Var, REST};
+use crate::rule::Rule;
+use crate::sections::{Group, Head, Span};
+use crate::system::Placed;
+use crate::types::*;
+use std::fmt;
+use std::sync::Arc;
+use winnow::combinator::{alt, cut_err, delimited, eof, opt, peek, preceded, repeat, separated, terminated};
+use winnow::error::{AddContext, ErrMode, ParserError};
+use winnow::prelude::*;
+use winnow::seq;
+use winnow::stream::Stream;
+use winnow::token::take_while;
+
+/// A read error: where, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseError {
+    pub file: String,
+    /// From 1. 0 if no single line is to blame, for example when two lines of a topology do not fit together.
+    pub line: usize,
+    /// From 1, counted in characters. 0 if the error is about the whole line, or there is no line.
+    pub column: usize,
+    pub reason: String,
+    /// The rule of `SPEC.md` that is broken. `None` for text that no rule covers, such as device programs.
+    pub rule: Option<Rule>,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}:{}:", self.file, self.line)?;
+        if self.column > 0 {
+            write!(f, "{}:", self.column)?;
+        }
+        write!(f, " {}", self.reason)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+impl std::str::FromStr for Instr {
+    /// The reason only. [`crate::System::parse`] adds the file, line and column.
+    type Err = String;
+    /// Reads an instruction without its binary. [`Placed`] reads a whole line. Knows the default table, [`ops::known`].
+    fn from_str(line: &str) -> Result<Instr, String> {
+        read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)
+    }
+}
+
+impl std::str::FromStr for Op {
+    type Err = String;
+    /// Reads an instruction without its name and result: `sort x[tok, hidden] over=hidden`.
+    fn from_str(text: &str) -> Result<Op, String> {
+        read(text, op(&ops::known(), &[])).map_err(|e| e.reason)
+    }
+}
+
+impl std::str::FromStr for Type {
+    type Err = String;
+    fn from_str(text: &str) -> Result<Type, String> {
+        read(text, ty).map_err(|e| e.reason)
+    }
+}
+
+impl std::str::FromStr for ValueName {
+    type Err = String;
+    fn from_str(s: &str) -> Result<ValueName, String> {
+        read(s, value_name).map_err(|e| e.reason)
+    }
+}
+
+// ---------------- errors ----------------
+
+/// What is wrong with one line.
+pub(crate) struct Broken {
+    pub(crate) rule: Rule,
+    /// From 1, in characters. 0 if the error is about the whole line.
+    pub(crate) column: usize,
+    pub(crate) reason: String,
+}
+
+/// The error inside the parsers. Trying an alternative makes one and throws it away, so it holds no formatted text;
+/// [`read`] adds the column and the text found.
+#[derive(Debug)]
+pub(crate) struct Fail {
+    /// Bytes from the place of the error to the end of the line.
+    left: usize,
+    rule: Rule,
+    why: Why,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Why {
+    /// Named by a parser around the one that failed.
+    Unnamed,
+    Text(&'static str),
+    Item(&'static str),
+    Field(&'static str),
+    /// The arrow after the fields of this instruction.
+    Arrow(&'static str),
+    /// Well formed, but not allowed.
+    Not(String),
+}
+
+pub(crate) type Res<T> = ModalResult<T, Fail>;
+
+impl<'a> ParserError<&'a str> for Fail {
+    type Inner = Fail;
+    fn from_input(i: &&'a str) -> Fail {
+        Fail { left: i.len(), rule: Rule::F1, why: Why::Unnamed }
+    }
+    fn into_inner(self) -> Result<Fail, Fail> {
+        Ok(self)
+    }
+}
+
+/// The innermost name stays.
+impl<'a> AddContext<&'a str, Why> for Fail {
+    fn add_context(mut self, _: &&'a str, _: &<&'a str as Stream>::Checkpoint, why: Why) -> Fail {
+        if let Why::Unnamed = self.why {
+            self.why = why;
+        }
+        self
+    }
+}
+
+/// An error at `at`, the rest of the line from there.
+pub(crate) fn not<T>(at: &str, rule: Rule, reason: String) -> Res<T> {
+    Err(ErrMode::Cut(Fail { left: at.len(), rule, why: Why::Not(reason) }))
+}
+
+fn under<'a, T>(rule: Option<Rule>, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, T, ErrMode<Fail>> {
+    item.map_err(move |e: ErrMode<Fail>| e.map(|f| Fail { rule: rule.unwrap_or(f.rule), ..f }))
+}
+
+/// Reads a whole line with `item`.
+pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> Result<T, Broken> {
+    terminated(item, eof.context(Why::Item("end of line"))).parse(line).map_err(|e| {
+        let Fail { left, rule, why } = e.into_inner();
+        let (before, rest) = line.split_at(line.len() - left);
+        let found = match rest.char_indices().nth(40) {
+            _ if rest.is_empty() => "end of line".to_string(),
+            Some((i, _)) => format!("'{}…'", rest[..i].escape_debug()),
+            None => format!("'{}'", rest.escape_debug()),
+        };
+        let reason = match why {
+            Why::Unnamed => format!("unexpected {found}"),
+            Why::Text(t) => format!("expected '{t}', found {found}"),
+            Why::Item(t) => format!("expected {t}, found {found}"),
+            Why::Field(key) => format!("missing field {key} (before {found})"),
+            Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
+            Why::Not(reason) => reason,
+        };
+        Broken { rule, column: before.chars().count() + 1, reason }
+    })
+}
+
+// ---------------- pieces ----------------
+// The first character decides between alternatives, so once `after` or `list` has seen its literal, errors are final.
+
+/// Exactly this text.
+pub(crate) fn text<'a>(t: &'static str) -> impl Parser<&'a str, &'a str, ErrMode<Fail>> {
+    t.context(Why::Text(t))
+}
+
+/// `item` if `start` comes next.
+pub(crate) fn after<'a, T>(start: &'static str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, Option<T>, ErrMode<Fail>> {
+    opt(preceded(start, cut_err(item)))
+}
+
+/// One or more items separated by `sep`.
+pub(crate) fn list<'a, T>(sep: &'static str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, Vec<T>, ErrMode<Fail>> {
+    separated(1.., cut_err(item), sep)
+}
+
+/// Zero or more items separated by `, `, up to `close`.
+fn list0<'a, T>(close: &'static str, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, Vec<T>, ErrMode<Fail>> {
+    alt((close.map(|_| vec![]), terminated(list(", ", item), text(close))))
+}
+
+pub(crate) fn name<'a>(what: &'static str) -> impl Parser<&'a str, Name, ErrMode<Fail>> {
+    take_while(1.., Name::allows).verify_map(Name::new).context(Why::Item(what))
+}
+
+fn axis_name(i: &mut &str) -> Res<Name> {
+    name("axis name").parse_next(i)
+}
+
+/// A number without leading zeros.
+pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
+    let at = *i;
+    let digits = take_while(1.., '0'..='9').verify(|s: &str| s == "0" || !s.starts_with('0'));
+    let s = digits.context(Why::Item("a number")).parse_next(i)?;
+    s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
+}
+
+/// The value of the field that starts with `key` (` axis=`).
+fn field<'a, T>(key: &'static str, value: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, T, ErrMode<Fail>> {
+    preceded(key.context(Why::Field(key.trim_start())), value)
+}
+
+fn reduce_op(i: &mut &str) -> Res<ReduceOp> {
+    let at = *i;
+    match name("op").parse_next(i)?.as_str() {
+        "sum" => Ok(ReduceOp::Sum),
+        x => not(at, Rule::AR3, format!("unknown op={x}")),
+    }
+}
+
+fn layer(i: &mut &str) -> Res<Option<usize>> {
+    after("@", num).parse_next(i)
+}
+
+fn instr_id(i: &mut &str) -> Res<InstrId> {
+    seq!(InstrId { name: name("instruction name"), layer: layer }).parse_next(i)
+}
+
+pub(crate) fn binary_name(i: &mut &str) -> Res<BinaryName> {
+    take_while(1.., |c| Name::allows(c) || c == '.').verify_map(BinaryName::new).context(Why::Item("a binary name")).parse_next(i)
+}
+
+fn instr_ref(i: &mut &str) -> Res<InstrRef> {
+    let mut section = opt(terminated(take_while(1.., Name::allows).verify_map(Name::new), "/"));
+    seq!(InstrRef { section: section, binary: binary_name, _: text(":"), id: instr_id }).parse_next(i)
+}
+
+pub(crate) fn value_name(i: &mut &str) -> Res<ValueName> {
+    let suffix = repeat(0.., preceded(".", cut_err(name("value name suffix"))));
+    (name("value name"), layer, suffix).map(|(base, layer, suffix)| ValueName { base, layer, suffix }).parse_next(i)
+}
+
+pub(crate) fn digit(i: &mut &str) -> Res<Digit> {
+    seq!(Digit { level: name("level name"), part: after("⟨", terminated(num, text("⟩"))) }).parse_next(i)
+}
+
+fn coord(i: &mut &str) -> Res<Coord> {
+    seq!(Coord { digit: digit, _: text(":"), index: num }).parse_next(i)
+}
+
+fn split(i: &mut &str) -> Res<Vec<Digit>> {
+    let at = *i;
+    if let Some(digits) = after("/(", terminated(list("·", digit), text(")"))).parse_next(i)? {
+        return match &digits[..] {
+            [d] => not(at, Rule::F1, format!("a single digit is written without parentheses: /({d})")),
+            _ => Ok(digits),
+        };
+    }
+    Ok(after("/", digit).parse_next(i)?.into_iter().collect())
+}
+
+fn axis(i: &mut &str) -> Res<Axis> {
+    let padded = (num, text("{"), num, text("}")).map(|(to, _, value, _)| (to, value));
+    let size = after(":", (num, after("▹", padded))).map(|s| match s {
+        None => Size::Unknown,
+        Some((n, None)) => Size::Exact(n),
+        Some((actual, Some((to, value)))) => Size::Padded { actual, to, value },
+    });
+    (axis_name, size, split).map(|(name, size, split)| Axis { name, size, split }).parse_next(i)
+}
+
+fn ty(i: &mut &str) -> Res<Type> {
+    // a single ` ^` or a list of marks; two spaces precede after, and `, ` another result, so they cannot be confused
+    let full = terminated(" ^", peek(alt((eof, " ", ",")))).value(Placement::Full);
+    let kind = alt((" ^".value(MarkKind::Replicated), " +".value(MarkKind::Partial)));
+    let marks = repeat(0.., (kind, cut_err(digit)).map(|(kind, digit)| Mark { kind, digit })).map(Placement::Marks);
+    let owner = repeat(0.., preceded(" @", cut_err(coord)));
+    let (_, axes, placement, owner) = (text("{"), list0("}", axis), alt((full, marks)), owner).parse_next(i)?;
+    Ok(Type { axes, placement, owner })
+}
+
+fn operand(i: &mut &str) -> Res<Operand> {
+    let axis = |i: &mut _| seq!(OperandAxis { name: axis_name, split: split }).parse_next(i);
+    seq!(Operand { value: value_name, _: text("["), axes: list0("]", axis) }).parse_next(i)
+}
+
+/// `prep on cpu[0]`: what follows `program`.
+pub(crate) fn head(i: &mut &str) -> Res<Head> {
+    let span = |i: &mut _| (num, after("..", num)).map(|(lo, hi)| hi.map_or(Span::One(lo), |hi| Span::Range(lo, hi))).parse_next(i);
+    let mut index = delimited(text("["), list(", ", span), text("]"));
+    let mut on = seq!(Group { kind: name("a kind of device"), index: index });
+    seq!(Head { name: name("the name of the program"), _: text(" on "), on: on }).parse_next(i)
+}
+
+// ---------------- instructions ----------------
+
+/// `chip:ld1: load …`: an instruction line. `file` are the definitions of the file.
+pub(crate) fn placed<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Placed, ErrMode<Fail>> {
+    move |i: &mut &'a str| seq!(Placed { binary: binary_name, _: text(":"), instr: instr(known, file) }).parse_next(i)
+}
+
+fn instr<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Instr, ErrMode<Fail>> {
+    move |i: &mut &'a str| {
+        let (id, _) = (instr_id, text(": ")).parse_next(i)?;
+        let op = op(known, file).parse_next(i)?;
+        " → ".context(Why::Arrow(op.mnemonic())).parse_next(i)?;
+        let out = value(i)?;
+        let more = (1..op.results()).map(|_| preceded(text(", "), value).parse_next(i)).collect::<Res<_>>()?;
+        let after = after("  after(", terminated(list(", ", instr_ref), text(")"))).parse_next(i)?.unwrap_or_default();
+        Ok(Instr { id, op, out, more, after })
+    }
+}
+
+fn value(i: &mut &str) -> Res<Value> {
+    seq!(Value { name: value_name, _: text(" : "), ty: ty }).parse_next(i)
+}
+
+fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op, ErrMode<Fail>> {
+    move |i: &mut &'a str| {
+        let at = *i;
+        let (word, _) = (name("instruction"), text(" ")).parse_next(i)?;
+        let of_file = || file.iter().find(|d| d.name() == word.as_str()).map(|d| d.clone() as Arc<dyn Instruction>);
+        match known.find(word.as_str()).or_else(of_file) {
+            Some(def) => fields(def, i),
+            None => not(at, Rule::F2, ops::unknown(word.as_str())),
+        }
+    }
+}
+
+/// The operands and attributes that the syntax of an instruction says.
+fn fields(def: Arc<dyn Instruction>, i: &mut &str) -> Res<Op> {
+    let (at, s) = (*i, def.syntax());
+    let mut operands = vec![];
+    for k in 0..s.operands {
+        if k > 0 {
+            text(", ").parse_next(i)?;
+        }
+        operands.push(if s.bare { value_name.map(|value| Operand { value, axes: vec![] }).parse_next(i)? } else { operand(i)? });
+    }
+    text(s.tail).parse_next(i)?;
+    let attrs = s.attrs.iter().map(|a| under(a.rule, |i: &mut _| attr(a, i)).parse_next(i)).collect::<Res<_>>()?;
+    Op::of(def, operands, attrs).or_else(|e| not(at, Rule::F1, e))
+}
+
+fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
+    match a.kind {
+        AttrKind::Coords => return after(a.text, list(",", coord)).map(|at| Attr::Coords(at.unwrap_or_default())).parse_next(i),
+        AttrKind::Hops => return hops(i).map(Attr::Hops),
+        _ if a.key.is_empty() => text(a.text).void().parse_next(i)?,
+        _ => field(a.text, winnow::combinator::empty).parse_next(i)?,
+    }
+    match a.kind {
+        AttrKind::Axis => name(a.key).map(Attr::Axis).parse_next(i),
+        AttrKind::Axes => list(",", axis_name).map(Attr::Axes).parse_next(i),
+        AttrKind::NewAxis => (axis_name, text(":"), num).map(|(name, _, size)| Attr::NewAxis { name, size }).parse_next(i),
+        AttrKind::Number => num.map(Attr::Number).parse_next(i),
+        AttrKind::Resize => (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to }).parse_next(i),
+        AttrKind::Renaming => renaming(i),
+        AttrKind::Level => name(a.key).map(|l| Attr::Group(ReduceGroup::Level(l))).parse_next(i),
+        AttrKind::LevelOrStage => level_or_stage(a.key, i).map(Attr::Group),
+        AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),
+        AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
+        AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
+        AttrKind::Coords | AttrKind::Hops => unreachable!("read above"),
+    }
+}
+
+/// The text of a definition: `sort x{*, over} → {*, over} whole over`.
+pub(crate) fn op_def(i: &mut &str) -> Res<OpDef> {
+    let at = *i;
+    let key = |what| name(what).map(|n: Name| ops::keep(n.as_str()));
+    let (op, _) = (key("the name of an instruction"), text(" ")).parse_next(i)?;
+    let operands = list(", ", |i: &mut _| seq!(Slot { name: name("the name of an operand"), pattern: pattern }).parse_next(i)).parse_next(i)?;
+    let mut numbers = vec![];
+    while !i.starts_with(" →") {
+        numbers.push(delimited(text(" "), key("the name of a number"), text("=number")).parse_next(i)?);
+    }
+    text(" → ").parse_next(i)?;
+    let results = list(", ", pattern).parse_next(i)?;
+    let clauses = after(" ", list(", ", clause)).parse_next(i)?.unwrap_or_default();
+    OpDef::build(op, operands, numbers, results, clauses).or_else(|e| not(at, Rule::F2, e))
+}
+
+fn pattern(i: &mut &str) -> Res<Pattern> {
+    let var = |i: &mut _| (name("the name of an axis"), opt("...")).map(|(n, many)| Var { key: ops::keep(n.as_str()), many: many.is_some() }).parse_next(i);
+    text("{").parse_next(i)?;
+    let rest = opt(REST).parse_next(i)?.is_some();
+    if rest && opt("}").parse_next(i)?.is_some() {
+        return Ok(Pattern { rest, axes: vec![] });
+    }
+    if rest {
+        text(", ").parse_next(i)?;
+        return terminated(list(", ", var), text("}")).map(|axes| Pattern { rest, axes }).parse_next(i);
+    }
+    list0("}", var).map(|axes| Pattern { rest, axes }).parse_next(i)
+}
+
+/// `whole over`, `sum *` or `k ≤ over`.
+fn clause(i: &mut &str) -> Res<Clause> {
+    let at = *i;
+    let word = name("a rule").parse_next(i)?;
+    if let Some(old) = after(" ≤ ", name("the name of an axis")).parse_next(i)? {
+        return Ok(Clause::Replaces { new: ops::keep(word.as_str()), old: ops::keep(old.as_str()) });
+    }
+    let rule = match word.as_str() {
+        "keep" => AxisRule::Keep,
+        "sum" => AxisRule::Sum,
+        "whole" => AxisRule::Whole,
+        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, or '<new axis> ≤ <axis>', found '{x}'")),
+    };
+    text(" ").parse_next(i)?;
+    alt((REST.value(REST), name("the name of an axis").map(|n| ops::keep(n.as_str())))).map(|key| Clause::Rule(rule, key)).parse_next(i)
+}
+
+fn level_or_stage(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {
+    let level = name(key).parse_next(i)?;
+    let at = *i;
+    let set = delimited("{", cut_err(list(" ", num)), cut_err(text("}")));
+    let sets: Option<Vec<_>> = after("[", repeat(0.., set)).parse_next(i)?;
+    match sets {
+        None => Ok(ReduceGroup::Level(level)),
+        Some(sets) if sets.is_empty() => not(at, Rule::F1, format!("{key}={level}[…] has no groups")),
+        Some(sets) => text("]").value(ReduceGroup::Stage { level, sets }).parse_next(i),
+    }
+}
+
+/// ` group=pod·node from=0·1 to=1·0`.
+fn hops(i: &mut &str) -> Res<Vec<Hop>> {
+    let at = i.trim_start();
+    let digits = field(" group=", list("·", digit)).parse_next(i)?;
+    let from: Vec<usize> = field(" from=", list("·", num)).parse_next(i)?;
+    let to: Vec<usize> = field(" to=", list("·", num)).parse_next(i)?;
+    if from.len() != digits.len() || to.len() != digits.len() {
+        return not(at, Rule::F1, format!("group, from and to of send have different lengths ({}, {}, {})", digits.len(), from.len(), to.len()));
+    }
+    Ok(digits.into_iter().zip(from).zip(to).map(|((digit, from), to)| Hop { digit, from, to }).collect())
+}
+
+fn renaming(i: &mut &str) -> Res<Attr> {
+    if opt("{").parse_next(i)?.is_none() {
+        let (from, _, to) = (axis_name, text("→"), axis_name).parse_next(i)?;
+        return Ok(Attr::Renaming { from, to, range: None });
+    }
+    let (from, _, to, _) = (axis_name, text(" → "), axis_name, text(":")).parse_next(i)?;
+    let at = *i;
+    let of = axis_name(i)?;
+    if of != from {
+        return not(at, Rule::F1, format!("the new axis {to} takes its size from {of}, but the renamed axis is {from}"));
+    }
+    let range = match after(" ≤ ", bound).parse_next(i)? {
+        Some(b) => Range::UpTo(b),
+        None => {
+            text(" | ").parse_next(i)?;
+            let at = *i;
+            let conds = list(" ∧ ", |i: &mut _| cond(&from, &to, i)).parse_next(i)?;
+            let same = conds.iter().filter(|c| matches!(c, Cond::Same { .. })).count();
+            if same > 1 || conds.len() - same > 1 {
+                return not(at, Rule::F1, "the same kind of range condition appears twice".to_string());
+            }
+            Range::Where(conds)
+        }
+    };
+    text("}").parse_next(i)?;
+    Ok(Attr::Renaming { from, to, range: Some(range) })
+}
+
+fn cond(from: &Name, to: &Name, i: &mut &str) -> Res<Cond> {
+    let at = *i;
+    let first = axis_name(i)?;
+    if let Some(b) = after(" ≤ ", bound).parse_next(i)? {
+        if first != *to {
+            return not(at, Rule::F1, format!("the left side of a range condition must be the new axis {to}: {first}"));
+        }
+        return Ok(Cond::UpTo(b));
+    }
+    if first.as_str() != "same" {
+        return not(at, Rule::F1, format!("unknown range condition '{first}'"));
+    }
+    let (_, dim, _) = (text(" "), name("axis name of same"), text("(")).parse_next(i)?;
+    let at = *i;
+    let (a, _, b, _) = (axis_name, text(", "), axis_name, text(")")).parse_next(i)?;
+    let new_first = a == *to && b == *from;
+    if !new_first && !(a == *from && b == *to) {
+        return not(at, Rule::F1, format!("the two axes of same {dim}(…) must be {from} and {to}: {a}, {b}"));
+    }
+    Ok(Cond::Same { dim, new_first })
+}
+
+fn bound(i: &mut &str) -> Res<Bound> {
+    let n = name("end of a range").parse_next(i)?;
+    Ok(match after("[", terminated(axis_name, text("]"))).parse_next(i)? {
+        None => Bound::Axis(n),
+        Some(axis) => Bound::Table { table: n, axis },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{System, Topology};
+
+    /// Columns count characters, not bytes: `←`, `→`, `▹` and `⟨` before the error count as one each.
+    #[test]
+    fn columns_count_characters() {
+        let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip⟨4⟩, ffn:16▹18{0}/chip⟨2}";
+        let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
+        let e = System::parse("x.ir", &text).unwrap_err();
+        assert_eq!(e.to_string(), "x.ir:6:70: expected '⟩', found '}'");
+        assert_eq!(line.chars().nth(e.column - 1), Some('}'));
+    }
+
+    /// The indentation and the binary name count.
+    #[test]
+    fn columns_are_those_of_the_file() {
+        let at = |text: &str| System::parse("x", text).map_err(|e| (e.line, e.column)).unwrap_err();
+        let top = "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n";
+        assert_eq!(at(&format!("{top}  chip:e1: silu x → y : {{}}\n  return y\n")), (6, 18));
+        assert_eq!(at(&format!("{top}  return y z\n")), (6, 11));
+        assert_eq!(at(&top.replace("  nvswitch", " nvswitch")), (3, 25));
+        assert_eq!(at(&top.replace("× 2", "× two")), (3, 23));
+    }
+
+    /// `.topo` text has free spacing; the column is that of the line as written.
+    #[test]
+    fn columns_of_topology_text_count_all_spaces() {
+        let e = Topology::parse("x", "level chip device\n  level   node =  chip  × two  nvswitch # note\n").unwrap_err();
+        assert_eq!((e.line, e.column), (2, 27));
+    }
+}

@@ -1,0 +1,24 @@
+rename.moonlet:8:17: there is no axis token in the value {tok, hidden}
+  | a = rename(x, token -> t)
+  |               ^
+  help: did you mean tok?
+rename.moonlet:9:24: the value has an axis hidden already: {tok, hidden}
+  | b = rename(x, tok -> hidden)
+  |                      ^
+rename.moonlet:10:24: tok has the size 8, so it cannot be renamed to ffn, which has the size 16
+  | c = rename(x, tok -> ffn)
+  |                      ^
+  help: use another name, or say it in the call: net(…, ffn=<another axis>)
+rename.moonlet:11:37: there is no axis tik
+  | d = rename(x, tok -> t where t <= tik)
+  |                                   ^
+  help: did you mean tok?
+rename.moonlet:12:42: slot[tok] has to be one number, but slot is {tok, hidden}
+  | e = rename(x, tok -> t where t <= slot[tok])
+  |                                        ^
+rename.moonlet:13:12: there is no axis layer in the value {tok, hidden}
+  | return x[layer=1] + x[tok=8]
+  |          ^
+rename.moonlet:13:25: tok has the entries 0 to 7, so there is no 8
+  | return x[layer=1] + x[tok=8]
+  |                       ^

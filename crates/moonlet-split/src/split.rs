@@ -1,0 +1,91 @@
+//! System IR → device programs.
+
+use crate::layout::Layout;
+use crate::*;
+use moonlet::ops::{Instructions, Kind};
+use moonlet::verify::{verify_file, Rule};
+use moonlet::*;
+
+/// Splits the text of a system IR into the files of a run folder.
+///
+/// An error if the text cannot be read, breaks a rule of the specification, or uses something that cannot be split yet.
+pub fn split(text: &str) -> Result<Files, String> {
+    split_with(text, &ops::known())
+}
+
+/// Like [`split`], with another table of instructions than the default one.
+pub fn split_with(text: &str, known: &Instructions) -> Result<Files, String> {
+    let (system, layout) = load(text, known)?;
+    let source = Fingerprint::of(text);
+    let order = system.order();
+    let mut programs: Vec<DeviceProgram> = vec![];
+    let mut devices = vec![];
+    for device in 0..layout.devices() {
+        let (own, local) = layout.home[device];
+        let machine = &layout.machines[own];
+        let mut steps = vec![];
+        for (k, i) in &order {
+            let s = &system.sections[*k];
+            let p = &s.program.instrs[*i];
+            steps.extend(match *k == own {
+                true => step(machine, s.name(), p, local)?,
+                false => sends(layout.name(device), p).then(|| Step { section: s.name().cloned(), placed: p.clone(), receives: false }),
+            });
+        }
+        let section = &system.sections[own];
+        let returns = match &section.returns {
+            None => None,
+            Some(v) => {
+                let made = section.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).ok_or("nothing makes the returned value")?;
+                machine.holds(&made.ty.owner, local)?.then(|| v.clone())
+            }
+        };
+        let new = DeviceProgram { source, section: section.name().cloned(), crews: layout.crews.clone(), machine: machine.clone(), ops: system.ops.clone(), steps, returns };
+        let k = programs.iter().position(|p| *p == new).unwrap_or(programs.len());
+        if k == programs.len() {
+            programs.push(new);
+        }
+        let program = Name::new(&format!("p{k}")).expect("a letter and digits");
+        devices.push(PlanLine { device, kind: layout.kind(device).cloned(), coords: layout.coords[device].clone(), program });
+    }
+    let mut files: Files = programs.iter().enumerate().map(|(k, p)| (format!("p{k}{PROGRAM}"), p.to_string())).collect();
+    files.insert(SYSTEM.to_string(), text.to_string());
+    files.insert(PLAN.to_string(), RunPlan { source, devices }.to_string());
+    join_with(&files, known)?; // also stops at groups that cannot be determined
+    Ok(files)
+}
+
+/// Reads and verifies a system. An error if it cannot be split.
+pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), String> {
+    let system = SystemFile::parse_with(SYSTEM, text, known).map_err(|e| e.to_string())?;
+    let report = verify_file(&system)?;
+    if let Some(v) = report.violations.first() {
+        return Err(format!("{SYSTEM} has {} violations; the first is {v}", report.violations.len()));
+    }
+    if let Some(n) = report.notes.iter().find(|n| n.rule == Rule::Outside) {
+        return Err(format!("{SYSTEM} cannot be split yet, because SPEC does not define all of it: {n}"));
+    }
+    let layout = Layout::of(&system)?;
+    Ok((system, layout))
+}
+
+/// Whether an instruction of another program is a `move` that gets its value from the program `own`. A program that values are
+/// moved from has one device (MV1), so that is the one that sends.
+pub(crate) fn sends(own: Option<&Name>, placed: &Placed) -> bool {
+    matches!(placed.instr.op.kind(), Kind::Move { from, .. } if Some(from) == own)
+}
+
+/// What `device` does for one instruction of its own program.
+fn step(machine: &Machine, section: Option<&Name>, placed: &Placed, device: usize) -> Result<Option<Step>, String> {
+    let owner = &placed.instr.out.ty.owner;
+    let has = machine.holds(owner, device)?;
+    let (runs, receives) = match placed.instr.op.kind() {
+        Kind::Send { hops, .. } => match machine.ends(hops, device)? {
+            Some((_, to)) => (machine.holds(owner, to)?, has),
+            None => (false, false),
+        },
+        Kind::Move { .. } => (has, has),
+        Kind::Load { .. } | Kind::Compute(_) | Kind::Collective(_) => (has, false),
+    };
+    Ok(runs.then(|| Step { section: section.cloned(), placed: placed.clone(), receives }))
+}

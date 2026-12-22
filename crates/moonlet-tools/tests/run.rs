@@ -1,0 +1,313 @@
+//! `moonlet run`: one process per device, with real communication between them.
+
+mod common;
+
+use common::*;
+use moonlet::System;
+use moonlet_runtime::{npy, whole_shape, Tensor};
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// One test at a time, so that there are never more processes than devices of one or two runs.
+fn alone() -> MutexGuard<'static, ()> {
+    static GATE: Mutex<()> = Mutex::new(());
+    GATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Exit code, standard output, standard error.
+fn moonlet(args: &[&str]) -> (i32, String, String) {
+    let o = Command::new(MOONLET).args(args).output().unwrap();
+    (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap())
+}
+
+/// A system that is split, with random inputs.
+struct Case {
+    dir: PathBuf,
+    parts: PathBuf,
+    inputs: PathBuf,
+    matrices: Vec<(String, Tensor)>,
+}
+
+fn case(name: &str, text: &str, seed: u64) -> Case {
+    let dir = folder(&format!("run-{name}-{seed}"));
+    let (inputs, matrices) = inputs(&dir, text, seed);
+    Case { parts: split(&dir, text), inputs, matrices, dir }
+}
+
+impl Case {
+    /// Arguments for all devices.
+    fn args<'a>(&'a self, results: &'a Path) -> Vec<&'a str> {
+        vec!["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", s(results), "--timeout", "5"]
+    }
+
+    /// Starts one device by itself, as a cluster manager would.
+    fn device(&self, device: &str, at: &str, timeout: &str) -> Child {
+        let out = self.dir.join("devices");
+        let mut args = self.args(&out);
+        args.pop();
+        args.extend([timeout, "--device", device, "--join", at]);
+        Command::new(MOONLET).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+    }
+}
+
+/// The address that device 0 prints. Leaves its output open.
+fn address(host: &mut Child) -> (String, impl Read + use<>) {
+    let mut out = BufReader::new(host.stdout.take().unwrap());
+    let mut line = String::new();
+    out.read_line(&mut line).unwrap();
+    (line.trim().strip_prefix("device 0 listens at ").unwrap_or_else(|| panic!("{line}")).to_string(), out)
+}
+
+/// Waits for a process that must fail, and returns its errors.
+#[track_caller]
+fn fails(mut c: Child, within: Duration) -> String {
+    let start = Instant::now();
+    loop {
+        if let Some(status) = c.try_wait().unwrap() {
+            let mut err = String::new();
+            c.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+            assert!(!status.success(), "{err}");
+            return err;
+        }
+        if start.elapsed() > within {
+            c.kill().unwrap();
+            c.wait().unwrap();
+            panic!("still running after {within:?}");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[track_caller]
+fn runs(name: &str, seed: u64) {
+    let text = system(name);
+    let c = case(name, &text, seed);
+    let results = c.dir.join("out");
+    let (code, out, err) = moonlet(&c.args(&results));
+    assert_eq!((code, err.as_str()), (0, ""), "{name}: {out}");
+    let devices = std::fs::read_to_string(c.parts.join("run.plan")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
+    let processes = out.lines().next().unwrap().strip_prefix(&format!("{devices} devices, one process each: ")).unwrap_or_else(|| panic!("{out}"));
+    assert_eq!(processes.split(' ').collect::<std::collections::HashSet<_>>().len(), devices);
+    let sys = System::parse(name, &text).unwrap();
+    let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns).unwrap().ty;
+    let y = npy::read(&results.join(format!("{}.npy", sys.returns)), &whole_shape(ty).unwrap()).unwrap();
+    compare(&y, &c.matrices, factors(name)).unwrap_or_else(|e| panic!("{name}, seed {seed}: {e}"));
+    std::fs::remove_dir_all(&c.dir).unwrap();
+}
+
+#[test]
+fn two_processes_compute_the_undivided_product() {
+    let _g = alone();
+    (1..=5).for_each(|seed| runs("hidden-chip", seed));
+}
+
+#[test]
+fn every_small_case_computes_the_undivided_product() {
+    let _g = alone();
+    for name in PRODUCTS {
+        [7, 42].iter().for_each(|seed| runs(name, *seed));
+    }
+}
+
+#[test]
+fn devices_with_different_programs_send_and_receive() {
+    let _g = alone();
+    for name in PIPELINES {
+        assert!(moonlet_split::split(&system(name)).unwrap().contains_key("p1.prog"));
+        [7, 42].iter().for_each(|seed| runs(name, *seed));
+    }
+}
+
+/// The commands of the README, with the files that come with it.
+#[test]
+fn the_example_of_the_readme_runs() {
+    let _g = alone();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let dir = folder("run-readme");
+    let parts = split(&dir, &std::fs::read_to_string(examples.join("matmul-2-chips.ir")).unwrap());
+    let (inputs, out) = (examples.join("matmul-2-chips.inputs"), dir.join("out"));
+    let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&out)]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let matrices = [("x", [8, 4]), ("W", [4, 16])].map(|(n, shape)| (n.to_string(), npy::read(&inputs.join(format!("{n}.npy")), &shape).unwrap()));
+    compare(&npy::read(&out.join("y.npy"), &[8, 16]).unwrap(), &matrices, &["x", "W"]).unwrap();
+}
+
+/// Without the launcher: each device is started by hand with the address where they meet.
+#[test]
+fn devices_can_be_started_one_by_one() {
+    let _g = alone();
+    let c = case("by-hand", &system("hidden-chip-3"), 3);
+    let mut host = c.device("0", "127.0.0.1:0", "5");
+    let (at, _out) = address(&mut host);
+    let rest = ["2", "1"].map(|d| c.device(d, &at, "5"));
+    for mut child in rest.into_iter().chain([host]) {
+        assert!(child.wait().unwrap().success());
+    }
+    let bytes = |d| std::fs::read(c.dir.join(format!("devices/y.device{d}.npy"))).unwrap();
+    assert!(bytes(0) == bytes(1) && bytes(1) == bytes(2));
+    compare(&npy::read(&c.dir.join("devices/y.device0.npy"), &[8, 16]).unwrap(), &c.matrices, &["x", "W"]).unwrap();
+}
+
+#[test]
+fn a_device_that_never_appears_is_an_error() {
+    let _g = alone();
+    let c = case("absent", &system("hidden-chip-3"), 1);
+    let mut host = c.device("0", "127.0.0.1:0", "1");
+    let (at, _out) = address(&mut host);
+    let one = c.device("1", &at, "1");
+    let e = fails(host, Duration::from_secs(4));
+    assert!(e.contains("device 0: these devices did not appear within 1s: 2"), "{e}");
+    let e = fails(one, Duration::from_secs(4));
+    assert!(e.contains("device 1: the run was stopped by device 0: these devices did not appear within 1s: 2"), "{e}");
+    // nobody listens at the address any more
+    let e = fails(c.device("2", &at, "1"), Duration::from_secs(4));
+    assert!(e.contains(&format!("device 2: device 0 did not answer at {at} within 1s")), "{e}");
+}
+
+#[test]
+fn devices_that_do_not_belong_together_are_an_error() {
+    let _g = alone();
+    let (a, b, three) = (case("mix-a", &system("hidden-chip"), 1), case("mix-b", &system("x-hidden-chip"), 1), case("mix-3", &system("hidden-chip-3"), 1));
+    let meet = |host: &Case, others: &[(&Case, &str)], why: &str| {
+        let mut zero = host.device("0", "127.0.0.1:0", "5");
+        let (at, _out) = address(&mut zero);
+        let others: Vec<_> = others.iter().map(|(c, d)| c.device(d, &at, "5")).collect();
+        for child in others.into_iter().chain([zero]) {
+            let e = fails(child, Duration::from_secs(4));
+            assert!(e.contains(why), "{e}");
+        }
+    };
+    meet(&a, &[(&b, "1")], "device 1 runs a program of another system: its fingerprint is fnv1a64:");
+    meet(&three, &[(&three, "1"), (&three, "1")], "device 1 appeared twice");
+    let e = fails(a.device("1", "192.168.0.1:4000", "5"), Duration::from_secs(4));
+    assert!(e.contains("not a loopback address"), "{e}");
+    let e = fails(a.device("2", "127.0.0.1:4000", "5"), Duration::from_secs(4));
+    assert!(e.contains("device 2: there is no such device; there are 2"), "{e}");
+}
+
+/// Nothing is started, and nothing is written.
+#[track_caller]
+fn refused(c: &Case, why: &[&str]) {
+    let out = c.dir.join("out");
+    let (code, stdout, err) = moonlet(&c.args(&out));
+    assert_eq!((code, stdout.as_str()), (1, ""), "{err}");
+    why.iter().for_each(|w| assert!(err.contains(w), "{err}"));
+    assert!(!out.exists());
+}
+
+#[test]
+fn mistakes_are_found_before_anything_starts() {
+    let _g = alone();
+    let text = system("hidden-chip");
+    let c = case("inputs", &text, 1);
+    let (x, w) = (c.inputs.join("x.npy"), c.inputs.join("W.npy"));
+    std::fs::remove_file(&x).unwrap();
+    npy::write(&x, &Tensor::full(vec![4, 8], 1.0)).unwrap();
+    std::fs::remove_file(&w).unwrap();
+    refused(&c, &["2 inputs cannot be used", "x.npy: the shape is [4, 8], the program needs [8, 4]", "W.npy: No such file"]);
+
+    // the IR is right, but this backend cannot run it
+    let silu = text.replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
+    refused(&case("silu", &silu, 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:s1: silu: not implemented"]);
+
+    // one device reduces in the wrong order: made by hand, because split never writes it
+    let c = case("order", &system("two-reductions"), 1);
+    let at = |f: &str| c.parts.join(f);
+    let (p, plan) = (std::fs::read_to_string(at("p0.prog")).unwrap(), std::fs::read_to_string(at("run.plan")).unwrap());
+    let ar1 = p.lines().find(|l| l.contains("ar1: ")).unwrap();
+    std::fs::write(at("other.prog"), p.replace(&format!("{ar1}\n"), "").replace("  return", &format!("{ar1}\n  return"))).unwrap();
+    std::fs::write(at("run.plan"), plan.replace("chip:1 runs p0", "chip:1 runs other")).unwrap();
+    refused(&c, &["other.prog: nvswitch:ar1 is not in the order of system.ir"]);
+    // a device started by itself checks the folder too
+    let e = fails(c.device("1", "127.0.0.1:4000", "5"), Duration::from_secs(4));
+    assert!(e.contains("nvswitch:ar1 is not in the order"), "{e}");
+}
+
+#[test]
+fn results_are_not_overwritten() {
+    let _g = alone();
+    let c = case("again", &system("hidden-chip"), 1);
+    let out = c.dir.join("out");
+    assert_eq!(moonlet(&c.args(&out)).0, 0);
+    let (code, _, err) = moonlet(&c.args(&out));
+    assert!(code == 1 && err.contains("already exists"), "{err}");
+    assert!(out.join("y.npy").exists());
+    for wrong in [&["run"][..], &["run", "x", "--inputs", "i"], &["run", "x", "--inputs", "i", "--results", "o", "--device", "1"], &["run", "x", "--inputs", "i", "--results", "o", "--join", "127.0.0.1:1"]] {
+        assert_eq!(moonlet(wrong).0, 2, "{wrong:?}");
+    }
+}
+
+/// Device 1 multiplies for a long time, while device 0 waits for the result.
+#[cfg(target_os = "linux")]
+fn long_run(name: &str) -> (Case, Child, Vec<String>) {
+    let text = system("there-and-back").replace("tok:8", "tok:2000").replace("b:5", "b:2000").replace("c:6", "c:2000");
+    let c = case(name, &text, 1);
+    let out = c.dir.join("out");
+    let recording = c.dir.join("recording");
+    let args = [c.args(&out), vec!["--record", s(&recording)]].concat();
+    let mut launcher = Command::new(MOONLET).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut line = String::new();
+    BufReader::new(launcher.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let ids: Vec<_> = line.trim().split_once("each: ").unwrap_or_else(|| panic!("{line}")).1.split(' ').map(|p| p.to_string()).collect();
+    // from the moment when device 1 has recorded y, device 0 has nothing to do but wait for z
+    let (received, start) = (recording.join("device1/nvswitch.sd1.npy"), Instant::now());
+    while !received.exists() {
+        assert!(start.elapsed() < Duration::from_secs(20), "device 1 did not receive y");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(launcher.try_wait().unwrap().is_none() && ids.iter().all(|p| runs_now(p)));
+    (c, launcher, ids)
+}
+
+#[cfg(target_os = "linux")]
+fn runs_now(pid: &str) -> bool {
+    // the state comes after the name in parentheses; Z has ended and only waits to be collected
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap().trim().starts_with('Z'))
+}
+
+#[cfg(target_os = "linux")]
+fn kill(signal: &str, pid: &str) {
+    assert!(Command::new("kill").args([signal, pid]).status().unwrap().success());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn if_a_device_is_killed_the_others_stop() {
+    let _g = alone();
+    let (c, launcher, ids) = long_run("killed");
+    kill("-KILL", &ids[1]);
+    let e = fails(launcher, Duration::from_secs(5));
+    assert!(e.contains("device 0: nvswitch:sd2: device 1 closed its connection"), "{e}");
+    assert!(e.contains("the run failed: device ") && e.contains("device 1 (signal: 9 (SIGKILL))"), "{e}");
+    assert!(!ids.iter().any(|p| runs_now(p)) && !c.dir.join("out").exists() && !c.dir.join("recording").exists());
+    std::fs::remove_dir_all(&c.dir).unwrap();
+
+    // now the one that waits; the other one is busy and has to be stopped
+    let (c, launcher, ids) = long_run("killed");
+    kill("-KILL", &ids[0]);
+    let e = fails(launcher, Duration::from_secs(5));
+    assert!(e.contains("the run failed: device 0 (signal: 9 (SIGKILL))"), "{e}");
+    assert!(!ids.iter().any(|p| runs_now(p)));
+    std::fs::remove_dir_all(&c.dir).unwrap();
+}
+
+/// Ctrl-C reaches all processes of a terminal, but a signal to the launcher alone must not leave the devices behind either.
+#[cfg(target_os = "linux")]
+#[test]
+fn if_the_launcher_is_killed_no_device_is_left() {
+    let _g = alone();
+    for signal in ["-INT", "-KILL"] {
+        let (c, mut launcher, ids) = long_run("orphans");
+        kill(signal, &launcher.id().to_string());
+        launcher.wait().unwrap();
+        let start = Instant::now();
+        while ids.iter().any(|p| runs_now(p)) {
+            assert!(start.elapsed() < Duration::from_secs(3), "devices are left after {signal}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::fs::remove_dir_all(&c.dir).unwrap();
+    }
+}

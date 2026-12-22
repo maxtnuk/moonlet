@@ -1,0 +1,18 @@
+topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+  element cpu[0] device
+  edge cpu[0] — chip[c]  pcie bw=64
+
+program a on cpu[0]
+  cpu:ld1: load p ← ext → p : {tok:8} ^
+  pcie:mv1: move v from=b → v : {tok:8} ^  after(b/chip:e1)
+  cpu:e1: add p[tok], v[tok] → u : {tok:8} ^  after(cpu:ld1, pcie:mv1)
+  cpu:e2: add u[tok], v[tok] → w : {tok:8} ^  after(cpu:e1, pcie:mv1)
+  return w
+
+program b on chip[0]
+  chip:ld1: load q ← ext → q : {tok:8} ^
+  pcie:mv1: move u from=a → u : {tok:8} ^  after(a/cpu:e1)
+  chip:e1: add q[tok], u[tok] → v : {tok:8} ^  after(chip:ld1, pcie:mv1)
+  chip:e2: mul u[tok], v[tok] → z : {tok:8} ^  after(pcie:mv1, chip:e1)

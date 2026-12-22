@@ -1,0 +1,4 @@
+weight-typo.moonlet:7:30: p has no weight gat. It has gate, up, down
+  | return (silu(x *[hidden] p.gat) * (x *[hidden] p.up)) *[ffn] p.down
+  |                            ^
+  help: did you mean gate?

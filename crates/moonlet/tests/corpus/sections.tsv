@@ -1,0 +1,28 @@
+name	rule	note
+prep-train	-	one cpu computes x, two chips use it
+ping-pong	-	two programs that send to each other
+gr1-same-name	GR1	two programs have the same name
+gr1-no-name	GR1	a program without a name next to another one
+gr2-kind	GR2	the kind of device does not exist
+gr2-range	GR2	there is no cpu[1]
+gr2-not-device	GR2	the kind is an element, but not a device
+gr3-overlap	GR3	one chip is in two programs
+gr4-binary	GR4	a cpu program computes in chip
+gr5-compute-waits	GR5	an instruction other than move waits for another program
+gr5-own-name	GR5	after names its own program
+gr6-cycle	GR6	each program waits for the other one
+mv1-several	MV1	the sending program has two devices
+mv1-own	MV1	a move from its own program
+mv1-no-value	MV1	the other program does not make the value
+mv2-size	MV2	the size changes
+mv2-order	MV2	the order of axes changes
+mv3-partial	MV3	the moved value becomes a partial sum
+mv4-link	MV4	nvswitch does not lead to the cpu
+mv4-no-way	MV4	nothing joins the cpu and the chips
+mv5-reduce	MV5	communication between cpus
+f5-unknown	F5	after names an instruction that the other program does not have
+f8-no-wait	F8	the move does not wait for the value
+sp1-split	SP1	split lines in a named program
+rt3-none	RT3	no program returns a value
+rt3-two	RT3	two programs return a value
+pd4-sent	PD4	padding that is not 0 goes to another program

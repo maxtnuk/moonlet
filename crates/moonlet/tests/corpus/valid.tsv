@@ -1,0 +1,18 @@
+name	note
+hidden-chip	contraction of a split axis: +chip, then all_reduce
+x-hidden-chip	contraction with only one input split; the other is cut where it is read
+ffn-chip-3	pad, all_gather, trim
+ffn-chip-node	digit order (chip·node): gathers node first
+ffn-chip4-3lv	all_gather over three levels
+hidden-ffn-rack3	nested padding over three levels
+vocab-digits-n2c2	lookup with digit order (chip·node)
+vocab-kv-g	lookup; two digits of one level gathered at once
+ops-kv-g	all elementwise instructions; digits chip⟨4⟩ and chip⟨2⟩
+ops-kv-digits	the same with digit order (chip⟨4⟩·node)
+ops-pad-kv	a padded axis passes through elementwise instructions
+ops-innet	switch_reduce
+stage-2	stages within one level: group=chip[{…}]
+norm-pad	sumsq and rmsnorm_apply; nested padding
+pp-node2	layers @l, owners @node:k, send
+pp-podnode4	owners over two digits, send with group=pod·node
+rmsnorm-model-1l	a one-layer language model with embedding and lm_head, and three split rmsnorms

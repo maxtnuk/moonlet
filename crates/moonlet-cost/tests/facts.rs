@@ -1,0 +1,196 @@
+//! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
+
+use moonlet_cost::models::{Basic, Constants, Ring};
+use moonlet_cost::*;
+use moonlet::System;
+
+const NODE_CHIP: &str = include_str!("ir/ffn-node-chip.ir");
+const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.ir");
+/// Three stages within one level, on a topology with nvlink, nvswitch and pcie links.
+const G3: &str = include_str!("ir/g3.ir");
+
+fn try_facts(text: &str, elem_bytes: u64) -> Result<Vec<Fact>, String> {
+    facts(&System::parse("x", text).unwrap_or_else(|e| panic!("{e}")), elem_bytes)
+}
+
+fn work(text: &str, elem_bytes: u64, at: &str) -> Work {
+    try_facts(text, elem_bytes).unwrap().into_iter().find(|f| f.at == at).unwrap_or_else(|| panic!("no {at}")).work
+}
+
+fn comm(text: &str, elem_bytes: u64, at: &str) -> CommFacts {
+    match work(text, elem_bytes, at) {
+        Work::Comm(c) => c,
+        w => panic!("{w:?}"),
+    }
+}
+
+fn compute(text: &str, elem_bytes: u64, at: &str) -> ComputeFacts {
+    match work(text, elem_bytes, at) {
+        Work::Compute(c) => c,
+        w => panic!("{w:?}"),
+    }
+}
+
+fn link(kind: &str, bw: impl Into<Option<u64>>, sharing: usize, count: usize) -> LinkUse {
+    LinkUse { kind: kind.to_string(), bw: bw.into(), sharing, count }
+}
+
+/// Builds a text from the lines of the `topology` and `program` sections.
+fn system(topology: &[&str], program: &[&str]) -> String {
+    let lines = |ls: &[&str]| ls.iter().map(|l| format!("  {l}\n")).collect::<String>();
+    format!("topology\n{}\nprogram\n{}", lines(topology), lines(program))
+}
+
+fn near(a: Result<Seconds, String>, b: f64) {
+    let a = a.unwrap();
+    assert!((a - b).abs() <= 1e-12 * b, "{a} ≠ {b}");
+}
+
+#[test]
+fn compute_by_hand() {
+    // piece of x 8·4 = 32, piece of W 4·(16/4) = 16 → reads 48 cells. Output 8·4 = 32 cells. Multiplications: tok 8 · hidden 4 · ffn 4 = 128
+    let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128) };
+    assert_eq!(compute(NODE_CHIP, 2, "chip:m1"), want);
+    let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0) };
+    assert_eq!(compute(NODE_CHIP, 4, "chip:ld2"), want);
+}
+
+#[test]
+fn comm_by_hand() {
+    // node 2 × chip 2. Across chips: 2 groups; each of the 4 devices goes out and in through its own switch → 8 directions, one group each
+    let ag1 = comm(NODE_CHIP, 2, "nvswitch:ag1");
+    assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)] });
+    // across nodes: both groups cross sw.node ↔ sw.pod (2 ib links, 4 directions)
+    let ag2 = comm(NODE_CHIP, 2, "ib:ag2");
+    assert_eq!((ag2.bytes_in, ag2.bytes_out, ag2.group_size, ag2.groups), (128, 256, 2, 2));
+    assert_eq!(ag2.links, [link("ib", 50, 2, 4), link("nvswitch", 900, 1, 8)]);
+}
+
+/// With S bytes the three stages take S/450, S/64 and S/25 ns, 0.0578 S in total.
+#[test]
+fn s44_example() {
+    let s = 64.0; // 4 · 16 cells × 1 byte
+    let (a, b, c) = (comm(G3, 1, "nvlink:ar1"), comm(G3, 1, "pcie:ar2"), comm(G3, 1, "ib:ar3"));
+    assert_eq!([&a, &b, &c].map(|f| (f.bytes_in, f.group_size, f.groups)), [(64, 2, 4); 3]);
+    // number of links (twice as many directions): stage 1, 4 direct nvlinks; stage 2, 8 of chip — sw.node; stage 3, 8 of chip — nic and 2 between nics (two groups each)
+    assert_eq!(a.links, [link("nvlink", 450, 1, 8)]);
+    assert_eq!(b.links, [link("pcie", 64, 1, 16)]);
+    assert_eq!(c.links, [link("ib", 50, 2, 4), link("pcie", 64, 1, 16)]);
+    near(Ring.comm(&a), s / 450.0 * 1e-9);
+    near(Ring.comm(&b), s / 64.0 * 1e-9);
+    near(Ring.comm(&c), s / 25.0 * 1e-9);
+    let sum = [a, b, c].iter().map(|f| Ring.comm(f).unwrap()).sum::<f64>();
+    assert_eq!(format!("{:.4}", sum / s * 1e9), "0.0578");
+}
+
+#[test]
+fn basic_is_s44_plus_latency() {
+    let m = Basic { constants: Constants::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap() };
+    // 1/2 · 256 bytes, two groups sharing 50 GB/s; latency is the larger of the two
+    near(m.comm(&comm(NODE_CHIP, 2, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
+    // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
+    near(m.compute(&compute(NODE_CHIP, 2, "chip:m1")), 160e-9);
+    assert!(m.compute(&compute(NODE_CHIP, 2, "chip:ld1")).is_err());
+    assert!(m.comm(&comm(G3, 1, "nvlink:ar1")).unwrap_err().contains("latency.nvlink"));
+}
+
+const BIG: [&str; 3] = ["level chip device", "level node = chip × 8  nvswitch bw=900", "level pod = node × 2  ib bw=50"];
+
+/// If the partial sum covers only one of the two digits of chip, groups have the size of that digit.
+#[test]
+fn group_is_the_partial_digits() {
+    let t = system(
+        &BIG[..2],
+        &[
+            "split chip = chip⟨4⟩ × chip⟨2⟩",
+            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} ^chip⟨2⟩",
+            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} ^chip⟨2⟩",
+            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} ^  after(chip:m1)",
+            "return y",
+        ],
+    );
+    let f = comm(&t, 1, "nvswitch:ar1");
+    assert_eq!((f.group_size, f.groups, f.links), (4, 2, vec![link("nvswitch", 900, 1, 16)]));
+}
+
+/// Padding counts: 16 padded to 18 and split in three gives 6 cells each.
+#[test]
+fn padded_size() {
+    let t = system(
+        &["level chip device", "level node = chip × 3  nvswitch bw=900"],
+        &[
+            "chip:ld1: load y ← ext → y : {tok:2, ffn:16} ^",
+            "chip:pd1: pad y axis=ffn 16→18 value=0 → y.s : {tok:2, ffn:16▹18{0}/chip}  after(chip:ld1)",
+            "nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:2, ffn:16▹18{0}} ^  after(chip:pd1)",
+            "chip:tr1: trim y.g axis=ffn → y.t : {tok:2, ffn:16} ^  after(nvswitch:ag1)",
+            "return y.t",
+        ],
+    );
+    assert_eq!(compute(&t, 1, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 32, bytes_written: 12, muls: Some(0) });
+    assert_eq!(compute(&t, 1, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 36, bytes_written: 32, muls: Some(0) });
+    let f = comm(&t, 1, "nvswitch:ag1");
+    assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12, 36, 3, 1));
+}
+
+/// Instructions run by owners only, and a one-way send: the 8 chips of node 0 send to the same chips of node 1.
+#[test]
+fn owner_and_send() {
+    let t = system(
+        &BIG,
+        &[
+            "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} ^node @node:0",
+            "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} ^node @node:0",
+            "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} ^node +chip @node:0  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} ^ @node:0  after(chip:m1)",
+            "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} ^ @node:1  after(nvswitch:ar1)",
+            "return y.to1",
+        ],
+    );
+    let f = comm(&t, 1, "nvswitch:ar1");
+    assert_eq!((f.group_size, f.groups, f.links), (8, 1, vec![link("nvswitch", 900, 1, 16)]));
+    let f = comm(&t, 1, "ib:sd1");
+    assert_eq!((f.group_size, f.groups), (2, 8));
+    // the eight share sw.node[0] → sw.pod → sw.node[1]; the 16 directions on the chip side are used by one each
+    assert_eq!(f.links, [link("ib", 50, 8, 2), link("nvswitch", 900, 1, 16)]);
+    assert!(Ring.comm(&f).unwrap_err().contains("send"));
+}
+
+/// A link written without a bandwidth gives `None`, and models cannot determine a time.
+#[test]
+fn missing_bw_stays_missing() {
+    let t = NODE_CHIP.replace("nvswitch bw=900", "nvswitch");
+    let f = comm(&t, 2, "nvswitch:ag1");
+    assert_eq!(f.links, [link("nvswitch", None, 1, 8)]);
+    assert!(Ring.comm(&f).unwrap_err().contains("is unknown"));
+    let out = json::facts(2, &[("a".to_string(), try_facts(&t, 2).unwrap())]);
+    assert!(out.contains(r#"{"kind": "nvswitch", "bw": null, "sharing": 1, "count": 8}"#), "{out}");
+}
+
+#[test]
+fn stops_with_a_reason() {
+    let uneven = NODE_CHIP.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
+    assert!(try_facts(&uneven, 2).unwrap_err().contains("groups differ in size"));
+    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} ^", "y : {tok:8, ffn:16/node}");
+    assert!(try_facts(&wrong, 2).unwrap_err().contains("violation"));
+}
+
+/// Two placements: same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
+#[test]
+fn compare_two_placements() {
+    let files: Vec<_> = [("node·chip", NODE_CHIP), ("chip·node", CHIP_NODE)].map(|(n, t)| (n.to_string(), try_facts(t, 2).unwrap())).into();
+    let out = table::compare(&files, &[("ring", &Ring)]);
+    // (1) ag1 64 B ÷ 900 · ag2 128 B × 2 ÷ 50  (2) ag1 64 B × 2 ÷ 50 · ag2 128 B ÷ 900
+    assert!(out.contains("| nvswitch | all_gather | 1 | 1 | 7.111e-11 | 1.422e-10 |"), "{out}");
+    assert!(out.contains("| ib | all_gather | 1 | 1 | 5.120e-9 | 2.560e-9 |"), "{out}");
+    assert!(out.contains("| total |  | 5 | 5 | 5.191e-9 (+ 3 without a time) | 2.702e-9 (+ 3 without a time) |"), "{out}");
+}
+
+#[test]
+fn constants_file() {
+    let example = Constants::parse(include_str!("../example.constants")).unwrap();
+    assert_eq!(example.latency["ib"], 5e-6);
+    for bad in ["muls_per_s 1", "muls_per_s 1\nmemory_bytes_per_s 0", "muls_per_s 1\nmemory_bytes_per_s 1\nlatncy.ib 1", "muls_per_s x"] {
+        assert!(Constants::parse(bad).is_err(), "{bad}");
+    }
+}

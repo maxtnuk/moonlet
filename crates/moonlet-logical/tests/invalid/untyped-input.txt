@@ -1,0 +1,4 @@
+untyped-input.moonlet:6:5: the input x of mlp needs a type, because nothing in this file calls mlp
+  | mlp(x, p):
+  |     ^
+  help: write x : {…}, or remove the function

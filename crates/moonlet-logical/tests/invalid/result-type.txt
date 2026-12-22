@@ -1,0 +1,4 @@
+result-type.moonlet:7:58: the result of mlp should be {tok, ffn}, but is {tok, hidden}
+  | return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+  |                                                        ^
+  in mlp, called in line 9: return mlp(x, p)

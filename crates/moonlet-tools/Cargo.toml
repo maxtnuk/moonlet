@@ -1,0 +1,29 @@
+[package]
+name = "moonlet-tools"
+description = "Command-line tools for Moonlet IR: check system IR files, split them into device programs, run, compare and time those"
+readme = "../../README.md"
+keywords = ["ir", "compiler", "tensor", "distributed", "verifier"]
+categories = ["command-line-utilities", "compilers"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moonlet.workspace = true
+moonlet-split.workspace = true
+moonlet-runtime.workspace = true
+moonlet-cpu.workspace = true
+moonlet-device.workspace = true
+moonlet-codegen.workspace = true
+moonlet-logical.workspace = true
+
+[dev-dependencies]
+moonlet-tcp.workspace = true
+
+[[bin]]
+name = "moonlet"
+path = "src/moonlet.rs"
+# The library has the same name, so both would write the same page.
+doc = false

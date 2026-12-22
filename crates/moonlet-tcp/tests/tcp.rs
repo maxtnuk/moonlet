@@ -1,0 +1,161 @@
+//! The transport by itself: devices are threads, and their calls are written by hand.
+
+use moonlet::{InstrRef, ReduceOp};
+use moonlet_runtime::{Call, Tensor, Transport};
+use moonlet_split::Fingerprint;
+use moonlet_tcp::{join, Host, Run, Tcp};
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+const LIMIT: Duration = Duration::from_secs(5);
+
+fn id(name: &str) -> InstrRef {
+    let line = format!("{name}: load x ← ext → x : {{a:1}}");
+    let placed: moonlet::Placed = line.parse().unwrap();
+    InstrRef { section: None, binary: placed.binary, id: placed.instr.id }
+}
+
+fn run(devices: usize) -> Run {
+    Run { source: Fingerprint::of("test"), devices }
+}
+
+fn host() -> (Host, SocketAddr) {
+    let h = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let at = h.address().unwrap();
+    (h, at)
+}
+
+/// Runs `f` on every device.
+fn all<T: Send>(devices: usize, f: impl Fn(usize, Tcp) -> T + Sync) -> Vec<T> {
+    let (h, at) = host();
+    let (mut h, f) = (Some(h), &f);
+    std::thread::scope(|s| {
+        let start = |device| {
+            let h = h.take();
+            s.spawn(move || {
+                let net = match h {
+                    Some(h) => h.meet(run(devices), LIMIT),
+                    None => join(at, run(devices), device, LIMIT),
+                };
+                f(device, net.unwrap())
+            })
+        };
+        let threads: Vec<_> = (0..devices).map(start).collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// With 1e16, 1 and −1e16 the order of summation shows: (1e16 + 1) − 1e16 is 0, but (1e16 − 1e16) + 1 is 1.
+#[test]
+fn sums_are_made_in_the_order_of_the_devices() {
+    let (x, ar) = ([1e16, 1.0, -1e16, 1.0], id("nvswitch:ar1"));
+    let sums = all(4, |device, mut net| {
+        let call = Call { id: &ar, group: &[0, 1, 2, 3], device };
+        net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![2], x[device])).unwrap()
+    });
+    assert!(sums.iter().all(|s| s.data() == [((x[0] + x[1]) + x[2]) + x[3]; 2]), "{sums:?}");
+    assert_eq!(sums[0].data()[0], 1.0);
+}
+
+/// Groups that work at the same time, a gather along the first axis, and an order that is not ascending.
+#[test]
+fn pieces_go_where_order_says() {
+    let ag = id("nvswitch:ag1");
+    let got = all(4, |device, mut net| {
+        let group = if device < 2 { [0, 1] } else { [2, 3] };
+        net.all_gather(&Call { id: &ag, group: &group, device }, 0, &[1, 0], &Tensor::full(vec![1, 2], device as f64)).unwrap()
+    });
+    let want = [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [3.0, 3.0, 2.0, 2.0], [3.0, 3.0, 2.0, 2.0]];
+    assert!(got.iter().zip(want).all(|(g, w)| g.shape() == [2, 2] && g.data() == w), "{got:?}");
+}
+
+/// Both devices write 16 MB at each other, so neither message fits into the buffers. Programs from `split` never do this.
+#[test]
+fn two_devices_that_both_send_get_an_error() {
+    let (a, b) = (id("nvswitch:sd1"), id("nvswitch:sd2"));
+    let start = Instant::now();
+    let errors = all(2, |device, mut net| {
+        let (id, group) = if device == 0 { (&a, [0, 1]) } else { (&b, [1, 0]) };
+        let e = net.send(&Call { id, group: &group, device }, &Tensor::full(vec![2 << 20], 1.0)).unwrap_err();
+        net.stop(&e);
+        e
+    });
+    assert!(start.elapsed() < LIMIT);
+    assert!(errors.iter().any(|e| e.contains("do not communicate in the same order")), "{errors:?}");
+}
+
+/// A message of another size is not read as a value.
+#[test]
+fn a_message_of_the_wrong_size_is_an_error() {
+    let sd = id("nvswitch:sd1");
+    let r = all(2, |device, mut net| {
+        let call = Call { id: &sd, group: &[0, 1], device };
+        if device == 0 { net.send(&call, &Tensor::full(vec![3], 1.0)).map(|_| None) } else { net.recv(&call, &[2]).map(Some) }
+    });
+    assert_eq!(r[1], Err("device 0 sent 24 bytes instead of 16".to_string()));
+}
+
+/// Device 2 is dropped without a word, like a process that dies. Device 0 waits for it and names it, also to device 1.
+#[test]
+fn a_device_that_is_gone_is_named() {
+    let ar = id("nvswitch:ar1");
+    let r = all(3, |device, mut net| {
+        if device == 2 {
+            return String::new();
+        }
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1, 2], device }, ReduceOp::Sum, &Tensor::full(vec![1 << 20], 1.0)).unwrap_err();
+        net.stop(&e);
+        e
+    });
+    assert_eq!(r[0], "device 2 closed its connection");
+    assert_eq!(r[1], "the run was stopped by device 0: device 2 closed its connection");
+}
+
+/// Device 0 stops without having read what device 1 sent. The reason must arrive all the same, for messages that fit into the
+/// buffers and for others.
+#[test]
+fn the_reason_arrives_even_if_something_was_not_read() {
+    let ar = id("nvswitch:ar1");
+    for cells in [8, 4 << 20] {
+        let r = all(2, |device, mut net| {
+            if device == 0 {
+                std::thread::sleep(Duration::from_millis(100));
+                net.stop("out of memory");
+                return String::new();
+            }
+            let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
+            net.stop(&e);
+            e
+        });
+        assert_eq!(r[1], "the run was stopped by device 0: out of memory");
+    }
+}
+
+#[test]
+fn strangers_are_ignored_and_other_addresses_refused() {
+    let (h, at) = host();
+    let mut other = TcpStream::connect(at).unwrap();
+    other.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let r = std::thread::scope(|s| {
+        let one = s.spawn(|| join(at, run(2), 1, LIMIT).map(|_| ()));
+        (h.meet(run(2), LIMIT).map(|_| ()), one.join().unwrap())
+    });
+    assert_eq!(r, (Ok(()), Ok(())));
+    for wide in ["0.0.0.0:0", "192.168.0.1:4000", "[::]:0"] {
+        let at = wide.parse().unwrap();
+        assert!(Host::bind(at).err().unwrap().contains("not a loopback address"));
+        assert!(join(at, run(2), 1, LIMIT).err().unwrap().contains("not a loopback address"));
+    }
+}
+
+#[test]
+fn devices_must_agree_on_their_number() {
+    let (h, at) = host();
+    let (a, b) = std::thread::scope(|s| {
+        let one = s.spawn(|| join(at, run(3), 1, LIMIT).err().unwrap());
+        (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
+    });
+    assert_eq!(a, "device 1 expects 3 devices, here there are 2");
+    assert_eq!(b, format!("the run was stopped by device 0: {a}"));
+}

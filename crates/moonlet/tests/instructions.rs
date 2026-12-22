@@ -1,0 +1,192 @@
+//! Instructions are found by name, so the compiler does not notice one that lacks an answer. These tests ask every instruction
+//! that is there for all of them.
+
+use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Computation, Fate, Instruction, Kind, Party, Syntax};
+use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
+use moonlet::*;
+
+/// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
+const LINES: &[(&str, &[&str])] = &[
+    ("chip:i: load x ← ext → x : {tok:8} ^", &[]),
+    ("ib:i: send x group=node from=0 to=1 → y : {tok:8} ^chip @node:1", &["{tok:8} ^chip @node:0"]),
+    ("pcie:i: move x from=prep → y : {tok:8} ^", &[]),
+    ("nvswitch:i: all_reduce x group=chip op=sum → y : {tok:8} ^", &["{tok:8} +chip"]),
+    ("sw.node:i: switch_reduce x group=chip op=sum → y : {tok:8} ^", &["{tok:8} +chip"]),
+    ("nvswitch:i: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} ^", &["{tok:8/chip}"]),
+    ("nvswitch:i: scatter x group=chip root=0 axis=tok order=[0 1] → y : {tok:8/chip}", &["{tok:8} @chip:0"]),
+    ("nvswitch:i: broadcast x group=chip root=0 → y : {tok:8} ^", &["{tok:8} @chip:0"]),
+    ("chip:i: matmul x[a, b/chip], y[b/chip, c] contract=b → z : {a:4, c:4} +chip", &["{a:4, b:4/chip}", "{b:4/chip, c:4}"]),
+    ("chip:i: mul x[a], y[a] → z : {a:4} ^", &["{a:4} ^", "{a:4} ^"]),
+    ("chip:i: add x[a], y[a] → z : {a:4} ^", &["{a:4} ^", "{a:4} ^"]),
+    ("chip:i: silu x[a] → z : {a:4} ^", &["{a:4} ^"]),
+    ("chip:i: softmax x[a] over=a → z : {a:4} ^", &["{a:4} ^"]),
+    ("chip:i: rmsnorm x[a] over=a → z : {a:4} ^", &["{a:4} ^"]),
+    ("chip:i: rotate_half x[a] axis=a → z : {a:4} ^", &["{a:4} ^"]),
+    ("chip:i: sumsq x[a, b/chip] over=b → z : {a:4} +chip", &["{a:4, b:4/chip}"]),
+    ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 → z : {a:4, b:4/chip}", &["{a:4, b:4/chip}", "{a:4} ^"]),
+    ("chip:i: rename x[a] a→b → z : {b:4} ^", &["{a:4} ^"]),
+    ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} ^", &["{a:4, b:4} ^", "{c:2} ^"]),
+    ("chip:i: pad x axis=a 4→6 value=0 → z : {a:4▹6{0}} ^", &["{a:4} ^"]),
+    ("chip:i: trim x axis=a → z : {a:4} ^", &["{a:4▹6{0}} ^"]),
+];
+
+fn levels() -> Levels {
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} ^\n  return x\n";
+    System::parse("t", text).unwrap().levels().unwrap()
+}
+
+fn ty(text: &str) -> Type {
+    text.parse().unwrap()
+}
+
+#[test]
+fn every_instruction_has_all_its_answers() {
+    let levels = levels();
+    let mut seen = vec![];
+    for (line, inputs) in LINES {
+        let p: Placed = line.parse().unwrap_or_else(|e| panic!("{line}: {e}"));
+        let (op, out) = (&p.instr.op, &p.instr.out.ty);
+        let name = op.mnemonic();
+        seen.push(name);
+        assert_eq!(p.to_string(), *line);
+        assert_eq!(find(name).unwrap().name(), name);
+        assert!(op.def().to_string().starts_with(&format!("{name} ")));
+        // what it says about the result is what the line says
+        let inputs: Vec<Type> = inputs.iter().map(|t| ty(t)).collect();
+        let types: Vec<&Type> = inputs.iter().collect();
+        let t = transfer(op, &types);
+        assert_eq!(t.broken, [], "{line}");
+        let state = match t.expected.unwrap_or_else(|| panic!("{line}: no result")) {
+            Expected::Exact(s) | Expected::Pad { state: s, .. } | Expected::Stage { last: s, .. } => Some(s),
+            Expected::Load | Expected::Outside(_) => None,
+        };
+        if let Some(s) = state {
+            assert_eq!((&s.axes, &s.owner), (&out.axes, &out.owner), "{line}");
+        }
+        assert_eq!(op.def().output_rule() == Rule::Outside, ["scatter", "broadcast"].contains(&name), "{line}");
+        match op.kind() {
+            Kind::Compute(c) => {
+                c.muls();
+                for (k, t) in types.iter().enumerate() {
+                    t.axes.iter().for_each(|a| drop(c.fate(op, k, &a.name)));
+                }
+                assert_eq!(p.binary, levels.leaf, "{line}");
+            }
+            Kind::Collective(c) => {
+                let (Party::Digits(d) | Party::Pieces(d) | Party::Stage { partial: d, .. }) = c.party(op, &types, out);
+                assert_eq!(d.len(), 1, "{line}: nobody takes part");
+                assert_eq!(c.root(op).is_some(), op.number("root").is_ok());
+                if name != "switch_reduce" {
+                    assert_eq!(c.binaries(op, &levels), [&p.binary], "{line}");
+                }
+            }
+            Kind::Load { .. } | Kind::Send { .. } | Kind::Move { .. } => {}
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, Instructions::standard().names(), "every instruction needs a line above");
+}
+
+/// An instruction that is not a definition: every device gets the product of all pieces.
+struct Product(Syntax);
+
+fn product(name: &str) -> Product {
+    Product(Syntax::names(name, 1).attr("group", AttrKind::Level))
+}
+
+impl Instruction for Product {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Collective(self)
+    }
+    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        t.reduced(verify::State::of(inputs[0]), op.level()?).map(Expected::Exact)
+    }
+}
+
+impl Collective for Product {
+    fn party<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Party<'a> {
+        Party::Digits(op.level().map(|l| Digit { level: l.clone(), part: None }).into_iter().collect())
+    }
+}
+
+#[test]
+fn a_collective_can_be_registered() {
+    register(product("test_product")).unwrap();
+    register(product("test_product")).unwrap(); // the same again
+    let system = |binary: &str, x: &str, level: &str, y: &str| {
+        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load W ← ext → W : {{a:4, b:4/chip}}\n  chip:q1: sumsq W[a, b/chip] over=b → x : {x}  after(chip:ld1)\n  {binary}:p1: test_product x group={level} → y : {y}  after(chip:q1)\n  return y\n")
+    };
+    let found = |text: String| {
+        let s = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        assert_eq!(s.to_string(), text);
+        verify::verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(found(system("nvswitch", "{a:4} +chip", "chip", "{a:4} ^")), [""; 0]);
+    // the default answers: the link of the level, the owner of the input, and names that the topology has
+    assert_eq!(found(system("chip", "{a:4} +chip", "chip", "{a:4} ^")), ["L5"]);
+    assert_eq!(found(system("nvswitch", "{a:4} +chip", "chip", "{a:4} +chip")), ["OP2"]);
+    assert_eq!(found(system("nvswitch", "{a:4} +chip", "pod", "{a:4} ^")), ["AR1", "L1"]);
+}
+
+/// One device, written in Rust and not as a definition.
+struct Reverse(Syntax);
+
+impl Instruction for Reverse {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Compute(self)
+    }
+    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        t.whole(&op.operands()[0], inputs[0]).map(Expected::Exact)
+    }
+}
+
+impl Computation for Reverse {
+    fn fate(&self, _: &Op, _: usize, axis: &Name) -> Fate {
+        Fate::Stays(axis.clone())
+    }
+}
+
+#[test]
+fn what_cannot_be_registered() {
+    let refused = |s: Syntax| register(Reverse(s)).unwrap_err();
+    assert!(refused(Syntax::values("all_reduce", 1)).contains("already has another definition here: all_reduce <value> group="));
+    assert!(refused(Syntax::values("silu", 1)).contains("already has another definition here: silu x{*} → {*}"));
+    assert!(refused(Syntax::values("recv", 1)).contains("cannot be the name"));
+    assert!(refused(Syntax::values("two words", 1)).contains("cannot be the name"));
+    assert!(refused(Syntax::values("test_none", 0)).contains("must have operands"));
+    assert!(refused(Syntax::values("test_twice", 1).attr("a", AttrKind::Axis).attr("a", AttrKind::Number)).contains("same name"));
+    assert!(refused(Syntax::names("test_hops", 1).attr("", AttrKind::Hops)).contains("only load, send and move have"));
+    // another type under the same name can mean something else
+    register(Reverse(Syntax::values("test_reverse", 1))).unwrap();
+    assert!(register(product("test_reverse")).is_err());
+    // a file cannot define what this process has code for
+    let mut file = vec![];
+    assert!(known().declare(&mut file, "test_reverse x{*} → {*}".parse().unwrap()).unwrap_err().contains("is not a compute instruction with a definition"));
+}
+
+/// Two tables with different instructions of one name, used at the same time, and the default table knows neither.
+#[test]
+fn tables_do_not_affect_each_other() {
+    fn shared<T: Send + Sync>(_: &T) {}
+    let table = |def: &str| {
+        let mut t = Instructions::standard();
+        t.add(def.parse::<OpDef>().unwrap()).unwrap();
+        t
+    };
+    let (free, whole) = (table("test_own x{*, a} → {*, a} keep a"), table("test_own x{*, a} → {*, a} whole a"));
+    shared(&free);
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip}\n  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip}  after(chip:ld1)\n  return y\n";
+    let violations = |t: &Instructions| (0..50).map(|_| verify::verify_system(&System::parse_with("t", text, t).unwrap()).unwrap().violations.len()).collect::<Vec<_>>();
+    let (a, b) = std::thread::scope(|s| {
+        let (a, b) = (s.spawn(|| violations(&free)), s.spawn(|| violations(&whole)));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    assert!(a.iter().all(|n| *n == 0) && b.iter().all(|n| *n > 0), "{a:?} {b:?}");
+    assert!(System::parse("t", text).is_err() && find("test_own").is_none());
+}

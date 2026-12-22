@@ -1,0 +1,3 @@
+value-type.moonlet:7:3: g should be {tok, hidden}, but is {tok, ffn}
+  | g : {tok, hidden} = silu(x *[hidden] p.gate)
+  | ^

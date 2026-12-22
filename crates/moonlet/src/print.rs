@@ -1,0 +1,229 @@
+//! Canonical output. There is exactly one form and no settings: it is the `Display` of every type.
+
+use crate::ops::{Attr, Op};
+use crate::types::*;
+use std::fmt::{Display, Formatter, Result};
+
+/// Joins items with `sep` between them.
+pub(crate) fn list<T: Display>(f: &mut Formatter, items: &[T], sep: &str) -> Result {
+    for (i, x) in items.iter().enumerate() {
+        if i > 0 {
+            f.write_str(sep)?;
+        }
+        write!(f, "{x}")?;
+    }
+    Ok(())
+}
+
+/// A split: nothing, `/chip`, or `/(node·chip)`.
+fn split(f: &mut Formatter, digits: &[Digit]) -> Result {
+    match digits {
+        [] => Ok(()),
+        [d] => write!(f, "/{d}"),
+        ds => {
+            f.write_str("/(")?;
+            list(f, ds, "·")?;
+            f.write_str(")")
+        }
+    }
+}
+
+fn layer(f: &mut Formatter, l: Option<usize>) -> Result {
+    l.map_or(Ok(()), |l| write!(f, "@{l}"))
+}
+
+impl Display for Instr {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}: {} → {}", self.id, self.op, self.out)?;
+        self.more.iter().try_for_each(|v| write!(f, ", {v}"))?;
+        if !self.after.is_empty() {
+            f.write_str("  after(")?;
+            list(f, &self.after, ", ")?;
+            f.write_str(")")?;
+        }
+        Ok(())
+    }
+}
+
+impl Display for Value {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{} : {}", self.name, self.ty)
+    }
+}
+
+impl Display for InstrId {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}", self.name)?;
+        layer(f, self.layer)
+    }
+}
+
+impl Display for InstrRef {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        self.section.iter().try_for_each(|s| write!(f, "{s}/"))?;
+        write!(f, "{}:{}", self.binary, self.id)
+    }
+}
+
+impl Display for ValueName {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}", self.base)?;
+        layer(f, self.layer)?;
+        self.suffix.iter().try_for_each(|s| write!(f, ".{s}"))
+    }
+}
+
+impl Display for Type {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        f.write_str("{")?;
+        list(f, &self.axes, ", ")?;
+        f.write_str("}")?;
+        match &self.placement {
+            Placement::Full => f.write_str(" ^")?,
+            Placement::Marks(ms) => ms.iter().try_for_each(|m| write!(f, " {m}"))?,
+        }
+        self.owner.iter().try_for_each(|c| write!(f, " @{c}"))
+    }
+}
+
+impl Display for Axis {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}", self.name)?;
+        match self.size {
+            Size::Unknown => {}
+            Size::Exact(n) => write!(f, ":{n}")?,
+            Size::Padded { actual, to, value } => write!(f, ":{actual}▹{to}{{{value}}}")?,
+        }
+        split(f, &self.split)
+    }
+}
+
+impl Display for Digit {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}", self.level)?;
+        self.part.map_or(Ok(()), |n| write!(f, "⟨{n}⟩"))
+    }
+}
+
+impl Display for Coord {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}:{}", self.digit, self.index)
+    }
+}
+
+impl Display for Mark {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        let c = match self.kind {
+            MarkKind::Replicated => '^',
+            MarkKind::Partial => '+',
+        };
+        write!(f, "{c}{}", self.digit)
+    }
+}
+
+impl Display for Operand {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}[", self.value)?;
+        list(f, &self.axes, ", ")?;
+        f.write_str("]")
+    }
+}
+
+impl Display for OperandAxis {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        write!(f, "{}", self.name)?;
+        split(f, &self.split)
+    }
+}
+
+/// The instruction without its result: `sort x[tok, hidden] over=hidden`.
+impl Display for Op {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        let s = self.def().syntax();
+        write!(f, "{} ", s.name)?;
+        for (i, x) in self.operands().iter().enumerate() {
+            f.write_str(if i > 0 { ", " } else { "" })?;
+            if s.bare { write!(f, "{}", x.value)? } else { write!(f, "{x}")? }
+        }
+        f.write_str(s.tail)?;
+        let written = s.attrs.iter().zip(self.attrs()).filter(|(_, a)| !matches!(a, Attr::Coords(at) if at.is_empty()));
+        written.into_iter().try_for_each(|(d, a)| write!(f, "{}{a}", d.text))
+    }
+}
+
+impl Display for Attr {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            Attr::Axis(n) => write!(f, "{n}"),
+            Attr::Axes(ns) => list(f, ns, ","),
+            Attr::NewAxis { name, size } => write!(f, "{name}:{size}"),
+            Attr::Number(n) => write!(f, "{n}"),
+            Attr::Group(g) => write!(f, "{g}"),
+            Attr::Order(order) => {
+                f.write_str("[")?;
+                list(f, order, " ")?;
+                f.write_str("]")
+            }
+            Attr::ReduceOp(op) => write!(f, "{op}"),
+            Attr::Coords(at) => list(f, at, ","),
+            Attr::Program(name) => write!(f, "{name}"),
+            Attr::Hops(hops) => {
+                f.write_str(" group=")?;
+                list(f, &hops.iter().map(|h| &h.digit).collect::<Vec<_>>(), "·")?;
+                f.write_str(" from=")?;
+                list(f, &hops.iter().map(|h| h.from).collect::<Vec<_>>(), "·")?;
+                f.write_str(" to=")?;
+                list(f, &hops.iter().map(|h| h.to).collect::<Vec<_>>(), "·")
+            }
+            Attr::Resize { from, to } => write!(f, "{from}→{to}"),
+            Attr::Renaming { from, to, range: None } => write!(f, "{from}→{to}"),
+            Attr::Renaming { from, to, range: Some(Range::UpTo(b)) } => write!(f, "{{{from} → {to}:{from} ≤ {b}}}"),
+            Attr::Renaming { from, to, range: Some(Range::Where(cs)) } => {
+                write!(f, "{{{from} → {to}:{from} | ")?;
+                for (i, c) in cs.iter().enumerate() {
+                    f.write_str(if i > 0 { " ∧ " } else { "" })?;
+                    match c {
+                        Cond::Same { dim, new_first: false } => write!(f, "same {dim}({from}, {to})")?,
+                        Cond::Same { dim, new_first: true } => write!(f, "same {dim}({to}, {from})")?,
+                        Cond::UpTo(b) => write!(f, "{to} ≤ {b}")?,
+                    }
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+impl Display for ReduceGroup {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            ReduceGroup::Level(l) => write!(f, "{l}"),
+            ReduceGroup::Stage { level, sets } => {
+                write!(f, "{level}[")?;
+                for s in sets {
+                    f.write_str("{")?;
+                    list(f, s, " ")?;
+                    f.write_str("}")?;
+                }
+                f.write_str("]")
+            }
+        }
+    }
+}
+
+impl Display for ReduceOp {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            ReduceOp::Sum => f.write_str("sum"),
+        }
+    }
+}
+
+impl Display for Bound {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            Bound::Axis(a) => write!(f, "{a}"),
+            Bound::Table { table, axis } => write!(f, "{table}[{axis}]"),
+        }
+    }
+}

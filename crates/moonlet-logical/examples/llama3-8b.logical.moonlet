@@ -1,0 +1,48 @@
+# Llama 3 8B, with small sizes instead of the real ones. The factor 1/sqrt(hd) and the causal condition are missing.
+dim tok:4, hidden:16, kv:8, g:4, hd:4, ffn:32, vocab:32, layer:32
+
+params Attn:
+  q    : {hidden, kv, g, hd}
+  k, v : {hidden, kv, hd}
+  o    : {kv, g, hd, hidden}
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+params Block:
+  norm1, norm2 : {hidden}
+  attn         : Attn
+  mlp          : Mlp
+
+params Llama:
+  embed   : {vocab, hidden}
+  layers  : Block over layer
+  norm    : {hidden}
+  lm_head : {hidden, vocab}
+
+norm(x, w):
+  return rmsnorm(x, over=hidden) * w
+
+rope(x, cos, sin):
+  return x * cos + rotate_half(x, axis=hd) * sin
+
+attn(x, p, cos, sin):
+  q = rope(x *[hidden] p.q, cos, sin)
+  k = rope(x *[hidden] p.k, cos, sin)
+  v = x *[hidden] p.v
+  scores = q *[hd] rename(k, tok -> t)
+  probs = softmax(scores, over=t)
+  return probs *[t] rename(v, tok -> t) *[kv, g, hd] p.o
+
+mlp(x, p):
+  return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+
+block(x : {tok, hidden}, p : Block, cos : {tok, hd}, sin : {tok, hd}):
+  x = x + attn(norm(x, p.norm1), p.attn, cos, sin)
+  return x + mlp(norm(x, p.norm2), p.mlp)
+
+model(ids : {tok}, p : Llama, cos : {tok, hd}, sin : {tok, hd}):
+  x = p.embed[vocab=ids]
+  x = repeat block over layer (x, p.layers, cos, sin)
+  return norm(x, p.norm) *[hidden] p.lm_head

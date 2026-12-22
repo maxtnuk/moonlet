@@ -1,0 +1,12 @@
+dim tok:8, hidden:4, ffn:16, layer:4
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+net(x : {tok, hidden}):
+  a = rename(x, tok -> t where tok <= t)
+  b = rename(x, tok -> t where t < tok)
+  c = rename(x, tok -> t where same doc(tok, hidden))
+  d = rename(x, tok : t)
+  return x

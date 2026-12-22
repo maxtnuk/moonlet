@@ -1,0 +1,3 @@
+number-of-arguments.moonlet:9:10: mlp takes 2 (x, p), but gets 1
+  | return mlp(x)
+  |        ^

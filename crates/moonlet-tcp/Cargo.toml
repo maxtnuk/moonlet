@@ -1,0 +1,16 @@
+[package]
+name = "moonlet-tcp"
+description = "Communication between Moonlet devices over TCP on one computer"
+readme = "../../README.md"
+keywords = ["ir", "compiler", "tensor", "distributed", "runtime"]
+categories = ["network-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moonlet.workspace = true
+moonlet-runtime.workspace = true
+moonlet-split.workspace = true

@@ -1,0 +1,26 @@
+# The first two layers and the last four are different functions, and two values go from layer to layer.
+dim tok:8, hidden:4, ffn:16, layer:6
+
+params Dense:
+  w1 : {hidden, ffn}
+  w2 : {ffn, hidden}
+
+params Gated:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+params Net:
+  front : Dense over layer[0..1]
+  back  : Gated over layer[2..5]
+
+dense(x, skip, p):
+  return x + silu(x *[hidden] p.w1) *[ffn] p.w2, skip + x
+
+gated(x, skip, p):
+  y = (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+  return x + y, skip + y
+
+net(x : {tok, hidden}, p : Net):
+  x, skip = repeat dense over layer[0..1] (x, x ; p.front)
+  x, skip = repeat gated over layer[2..5] (x, skip ; p.back)
+  return x + skip

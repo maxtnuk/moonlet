@@ -1,0 +1,704 @@
+//! Reading a file. Spacing and line breaks inside brackets are free. Each line is read by itself, so that one mistake
+//! does not hide the next.
+//!
+//! The symbols of older files (`·[a]`, `⊙`, `→`, `≤`, `x⟨π a⟩`, `f over a (x)`, `rename x {a → b}`) are read as well.
+
+use crate::problem::{Problem, MAX_PROBLEMS};
+use crate::syntax::*;
+use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
+use winnow::error::{AddContext, ErrMode, ParserError};
+use winnow::prelude::*;
+use winnow::stream::{Location, LocatingSlice, Stream};
+use winnow::token::{literal, take_while};
+
+/// The deepest nesting of brackets.
+const MAX_BRACKETS: usize = 32;
+/// The most operators in one line. With the limit above, this keeps trees shallow enough to walk by recursion.
+const MAX_OPERATORS: usize = 96;
+
+// ---------------- errors ----------------
+
+/// Trying an alternative makes an error and throws it away, so it holds no formatted text.
+#[derive(Debug)]
+struct Fail {
+    at: usize,
+    why: Why,
+}
+
+#[derive(Debug, Clone)]
+enum Why {
+    /// Named by a parser around the one that failed.
+    Unnamed,
+    Want(&'static str),
+    /// Well formed, but not allowed; with help.
+    Not(String, &'static str),
+}
+
+type In<'a> = LocatingSlice<&'a str>;
+type Res<T> = ModalResult<T, Fail>;
+
+impl<'a> ParserError<In<'a>> for Fail {
+    type Inner = Fail;
+    fn from_input(i: &In<'a>) -> Fail {
+        Fail { at: i.current_token_start(), why: Why::Unnamed }
+    }
+    fn into_inner(self) -> Result<Fail, Fail> {
+        Ok(self)
+    }
+}
+
+/// The innermost name stays.
+impl<'a> AddContext<In<'a>, Why> for Fail {
+    fn add_context(mut self, _: &In<'a>, _: &<In<'a> as Stream>::Checkpoint, why: Why) -> Fail {
+        if let Why::Unnamed = self.why {
+            self.why = why;
+        }
+        self
+    }
+}
+
+fn not<T>(at: usize, reason: impl Into<String>, help: &'static str) -> Res<T> {
+    Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help) }))
+}
+
+// ---------------- words ----------------
+
+fn space(i: &mut In) -> Res<()> {
+    loop {
+        let n = take_while(0.., |c: char| c.is_whitespace() || c == '\u{feff}').parse_next(i)?.len();
+        if n == 0 && opt(('#', take_while(0.., |c| c != '\n'))).parse_next(i)?.is_none() {
+            return Ok(());
+        }
+    }
+}
+
+/// A symbol, and the space after it.
+fn t<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
+    (literal(s), space).void()
+}
+
+/// A symbol that has to come here.
+fn need<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
+    cut_err(t(s)).context(Why::Want(s))
+}
+
+fn yes(i: &mut In, s: &'static str) -> Res<bool> {
+    Ok(opt(t(s)).parse_next(i)?.is_some())
+}
+
+/// Letters, digits and `_`, also if they are a reserved word.
+fn raw<'a>(i: &mut In<'a>) -> Res<&'a str> {
+    terminated(take_while(1.., Ident::allows).verify(|s: &str| !s.starts_with(|c: char| c.is_ascii_digit())), space).parse_next(i)
+}
+
+fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
+    raw.verify(move |s: &str| s == w).void()
+}
+
+fn ident(i: &mut In) -> Res<Ident> {
+    let at = i.current_token_start();
+    let s = raw.parse_next(i)?;
+    if s.chars().count() > MAX_NAME {
+        return not(at, format!("this name is longer than {MAX_NAME} characters"), "");
+    }
+    if RESERVED.contains(&s) {
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{s}' cannot be a name, because it is a word of the grammar"), "choose another name") }));
+    }
+    Ok(Ident::read(s, at))
+}
+
+fn name<'a>(what: &'static str) -> impl Parser<In<'a>, Ident, ErrMode<Fail>> {
+    cut_err(ident).context(Why::Want(what))
+}
+
+fn number(i: &mut In) -> Res<usize> {
+    let at = i.current_token_start();
+    let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_digit()), space).parse_next(i)?;
+    s.parse().or_else(|_| not(at, "this number is too large", ""))
+}
+
+fn size(i: &mut In) -> Res<usize> {
+    let at = i.current_token_start();
+    match cut_err(number).context(Why::Want("a size (a number)")).parse_next(i)? {
+        0 => not(at, "a size has to be at least 1", ""),
+        n => Ok(n),
+    }
+}
+
+fn arrow(i: &mut In) -> Res<()> {
+    cut_err(alt((t("->"), t("→")))).context(Why::Want("->")).parse_next(i)
+}
+
+/// Items with commas between them, up to `close`. A comma after the last one is allowed.
+fn list<'a, T>(i: &mut In<'a>, close: &'static str, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
+    let mut all = vec![];
+    while !yes(i, close)? {
+        all.push(item(i)?);
+        if !yes(i, ",")? {
+            need(close).context(Why::Want(close)).parse_next(i)?;
+            break;
+        }
+    }
+    Ok(all)
+}
+
+/// Items with commas between them, at least one.
+fn commas<'a, T>(i: &mut In<'a>, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
+    let mut all = vec![item(i)?];
+    while yes(i, ",")? {
+        all.push(item(i)?);
+    }
+    Ok(all)
+}
+
+/// The axes of `*[a, b]`, after the bracket.
+fn axes(i: &mut In) -> Res<Vec<Ident>> {
+    let at = i.current_token_start();
+    let all = list(i, "]", |i| name("an axis").parse_next(i))?;
+    if all.is_empty() { not(at, "*[ ] needs the axes to sum over", "for a product of matching entries write *") } else { Ok(all) }
+}
+
+fn layers(i: &mut In) -> Res<Layers> {
+    let axis = name("an axis").parse_next(i)?;
+    let range = opt((t("["), cut_err(number).context(Why::Want("the first number")), need(".."), cut_err(number).context(Why::Want("the last number")), need("]"))).parse_next(i)?;
+    Ok(Layers { axis, range: range.map(|r| (r.1, r.3)) })
+}
+
+// ---------------- expressions ----------------
+
+fn node(at: usize, kind: ExprKind) -> Expr {
+    Expr { pos: Pos::at(at), kind }
+}
+
+fn expr(i: &mut In) -> Res<Expr> {
+    let mut a = product(i)?;
+    loop {
+        let at = i.current_token_start();
+        if !yes(i, "+")? {
+            return Ok(a);
+        }
+        let b = cut_err(product).context(Why::Want("a value to add")).parse_next(i)?;
+        a = node(at, ExprKind::Add(Box::new(a), Box::new(b)));
+    }
+}
+
+/// An expression that has to come here.
+fn value<'a>(what: &'static str) -> impl Parser<In<'a>, Expr, ErrMode<Fail>> {
+    cut_err(expr).context(Why::Want(what))
+}
+
+fn product(i: &mut In) -> Res<Expr> {
+    let mut a = postfix(i)?;
+    let mut before = None;
+    loop {
+        let at = i.current_token_start();
+        let contract = opt((alt((literal("*"), literal("·"))), space, literal("["), space)).parse_next(i)?.is_some();
+        if !contract && opt(alt((t("*"), t("⊙")))).parse_next(i)?.is_none() {
+            return Ok(a);
+        }
+        if before.is_some_and(|b| b != contract) {
+            return not(at, "* and *[…] are mixed without parentheses", "put parentheses around what is computed first");
+        }
+        before = Some(contract);
+        let over = if contract { axes(i)? } else { vec![] };
+        let b = cut_err(postfix).context(Why::Want("a value to multiply by")).parse_next(i)?;
+        let (left, right) = (Box::new(a), Box::new(b));
+        a = node(at, if contract { ExprKind::Contract { left, right, over } } else { ExprKind::Mul(left, right) });
+    }
+}
+
+fn postfix(i: &mut In) -> Res<Expr> {
+    let mut a = primary(i)?;
+    loop {
+        let at = i.current_token_start();
+        if yes(i, "⟨")? {
+            need("π").parse_next(i)?;
+            let axis = name("an axis").parse_next(i)?;
+            need("⟩").parse_next(i)?;
+            let named = vec![Named { name: Ident::read("axis", at), axis, size: None }];
+            a = node(at, ExprKind::Call { function: Ident::read("rotate_half", at), args: vec![a], named });
+            continue;
+        }
+        // the bracket of *[…] was read with the star, so this one selects
+        if !yes(i, "[")? {
+            return Ok(a);
+        }
+        let axis = opt(terminated(ident, t("="))).parse_next(i)?;
+        let of = Box::new(a);
+        if let (Some(axis), Some(index)) = (&axis, opt(number).parse_next(i)?) {
+            need("]").parse_next(i)?;
+            a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
+            continue;
+        }
+        let ids = Box::new(value("what to select, as [axis=number] or [axis=value]").parse_next(i)?);
+        let new = opt(preceded(alt((t("<-"), t("←"))), value("the value to write"))).parse_next(i)?;
+        need("]").parse_next(i)?;
+        a = node(at, match new {
+            Some(v) => ExprKind::Update { table: of, axis, ids, value: Box::new(v) },
+            None => ExprKind::Lookup { table: of, axis, ids },
+        });
+    }
+}
+
+fn primary(i: &mut In) -> Res<Expr> {
+    let at = i.current_token_start();
+    if yes(i, "(")? {
+        return terminated(value("a value"), need(")")).parse_next(i);
+    }
+    match peek(opt(raw)).parse_next(i)? {
+        Some("repeat") => return repeat(i, at),
+        Some("rename") => return rename(i, at),
+        Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
+        _ => {}
+    }
+    let f = ident(i)?;
+    if opt(word("over")).parse_next(i)?.is_some() {
+        // older: rmsnorm over hidden (x)
+        let axis = name("an axis").parse_next(i)?;
+        let x = (need("("), value("a value"), need(")")).parse_next(i)?.1;
+        let named = vec![Named { name: Ident::read("over", at), axis, size: None }];
+        return Ok(node(at, ExprKind::Call { function: f, args: vec![x], named }));
+    }
+    if yes(i, "(")? {
+        let (args, named) = arguments(i)?;
+        return Ok(node(at, ExprKind::Call { function: f, args, named }));
+    }
+    let mut path = vec![f];
+    while yes(i, ".")? {
+        path.push(name("the name of a weight").parse_next(i)?);
+    }
+    Ok(node(at, ExprKind::Path(path)))
+}
+
+fn named(i: &mut In) -> Res<Named> {
+    let word = alt((ident, |i: &mut In| {
+        let at = i.current_token_start();
+        word("over").parse_next(i)?;
+        Ok(Ident::read("over", at))
+    }));
+    let name = terminated(word, t("=")).parse_next(i)?;
+    let axis = cut_err(ident).context(Why::Want("an axis")).parse_next(i)?;
+    Ok(Named { name, axis, size: if yes(i, ":")? { Some(size(i)?) } else { None } })
+}
+
+/// Values, then `name=axis`, up to the closing parenthesis.
+fn arguments(i: &mut In) -> Res<(Vec<Expr>, Vec<Named>)> {
+    let (mut args, mut names) = (vec![], vec![]);
+    list(i, ")", |i| {
+        let at = i.current_token_start();
+        if let Some(n) = opt(named).parse_next(i)? {
+            names.push(n);
+        } else if names.is_empty() {
+            args.push(value("a value or )").parse_next(i)?);
+        } else {
+            return not(at, "a value comes after name=axis", "write the values first");
+        }
+        Ok(())
+    })?;
+    Ok((args, names))
+}
+
+fn repeat(i: &mut In, at: usize) -> Res<Expr> {
+    word("repeat").parse_next(i)?;
+    let function = name("the function to repeat").parse_next(i)?;
+    cut_err(word("over")).context(Why::Want("over")).parse_next(i)?;
+    let layers = layers(i)?;
+    need("(").parse_next(i)?;
+    let first = i.current_token_start();
+    let mut carried = vec![];
+    loop {
+        carried.push(value("a value that goes from layer to layer").parse_next(i)?);
+        let more = yes(i, ",")?;
+        if yes(i, ";")? {
+            let (rest, named) = arguments(i)?;
+            return Ok(node(at, ExprKind::Repeat { function, layers, carried, rest, named }));
+        }
+        if yes(i, ")")? {
+            let rest = carried.split_off(1);
+            return Ok(node(at, ExprKind::Repeat { function, layers, carried, rest, named: vec![] }));
+        }
+        if !more {
+            need(")").parse_next(i)?;
+        }
+        if peek(opt(named)).parse_next(i)?.is_some() {
+            let (none, named) = arguments(i)?;
+            if carried.is_empty() || !none.is_empty() {
+                return not(first, "repeat needs a value to start with", "");
+            }
+            let rest = carried.split_off(1);
+            return Ok(node(at, ExprKind::Repeat { function, layers, carried, rest, named }));
+        }
+    }
+}
+
+fn rename(i: &mut In, at: usize) -> Res<Expr> {
+    word("rename").parse_next(i)?;
+    if yes(i, "(")? {
+        let value = Box::new(value("a value").parse_next(i)?);
+        need(",").parse_next(i)?;
+        let from = name("an axis").parse_next(i)?;
+        arrow(i)?;
+        let to = name("the new name of the axis").parse_next(i)?;
+        let only = if opt(word("where")).parse_next(i)?.is_some() { conditions(i, &from, &to)? } else { Condition::default() };
+        need(")").parse_next(i)?;
+        return Ok(node(at, ExprKind::Rename { value, from, to, only }));
+    }
+    // older: rename x {tok → t}, {tok → t:tok ≤ tok}, {tok → t:tok | same req(tok, t) ∧ t ≤ tok}
+    let x = cut_err(ident).context(Why::Want("(")).parse_next(i)?;
+    let value = Box::new(Expr { pos: x.pos, kind: ExprKind::Path(vec![x]) });
+    need("{").parse_next(i)?;
+    let from = name("an axis").parse_next(i)?;
+    arrow(i)?;
+    let to = name("the new name of the axis").parse_next(i)?;
+    let mut only = Condition::default();
+    if yes(i, ":")? {
+        let here = i.current_token_start();
+        let of = name("an axis").parse_next(i)?;
+        if of != from {
+            return not(here, format!("the new axis gets its size from {from}, not from {of}"), "");
+        }
+        if opt(alt((t("≤"), t("<=")))).parse_next(i)?.is_some() {
+            only.until = Some(bound(i)?);
+        } else if yes(i, "|")? {
+            only = conditions(i, &from, &to)?;
+        }
+    }
+    need("}").parse_next(i)?;
+    Ok(node(at, ExprKind::Rename { value, from, to, only }))
+}
+
+fn bound(i: &mut In) -> Res<Bound> {
+    let a = name("an axis, or a value as in slot[tok]").parse_next(i)?;
+    if !yes(i, "[")? {
+        return Ok(Bound::Axis(a));
+    }
+    let axis = name("an axis").parse_next(i)?;
+    need("]").parse_next(i)?;
+    Ok(Bound::Entry { value: a, axis })
+}
+
+/// `same req(tok, t) and t <= tok`
+fn conditions(i: &mut In, from: &Ident, to: &Ident) -> Res<Condition> {
+    let mut c = Condition::default();
+    loop {
+        let at = i.current_token_start();
+        if opt(word("same")).parse_next(i)?.is_some() {
+            let of = name("an axis").parse_next(i)?;
+            need("(").parse_next(i)?;
+            let both = list(i, ")", |i| name("an axis").parse_next(i))?;
+            if !(both.len() == 2 && both.contains(from) && both.contains(to) && c.same.is_none()) {
+                return not(at, format!("this condition can only be written same {of}({from}, {to}), and only once"), "");
+            }
+            c.same = Some(of);
+        } else {
+            let left = name("a condition such as t <= tok").parse_next(i)?;
+            cut_err(alt((t("<="), t("≤")))).context(Why::Want("<=")).parse_next(i)?;
+            if left != *to || c.until.is_some() {
+                return not(at, format!("this condition can only be written {to} <= …, and only once"), "");
+            }
+            c.until = Some(bound(i)?);
+        }
+        if opt(alt((word("and"), t("∧")))).parse_next(i)?.is_none() {
+            return Ok(c);
+        }
+    }
+}
+
+// ---------------- lines ----------------
+
+fn ty(i: &mut In) -> Res<Type> {
+    let at = i.current_token_start();
+    if yes(i, "{")? {
+        let axes = list(i, "}", |i| Ok(AxisSize { axis: name("an axis").parse_next(i)?, size: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
+        return Ok(Type::Shape(Pos::at(at), axes));
+    }
+    let name = name("a type: {axis, …} or the name of a params group").parse_next(i)?;
+    let axes = if yes(i, "(")? { list(i, ")", |i| (self::name("an axis"), need("="), self::name("an axis")).map(|x| (x.0, x.2)).parse_next(i))? } else { vec![] };
+    let over = opt(preceded(word("over"), layers)).parse_next(i)?;
+    Ok(Type::Params { name, axes, over })
+}
+
+fn field(i: &mut In) -> Res<Field> {
+    let names = commas(i, |i| name("the name of a weight").parse_next(i))?;
+    need(":").parse_next(i)?;
+    Ok(Field { comments: Comments::default(), names, ty: ty(i)? })
+}
+
+/// `X = f(shift(X, layer, +1, fill=x), …)`, after the `=`
+fn stack(i: &mut In, x: &Ident) -> Res<StatementKind> {
+    let function = (ident, t("("), word("shift")).map(|p| p.0).parse_next(i)?;
+    need("(").parse_next(i)?;
+    let at = i.current_token_start();
+    if name("the name to the left of =").parse_next(i)? != *x {
+        return not(at, format!("shift can only read {x}, which this line makes"), "");
+    }
+    need(",").parse_next(i)?;
+    let axis = name("an axis").parse_next(i)?;
+    need(",").parse_next(i)?;
+    (need("+1"), need(","), need("fill"), need("=")).parse_next(i)?;
+    let first = value("the value of the first layer").parse_next(i)?;
+    need(")").parse_next(i)?;
+    let args = if yes(i, ",")? { list(i, ")", |i| value("a value or )").parse_next(i))? } else { need(")").map(|_| vec![]).parse_next(i)? };
+    Ok(StatementKind::Stack { name: x.clone(), function, axis, first, args })
+}
+
+fn statement(i: &mut In) -> Res<StatementKind> {
+    let pos = Pos::at(i.current_token_start());
+    if opt(word("return")).parse_next(i)?.is_some() {
+        // older: return (a, b)
+        let several = |i: &mut In| -> Res<Vec<Expr>> {
+            t("(").parse_next(i)?;
+            let all = commas(i, |i| expr(i))?;
+            (t(")"), eof).verify(|_| all.len() > 1).parse_next(i)?;
+            Ok(all)
+        };
+        let values = match opt(several).parse_next(i)? {
+            Some(v) => v,
+            None => commas(i, |i| value("a value to return").parse_next(i))?,
+        };
+        return Ok(StatementKind::Return { pos, values });
+    }
+    let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { commas(i, |i| name("'name = value' or return").parse_next(i))? };
+    let ty = if names.len() == 1 && yes(i, ":")? { Some(ty(i)?) } else { None };
+    need("=").parse_next(i)?;
+    if let [x] = &names[..] {
+        if let Some(s) = opt(|i: &mut In| stack(i, x)).parse_next(i)? {
+            return Ok(s);
+        }
+    }
+    Ok(StatementKind::Let { names, ty, value: value("a value").parse_next(i)? })
+}
+
+fn dim(i: &mut In) -> Res<Dim> {
+    let axis = name("an axis").parse_next(i)?;
+    need(":").parse_next(i)?;
+    let whole = peek(opt((number, alt((t(","), eof.void()))))).parse_next(i)?.is_some();
+    if whole {
+        return Ok(Dim { axis, size: DimSize::Known(size(i)?) });
+    }
+    let text: &str = cut_err(take_while(1.., |c| !matches!(c, ',' | '#' | '\n'))).context(Why::Want("a size")).parse_next(i)?;
+    space(i)?;
+    Ok(Dim { axis, size: DimSize::Symbolic(text.trim_end().to_string()) })
+}
+
+fn head(i: &mut In) -> Res<ItemKind> {
+    if opt(word("dim")).parse_next(i)?.is_some() {
+        return Ok(ItemKind::Dims(commas(i, dim)?));
+    }
+    if opt(word("params")).parse_next(i)?.is_some() {
+        let name = name("the name of the group").parse_next(i)?;
+        need(":").parse_next(i)?;
+        return Ok(ItemKind::Params(Params { name, fields: vec![] }));
+    }
+    let name = name("dim, params, or the head of a function").parse_next(i)?;
+    need("(").parse_next(i)?;
+    let inputs = list(i, ")", |i| Ok(Input { name: self::name("the name of an input").parse_next(i)?, ty: if yes(i, ":")? { Some(ty(i)?) } else { None } }))?;
+    let returns = if opt(alt((t("->"), t("→")))).parse_next(i)?.is_some() { commas(i, ty)? } else { vec![] };
+    need(":").parse_next(i)?;
+    Ok(ItemKind::Function(Function { name, inputs, returns, body: vec![] }))
+}
+
+/// `system ckpt = file` and `Wqkv : {…} as […] @ckpt = (Wq | Wk) along slot`
+fn is_storage(line: &str) -> bool {
+    let system = line.strip_prefix("system ").and_then(|r| r.split_once('=')).is_some_and(|(a, b)| [a, b].iter().all(|x| Ident::new(x.trim()).is_some()));
+    let layout = line.split_once(':').is_some_and(|(a, r)| Ident::new(a.trim()).is_some() && r.contains(" as [") && r.contains(" along "));
+    system || layout
+}
+
+/// One line, or several that belong together because a bracket is open.
+struct Line {
+    start: usize,
+    /// Without a comment at the end.
+    end: usize,
+    indented: bool,
+    comments: Comments,
+}
+
+/// Text that is kept as it is: without the comments and line ends that can be inside of brackets.
+fn one_line(text: &str) -> String {
+    let words: Vec<&str> = text.lines().flat_map(|l| l.split('#').next().unwrap_or(l).split_whitespace()).collect();
+    words.join(" ")
+}
+
+/// Finds the lines. Those with wrong brackets are reported and left out.
+fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<String>) {
+    let (mut all, mut above): (Vec<Line>, Vec<String>) = (vec![], vec![]);
+    let mut open: Vec<(usize, char)> = vec![];
+    let (mut line, mut operators, mut broken): (Option<Line>, usize, bool) = (None, 0, false);
+    let mut from = 0;
+    for part in text.split_inclusive('\n') {
+        let first = part.trim_start().chars().next();
+        let flush = first.is_some_and(|c| !matches!(c, ')' | ']' | '}' | '#')) && !part.starts_with(char::is_whitespace);
+        if let (Some((at, c)), true) = (open.first(), flush) {
+            // a line that begins at the margin is not a continuation
+            problems.push(Problem::error(Pos::at(*at), format!("this '{c}' is never closed")));
+            (line, operators, broken) = (None, 0, false);
+            open.clear();
+        }
+        let mut comment = None;
+        for (at, c) in part.char_indices().map(|(p, c)| (p + from, c)) {
+            if c == '#' {
+                comment = Some(at);
+                break;
+            }
+            if c.is_whitespace() || c == '\u{feff}' {
+                continue;
+            }
+            let l = line.get_or_insert_with(|| Line { start: at, end: at, indented: part.starts_with(char::is_whitespace), comments: Comments { above: std::mem::take(&mut above), after: None } });
+            l.end = at + c.len_utf8();
+            match c {
+                '(' | '[' | '{' => {
+                    open.push((at, c));
+                    if open.len() == MAX_BRACKETS + 1 && !broken {
+                        broken = true;
+                        problems.push(Problem::error(Pos::at(at), format!("brackets are nested more than {MAX_BRACKETS} deep")).help("give a part of the line a name on a line of its own"));
+                    }
+                }
+                ')' | ']' | '}' => {
+                    let want = open.pop().map(|(_, o)| match o { '(' => ')', '[' => ']', _ => '}' });
+                    if want != Some(c) && !broken {
+                        broken = true;
+                        problems.push(Problem::error(Pos::at(at), match want {
+                            Some(w) => format!("expected '{w}', found '{c}'"),
+                            None => format!("this '{c}' closes nothing"),
+                        }));
+                    }
+                }
+                _ => {}
+            }
+            if matches!(c, '+' | '*' | '·' | '⊙' | '⟨' | '[') {
+                operators += 1;
+                if operators == MAX_OPERATORS + 1 && !broken {
+                    broken = true;
+                    problems.push(Problem::error(Pos::at(at), format!("a line can have at most {MAX_OPERATORS} operators and selections")).help("give a part of it a name on a line of its own"));
+                }
+            }
+        }
+        if let Some(at) = comment {
+            let c = text[at + 1..from + part.len()].trim_end().to_string();
+            match &mut line {
+                Some(l) if open.is_empty() => l.comments.after = Some(c),
+                Some(l) => l.comments.above.push(c),
+                None => above.push(c),
+            }
+        }
+        if open.is_empty() {
+            let done = line.take();
+            if !broken {
+                all.extend(done);
+            }
+            (operators, broken) = (0, false);
+        }
+        from += part.len();
+        if problems.len() >= MAX_PROBLEMS {
+            return (vec![], vec![]);
+        }
+    }
+    if let Some((at, c)) = open.first() {
+        problems.push(Problem::error(Pos::at(*at), format!("this '{c}' is never closed")));
+    }
+    (all, above)
+}
+
+/// Reads a whole line with `item`.
+fn read<'a, T>(text: &'a str, line: &Line, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
+    let mut i = LocatingSlice::new(&text[..line.end]);
+    i.next_slice(line.start);
+    let done = item(&mut i).and_then(|x| cut_err(eof).context(Why::Want("the end of the line")).parse_next(&mut i).map(|_| x));
+    done.map_err(|e| {
+        let Ok(Fail { at, why }) = e.into_inner() else { unreachable!("input is never incomplete") };
+        let rest = &text[at..line.end];
+        let found: String = rest.chars().take_while(|c| *c != '\n').take(24).collect();
+        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{found}{}'", if found.len() < rest.len() { "…" } else { "" }) };
+        let (message, help) = match why {
+            Why::Unnamed => (format!("unexpected {found}"), ""),
+            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || w == "over" || w == "fill" { format!("'{w}'") } else { w.to_string() }), ""),
+            Why::Not(reason, help) => (reason, help),
+        };
+        let mut p = Problem::error(Pos::at(at), message);
+        let help = if !help.is_empty() { help } else { guess(rest, &text[line.start..line.end]) };
+        if !help.is_empty() {
+            p = p.help(help);
+        }
+        p
+    })
+}
+
+/// What someone probably wanted who wrote `rest` where it cannot be read.
+fn guess(rest: &str, line: &str) -> &'static str {
+    let first = line.split_whitespace().next().unwrap_or("");
+    match rest.chars().next() {
+        _ if matches!(first, "use" | "import" | "from" | "include") => "a model is one file, so there is no way to import another one",
+        _ if first == "def" => "a function starts with its name: mlp(x, p):",
+        Some('-' | '/') => "there is no subtraction, division or constant yet",
+        Some(c) if c.is_ascii_digit() => "there are no constants yet; a name cannot start with a digit",
+        Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over",
+        _ => "",
+    }
+}
+
+impl File {
+    /// Reads a file. All lines with mistakes are reported, at most [`MAX_PROBLEMS`]. Whether names and axes make sense
+    /// is checked by [`crate::flatten`].
+    pub fn parse(text: &str) -> Result<File, Vec<Problem>> {
+        let mut problems = vec![];
+        let (lines, end) = lines(text, &mut problems);
+        let mut file = File { items: vec![], end };
+        /// What indented lines belong to. After a head that cannot be read, they are read all the same.
+        enum Below {
+            Nothing,
+            Fields,
+            Body,
+        }
+        let mut below = Below::Nothing;
+        for line in lines {
+            if problems.len() >= MAX_PROBLEMS {
+                break;
+            }
+            let whole = &text[line.start..line.end];
+            let mut add = |r: Result<(), Problem>| problems.extend(r.err());
+            if !line.indented {
+                if is_storage(whole) {
+                    file.items.push(Item { kind: ItemKind::Storage(Pos::at(line.start), one_line(whole)), comments: line.comments });
+                    below = Below::Nothing;
+                    continue;
+                }
+                let r = read(text, &line, head);
+                below = match &r {
+                    Ok(ItemKind::Function(_)) => Below::Body,
+                    Ok(ItemKind::Params(_)) => Below::Fields,
+                    Err(_) if whole.starts_with("params ") => Below::Fields,
+                    Err(_) if !whole.starts_with("dim ") => Below::Body,
+                    _ => Below::Nothing,
+                };
+                add(r.map(|kind| file.items.push(Item { comments: line.comments, kind })));
+                continue;
+            }
+            match below {
+                Below::Nothing => add(Err(Problem::error(Pos::at(line.start), "this line is indented, but it is not below the head of a function or of params"))),
+                Below::Fields => add(read(text, &line, field).map(|f| {
+                    if let Some(Item { kind: ItemKind::Params(p), .. }) = file.items.last_mut() {
+                        p.fields.push(Field { comments: line.comments, ..f });
+                    }
+                })),
+                Below::Body => add(read(text, &line, statement).map(|kind| {
+                    if let Some(Item { kind: ItemKind::Function(g), .. }) = file.items.last_mut() {
+                        g.body.push(Statement { comments: line.comments, kind });
+                    }
+                })),
+            }
+        }
+        if problems.is_empty() {
+            return Ok(file);
+        }
+        problems.sort_by_key(|p| p.pos.byte());
+        Err(problems)
+    }
+}
+
+impl std::str::FromStr for File {
+    type Err = Vec<Problem>;
+    fn from_str(text: &str) -> Result<File, Vec<Problem>> {
+        File::parse(text)
+    }
+}

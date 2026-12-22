@@ -1,0 +1,14 @@
+dim tok:8, hidden:4, ffn:16
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+dim layer:3
+params Net:
+  l : Mlp over layer
+f(x, p):
+  return x *[hidden] p.gate
+net(x : {tok, hidden}, p : Mlp):
+  return x
+top(x : {tok, hidden}, p : Net):
+  return repeat f over layer (x, p.l)

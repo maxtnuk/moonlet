@@ -1,0 +1,5 @@
+dim tok:8
+silu(x):
+  return softmax(x, over=tok)
+f(x : {tok}):
+  return silu(x)

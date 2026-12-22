@@ -1,0 +1,224 @@
+//! `moonlet compare`: equal systems pass, wrong ones that the verifier accepts do not, and what proves nothing is not a success.
+
+mod common;
+
+use common::*;
+use moonlet::{ops, System};
+use moonlet_runtime::{npy, whole_shape, Tensor};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+struct Answer {
+    code: i32,
+    out: String,
+    err: String,
+}
+
+impl Answer {
+    fn json(&self) -> &str {
+        self.out.lines().last().unwrap_or("")
+    }
+
+    #[track_caller]
+    fn is(&self, code: i32, result: &str) {
+        assert!(self.code == code && self.json().starts_with(&format!("{{\"result\": \"{result}\"")), "{}: {}{}", self.code, self.out, self.err);
+    }
+}
+
+/// Compares two texts. Nothing may be left in the folder for temporary files.
+fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer {
+    let dir = folder(&format!("compare-{name}"));
+    let (a, b, tmp) = (dir.join("a.ir"), dir.join("b.ir"), dir.join("tmp"));
+    std::fs::write(&a, reference).unwrap();
+    std::fs::write(&b, changed).unwrap();
+    std::fs::create_dir(&tmp).unwrap();
+    let o = Command::new(MOONLET).args(["compare", s(&a), s(&b)]).args(more).env("TMPDIR", &tmp).output().unwrap();
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+    Answer { code: o.status.code().unwrap(), out: String::from_utf8(o.stdout).unwrap(), err: String::from_utf8(o.stderr).unwrap() }
+}
+
+/// y = x · W on a single chip, with the sizes of a case.
+fn undivided(case: &str) -> String {
+    let system = System::parse(case, &system(case)).unwrap();
+    let load = |name: &str| {
+        let is = |p: &&moonlet::Placed| matches!(p.instr.op.kind(), ops::Kind::Load { source, .. } if source.to_string() == name);
+        let ty = &system.program.instrs.iter().find(is).unwrap().instr.out.ty;
+        ty.axes.iter().zip(whole_shape(ty).unwrap()).map(|(a, n)| (a.name.to_string(), n)).collect::<Vec<_>>()
+    };
+    let (x, w) = (load("x"), load("W"));
+    let ((i, a), (k, b), (j, c)) = (&x[0], &x[1], &w[1]);
+    format!(
+        "topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{{i}:{a}, {k}:{b}}} ^
+  chip:ld2: load W ← ext → W : {{{k}:{b}, {j}:{c}}} ^
+  chip:m1: matmul x[{i}, {k}], W[{k}, {j}] contract={k} → {} : {{{i}:{a}, {j}:{c}}} ^  after(chip:ld1, chip:ld2)
+  return {0}
+",
+        system.returns
+    )
+}
+
+#[test]
+fn every_way_to_split_gives_the_same_values() {
+    for name in PRODUCTS {
+        let a = compare(name, &undivided(name), &system(name), &["--random", "1,2"]);
+        a.is(0, "same");
+        assert!(a.json().contains("\"seeds\": [1, 2]") && a.json().contains("\"first_different\": null"), "{}", a.out);
+    }
+    // hidden split against ffn split
+    compare("hidden-ffn", &system("hidden-chip"), &system("ffn-chip"), &["--random", "3"]).is(0, "same");
+    // a program of its own for the CPU, and W split over ffn instead of hidden
+    let other = PREP_TRAIN
+        .replace("x : {tok:8, hidden:4/chip}  after(prep", "x : {tok:8, hidden:4} ^  after(prep")
+        .replace("W : {hidden:4/chip, ffn:16}", "W : {hidden:4, ffn:16/chip}")
+        .replace("x[tok, hidden/chip], W[hidden/chip, ffn]", "x[tok, hidden], W[hidden, ffn/chip]")
+        .replace("y.p : {tok:8, ffn:16} +chip", "y.p : {tok:8, ffn:16/chip}")
+        .replace("all_reduce y.p group=chip op=sum", "all_gather y.p group=chip axis=ffn order=[0 1]");
+    assert_ne!(other, PREP_TRAIN);
+    compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "same");
+}
+
+/// y = x · V · W with `a` split. V2 has the type of V; what is made of it is not used.
+const TWO: &str = include_str!("../../../examples/two-products.ir");
+
+/// All of these pass `moonlet check`, because the types are right.
+#[test]
+fn wrong_programs_that_the_verifier_accepts_are_different() {
+    let change = |from: &[(&str, &str)]| from.iter().fold(TWO.to_string(), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1);
+    let split_otherwise = [
+        ("V : {a:4/chip, b:6}", "V : {a:4, b:6/chip}"),
+        ("x : {tok:8, a:4/chip}", "x : {tok:8, a:4} ^"),
+        ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip}"),
+        ("all_reduce u.p group=chip op=sum", "all_gather u.p group=chip axis=b order=[0 1]"),
+    ];
+    let stale = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} ^  after(chip:ld4, nvswitch:ar2)");
+    for (name, changed, first) in [
+        ("another matrix of the same type", change(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip  after(chip:ld1, chip:ld3)")]), "u.p"),
+        ("the sum of something else", change(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} ^  after(chip:m2)")]), "u"),
+        ("another value of the same type", change(&[stale]), "y"),
+        ("the same, split in another way", change(&[&split_otherwise[..], &[stale]].concat()), "y"),
+    ] {
+        let dir = folder("compare-check");
+        let file = dir.join("changed.ir");
+        // this also shows that the text is in canonical form
+        std::fs::write(&file, canonical(&changed)).unwrap();
+        let check = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
+        assert!(check.status.success(), "{name}: {}", String::from_utf8_lossy(&check.stdout));
+        let a = compare("wrong", TWO, &canonical(&changed), &["--random", "1,2"]);
+        a.is(1, "different");
+        assert!(a.json().contains(&format!("\"first_different\": {{\"value\": \"{first}\"")), "{name}: {}", a.out);
+    }
+    // without the mistake, the other way to split is right
+    compare("right", TWO, &canonical(&change(&split_otherwise)), &["--random", "1,2"]).is(0, "same");
+}
+
+/// Puts the instruction lines in the order that the reader asks for.
+fn canonical(text: &str) -> String {
+    let (topology, program) = text.split_once("\nprogram\n").unwrap();
+    let topology = moonlet::Topology::parse("test", &topology.lines().skip(1).map(|l| format!("{}\n", l.trim())).collect::<String>()).unwrap();
+    let (lines, returns) = program.trim_end().rsplit_once("\n  return ").unwrap();
+    let instrs = lines.lines().map(|l| l.trim().parse().unwrap()).collect();
+    System::new(topology, moonlet::Program { splits: vec![], instrs }, returns.parse().unwrap()).to_string()
+}
+
+/// The CPU sends another value of the same type to the chips.
+#[test]
+fn a_wrong_move_between_programs_is_different() {
+    let two = PREP_TRAIN
+        .replace("  cpu:m1: ", "  cpu:ld3: load Q ← ext → Q : {feat:6, hidden:4} ^\n  cpu:m1: ")
+        .replace("\nprogram train", "  cpu:m2: matmul raw[tok, feat], Q[feat, hidden] contract=feat → q : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld3)\n\nprogram train");
+    let wrong = two.replace("move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)", "move q from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m2)");
+    assert_ne!(two, wrong);
+    let a = compare("move", &two, &wrong, &["--random", "1"]);
+    a.is(1, "different");
+    assert!(a.json().contains("\"first_different\": {\"value\": \"train/x\", \"reference_by\": \"train/pcie:mv1\""), "{}", a.out);
+}
+
+#[test]
+fn systems_that_cannot_be_compared_are_not_run() {
+    let base = system("hidden-chip");
+    for (changed, why) in [
+        (base.replace("tok:8", "tok:4"), "the input x is {tok:8, hidden:4} in the reference and {tok:4, hidden:4} in the changed file; the result is y : {tok:8, ffn:16} in the reference and y : {tok:4, ffn:16}"),
+        (base.replace("ffn", "out"), "the input W is {hidden:4, ffn:16} in the reference and {hidden:4, out:16}"),
+        (base.replace("→ y :", "→ z :").replace("return y", "return z"), "the result is y : {tok:8, ffn:16} in the reference and z : {tok:8, ffn:16}"),
+        (base.replace("load x ← ext → x", "load X ← ext → X").replace("matmul x[", "matmul X["), "the input x : {tok:8, hidden:4} is only in the reference; the input X : {tok:8, hidden:4} is only in the changed file"),
+        (base.replace("return y", "return y.p"), "the result of the changed file is a partial sum"),
+        (base.replace(" ^  after(chip:m1)", " +chip  after(chip:m1)"), "violations"),
+        ("nonsense\n".to_string(), "b.ir: "),
+    ] {
+        let a = compare("stop", &base, &changed, &["--random", "1"]);
+        a.is(1, "not compared");
+        assert!(a.json().contains(why), "{}", a.out);
+    }
+    let silu = base.replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
+    let a = compare("silu", &base, &silu, &["--random", "1"]);
+    a.is(1, "not compared");
+    assert!(a.json().contains("the changed file did not run: device 0: 1 instructions cannot run"), "{}", a.out);
+}
+
+/// Inputs in a folder, every cell from `x` or `w`.
+fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> PathBuf {
+    let dir = folder(&format!("compare-inputs-{name}"));
+    npy::write(&dir.join("x.npy"), &Tensor::new(vec![8, 4], (0..32).map(x).collect())).unwrap();
+    npy::write(&dir.join("W.npy"), &Tensor::new(vec![4, 16], (0..64).map(w).collect())).unwrap();
+    dir
+}
+
+#[test]
+fn inputs_that_prove_nothing_are_not_a_success() {
+    let (a, b) = (system("hidden-chip"), system("ffn-chip"));
+    let number = |k: usize| k as f64 - 7.0;
+    let run = |name: &str, dir: &Path| compare(name, &a, &b, &["--inputs", s(dir)]);
+    run("numbers", &given("numbers", number, number)).is(0, "same");
+    for (name, dir, why) in [
+        ("zero", given("zero", |_| 0.0, number), "every cell of the result is 0"),
+        ("one", given("one", |_| 1.0, |_| 1.0), "every cell of the result is 4"),
+        ("nan", given("nan", |k| if k == 5 { f64::NAN } else { number(k) }, number), "both results have NaN at the same place, [1, 0]"),
+        ("huge", given("huge", |k| if k < 4 { 1e200 } else { 1e-200 }, |k| if k == 0 { 1e200 } else { 1.0 }), "both results have inf at the same place, [0, 0]"),
+    ] {
+        let answer = run(name, &dir);
+        answer.is(1, "nothing proven");
+        assert!(answer.json().contains(why), "{}", answer.out);
+    }
+    // said, but no reason to refuse
+    let answer = run("constant", &given("constant", |_| 1.0, number));
+    answer.is(0, "same");
+    assert!(answer.json().contains("\"notes\": [\"every cell of the input x is 1, so cells taken from the wrong place would not show\"]"), "{}", answer.out);
+    let answer = compare("itself", &a, &a, &["--random", "1"]);
+    answer.is(0, "same");
+    assert!(answer.json().contains("\"same_bits\": true") && answer.json().contains("the two files are the same text"), "{}", answer.out);
+    // an input is missing
+    let dir = given("missing", number, number);
+    std::fs::remove_file(dir.join("W.npy")).unwrap();
+    let answer = run("missing", &dir);
+    answer.is(1, "not compared");
+    assert!(answer.json().contains("W.npy: No such file"), "{}", answer.out);
+}
+
+#[test]
+fn the_tolerance_can_be_chosen() {
+    let (a, b) = (system("hidden-chip"), system("ffn-chip"));
+    // rounding differs between the two, so equal numbers are too much to ask
+    let answer = compare("strict", &a, &b, &["--random", "1", "--tolerance", "0"]);
+    answer.is(1, "different");
+    assert!(answer.json().contains("\"allowed\": 0.0"), "{}", answer.out);
+    for wrong in [&["--random", "1", "--tolerance", "1"][..], &["--random", "1", "--tolerance", "-1"], &["--random", "x"], &["--random", "1,1"], &[], &["--random", "1", "--inputs", "x"]] {
+        let answer = compare("usage", &a, &b, wrong);
+        assert!(answer.code == 2 && answer.out.is_empty() && !answer.err.is_empty(), "{wrong:?}: {}{}", answer.out, answer.err);
+    }
+}
+
+/// The commands of the README, with the files that come with it.
+#[test]
+fn the_examples_of_the_readme_are_compared() {
+    let read = |name: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name)).unwrap();
+    compare("readme-1", &read("matmul-2-chips.ir"), &read("matmul-2-chips-ffn.ir"), &["--random", "1,2,3"]).is(0, "same");
+    let a = compare("readme-2", TWO, &read("two-products-wrong.ir"), &["--random", "1"]);
+    a.is(1, "different");
+    assert!(a.out.contains("first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file"), "{}", a.out);
+}

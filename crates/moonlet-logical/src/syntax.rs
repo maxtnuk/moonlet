@@ -1,0 +1,261 @@
+//! A logical file as types. The parser makes them, and so can any other front end; [`std::fmt::Display`] writes the
+//! text in canonical form.
+
+use std::fmt;
+
+/// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
+/// [`Pos::NONE`]. Two positions are always equal, so that files can be compared by content.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pos(pub(crate) Option<usize>);
+
+impl Pos {
+    pub const NONE: Pos = Pos(None);
+    pub fn at(byte: usize) -> Pos {
+        Pos(Some(byte))
+    }
+    pub fn byte(self) -> Option<usize> {
+        self.0
+    }
+}
+
+impl PartialEq for Pos {
+    fn eq(&self, _: &Pos) -> bool {
+        true
+    }
+}
+
+impl Eq for Pos {}
+
+/// Words with a meaning in the grammar. They cannot be names.
+pub const RESERVED: [&str; 10] = ["and", "dim", "over", "params", "rename", "repeat", "return", "same", "shift", "where"];
+
+/// The longest name, in characters.
+pub const MAX_NAME: usize = 128;
+
+/// The name of an axis, value, function, group of weights or operation: letters, digits and `_`, not starting with a
+/// digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ident {
+    name: String,
+    pub pos: Pos,
+}
+
+impl Ident {
+    /// `None` if `name` is not a valid name.
+    pub fn new(name: &str) -> Option<Ident> {
+        let ok = name.chars().all(Ident::allows)
+            && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
+            && name.chars().count() <= MAX_NAME
+            && !RESERVED.contains(&name);
+        ok.then(|| Ident { name: name.to_string(), pos: Pos::NONE })
+    }
+    pub(crate) fn allows(c: char) -> bool {
+        c.is_alphanumeric() || c == '_'
+    }
+    /// For names that the grammar has already checked.
+    pub(crate) fn read(name: &str, at: usize) -> Ident {
+        Ident { name: name.to_string(), pos: Pos::at(at) }
+    }
+    pub fn as_str(&self) -> &str {
+        &self.name
+    }
+}
+
+impl fmt::Display for Ident {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+/// Comments, without the `#`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Comments {
+    /// The lines above.
+    pub above: Vec<String>,
+    /// At the end of the line.
+    pub after: Option<String>,
+}
+
+/// A whole model.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct File {
+    pub items: Vec<Item>,
+    /// Comments after the last item.
+    pub end: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub comments: Comments,
+    pub kind: ItemKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ItemKind {
+    /// `dim tok:8, hidden:4`
+    Dims(Vec<Dim>),
+    Params(Params),
+    Function(Function),
+    /// A line of older files that describes how weights are stored. It is kept as it is and has no effect.
+    Storage(Pos, String),
+}
+
+/// The size of an axis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dim {
+    pub axis: Ident,
+    pub size: DimSize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DimSize {
+    Known(usize),
+    /// Not a number: a text that says where the size comes from, such as `R`.
+    Symbolic(String),
+}
+
+/// A named group of weights: `params Mlp:` and the lines below it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Params {
+    pub name: Ident,
+    pub fields: Vec<Field>,
+}
+
+/// `gate, up : {hidden, ffn}`: names that have the same type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Field {
+    pub comments: Comments,
+    pub names: Vec<Ident>,
+    pub ty: Type,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Type {
+    /// `{tok, hidden:4}`: a tensor. The order of the axes has no meaning.
+    Shape(Pos, Vec<AxisSize>),
+    /// `Mlp(ffn=wide) over layer[0..3]`: weights.
+    Params {
+        name: Ident,
+        /// `ffn=wide`: the axis `ffn` of the group is `wide` here.
+        axes: Vec<(Ident, Ident)>,
+        /// One such group for each entry of an axis.
+        over: Option<Layers>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AxisSize {
+    pub axis: Ident,
+    pub size: Option<usize>,
+}
+
+/// `layer` or `layer[0..3]`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Layers {
+    pub axis: Ident,
+    /// First and last entry. Both are included. `None` means all.
+    pub range: Option<(usize, usize)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Function {
+    pub name: Ident,
+    pub inputs: Vec<Input>,
+    /// The types of the results, if they are written down.
+    pub returns: Vec<Type>,
+    pub body: Vec<Statement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Input {
+    pub name: Ident,
+    /// Needed only in functions that nothing in the file calls.
+    pub ty: Option<Type>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Statement {
+    pub comments: Comments,
+    pub kind: StatementKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatementKind {
+    /// `x, y = …`. A type is possible if there is only one name.
+    Let { names: Vec<Ident>, ty: Option<Type>, value: Expr },
+    /// `return x, y`
+    Return { pos: Pos, values: Vec<Expr> },
+    /// `X = block(shift(X, layer, +1, fill=x), w, …)`: the older way to write `repeat`, and the one that flat text
+    /// uses. `X` has the results of all layers.
+    Stack { name: Ident, function: Ident, axis: Ident, first: Expr, args: Vec<Expr> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expr {
+    /// Of the operator, if there is one, otherwise of the beginning.
+    pub pos: Pos,
+    pub kind: ExprKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExprKind {
+    /// `x` or `p.attn.q`. Never empty.
+    Path(Vec<Ident>),
+    /// `a *[hidden] b`: multiply where the axes agree, and sum over `hidden`.
+    Contract { left: Box<Expr>, right: Box<Expr>, over: Vec<Ident> },
+    /// `a * b`
+    Mul(Box<Expr>, Box<Expr>),
+    /// `a + b`
+    Add(Box<Expr>, Box<Expr>),
+    /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation of [`crate::ops`].
+    Call { function: Ident, args: Vec<Expr>, named: Vec<Named> },
+    /// `rename(k, tok -> t where t <= tok)`
+    Rename { value: Box<Expr>, from: Ident, to: Ident, only: Condition },
+    /// `x[layer=3]`: one entry of an axis.
+    Entry { value: Box<Expr>, axis: Ident, index: usize },
+    /// `table[vocab=ids]`. Without an axis, which older files allow, it is the first one of the table.
+    Lookup { table: Box<Expr>, axis: Option<Ident>, ids: Box<Expr> },
+    /// `cache[ctx=slot <- k]`: the table with some entries replaced.
+    Update { table: Box<Expr>, axis: Option<Ident>, ids: Box<Expr>, value: Box<Expr> },
+    /// `repeat block over layer (x ; p.layers, cos)`
+    Repeat {
+        function: Ident,
+        layers: Layers,
+        /// What a layer gets from the one before it. Never empty.
+        carried: Vec<Expr>,
+        /// What every layer gets; of a value with the axis of the layers, its own entry.
+        rest: Vec<Expr>,
+        named: Vec<Named>,
+    },
+}
+
+/// `name=axis` or `name=axis:size` in a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    pub name: Ident,
+    pub axis: Ident,
+    /// Only for a new axis.
+    pub size: Option<usize>,
+}
+
+/// Which entries of a renamed axis can be read. By default all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Condition {
+    /// `t <= tok` or `t <= slot[tok]`
+    pub until: Option<Bound>,
+    /// `same req(tok, t)`: both belong to the same `req`.
+    pub same: Option<Ident>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    Axis(Ident),
+    /// `slot[tok]`
+    Entry { value: Ident, axis: Ident },
+}
+
+impl Expr {
+    pub fn new(kind: ExprKind) -> Expr {
+        Expr { pos: Pos::NONE, kind }
+    }
+}

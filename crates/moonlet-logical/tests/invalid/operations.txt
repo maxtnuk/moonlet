@@ -1,0 +1,27 @@
+operations.moonlet:8:7: there is no function or operation sofmax
+  | a = sofmax(x, over=tok)
+  |     ^
+  help: did you mean softmax?
+operations.moonlet:9:7: there is no function or operation fourier
+  | b = fourier(x)
+  |     ^
+  help: the operations are rmsnorm, rotate_half, silu, softmax, sort, top_k
+operations.moonlet:10:3: the number of values on the right is 2, but the number of names on the left is 3
+  | c, d, e = top_k(x, over=tok, k=best:2)
+  | ^
+operations.moonlet:11:10: top_k needs more: top_k(x, over=<axis>, k=<new axis>:<size>). The value is {tok, hidden}
+  | f, g = top_k(x, over=tok)
+  |        ^
+operations.moonlet:12:15: silu does not take over=tok. It is called as silu(x)
+  | h = silu(x, over=tok)
+  |             ^
+operations.moonlet:13:23: there is no axis t in the value {tok, hidden}
+  | i = softmax(x, over=t)
+  |                     ^
+operations.moonlet:14:31: the axis hidden has two sizes: 4 and 2
+  | j, k = top_k(x, over=tok, k=hidden:2)
+  |                             ^
+  help: write the size once, in a dim line
+operations.moonlet:15:7: softmax takes one value, but gets 2. It is called as softmax(x, over=<axis>)
+  | l = softmax(x, x, over=tok)
+  |     ^

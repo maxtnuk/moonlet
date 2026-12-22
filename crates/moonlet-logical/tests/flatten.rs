@@ -1,0 +1,175 @@
+//! What flattening gives: names, layers, axes under another name, and files built without text.
+
+use moonlet_logical::syntax::*;
+use moonlet_logical::{flatten, Flat, Options};
+
+fn read(text: &str) -> File {
+    File::parse(text).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>()))
+}
+fn flat(text: &str, unroll: bool) -> Flat {
+    flatten(&read(text), Options { unroll }).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>())).0
+}
+fn example(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/examples/{name}.logical.moonlet", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+/// The examples are written in canonical form, so printing them gives the file.
+#[test]
+fn examples_are_canonical() {
+    for name in ["decode", "llama3-8b", "mixed-layers", "mlp", "mlp-twice", "moe"] {
+        let text = example(name);
+        let file = read(&text);
+        assert_eq!(file.to_string(), text);
+        let (_, warnings) = flatten(&file, Options::default()).unwrap();
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+    }
+}
+
+/// Older files say the same in other symbols. The canonical form has only one way.
+#[test]
+fn older_symbols() {
+    let text = include_str!("older/block.moonlet");
+    let new = read(text).to_string();
+    assert!(new.contains("k = rename(k_c, tok -> t where t <= tok)\n") && new.contains("x[") | new.contains("last = X[layer=2]"), "{new}");
+    assert!(new.contains("# comments can stand anywhere"), "{new}");
+    assert!(!new.contains(['·', '⊙', '→', '⟨', '≤', '∧']), "{new}");
+    assert_eq!(flat(text, false), flat(&new, false));
+}
+
+#[test]
+fn names() {
+    let text = "\
+dim t:8, h:4, f:16
+
+params Two:
+  a, b : {h, f}
+
+inner(x, w):
+  y = silu(x *[h] w)
+  return y * y
+
+f(x : {t, h}, y_2 : {t, f}, p : Two):
+  y = inner(x, p.a) + inner(x, p.b)
+  y = y + y_2
+  same_as = y
+  return y + silu(same_as)
+";
+    let want = "\
+f(x : {t:8, h:4}, y_2 : {t:8, f:16}, p_a : {h:4, f:16}, p_b : {h:4, f:16}):
+  inner_y_a = x ·[h] p_a
+  inner_y = silu(inner_y_a)
+  inner = inner_y ⊙ inner_y
+  inner_2_y_b = x ·[h] p_b
+  inner_2_y = silu(inner_2_y_b)
+  inner_2 = inner_2_y ⊙ inner_2_y
+  y = inner + inner_2
+  y_3 = y + y_2
+  silu = silu(y_3)
+  f = y_3 + silu
+  return f
+";
+    // an input keeps its name; `same_as` is not a new value
+    assert_eq!(flat(text, false).to_string(), want);
+    // one more line in the middle does not change the other names
+    let more = flat(&text.replace("  same_as = y\n", "  same_as = y\n  z = inner(x, p.a) + y\n"), false).to_string();
+    let without: String = more.lines().filter(|l| !l.starts_with("  inner_3") && !l.starts_with("  z = ")).map(|l| format!("{l}\n")).collect();
+    assert_eq!(without, want);
+}
+
+const LAYERS: &str = "\
+dim t:8, h:4, layer:3
+
+norm(x, w):
+  return rmsnorm(x, over=h) * w
+
+block(x, w, u):
+  return x + norm(x, w) * u
+
+net(x : {t, h}, w : {layer, h}, u : {h}):
+  x = repeat block over layer (x, w, u)
+  return repeat block over layer (x, w, u)
+";
+
+/// Layers stay a function, and two repeats do not share the name of a value.
+#[test]
+fn layers_as_a_function() {
+    let f = flat(LAYERS, false);
+    let names: Vec<&str> = f.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["block", "block_2", "net"]);
+    let of = |n: usize| -> Vec<String> {
+        let f = &f.functions[n];
+        f.inputs.iter().map(|i| i.value.name.clone()).chain(f.steps.iter().flat_map(|s| s.outputs.iter().map(|v| v.name.clone()))).collect()
+    };
+    assert!(of(0).iter().all(|n| !of(1).contains(n)), "{f}");
+    let net = f.functions[2].to_string();
+    assert!(net.contains("x_layers = block(shift(x_layers, layer, +1, fill=x), w, u)\n  x_2 = x_layers[layer=2]\n"), "{net}");
+    assert!(net.contains("w : {layer:3, h:4}"), "{net}");
+}
+
+/// Written out, every weight has an input for each layer, and every step says which layer it is of.
+#[test]
+fn layers_written_out() {
+    let f = flat(LAYERS, true);
+    assert_eq!(f.functions.len(), 1);
+    let net = &f.functions[0];
+    let inputs: Vec<&str> = net.inputs.iter().map(|i| i.value.name.as_str()).collect();
+    assert_eq!(inputs, ["x", "w_l0", "w_l1", "w_l2", "u"]);
+    assert_eq!((net.inputs[2].path.as_str(), &net.inputs[2].entry), ("w", &Some(("layer".to_string(), 1))));
+    assert_eq!(net.steps.len(), 2 * 3 * 4);
+    assert_eq!(net.steps[4].layers, [("layer".to_string(), 1)]);
+    assert!(f.to_string().contains("  # layer=1\n"), "{f}");
+}
+
+/// In a call, an axis of the function can be another axis outside, also in the types of its inputs.
+#[test]
+fn axes_under_another_name() {
+    let f = flat(&example("mlp-twice"), false).to_string();
+    assert!(f.contains("wide") && f.contains("·[wide]") && f.contains("·[ffn]"), "{f}");
+    let text = "\
+dim q:2, k:3, h:4
+
+g(x : {q, h}, y : {k, h}):
+  return x *[h] y
+
+f(x : {q, h}, y : {k, h}):
+  a = g(x, y)
+  return a *[k] g(y, x, q=k, k=q)
+";
+    // both ways round: the names are exchanged at the same time
+    assert!(flat(text.replace("a *[k] g", "a * g").as_str(), false).to_string().contains("g_2 = y ·[h] x\n"));
+}
+
+/// A front end can build the file itself.
+#[test]
+fn built_by_hand() {
+    let id = |s: &str| Ident::new(s).unwrap();
+    let size = |a: &str, n: usize| AxisSize { axis: id(a), size: Some(n) };
+    let path = |s: &str| Expr::new(ExprKind::Path(s.split('.').map(id).collect()));
+    let shape = |axes| Type::Shape(Pos::NONE, axes);
+    let item = |kind| Item { comments: Comments::default(), kind };
+    let params = Params { name: id("P"), fields: vec![Field { comments: Comments::default(), names: vec![id("w")], ty: shape(vec![size("h", 4), size("f", 16)]) }] };
+    let product = Expr::new(ExprKind::Contract { left: Box::new(path("x")), right: Box::new(path("p.w")), over: vec![id("h")] });
+    let function = Function {
+        name: id("f"),
+        inputs: vec![
+            Input { name: id("x"), ty: Some(shape(vec![size("t", 8), size("h", 4)])) },
+            Input { name: id("p"), ty: Some(Type::Params { name: id("P"), axes: vec![], over: None }) },
+        ],
+        returns: vec![],
+        body: vec![Statement { comments: Comments::default(), kind: StatementKind::Return { pos: Pos::NONE, values: vec![product] } }],
+    };
+    let mut file = File { items: vec![item(ItemKind::Params(params)), item(ItemKind::Function(function))], end: vec![] };
+    // the text of it is the same file
+    assert_eq!(read(&file.to_string()), file);
+    let (f, warnings) = flatten(&file, Options::default()).unwrap();
+    assert!(warnings.is_empty());
+    assert_eq!(f.functions[0].steps[0].outputs[0].axes, [("t".to_string(), Some(8)), ("f".to_string(), Some(16))]);
+    // mistakes have no line, but all are told
+    let ItemKind::Function(g) = &mut file.items[1].kind else { unreachable!() };
+    g.body.insert(0, Statement { comments: Comments::default(), kind: StatementKind::Let { names: vec![id("a")], ty: None, value: path("q") } });
+    g.body.insert(0, Statement { comments: Comments::default(), kind: StatementKind::Let { names: vec![id("b")], ty: None, value: path("p.v") } });
+    let problems = flatten(&file, Options::default()).unwrap_err();
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert_eq!(problems[0].show("model.py", ""), "model.py: p has no weight v. It has w\n");
+    assert!(["", "2x", "a b", "over", "x-y", "a.b"].iter().all(|s| Ident::new(s).is_none()));
+}

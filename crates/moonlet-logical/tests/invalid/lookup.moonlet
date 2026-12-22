@@ -1,0 +1,12 @@
+dim tok:8, hidden:4, ffn:16, layer:4
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
+  a = E[vocab=ids]
+  b = E[hidden=x]
+  c = x[tok=ids]
+  d = x[tok=ids <- E]
+  return a

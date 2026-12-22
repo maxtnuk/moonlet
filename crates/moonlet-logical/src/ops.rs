@@ -1,0 +1,47 @@
+//! The operations that a logical file can call.
+//!
+//! **Temporary.** This table is the only place in this crate that knows operations by name. When the IR has a registry
+//! of its instructions, delete `TABLE` and let [`find`] ask the registry; [`Op`] says what the rest of the crate
+//! needs to know. The basic computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
+
+/// What a call looks like, and the shape of its results.
+///
+/// Every operation takes one value. Its results have the axes of that value, except that
+/// [`new_axis`](Op::new_axis) replaces [`axis`](Op::axis).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Op {
+    pub name: &'static str,
+    /// The argument that names the axis to work along: `over` in `softmax(x, over=t)`.
+    pub axis: Option<&'static str>,
+    /// The argument that names the axis left instead of it, and its size: `k` in `top_k(x, over=expert, k=best:2)`.
+    pub new_axis: Option<&'static str>,
+    pub results: usize,
+}
+
+const TABLE: &[Op] = &[
+    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, results: 1 },
+    Op { name: "rotate_half", axis: Some("axis"), new_axis: None, results: 1 },
+    Op { name: "silu", axis: None, new_axis: None, results: 1 },
+    Op { name: "softmax", axis: Some("over"), new_axis: None, results: 1 },
+    Op { name: "sort", axis: Some("over"), new_axis: None, results: 1 },
+    // the values, and where they were
+    Op { name: "top_k", axis: Some("over"), new_axis: Some("k"), results: 2 },
+];
+
+pub fn find(name: &str) -> Option<&'static Op> {
+    TABLE.iter().find(|o| o.name == name)
+}
+
+pub fn all() -> &'static [Op] {
+    TABLE
+}
+
+impl Op {
+    /// How to call it: `softmax(x, over=<axis>)`.
+    pub fn usage(&self) -> String {
+        let mut s = format!("{}(x", self.name);
+        self.axis.iter().for_each(|a| s += &format!(", {a}=<axis>"));
+        self.new_axis.iter().for_each(|a| s += &format!(", {a}=<new axis>:<size>"));
+        s + ")"
+    }
+}

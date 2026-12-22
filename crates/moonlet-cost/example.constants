@@ -1,0 +1,9 @@
+# Illustrative values only: neither measured on any hardware nor taken from product tables. Replace them with those of your hardware.
+muls_per_s          1e14   # multiplications per second of one device
+memory_bytes_per_s  2e12   # bytes per second one device reads and writes in its own memory
+latency.nvlink      1e-6   # latency of each link kind, in seconds
+latency.nvswitch    1e-6
+latency.pcie        2e-6
+latency.ib          5e-6
+latency.eth         2e-5
+latency.switch      2e-6

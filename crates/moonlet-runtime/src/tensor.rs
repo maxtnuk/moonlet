@@ -1,0 +1,112 @@
+//! Values in memory.
+
+use std::ops::Range;
+
+/// A dense array of `f64` in row-major order (C order).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tensor {
+    shape: Vec<usize>,
+    data: Vec<f64>,
+}
+
+impl Tensor {
+    /// Panics if the number of cells is not the product of `shape`.
+    pub fn new(shape: Vec<usize>, data: Vec<f64>) -> Tensor {
+        assert_eq!(shape.iter().product::<usize>(), data.len(), "shape {shape:?} does not fit the data");
+        Tensor { shape, data }
+    }
+
+    /// Every cell has the same value.
+    pub fn full(shape: Vec<usize>, value: f64) -> Tensor {
+        let n = shape.iter().product();
+        Tensor { shape, data: vec![value; n] }
+    }
+
+    pub fn shape(&self) -> &[usize] {
+        &self.shape
+    }
+
+    pub fn data(&self) -> &[f64] {
+        &self.data
+    }
+
+    pub fn data_mut(&mut self) -> &mut [f64] {
+        &mut self.data
+    }
+
+    /// A copy of the cells in a block, given as one range per axis. Panics if the block is not inside the tensor.
+    pub fn block(&self, block: &[Range<usize>]) -> Tensor {
+        let (len, starts) = runs(&self.shape, block);
+        let mut data = Vec::with_capacity(len * starts.len());
+        starts.iter().for_each(|s| data.extend_from_slice(&self.data[*s..s + len]));
+        Tensor::new(block.iter().map(|r| r.len()).collect(), data)
+    }
+
+    /// Overwrites the block that starts at `at` with `piece`. Panics if the piece does not fit there.
+    pub fn put(&mut self, at: &[usize], piece: &Tensor) {
+        let block: Vec<_> = at.iter().zip(&piece.shape).map(|(a, n)| *a..a + n).collect();
+        let (len, starts) = runs(&self.shape, &block);
+        if len > 0 {
+            starts.iter().zip(piece.data.chunks_exact(len)).for_each(|(s, run)| self.data[*s..s + len].copy_from_slice(run));
+        }
+    }
+
+    /// Whether both have the same shape and the same bits. Unlike `==`, this tells 0 from −0 and accepts equal NaNs.
+    pub fn same_bits(&self, other: &Tensor) -> bool {
+        self.shape == other.shape && self.data.iter().zip(&other.data).all(|(a, b)| a.to_bits() == b.to_bits())
+    }
+}
+
+/// The runs of neighbouring cells that make up a block of an array: the length of a run, and where each one starts, in row-major order.
+pub(crate) fn runs(shape: &[usize], block: &[Range<usize>]) -> (usize, Vec<usize>) {
+    assert_eq!(shape.len(), block.len(), "a block needs one range per axis");
+    assert!(block.iter().zip(shape).all(|(r, n)| r.start <= r.end && r.end <= *n), "{block:?} is not inside {shape:?}");
+    // a run goes on over an axis if all axes after it are taken whole
+    let (mut len, mut axis) = (1, shape.len());
+    while axis > 0 {
+        axis -= 1;
+        len *= block[axis].len();
+        if block[axis].len() != shape[axis] {
+            break;
+        }
+    }
+    let mut starts = vec![0];
+    for (k, (n, r)) in shape.iter().zip(block).enumerate() {
+        let taken = if k < axis { r.clone() } else { r.start..r.start + 1 };
+        starts = starts.iter().flat_map(|s| taken.clone().map(move |i| s * n + i)).collect();
+    }
+    (len, starts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_are_cut_and_put_back() {
+        let whole = Tensor::new(vec![2, 3, 4], (0..24).map(|x| x as f64).collect());
+        let part = whole.block(&[0..2, 1..3, 2..4]);
+        assert_eq!((part.shape(), part.data()), (&[2, 2, 2][..], &[6.0, 7.0, 10.0, 11.0, 18.0, 19.0, 22.0, 23.0][..]));
+        let mut back = Tensor::full(vec![2, 3, 4], -1.0);
+        back.put(&[0, 1, 2], &part);
+        assert!(back.block(&[0..2, 1..3, 2..4]).same_bits(&part));
+        assert_eq!(back.data().iter().filter(|x| **x == -1.0).count(), 24 - 8);
+        assert!(whole.block(&[0..2, 0..3, 0..4]).same_bits(&whole));
+        assert_eq!(whole.block(&[1..1, 0..3, 0..4]).data(), &[] as &[f64]);
+        assert_eq!(Tensor::full(vec![], 3.0).block(&[]).data(), [3.0]);
+    }
+
+    #[test]
+    fn runs_are_as_long_as_possible() {
+        assert_eq!(runs(&[8, 4], &[2..4, 0..4]), (8, vec![8]));
+        assert_eq!(runs(&[8, 4], &[2..4, 1..3]), (2, vec![9, 13]));
+        assert_eq!(runs(&[2, 2, 2], &[0..2, 1..2, 0..2]), (2, vec![2, 6]));
+    }
+
+    #[test]
+    fn equal_bits_are_stricter_than_equal_numbers() {
+        let one = |x| Tensor::full(vec![1], x);
+        assert!(one(0.0) == one(-0.0) && !one(0.0).same_bits(&one(-0.0)));
+        assert!(one(f64::NAN).same_bits(&one(f64::NAN)));
+    }
+}

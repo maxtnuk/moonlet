@@ -1,0 +1,8 @@
+circle.moonlet:3:1: the function f is only called by functions that call each other in a circle
+  | f(x):
+  | ^
+  help: a function cannot call itself; use repeat for layers
+circle.moonlet:6:1: the function g is only called by functions that call each other in a circle
+  | g(x):
+  | ^
+  help: a function cannot call itself; use repeat for layers

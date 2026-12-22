@@ -1,0 +1,163 @@
+//! Definitions of instructions: their text, `op` lines in system files, and what the verifier makes of their rules.
+
+use moonlet::ops::{find, register};
+use moonlet::verify::verify_system;
+use moonlet::*;
+
+const HEAD: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+";
+const SORT: &str = "op sort x{*, over} → {*, over} whole over";
+const TOP_K: &str = "op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over";
+
+/// A system on two chips. `x` has the given axes, `y` is returned.
+fn text(ops: &[&str], x: &str, line: &str) -> String {
+    let ops = if ops.is_empty() { String::new() } else { ops.join("\n") + "\n\n" };
+    format!("{HEAD}{ops}program\n  chip:ld1: load x ← ext → x : {x}\n  chip:s1: {line}  after(chip:ld1)\n  return y\n")
+}
+
+/// Reads and prints a system, and returns what is broken in it, as `RULE (line n): detail`.
+fn broken(ops: &[&str], x: &str, line: &str) -> Vec<String> {
+    let text = text(ops, x, line);
+    let system = System::parse("t.ir", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    assert_eq!(system.to_string(), text);
+    verify_system(&system).unwrap().violations.iter().map(|v| v.to_string()).collect()
+}
+
+fn unreadable(ops: &[&str], line: &str) -> String {
+    System::parse("t.ir", &text(ops, "{tok:8, hidden:6} ^", line)).unwrap_err().to_string()
+}
+
+#[test]
+fn definitions_print_back_unchanged() {
+    for def in [
+        "sort x{*, over} → {*, over} whole over",
+        "top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over",
+        "product a{*, contract...}, b{*, contract...} → {*} sum contract",
+        "nothing_split x{*} → {*} whole *",
+        "clip x{*} low=number high=number → {*}",
+        "transpose x{a, b} → {b, a} keep a, keep b",
+        "total x{} → {}",
+    ] {
+        assert_eq!(def.parse::<OpDef>().unwrap().to_string(), def);
+    }
+}
+
+#[test]
+fn definitions_that_make_no_sense_are_errors() {
+    for (def, why) in [
+        ("sort", "expected ' '"),
+        ("sort x → {*}", "expected '{'"),
+        ("sort x{*,over} → {*}", "expected ', '"),
+        ("sort x{*, over} → {*, over} split over", "expected keep, sum or whole"),
+        ("sort x{*, over} → {*, over} whole over, keep over", "over has two rules"),
+        ("sort x{*, over} → {*, over} whole axis", "no operand has the axis axis"),
+        ("sort x{*, over} → {*, k} whole over", "no operand has the axis k"),
+        ("sort x{*, over} → {*, k} keep over, k ≤ over", "and whole"),
+        ("sort x{*, over} → {*} keep over", "over is kept, so every result must have it"),
+        ("sort x{*, over} → {*, over} sum over", "over is summed away"),
+        ("sort x{over} → {*, over}", "a result has *"),
+        ("sort x{*, over, over} → {*}", "over appears twice"),
+        ("sort x{*, a...}, y{*, a} → {*}", "everywhere or nowhere"),
+        ("sort x{*}, x{*} → {*}", "the name of two operands"),
+        ("sort x{*, n} n=number → {*, n}", "the name of two attributes"),
+    ] {
+        let e = def.parse::<OpDef>().unwrap_err();
+        assert!(e.contains(why), "{def}: {e}");
+    }
+}
+
+#[test]
+fn a_file_brings_its_own_instructions() {
+    // the axis that is not sorted can be split
+    assert!(broken(&[SORT], "{tok:8/chip, hidden:6}", "sort x[tok/chip, hidden] over=hidden → y : {tok:8/chip, hidden:6}").is_empty());
+    // the lines are counted with those of the definitions
+    assert_eq!(
+        broken(&[SORT, TOP_K], "{tok:8, hidden:6/chip}", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip}"),
+        ["OP1  chip:s1 (line 10): axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip}"]
+    );
+    assert_eq!(
+        broken(&[SORT], "{tok:8/chip, hidden:6}", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} ^"),
+        ["OP2  chip:s1 (line 9): the output must be {tok:8/chip, hidden:6}, found {tok:8, hidden:6} ^"]
+    );
+}
+
+#[test]
+fn instructions_without_a_definition_are_errors() {
+    let e = unreadable(&[SORT], "argsort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^");
+    assert_eq!(e, "t.ir:9:12: unknown instruction 'argsort'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)");
+    // what a file defines is known only in that file
+    assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^").contains("unknown instruction 'sort';"));
+}
+
+#[test]
+fn op_lines_that_are_errors() {
+    let line = "silu x[tok, hidden] → y : {tok:8, hidden:6} ^";
+    for (ops, why) in [
+        (vec![SORT, SORT], "t.ir:6: sort is defined twice"),
+        (vec!["op silu x{*, over} → {*, over}"], "t.ir:5: silu already has another definition here"),
+        // the text cannot say what the code of a definition does
+        (vec!["op lookup table{*, axis}, ids{*} → {*} sum axis"], "with code"),
+        (vec!["op send x{*} → {*}"], "send is not a compute instruction"),
+        (vec!["op sort x{*} → {*} keep"], "t.ir:5:"),
+    ] {
+        let e = unreadable(&ops, line);
+        assert!(e.contains(why), "{e}");
+    }
+    // the same as here is no contradiction
+    assert!(broken(&["op silu x{*} → {*}"], "{tok:8} ^", "silu x[tok] → y : {tok:8} ^").is_empty());
+}
+
+#[test]
+fn several_results() {
+    let with = |x: &str, out: &str| broken(&[TOP_K], x, &format!("top_k x[{}] over=expert k=best:2 → {out}", if x.contains("/chip") { "tok/chip, expert" } else { "tok, expert" }));
+    assert!(with("{tok:8/chip, expert:6}", "y : {tok:8/chip, best:2}, i : {tok:8/chip, best:2}").is_empty());
+    assert!(with("{tok:8, expert:6} ^", "y : {tok:8, best:2} ^, i : {tok:8, best:2} ^").is_empty());
+    // each result is checked
+    assert_eq!(
+        with("{tok:8/chip, expert:6}", "y : {tok:8/chip, best:2}, i : {tok:8, best:2} ^"),
+        ["OP2  chip:s1 (line 9): the result i must be {tok:8/chip, best:2}, found {tok:8, best:2} ^"]
+    );
+    assert!(with("{tok:8, expert:6} ^", "y : {tok:8, best:2} ^, y : {tok:8, best:2} ^")[0].contains("must have different names"));
+    assert!(with("{tok:8, expert:1} ^", "y : {tok:8, best:2} ^, i : {tok:8, best:2} ^")[0].contains("best:2 must not be longer than expert:1"));
+    // the number of results is that of the definition
+    assert!(unreadable(&[TOP_K], "top_k x[tok, hidden] over=hidden k=best:2 → y : {tok:8, best:2} ^").contains("expected ', '"));
+}
+
+#[test]
+fn axes_that_are_summed_away_leave_partial_sums() {
+    let total = "op total x{*, over} → {*} sum over";
+    assert!(broken(&[total], "{tok:8/chip, hidden:6}", "total x[tok/chip, hidden] over=hidden → y : {tok:8/chip}").is_empty());
+    let e = broken(&[total], "{tok:8, hidden:6/chip}", "total x[tok, hidden/chip] over=hidden → y : {tok:8} ^");
+    assert_eq!(e, ["OP2  chip:s1 (line 9): the output must be {tok:8} +chip, found {tok:8} ^"]);
+}
+
+#[test]
+fn axes_without_a_rule_are_whole() {
+    let e = broken(&["op sort x{*, over} → {*, over}"], "{tok:8, hidden:6/chip}", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip}");
+    assert!(e[0].starts_with("OP1"), "{e:?}");
+}
+
+#[test]
+fn a_definition_can_be_registered() {
+    let def: OpDef = "twice x{*} → {*}".parse().unwrap();
+    register(def.clone()).unwrap();
+    register(def.clone()).unwrap();
+    assert_eq!(find("twice").unwrap().definition(), Some(&def));
+    assert!(broken(&[], "{tok:8} ^", "twice x[tok] → y : {tok:8} ^").is_empty());
+    assert!(register("twice x{*, a} → {*, a}".parse::<OpDef>().unwrap()).unwrap_err().contains("already has another definition"));
+    assert!(register("silu x{*, a} → {*, a}".parse::<OpDef>().unwrap()).is_err());
+}
+
+#[test]
+fn operands_and_attributes_must_fit() {
+    let x = |axes: &[&str]| Operand { value: "x".parse().unwrap(), axes: axes.iter().map(|a| OperandAxis { name: Name::new(a).unwrap(), split: vec![] }).collect() };
+    let over = || Attr::Axis(Name::new("hidden").unwrap());
+    assert_eq!(Op::new("softmax", vec![x(&["tok", "hidden"])], vec![over()]).unwrap().to_string(), "softmax x[tok, hidden] over=hidden");
+    assert!(Op::new("softmax", vec![], vec![over()]).is_err());
+    assert!(Op::new("softmax", vec![x(&["hidden"])], vec![Attr::Number(1)]).is_err());
+    assert!(Op::new("unheard_of", vec![], vec![]).is_err());
+}

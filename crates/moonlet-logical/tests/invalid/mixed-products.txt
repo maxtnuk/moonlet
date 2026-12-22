@@ -1,0 +1,4 @@
+mixed-products.moonlet:7:39: * and *[…] are mixed without parentheses
+  | return silu(x *[hidden] p.gate) * x *[hidden] p.up *[ffn] p.down
+  |                                     ^
+  help: put parentheses around what is computed first

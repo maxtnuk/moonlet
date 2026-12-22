@@ -1,0 +1,170 @@
+//! Device programs → system IR. Assumes nothing about who wrote the files.
+
+use crate::layout::Layout;
+use crate::split::{load, sends};
+use crate::*;
+use moonlet::ops::{Instructions, Kind};
+use moonlet::*;
+use std::collections::{HashMap, HashSet};
+
+/// Checks the files of a run folder and returns the system text put together from the device programs.
+///
+/// Checked are: fingerprints and levels; that `run.plan` has every device once; that every line is a line of `system.ir`, in
+/// the same order on every device; that every value is on exactly the devices that its type says, and is there before it is
+/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the result equals `system.ir`.
+///
+/// The topology comes from `system.ir`, and so does the order of two instructions that no device has both of: the parts do not contain them.
+pub fn join(files: &Files) -> Result<String, String> {
+    join_with(files, &ops::known())
+}
+
+/// Like [`join`], with another table of instructions than the default one.
+pub fn join_with(files: &Files, known: &Instructions) -> Result<String, String> {
+    let text = files.get(SYSTEM).ok_or_else(|| format!("{SYSTEM} is missing"))?;
+    let (system, layout) = load(text, known)?;
+    let source = Fingerprint::of(text);
+    let mixed = |file: &str, found: Fingerprint| match found == source {
+        true => Ok(()),
+        false => Err(format!("{file} belongs to another system: it has the fingerprint {found}, {SYSTEM} has {source}")),
+    };
+
+    let plan = RunPlan::parse(PLAN, files.get(PLAN).ok_or_else(|| format!("{PLAN} is missing"))?).map_err(|e| e.to_string())?;
+    mixed(PLAN, plan.source)?;
+    let mut programs: HashMap<&str, DeviceProgram> = HashMap::new();
+    for (file, text) in files {
+        let Some(name) = file.strip_suffix(PROGRAM) else { continue };
+        let p = DeviceProgram::parse_with(file, text, known).map_err(|e| e.to_string())?;
+        mixed(file, p.source)?;
+        let own = system.sections.iter().position(|s| s.name() == p.section.as_ref());
+        if p.crews != layout.crews || own.is_none_or(|k| p.machine != layout.machines[k]) {
+            return Err(format!("{file} does not have the levels of {SYSTEM}"));
+        }
+        if p.ops != system.ops {
+            return Err(format!("{file} does not have the definitions (op) of {SYSTEM}"));
+        }
+        if !plan.devices.iter().any(|d| d.program.as_str() == name) {
+            return Err(format!("no device in {PLAN} runs {file}"));
+        }
+        if let Some((other, _)) = programs.iter().find(|(_, q)| **q == p) {
+            return Err(format!("{file} and {other}{PROGRAM} are the same program; it must be stored once"));
+        }
+        programs.insert(name, p);
+    }
+    for k in 0..layout.devices().max(plan.devices.len()) {
+        let want = layout.coords.get(k).map(|c| (k, layout.kind(k), c));
+        let found = plan.devices.get(k);
+        if found.map(|d| (d.device, d.kind.as_ref(), &d.coords)) != want {
+            let found = found.map_or("the end".to_string(), |d| format!("'{d}'"));
+            return Err(format!("{PLAN} must have the devices 0 … {} once each, in order, with their {}; at device {k} it has {found}", layout.devices() - 1, if layout.crews.is_empty() { "coordinates" } else { "kinds and coordinates" }));
+        }
+    }
+    let on: Vec<&DeviceProgram> = plan
+        .devices
+        .iter()
+        .map(|d| programs.get(d.program.as_str()).ok_or_else(|| format!("{PLAN} needs {}{PROGRAM}, which is missing", d.program)))
+        .collect::<Result<_, _>>()?;
+
+    let order = system.order();
+    let mut found: Vec<Vec<Option<Placed>>> = system.sections.iter().map(|s| vec![None; s.program.instrs.len()]).collect();
+    for (name, p) in &programs {
+        lines(&system, &order, p, &mut found).map_err(|e| format!("{name}{PROGRAM}: {e}"))?;
+    }
+    for (device, p) in on.iter().enumerate() {
+        values(&system, &layout, p, device).map_err(|e| format!("device {device} ({}{PROGRAM}): {e}", plan.devices[device].program))?;
+    }
+    groups(&on)?;
+
+    if on.iter().all(|p| p.returns.is_none()) {
+        return Err("no device returns a value".to_string());
+    }
+    let sections = system.sections.into_iter().zip(found).map(|(s, found)| {
+        let returns = on.iter().filter(|p| p.section.as_ref() == s.name()).find_map(|p| p.returns.clone());
+        Section { head: s.head, program: Program { splits: s.program.splits, instrs: found.into_iter().flatten().collect() }, returns }
+    });
+    let joined = SystemFile { ops: system.ops, ..SystemFile::new(system.topology, sections.collect()) }.to_string();
+    if joined != *text {
+        return Err(format!("the programs together do not give {SYSTEM}"));
+    }
+    Ok(joined)
+}
+
+/// Every line is one of the system, and they are in its order. As every device then keeps one common order, the devices of
+/// any group also call their communication in the same order.
+fn lines(system: &SystemFile, order: &[(usize, usize)], p: &DeviceProgram, found: &mut [Vec<Option<Placed>>]) -> Result<(), String> {
+    let line = |(s, i): (usize, usize)| &system.sections[s].program.instrs[i];
+    let at: HashMap<_, _> = order.iter().enumerate().map(|(k, o)| ((system.sections[o.0].name(), &line(*o).binary, &line(*o).instr.id), k)).collect();
+    let mut next = 0;
+    for s in &p.steps {
+        let id = s.id();
+        let k = *at.get(&(id.section.as_ref(), &id.binary, &id.id)).ok_or_else(|| format!("{id} is not in {SYSTEM}"))?;
+        if s.placed != *line(order[k]) {
+            return Err(format!("{id} differs from the line in {SYSTEM}"));
+        }
+        if s.section != p.section && !sends(p.section.as_ref(), &s.placed) {
+            return Err(format!("{id} is a line of another program, and does not move a value from this one"));
+        }
+        if k < next {
+            return Err(format!("{id} is not in the order of {SYSTEM}, which all devices must keep so that they communicate in the same order"));
+        }
+        next = k + 1;
+        found[order[k].0][order[k].1] = Some(s.placed.clone());
+    }
+    Ok(())
+}
+
+/// The device ends up with exactly the values it should have, and has every value before reading it.
+fn values(system: &SystemFile, layout: &Layout, p: &DeviceProgram, device: usize) -> Result<(), String> {
+    if layout.name(device) != p.section.as_ref() {
+        return Err("this is a program for other devices".to_string());
+    }
+    let (own, local) = layout.home[device];
+    let section = &system.sections[own];
+    let mut held: HashSet<&ValueName> = HashSet::new();
+    for s in &p.steps {
+        let i = &s.placed.instr;
+        if let Some(v) = s.reads().into_iter().find(|v| !held.contains(v)) {
+            return Err(format!("{} reads {v}, which is not on this device", s.id()));
+        }
+        if s.receives || !matches!(i.op.kind(), Kind::Send { .. } | Kind::Move { .. }) {
+            held.extend(i.outs().map(|o| &o.name));
+        }
+    }
+    for (i, v) in section.program.instrs.iter().flat_map(|i| i.instr.outs().map(move |v| (i, v))) {
+        match (p.machine.holds(&v.ty.owner, local)?, held.contains(&v.name)) {
+            (true, false) => return Err(format!("{}:{} is missing, so {} is not on this device", i.binary, i.instr.id, v.name)),
+            (false, true) => return Err(format!("{}:{} must not be on this device: {}", i.binary, i.instr.id, v.ty)),
+            _ => {}
+        }
+    }
+    let returns = section.returns.as_ref().filter(|v| held.contains(v));
+    if p.returns.as_ref() != returns {
+        return Err(match (returns, &section.returns) {
+            (Some(v), _) => format!("must return {v}"),
+            (None, Some(v)) => format!("must not return a value, because {v} is not on this device"),
+            (None, None) => "must not return a value".to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Whoever takes part in communication finds the others there, with the same idea of the group. That each end of a `send`
+/// is the right one follows from [`values`].
+fn groups(on: &[&DeviceProgram]) -> Result<(), String> {
+    let mut all: Vec<HashMap<InstrRef, Vec<usize>>> = vec![];
+    for (device, p) in on.iter().enumerate() {
+        let mut mine = HashMap::new();
+        for s in &p.steps {
+            let Some(group) = p.members(s, device)? else { continue };
+            mine.insert(s.id(), group);
+        }
+        all.push(mine);
+    }
+    for (device, mine) in all.iter().enumerate() {
+        for (id, group) in mine {
+            if let Some(other) = group.iter().find(|d| all[**d].get(id) != Some(group)) {
+                return Err(format!("{id} on device {device} needs device {other}, which does not take part in it"));
+            }
+        }
+    }
+    Ok(())
+}

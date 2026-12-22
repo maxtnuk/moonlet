@@ -1,0 +1,9 @@
+dim tok:8, hidden:4, ffn:16
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+mlp(x : {tok, hidden}, p : Mlp):
+  gate = silu(x *[hidden] p.gate)
+  return (gate * (x *[hidden] p.up)) *[ffn] p.down

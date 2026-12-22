@@ -1,0 +1,347 @@
+//! What a definition consists of, and its text.
+
+use super::*;
+use crate::parse::{op_def, read};
+use crate::rule::Rule;
+use crate::verify::{Expected, Transfer};
+use std::fmt;
+
+/// The definition of a compute instruction in one line of text. The [module](super) explains it.
+#[derive(Clone)]
+pub struct OpDef {
+    pub(crate) syntax: Syntax,
+    pub(crate) operands: Vec<Slot>,
+    /// At least one.
+    pub(crate) results: Vec<Pattern>,
+    pub(crate) clauses: Vec<Clause>,
+    /// Takes the place of the rules when the result is determined.
+    pub(crate) code: Option<Code>,
+    pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
+    pub(crate) partial: PartialInputs,
+    pub(crate) muls: Muls,
+    /// The rules of SPEC to report: for the inputs, and for the results.
+    pub(crate) broken: (Rule, Rule),
+}
+
+/// Determines the result from the types of the inputs, as they are on the lines that make them. Reports what is wrong with
+/// [`Transfer::bad`]; `None` if no result can be stated. Results after the first go to [`Transfer::more`].
+pub type Code = fn(&Op, &[&Type], &mut Transfer) -> Option<Expected>;
+
+/// What happens to an axis that is split over devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxisRule {
+    /// Every piece is computed alone, and the result is split the same way.
+    Keep,
+    /// The axis is summed away: the results of the devices are partial sums.
+    Sum,
+    /// The axis must be neither split nor padded.
+    Whole,
+}
+
+/// What is done with inputs that are partial sums.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PartialInputs {
+    Refused,
+    /// Linear in each of two inputs.
+    Multiplied,
+    /// Linear in two inputs together.
+    Added,
+}
+
+/// `x{*, over}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Slot {
+    pub(crate) name: Name,
+    pub(crate) pattern: Pattern,
+}
+
+/// `{*, over}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Pattern {
+    /// `*`: there can be other axes.
+    pub(crate) rest: bool,
+    pub(crate) axes: Vec<Var>,
+}
+
+/// An axis that an attribute names; with `...`, one or several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Var {
+    pub(crate) key: &'static str,
+    pub(crate) many: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Clause {
+    /// `whole over`; the key can be `*`.
+    Rule(AxisRule, &'static str),
+    /// `k ≤ over`: the new axis k takes the place of over and is not longer.
+    Replaces { new: &'static str, old: &'static str },
+}
+
+impl AttrKind {
+    pub(crate) fn fits(self, a: &Attr) -> bool {
+        self == match a {
+            Attr::Axis(_) => AttrKind::Axis,
+            Attr::Axes(_) => AttrKind::Axes,
+            Attr::NewAxis { .. } => AttrKind::NewAxis,
+            Attr::Number(_) => AttrKind::Number,
+            Attr::Resize { .. } => AttrKind::Resize,
+            Attr::Renaming { .. } => AttrKind::Renaming,
+            Attr::Group(ReduceGroup::Level(_)) if self == AttrKind::Level => AttrKind::Level,
+            Attr::Group(_) => AttrKind::LevelOrStage,
+            Attr::Order(_) => AttrKind::Order,
+            Attr::ReduceOp(_) => AttrKind::ReduceOp,
+            Attr::Coords(_) => AttrKind::Coords,
+            Attr::Hops(_) => AttrKind::Hops,
+            Attr::Program(_) => AttrKind::Program,
+        }
+    }
+}
+
+impl Pattern {
+    pub(crate) fn has(&self, key: &str) -> bool {
+        if key == REST { self.rest } else { self.axes.iter().any(|v| v.key == key) }
+    }
+}
+
+impl OpDef {
+    /// The instruction name.
+    pub fn name(&self) -> &'static str {
+        self.syntax.name
+    }
+
+    /// Lets code determine the results instead of the rules, for instructions whose rules cannot be written. The text of the
+    /// definition does not contain the code, so a file cannot define such an instruction with an `op` line.
+    pub fn with_code(self, code: Code) -> OpDef {
+        OpDef { code: Some(code), ..self }
+    }
+
+    /// Says what becomes of an axis of an operand (counted from 0), if it does not follow from the rules.
+    pub fn with_fate(self, fate: fn(&Op, usize, &Name) -> Fate) -> OpDef {
+        OpDef { fate: Some(fate), ..self }
+    }
+
+    /// Says how many multiplications there are. Without this they are unknown.
+    pub fn with_muls(self, muls: Muls) -> OpDef {
+        OpDef { muls, ..self }
+    }
+
+    /// The rule of an axis, given by its attribute or `*`. An axis without a rule is whole.
+    pub(crate) fn rule_of(&self, key: &str) -> AxisRule {
+        let written = self.clauses.iter().find_map(|c| match c {
+            Clause::Rule(r, k) if *k == key => Some(*r),
+            _ => None,
+        });
+        written.unwrap_or(if key == REST { AxisRule::Keep } else { AxisRule::Whole })
+    }
+
+    /// The new axis that takes the place of `old`.
+    pub(crate) fn replaced(&self, old: &str) -> Option<&'static str> {
+        self.clauses.iter().find_map(|c| match c {
+            Clause::Replaces { new, old: o } if *o == old => Some(*new),
+            _ => None,
+        })
+    }
+
+    /// Puts the parts of a definition together. An error if they contradict each other.
+    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<&'static str>, results: Vec<Pattern>, clauses: Vec<Clause>) -> Result<OpDef, String> {
+        let mut vars: Vec<Var> = vec![];
+        let mut new: Vec<Var> = vec![];
+        for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
+            for (i, v) in p.axes.iter().enumerate() {
+                if p.axes[..i].iter().any(|w| w.key == v.key) {
+                    return Err(format!("{} appears twice in one value", v.key));
+                }
+                match vars.iter().chain(&new).find(|w| w.key == v.key) {
+                    Some(w) if w.many != v.many => return Err(format!("{} must be written with ... everywhere or nowhere", v.key)),
+                    Some(_) => {}
+                    None if input => vars.push(*v),
+                    None => new.push(*v),
+                }
+            }
+        }
+        let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().copied()).collect();
+        if let Some(k) = keys.iter().enumerate().find(|(i, k)| keys[..*i].contains(k)).map(|(_, k)| k) {
+            return Err(format!("{k} is the name of two attributes"));
+        }
+        if let Some((_, o)) = operands.iter().enumerate().find(|(i, o)| operands[..*i].iter().any(|p| p.name == o.name)) {
+            return Err(format!("{} is the name of two operands", o.name));
+        }
+        let kind = |v: &Var| if v.many { AttrKind::Axes } else { AttrKind::Axis };
+        let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().map(|n| (*n, AttrKind::Number)));
+        let syntax = Syntax::values(name, operands.len()).results(results.len());
+        let def = OpDef {
+            syntax: attrs.fold(syntax, |s, (key, kind)| s.attr(key, kind)),
+            operands,
+            results,
+            clauses,
+            code: None,
+            fate: None,
+            partial: PartialInputs::Refused,
+            muls: Muls::Unknown,
+            broken: (Rule::OP1, Rule::OP2),
+        };
+        def.consistent(&vars, &new)?;
+        Ok(def)
+    }
+
+    fn consistent(&self, vars: &[Var], new: &[Var]) -> Result<(), String> {
+        let rest = self.operands.iter().any(|o| o.pattern.rest);
+        for (i, c) in self.clauses.iter().enumerate() {
+            let of = |c: &Clause| match c {
+                Clause::Rule(_, key) => *key,
+                Clause::Replaces { new, .. } => *new,
+            };
+            if self.clauses[..i].iter().any(|d| of(d) == of(c)) {
+                return Err(format!("{} has two rules", of(c)));
+            }
+            match c {
+                Clause::Rule(_, key) if *key == REST && rest || vars.iter().any(|v| v.key == *key) => {}
+                Clause::Rule(_, key) => return Err(format!("no operand has the axis {key}")),
+                Clause::Replaces { new: k, old } => {
+                    if new.iter().all(|v| v.key != *k) {
+                        return Err(format!("{k} must be an axis that only results have"));
+                    }
+                    if !vars.iter().any(|v| v.key == *old && !v.many) || self.rule_of(old) != AxisRule::Whole {
+                        return Err(format!("{old}, whose place {k} takes, must be one axis of an operand, and whole"));
+                    }
+                    if self.replaced(old) != Some(*k) || self.results.iter().any(|r| r.has(k) && r.has(old)) {
+                        return Err(format!("only one axis can take the place of {old}"));
+                    }
+                }
+            }
+        }
+        if let Some(v) = new.iter().find(|v| v.many || !self.clauses.iter().any(|c| matches!(c, Clause::Replaces { new, .. } if *new == v.key))) {
+            return Err(format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key));
+        }
+        for key in vars.iter().map(|v| v.key).chain([REST]) {
+            let has = |r: &Pattern| r.has(key);
+            match self.rule_of(key) {
+                _ if key == REST && !rest => {
+                    if self.results.iter().any(has) {
+                        return Err("a result has *, but no operand has".to_string());
+                    }
+                }
+                AxisRule::Keep if !self.results.iter().all(has) => return Err(format!("{key} is kept, so every result must have it")),
+                AxisRule::Sum if self.results.iter().any(has) => return Err(format!("{key} is summed away, so no result can have it")),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Compares what the text says, and whether there is code, but not what the code does.
+impl PartialEq for OpDef {
+    fn eq(&self, o: &OpDef) -> bool {
+        let text = |d: &OpDef| (d.partial, d.code.is_some());
+        text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.clauses)
+    }
+}
+
+impl Eq for OpDef {}
+
+impl Instruction for OpDef {
+    fn syntax(&self) -> &Syntax {
+        &self.syntax
+    }
+
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Compute(self)
+    }
+
+    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        match self.code {
+            Some(code) => code(op, inputs, t),
+            None => rules::infer(self, op, inputs, t),
+        }
+    }
+
+    fn output_rule(&self) -> Rule {
+        self.broken.1
+    }
+
+    fn definition(&self) -> Option<&OpDef> {
+        Some(self)
+    }
+}
+
+impl Computation for OpDef {
+    fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate {
+        match self.fate {
+            Some(f) => f(op, operand, axis),
+            None if self.rule_of(op.key_of(axis)) == AxisRule::Sum => Fate::Summed,
+            None => Fate::Stays(axis.clone()),
+        }
+    }
+
+    fn muls(&self) -> Muls {
+        self.muls
+    }
+}
+
+/// So that tables take a definition as it is.
+impl From<OpDef> for Arc<dyn Instruction> {
+    fn from(def: OpDef) -> Arc<dyn Instruction> {
+        Arc::new(def)
+    }
+}
+
+impl std::str::FromStr for OpDef {
+    type Err = String;
+    /// Reads the text after `op `. Reading is strict, so the text prints back unchanged.
+    fn from_str(s: &str) -> Result<OpDef, String> {
+        read(s, op_def).map_err(|e| format!("'{s}' is not a definition: {} (column {})", e.reason, e.column))
+    }
+}
+
+/// The text of an `op` line without the word `op`.
+impl fmt::Display for OpDef {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} ", self.syntax.name)?;
+        for (i, o) in self.operands.iter().enumerate() {
+            write!(f, "{}{}{}", if i > 0 { ", " } else { "" }, o.name, o.pattern)?;
+        }
+        for a in self.syntax.attrs.iter().filter(|a| a.kind == AttrKind::Number) {
+            write!(f, "{}number", a.text)?;
+        }
+        f.write_str(" → ")?;
+        crate::print::list(f, &self.results, ", ")?;
+        if !self.clauses.is_empty() {
+            f.write_str(" ")?;
+        }
+        crate::print::list(f, &self.clauses, ", ")
+    }
+}
+
+impl fmt::Debug for OpDef {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "OpDef({self})")
+    }
+}
+
+impl fmt::Display for Pattern {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let axes = self.axes.iter().map(|v| format!("{}{}", v.key, if v.many { "..." } else { "" }));
+        write!(f, "{{{}}}", self.rest.then(|| REST.to_string()).into_iter().chain(axes).collect::<Vec<_>>().join(", "))
+    }
+}
+
+impl fmt::Display for AxisRule {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(match self {
+            AxisRule::Keep => "keep",
+            AxisRule::Sum => "sum",
+            AxisRule::Whole => "whole",
+        })
+    }
+}
+
+impl fmt::Display for Clause {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Clause::Rule(r, key) => write!(f, "{r} {key}"),
+            Clause::Replaces { new, old } => write!(f, "{new} ≤ {old}"),
+        }
+    }
+}

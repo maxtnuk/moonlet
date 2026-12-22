@@ -1,0 +1,12 @@
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip, expert:6}
+  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2}, i.s : {tok:8/chip, best:2}  after(chip:ld1)
+  nvswitch:ag1: all_gather v.s group=chip axis=tok order=[0 1 2 3] → v : {tok:8, best:2} ^  after(chip:t1)
+  nvswitch:ag2: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {tok:8, best:2} ^  after(chip:t1)
+  return v

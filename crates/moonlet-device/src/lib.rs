@@ -1,0 +1,25 @@
+//! The process of one Moonlet device: everything around the program that it runs.
+//!
+//! - [`run`] checks the results folder, meets the other devices (or opens a recording), lets a program communicate, records
+//!   what it receives, and writes its piece of the result.
+//! - [`Parts`] is a folder of `moonlet split`. [`Parts::run`] is one device that interprets its program; `moonlet run --device`
+//!   calls it with the backend of `moonlet-cpu`.
+//! - [`interpret`] is the whole `main` function of a program that does the same with another backend, for
+//!   `moonlet run --device-program`.
+//! - [`main`] is the whole `main` function of an executable made by `moonlet build`. It takes the options of
+//!   `moonlet run --device`, so such an executable and an interpreted device can take part in one run.
+//! - [`options`] reads these options for all of them.
+//!
+//! The names re-exported here are those that generated source uses. It depends on no other crate.
+
+mod interpret;
+mod options;
+mod program;
+mod run;
+
+pub use interpret::{interpret, interpret_with, read_folder, Parts, Planned};
+pub use moonlet::ReduceOp;
+pub use moonlet_runtime::{Call, Tensor, Transport};
+pub use options::{options, Options, DEVICE, SOURCE};
+pub use program::{at, id, main, Device, Program};
+pub use run::{piece, run, Folders, Others, Part, LISTENS, STOP_ON_EOF};

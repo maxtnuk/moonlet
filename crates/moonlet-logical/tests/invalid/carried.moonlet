@@ -1,0 +1,17 @@
+dim tok:8, hidden:4, ffn:16, layer:4
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+two(x, y):
+  return x + y, y, x
+
+net(x : {tok, hidden}, w : {layer, tok, hidden}, p : Mlp):
+  a = repeat two over layer (x, x)
+  b = repeat two over layer (w, x)
+  c, d = repeat two over layer (x, p ;)
+  e, f, g = repeat two over layer (x, x ;)
+  h = repeat two over layer (x, w * w)
+  i = g[layer=5]
+  return x + g

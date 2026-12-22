@@ -1,0 +1,16 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:4} ^
+  chip:ld2: load E ← ext → E : {vocab:16/(chip·node), hidden:4}
+  chip:ld3: load W_lm ← ext → W_lm : {hidden:4, vocab:16/(chip·node)}
+  chip:e1: lookup E[vocab/(chip·node), hidden], ids[tok] axis=vocab → embed.p : {tok:4, hidden:4} ^node +chip  after(chip:ld2, chip:ld1)
+  nvswitch:ar1: all_reduce embed.p group=chip op=sum → embed.c1 : {tok:4, hidden:4} +node ^chip  after(chip:e1)
+  ib:ar2: all_reduce embed.c1 group=node op=sum → embed : {tok:4, hidden:4} ^  after(nvswitch:ar1)
+  chip:m1: matmul embed[tok, hidden], W_lm[hidden, vocab/(chip·node)] contract=hidden → lm_head.s : {tok:4, vocab:16/(chip·node)}  after(ib:ar2, chip:ld3)
+  ib:ag1: all_gather lm_head.s group=node axis=vocab order=[0 1] → lm_head.g1 : {tok:4, vocab:16/chip} ^node  after(chip:m1)
+  nvswitch:ag2: all_gather lm_head.g1 group=chip axis=vocab order=[0 1] → lm_head : {tok:4, vocab:16} ^  after(ib:ag1)
+  return lm_head

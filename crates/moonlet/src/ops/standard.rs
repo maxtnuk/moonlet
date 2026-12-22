@@ -1,0 +1,166 @@
+//! The compute instructions that are always there.
+
+use super::rules::append;
+use super::*;
+use crate::rule::Rule;
+use crate::verify::{Expected, State, Transfer};
+
+/// `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
+fn def(text: &str, broken: (Rule, Rule), muls: Muls) -> OpDef {
+    OpDef { broken, muls, ..text.parse().unwrap_or_else(|e| panic!("{e}")) }
+}
+
+/// Adds an attribute that the text of a definition cannot say.
+fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
+    d.syntax = d.syntax.attr(key, kind);
+    d
+}
+
+pub(super) fn all() -> Vec<OpDef> {
+    use Rule::*;
+    let two = |d: OpDef, partial| OpDef { partial, ..d };
+    let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
+    vec![
+        two(def("matmul a{*, contract...}, b{*, contract...} → {*} sum contract", (MM1, MM2), Muls::PerCombination), PartialInputs::Multiplied),
+        two(def("mul a{*}, b{*} → {*}", (EW1, EW2), Muls::PerCellWritten), PartialInputs::Multiplied),
+        two(def("add a{*}, b{*} → {*}", (EW1, EW2), Muls::None), PartialInputs::Added),
+        def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
+        def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
+        def("rmsnorm x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
+        def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None),
+        // the rules say the same, but it is wrong to use this if the axis is not split
+        def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
+        def("rmsnorm_apply x{*, over}, sum{*} n=number → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
+        and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed),
+        def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up),
+        bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad),
+        bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed),
+    ]
+}
+
+fn sumsq(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let over = c.axis("over").ok()?;
+    let mut s = t.whole(&c.operands[0], made[0])?;
+    let Some(i) = s.axes.iter().position(|a| a.name == *over && !a.split.is_empty()) else {
+        t.bad(Rule::SS1, format!("over={over} must be an axis that is split in the input: {s}"));
+        return None;
+    };
+    s.partial = s.axes.remove(i).split;
+    Some(Expected::Exact(s))
+}
+
+fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let (over, n) = (c.axis("over").ok()?, c.number("n").ok()?);
+    let (s, ss) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
+    let (mut s, ss) = (s?, ss?);
+    match s.axis(over).map(|a| a.size) {
+        None => t.bad(Rule::RA1, format!("over={over} is not an axis of the input: {s}")),
+        Some(size) => {
+            let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), partial: vec![], owner: vec![] };
+            if !want.same_shape(&ss) {
+                t.bad(Rule::RA1, format!("the sum of squares must have the type of x without {over}, {want}, found {ss}"));
+            }
+            if let Size::Exact(k) | Size::Padded { actual: k, .. } = size {
+                if k as u64 != n {
+                    t.bad(Rule::RA3, format!("n must be the actual size of {over}, {k}, found {n}"));
+                }
+            }
+        }
+    }
+    s.owner = t.owners(&s, &ss);
+    Some(Expected::Exact(s))
+}
+
+fn rename(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let Attr::Renaming { from, to, range } = &c.attrs[0] else { return None };
+    if range.is_some() {
+        return Some(Expected::Outside("the range condition of rename"));
+    }
+    let mut s = t.whole(&c.operands[0], made[0])?;
+    if s.axis(from).is_none() || s.axis(to).is_some() {
+        t.bad(Rule::RN1, format!("{from} must be in the input and {to} must not: {s}"));
+        return None;
+    }
+    for a in s.axes.iter_mut().filter(|a| a.name == *from) {
+        a.name = to.clone();
+    }
+    Some(Expected::Exact(s))
+}
+
+fn renamed(c: &Op, _: usize, axis: &Name) -> Fate {
+    match &c.attrs[0] {
+        Attr::Renaming { from, to, .. } if from == axis => Fate::Stays(to.clone()),
+        _ => Fate::Stays(axis.clone()),
+    }
+}
+
+fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let axis = c.axis("axis").ok()?;
+    let (table, ids) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
+    let (mut table, ids) = (table?, ids?);
+    let Some(i) = table.axes.iter().position(|a| a.name == *axis) else {
+        t.bad(Rule::LK1, format!("axis={axis} must be an axis of the table: {table}"));
+        return None;
+    };
+    t.no_clash(&table, &ids, Rule::LK1);
+    let owner = t.owners(&table, &ids);
+    // a device contributes 0 for rows that it does not hold
+    let partial = table.axes.remove(i).split;
+    Some(Expected::Exact(State { axes: append(ids.axes, table.axes), partial, owner }))
+}
+
+fn looked_up(c: &Op, operand: usize, axis: &Name) -> Fate {
+    if operand == 0 && c.axis("axis").is_ok_and(|a| a == axis) { Fate::Dropped } else { Fate::Stays(axis.clone()) }
+}
+
+fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let (axis, value) = (c.axis("axis").ok()?, c.number("value").ok()?);
+    let Attr::Resize { from, to } = *c.attr("").ok()? else { return None };
+    let mut s = State::of(made[0]);
+    let ok = s.partial.is_empty() && s.axis(axis).is_some_and(|a| a.is_whole());
+    if !ok {
+        t.bad(Rule::PD1, format!("the axis to pad, {axis}, must be neither split nor padded, and the value must not be a partial sum: {s}"));
+        return None;
+    }
+    for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
+        if matches!(a.size, Size::Exact(n) if n != from) {
+            t.bad(Rule::PD1, format!("the size before padding, {from}, differs from {a} in the input"));
+        }
+        a.size = Size::Padded { actual: from, to, value };
+    }
+    let may_split = s.axes.iter().filter(|a| a.is_padded() && a.split.is_empty()).map(|a| a.name.clone()).collect();
+    Some(Expected::Pad { state: s, may_split })
+}
+
+fn trim(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let axis = c.axis("axis").ok()?;
+    let mut s = State::of(made[0]);
+    if !s.partial.is_empty() {
+        t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {s}"));
+        return None;
+    }
+    if !s.axis(axis).is_some_and(|a| a.is_padded() && a.split.is_empty()) {
+        t.bad(Rule::TR1, format!("the axis to trim, {axis}, must be padded and not split: {s}"));
+        return None;
+    }
+    for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
+        if let Size::Padded { actual, .. } = a.size {
+            a.size = Size::Exact(actual);
+        }
+    }
+    Some(Expected::Exact(s))
+}
+
+fn trimmed(c: &Op, _: usize, axis: &Name) -> Fate {
+    if c.axis("axis").is_ok_and(|a| a == axis) { Fate::Dropped } else { Fate::Stays(axis.clone()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_definitions_can_be_read() {
+        assert!(!all().is_empty()); // it panics if one cannot be read
+    }
+}

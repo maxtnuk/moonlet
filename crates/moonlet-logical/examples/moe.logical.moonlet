@@ -1,0 +1,18 @@
+# Two of eight experts are chosen for every token.
+dim tok:8, hidden:4, ffn:16, expert:8
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+params Moe:
+  router  : {hidden, expert}
+  experts : Mlp over expert
+
+mlp(x, p):
+  return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+
+moe(x : {tok, hidden}, p : Moe):
+  v, i = top_k(x *[hidden] p.router, over=expert, k=best:2)
+  y = mlp(x, p.experts[expert=i])
+  return softmax(v, over=best) *[best] y

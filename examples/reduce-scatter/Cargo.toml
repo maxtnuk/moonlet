@@ -1,0 +1,22 @@
+[package]
+name = "reduce-scatter"
+description = "Example: reduce_scatter, a communication instruction that Moonlet itself does not have"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+moonlet = { path = "../../crates/moonlet" }
+moonlet-runtime = { path = "../../crates/moonlet-runtime" }
+moonlet-cpu = { path = "../../crates/moonlet-cpu" }
+moonlet-device = { path = "../../crates/moonlet-device" }
+moonlet-codegen = { path = "../../crates/moonlet-codegen" }
+
+[dev-dependencies]
+moonlet-cost = { path = "../../crates/moonlet-cost" }
+moonlet-split = { path = "../../crates/moonlet-split" }
+
+# not a part of the workspace around it, like a crate somewhere else
+[workspace]

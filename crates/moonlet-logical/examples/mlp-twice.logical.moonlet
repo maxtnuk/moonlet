@@ -1,0 +1,17 @@
+# One function called twice, the second time with another name for an axis.
+dim tok:8, hidden:4, ffn:16, wide:32
+
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+params Net:
+  a : Mlp
+  b : Mlp(ffn=wide)
+
+mlp(x, p):
+  return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+
+net(x : {tok, hidden}, p : Net):
+  x = x + mlp(x, p.a)
+  return x + mlp(x, p.b, ffn=wide)

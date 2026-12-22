@@ -1,0 +1,16 @@
+topology
+  level chip device
+  level node = chip × 4  pcie bw=64
+  element nvsw[0..1] nvswitch
+  edge chip[0] — nvsw[0]  nvlink bw=900
+  edge chip[1] — nvsw[0]  nvlink bw=900
+  edge chip[2] — nvsw[1]  nvlink bw=900
+  edge chip[3] — nvsw[1]  nvlink bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4/chip}
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:4}
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} +chip  after(chip:ld1, chip:ld2)
+  nvlink:ar1: all_reduce y.p group=chip[{0 1}{2 3}] op=sum → y.p1 : {tok:4, ffn:4} +chip  after(chip:m1)
+  pcie:ar2: all_reduce y.p1 group=chip op=sum → y : {tok:4, ffn:4} ^  after(nvlink:ar1)
+  return y

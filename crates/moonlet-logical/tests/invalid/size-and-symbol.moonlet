@@ -1,0 +1,7 @@
+dim tok:8, req:4
+dim req : R
+dim n : N
+dim n:3
+
+f(x : {tok, req}):
+  return silu(x)

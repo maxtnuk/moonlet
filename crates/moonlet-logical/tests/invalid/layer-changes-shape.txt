@@ -1,0 +1,3 @@
+layer-changes-shape.moonlet:14:10: what f returns for the next layer should be {tok, hidden}, but is {tok, ffn}
+  | return repeat f over layer (x, p.l)
+  |        ^

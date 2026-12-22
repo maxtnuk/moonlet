@@ -1,0 +1,7 @@
+dim tok:8
+
+f(x):
+  return g(x)
+
+g(x):
+  return f(x)

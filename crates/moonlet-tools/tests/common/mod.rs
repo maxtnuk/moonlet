@@ -1,0 +1,148 @@
+//! Inputs, the undivided product to compare with, and folders for the tests that run programs.
+
+#![allow(dead_code, reason = "not every test file uses everything")]
+
+use moonlet::{ops, Size, SystemFile};
+use moonlet_runtime::{npy, Tensor};
+use std::path::{Path, PathBuf};
+
+pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
+
+/// Cases that compute y = x · W, from 2 to 18 devices.
+pub const PRODUCTS: [&str; 14] = [
+    "ffn-chip", "ffn-chip-3", "ffn-chip-node", "ffn-chip4-3lv", "ffn-chip4-node", "ffn-node-chip", "ffn-node2-chip3", "hidden-chip", "hidden-chip-3",
+    "hidden-ffn-rack3", "hidden-node2-chip3", "split-result", "stage-2", "x-hidden-chip",
+];
+/// Cases that compute z = x · V · W on two devices with different programs.
+pub const PIPELINES: [&str; 2] = ["pipeline", "there-and-back"];
+
+pub fn system(case: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/cases/{case}.ir"));
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// The matrices whose product a case returns.
+pub fn factors(case: &str) -> &'static [&'static str] {
+    if PIPELINES.contains(&case) { &["x", "V", "W"] } else { &["x", "W"] }
+}
+
+/// A new empty folder.
+pub fn folder(name: &str) -> PathBuf {
+    let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&p);
+    std::fs::create_dir_all(&p).unwrap();
+    p
+}
+
+pub fn s(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+/// Writes the files of `moonlet split` to `<dir>/parts` and returns that folder.
+pub fn split(dir: &Path, text: &str) -> PathBuf {
+    let parts = dir.join("parts");
+    std::fs::create_dir(&parts).unwrap();
+    moonlet_split::split(text).unwrap().iter().for_each(|(name, text)| std::fs::write(parts.join(name), text).unwrap());
+    parts
+}
+
+/// Pseudo-random numbers (splitmix64).
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+
+    /// Between −1 and 1.
+    pub fn number(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+    }
+}
+
+/// A CPU computes x = raw · P, and two chips y = x · W.
+pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.ir");
+
+/// Both programs multiply something that the other one needs, so each waits for the other once: z = p · A · B.
+pub const THERE_AND_BACK: &str = "\
+topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+  element cpu[0] device
+  edge cpu[0] — chip[c]  pcie bw=64
+
+program a on cpu[0]
+  cpu:ld1: load p ← ext → p : {tok:8, a:5} ^
+  cpu:ld2: load A ← ext → A : {a:5, b:4} ^
+  cpu:m1: matmul p[tok, a], A[a, b] contract=a → u : {tok:8, b:4} ^  after(cpu:ld1, cpu:ld2)
+  pcie:mv1: move v from=b → v : {b:4, c:6} ^  after(b/chip:m1)
+  cpu:m2: matmul u[tok, b], v[b, c] contract=b → z : {tok:8, c:6} ^  after(cpu:m1, pcie:mv1)
+  return z
+
+program b on chip[0]
+  pcie:mv1: move u from=a → u : {tok:8, b:4} ^  after(a/cpu:m1)
+  chip:ld1: load B ← ext → B : {b:4, k:3} ^
+  chip:ld2: load C ← ext → C : {k:3, c:6} ^
+  chip:m1: matmul B[b, k], C[k, c] contract=k → v : {b:4, c:6} ^  after(chip:ld1, chip:ld2)
+  chip:m2: matmul u[tok, b], v[b, c] contract=b → w : {tok:8, c:6} ^  after(pcie:mv1, chip:m1)
+";
+
+/// Writes random inputs for every `load` of a system to `<dir>/inputs` and returns that folder and the inputs. Those of a named
+/// program are in a folder with its name.
+pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tensor)>) {
+    let folder = dir.join("inputs");
+    std::fs::create_dir(&folder).unwrap();
+    let mut random = Random(seed);
+    let mut made = vec![];
+    for section in SystemFile::parse("test", text).unwrap().sections {
+        let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for p in section.program.instrs {
+            let ops::Kind::Load { source, .. } = p.instr.op.kind() else { continue };
+            let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
+            let shape: Vec<_> = p.instr.out.ty.axes.iter().map(|a| size(&a.size)).collect();
+            let x = Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| random.number()).collect());
+            npy::write(&folder.join(format!("{source}.npy")), &x).unwrap();
+            made.push((source.to_string(), x));
+        }
+    }
+    (folder, made)
+}
+
+/// Compares `y` with the product of the undivided matrices, computed here without any code of the runtime.
+///
+/// The tolerance of a cell is 2·n·ε times the same product of the absolute values, where n is the number of additions on the
+/// longest way (the sum of the inner sizes). It bounds the rounding errors of both sides, for every order of summation.
+pub fn compare(y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Result<(), String> {
+    let matrix = |name: &str| &inputs.iter().find(|(n, _)| n == name).unwrap().1;
+    let first = matrix(factors[0]);
+    let rows = first.shape()[0];
+    let (mut cols, mut n) = (first.shape()[1], 0);
+    let mut exact = first.data().to_vec();
+    let mut size: Vec<f64> = exact.iter().map(|x| x.abs()).collect();
+    for f in &factors[1..] {
+        let b = matrix(f);
+        let (inner, next) = (cols, b.shape()[1]);
+        assert_eq!(inner, b.shape()[0]);
+        let product = |a: &[f64], b: &dyn Fn(usize) -> f64| -> Vec<f64> {
+            (0..rows * next).map(|c| (0..inner).map(|k| a[c / next * inner + k] * b(k * next + c % next)).sum()).collect()
+        };
+        (exact, size) = (product(&exact, &|i| b.data()[i]), product(&size, &|i| b.data()[i].abs()));
+        (cols, n) = (next, n + inner);
+    }
+    if y.shape() != [rows, cols] {
+        return Err(format!("the shape is {:?}, not {:?}", y.shape(), [rows, cols]));
+    }
+    for (c, y) in y.data().iter().enumerate() {
+        let (want, allowed) = (exact[c], 2.0 * n as f64 * f64::EPSILON * size[c]);
+        let close = (y - want).abs() <= allowed; // false for NaN
+        if !close {
+            return Err(format!("cell {c} is {y}, the undivided product has {want}; allowed is a difference of {allowed:e}"));
+        }
+    }
+    Ok(())
+}

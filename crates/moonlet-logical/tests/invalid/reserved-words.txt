@@ -1,0 +1,12 @@
+reserved-words.moonlet:3:3: 'over' cannot be a name, because it is a word of the grammar
+  | g(over : {tok}):
+  |   ^
+  help: choose another name
+reserved-words.moonlet:4:10: 'over' cannot be a name, because it is a word of the grammar
+  | return over
+  |        ^
+  help: choose another name
+reserved-words.moonlet:6:14: expected the name of an input, found '2nd : {tok}):'
+  | h(x : {tok}, 2nd : {tok}):
+  |              ^
+  help: there are no constants yet; a name cannot start with a digit

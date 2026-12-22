@@ -1,0 +1,10 @@
+partial-weights.moonlet:14:33: this has only layer 0 to 1, but the layers are 0 to 3
+  | y = repeat mlp over layer (x, p.front)
+  |                               ^
+partial-weights.moonlet:15:22: these weights have only layer 0 to 1
+  | z = mlp(x, p.front[layer=3])
+  |                    ^
+partial-weights.moonlet:16:18: this weight has only layer 0 to 1
+  | return y + z + p.front.gate
+  |                ^
+  help: use it in repeat … over layer[0..1]

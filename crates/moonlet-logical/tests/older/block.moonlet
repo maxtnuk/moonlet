@@ -1,0 +1,31 @@
+# The symbols of older files. Sizes are in the shapes, and layers are stacked with shift.
+dim req : R
+block(x : {tok:4, hidden:16}, w1 : {hidden},
+      Wq : {hidden, kv:8, g:4, hd:4},  Wk : {hidden, kv, hd},  # comments can stand anywhere
+      Wo : {kv, g, hd, hidden}, cos : {tok, hd}):
+  xn = rmsnorm over hidden (x)
+  n = xn ⊙ w1
+  q = n ·[hidden] Wq
+  k_proj = n ·[hidden] Wk
+  k_rot = k_proj⟨π hd⟩
+  k_c = k_rot ⊙ cos
+  k = rename k_c {tok → t:tok ≤ tok}
+  v = rename k_proj {tok → t:tok | same req(tok, t) ∧ t ≤ tok}
+  scores = q ·[hd] k
+  probs = softmax over t (scores)
+  attn = probs ·[t] v
+  o = attn ·[kv, g, hd] Wo
+  y = x + o
+  return y
+
+model(ids : {tok}, E : {vocab:32, hidden}, w1 : {layer:3, hidden},
+      Wq : {layer, hidden, kv, g, hd}, Wk : {layer, hidden, kv, hd}, Wo : {layer, kv, g, hd, hidden}, cos : {tok, hd}):
+  embed = E[ids]
+  X = block(shift(X, layer, +1, fill=embed), w1, Wq, Wk, Wo, cos)
+  last = X[layer=2]
+  out = last ·[hidden] E
+  return out
+
+system ckpt = file
+Wqk : {layer, hidden, kv, slot:(g + 1), hd} as [layer, kv, slot,  # and also here
+      hd, hidden] @ckpt = (Wq | Wk) along slot

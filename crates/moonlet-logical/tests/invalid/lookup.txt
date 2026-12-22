@@ -1,0 +1,6 @@
+lookup.moonlet:8:9: there is no axis vocab in the table {hidden, ffn}
+  | a = E[vocab=ids]
+  |       ^
+lookup.moonlet:11:20: the entries to write should be {tok, hidden}, but are {hidden, ffn}
+  | d = x[tok=ids <- E]
+  |                  ^

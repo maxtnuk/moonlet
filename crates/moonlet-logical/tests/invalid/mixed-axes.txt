@@ -1,0 +1,4 @@
+mixed-axes.moonlet:9:20: hidden=ffn would mix two axes, because mlp already uses ffn for another one
+  | return mlp(x, p, hidden=ffn)
+  |                  ^
+  help: give that one another name too: ffn=<another axis>
