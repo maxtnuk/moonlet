@@ -51,7 +51,7 @@ Rust 1.85 이상이 필요하다. 쓰는 라이브러리는 parser `winnow` 하�
 
 ```bash
 cargo build --workspace
-cargo test --workspace
+cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
 cargo install --path crates/moonlet-tools     # 선택: moonlet 을 PATH 에 넣는다
 ```
 

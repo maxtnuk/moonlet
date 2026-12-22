@@ -51,7 +51,7 @@ You need Rust 1.85 or newer. The only library used is the parser `winnow`. Moonl
 
 ```bash
 cargo build --workspace
-cargo test --workspace
+cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
 cargo install --path crates/moonlet-tools     # optional: puts moonlet on your PATH
 ```
 
