@@ -109,6 +109,34 @@ net(x : {t, h}, w : {layer, h}, u : {h}):
   return repeat block over layer (x, w, u)
 ";
 
+/// The layers of a repeat inside of repeated layers are written out. What each has for itself is an input, and is given
+/// from outside. An input that is also read as a whole is there too.
+#[test]
+fn layers_in_layers() {
+    let text = "\
+inner(x, w):
+  return x * w
+outer(x, v, u, g):
+  y = repeat inner over m (x ; v)
+  z = repeat inner over m[1..2] (y ; u)
+  return z * (u *[m] g)
+net(x : {t:4, h:2}, v : {m:3, h}, u : {n:2, m, h}, g : {n, m}):
+  return repeat outer over n (x ; v, u, g)
+";
+    let f = flat(text, false);
+    for (f, n) in f.functions.iter().zip(["", "n:2, "]) {
+        let inputs: Vec<String> = f.inputs.iter().map(|i| i.value.to_string()).collect();
+        let entry = |v: &str, n: &str| format!("{v} : {{{n}h:2}}");
+        let of_u = [format!("u : {{{n}m:3, h:2}}"), entry("u_l1", n), entry("u_l2", n), format!("g : {{{n}m:3}}")];
+        assert_eq!(inputs[1..], [&[entry("v_l0", ""), entry("v_l1", ""), entry("v_l2", "")][..], &of_u].concat());
+    }
+    let once = f.to_string();
+    assert!(once.contains("= outer(shift(net_layers, n, +1, fill=x), v_l0, v_l1, v_l2, u, u_l1, u_l2, g)\n"), "{once}");
+    // read again, it says the same, without the comments
+    let again = flat(&once, false).to_string();
+    assert!(once.lines().map(|l| l.split("  #").next().unwrap()).eq(again.lines()), "{again}");
+}
+
 /// Layers stay a function, and two repeats do not share the name of a value.
 #[test]
 fn layers_as_a_function() {
