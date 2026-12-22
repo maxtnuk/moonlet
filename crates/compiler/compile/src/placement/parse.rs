@@ -2,95 +2,25 @@
 
 use crate::placement::*;
 use moonlet::Name;
+use moonlet_logical::reading::*;
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
-use winnow::combinator::{alt, cut_err, eof, opt, peek, terminated};
-use winnow::error::{AddContext, ErrMode, ParserError};
+use winnow::combinator::{alt, cut_err, opt, peek};
+use winnow::error::ErrMode;
 use winnow::prelude::*;
-use winnow::stream::{Location, LocatingSlice, Stream};
-use winnow::token::{literal, take_while};
+use winnow::stream::Location;
+use winnow::token::literal;
 
 const LOGICAL: &str = ".logical.moonlet";
 const TOPOLOGY: &str = ".topo.moonlet";
 
-// ---------------- errors ----------------
-
-#[derive(Debug)]
-struct Fail {
-    at: usize,
-    why: Why,
-}
-
-#[derive(Debug, Clone)]
-enum Why {
-    /// Named by a parser around the one that failed.
-    Unnamed,
-    Want(&'static str),
-    /// Well formed, but not allowed; with help.
-    Not(String, &'static str),
-}
-
-type In<'a> = LocatingSlice<&'a str>;
-type Res<T> = ModalResult<T, Fail>;
-
-impl<'a> ParserError<In<'a>> for Fail {
-    type Inner = Fail;
-    fn from_input(i: &In<'a>) -> Fail {
-        Fail { at: i.current_token_start(), why: Why::Unnamed }
-    }
-    fn into_inner(self) -> Result<Fail, Fail> {
-        Ok(self)
-    }
-}
-
-/// The innermost name stays.
-impl<'a> AddContext<In<'a>, Why> for Fail {
-    fn add_context(mut self, _: &In<'a>, _: &<In<'a> as Stream>::Checkpoint, why: Why) -> Fail {
-        if let Why::Unnamed = self.why {
-            self.why = why;
-        }
-        self
-    }
-}
-
-fn not<T>(at: usize, reason: impl Into<String>, help: &'static str) -> Res<T> {
-    Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help) }))
-}
-
 // ---------------- words ----------------
-
-fn blank(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
-}
-
-fn space(i: &mut In) -> Res<()> {
-    take_while(0.., blank).void().parse_next(i)
-}
-
-/// A symbol, and the space after it.
-fn t<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
-    (literal(s), space).void()
-}
-
-/// A symbol that has to come here.
-fn need<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
-    cut_err(t(s)).context(Why::Want(s))
-}
-
-fn yes(i: &mut In, s: &'static str) -> Res<bool> {
-    Ok(opt(t(s)).parse_next(i)?.is_some())
-}
-
-/// Letters, digits and `_`.
-fn raw<'a>(i: &mut In<'a>) -> Res<&'a str> {
-    terminated(take_while(1.., |c: char| c.is_alphanumeric() || c == '_'), space).parse_next(i)
-}
 
 /// The name of something in the logical file.
 fn name<'a>(what: &'static str) -> impl Parser<In<'a>, Ident, ErrMode<Fail>> {
     cut_err(|i: &mut In| {
         let at = i.current_token_start();
-        let s = raw(i)?;
+        let s = letters(i)?;
         match Ident::new(s) {
             Some(mut n) => {
                 n.pos = Pos::at(at);
@@ -105,13 +35,13 @@ fn name<'a>(what: &'static str) -> impl Parser<In<'a>, Ident, ErrMode<Fail>> {
 
 fn level(i: &mut In) -> Res<LevelRef> {
     let at = i.current_token_start();
-    let s = cut_err(raw).context(Why::Want("a level of the topology")).parse_next(i)?;
+    let s = cut_err(letters).context(Why::Want("a level of the topology")).parse_next(i)?;
     Ok(LevelRef { name: Name::new(s).expect("both have the same letters"), pos: Pos::at(at) })
 }
 
 fn size(i: &mut In) -> Res<usize> {
     let at = i.current_token_start();
-    let s = cut_err(raw).context(Why::Want("a number")).parse_next(i)?;
+    let s = cut_err(letters).context(Why::Want("a number")).parse_next(i)?;
     match s.parse() {
         Ok(0) => not(at, "a size has to be at least 1", ""),
         Ok(n) => Ok(n),
@@ -120,51 +50,42 @@ fn size(i: &mut In) -> Res<usize> {
     }
 }
 
-/// Items with `by` between them, at least one.
-fn list<'a, T>(i: &mut In<'a>, by: &'static str, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
-    let mut all = vec![item(i)?];
-    while yes(i, by)? {
-        all.push(item(i)?);
-    }
-    Ok(all)
-}
-
 // ---------------- lines ----------------
 
 /// `place model on G:`
 fn head(i: &mut In) -> Res<(Ident, Ident)> {
-    raw(i)?;
+    letters(i)?;
     let function = name("the function to place").parse_next(i)?;
-    cut_err(raw.verify(|w: &str| w == "on")).context(Why::Want("on")).parse_next(i)?;
+    cut_err(letters.verify(|w: &str| w == "on")).context(Why::Want("on")).parse_next(i)?;
     let on = name("a name for the topology").parse_next(i)?;
     need(":").parse_next(i)?;
     Ok((function, on))
 }
 
 fn line(i: &mut In) -> Res<LineKind> {
-    let order = peek(opt((raw, literal("→")))).parse_next(i)?.is_some();
+    let order = peek(opt((letters, literal("→")))).parse_next(i)?.is_some();
     if order {
         let axis = name("an axis").parse_next(i)?;
         need("→").parse_next(i)?;
         need("(").parse_next(i)?;
-        let levels = list(i, "·", level)?;
+        let levels = separated(i, "·", level)?;
         need(")").parse_next(i)?;
         return Ok(LineKind::Order { axis, levels });
     }
-    let levels = list(i, ",", level)?;
+    let levels = separated(i, ",", level)?;
     need(":").parse_next(i)?;
     Ok(LineKind::Divide { levels, what: what(i)? })
 }
 
 fn what(i: &mut In) -> Res<What> {
     if yes(i, "(")? {
-        let parts = list(i, "·", |i| Ok(Part { axis: name("an axis").parse_next(i)?, pieces: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
+        let parts = separated(i, "·", |i| Ok(Part { axis: name("an axis").parse_next(i)?, pieces: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
         need(")").parse_next(i)?;
         return Ok(What::Axes(parts));
     }
     let first = name("an axis").parse_next(i)?;
     if yes(i, "(")? {
-        let sizes = list(i, "·", size)?;
+        let sizes = separated(i, "·", size)?;
         need(")").parse_next(i)?;
         return Ok(What::Blocks(first, sizes));
     }
@@ -189,31 +110,14 @@ fn what(i: &mut In) -> Res<What> {
     Ok(What::Inputs(all))
 }
 
-/// Reads all of `text[start..end]` with `item`.
-fn read<'a, T>(text: &'a str, start: usize, end: usize, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
-    let mut i = LocatingSlice::new(&text[..end]);
-    i.next_slice(start);
-    let done = item(&mut i).and_then(|x| cut_err(eof).context(Why::Want("the end of the line")).parse_next(&mut i).map(|_| x));
-    done.map_err(|e| {
-        let Ok(Fail { at, why }) = e.into_inner() else { unreachable!("input is never incomplete") };
-        let rest = &text[at..end];
-        let short: String = rest.chars().take(24).collect();
-        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{short}{}'", if short.len() < rest.len() { "…" } else { "" }) };
-        let (message, help) = match why {
-            Why::Unnamed => (format!("unexpected {found}"), ""),
-            Why::Want(w) => (format!("expected {}, found {found}", if w.chars().count() <= 2 { format!("'{w}'") } else { w.to_string() }), ""),
-            Why::Not(reason, help) => (reason, help),
-        };
-        let help = match rest {
-            _ if !help.is_empty() => help,
-            r if r.starts_with("->") => "the arrow is written →",
-            r if r.starts_with('*') || r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·",
-            r if r.starts_with(',') => "parts in parentheses have · between them",
-            _ => "",
-        };
-        let p = Problem::error(Pos::at(at), message);
-        if help.is_empty() { p } else { p.help(help) }
-    })
+/// What someone probably wanted who wrote `rest` where it cannot be read.
+fn guess(rest: &str) -> &'static str {
+    match rest {
+        r if r.starts_with("->") => "the arrow is written →",
+        r if r.starts_with('*') || r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·",
+        r if r.starts_with(',') => "parts in parentheses have · between them",
+        _ => "",
+    }
 }
 
 /// The rest of a line that starts with `word`. A level or axis can have this name too: `use: hidden`.
@@ -275,14 +179,14 @@ impl Placement {
                     problems.push(Problem::error(pos, "there are two place lines").help("write a file for each placement"));
                     continue;
                 }
-                let r = read(text, start, end, head).map_err(|p| problems.push(p)).ok();
+                let r = read(text, start, end, head, guess).map_err(|p| problems.push(p)).ok();
                 head_line = Some((comments, r));
             } else {
                 if head_line.is_none() && !early {
                     early = true;
                     problems.push(Problem::error(pos, "before this there has to be a line 'place <function> on <topology>:'"));
                 }
-                match read(text, start, end, line) {
+                match read(text, start, end, line, guess) {
                     Ok(kind) => lines.push(Line { comments, kind }),
                     Err(p) => problems.push(p),
                 }

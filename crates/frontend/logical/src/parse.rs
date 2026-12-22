@@ -4,11 +4,12 @@
 //! The symbols of older files (`·[a]`, `⊙`, `→`, `≤`, `x⟨π a⟩`, `f over a (x)`, `rename x {a → b}`) are read as well.
 
 use crate::problem::{Problem, MAX_PROBLEMS};
+use crate::reading::*;
 use crate::syntax::*;
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
-use winnow::error::{AddContext, ErrMode, ParserError};
+use winnow::error::ErrMode;
 use winnow::prelude::*;
-use winnow::stream::{Location, LocatingSlice, Stream};
+use winnow::stream::Location;
 use winnow::token::{literal, take_while};
 
 /// The deepest nesting of brackets.
@@ -16,79 +17,11 @@ const MAX_BRACKETS: usize = 32;
 /// The most operators in one line. With the limit above, this keeps trees shallow enough to walk by recursion.
 const MAX_OPERATORS: usize = 96;
 
-// ---------------- errors ----------------
-
-/// Trying an alternative makes an error and throws it away, so it holds no formatted text.
-#[derive(Debug)]
-struct Fail {
-    at: usize,
-    why: Why,
-}
-
-#[derive(Debug, Clone)]
-enum Why {
-    /// Named by a parser around the one that failed.
-    Unnamed,
-    Want(&'static str),
-    /// Well formed, but not allowed; with help.
-    Not(String, &'static str),
-}
-
-type In<'a> = LocatingSlice<&'a str>;
-type Res<T> = ModalResult<T, Fail>;
-
-impl<'a> ParserError<In<'a>> for Fail {
-    type Inner = Fail;
-    fn from_input(i: &In<'a>) -> Fail {
-        Fail { at: i.current_token_start(), why: Why::Unnamed }
-    }
-    fn into_inner(self) -> Result<Fail, Fail> {
-        Ok(self)
-    }
-}
-
-/// The innermost name stays.
-impl<'a> AddContext<In<'a>, Why> for Fail {
-    fn add_context(mut self, _: &In<'a>, _: &<In<'a> as Stream>::Checkpoint, why: Why) -> Fail {
-        if let Why::Unnamed = self.why {
-            self.why = why;
-        }
-        self
-    }
-}
-
-fn not<T>(at: usize, reason: impl Into<String>, help: &'static str) -> Res<T> {
-    Err(ErrMode::Cut(Fail { at, why: Why::Not(reason.into(), help) }))
-}
-
 // ---------------- words ----------------
 
-fn space(i: &mut In) -> Res<()> {
-    loop {
-        let n = take_while(0.., |c: char| c.is_whitespace() || c == '\u{feff}').parse_next(i)?.len();
-        if n == 0 && opt(('#', take_while(0.., |c| c != '\n'))).parse_next(i)?.is_none() {
-            return Ok(());
-        }
-    }
-}
-
-/// A symbol, and the space after it.
-fn t<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
-    (literal(s), space).void()
-}
-
-/// A symbol that has to come here.
-fn need<'a>(s: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
-    cut_err(t(s)).context(Why::Want(s))
-}
-
-fn yes(i: &mut In, s: &'static str) -> Res<bool> {
-    Ok(opt(t(s)).parse_next(i)?.is_some())
-}
-
-/// Letters, digits and `_`, also if they are a reserved word.
+/// A name or a reserved word.
 fn raw<'a>(i: &mut In<'a>) -> Res<&'a str> {
-    terminated(take_while(1.., Ident::allows).verify(|s: &str| !s.starts_with(|c: char| c.is_ascii_digit())), space).parse_next(i)
+    letters.verify(|s: &str| !s.starts_with(|c: char| c.is_ascii_digit())).parse_next(i)
 }
 
 fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
@@ -138,15 +71,6 @@ fn list<'a, T>(i: &mut In<'a>, close: &'static str, mut item: impl FnMut(&mut In
             need(close).context(Why::Want(close)).parse_next(i)?;
             break;
         }
-    }
-    Ok(all)
-}
-
-/// Items with commas between them, at least one.
-fn commas<'a, T>(i: &mut In<'a>, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
-    let mut all = vec![item(i)?];
-    while yes(i, ",")? {
-        all.push(item(i)?);
     }
     Ok(all)
 }
@@ -419,7 +343,7 @@ fn ty(i: &mut In) -> Res<Type> {
 }
 
 fn field(i: &mut In) -> Res<Field> {
-    let names = commas(i, |i| name("the name of a weight").parse_next(i))?;
+    let names = separated(i, ",", |i| name("the name of a weight").parse_next(i))?;
     need(":").parse_next(i)?;
     Ok(Field { comments: Comments::default(), names, ty: ty(i)? })
 }
@@ -448,17 +372,17 @@ fn statement(i: &mut In) -> Res<StatementKind> {
         // older: return (a, b)
         let several = |i: &mut In| -> Res<Vec<Expr>> {
             t("(").parse_next(i)?;
-            let all = commas(i, |i| expr(i))?;
+            let all = separated(i, ",", |i| expr(i))?;
             (t(")"), eof).verify(|_| all.len() > 1).parse_next(i)?;
             Ok(all)
         };
         let values = match opt(several).parse_next(i)? {
             Some(v) => v,
-            None => commas(i, |i| value("a value to return").parse_next(i))?,
+            None => separated(i, ",", |i| value("a value to return").parse_next(i))?,
         };
         return Ok(StatementKind::Return { pos, values });
     }
-    let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { commas(i, |i| name("'name = value' or return").parse_next(i))? };
+    let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { separated(i, ",", |i| name("'name = value' or return").parse_next(i))? };
     let ty = if names.len() == 1 && yes(i, ":")? { Some(ty(i)?) } else { None };
     need("=").parse_next(i)?;
     if let [x] = &names[..] {
@@ -483,7 +407,7 @@ fn dim(i: &mut In) -> Res<Dim> {
 
 fn head(i: &mut In) -> Res<ItemKind> {
     if opt(word("dim")).parse_next(i)?.is_some() {
-        return Ok(ItemKind::Dims(commas(i, dim)?));
+        return Ok(ItemKind::Dims(separated(i, ",", dim)?));
     }
     if opt(word("params")).parse_next(i)?.is_some() {
         let name = name("the name of the group").parse_next(i)?;
@@ -493,7 +417,7 @@ fn head(i: &mut In) -> Res<ItemKind> {
     let name = name("dim, params, or the head of a function").parse_next(i)?;
     need("(").parse_next(i)?;
     let inputs = list(i, ")", |i| Ok(Input { name: self::name("the name of an input").parse_next(i)?, ty: if yes(i, ":")? { Some(ty(i)?) } else { None } }))?;
-    let returns = if opt(alt((t("->"), t("→")))).parse_next(i)?.is_some() { commas(i, ty)? } else { vec![] };
+    let returns = if opt(alt((t("->"), t("→")))).parse_next(i)?.is_some() { separated(i, ",", ty)? } else { vec![] };
     need(":").parse_next(i)?;
     Ok(ItemKind::Function(Function { name, inputs, returns, body: vec![] }))
 }
@@ -541,7 +465,7 @@ fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<String>) {
                 comment = Some(at);
                 break;
             }
-            if c.is_whitespace() || c == '\u{feff}' {
+            if blank(c) {
                 continue;
             }
             let l = line.get_or_insert_with(|| Line { start: at, end: at, indented: part.starts_with(char::is_whitespace), comments: Comments { above: std::mem::take(&mut above), after: None } });
@@ -601,27 +525,8 @@ fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<String>) {
 }
 
 /// Reads a whole line with `item`.
-fn read<'a, T>(text: &'a str, line: &Line, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
-    let mut i = LocatingSlice::new(&text[..line.end]);
-    i.next_slice(line.start);
-    let done = item(&mut i).and_then(|x| cut_err(eof).context(Why::Want("the end of the line")).parse_next(&mut i).map(|_| x));
-    done.map_err(|e| {
-        let Ok(Fail { at, why }) = e.into_inner() else { unreachable!("input is never incomplete") };
-        let rest = &text[at..line.end];
-        let found: String = rest.chars().take_while(|c| *c != '\n').take(24).collect();
-        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{found}{}'", if found.len() < rest.len() { "…" } else { "" }) };
-        let (message, help) = match why {
-            Why::Unnamed => (format!("unexpected {found}"), ""),
-            Why::Want(w) => (format!("expected {}, found {found}", if w.len() <= 2 || w == "over" || w == "fill" { format!("'{w}'") } else { w.to_string() }), ""),
-            Why::Not(reason, help) => (reason, help),
-        };
-        let mut p = Problem::error(Pos::at(at), message);
-        let help = if !help.is_empty() { help } else { guess(rest, &text[line.start..line.end]) };
-        if !help.is_empty() {
-            p = p.help(help);
-        }
-        p
-    })
+fn read_line<'a, T>(text: &'a str, line: &Line, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
+    read(text, line.start, line.end, item, |rest| guess(rest, &text[line.start..line.end]))
 }
 
 /// What someone probably wanted who wrote `rest` where it cannot be read.
@@ -663,7 +568,7 @@ impl File {
                     below = Below::Nothing;
                     continue;
                 }
-                let r = read(text, &line, head);
+                let r = read_line(text, &line, head);
                 below = match &r {
                     Ok(ItemKind::Function(_)) => Below::Body,
                     Ok(ItemKind::Params(_)) => Below::Fields,
@@ -676,12 +581,12 @@ impl File {
             }
             match below {
                 Below::Nothing => add(Err(Problem::error(Pos::at(line.start), "this line is indented, but it is not below the head of a function or of params"))),
-                Below::Fields => add(read(text, &line, field).map(|f| {
+                Below::Fields => add(read_line(text, &line, field).map(|f| {
                     if let Some(Item { kind: ItemKind::Params(p), .. }) = file.items.last_mut() {
                         p.fields.push(Field { comments: line.comments, ..f });
                     }
                 })),
-                Below::Body => add(read(text, &line, statement).map(|kind| {
+                Below::Body => add(read_line(text, &line, statement).map(|kind| {
                     if let Some(Item { kind: ItemKind::Function(g), .. }) = file.items.last_mut() {
                         g.body.push(Statement { comments: line.comments, kind });
                     }
