@@ -1,0 +1,28 @@
+grammar.py:10:5: += and the like cannot be used
+  | x += x
+  | ^^^^^^
+  help: write x = x + y
+grammar.py:11:5: this line has no effect on the model: its value is not used
+  | print(x)
+  | ^^^^^^^^
+  help: only assignments, return, if and for can be lines of a model function
+grammar.py:12:9: a list with for inside cannot be used
+  | y = [silu(x) for i in range(2)]
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  help: write a for loop
+grammar.py:14:9: while cannot be used
+  | while True:
+  | ^^^^^^^^^^^
+  help: write a for loop over range(…) or over the layers
+grammar.py:16:5: assert cannot be used
+  | assert big
+  | ^^^^^^^^^^
+  help: check settings before calling build
+grammar.py:17:5: only names can be assigned to
+  | x.data = x
+  | ^^^^^^
+  help: values do not change. To replace entries of a tensor, use put
+grammar.py:18:5: a = b = … cannot be used
+  | a = b = x
+  | ^^^^^^^^^
+  help: write one line for each name

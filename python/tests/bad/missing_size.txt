@@ -1,0 +1,4 @@
+missing_size.py:9:20: the axis ffn has no size
+  | def f[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+  |                    ^^^
+  help: write build(f, {'ffn': …})

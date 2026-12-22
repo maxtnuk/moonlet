@@ -2,7 +2,7 @@
 
 import ast
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from types import FunctionType
 from typing import Any
@@ -87,7 +87,7 @@ class Def:
     fn: FunctionType
     file: File
     node: ast.FunctionDef
-    axes: dict[str, ast.type_param]
+    axes: Mapping[str, ast.type_param]
     params: list[Param]
     returns: list[Shape] | None
     names: dict[str, Any]
@@ -232,8 +232,8 @@ class Reader:
             return True
         return False
 
-    def axes(self, file: File, node: ast.FunctionDef | ast.ClassDef) -> dict[str, ast.type_param]:
-        out = {}
+    def axes(self, file: File, node: ast.FunctionDef | ast.ClassDef) -> Mapping[str, ast.type_param]:
+        out: dict[str, ast.type_param] = {}
         for p in node.type_params:
             if not isinstance(p, ast.TypeVar):
                 self.report(file, p, "* cannot be used here: every axis needs a name", "a shape {hidden, ...} takes any other axes")
@@ -243,7 +243,7 @@ class Reader:
                 out[p.name] = p
         return out
 
-    def type(self, file: File, node: ast.expr, axes: dict[str, ast.type_param], find: Callable[[str], Any], of: str) -> Type | None:
+    def read_type(self, file: File, node: ast.expr, axes: Mapping[str, ast.type_param], find: Callable[[str], Any], of: str) -> Type | None:
         """`None` if this is not the type of a tensor or of weights."""
 
         def axis(n: ast.expr) -> str | None:
@@ -285,7 +285,7 @@ class Reader:
         if not (isinstance(cls, type) and issubclass(cls, Params)):
             return None
         if cls is Stack:
-            inner = self.type(file, args[1], axes, find, of) if len(args) == 2 else None
+            inner = self.read_type(file, args[1], axes, find, of) if len(args) == 2 else None
             if not isinstance(inner, Group):
                 self.report(file, node, "a Stack needs an axis and a group of weights: Stack[layer, Block[hidden]]", "a stack of tensors is a tensor with one more axis")
                 raise Reported
@@ -337,7 +337,7 @@ class Reader:
             if s.target.id in c.weights:
                 self.report(file, s.target, f"there are two weights {s.target.id} in {c.name}")
             try:
-                ty = self.type(file, t, axes, find, c.name)
+                ty = self.read_type(file, t, axes, find, c.name)
             except Reported:
                 continue
             if ty is None:
@@ -375,7 +375,7 @@ class Reader:
                 self.report(file, p, f"{p.arg} is an axis and an input of {node.name}", "give one of them another name")
             if p.annotation:
                 try:
-                    ty = self.type(file, p.annotation, axes, find, node.name)
+                    ty = self.read_type(file, p.annotation, axes, find, node.name)
                 except Reported:
                     continue
             if ty:
@@ -385,15 +385,15 @@ class Reader:
             d.params.append(Param(p.arg, p, ty, defaults.get(p.arg), p in a.kwonlyargs, p in a.posonlyargs))
         d.returns = self.returns(file, node, axes, find)
         body = node.body[1:] if is_text(node.body[0]) else node.body
-        for bad, (message, *help) in scan(body):
-            self.report(file, bad, message, *help)
+        for node_, (message, *advice) in scan(body):
+            self.report(file, node_, message, *advice)
         for n in ast.walk(node):
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id in axes:
                 self.report(file, n, f"{n.id} is an axis of {node.name}, so it cannot be a value", "give one of them another name")
         d.good = self.count == before
         return d
 
-    def returns(self, file: File, node: ast.FunctionDef, axes: dict[str, ast.type_param], find: Callable[[str], Any]) -> list[Shape] | None:
+    def returns(self, file: File, node: ast.FunctionDef, axes: Mapping[str, ast.type_param], find: Callable[[str], Any]) -> list[Shape] | None:
         match node.returns:
             case None:
                 return None
@@ -404,7 +404,7 @@ class Reader:
         out = []
         for n in all:
             try:
-                ty = self.type(file, n, axes, find, node.name)
+                ty = self.read_type(file, n, axes, find, node.name)
             except Reported:
                 continue
             if isinstance(ty, Shape):

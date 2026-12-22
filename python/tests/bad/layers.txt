@@ -1,0 +1,11 @@
+layers.py:18:9: this is a stack of Mlp, one for each layer, so it has no gate
+  | a = p.layers.gate
+  |     ^^^^^^^^^^^^^
+  help: select one with [number], or write for … in …:
+layers.py:19:18: layer has the entries 0 to 2, so there is no 3
+  | b = p.layers[3]
+  |              ^
+layers.py:21:13: x goes from layer to layer, so step has to get it first and return it
+  | x = step(q, x)
+  |     ^^^^^^^^^^
+  help: write x = block(x, p, …), with what goes from layer to layer first

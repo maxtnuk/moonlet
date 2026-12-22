@@ -1,0 +1,4 @@
+tensor_condition.py:10:8: a condition has to be known when the text is written, but this is a tensor {tok, hidden}
+  | if x > 0:
+  |    ^
+  help: it can depend on settings, but not on tensors or weights

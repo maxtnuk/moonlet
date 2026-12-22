@@ -1,0 +1,4 @@
+local_name.py:14:11: mlp has no value here
+  | mlp = mlp(x, p)
+  |       ^^^
+  help: mlp is assigned somewhere in f, so in Python it is a local name in all of the function

@@ -1,0 +1,4 @@
+optional_differs.py:11:5: the model reads extra in p.a, but not in p.b, so Block would have two meanings
+  | extra: Mlp[hidden, ffn] | None
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  help: write two classes

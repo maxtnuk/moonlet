@@ -1,0 +1,4 @@
+reserved.py:9:64: 'where' cannot be a name, because it is a word of the logical program
+  | def f[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn], where: {tok}):
+  |                                                                ^^^^^^^^^^^^
+  help: choose another name

@@ -1,0 +1,12 @@
+called.py:14:9: mlp needs more: p
+  | y = mlp(x)
+  |     ^^^^^^
+  help: it is called as mlp(x, p)
+called.py:15:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
+  | z = mlp(dot(x, p.gate, over=hidden), p)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+called.py:10:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+  | return dot(silu(x * p.gate), p.down, over=ffn)
+  |                 ^^^^^^^^^^
+  help: to multiply matrices, write dot(x, p.gate, over=hidden)
+  in mlp, called in called.py:16: return x + mlp(x, p)

@@ -1,0 +1,4 @@
+tensor_loop.py:10:14: a loop needs a Stack or something known now, but this is a tensor {tok, hidden}
+  | for i in x:
+  |          ^
+  help: the number of rounds cannot depend on a tensor

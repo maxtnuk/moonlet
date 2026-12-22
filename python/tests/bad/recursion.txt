@@ -1,0 +1,4 @@
+recursion.py:12:12: f calls itself
+  | return f(silu(x), p, n - 1)
+  |        ^^^^^^^^^^^^^^^^^^^^
+  help: a model function cannot do that. For layers, write a for loop

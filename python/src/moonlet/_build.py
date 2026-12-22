@@ -122,8 +122,18 @@ def fixed(v: Any) -> bool:
         return issubclass(v, (enum.Enum, Params))
     if isinstance(v, (tuple, frozenset)):
         return all(map(fixed, v))
-    if dataclasses.is_dataclass(v) and type(v).__dataclass_params__.frozen:  # type: ignore[attr-defined]
+    if dataclasses.is_dataclass(v) and getattr(type(v), "__dataclass_params__").frozen:
         return all(fixed(getattr(v, f.name)) for f in dataclasses.fields(v))
+    return False
+
+
+def huge(op: ast.operator, a: Any, b: Any) -> bool:
+    """Would this take all of the memory?"""
+    match op:
+        case ast.Pow() | ast.LShift():
+            return isinstance(a, int) and isinstance(b, int) and a.bit_length() * b > 1 << 16
+        case ast.Mult():
+            return any(isinstance(x, (str, bytes, list, tuple)) and isinstance(n, int) and len(x) * n > 1 << 20 for x, n in ((a, b), (b, a)))
     return False
 
 
@@ -326,14 +336,14 @@ class Builder:
                     return self.wrong(f, node, "there is no subtraction yet")
                 return self.compute(f, node, UNARY[type(op)], self.setting(f, x, "a condition" if isinstance(op, ast.Not) else "a number"))
             case ast.BoolOp(op=op, values=all):
-                v = None
+                known: Any = None
                 for n in all:
-                    v = self.setting(f, n, "a condition")
-                    if bool(v) != isinstance(op, ast.And):
+                    known = self.setting(f, n, "a condition")
+                    if bool(known) != isinstance(op, ast.And):
                         break
-                return Expr(Setting(v))
+                return Expr(Setting(known))
             case ast.Compare(left=left, ops=signs, comparators=all):
-                a = self.setting(f, left, "a condition")
+                a, e = self.setting(f, left, "a condition"), NOTHING
                 for sign, n in zip(signs, all, strict=True):
                     b = self.setting(f, n, "a condition")
                     e = self.compute(f, node, COMPARE[type(sign)], a, b)
@@ -387,7 +397,7 @@ class Builder:
             case Group():
                 return Weights(t.cls, get(t.names), more, path)
             case Layers():
-                return Stacked(*get((t.axis,)), Weights(t.group.cls, get(t.group.names), more, path))
+                return Stacked(get((t.axis,))[0], Weights(t.group.cls, get(t.group.names), more, path))
 
     def number(self, f: Frame, node: ast.AST, s: Axis, n: Any) -> int:
         if not isinstance(n, int) or isinstance(n, bool):
@@ -435,8 +445,8 @@ class Builder:
         if UNKNOWN in (a.value, b.value):
             return NOTHING
         if isinstance(a.value, Setting) and isinstance(b.value, Setting):
-            if isinstance(node.op, (ast.Pow, ast.LShift, ast.Mult)) and not all(isinstance(x.value, Setting) and isinstance(x.value.value, (int, float)) and abs(x.value.value) < 1 << 40 for x in (a, b)):
-                return self.wrong(f, node, "this is too large, or not a number")
+            if huge(node.op, a.value.value, b.value.value):
+                return self.wrong(f, node, "this is too large")
             return self.compute(f, node, BINARY[type(node.op)], a.value.value, b.value.value)
         match node.op:
             case ast.Add():
@@ -495,7 +505,7 @@ class Builder:
                 self.problems.append(p if p.place else dataclasses.replace(p, place=f.d.file.place(node), calls=self.calls))
             raise Reported from None
 
-    def signature(self, fn: FunctionType) -> list[Param]:
+    def signature(self, fn: Any) -> list[Param]:
         c, defaults = fn.__code__, fn.__kwdefaults__ or {}
         n = c.co_argcount
         return [Param(name, None, None, (defaults[name],) if name in defaults else None, i >= n) for i, name in enumerate(c.co_varnames[: n + c.co_kwonlyargcount])]  # type: ignore[arg-type]
@@ -512,15 +522,15 @@ class Builder:
         for p, a in zip(places, node.args):
             out[p.name] = a
         for k in node.keywords:
-            p = next((p for p in params if p.name == k.arg and not p.positional_only), None)
-            if p is None:
+            to = next((p for p in params if p.name == k.arg and not p.positional_only), None)
+            if to is None:
                 self.wrong(f, k, f"{name} does not take {k.arg}", *(near(k.arg or "", [p.name for p in params]) or (usage,)))
                 bad = True
-            elif p.name in out:
+            elif to.name in out:
                 self.wrong(f, k, f"{name} gets {k.arg} twice", usage)
                 bad = True
             else:
-                out[p.name] = k.value
+                out[to.name] = k.value
         missing = [p.name for p in params if p.name not in out and not p.default]
         if missing and not bad:
             self.wrong(f, node, f"{name} needs more: {', '.join(missing)}", usage)
@@ -599,11 +609,12 @@ class Builder:
                 return self.wrong(f, args["x"], f"a tensor or a Stack is needed here, but this is {what(v)}")
         if isinstance(i.value, Setting):
             n = self.number(f, args["index"], over, i.value.value)
-            more, index = (), (str(n),)
+            more: tuple[Axis, ...] = ()
+            index: Text = (str(n),)
         else:
             ids, i = self.tensor(f, args["index"])
             more, index = ids.axes, i.text
-        text = (*x.inside(), "[", Mark(f.d.file, args["over"], (over,)), "=", *index, "]")
+        text: Text = (*x.inside(), "[", Mark(f.d.file, args["over"], (over,)), "=", *index, "]")
         if isinstance(x.value, Stacked):
             g = x.value.group
             return Expr(dataclasses.replace(g, more=(*more, *g.more)), text)
@@ -726,9 +737,22 @@ class Builder:
                         if (a := f.axes.get(n)) in left and a:
                             axes[n], changed = a, True
         for p, t, v in shapes:
-            if rest := [n for n in t.names if not axes[n]]:
-                left = [a.name for a in v.axes if a not in axes.values()]
-                raise say(p, f"which of {', '.join(left)} is {' and which is '.join(rest)} in {name}?", f"give the axes the same names here and in {name}")
+            if missing := [n for n in t.names if not axes[n]]:
+                free = [a.name for a in v.axes if a not in axes.values()]
+                raise say(p, f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?", f"give the axes the same names here and in {name}")
+        # a function that has two names means two axes: x[a] * y[b] is not x[a] * y[a]
+        seen: dict[Axis, str] = {}
+        for n, bound in axes.items():
+            if bound and bound in seen:
+                self.wrong(f, node, f"the axes {seen[bound]} and {n} of {name} would both be {bound.name}", "rename one of them before the call")
+                raise Reported
+            if bound:
+                seen[bound] = n
+        for p, t, v in shapes:
+            for also_here in v.axes:
+                n = seen.get(also_here, "")
+                if n and n not in t.names:
+                    raise say(p, f"the input {p.name} of {name} has the axis {also_here.name} too, which is {n} in {name}, but is not in {ast.unparse(t.node)}", f"write {n} there, or rename the axis before the call")
         return axes
 
     def run(self, g: Frame, node: ast.AST, f: Frame | None) -> tuple[Call, tuple[Tensor, ...]] | None:
@@ -771,14 +795,14 @@ class Builder:
         inputs: list[Text] = []
         for p in d.params:
             if p.type:
-                ty = (" : ", *self.type(p.type, g.axes, d.file)) if first else ()
+                ty = (" : ", *self.write_type(p.type, g.axes, d.file)) if first else ()
                 inputs.append((Mark(d.file, p.node, (p.name, *ty)),))
         out: list[Text] = []
         for t in d.returns or []:
             for n in t.node.elts if isinstance(t.node, ast.Set) else []:
                 if isinstance(n, ast.Name):
                     self.axis(g, n)
-            out.append((Mark(d.file, t.node, self.type(t, g.axes, d.file)),))
+            out.append((Mark(d.file, t.node, self.write_type(t, g.axes, d.file)),))
         closed = out and not any(t.open for t in d.returns or [])
         return inputs, (*((" -> ", *join(out, ", ")) if closed else ()), ":")
 
@@ -829,14 +853,14 @@ class Builder:
         v = e.value
         ty: Text = ()
         if note:
-            t = self.reader.type(f.d.file, note, f.d.axes, lambda n: None, f.d.node.name)
+            t = self.reader.read_type(f.d.file, note, f.d.axes, lambda n: None, f.d.node.name)
             if not isinstance(t, Shape) or t.open or not isinstance(v, (Tensor, Unknown)):
                 self.wrong(f, note, "only a tensor can have a type here, and it is a shape like {tok, hidden}")
                 raise Reported
             for n in ast.walk(note):
                 if isinstance(n, ast.Name):
                     self.axis(f, n)
-            ty = (" : ", Mark(f.d.file, note, self.type(t, f.axes, f.d.file)))
+            ty = (" : ", Mark(f.d.file, note, self.write_type(t, f.axes, f.d.file)))
         if v is UNKNOWN:
             raise Reported
         if isinstance(v, Setting):
@@ -893,7 +917,7 @@ class Builder:
                     raise Reported
                 for x in r.value:
                     self.spend(f, s)
-                    all = (x,)
+                    all: tuple[Any, ...] = (x,)
                     if isinstance(s.target, ast.Tuple):
                         t = self.compute(f, s.target, tuple, x).value
                         all = t.value if isinstance(t, Setting) else ()
@@ -919,6 +943,9 @@ class Builder:
             case _:
                 self.wrong(f, s.target, "a loop over layers gives one group of weights each time", f"for the number of the layer, write for i in range(len({ast.unparse(s.iter)})):")
                 raise Reported
+        if var.id in carried:
+            self.wrong(f, var, f"{var.id} is the layer, and also what goes from layer to layer", "give one of them another name")
+            raise Reported
         c = self.eval(f, call.func).value
         if c is UNKNOWN:
             raise Reported
@@ -971,20 +998,20 @@ class Builder:
             self.wrong(f, call, f"{d.node.name} returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer")
             raise Reported
         texts = [given[p.name][0].text for p in inputs]
-        first, rest = join(texts[: len(carried)], ", "), join(texts[len(carried) :], ", ")
+        start, rest = join(texts[: len(carried)], ", "), join(texts[len(carried) :], ", ")
         by = "" if not rest else ", " if len(carried) == 1 else " ; "
         part = () if whole or stack.part is None else (f"[{stack.part[0]}..{stack.part[1] - 1}]",)
         left = join([(Mark(f.d.file, n, (n.id,)),) for n in names_of(target) or []], ", ")
-        self.write(f, s.body[0], (*left, " = repeat ", ref, " over ", Mark(f.d.file, s.iter, (stack.axis, *part)), " (", *first, by, *rest, Renamed(ref), ")"))
+        self.write(f, s.body[0], (*left, " = repeat ", ref, " over ", Mark(f.d.file, s.iter, (stack.axis, *part)), " (", *start, by, *rest, Renamed(ref), ")"))
 
     # ---------------- the text ----------------
 
-    def type(self, t: Type, axes: Mapping[str, Axis | None], file: File) -> Text:
+    def write_type(self, t: Type, axes: Mapping[str, Axis | None], file: File) -> Text:
         match t:
             case Shape():
                 return "{", *join([(a,) for n in t.names if (a := axes[n])], ", "), "}"
             case Layers():
-                return *self.type(t.group, axes, file), " over ", axes[t.axis] or t.axis
+                return *self.write_type(t.group, axes, file), " over ", axes[t.axis] or t.axis
         here = {n: a for n, m in zip(t.cls.axes, t.names, strict=True) if (a := axes[m])}
         if t.cls not in self.groups:
             name = self.unique(t.cls.name)
@@ -993,7 +1020,7 @@ class Builder:
             weights = {n: w for n, w in t.cls.weights.items() if not w.optional or any(n in r.get(t.cls.name, ()) for p, r in self.read.items() if self.places[p] is t.cls)}
             width = max(map(len, weights), default=0)
             for n, w in weights.items():
-                lines.append((Mark(t.cls.file, w.node, (f"{n:{width}} : ", *self.type(w.type, here, t.cls.file))),))
+                lines.append((Mark(t.cls.file, w.node, (f"{n:{width}} : ", *self.write_type(w.type, here, t.cls.file))),))
             # groups come after what they contain
             self.groups[t.cls] = self.groups.pop(t.cls)
         name, first, _ = self.groups[t.cls]
@@ -1065,7 +1092,7 @@ class Builder:
                 values[p.name] = Setting(p.default[0])
             else:
                 self.report(d.file, p.node, f"the setting {p.name} has no value", f"write build({name}, …, {p.name}=…). If it is a tensor, it needs a shape: {p.name}: {{…}}")
-        for n in settings.keys() - {p.name for p in d.params}:
+        for n in [n for n in settings if n not in {p.name for p in d.params}]:
             self.problems.append(Problem(f"{name} has no input {n}", d.file.place(d.node), near(n, [p.name for p in d.params])))
         if not any(p.type for p in d.params):
             self.report(d.file, d.node, f"{name} has no tensors as inputs")
@@ -1165,4 +1192,7 @@ def build(model: Any, sizes: Mapping[str, int], /, **settings: Any) -> Model:
     `sizes` has the size of each axis of `model`, and `settings` its inputs that are not tensors or weights. The result
     is text. It does not change when the settings or the files change later.
     """
-    return Builder().model(model, sizes, settings)
+    try:
+        return Builder().model(model, sizes, settings)
+    except RecursionError:
+        raise ModelError([Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]) from None
