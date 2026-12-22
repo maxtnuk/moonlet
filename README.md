@@ -52,7 +52,7 @@ You need Rust 1.85 or newer. The only library used is the parser `winnow`. Moonl
 ```bash
 cargo build --workspace
 cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
-cargo install --path crates/moonlet-tools     # optional: puts moonlet on your PATH
+cargo install --path crates/tools     # optional: puts moonlet on your PATH
 ```
 
 ## Using the tools
@@ -81,14 +81,14 @@ examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
 |---|---|
 | `moonlet check` | check system IR files |
 | `moonlet topo` | print a topology file in canonical form, with its levels and binaries |
-| `moonlet logical` | check a model written as functions, before it is placed on devices, and print it with one computation per line ([README](crates/moonlet-logical/README.md)) |
-| `moonlet compile` | make a system file from a model, a topology and a placement ([README](crates/moonlet-compile/README.md)) |
+| `moonlet logical` | check a model written as functions, before it is placed on devices, and print it with one computation per line ([README](crates/frontend/logical/README.md)) |
+| `moonlet compile` | make a system file from a model, a topology and a placement ([README](crates/compiler/compile/README.md)) |
 | `moonlet split`, `moonlet join` | write one program per device, and check that such programs join back to the system file |
 | `moonlet build` | make an executable from each such program |
 | `moonlet run` | run such programs, one process per device, or one device alone |
 | `moonlet compare` | run a changed system and its reference, and compare the results |
 | `moonlet time` | measure how long each instruction takes, on this computer |
-| `moonlet-cost` | count bytes, multiplications and links per instruction, and estimate times with a model you supply ([README](crates/moonlet-cost/README.md)) |
+| `moonlet-cost` | count bytes, multiplications and links per instruction, and estimate times with a model you supply ([README](crates/compiler/cost/README.md)) |
 
 ### One program per device
 
@@ -425,7 +425,7 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 ## Writing models in Python
 
-The package in [`crates/moonlet-python`](crates/moonlet-python/README.md) reads a model written as Python functions and writes the logical file that `moonlet logical` checks.
+The package in [`crates/frontend/python`](crates/frontend/python/README.md) reads a model written as Python functions and writes the logical file that `moonlet logical` checks.
 
 ## Using the library
 
@@ -480,31 +480,32 @@ To generate IR, build the types and print them; `System::new` puts the instructi
 ## Crates
 
 ```
-moonlet           types, parser, printer, topology, verifier; uses winnow
-   ▲       ▲
-   │       ├── moonlet-cost      facts per instruction, estimated times
-   │       └── moonlet-split     device programs; pieces and groups of a device
-   │              ▲
-   │              └── moonlet-runtime     runs one device program; interfaces Backend and Transport
-   │                     ▲
-   │                     ├── moonlet-cpu     a backend: matmul, pad, trim
-   │                     │      ▲
-   │                     │      └── moonlet-codegen     Rust source and executables from device programs
-   │                     └── moonlet-tcp     a transport: TCP on one computer
-   │                            ▲
-   │                            └── moonlet-device     the process of one device: options, meeting, results
-   └────────── moonlet-tools     command-line tools; uses all of these except moonlet-cost
-                  │
-                  ▼
-               moonlet-logical   the model before it is placed: reads, checks and flattens it; uses winnow
-               moonlet-compile   how it is divided over devices; also uses moonlet and moonlet-logical
+crates/
+  moonlet/    the IR: types, parser, printer, topology, verifier
+  frontend/   writing a model, and reading it
+    logical/  reads, checks and flattens logical files
+    python/   the Python package, which writes logical files
+  compiler/   making the programs of the devices
+    compile/  model, topology and placement → system
+    split/    system → one program for each device
+    cost/     facts per instruction, estimated times
+  runtime/    the process of a device
+    runtime/  runs one device program; interfaces Backend and Transport
+    device/   everything around the program: options, meeting, results
+    tcp/      a transport: TCP on one computer
+  backend/    computing on one kind of device
+    cpu/      a backend: matmul, pad, trim
+    codegen/  device programs → Rust source and executables
+  tools/      the command-line tools
 ```
 
-Arrows point to the crate that is depended on. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. `moonlet` and `moonlet-logical` know nothing about the others or each other: `moonlet-compile` joins them. Nothing should depend on `moonlet-tools`.
+The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; that of `crates/tools` is `moonlet-tools`. The folders around them are not crates: they only say what belongs together.
+
+`moonlet` and `moonlet-logical` know nothing about the others or each other: `moonlet-compile` joins them. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
 
 To add a crate:
 
-1. Create `crates/<name>/`. The workspace includes everything in `crates/`.
+1. Create `crates/<group>/<name>/` and call the package `moonlet-<name>`. The workspace includes everything in the four groups.
 2. In its `Cargo.toml`, take the shared fields (`version.workspace = true`, and the same for `edition`, `rust-version`, `license` and `publish`) and depend on the core with `moonlet.workspace = true`.
 3. Copy `LICENSE` into it, so that a packaged crate contains it.
 

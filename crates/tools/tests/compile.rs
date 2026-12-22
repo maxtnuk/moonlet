@@ -1,0 +1,114 @@
+//! Compiled products, run with one process per device, have the values of the undivided ones.
+
+mod common;
+
+use common::*;
+use std::path::Path;
+use std::process::Command;
+
+const MODEL: &str = "f(x : {t:7, h:5}, w : {h, o:6}, v : {o, k:4}):
+  u = x *[h] w
+  return u *[o] v
+";
+const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\n";
+const ALONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
+
+fn compile(place: &Path) -> String {
+    let o = Command::new(MOONLET).args(["compile", s(place)]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8(o.stdout).unwrap()
+}
+
+#[track_caller]
+fn same(dir: &Path, whole: &str, divided: &str) {
+    let (a, b) = (dir.join("a.ir"), dir.join("b.ir"));
+    std::fs::write(&a, whole).unwrap();
+    std::fs::write(&b, divided).unwrap();
+    let o = Command::new(MOONLET).args(["compare", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    assert!(o.status.success() && out.lines().last().unwrap().starts_with("{\"result\": \"same\""), "{out}{divided}");
+}
+
+/// Compiles for the devices of a topology and for one device. `has` is what the program must have, so that the case tests it.
+#[track_caller]
+fn check(name: &str, topology: &str, lines: &str, has: &[&str]) {
+    check_model(name, MODEL, topology, lines, has);
+}
+
+#[track_caller]
+fn check_model(name: &str, model: &str, topology: &str, lines: &str, has: &[&str]) {
+    let dir = folder(&format!("compile-{name}"));
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    let on = |file: &str, topology: &str, lines: &str| {
+        std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
+        let place = dir.join(format!("{file}.place.moonlet"));
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        compile(&place)
+    };
+    let divided = on("many", topology, lines);
+    has.iter().for_each(|h| assert!(divided.contains(h), "no {h}: {divided}"));
+    same(&dir, &on("one", ALONE, ""), &divided);
+}
+
+#[test]
+fn an_axis_per_level() {
+    check("levels", NODES, "  node: o\n  chip: k\n", &["group=node op=sum", "group=chip axis=k"]);
+}
+
+#[test]
+fn an_axis_over_two_levels() {
+    check("digits", NODES, "  node,chip: h\n", &["h:5▹8{0}/(node·chip)", "+node ^chip"]);
+    check("back", NODES, "  node,chip: k\n  k → (chip·node)\n", &["k:4/(chip·node)"]);
+}
+
+#[test]
+fn padding_of_the_result() {
+    check("trim", NODES, "  node,chip: t\n", &["trim", "t:7▹8{0}/(node·chip)"]);
+}
+
+#[test]
+fn stages_of_a_sum() {
+    check("stages", PAIRS, "  chip: h\n", &["nvlink:ar1: all_reduce u.p group=chip[{0 1}{2 3}]", "pcie:ar2: all_reduce u.p1 group=chip[{0 2}{1 3}]"]);
+}
+
+const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):
+  a = x *[h] w
+  b = a *[k] v
+  c = b *[h] s
+  return c *[p] r
+
+f(x : {t, m:5}, e : {m, h}, c : {h, q:3}, d : {q, p}, w : {layer:5, h, k}, v : {layer, k, h}, r : {layer, p, h}, o : {h, n:7}):
+  y = x *[m] e
+  s = c *[q] d
+  z = repeat g over layer (y ; s, w, v, r)
+  return z *[h] o
+";
+
+/// Groups of devices with their own layers: blocks of other sizes, several levels, a part of a level.
+#[test]
+fn divided_layers() {
+    let six = "level chip device\nlevel node = chip × 6  nvswitch bw=900\n";
+    check_model("layers", LAYERS, NODES, "  node: layer (1·4)\n  chip: k\n", &["ib:sd1@0: send", "group=chip op=sum"]);
+    check_model("layers-digits", LAYERS, NODES, "  node,chip: layer\n", &["ib:sd2@1: send g@1 group=node·chip from=0·1 to=1·0"]);
+    check_model("layers-part", LAYERS, six, "  chip: (layer:2 · h:3)\n", &["group=chip⟨2⟩ from=0 to=1"]);
+    // two values go from layer to layer, and change places
+    let two = "g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):\n  a = x *[h] w\n  b = z *[h] w\n  return b *[k] v, a *[k] v\n\nf(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):\n  y, z = repeat g over layer (x, c ; w, v)\n  return z *[h] o\n";
+    check_model("layers-written-out", two, NODES, "  node: layer\n  chip: h\n", &["send", "group=node from=0 to=1"]);
+}
+
+/// Up to 18 devices.
+#[test]
+fn the_products_of_the_compiler() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests");
+    let dir = folder("compile-products");
+    let model = std::fs::read_to_string(from.join("logical/product.logical.moonlet")).unwrap();
+    std::fs::write(dir.join("product.logical.moonlet"), model).unwrap();
+    std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
+    let place = dir.join("one.place.moonlet");
+    std::fs::write(&place, "use product.logical.moonlet\nuse one.topo.moonlet\nplace product on G:\n").unwrap();
+    let whole = compile(&place);
+    for name in ["digits", "digits-back", "padded", "stages", "product-ffn", "product-hidden"] {
+        same(&dir, &whole, &std::fs::read_to_string(from.join(format!("systems/{name}.ir"))).unwrap());
+    }
+}

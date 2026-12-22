@@ -20,7 +20,7 @@ env:
 
 defaults:
   run:
-    working-directory: crates/moonlet-python
+    working-directory: crates/frontend/python
 
 jobs:
   test:
