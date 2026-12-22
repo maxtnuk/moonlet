@@ -1,0 +1,210 @@
+//! The source of the instructions that `moonlet-cpu` computes with loops over named axes.
+//!
+//! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
+
+use crate::emit::{plain, strings, Cases, Emit};
+use moonlet_cpu::loops::{applied, halves, over, rows, Lines, Loop, Lookup, Plan, EPSILON};
+use moonlet_runtime::Compute;
+use moonlet_split::Step;
+
+/// What the operands are called. In the arrays of a plan the result comes after them.
+const OPERANDS: [&str; 2] = ["a", "b"];
+
+/// One loop in the source.
+struct Written<const N: usize> {
+    variable: String,
+    /// A number, or the name of a variable if devices have different numbers of cells that are not padding.
+    count: String,
+    step: [usize; N],
+}
+
+impl<'a> Emit<'a> {
+    /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
+    pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, String>, each: &str) -> Result<(), String> {
+        self.computed(s, plan, |e, plans| {
+            let loops = e.write_loops(plans, |p| &p.0);
+            let depth = e.open(2, &loops);
+            let mut text = each.replace("{y}", &cell("y", &loops, N - 1));
+            for (k, name) in OPERANDS.iter().enumerate().take(N - 1) {
+                text = text.replace(&format!("{{{name}}}"), &cell(name, &loops, k));
+            }
+            e.line(depth, &text);
+            e.close(2, depth);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), String> {
+        let n = s.placed.instr.op.number("n")? as f64;
+        self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {EPSILON:?}).sqrt();"))
+    }
+
+    pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), String> {
+        self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
+            e.line(depth, &format!("let largest = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| m.max({a}));"));
+            e.line(depth, &format!("let sum = (0..{n}).fold(0.0, |s, {i}| s + ({a} - largest).exp());"));
+            e.line(depth, &format!("for {i} in 0..{n} {{"));
+            e.line(depth + 1, &format!("{y} = ({a} - largest).exp() / sum;"));
+            e.line(depth, "}");
+        })
+    }
+
+    pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), String> {
+        self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
+            e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
+            // the line is not padded, so its end is a number on all devices
+            e.line(depth, &format!("let size = (squares / {n}.0 + {EPSILON:?}).sqrt();"));
+            e.line(depth, &format!("for {i} in 0..{n} {{"));
+            e.line(depth + 1, &format!("{y} = {a} / size;"));
+            e.line(depth, "}");
+        })
+    }
+
+    pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), String> {
+        self.computed(s, halves, |e, plans| {
+            let (others, line) = e.write_lines(plans)?;
+            let half = plans[0].1.line.count / 2;
+            let depth = e.open(2, &others);
+            let at = |array, k: usize, variable: String| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k])).chain([(variable, line.step[k])]));
+            let (first, second) = (line.variable.clone(), format!("({} + {half})", line.variable));
+            e.line(depth, &format!("for {} in 0..{half} {{", line.variable));
+            e.line(depth + 1, &format!("{} = -{};", at("y", 1, first.clone()), at("a", 0, second.clone())));
+            e.line(depth + 1, &format!("{} = {};", at("y", 1, second), at("a", 0, first)));
+            e.line(depth, "}");
+            e.close(2, depth);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), String> {
+        let id = s.id();
+        self.computed(s, rows, |e, plans: &Cases<Lookup>| {
+            let one = &plans[0].1;
+            let loops = e.write_loops(plans, |p| &p.cells.0);
+            let here = e.regroup(plans, |p| p.first..p.first + p.row.count);
+            e.choose(2, "here", &strings(here, |r| format!("{r:?}")));
+            let starts = e.regroup(plans, |p| p.starts.clone());
+            // only for the message
+            let from: Vec<String> = match &starts[..] {
+                [(_, all)] => all.iter().map(|n| n.to_string()).collect(),
+                _ => {
+                    e.choose(2, "from", &strings(starts, |all| format!("{all:?}")));
+                    (0..one.outer).map(|k| format!("from[{k}]")).collect()
+                }
+            };
+            let (ids, rest) = loops.split_at(one.outer);
+            let depth = e.open(2, ids);
+            let place = ids.iter().zip(&from).map(|(l, n)| if n == "0" { l.variable.clone() } else { format!("{n} + {}", l.variable) }).collect::<Vec<_>>().join(", ");
+            let message = format!("the cell {} of {}", if ids.is_empty() { "[]" } else { "{:?}" }, one.name);
+            let message = if ids.is_empty() { format!("{message:?}.to_string()") } else { format!("format!({message:?}, [{place}])") };
+            e.line(depth, &format!("let row = row({}, {}, || {message}).map_err(at(\"{id}\"))?;", cell("b", ids, 0), one.rows));
+            e.line(depth, "if here.contains(&row) {");
+            let inner = e.open(depth + 1, rest);
+            let first = if plans.iter().all(|p| p.1.first == 0) { "row" } else { "(row - here.start)" };
+            let table = cell_of("a", loops.iter().map(|l| (l.variable.clone(), l.step[1])).chain([(first.to_string(), one.row.step[1])]));
+            e.line(inner, &format!("{} = {table};", cell("y", &loops, 2)));
+            e.close(depth + 1, inner);
+            e.line(depth, "}");
+            e.close(2, depth);
+            Ok(())
+        })
+    }
+
+    /// Lets `body` write what happens to every line along an axis. It gets the depth, the variable along the line and its end,
+    /// and the cells of `a` and `y`.
+    fn lines_along(&mut self, s: &Step, plan: fn(&Compute) -> Result<Lines, String>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), String> {
+        self.computed(s, plan, |e, plans| {
+            let (others, line) = e.write_lines(plans)?;
+            let depth = e.open(2, &others);
+            let at = |array, k: usize| cell_of(array, others.iter().chain([&line]).map(|l| (l.variable.clone(), l.step[k])));
+            body(e, depth, [&line.variable, &line.count], [&at("a", 0), &at("y", 1)]);
+            e.close(2, depth);
+            Ok(())
+        })
+    }
+
+    /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it.
+    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, String>, body: impl FnOnce(&mut Self, &Cases<P>) -> Result<(), String>) -> Result<(), String> {
+        let (id, y, shape) = self.site(s)?;
+        let program = self.program;
+        let plans = self.cases(|d| plan(&Compute::new(program, s, d)?)).map_err(|e| format!("{id}: {e}"))?;
+        let (inputs, cuts) = self.reads(s)?;
+        self.line(1, &format!("let {y} = {{"));
+        self.bring(s, cuts);
+        match inputs.len() {
+            1 => self.line(2, "let a = in0.data();"),
+            _ => self.line(2, "let (a, b) = (in0.data(), in1.data());"),
+        }
+        self.line(2, &format!("let mut y = vec![0.0; {}];", shape.iter().product::<usize>()));
+        body(self, &plans)?;
+        self.line(2, &format!("Tensor::new(vec!{shape:?}, y)"));
+        self.line(1, "};");
+        Ok(())
+    }
+
+    /// The loops of all devices. They have the same axes and steps, since the shapes are the same, but they can end at different
+    /// cells where there is padding.
+    fn write_loops<P, const N: usize>(&mut self, plans: &Cases<P>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Vec<Written<N>> {
+        let mut all: Vec<Written<N>> = vec![];
+        for (k, l) in loops(&plans[0].1).iter().enumerate() {
+            let name = format!("i_{}", plain(&l.name));
+            let free = |n: &String| all.iter().all(|w| w.variable != *n);
+            // only names with other letters than those of ASCII can be the same
+            let variable = std::iter::once(name.clone()).chain((2..).map(|k| format!("{name}_{k}"))).find(free).expect("endless");
+            let counts = self.regroup(plans, |p| loops(p)[k].count);
+            let count = match &counts[..] {
+                [(_, n)] => n.to_string(),
+                _ => {
+                    let end = variable.replacen("i_", "n_", 1);
+                    self.choose(2, &end, &strings(counts, |n| n.to_string()));
+                    end
+                }
+            };
+            all.push(Written { variable, count, step: l.step });
+        }
+        all
+    }
+
+    /// The loops over the other axes, and the one along the line.
+    fn write_lines(&mut self, plans: &Cases<Lines>) -> Result<(Vec<Written<2>>, Written<2>), String> {
+        let joined: Cases<Vec<Loop<2>>> = plans.iter().map(|(d, p)| (d.clone(), p.others.0.iter().chain([&p.line]).cloned().collect())).collect();
+        let mut all = self.write_loops(&joined, |p| p);
+        let line = all.pop().ok_or("no line")?;
+        Ok((all, line))
+    }
+
+    /// Opens loops, and returns the depth inside of them.
+    fn open<const N: usize>(&mut self, depth: usize, loops: &[Written<N>]) -> usize {
+        loops.iter().enumerate().for_each(|(k, l)| self.line(depth + k, &format!("for {} in 0..{} {{", l.variable, l.count)));
+        depth + loops.len()
+    }
+
+    fn close(&mut self, from: usize, to: usize) {
+        (from..to).rev().for_each(|n| self.line(n, "}"));
+    }
+}
+
+/// The cell of the array `k` in the loops.
+fn cell<const N: usize>(array: &str, loops: &[Written<N>], k: usize) -> String {
+    cell_of(array, loops.iter().map(|l| (l.variable.clone(), l.step[k])))
+}
+
+/// `a[i_tok * 4 + i_hidden]`, from the places along the axes and the steps. An array does not have the axes with the step 0.
+fn cell_of(array: &str, at: impl Iterator<Item = (String, usize)>) -> String {
+    let mut at: Vec<_> = at.filter(|(_, step)| *step > 0).collect();
+    at.sort_by_key(|(_, step)| std::cmp::Reverse(*step));
+    let terms: Vec<_> = at.into_iter().map(|(i, step)| if step == 1 { i } else { format!("{i} * {step}") }).collect();
+    if terms.is_empty() { format!("{array}[0]") } else { format!("{array}[{}]", terms.join(" + ")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_of_cells() {
+        let at = |steps: &[usize]| cell_of("a", steps.iter().enumerate().map(|(k, s)| (format!("i{k}"), *s)));
+        assert_eq!(at(&[]), "a[0]");
+        assert_eq!(at(&[1, 0, 12, 4]), "a[i2 * 12 + i3 * 4 + i0]");
+    }
+}

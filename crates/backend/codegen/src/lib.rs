@@ -9,9 +9,9 @@
 //! `moonlet-device`, as for interpreted devices. So both kinds can take part in one run.
 //!
 //! # What can be built
-//! `load`, `matmul` of two matrices,
-//! `pad`, `trim`, `all_reduce`, `all_gather`, `send` and `move`. The loops add in the same order as `moonlet-cpu`, so the results have
-//! the same bits as those of `moonlet-cpu`. [`sources`] refuses other programs with a list of what is missing.
+//! All instructions that `moonlet-cpu` computes, `load`, `all_reduce`, `all_gather`, `send` and `move`. The loops are those of
+//! `moonlet-cpu` ([`moonlet_cpu::loops`]), so the results have the same bits. [`sources`] refuses other programs with a list of what
+//! is missing.
 //!
 //! More instructions can be added to [`Emitters`], for [`sources_with`]. The command `moonlet build` has only the standard ones.
 //!
@@ -23,6 +23,7 @@
 mod build;
 mod emit;
 mod emitters;
+mod loops;
 
 pub use build::{build, compile, write, Library};
 pub use emit::{sources, sources_from, sources_with};

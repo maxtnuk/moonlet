@@ -193,13 +193,13 @@ built: p0
 $ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
     // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
     let y_p = {
-        let (a, b) = (x.data(), W.data());
+        let (in0, in1) = (&x, &W);
+        let (a, b) = (in0.data(), in1.data());
         let mut y = vec![0.0; 128];
-        for i in 0..8 {
-            for k in 0..2 {
-                let x = a[i * 2 + k];
-                for j in 0..16 {
-                    y[i * 16 + j] += x * b[k * 16 + j];
+        for i_tok in 0..8 {
+            for i_hidden in 0..2 {
+                for i_ffn in 0..16 {
+                    y[i_tok * 16 + i_ffn] += a[i_tok * 2 + i_hidden] * b[i_hidden * 16 + i_ffn];
                 }
             }
         }
@@ -219,7 +219,7 @@ device 1: y → alone-built/y.device1.npy
 - **With `--device-program`**, the devices of that kind are the program named there, and all others are executables.
 - **An executable knows its system.** If it was built from another one, or for other devices, it stops with an error.
 - **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
-- **Fewer instructions than the interpreter knows** can be built so far: `matmul` of two matrices, `pad`, `trim`, and the communication. Others are listed before anything is compiled. The programs of all kinds are built, also those of a kind that `--device-program` replaces later, so an instruction that only another backend knows cannot be in the system ([more](#adding-an-instruction)).
+- **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled. The programs of all kinds are built, also those of a kind that `--device-program` replaces later, so an instruction that only another backend knows cannot be in the system ([more](#adding-an-instruction)).
 
 ## Adding an instruction
 
@@ -518,8 +518,8 @@ Possible future crates are more backends and transports, or a bridge to MLIR. No
 This is an early version.
 
 - **The format may change** in any release. In particular, the line `split chip = chip⟨4⟩ × chip⟨2⟩`, for using one level as several digits, is a provisional proposal ([SPEC 1.3](SPEC.md)), several programs in one file ([SPEC 1.4](SPEC.md)) and `op` lines ([SPEC 1.5](SPEC.md)) are provisional first steps, and 13 questions are open ([SPEC 6](SPEC.md)).
-- **Running is a first step.** `moonlet run` and `moonlet build` work on one computer, on the CPU. `moonlet run` knows all compute instructions ([what they compute](SPEC.md#33-compute-instructions-input-state--output-state)), but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`. `moonlet build` knows only three compute instructions: `matmul` of two matrices, `pad` and `trim`. Only small programs have been run, such as products, pipelines and a normalisation, on up to 18 devices; a transformer has not.
-- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 588–694 ms interpreted and 138–197 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
+- **Running is a first step.** `moonlet run` and `moonlet build` work on one computer, on the CPU. They know all compute instructions ([what they compute](SPEC.md#33-compute-instructions-input-state--output-state)), but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`. Only small programs have been run, such as products, pipelines and a normalisation, on up to 18 devices; a transformer has not.
+- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 547–571 ms interpreted and 145–164 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **There is no backend for real hardware**, and executables are for the CPU too. Elements are always `f64`, because the IR does not say what an element is.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
 - **The program that generates this IR is not included**, so for now IR is written by hand or by your own code.

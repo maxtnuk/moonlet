@@ -49,6 +49,64 @@ program
   return y
 ";
 
+/// Rows of a table that is split, so that every device has some of the sum.
+const TABLE: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load table ← ext → table : {row:5, h:4} ^
+  chip:pd1: pad table axis=row 5→6 value=0 → table.pd : {row:5▹6{0}/chip, h:4}  after(chip:ld1)
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} ^
+  chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} +chip  after(chip:ld2, chip:pd1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} ^  after(chip:e1)
+  return y
+";
+
+/// Padded ids, a new name for an axis, and a product with an axis that both operands keep.
+const IDS: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load table ← ext → table : {h:4, row:5} ^
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} ^
+  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4}  after(chip:ld2)
+  chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4{0}/chip, t:4, h:4}  after(chip:ld1, chip:pd1)
+  chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4{0}/chip, u:4, h:4}  after(chip:e1)
+  chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4{0}/chip, t:4, u:4}  after(chip:e1, chip:e2)
+  nvswitch:ag1: all_gather y.s group=chip axis=z order=[0 1] → y.g : {z:3▹4{0}, t:4, u:4} ^  after(chip:m1)
+  chip:tr1: trim y.g axis=z → y : {z:3, t:4, u:4} ^  after(nvswitch:ag1)
+  return y
+";
+
+/// The result still has its padding, where the formulas would give 1/2. One device has nothing else.
+const PADDED: &str = "\
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:5} ^
+  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {h:5▹8{0}/chip}  after(chip:ld1)
+  chip:ld2: load b ← ext → b : {t:2, h:5} ^
+  chip:pd2: pad b axis=h 5→8 value=0 → b.pd : {t:2, h:5▹8{0}/chip}  after(chip:ld2)
+  chip:e1: add b.pd[t, h/chip], x.pd[h/chip] → a : {t:2, h:5▹8{0}/chip}  after(chip:pd1, chip:pd2)
+  chip:e2: softmax a[t, h/chip] over=t → y : {t:2, h:5▹8{0}/chip}  after(chip:e1)
+  return y
+";
+
+/// Cells by themselves, and lines of them. `h` is split, and `t` is padded, so devices have different numbers of cells.
+const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
+  a = silu(x *[h] w)
+  c = softmax(a + b, over=k)
+  d = rotate_half(c * a, axis=k)
+  e = rmsnorm(d + b, over=k)
+  return e * b
+";
+
 struct Case {
     name: String,
     dir: PathBuf,
@@ -151,6 +209,66 @@ fn executables_give_the_same_bits_as_the_interpreter() {
     }
 }
 
+const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 4.0];
+
+/// Writes ids in the place of what a case has.
+fn put_ids(c: &Case, ids: [f64; 12]) {
+    let file = c.inputs.join("ids.npy");
+    std::fs::remove_file(&file).unwrap();
+    npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec())).unwrap();
+}
+
+fn compiled(name: &str, model: &str, lines: &str) -> Case {
+    let dir = folder(&format!("build-model-{name}"));
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    std::fs::write(dir.join("g.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n").unwrap();
+    std::fs::write(dir.join("p.place.moonlet"), format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+    let (code, text, err) = moonlet(&["compile", s(&dir.join("p.place.moonlet"))]);
+    assert_eq!(code, 0, "{err}");
+    case(name, &text)
+}
+
+/// The interpreter is compared with other numbers in `run.rs`, and in the tests of `moonlet-cpu`.
+#[test]
+fn every_instruction_gives_the_same_bits_as_the_interpreter() {
+    let _g = alone();
+    let norm = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    let cases = [
+        case("norm", &norm),
+        case("table", TABLE),
+        case("ids", IDS),
+        case("padded", PADDED),
+        compiled("cells", CELLS, "  node: t\n  chip: h\n"),
+        compiled("cells-t", CELLS, "  node,chip: t\n"),
+    ];
+    cases[1..3].iter().for_each(|c| put_ids(c, ROWS));
+    let mut all = String::new();
+    for c in &cases {
+        let built = c.build();
+        let interpreted = c.run("interpreted", &[]).unwrap();
+        let joint = c.run("joint", &["--built", &built]).unwrap_or_else(|e| panic!("{}: {e}", c.name));
+        assert!(joint == interpreted, "{}", c.name);
+        all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
+    }
+    for name in ["matmul", "mul", "add", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "lookup", "pad", "trim"] {
+        assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
+    }
+
+    let y = npy::read(&cases[3].dir.join("joint/y.npy"), &[2, 8]).unwrap();
+    assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");
+
+    // an id that is no row: both say the same, also about the place in the whole value
+    let c = &cases[2];
+    let mut ids = ROWS;
+    ids[9] = 5.0;
+    put_ids(c, ids);
+    for more in [&[][..], &["--built", &c.path("built")]] {
+        let e = c.run("wrong", more).unwrap_err();
+        assert!(e.contains("chip:e1: the cell [2, 1] of ids.pd is 5, which is not a row of the table, which has 5 of them, counted from 0"), "{e}");
+    }
+    cases.iter().for_each(|c| std::fs::remove_dir_all(&c.dir).unwrap());
+}
+
 #[test]
 fn executables_and_interpreted_devices_work_together() {
     let _g = alone();
@@ -201,9 +319,9 @@ fn wrong_source_is_noticed() {
     let _g = alone();
     let wrong = [
         ("hidden-chip", "1 => [0..8, 2..4]", "1 => [0..8, 0..2]"),              // the piece of another device
-        ("hidden-chip", "y[i * 16 + j] += x", "y[i * 16 + j] = x"),             // no sum
-        ("hidden-chip", "for k in 0..2", "for k in 0..1"),                      // a part of the sum
-        ("hidden-chip", "b[k * 16 + j]", "b[j / 8 * 16 + j]"),                  // other cells
+        ("hidden-chip", "+= a[", "= a["),                                        // no sum
+        ("hidden-chip", "for i_hidden in 0..2", "for i_hidden in 0..1"),        // a part of the sum
+        ("hidden-chip", "b[i_hidden * 16 + i_ffn]", "b[i_ffn / 8 * 16 + i_ffn]"), // other cells
         ("ffn-chip-3", "&[0, 1, 2], &", "&[1, 0, 2], &"),                       // pieces in another order
         ("hidden-node2-chip3", "3 => (3, 4)", "3 => (2, 3)"),                   // other cells next to the padding
         ("ffn-chip-3", "x[i0 * 18 + i1]", "x[i0 * 18 + i1 + 1]"),               // the wrong end of the padding is cut off
@@ -299,11 +417,10 @@ fn executables_of_another_system_or_device_are_refused() {
 #[test]
 fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let _g = alone();
-    let silu = system("hidden-chip").replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
-    let c = case("silu", &silu);
+    let c = case("unknown", &unknown_at_the_end());
     let (parts, out) = (s(&c.parts), c.path("built"));
     let (code, _, e) = moonlet(&["build", parts, "-o", &out]);
-    assert!(code == 1 && e.contains("1 instructions cannot be built:\n  p0.prog: chip:s1: silu: not implemented"), "{e}");
+    assert!(code == 1 && e.contains("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented"), "{e}");
     let (code, _, e) = moonlet(&["build", parts, "-o", &out, "--moonlet", &c.path("nothing")]);
     assert!(code == 2 && e.contains("the source of Moonlet is not at") && e.contains("--moonlet <folder>"), "{e}");
     assert!(!Path::new(&out).exists());

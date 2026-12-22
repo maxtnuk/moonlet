@@ -274,7 +274,7 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 
 - **10⁻⁵ is provisional.** It keeps a line of zeros from being divided by 0. The text of a program does not show it, so a program that needs another number cannot say so yet.
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
-- **Padded cells** of a result are 0, as its type says, also where the formula gives something else for 0, as `add` and `softmax` can. `moonlet-cpu` leaves padded cells out of the computation. The verifier does not check whether another backend does the same (1.5).
+- **Padded cells** of a result are 0, as its type says, also where the formula gives something else for 0, as `add` and `softmax` can. `moonlet run` and executables leave padded cells out of the computation. The verifier does not check whether another backend does the same (1.5).
 
 PD4 asks for 0 because padded cells either enter a sum or are thrown away. Whether cells that are thrown away (`trim`, table lookup) must be 0 too is undecided (6.5).
 
@@ -495,7 +495,7 @@ moonlet run <folder> --built <folder> --inputs <folder> --results <new folder> [
 - **The source.** Each instruction is preceded by its line. Shapes are constants. What depends on the device, namely the cells of its pieces and the members of its groups, is a `match` over the devices that run the program, so the source grows with their number. Computation is written as loops. Communication calls the same transport as the interpreter.
 - **Named programs** (1.4) are built like others. The sender of a `move` has one `send` per receiver, with the block that the receiver gets. All programs of the folder are built, so all kinds of devices must do with the instructions that can be built, also a kind for which `--device-program` names another program later.
 - **An executable is a device of 8.1**: inputs, results, meeting, messages, failures and recordings are the same, and `MOONLET_STOP_ON_EOF` has the same effect. So built and interpreted devices can take part in one run, and one kind can replay a recording of the other.
-- **Same bits.** Products are added in the same order as by the interpreter, so the results are equal bit for bit.
+- **Same bits.** The source goes through the cells in the same order as the interpreter, with the same formulas (3.3), so the results are equal bit for bit.
 - **What an executable checks.** It contains the fingerprint, the number of devices, and the devices that run its program. It refuses another device number, and with `--source` another fingerprint than its own; `moonlet run --built` gives it that of the folder. It does not read the folder of the programs. Started by hand, it notices devices of another system when they meet.
 - **Finding Moonlet.** The source is linked with the crate `moonlet-device` by its path: in the folder given with `--moonlet`, or else in the one that the tool was built from. If it is not there, that is an error. Moonlet is not on crates.io.
 - **Not done:** other hardware than the CPU, overlapping of work, and optimisation beyond that of `rustc`.

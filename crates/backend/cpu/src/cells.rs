@@ -5,7 +5,7 @@ use moonlet::ops::Attr;
 use moonlet_runtime::Compute;
 
 /// The loops of `matmul`. Products are added in the order of the axes in `contract`, the last one fastest.
-pub(crate) fn contracted(c: &Compute) -> Result<Plan<3>, String> {
+pub fn contracted(c: &Compute) -> Result<Plan<3>, String> {
     Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], c.op.axes("contract")?)
 }
 
@@ -14,7 +14,7 @@ pub(crate) fn matmul(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
 }
 
 /// The loops over the cells of two operands. One that does not have an axis has the same value everywhere along it.
-pub(crate) fn two(c: &Compute) -> Result<Plan<3>, String> {
+pub fn two(c: &Compute) -> Result<Plan<3>, String> {
     Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])
 }
 
@@ -26,7 +26,8 @@ pub(crate) fn add(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[a, b, k]| y[k] = x[0][a] + x[1][b]);
 }
 
-pub(crate) fn one(c: &Compute) -> Result<Plan<2>, String> {
+/// The loops over the cells of one operand.
+pub fn one(c: &Compute) -> Result<Plan<2>, String> {
     Plan::new([reads(c, 0)?, axes(c, c.out)?], &[])
 }
 
@@ -35,7 +36,7 @@ pub(crate) fn silu(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
 }
 
 /// The loops of `rename`: the axis of the operand gets the name that it has in the result.
-pub(crate) fn renamed(c: &Compute) -> Result<Plan<2>, String> {
+pub fn renamed(c: &Compute) -> Result<Plan<2>, String> {
     let Attr::Renaming { from, to, range } = c.op.attr("")? else { return Err("rename needs <old axis>→<new axis>".to_string()) };
     if range.is_some() {
         return Err("a range condition on the new axis is not implemented".to_string());

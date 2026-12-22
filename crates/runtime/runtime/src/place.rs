@@ -13,6 +13,17 @@ pub fn whole_shape(ty: &Type) -> Result<Vec<usize>, String> {
     ty.axes.iter().map(|a| size(&a.size)).collect()
 }
 
+/// The row of a table with `rows` rows that a number read from a value means, or an error with the name of the `cell` that has it.
+pub fn row(id: f64, rows: usize, cell: impl FnOnce() -> String) -> Result<usize, String> {
+    if id.fract() != 0.0 {
+        return Err(format!("{} is {id}, which is not an integer", cell())); // also NaN and infinity
+    }
+    if id < 0.0 || id >= rows as f64 {
+        return Err(format!("{} is {id}, which is not a row of the table, which has {rows} of them, counted from 0", cell()));
+    }
+    Ok(id as usize)
+}
+
 /// Cells of a value, as one range per axis.
 pub type Block = Vec<Range<usize>>;
 

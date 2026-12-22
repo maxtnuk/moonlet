@@ -2,24 +2,28 @@
 
 use crate::plan::{axes, reads, Axis, Loop, Plan};
 use moonlet::{Size, ValueName};
-use moonlet_runtime::Compute;
+use moonlet_runtime::{row, Compute};
 
-pub(crate) struct Lookup {
-    /// `ids`, the table and the result, without the rows of the table.
-    cells: Plan<3>,
-    /// `ids` alone.
-    each_id: Plan<1>,
-    /// The step from one row of the table to the next.
-    row: Loop<3>,
-    /// The first row of the table that this device has. It has `row.count`.
-    first: usize,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lookup {
+    /// `ids`, the table and the result, without the rows of the table. Those over `ids` are the first `outer`.
+    pub cells: Plan<3>,
+    pub outer: usize,
+    /// The rows of the table that this device has.
+    pub row: Loop<3>,
+    /// The number of the first one in the whole table.
+    pub first: usize,
     /// The number of rows of the whole table, without padding.
-    rows: usize,
-    name: ValueName,
+    pub rows: usize,
+    /// The value with the ids, and where the piece that is read starts in it.
+    pub name: ValueName,
+    pub starts: Vec<usize>,
+    each_id: Plan<1>,
     ids: Vec<Axis>,
 }
 
-pub(crate) fn rows(c: &Compute) -> Result<Lookup, String> {
+/// The loops of `lookup`.
+pub fn rows(c: &Compute) -> Result<Lookup, String> {
     let axis = c.op.axis("axis")?;
     let (table, ids) = (reads(c, 0)?, reads(c, 1)?);
     let (Some(held), Some(size)) = (table.iter().find(|a| a.name == *axis), c.inputs[0].ty.axes.iter().find(|a| a.name == *axis).map(|a| a.size)) else {
@@ -35,29 +39,24 @@ pub(crate) fn rows(c: &Compute) -> Result<Lookup, String> {
     let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
     let mut cells = Plan::new([ids.clone(), table, axes(c, c.out)?], std::slice::from_ref(axis))?;
     let row = cells.take(axis)?;
-    Ok(Lookup { cells, each_id, row, first, rows, name: c.op.operands()[1].value.clone(), ids })
+    let starts = ids.iter().map(|a| a.cells.start).collect();
+    Ok(Lookup { cells, outer: ids.len(), row, first, rows, name: c.op.operands()[1].value.clone(), starts, each_id, ids })
 }
 
 /// Rows that other devices have stay 0, so the results of all devices add up to the whole one.
 pub(crate) fn lookup(p: &Lookup, x: &[&[f64]], y: &mut [f64]) -> Result<(), String> {
     let mut wrong = None;
     p.each_id.each(|[i]| {
-        let id = x[1][i];
-        let why = if id.fract() != 0.0 {
-            "is not an integer".to_string() // also NaN and infinity
-        } else if id < 0.0 || id >= p.rows as f64 {
-            format!("is not a row of the table, which has {} of them, counted from 0", p.rows)
-        } else {
-            return;
-        };
-        wrong.get_or_insert_with(|| format!("the cell {:?} of {} is {id}, which {why}", place(&p.ids, i), p.name));
+        if let (None, Err(e)) = (&wrong, row(x[1][i], p.rows, || format!("the cell {:?} of {}", place(&p.ids, i), p.name))) {
+            wrong = Some(e);
+        }
     });
     if let Some(e) = wrong {
         return Err(e);
     }
     p.cells.each(|[i, t, k]| {
-        let row = (x[1][i] as usize).checked_sub(p.first).filter(|r| *r < p.row.count);
-        y[k] = row.map_or(0.0, |r| x[0][t + r * p.row.step[1]]);
+        let here = (x[1][i] as usize).checked_sub(p.first).filter(|r| *r < p.row.count);
+        y[k] = here.map_or(0.0, |r| x[0][t + r * p.row.step[1]]);
     });
     Ok(())
 }
