@@ -4,10 +4,10 @@
 //! template with their own names. Templates and copies are independent jobs; what they give is put together in the order of
 //! the text, so the result does not depend on the number of threads.
 
-use crate::divided::*;
-use crate::jobs::in_order;
+use crate::passes::divided::*;
+use crate::passes::jobs::in_order;
 use crate::pass::{Context, Pass};
-use crate::plan::Plan;
+use crate::placement::plan::Plan;
 use crate::table::*;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
@@ -321,7 +321,7 @@ fn named(name: &Name, suffix: Option<&str>) -> ValueName {
 }
 
 /// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
-fn named_as(value: &crate::divided::Value, suffix: Option<&str>) -> ValueName {
+fn named_as(value: &crate::passes::divided::Value, suffix: Option<&str>) -> ValueName {
     let mut name = named(&value.name, suffix);
     name.suffix.splice(0..0, value.suffix.clone());
     name

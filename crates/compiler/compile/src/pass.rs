@@ -26,9 +26,9 @@
 //! assert!(p.insert_after("divide", Count).unwrap_err().contains("reads the logical IR"));
 //! ```
 
-use crate::divided::Divided;
+use crate::passes::divided::Divided;
 use crate::placement::Placement;
-use crate::{divide::Divide, lower::Lower};
+use crate::passes::{divide::Divide, lower::Lower};
 use moonlet::ops::Instructions;
 use moonlet::{System, Topology};
 use moonlet_logical::flat::Compute;

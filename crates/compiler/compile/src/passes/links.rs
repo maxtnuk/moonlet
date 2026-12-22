@@ -3,7 +3,7 @@
 //!
 //! All of it is read from the topology. Nothing is weighed against anything else, and no time is estimated.
 
-use crate::plan::Plan;
+use crate::placement::plan::Plan;
 use crate::table::*;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Graph, Link};
