@@ -12,6 +12,11 @@
 //!
 //! The names re-exported here are those that generated source uses. It depends on no other crate.
 
+// first, because the other modules print with its macros
+#[macro_use]
+#[doc(hidden)]
+pub mod output;
+
 mod interpret;
 mod options;
 mod program;

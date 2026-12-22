@@ -334,3 +334,62 @@ fn if_the_launcher_is_killed_no_device_is_left() {
         std::fs::remove_dir_all(&c.dir).unwrap();
     }
 }
+
+/// A place for output whose reader has gone: every write fails with a broken pipe.
+fn closed() -> Stdio {
+    let (end, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    std::os::fd::OwnedFd::from(end).into()
+}
+
+/// `moonlet … | head -1`: every command does its work and ends as it always does.
+#[test]
+fn output_that_nobody_reads_is_no_error() {
+    let _g = alone();
+    let c = case("closed", &system("hidden-chip"), 1);
+    let from = |p: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p).to_str().unwrap().to_string();
+    let topology = from("compiler/compile/examples/one-node.topo.moonlet");
+    let (place, model) = (from("compiler/compile/examples/one-node.place.moonlet"), from("compiler/compile/examples/mlp.logical.moonlet"));
+    let bad = from("moonlet/tests/corpus/invalid/mm2-tail-caret.ir");
+    let (whole, parts) = (c.parts.join("system.ir"), s(&c.parts));
+    let new = |name: &str| s(&c.dir.join(name)).to_string();
+    let (split, built, results) = (new("split"), new("built"), new("results"));
+    let commands: [(&[&str], i32); 16] = [
+        (&["check", s(&whole)], 0),
+        (&["check", &bad], 1),
+        (&["topo", &topology], 0),
+        (&["logical", &model], 0),
+        (&["compile", &place], 0),
+        (&["compile", "--check", &place], 0),
+        (&["compile", "--list-passes"], 0),
+        (&["compile", "--print-after", "all", "--times", &place], 0),
+        (&["compile", "missing"], 2),
+        (&["split", s(&whole), "-o", &split], 0),
+        (&["join", parts], 0),
+        (&["build", parts, "-o", &built], 0),
+        (&["run", parts, "--inputs", s(&c.inputs), "--results", &results], 0),
+        (&["compare", s(&whole), s(&whole), "--random", "1"], 0),
+        (&["time", s(&whole), "--random", "1", "--repeat", "2"], 0),
+        (&[], 2),
+    ];
+    let run = |args: &[&str], out: Stdio, err: Stdio| {
+        let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
+        let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work).env("CARGO_NET_OFFLINE", "true").stdout(out).stderr(err).output().unwrap();
+        (o.status.code(), String::from_utf8(o.stderr).unwrap())
+    };
+    for (args, code) in commands {
+        let (got, err) = run(args, closed(), Stdio::piped());
+        assert!(got == Some(code) && !err.contains("panicked"), "{args:?}: {got:?} {err}");
+    }
+    assert!(Path::new(&results).join("y.npy").exists() && Path::new(&built).join("p0").exists());
+    // the same for errors, as with `2>&1 | head -1`
+    for (args, code) in commands.iter().filter(|(args, _)| args.first().is_none_or(|c| *c == "compile")) {
+        assert_eq!(run(args, closed(), closed()).0, Some(*code), "{args:?}");
+    }
+    // any other failure is one
+    for args in [&["compile", &place][..], &["check", s(&whole)], &["join", parts]] {
+        let (got, err) = run(args, std::fs::File::create("/dev/full").unwrap().into(), Stdio::piped());
+        assert!(got != Some(0) && err.contains("No space left on device"), "{args:?}: {got:?} {err}");
+    }
+    std::fs::remove_dir_all(&c.dir).unwrap();
+}
