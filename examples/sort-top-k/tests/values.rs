@@ -123,6 +123,28 @@ fn executables_on_four_processes() {
     run("built-top-k", &system("top-k-split-tok").replace("return v", "return i"), &x, "i", &largest(&x, 2)[1], true);
 }
 
+/// Of 5 rows padded to 8 the last 3 are 0, also the indices, which would be 0 and 1.
+#[test]
+fn padded_rows_stay_0() {
+    let text = system("top-k-split-tok");
+    let (top, _) = text.split_once("\nprogram\n").unwrap();
+    let text = format!(
+        "{top}
+program
+  chip:ld1: load x ← ext → x : {{tok:5, hidden:6}} ^
+  chip:pd1: pad x axis=tok 5→8 value=0 → x.pd : {{tok:5▹8{{0}}/chip, hidden:6}}  after(chip:ld1)
+  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}}, i.s : {{tok:5▹8{{0}}/chip, best:2}}  after(chip:pd1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} ^  after(chip:t1)
+  return i
+"
+    );
+    let x = coarse(&[5, 6], 3);
+    let mut want = Tensor::full(vec![8, 2], 0.0);
+    want.put(&[0, 0], &largest(&x, 2)[1]);
+    run("padded-top-k", &text, &x, "i", &want, false);
+    run("padded-top-k-built", &text, &x, "i", &want, true);
+}
+
 /// What the devices compute alone, put together as the definition says, is the undivided result.
 #[test]
 fn the_rules_are_right() {
@@ -134,7 +156,8 @@ fn the_rules_are_right() {
         let op: Op = op.parse().unwrap();
         let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2}".parse().unwrap(), random(&[4, 6, 2], 5))], &backend()).unwrap();
         let split: Vec<_> = tried.iter().filter(|t| t.outcome == Outcome::Same).map(|t| (t.axis.as_str(), t.devices)).collect();
-        assert_eq!(split, [("tok", 2), ("tok", 4), ("z", 2)]);
+        // with padding, the size is not a multiple of the number of devices
+        assert_eq!(split, [("tok", 2), ("tok", 3), ("tok", 4), ("tok", 5), ("z", 2), ("z", 3)]);
         assert!(tried.iter().all(|t| (t.axis.as_str() == "hidden") == matches!(t.outcome, Outcome::Refused(_))));
     }
 }

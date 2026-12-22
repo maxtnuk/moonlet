@@ -1,6 +1,6 @@
 //! The interface for kinds of devices.
 
-use crate::place::{block, cells};
+use crate::place::{actual, block, cells, fill_value, Block};
 use crate::{standard_exchange, Exchange, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{InstrRef, Op, Operand, Type, Value, ValueName};
@@ -10,6 +10,16 @@ use std::ops::Range;
 /// A kind of device: executes compute instructions on the values of one device.
 ///
 /// The executor does `load`, `send` and `move` itself.
+///
+/// **Padding.** A piece can have padded cells: its type says so, `h:5▹8{0}`, and [`Compute::actual`] says which cells are not
+/// padding. Every backend must leave them out of what it computes:
+///
+/// - The other cells of a result are what they would be without padding.
+/// - The padded cells of a result are the 0 that its type says, also where the formula gives something else for 0, as for `add`,
+///   `softmax` or an index. [`Compute::fill_padding`] writes it.
+///
+/// Later instructions rely on both. Nothing looks at the values during a run, but [`check_rules`](crate::check_rules) finds a
+/// backend that does otherwise.
 pub trait Backend {
     /// The name to use in messages.
     fn name(&self) -> &str;
@@ -63,6 +73,27 @@ impl<'a> Compute<'a> {
     /// The block of the whole value that this device holds, padding included.
     pub fn block(&self, ty: &Type) -> Result<Vec<Range<usize>>, String> {
         block(self.machine, ty, self.device)
+    }
+
+    /// The cells of the local piece of a value that are not padding, one range per axis: everything if the type has no padding.
+    pub fn actual(&self, ty: &Type) -> Result<Block, String> {
+        Ok(actual(ty, &self.block(ty)?))
+    }
+
+    /// Writes into the padded cells of all results what their types say, normally 0.
+    pub fn fill_padding(&self, mut made: Vec<Tensor>) -> Result<Vec<Tensor>, String> {
+        for (x, ty) in made.iter_mut().zip([self.out].into_iter().chain(self.more.iter().copied())) {
+            let (shape, cells) = (self.machine.local_shape(ty)?, self.actual(ty)?);
+            if x.shape() != shape {
+                return Err(format!("a result has the shape {:?} instead of {shape:?}, which is {ty}", x.shape()));
+            }
+            if cells.iter().zip(&shape).any(|(r, n)| r.len() < *n) {
+                let mut filled = Tensor::full(shape.clone(), fill_value(ty)?);
+                filled.put(&vec![0; shape.len()], &x.block(&cells));
+                *x = filled;
+            }
+        }
+        Ok(made)
     }
 
     /// The part of the local piece that an operand reads: `x[hidden/chip]` reads all of a piece that is split like that, and

@@ -23,7 +23,8 @@ pub struct Site<'a> {
 ///
 /// The source consists of statements that end with the result, a `Tensor`, or a tuple of them if there are several results.
 /// The operands are there as `in0`, `in1`, …, of the type `&Tensor`, already cut to what this device reads. The code is put into
-/// a block of its own. Besides the prelude of Rust it can use only `Tensor`.
+/// a block of its own. Besides the prelude of Rust it can use only `Tensor`. What it leaves in the padded cells of a result does not
+/// matter: the 0 that the type says is written there afterwards.
 ///
 /// For a collective instruction there are also `net`, a `&mut dyn Transport`, and `call`, a `&Call` with the group. `?` passes on
 /// an error of `net`, which is a `String`.

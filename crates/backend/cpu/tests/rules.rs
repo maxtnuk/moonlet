@@ -31,8 +31,9 @@ fn every_split(op: &str, inputs: &[&str], whole: &[&str]) {
 #[test]
 fn matmul() {
     let all = tried("matmul x[tok, hidden], W[hidden, ffn] contract=hidden", &["{tok:4, hidden:6}", "{hidden:6, ffn:3}"], &Cpu).unwrap();
-    let want = [("tok", 2), ("tok", 4), ("hidden", 2), ("hidden", 3), ("hidden", 6), ("ffn", 3)];
-    assert_eq!(all, want.map(|(axis, n)| (axis.to_string(), n, false)));
+    // with padding if the size is not a multiple of the number of devices
+    let want = [("tok", 2..=5), ("hidden", 2..=7), ("ffn", 2..=4)].into_iter().flat_map(|(axis, n)| n.map(move |n| (axis, n)));
+    assert_eq!(all, want.map(|(axis, n)| (axis.to_string(), n, false)).collect::<Vec<_>>());
     // an axis that is in both and stays, two that are summed, and the axes in another order in each operand
     every_split("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3}", "{hd:6, s:2, kv:2, t:4}"], &[]);
 }
@@ -61,13 +62,13 @@ fn lookup() {
     let ids = Tensor::new(vec![2, 3], vec![5.0, 0.0, 2.0, 2.0, 3.0, 1.0]);
     let inputs = [("{z:2, row:6, hidden:4}".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3}".parse().unwrap(), ids)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
-    assert!(all.len() == 8 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
+    assert!(all.len() == 17 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
 }
 
 #[test]
 fn pad() {
     let all = tried("pad x axis=hidden 6→8 value=0", &["{tok:4, hidden:6}"], &Cpu).unwrap();
-    assert_eq!(all.iter().map(|t| t.2).collect::<Vec<_>>(), [false, false, true, true, true]);
+    assert!(all.len() == 10 && all.iter().all(|(axis, _, refused)| *refused == (axis == "hidden")), "{all:?}");
 }
 
 /// Adds up the lines along the last axis.
@@ -92,11 +93,81 @@ fn wrong_rules_are_found() {
         backend
     };
     let right = with("total x{*, over} → {*} sum over", total);
-    assert_eq!(tried("total x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], &right).unwrap().len(), 4);
+    assert_eq!(tried("total x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], &right).unwrap().len(), 8);
 
     let wrong = with("from_first x{*, over} → {*, over} keep over", from_first);
     let e = tried("from_first x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], &wrong).unwrap_err();
     assert!(e.starts_with("hidden split over 2 devices, from_first x[tok, hidden/part] over=hidden: the result 0 should be {tok:2, hidden:6/part}, but on device 1 cell 0"), "{e}");
+}
+
+/// The CPU backend, but it computes with padded cells as with all others.
+struct ThroughPadding;
+
+impl Backend for ThroughPadding {
+    fn name(&self) -> &str {
+        "through padding"
+    }
+
+    fn supports(&self, _: &Compute) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn run(&self, c: &Compute, x: &[&Tensor]) -> Result<Tensor, String> {
+        let (outer, n) = (x[0].shape()[0], x[0].shape()[1]);
+        let cells = (0..outer * n).map(|k| {
+            let (row, column) = (k / n, k % n);
+            match c.op.mnemonic() {
+                "add" => x[0].data()[k] + x[1].data()[row],
+                "mul" => x[0].data()[k] * x[1].data()[row],
+                _ => x[0].data()[k].exp() / (0..outer).map(|r| x[0].data()[r * n + column].exp()).sum::<f64>(),
+            }
+        });
+        Ok(Tensor::new(vec![outer, n], cells.collect()))
+    }
+}
+
+#[test]
+fn a_backend_that_computes_with_padding_is_found() {
+    let e = tried("add x[t, h], b[t]", &["{t:2, h:4}", "{t:2}"], &ThroughPadding).unwrap_err();
+    // t comes first: there both operands are padded, and 0 + 0 is right
+    assert!(e.starts_with("h padded to 6 and split over 3 devices, add x[t, h/part], b[t]: on device 2 cell 0 of the result 0 is padding, which must be 0, but it is "), "{e}");
+    let e = tried("softmax x[t, h] over=t", &["{t:2, h:4}"], &ThroughPadding).unwrap_err();
+    assert!(e.ends_with("on device 2 cell 0 of the result 0 is padding, which must be 0, but it is 0.5"), "{e}");
+    // 0 times something is 0
+    tried("mul x[t, h], b[t]", &["{t:2, h:4}", "{t:2}"], &ThroughPadding).unwrap();
+}
+
+/// Padding that the caller gives is looked at too, without any split.
+#[test]
+fn padded_inputs() {
+    let op: Op = "softmax x[t, h] over=t".parse().unwrap();
+    let mut x = Tensor::full(vec![2, 4], 0.0);
+    x.put(&[0, 0], &random(&[2, 3], 1));
+    let inputs = [("{t:2, h:3▹4{0}}".parse().unwrap(), x)];
+    let all = check_rules(&op, &inputs, &Cpu).unwrap();
+    assert!(all.iter().all(|t| t.axis.as_str() == "t" && matches!(t.outcome, Outcome::Refused(_))), "{all:?}");
+    let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();
+    assert_eq!(e, "on device 0 cell 3 of the result 0 is padding, which must be 0, but it is 0.5");
+}
+
+/// A sum along a padded axis must not count the padded cells, which matters if the 0 in them does not stay 0.
+#[test]
+fn sums_leave_padding_out() {
+    let count: OpDef = "count x{*, over} → {*} sum over".parse().unwrap();
+    moonlet::ops::register(count.clone()).unwrap();
+    let backend = |actual: bool| {
+        let mut all = Kernels::new("test");
+        let run = move |c: &Compute, x: &[&Tensor]| {
+            let n = if actual { c.actual(&c.inputs[0].ty)?[1].len() } else { x[0].shape()[1] };
+            c.fill_padding(vec![Tensor::full(vec![x[0].shape()[0]], n as f64)])
+        };
+        all.add_fn(count.clone(), run).unwrap();
+        all
+    };
+    let of = |b: &Kernels| tried("count x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], b);
+    assert_eq!(of(&backend(true)).unwrap().len(), 8);
+    let e = of(&backend(false)).unwrap_err();
+    assert!(e.starts_with("hidden padded to 8 and split over 4 devices") && e.ends_with("cell 0 is 8, and 6 if nothing is split"), "{e}");
 }
 
 #[test]

@@ -3,9 +3,9 @@
 use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::Sources;
 use moonlet::ops::{self, Instructions, Kind};
-use moonlet::{InstrRef, ReduceOp, SystemFile, Type, ValueName};
+use moonlet::{InstrRef, ReduceOp, Size, SystemFile, Type, ValueName};
 use moonlet_cpu::{pad_cells, trim_cells};
-use moonlet_runtime::{block, input_name, last_uses, moved, unsupported, whole_shape, Compute};
+use moonlet_runtime::{block, fill_value, input_name, last_uses, moved, unsupported, whole_shape, Compute};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
@@ -379,6 +379,26 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         for (name, shape) in made.iter().zip(&outputs) {
             self.line(1, &format!("assert_eq!({name}.shape(), {shape:?});"));
         }
+        if !collective {
+            for (o, (name, shape)) in outs.iter().zip(made.iter().zip(&outputs)) {
+                self.fill(s, &o.ty, name, shape)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the value of the type into the padded cells of a result. The code for it cannot, because it does not know the device.
+    fn fill(&mut self, s: &Step, ty: &Type, y: &str, shape: &[usize]) -> Result<(), String> {
+        if !ty.axes.iter().any(|a| matches!(a.size, Size::Padded { .. })) {
+            return Ok(());
+        }
+        let cells = self.cases(|d| Compute::new(self.program, s, d)?.actual(ty))?;
+        self.line(1, &format!("let {y} = {{"));
+        self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
+        self.line(2, &format!("let mut y = Tensor::full(vec!{shape:?}, {:?});", fill_value(ty)?));
+        self.line(2, &format!("y.put(&{:?}, &{y}.block(&cells));", vec![0; shape.len()]));
+        self.line(2, "y");
+        self.line(1, "};");
         Ok(())
     }
 
