@@ -1,3 +1,0 @@
-checked_layers.py:19:9: what step returns for the next layer should be {tok, hidden}, but is {tok, ffn}
-  | x = step(x, q)
-  | ^^^^^^^^^^^^^^

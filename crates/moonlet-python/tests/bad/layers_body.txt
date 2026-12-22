@@ -1,5 +1,0 @@
-layers_body.py:28:9: a loop over layers has to be one call of a function
-  | x = dot(h, q.down, over=ffn)
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  help: put the lines in a function, and write x = block(x, p, …), with what goes from layer to layer first
-  help: or write out the layers: for i in range(len(p.layers)):

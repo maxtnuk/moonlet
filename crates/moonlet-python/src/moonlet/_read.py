@@ -104,8 +104,25 @@ class Def:
 
 STATEMENTS = (ast.Assign, ast.AnnAssign, ast.Return, ast.If, ast.For, ast.Pass)
 EXPRESSIONS = (
-    ast.Name, ast.Attribute, ast.Call, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.IfExp, ast.Constant,
-    ast.Tuple, ast.List, ast.Subscript, ast.Slice, ast.keyword, ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop,
+    ast.Name,
+    ast.Attribute,
+    ast.Call,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.BoolOp,
+    ast.Compare,
+    ast.IfExp,
+    ast.Constant,
+    ast.Tuple,
+    ast.List,
+    ast.Subscript,
+    ast.Slice,
+    ast.keyword,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+    ast.boolop,
+    ast.cmpop,
 )
 WORDS: dict[type[ast.AST], tuple[str, ...]] = {
     ast.AugAssign: ("+= and the like cannot be used", "write x = x + y"),
@@ -151,7 +168,13 @@ def scan(body: list[ast.stmt]) -> Iterator[tuple[ast.AST, tuple[str, ...]]]:
     """Everything that cannot be read, also in branches that are not taken now."""
     for s in body:
         if isinstance(s, ast.Expr):
-            yield s, ("this line has no effect on the model: its value is not used", "only assignments, return, if and for can be lines of a model function")
+            yield (
+                s,
+                (
+                    "this line has no effect on the model: its value is not used",
+                    "only assignments, return, if and for can be lines of a model function",
+                ),
+            )
             continue
         if not isinstance(s, STATEMENTS):
             yield s, WORDS.get(type(s), (f"{type(s).__name__.lower()} cannot be used in a model function",))
@@ -254,7 +277,12 @@ class Reader:
             if isinstance(n, ast.Name) and n.id in axes:
                 return n.id
             if isinstance(n, ast.Name):
-                self.report(file, n, f"{n.id} is not an axis of {of}", *(near(n.id, axes) or (f"axes stand in brackets after the name: {of}[{', '.join([*axes, n.id])}]",)))
+                self.report(
+                    file,
+                    n,
+                    f"{n.id} is not an axis of {of}",
+                    *(near(n.id, axes) or (f"axes stand in brackets after the name: {of}[{', '.join([*axes, n.id])}]",)),
+                )
             else:
                 self.report(file, n, "an axis has to be a type parameter", f"sizes are given to build, and not in {of}")
             return None
@@ -291,7 +319,12 @@ class Reader:
         if cls is Stack:
             inner = self.read_type(file, args[1], axes, find, of) if len(args) == 2 else None
             if not isinstance(inner, Group):
-                self.report(file, node, "a Stack needs an axis and a group of weights: Stack[layer, Block[hidden]]", "a stack of tensors is a tensor with one more axis")
+                self.report(
+                    file,
+                    node,
+                    "a Stack needs an axis and a group of weights: Stack[layer, Block[hidden]]",
+                    "a stack of tensors is a tensor with one more axis",
+                )
                 raise Reported
             a = axis(args[0])
             if a is None:
@@ -321,7 +354,12 @@ class Reader:
         c = self.classes[cls] = Class(cls.__name__, file, node, tuple(axes))
         self.name(file, node, c.name)
         if [b for b in cls.__bases__ if b.__name__ != "Generic"] != [Params]:
-            self.report(file, node, f"{c.name} can only be based on Params", "a group of weights can have another one as a part, but cannot extend it")
+            self.report(
+                file,
+                node,
+                f"{c.name} can only be based on Params",
+                "a group of weights can have another one as a part, but cannot extend it",
+            )
         around = cells(annotate)
 
         def find(name: str) -> Any:
@@ -331,7 +369,12 @@ class Reader:
             if is_text(s) or isinstance(s, ast.Pass):
                 continue
             if not isinstance(s, ast.AnnAssign) or not isinstance(s.target, ast.Name) or s.value is not None:
-                self.report(file, s, "a class of weights can only have lines like up: {hidden, ffn}", "what depends on a setting is decided in the functions. A weight that is not always there has the type … | None")
+                self.report(
+                    file,
+                    s,
+                    "a class of weights can only have lines like up: {hidden, ffn}",
+                    "what depends on a setting is decided in the functions. A weight that is not always there has the type … | None",
+                )
                 continue
             t, optional = s.annotation, False
             if isinstance(t, ast.BinOp) and isinstance(t.op, ast.BitOr) and isinstance(t.right, ast.Constant) and t.right.value is None:
@@ -345,7 +388,12 @@ class Reader:
             except Reported:
                 continue
             if ty is None:
-                self.report(file, t, f"{s.target.id} has to be a shape or a class based on Params, not {ast.unparse(t)}", "settings are arguments of functions")
+                self.report(
+                    file,
+                    t,
+                    f"{s.target.id} has to be a shape or a class based on Params, not {ast.unparse(t)}",
+                    "settings are arguments of functions",
+                )
             elif isinstance(ty, Shape) and ty.open:
                 self.report(file, t, "a weight has to have all its axes: no ... here")
             else:
@@ -368,7 +416,11 @@ class Reader:
         a = node.args
         for bad in (a.vararg, a.kwarg):
             if bad:
-                help = ("this is what a decorator puts around a function. Give build the function itself",) if fn.__name__ != node.name or hasattr(fn, "__wrapped__") else ()
+                help = (
+                    ("this is what a decorator puts around a function. Give build the function itself",)
+                    if fn.__name__ != node.name or hasattr(fn, "__wrapped__")
+                    else ()
+                )
                 self.report(file, bad, "* and ** cannot be used in the head of a model function", *help)
         flat = [*a.posonlyargs, *a.args]
         defaults: dict[str, tuple[Any]] = {p.arg: (v,) for p, v in zip(reversed(flat), reversed(fn.__defaults__ or ()))}
@@ -397,7 +449,9 @@ class Reader:
         d.good = self.count == before
         return d
 
-    def returns(self, file: File, node: ast.FunctionDef, axes: Mapping[str, ast.type_param], find: Callable[[str], Any]) -> list[Shape] | None:
+    def returns(
+        self, file: File, node: ast.FunctionDef, axes: Mapping[str, ast.type_param], find: Callable[[str], Any]
+    ) -> list[Shape] | None:
         match node.returns:
             case None:
                 return None
@@ -420,4 +474,3 @@ class Reader:
 
 class Reported(Exception):
     """The mistake is in the list already. What depends on it is left out."""
-

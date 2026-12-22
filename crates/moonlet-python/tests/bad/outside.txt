@@ -1,4 +1,0 @@
-outside.py:13:8: CONFIG comes from outside of f and can change: it is a dict
-  | if CONFIG["deep"]:
-  |    ^^^^^^
-  help: pass it as an argument, or make it a frozen dataclass or a tuple

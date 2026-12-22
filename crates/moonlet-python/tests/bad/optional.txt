@@ -1,4 +1,0 @@
-optional.py:20:8: a condition has to be known when the text is written, but this is the weights Mlp
-  | if p.a.extra is not None:
-  |    ^^^^^^^^^
-  help: it can depend on settings, but not on tensors or weights

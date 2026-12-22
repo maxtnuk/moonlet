@@ -1,5 +1,4 @@
 # pyright: reportGeneralTypeIssues=false
-# mypy: disable-error-code="valid-type, misc"
 """Layers to use as they are, or to copy and change. Give them your own axes; the names here do not matter.
 
 `attention` has no factor `1/sqrt(hd)`, because a logical program cannot have constants yet. So a model made of these

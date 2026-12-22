@@ -41,7 +41,7 @@ class Stack[axis, group](Params):
     def __iter__(self) -> Iterator[group]:
         not_run("a loop over layers")
 
-    def __len__(self) -> int:
+    def __len__(self) -> int:  # noqa: PLE0303
         not_run("the number of layers")
 
     def __getitem__(self, index: Any) -> group:

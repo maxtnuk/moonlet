@@ -34,7 +34,8 @@ jobs:
           python-version: "3.14"
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@v2
-      - run: pip install .
-      - run: python -m unittest discover -s tests
-      - run: pip install mypy
-      - run: mypy src/moonlet
+      - run: pip install . --group dev
+      - run: ruff check
+      - run: ruff format --check
+      - run: ty check
+      - run: pytest

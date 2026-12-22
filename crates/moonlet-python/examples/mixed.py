@@ -43,7 +43,7 @@ def net[tok, hidden, ffn, expert, layer, moe_layer](x: {tok, hidden}, p: Net[hid
     for q in p.front:
         x = dense(x, q)
     if cfg.moe:
-        for r in p.back:
+        for r in p.back:  # ty: ignore[not-iterable]
             x = moe(x, r, cfg.chosen)
     return x
 

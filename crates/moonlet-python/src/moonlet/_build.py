@@ -5,7 +5,7 @@ import builtins
 import dataclasses
 import enum
 import operator
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import FunctionType, ModuleType
 from typing import Any
@@ -104,15 +104,38 @@ class Frame:
 
 
 BUILTINS = (abs, all, any, bool, enumerate, float, int, len, list, max, min, range, reversed, round, sum, tuple, zip)
-BINARY = {
-    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.FloorDiv: operator.floordiv,
-    ast.Mod: operator.mod, ast.Pow: operator.pow, ast.BitOr: operator.or_, ast.BitAnd: operator.and_, ast.BitXor: operator.xor,
-    ast.LShift: operator.lshift, ast.RShift: operator.rshift, ast.MatMult: operator.matmul,
+BINARY: dict[type[ast.operator], Callable[..., Any]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.BitOr: operator.or_,
+    ast.BitAnd: operator.and_,
+    ast.BitXor: operator.xor,
+    ast.LShift: operator.lshift,
+    ast.RShift: operator.rshift,
+    ast.MatMult: operator.matmul,
 }
-UNARY = {ast.Not: operator.not_, ast.USub: operator.neg, ast.UAdd: operator.pos, ast.Invert: operator.invert}
-COMPARE = {
-    ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
-    ast.Is: operator.is_, ast.IsNot: operator.is_not, ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b,
+UNARY: dict[type[ast.unaryop], Callable[..., Any]] = {
+    ast.Not: operator.not_,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+    ast.Invert: operator.invert,
+}
+COMPARE: dict[type[ast.cmpop], Callable[..., Any]] = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Is: operator.is_,
+    ast.IsNot: operator.is_not,
+    ast.In: lambda a, b: a in b,
+    ast.NotIn: lambda a, b: a not in b,
 }
 
 
@@ -124,7 +147,7 @@ def fixed(v: Any) -> bool:
         return issubclass(v, (enum.Enum, Params))
     if isinstance(v, (tuple, frozenset)):
         return all(map(fixed, v))
-    if dataclasses.is_dataclass(v) and getattr(type(v), "__dataclass_params__").frozen:
+    if dataclasses.is_dataclass(v) and type(v).__dataclass_params__.frozen:
         return all(fixed(getattr(v, f.name)) for f in dataclasses.fields(v))
     return False
 
@@ -135,7 +158,9 @@ def huge(op: ast.operator, a: Any, b: Any) -> bool:
         case ast.Pow() | ast.LShift():
             return isinstance(a, int) and isinstance(b, int) and a.bit_length() * b > 1 << 16
         case ast.Mult():
-            return any(isinstance(x, (str, bytes, list, tuple)) and isinstance(n, int) and len(x) * n > 1 << 20 for x, n in ((a, b), (b, a)))
+            return any(
+                isinstance(x, (str, bytes, list, tuple)) and isinstance(n, int) and len(x) * n > 1 << 20 for x, n in ((a, b), (b, a))
+            )
     return False
 
 
@@ -210,7 +235,9 @@ class Builder:
             help = f"{name} is assigned somewhere in {f.d.node.name}, so in Python it is a local name in all of the function"
             return self.wrong(f, node, f"{name} has no value here", help).value
         if name in f.axes:
-            return self.wrong(f, node, f"{name} is an axis, not a value", "axes go where an operation asks for one: over=, axis=, to=").value
+            return self.wrong(
+                f, node, f"{name} is an axis, not a value", "axes go where an operation asks for one: over=, axis=, to="
+            ).value
         for place in (f.d.names, f.d.fn.__globals__, vars(builtins)):
             if name in place:
                 return self.outside(f, node, name, place[name])
@@ -222,7 +249,12 @@ class Builder:
             return Setting(v)
         if type(v).__name__ == "TypeVar":
             return self.wrong(f, node, f"{name} is an axis of another function", f"add it to the brackets after {f.d.node.name}").value
-        return self.wrong(f, node, f"{name} comes from outside of {f.d.node.name} and can change: it is a {type(v).__name__}", "pass it as an argument, or make it a frozen dataclass or a tuple").value
+        return self.wrong(
+            f,
+            node,
+            f"{name} comes from outside of {f.d.node.name} and can change: it is a {type(v).__name__}",
+            "pass it as an argument, or make it a frozen dataclass or a tuple",
+        ).value
 
     def axis(self, f: Frame, node: ast.expr) -> Axis:
         """An axis that exists."""
@@ -230,11 +262,21 @@ class Builder:
             self.wrong(f, node, "an axis is needed here", "axes are the names in brackets after the name of the function")
             raise Reported
         if node.id not in f.axes:
-            self.wrong(f, node, f"there is no axis {node.id} in {f.d.node.name}", *(near(node.id, f.axes) or (f"axes stand in brackets: def {f.d.node.name}[{', '.join([*f.axes, node.id])}](…)",)))
+            self.wrong(
+                f,
+                node,
+                f"there is no axis {node.id} in {f.d.node.name}",
+                *(near(node.id, f.axes) or (f"axes stand in brackets: def {f.d.node.name}[{', '.join([*f.axes, node.id])}](…)",)),
+            )
             raise Reported
         a = f.axes[node.id]
         if a is None:
-            self.wrong(f, node, f"the axis {node.id} is in no input of {f.d.node.name}, and nothing has made it yet", "rename(…, to=…) and top_k(…, to=…) make axes")
+            self.wrong(
+                f,
+                node,
+                f"the axis {node.id} is in no input of {f.d.node.name}, and nothing has made it yet",
+                "rename(…, to=…) and top_k(…, to=…) make axes",
+            )
             raise Reported
         return a
 
@@ -263,13 +305,18 @@ class Builder:
         if isinstance(v, Setting):
             return v.value
         if v is not UNKNOWN:
-            self.wrong(f, node, f"{why} has to be known when the text is written, but this is {what(v)}", "it can depend on settings, but not on tensors or weights")
+            self.wrong(
+                f,
+                node,
+                f"{why} has to be known when the text is written, but this is {what(v)}",
+                "it can depend on settings, but not on tensors or weights",
+            )
         raise Reported
 
     def compute(self, f: Frame, node: ast.AST, do: Any, *args: Any) -> Expr:
         try:
             return Expr(Setting(do(*args)))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 (what a setting raises is the mistake of the user)
             return self.wrong(f, node, f"{type(e).__name__}: {e}")
 
     def tensor(self, f: Frame, node: ast.expr) -> tuple[Tensor, Expr]:
@@ -368,7 +415,12 @@ class Builder:
                 if w is None:
                     if self.problems and not g.cls.weights:
                         return NOTHING
-                    return self.wrong(f, node, f"{ast.unparse(node.value)} has no weight {name}. It has {', '.join(g.cls.weights)}", *near(name, g.cls.weights))
+                    return self.wrong(
+                        f,
+                        node,
+                        f"{ast.unparse(node.value)} has no weight {name}. It has {', '.join(g.cls.weights)}",
+                        *near(name, g.cls.weights),
+                    )
                 if w.optional:
                     self.read.setdefault(g.path, {}).setdefault(g.cls.name, set()).add(name)
                 v = self.make(w.type, dict(zip(g.cls.axes, g.axes, strict=True)), g.more, f"{g.path}.{name}")
@@ -417,8 +469,11 @@ class Builder:
             case Stacked(part=None) as s if isinstance(node.slice, ast.Slice):
                 if s.axis.size is None:
                     raise Reported
-                ends = [None if n is None else self.setting(f, n, "a number of layers") for n in (node.slice.lower, node.slice.upper, node.slice.step)]
-                r = self.compute(f, node, lambda: range(s.axis.size)[slice(*ends)])  # type: ignore[arg-type]
+                ends = [
+                    None if n is None else self.setting(f, n, "a number of layers")
+                    for n in (node.slice.lower, node.slice.upper, node.slice.step)
+                ]
+                r = self.compute(f, node, lambda: range(s.axis.size)[slice(*ends)])  # ty: ignore[invalid-argument-type]
                 if not isinstance(r.value, Setting):
                     return r
                 if r.value.value.step != 1:
@@ -427,12 +482,19 @@ class Builder:
             case Stacked(part=None) as s:
                 n = self.eval(f, node.slice)
                 if isinstance(n.value, Tensor):
-                    return self.wrong(f, node, f"the {s.axis.name} depends on a tensor", f"write take({ast.unparse(node.value)}, {ast.unparse(node.slice)}, over=<axis>)")
+                    return self.wrong(
+                        f,
+                        node,
+                        f"the {s.axis.name} depends on a tensor",
+                        f"write take({ast.unparse(node.value)}, {ast.unparse(node.slice)}, over=<axis>)",
+                    )
                 i = self.number(f, node.slice, s.axis, self.setting(f, node.slice, f"the {s.axis.name}"))
                 return Expr(s.group, (*e.text, "[", s.axis, f"={i}]"))
             case Setting(value=v):
                 if isinstance(node.slice, ast.Slice):
-                    ends = [None if n is None else self.setting(f, n, "an index") for n in (node.slice.lower, node.slice.upper, node.slice.step)]
+                    ends = [
+                        None if n is None else self.setting(f, n, "an index") for n in (node.slice.lower, node.slice.upper, node.slice.step)
+                    ]
                     return self.compute(f, node, operator.getitem, v, slice(*ends))
                 return self.compute(f, node, operator.getitem, v, self.setting(f, node.slice, "an index"))
             case Unknown():
@@ -455,7 +517,12 @@ class Builder:
             case ast.Mult():
                 sign = "*"
             case ast.MatMult():
-                return self.wrong(f, node, "a matrix product needs the axis to sum over", f"write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over=<axis>)")
+                return self.wrong(
+                    f,
+                    node,
+                    "a matrix product needs the axis to sum over",
+                    f"write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over=<axis>)",
+                )
             case ast.Sub() | ast.Div():
                 return self.wrong(f, node, "there is no subtraction or division yet")
             case _:
@@ -463,8 +530,13 @@ class Builder:
         x, a, y, b = self.two(f, node.left, node.right)
         if not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes)):
             both = [ax.name for ax in x.axes if ax in y.axes]
-            help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({', '.join(both)})'})"
-            return self.wrong(f, node, f"{sign} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}", *([help] if both and sign == "*" else []))
+            help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'})"
+            return self.wrong(
+                f,
+                node,
+                f"{sign} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}",
+                *([help] if both and sign == "*" else []),
+            )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         if sign == "+":
             return Expr(v, (*a.text, " + ", *b.inside("*", "*[")), "+")
@@ -493,7 +565,11 @@ class Builder:
             return self.wrong(f, node, "weights cannot be made in a function", "they are inputs of the model")
         if c and not isinstance(c, Setting):
             return self.wrong(f, node.func, f"{name} is {what(c)}, not a function")
-        help = "only model functions, the operations of moonlet, and " + ", ".join(b.__name__ for b in BUILTINS) + " can be called. Compute other settings before calling build"
+        help = (
+            "only model functions, the operations of moonlet, and "
+            + ", ".join(b.__name__ for b in BUILTINS)
+            + " can be called. Compute other settings before calling build"
+        )
         return self.wrong(f, node.func, f"{name} cannot be called in a model function", help)
 
     def function(self, f: Frame | None, node: ast.AST | None, fn: FunctionType) -> Def:
@@ -509,7 +585,10 @@ class Builder:
     def signature(self, fn: Any) -> list[Param]:
         c, defaults = fn.__code__, fn.__kwdefaults__ or {}
         n = c.co_argcount
-        return [Param(name, None, None, (defaults[name],) if name in defaults else None, i >= n) for i, name in enumerate(c.co_varnames[: n + c.co_kwonlyargcount])]  # type: ignore[arg-type]
+        return [
+            Param(name, None, None, (defaults[name],) if name in defaults else None, i >= n)  # ty: ignore[invalid-argument-type]
+            for i, name in enumerate(c.co_varnames[: n + c.co_kwonlyargcount])
+        ]
 
     def match(self, f: Frame, node: ast.Call, name: str, params: list[Param]) -> dict[str, ast.expr]:
         """Which argument is for which input, as Python does it."""
@@ -580,7 +659,7 @@ class Builder:
         only: list[Text] = []
         same = self.choose(f, args["same"]) if "same" in args else None
         until = self.choose(f, args["until"]) if "until" in args else None
-        none = lambda n: n is None or isinstance(n, ast.Constant) and n.value is None  # noqa: E731
+        none = lambda n: n is None or isinstance(n, ast.Constant) and n.value is None
         if same and not none(same):
             only.append(("same ", self.axis(f, same), "(", old, ", ", new, ")"))
         if until and not none(until):
@@ -660,7 +739,12 @@ class Builder:
             if p.name not in given:
                 assert p.default
                 if not fixed(p.default[0]):
-                    self.report(d.file, p.node, f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}", "use a tuple or a frozen dataclass")
+                    self.report(
+                        d.file,
+                        p.node,
+                        f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}",
+                        "use a tuple or a frozen dataclass",
+                    )
                     bad = True
                 values[p.name] = Setting(p.default[0])
                 continue
@@ -672,10 +756,15 @@ class Builder:
                 case (None, Setting()) | (Shape(), Tensor()) | (Group(), Weights()) | (Layers(), Stacked(part=None)):
                     pass
                 case None, _:
-                    self.wrong(f, n, f"the input {p.name} of {name} gets {what(v)}, but has no type for it", f"write {p.name}: {{…}} or {p.name}: <class based on Params> in the head of {name}")
+                    self.wrong(
+                        f,
+                        n,
+                        f"the input {p.name} of {name} gets {what(v)}, but has no type for it",
+                        f"write {p.name}: {{…}} or {p.name}: <class based on Params> in the head of {name}",
+                    )
                     bad = True
                 case _:
-                    self.wrong(f, n, f"the input {p.name} of {name} should be {ast.unparse(p.type.node)}, but is {what(v)}")  # type: ignore[union-attr]
+                    self.wrong(f, n, f"the input {p.name} of {name} should be {ast.unparse(p.type.node)}, but is {what(v)}")  # ty: ignore[missing-union-attribute]
                     bad = True
         if not any(p.type for p in d.params):
             self.wrong(f, node, f"{name} gets no tensors, so it cannot be a function of the model", "compute settings before calling build")
@@ -705,7 +794,7 @@ class Builder:
 
         def put(p: Param, n: str, a: Axis) -> None:
             if axes[n] not in (None, a):
-                raise say(p, f"the axis {n} of {name} would be both {axes[n].name} and {a.name}")  # type: ignore[union-attr]
+                raise say(p, f"the axis {n} of {name} would be both {axes[n].name} and {a.name}")  # ty: ignore[missing-union-attribute]
             axes[n] = a
 
         shapes: list[tuple[Param, Shape, Tensor]] = []
@@ -716,7 +805,7 @@ class Builder:
                     mentioned |= dict.fromkeys(t.names)
                 case (Group() as t, Weights() as v) | (Layers(group=t), Stacked(group=v)):
                     if isinstance(p.type, Layers):
-                        put(p, p.type.axis, values[p.name].axis)  # type: ignore[union-attr]
+                        put(p, p.type.axis, values[p.name].axis)  # ty: ignore[missing-union-attribute]
                     if t.cls is not v.cls:
                         raise say(p, f"the input {p.name} of {name} should be {t.cls.name}, but is {v.cls.name}")
                     for n, a in zip(t.names, v.axes, strict=True):
@@ -728,9 +817,18 @@ class Builder:
             for p, t, v in shapes:
                 here = [axes[n] for n in t.names if axes[n]]
                 rest, left = [n for n in t.names if not axes[n]], [a for a in v.axes if a not in here]
-                if len(set(here)) < len(here) or any(a not in v.axes for a in here) or len(rest) > len(left) or (not t.open and len(rest) < len(left)):
-                    also = ", ".join(f"{n} is {axes[n].name} here" for n in t.names if axes[n] and axes[n].name != n)  # type: ignore[union-attr]
-                    raise say(p, f"the input {p.name} of {name} should be {ast.unparse(t.node)}, but is {shape(v.axes)}", *([also] if also else []))
+                if (
+                    len(set(here)) < len(here)
+                    or any(a not in v.axes for a in here)
+                    or len(rest) > len(left)
+                    or (not t.open and len(rest) < len(left))
+                ):
+                    also = ", ".join(f"{n} is {axes[n].name} here" for n in t.names if axes[n] and axes[n].name != n)  # ty: ignore[missing-union-attribute]
+                    raise say(
+                        p,
+                        f"the input {p.name} of {name} should be {ast.unparse(t.node)}, but is {shape(v.axes)}",
+                        *([also] if also else []),
+                    )
                 if not t.open and len(rest) == 1:
                     axes[rest[0]], changed = left[0], True
                 elif by_name:
@@ -741,12 +839,18 @@ class Builder:
         for p, t, v in shapes:
             if missing := [n for n in t.names if not axes[n]]:
                 free = [a.name for a in v.axes if a not in axes.values()]
-                raise say(p, f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?", f"give the axes the same names here and in {name}")
+                raise say(
+                    p,
+                    f"which of {', '.join(free)} is {' and which is '.join(missing)} in {name}?",
+                    f"give the axes the same names here and in {name}",
+                )
         # a function that has two names means two axes: x[a] * y[b] is not x[a] * y[a]
         seen: dict[Axis, str] = {}
         for n, bound in axes.items():
             if bound and bound in seen:
-                self.wrong(f, node, f"the axes {seen[bound]} and {n} of {name} would both be {bound.name}", "rename one of them before the call")
+                self.wrong(
+                    f, node, f"the axes {seen[bound]} and {n} of {name} would both be {bound.name}", "rename one of them before the call"
+                )
                 raise Reported
             if bound:
                 seen[bound] = n
@@ -754,7 +858,11 @@ class Builder:
             for also_here in v.axes:
                 n = seen.get(also_here, "")
                 if n and n not in t.names:
-                    raise say(p, f"the input {p.name} of {name} has the axis {also_here.name} too, which is {n} in {name}, but is not in {ast.unparse(t.node)}", f"write {n} there, or rename the axis before the call")
+                    raise say(
+                        p,
+                        f"the input {p.name} of {name} has the axis {also_here.name} too, which is {n} in {name}, but is not in {ast.unparse(t.node)}",
+                        f"write {n} there, or rename the axis before the call",
+                    )
         return axes
 
     def run(self, g: Frame, node: ast.AST, f: Frame | None) -> tuple[Call, tuple[Tensor, ...]] | None:
@@ -772,7 +880,12 @@ class Builder:
             for v in results:
                 assert isinstance(v, Tensor)
                 if f and (lost := [a for a in v.axes if a not in g.around]):
-                    self.report(d.file, d.node, f"the result of {d.node.name} has the axis {lost[0].name}, which only exists inside it: {shape(v.axes)}", "sum over it, or rename it to an axis of the inputs")
+                    self.report(
+                        d.file,
+                        d.node,
+                        f"the result of {d.node.name} has the axis {lost[0].name}, which only exists inside it: {shape(v.axes)}",
+                        "sum over it, or rename it to an axis of the inputs",
+                    )
                     return None
             if f is None:
                 # only now it is known which weights are read
@@ -789,7 +902,7 @@ class Builder:
             for t in g.lines:
                 used |= below(t)
             self.functions[full] = Function(self.name if f is None else self.unique(d.node.name), inputs, tail, g.lines, axes, used)
-        return Call(self.functions[full], tuple(axes)), results  # type: ignore[return-value]
+        return Call(self.functions[full], tuple(axes)), results  # ty: ignore[invalid-explicit-return]
 
     def head(self, g: Frame, first: bool) -> tuple[list[Text], Text]:
         """The inputs, and the shape of the result. Types of inputs are only needed in the first function."""
@@ -876,7 +989,11 @@ class Builder:
         else:
             values = v.values if isinstance(v, Several) else (v,)
         if len(values) != len(names):
-            self.wrong(f, value, f"the right side has {len(values)} value{'s' * (len(values) != 1)}, but the left side has {len(names)} name{'s' * (len(names) != 1)}")
+            self.wrong(
+                f,
+                value,
+                f"the right side has {len(values)} value{'s' * (len(values) != 1)}, but the left side has {len(names)} name{'s' * (len(names) != 1)}",
+            )
             raise Reported
         if isinstance(v, Stacked) and v.part:
             self.wrong(f, value, "a part of the layers can only be used in for … in …:")
@@ -930,7 +1047,12 @@ class Builder:
                     if self.block(f, s.body):
                         return True
                 return False
-        self.wrong(f, s.iter, f"a loop needs a Stack or something known now, but this is {what(over)}", "the number of rounds cannot depend on a tensor")
+        self.wrong(
+            f,
+            s.iter,
+            f"a loop needs a Stack or something known now, but this is {what(over)}",
+            "the number of rounds cannot depend on a tensor",
+        )
         raise Reported
 
     def layers(self, f: Frame, s: ast.For, stack: Stacked, names: list[ast.Name]) -> None:
@@ -940,10 +1062,21 @@ class Builder:
             case [ast.Assign(targets=[target], value=ast.Call() as call)], [var] if not isinstance(s.target, ast.Tuple):
                 carried = [n.id for n in names_of(target) or []]
             case _, [_] if not isinstance(s.target, ast.Tuple):
-                self.wrong(f, s.body[1] if len(s.body) > 1 else s.body[0], "a loop over layers has to be one call of a function", f"put the lines in a function, and write {shape_of_it}", f"or write out the layers: for i in range(len({ast.unparse(s.iter)})):")
+                self.wrong(
+                    f,
+                    s.body[1] if len(s.body) > 1 else s.body[0],
+                    "a loop over layers has to be one call of a function",
+                    f"put the lines in a function, and write {shape_of_it}",
+                    f"or write out the layers: for i in range(len({ast.unparse(s.iter)})):",
+                )
                 raise Reported
             case _:
-                self.wrong(f, s.target, "a loop over layers gives one group of weights each time", f"for the number of the layer, write for i in range(len({ast.unparse(s.iter)})):")
+                self.wrong(
+                    f,
+                    s.target,
+                    "a loop over layers gives one group of weights each time",
+                    f"for the number of the layer, write for i in range(len({ast.unparse(s.iter)})):",
+                )
                 raise Reported
         if var.id in carried:
             self.wrong(f, var, f"{var.id} is the layer, and also what goes from layer to layer", "give one of them another name")
@@ -957,8 +1090,15 @@ class Builder:
         d = self.function(f, call, c.value)
         args = self.match(f, call, d.node.name, d.params)
         inputs = [p for p in d.params if p.type]
-        if [n.id if isinstance(n := args.get(p.name), ast.Name) else None for p in inputs[: len(carried)]] != carried or len(set(carried)) < len(carried):
-            self.wrong(f, call, f"{', '.join(carried)} goes from layer to layer, so {d.node.name} has to get it first and return it", f"write {shape_of_it}")
+        if [n.id if isinstance(n := args.get(p.name), ast.Name) else None for p in inputs[: len(carried)]] != carried or len(
+            set(carried)
+        ) < len(carried):
+            self.wrong(
+                f,
+                call,
+                f"{', '.join(carried)} goes from layer to layer, so {d.node.name} has to get it first and return it",
+                f"write {shape_of_it}",
+            )
             raise Reported
         given: dict[str, tuple[Expr, ast.expr]] = {}
         path = self.eval(f, s.iter)
@@ -969,7 +1109,12 @@ class Builder:
             used = {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
             first = p in inputs[: len(carried)]
             if not first and used & set(carried):
-                self.wrong(f, n, f"{', '.join(sorted(used & set(carried)))} changes from layer to layer, so it can only be one of the first arguments", f"compute this inside {d.node.name}")
+                self.wrong(
+                    f,
+                    n,
+                    f"{', '.join(sorted(used & set(carried)))} changes from layer to layer, so it can only be one of the first arguments",
+                    f"compute this inside {d.node.name}",
+                )
                 raise Reported
             f.values[var.id] = stack.group
             e = self.eval(f, n)
@@ -978,12 +1123,22 @@ class Builder:
                 while isinstance(root, ast.Attribute):
                     root = root.value
                 if not isinstance(root, ast.Name):
-                    self.wrong(f, n, f"in a loop over layers, a function can get {var.id} or a part of it, but nothing computed from it", f"compute this inside {d.node.name}")
+                    self.wrong(
+                        f,
+                        n,
+                        f"in a loop over layers, a function can get {var.id} or a part of it, but nothing computed from it",
+                        f"compute this inside {d.node.name}",
+                    )
                     raise Reported
                 parts = ast.unparse(n)[len(var.id) :]
                 e = Expr(e.value, (Mark(f.d.file, n, (*path.text, parts)),))
             elif not isinstance(e.value, Setting) and stack.axis in axes_of(e.value):
-                self.wrong(f, n, f"every layer would only get its own part of this, because it has the axis {stack.axis.name}", f"give another name to the axis, or write for i in range(len({ast.unparse(s.iter)})):")
+                self.wrong(
+                    f,
+                    n,
+                    f"every layer would only get its own part of this, because it has the axis {stack.axis.name}",
+                    f"give another name to the axis, or write for i in range(len({ast.unparse(s.iter)})):",
+                )
                 raise Reported
             given[p.name] = (e, n)
         if stack.part and stack.part[0] >= stack.part[1]:
@@ -997,14 +1152,20 @@ class Builder:
             return
         ref, results = r
         if len(results) != len(carried):
-            self.wrong(f, call, f"{d.node.name} returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer")
+            self.wrong(
+                f, call, f"{d.node.name} returns {len(results)} value{'s' * (len(results) != 1)}, but {len(carried)} go from layer to layer"
+            )
             raise Reported
         texts = [given[p.name][0].text for p in inputs]
         start, rest = join(texts[: len(carried)], ", "), join(texts[len(carried) :], ", ")
         by = "" if not rest else ", " if len(carried) == 1 else " ; "
         part = () if whole or stack.part is None else (f"[{stack.part[0]}..{stack.part[1] - 1}]",)
         left = join([(Mark(f.d.file, n, (n.id,)),) for n in names_of(target) or []], ", ")
-        self.write(f, s.body[0], (*left, " = repeat ", ref, " over ", Mark(f.d.file, s.iter, (stack.axis, *part)), " (", *start, by, *rest, Renamed(ref), ")"))
+        self.write(
+            f,
+            s.body[0],
+            (*left, " = repeat ", ref, " over ", Mark(f.d.file, s.iter, (stack.axis, *part)), " (", *start, by, *rest, Renamed(ref), ")"),
+        )
 
     # ---------------- the text ----------------
 
@@ -1019,7 +1180,11 @@ class Builder:
             name = self.unique(t.cls.name)
             lines: list[Text] = []
             self.groups[t.cls] = (name, here, lines)
-            weights = {n: w for n, w in t.cls.weights.items() if not w.optional or any(n in r.get(t.cls.name, ()) for p, r in self.read.items() if self.places[p] is t.cls)}
+            weights = {
+                n: w
+                for n, w in t.cls.weights.items()
+                if not w.optional or any(n in r.get(t.cls.name, ()) for p, r in self.read.items() if self.places[p] is t.cls)
+            }
             width = max(map(len, weights), default=0)
             for n, w in weights.items():
                 lines.append((Mark(t.cls.file, w.node, (f"{n:{width}} : ", *self.write_type(w.type, here, t.cls.file))),))
@@ -1027,7 +1192,7 @@ class Builder:
             self.groups[t.cls] = self.groups.pop(t.cls)
         name, first, _ = self.groups[t.cls]
         other = [f"{first[n].name}={a.name}" for n, a in here.items() if first[n] is not a]
-        return name + (f"({', '.join(other)})" if other else ""),
+        return (name + (f"({', '.join(other)})" if other else ""),)
 
     def optional(self, d: Def) -> None:
         """Finds every group in the inputs, and checks that all of one class have the same weights."""
@@ -1047,7 +1212,12 @@ class Builder:
             other, all = seen.setdefault(c, (path, read))
             for n in sorted(read ^ all):
                 a, b = (path, other) if n in read else (other, path)
-                self.report(c.file, c.weights[n].node, f"the model reads {n} in {a}, but not in {b}, so {c.name} would have two meanings", "write two classes")
+                self.report(
+                    c.file,
+                    c.weights[n].node,
+                    f"the model reads {n} in {a}, but not in {b}, so {c.name} would have two meanings",
+                    "write two classes",
+                )
             for n, w in c.weights.items():
                 if not w.optional or n in read:
                     walk(w.type, f"{path}.{n}", (*above, c))
@@ -1059,7 +1229,11 @@ class Builder:
     def model(self, model: Any, sizes: Mapping[str, int], settings: dict[str, Any]) -> Model:
         if not isinstance(model, FunctionType):
             wrapped = getattr(model, "__wrapped__", None)
-            help = (f"it is wrapped around {wrapped.__qualname__}. Give build that function",) if isinstance(wrapped, FunctionType) else ("write it with def",)
+            help = (
+                (f"it is wrapped around {wrapped.__qualname__}. Give build that function",)
+                if isinstance(wrapped, FunctionType)
+                else ("write it with def",)
+            )
             raise ModelError([Problem(f"build needs a function, not {model!r}", help=help)])
         d = self.function(None, None, model)
         if not d.good:
@@ -1067,12 +1241,19 @@ class Builder:
         self.calls = ()
         name = d.node.name
         self.name = self.unique(name)
-        used = {n for p in d.params if p.type for n in ([*p.type.names] if not isinstance(p.type, Layers) else [p.type.axis, *p.type.group.names])}
+        used = {
+            n
+            for p in d.params
+            if p.type
+            for n in ([*p.type.names] if not isinstance(p.type, Layers) else [p.type.axis, *p.type.group.names])
+        }
         for n, size in sizes.items():
             if n not in d.axes:
                 self.problems.append(Problem(f"{name} has no axis {n}", d.file.place(d.node), near(n, d.axes)))
             elif n not in used:
-                self.report(d.file, d.axes[n], f"{n} is in no input of {name}, so it can get no size", "it has the size of what it is made of")
+                self.report(
+                    d.file, d.axes[n], f"{n} is in no input of {name}, so it can get no size", "it has the size of what it is made of"
+                )
             elif not isinstance(size, int) or isinstance(size, bool) or size < 1:
                 self.report(d.file, d.axes[n], f"the size of {n} has to be a number from 1, not {size!r}")
             else:
@@ -1090,10 +1271,20 @@ class Builder:
                 values[p.name] = Setting(settings[p.name])
             elif p.default:
                 if not fixed(p.default[0]):
-                    self.report(d.file, p.node, f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}", "use a tuple or a frozen dataclass")
+                    self.report(
+                        d.file,
+                        p.node,
+                        f"the default of {p.name} can change: it is a {type(p.default[0]).__name__}",
+                        "use a tuple or a frozen dataclass",
+                    )
                 values[p.name] = Setting(p.default[0])
             else:
-                self.report(d.file, p.node, f"the setting {p.name} has no value", f"write build({name}, …, {p.name}=…). If it is a tensor, it needs a shape: {p.name}: {{…}}")
+                self.report(
+                    d.file,
+                    p.node,
+                    f"the setting {p.name} has no value",
+                    f"write build({name}, …, {p.name}=…). If it is a tensor, it needs a shape: {p.name}: {{…}}",
+                )
         for n in [n for n in settings if n not in {p.name for p in d.params}]:
             self.problems.append(Problem(f"{name} has no input {n}", d.file.place(d.node), near(n, [p.name for p in d.params])))
         if not any(p.type for p in d.params):
@@ -1197,4 +1388,6 @@ def build(model: Any, sizes: Mapping[str, int], /, **settings: Any) -> Model:
     try:
         return Builder().model(model, sizes, settings)
     except RecursionError:
-        raise ModelError([Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]) from None
+        raise ModelError(
+            [Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]
+        ) from None

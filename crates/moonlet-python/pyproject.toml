@@ -25,3 +25,25 @@ module-name = "moonlet._native"
 python-source = "src"
 locked = true
 strip = true
+
+[dependency-groups]
+dev = ["pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
+
+[tool.pytest]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+# models with mistakes, and with lines broken where the messages need it
+extend-exclude = ["tests/bad.py"]
+
+[tool.ruff.lint.per-file-ignores]
+# these models are strange on purpose
+"tests/test_build.py" = ["B006", "E702", "F841", "PLR1704", "RUF059", "S102"]
+
+[tool.ty.rules]
+# a shape such as {tok, hidden} is a set, which is no type
+invalid-type-form = "ignore"
+
+[tool.ty.src]
+include = ["src", "examples"]

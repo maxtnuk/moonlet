@@ -1,7 +1,0 @@
-checked_result.py:10:12: the result of mlp should be {tok, hidden}, but is {tok, ffn}
-  | return silu(
-  |        ^^^^^
-  in mlp, called in checked_result.py:17: y = mlp(x, p)
-checked_result.py:16:5: h should be {tok, hidden}, but is {tok, ffn}
-  | h: {tok, hidden} = dot(x, p.gate, over=hidden)
-  | ^

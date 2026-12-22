@@ -97,21 +97,21 @@ They are shown at the Python code, all that can be found at once:
 
 ```console
 $ python tests/show_bad.py called
-called.py:14:9: mlp needs more: p
+bad.py:21:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
   help: it is called as mlp(x, p)
-called.py:15:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
+bad.py:22:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
   | z = mlp(dot(x, p.gate, over=hidden), p)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-called.py:10:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+bad.py:17:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
   help: to multiply matrices, write dot(x, p.gate, over=hidden)
-  in mlp, called in called.py:16: return x + mlp(x, p)
+  in mlp, called in bad.py:23: return x + mlp(x, p)
 ```
 
-What `check()` finds is shown in the same way. More examples are in [`tests/bad`](tests/bad).
+What `check()` finds is shown in the same way. More examples are in [`tests/bad.py`](tests/bad.py), with what is said about them in [`tests/bad.txt`](tests/bad.txt).
 
 ## What it cannot do
 
@@ -133,20 +133,23 @@ What `check()` finds is shown in the same way. More examples are in [`tests/bad`
 
 ### Editors and type checkers
 
-Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off:
+Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:
 
 ```python
 # pyright: reportGeneralTypeIssues=false
 # mypy: disable-error-code="valid-type, misc"
 ```
 
-What is left works, as tried with pyright and mypy: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
+What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
 
 ## Tests
 
 ```console
-$ pip install .
-$ python -m unittest discover -s tests
+$ pip install . --group dev
+$ pytest
+$ ruff check
+$ ruff format --check
+$ ty check
 ```
 
 What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../moonlet-logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

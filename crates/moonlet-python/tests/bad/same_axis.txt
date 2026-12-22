@@ -1,4 +1,0 @@
-same_axis.py:14:12: the axes a and b of between would both be tok
-  | return between(x, x)
-  |        ^^^^^^^^^^^^^
-  help: rename one of them before the call

@@ -89,8 +89,12 @@ class Sources:
                     c = annotate.__code__
                     same = c in file.codes.get((c.co_name, c.co_firstlineno), [])
                 else:
-                    now = {n.target.id: ast.unparse(n.annotation) for n in node.body if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}
-                    same = now == {k: v for k, v in cls.__dict__.get("__annotations__", {}).items()}
+                    now = {
+                        n.target.id: ast.unparse(n.annotation)
+                        for n in node.body
+                        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
+                    }
+                    same = now == {k: v for k, v in cls.__dict__.get("__annotations__", {}).items()}  # noqa: RUF063
                 if same:
                     return file, node
         raise changed(what, file)
@@ -101,4 +105,7 @@ def first_line(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> i
 
 
 def changed(what: str, file: File) -> ModelError:
-    return fail(f"{what} is not what {file.name} says now", "the file has changed since it was imported, or a program changed the function. Start Python again")
+    return fail(
+        f"{what} is not what {file.name} says now",
+        "the file has changed since it was imported, or a program changed the function. Start Python again",
+    )
