@@ -44,6 +44,8 @@ pub mod ops;
 mod parse;
 mod print;
 mod problem;
+#[doc(hidden)]
+pub mod reading;
 pub mod syntax;
 
 pub use flat::Flat;
