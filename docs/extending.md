@@ -1,6 +1,6 @@
 # Extending
 
-How to add an instruction, a kind of device, a transport, a compiler pass or a crate, and how to use Moonlet as a library. The crates that are here stay as they are, but the `moonlet` command cannot use everything that you add. Each part says where that is so.
+How to add an instruction, an element type, a kind of device, a transport, a compiler pass or a crate, and how to use Moonlet as a library. The crates that are here stay as they are, but the `moonlet` command cannot use everything that you add. Each part says where that is so.
 
 ## An instruction
 
@@ -14,9 +14,9 @@ An instruction that is computed needs only a definition, which is one line: its 
 op sort x{*, over} → {*, over} whole over
 
 program
-  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip}
-  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} ^  after(chip:ld1)
-  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} ^  after(nvswitch:ag1)
+  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip} f64
+  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} f64 ^  after(chip:ld1)
+  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} f64 ^  after(nvswitch:ag1)
   return y
 ```
 
@@ -52,7 +52,7 @@ sort-parts: p0.prog run.plan system.moonlet
 $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638
-y : {tok:5, hidden:8} ^ → sort-out/y.npy
+y : {tok:5, hidden:8} f64 ^ → sort-out/y.npy
 $ python3 -c "
 > import numpy as np
 > x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
@@ -67,12 +67,47 @@ A backend that does not have an instruction refuses the program before the run, 
 
 In a model, `sort(x, over=…)` can be written and checked already. `moonlet compile` knows only the standard instructions; from Rust, [give the compiler the definition](../crates/compiler/compile/README.md#how-communication-is-chosen).
 
+## An element type
+
+The parser, the verifier, `split` and `join` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.8](../SPEC.md#38-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../crates/moonlet/examples/element_type.rs)):
+
+```rust
+/// 4-bit numbers. 8 neighbours share a scale of one byte.
+struct Grouped4;
+
+impl DType for Grouped4 {
+    fn name(&self) -> &str {
+        "grouped4"
+    }
+
+    fn bytes(&self, cells: u64) -> u64 {
+        cells / 2 + cells / 8
+    }
+
+    fn block(&self) -> usize {
+        8
+    }
+
+    fn adds(&self) -> bool {
+        false
+    }
+
+    fn precision(&self) -> Precision {
+        Precision::Digits(3)
+    }
+}
+```
+
+After `moonlet::dtype::register(Grouped4)`, `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` can be read, and a split that cuts a group, or a partial sum in this type, is a violation. `register` adds it for the whole program; `Instructions::dtypes_mut` adds it to one table, for the functions that end in `_with`.
+
+It cannot be computed yet: the runtime has only `f64` and refuses all others before it starts. The `moonlet` command knows only the standard ones.
+
 ## A communication instruction
 
 `reduce_scatter` gives every device only its own piece of a sum:
 
 ```
-nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16}  after(chip:m1)
+nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16} f64  after(chip:m1)
 ```
 
 An `op` line cannot say that, so it is a type in Rust that implements three traits ([`src/lib.rs`](../examples/reduce-scatter/src/lib.rs)). `Instruction` says what the result must be, `Collective` who takes part, and `Exchange` what the devices send:
@@ -191,10 +226,10 @@ moonlet = { path = "<the repository>/crates/moonlet" }
 
 ```console
 $ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.system.moonlet
-chip: load makes x : {tok:8, hidden:4/chip}
-chip: load makes W : {hidden:4/chip, ffn:16}
-chip: matmul makes y.p : {tok:8, ffn:16} +chip
-nvswitch: all_reduce makes y : {tok:8, ffn:16} ^
+chip: load makes x : {tok:8, hidden:4/chip} f64
+chip: load makes W : {hidden:4/chip, ffn:16} f64
+chip: matmul makes y.p : {tok:8, ffn:16} f64 +chip
+nvswitch: all_reduce makes y : {tok:8, ffn:16} f64 ^
 returns y, 0 violations
 ```
 

@@ -7,7 +7,7 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: 18 core instructions, and `move` between programs. Cache updates, several return values and mixture-of-experts routing are missing.
+- **The instruction set** covers what was needed for transformer inference: 19 core instructions, and `move` between programs. Cache updates, several return values and mixture-of-experts routing are missing.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
 ## The compiler
@@ -28,7 +28,7 @@ This is an early version. What does not work is listed here, by part.
 - **One computer, on the CPU.** There is no backend for other hardware, and executables are for the CPU too.
 - **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
 - **Only small programs have been run**, such as products, pipelines and a normalisation, on up to 18 devices. A transformer has not.
-- **Elements are always `f64`**, because the IR does not say what an element is.
+- **Only `f64` is computed.** A file can say other [element types](../SPEC.md#38-element-types), such as `bf16`, and `moonlet check` applies their rules, but `moonlet run` and `moonlet build` refuse them before they start. The compiler writes `f64`.
 - **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
 

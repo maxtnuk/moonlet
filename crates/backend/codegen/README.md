@@ -9,8 +9,8 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8/chip}
-  chip:e1: silu x[tok/chip] → y : {tok:8/chip}  after(chip:ld1)
+  chip:ld1: load x ← ext → x : {tok:8/chip} f64
+  chip:e1: silu x[tok/chip] → y : {tok:8/chip} f64  after(chip:ld1)
   return y
 ";
 let files = moonlet_split::split(system).unwrap();

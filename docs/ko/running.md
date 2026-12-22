@@ -11,18 +11,18 @@ $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ cat parts/p0.prog
 moonlet device program (provisional)
-source fnv1a64:8fa22ec57f2fea4f
+source fnv1a64:0a85bc202d6bfa5f
 levels chip × 2
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 $ cat parts/run.plan
 moonlet run plan (provisional)
-source fnv1a64:8fa22ec57f2fea4f
+source fnv1a64:0a85bc202d6bfa5f
 device 0 chip:0 runs p0
 device 1 chip:1 runs p0
 ```
@@ -43,7 +43,7 @@ same
 ```console
 $ moonlet run parts --inputs examples/matmul-2-chips.inputs --results out --record recording
 2 devices, one process each: 1708632 1708634
-y : {tok:8, ffn:16} ^ → out/y.npy
+y : {tok:8, ffn:16} f64 ^ → out/y.npy
 $ ls out
 y.device0.npy
 y.device1.npy
@@ -79,7 +79,7 @@ same
 $ moonlet build parts -o built
 built: p0
 $ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
-    // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
+    // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
     let y_p = {
         let (in0, in1) = (&x, &W);
         let (a, b) = (in0.data(), in1.data());
@@ -95,7 +95,7 @@ $ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
     };
 $ moonlet run parts --built built --inputs examples/matmul-2-chips.inputs --results out-built
 2 devices, one process each: 1777274 1777276
-y : {tok:8, ffn:16} ^ → out-built/y.npy
+y : {tok:8, ffn:16} f64 ^ → out-built/y.npy
 $ cmp out/y.npy out-built/y.npy && echo same
 same
 $ built/p0 --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone-built
@@ -115,10 +115,10 @@ device 1: y → alone-built/y.device1.npy
 ```
 program prep on cpu[0]
   …
-  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld2)
+  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld2)
 
 program train on chip[0..1]
-  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)
+  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
   …
 ```
 

@@ -13,10 +13,10 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -24,7 +24,7 @@ program
 |---|---|
 | `level chip device` | 계산하는 것의 이름은 `chip` 이다. |
 | `level node = chip × 2  nvswitch bw=900` | node 하나에 chip 이 둘 있고, 한 방향 900 GB/s 인 `nvswitch` 연결로 이어진다. |
-| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}` | chip 마다 `x` 의 제 조각을 바깥에서 읽는다. `x` 는 모두 8 × 4 칸이다. `/chip` 은 `hidden` 이 chip 으로 나뉘었다는 뜻이라, chip 하나는 8 × 2 칸을 갖는다. |
+| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64` | chip 마다 `x` 의 제 조각을 바깥에서 읽는다. `x` 는 모두 8 × 4 칸이다. `/chip` 은 `hidden` 이 chip 으로 나뉘었다는 뜻이라, chip 하나는 8 × 2 칸을 갖는다. |
 | `chip:ld2: load W …` | `W` 도 같다. chip 마다 4 줄 가운데 2 줄을 갖는다. |
 | `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | chip 마다 제 조각끼리 곱하고, 가진 만큼의 `hidden` 을 따라 더한다. 결과의 모양은 온전하지만 합의 일부일 뿐이다. `+chip` 이 그것을 말한다: chip 끼리 더해야 진짜 값이 된다. `after(…)` 는 두 load 가 먼저 끝나야 한다는 뜻이다. |
 | `nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {…} ^` | nvswitch 연결이 두 chip 의 몫을 더한다. `^` 는 이제 모든 chip 이 온전한 같은 값을 갖는다는 뜻이다. |
@@ -33,13 +33,14 @@ program
 ## 한 줄의 부분들
 
 ```text
-chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8, ffn:16} +chip   after(chip:ld1, chip:ld2)
+chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8, ffn:16} f64 +chip   after(chip:ld1, chip:ld2)
 바이너리     이름    명령                                    값 이름  타입: 크기와 상태          기다리는 것
 ```
 
 - **바이너리**: 그 일을 맡은 기계의 부분. 계산하는 장치 (`chip`) 이거나 연결의 종류 (`nvswitch`, `ib`) 다. 이름은 토폴로지에서 오고 [무엇이든 된다](getting-started.md#이름은-당신-것).
 - **명령**: 하는 일, 피연산자의 이름, `contract=hidden` 같은 설정. 설정은 수일 수도 있다: `rmsnorm x[tok, hidden] over=hidden eps=1e-5` 는 평균에 10⁻⁵ 을 더해, 0 뿐인 줄을 0 으로 나누지 않게 한다.
 - **크기** 는 장치 하나가 가진 조각이 아니라 전체 값의 크기다.
+- **원소 타입**: 한 칸을 담는 형식. 여기서는 `f64` 다. 늘 적으며, `convert` 명령만 이것을 바꾼다 ([SPEC 3.8](../../SPEC.md#38-element-types)).
 - **`after`** 만이 실행 순서를 정한다. 줄의 차례에는 뜻이 없다. 값을 읽는 줄은 그 값을 만드는 줄을 바로, 또는 다른 줄을 거쳐 기다려야 한다.
 
 ## 상태
@@ -53,7 +54,7 @@ chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8
 | `^` | 온전한 값. 모든 chip 이 같다 | 이미 온전하다 |
 | `@node:0` | node 0 에 있을 때만 갖는다 | 다른 곳으로 옮긴다: `send` |
 
-- level 이 여럿이면 저마다 표시가 있을 수 있다. `{tok:8/node, ffn:16} +chip` 은 node 들에 나뉘어 있고 node 안에서는 부분합이다.
+- level 이 여럿이면 저마다 표시가 있을 수 있다. `{tok:8/node, ffn:16} f64 +chip` 은 node 들에 나뉘어 있고 node 안에서는 부분합이다.
 - `^chip` 은 node 안의 모든 chip 에 사본이 있다는 뜻이다. `^` 만 있으면 모든 장치다.
 - `hidden:4/(node·chip)` 은 축 하나를 두 level 에 나눈다. 앞의 것이 크게 센다: node 0 이 앞 절반을 갖는다.
 - `ffn:16▹18{0}` 은 16 개짜리 축을 3 으로 나눌 수 있게 0 을 덧대어 18 개로 늘린 것이다.
@@ -75,8 +76,8 @@ examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
-  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
+  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```
 

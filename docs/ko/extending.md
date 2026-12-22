@@ -14,9 +14,9 @@
 op sort x{*, over} → {*, over} whole over
 
 program
-  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip}
-  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} ^  after(chip:ld1)
-  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} ^  after(nvswitch:ag1)
+  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip} f64
+  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} f64 ^  after(chip:ld1)
+  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} f64 ^  after(nvswitch:ag1)
   return y
 ```
 
@@ -52,7 +52,7 @@ sort-parts: p0.prog run.plan system.moonlet
 $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638
-y : {tok:5, hidden:8} ^ → sort-out/y.npy
+y : {tok:5, hidden:8} f64 ^ → sort-out/y.npy
 $ python3 -c "
 > import numpy as np
 > x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
@@ -67,12 +67,47 @@ True
 
 모델에서는 `sort(x, over=…)` 를 벌써 쓰고 검사할 수 있다. `moonlet compile` 은 기본 명령만 안다. Rust 에서는 [컴파일러에 정의를 줄 수 있다](../../crates/compiler/compile/README.md#how-communication-is-chosen).
 
+## 원소 타입 더하기
+
+파서, 검증기, `split`, `join` 은 `bf16` 같은 원소 타입을 몇 가지 물음의 답으로만 안다 ([SPEC 3.8](../../SPEC.md#38-element-types)). 그래서 새 형식은 trait `DType` 을 구현한 타입 하나면 된다 ([`element_type.rs`](../../crates/moonlet/examples/element_type.rs)).
+
+```rust
+/// 4-bit numbers. 8 neighbours share a scale of one byte.
+struct Grouped4;
+
+impl DType for Grouped4 {
+    fn name(&self) -> &str {
+        "grouped4"
+    }
+
+    fn bytes(&self, cells: u64) -> u64 {
+        cells / 2 + cells / 8
+    }
+
+    fn block(&self) -> usize {
+        8
+    }
+
+    fn adds(&self) -> bool {
+        false
+    }
+
+    fn precision(&self) -> Precision {
+        Precision::Digits(3)
+    }
+}
+```
+
+`moonlet::dtype::register(Grouped4)` 를 부르면 `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` 을 읽을 수 있고, 묶음을 자르는 나누기와 이 형식의 부분합은 어김이 된다. `register` 는 프로그램 전체에 더하고, `Instructions::dtypes_mut` 는 표 하나에만 더한다 (이름이 `_with` 로 끝나는 함수에 준다).
+
+아직 계산은 못 한다. runtime 은 `f64` 만 알고 다른 것은 시작하기 전에 거절한다. `moonlet` 명령은 기본 형식만 안다.
+
 ## 통신 명령 더하기
 
 `reduce_scatter` 는 장치마다 합에서 자기 조각만 받는 명령이다.
 
 ```
-nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16}  after(chip:m1)
+nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16} f64  after(chip:m1)
 ```
 
 `op` 줄로는 적을 수 없으므로 Rust 타입 하나에 trait 셋을 구현한다 ([`src/lib.rs`](../../examples/reduce-scatter/src/lib.rs)). `Instruction` 은 결과가 어떠해야 하는지, `Collective` 는 누가 참여하는지, `Exchange` 는 장치들이 무엇을 주고받는지를 답한다.
@@ -191,10 +226,10 @@ moonlet = { path = "<저장소>/crates/moonlet" }
 
 ```console
 $ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.system.moonlet
-chip: load makes x : {tok:8, hidden:4/chip}
-chip: load makes W : {hidden:4/chip, ffn:16}
-chip: matmul makes y.p : {tok:8, ffn:16} +chip
-nvswitch: all_reduce makes y : {tok:8, ffn:16} ^
+chip: load makes x : {tok:8, hidden:4/chip} f64
+chip: load makes W : {hidden:4/chip, ffn:16} f64
+chip: matmul makes y.p : {tok:8, ffn:16} f64 +chip
+nvswitch: all_reduce makes y : {tok:8, ffn:16} f64 ^
 returns y, 0 violations
 ```
 
