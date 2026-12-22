@@ -173,10 +173,11 @@ fn postfix(i: &mut In) -> Res<Expr> {
         }
         let axis = opt(terminated(ident, t("="))).parse_next(i)?;
         let of = Box::new(a);
-        if axis.is_some() && digit_first(i)?.is_some() {
+        if digit_first(i)?.is_some() {
             cut_err(ident).parse_next(i)?;
         }
-        if let (Some(axis), Some(index)) = (&axis, opt(number).parse_next(i)?) {
+        let index = if axis.is_some() { opt(number).parse_next(i)? } else { None };
+        if let (Some(axis), Some(index)) = (&axis, index) {
             need("]").parse_next(i)?;
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
             continue;

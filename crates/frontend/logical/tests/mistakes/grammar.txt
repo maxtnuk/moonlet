@@ -159,3 +159,21 @@ f(x):
 f(x):
   return rename(x, tok -> t where same doc(tok, hidden))
 #                                 ^ this condition can only be written same doc(tok, t), and only once
+
+--- a number before what is selected
+f(x : {tok, hidden}, ids : {ffn:3}):
+  a = x[2ids]
+#       ^ '2ids' cannot be a name, because it begins with a digit
+#       help: a name begins with a letter or _
+  b = x[2 ids]
+#       ^ expected what to select, as [axis=number] or [axis=value], found '2 ids]'
+#       help: a number cannot stand here, because there are no constants yet
+  c = x[2]
+#       ^ expected what to select, as [axis=number] or [axis=value], found '2]'
+#       help: a number cannot stand here, because there are no constants yet
+  d = x[tok=2ids]
+#           ^ '2ids' cannot be a name, because it begins with a digit
+#           help: a name begins with a letter or _
+  e = x[tok=2 ids]
+#             ^ expected ']', found 'ids]'
+  return x[ids]
