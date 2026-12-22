@@ -12,7 +12,7 @@ $T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.system.mo
 $T --elem-bytes 2 --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # facts only, as JSON
 ```
 
-- `--elem-bytes` is the number of bytes per element. The IR does not say it, so it is required. The same number is used for all values.
+- `--elem-bytes` is the number of bytes per element. It is required, and the same number is used for all values: the element types in the IR are not used yet.
 - The values in `example.constants` are only illustrative. They were not measured and do not come from product tables. Replace them with those of your hardware.
 
 ## Writing a model

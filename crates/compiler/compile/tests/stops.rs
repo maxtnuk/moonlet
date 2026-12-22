@@ -79,7 +79,7 @@ const NORM: &str = "norm(a, w):\n  return softmax(a * w, over=h)\n\nf(x : {t:8, 
 fn both_files() {
     let (cx, placement) = context("  chip: h\n  node: t");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    let want = "m:2:10: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8/node, h:8/chip}, in 'f = softmax over h (norm_mul)'
+    let want = "m:2:10: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8/node, h:8/chip} f64, in 'f = softmax over h (norm_mul)'
   | return softmax(a * w, over=h)
   |        ^
   help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
@@ -118,7 +118,7 @@ fn a_model_without_a_text() {
     assert_eq!(with.to_string(), without.to_string());
     let (cx, placement) = context("  chip: h");
     let all: String = mistakes(&cx, without).iter().map(|m| m.show(("p", &placement), ("m", ""))).collect();
-    let first = "p: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:8/chip}, in 'f = softmax over h (norm_mul)'\n  help: ";
+    let first = "p: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:8/chip} f64, in 'f = softmax over h (norm_mul)'\n  help: ";
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 

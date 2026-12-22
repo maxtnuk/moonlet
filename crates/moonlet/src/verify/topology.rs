@@ -1,6 +1,7 @@
 //! Rules that need the topology (SPEC 3.5).
 
 use super::*;
+use crate::dtype::Elem;
 
 impl<'a> Checker<'a> {
     pub(super) fn topology(&mut self, i: usize) {
@@ -8,12 +9,15 @@ impl<'a> Checker<'a> {
         if !self.known_names(i) {
             return; // counts cannot be computed if a name is unknown
         }
-        for a in ins.outs().flat_map(|o| &o.ty.axes) {
-            self.even(i, a);
+        for o in ins.outs() {
+            o.ty.axes.iter().for_each(|a| self.even(i, a));
+            self.groups(i, &o.ty.elem, &o.ty.axes);
         }
         for x in ins.op.written_axes() {
             // places that cut an axis that is whole where it was made (split axes are checked there)
             let Some(t) = self.made(&x.value) else { continue };
+            let read: Vec<Axis> = x.axes.iter().zip(&t.axes).filter(|(r, a)| r.name == a.name && a.split.is_empty() && !r.split.is_empty()).map(|(r, a)| Axis { split: r.split.clone(), ..a.clone() }).collect();
+            self.groups(i, &t.elem, &read);
             for (r, a) in x.axes.iter().zip(&t.axes) {
                 if r.name == a.name && a.split.is_empty() {
                     self.even(i, &Axis { split: r.split.clone(), ..a.clone() });
@@ -92,6 +96,18 @@ impl<'a> Checker<'a> {
                 let c = c.map_or("too many".to_string(), |c| c.to_string());
                 self.bad(i, Rule::L2, format!("{}: {n} must divide by {}, which has {c} parts", a.name, join(&a.split)));
             }
+        }
+    }
+
+    /// DT3: every device has whole groups of the cells that share a scale. If the axis does not divide, L2 says so.
+    fn groups(&mut self, i: usize, e: &Elem, axes: &[Axis]) {
+        let block = e.dtype.block();
+        let Some(a) = axes.iter().find(|a| Some(&a.name) == e.along.as_ref()).filter(|_| block > 1) else { return };
+        let (Size::Exact(n) | Size::Padded { to: n, .. }) = a.size else { return };
+        let Some(piece) = self.levels.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
+        if piece % block != 0 {
+            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}; use fewer parts, or pad the axis before the value is converted", e.dtype.name(), a.name);
+            self.bad(i, Rule::DT3, detail);
         }
     }
 

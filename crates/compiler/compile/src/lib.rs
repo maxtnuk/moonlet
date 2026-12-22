@@ -22,7 +22,7 @@
 //! let (plan, warnings) = bind(&placement, &flat, &topology).unwrap();
 //! assert!(warnings.is_empty());
 //! assert_eq!(plan.axes()[0].to_string(), "ffn:15▹16{0}/chip");
-//! assert_eq!(plan.inputs("f").unwrap()[1].1.to_string(), "{hidden:4, ffn:15▹16{0}/chip}");
+//! assert_eq!(plan.inputs("f").unwrap()[1].1.to_string(), "{hidden:4, ffn:15▹16{0}/chip} f64");
 //! ```
 //!
 //! # Rules of this crate

@@ -5,13 +5,13 @@ topology
   edge cpu[0] — chip[c]  pcie bw=64
 
 program prep on cpu[0]
-  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6} ^
-  cpu:ld2: load P ← ext → P : {feat:6, hidden:4} ^
-  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld2)
+  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6} f64 ^
+  cpu:ld2: load P ← ext → P : {feat:6, hidden:4} f64 ^
+  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld2)
 
 program train on chip[0..1]
-  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)
-  chip:ld1: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(pcie:mv1, chip:ld1, prep/cpu:m1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
+  chip:ld1: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(pcie:mv1, chip:ld1, prep/cpu:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y

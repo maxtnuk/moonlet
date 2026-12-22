@@ -60,35 +60,35 @@ fn near(got: &[f64], want: &[f64]) {
 fn matmul() {
     // two rows by two columns: [[1, 2], [3, 4]] · [[5, 6], [7, 8]]
     let (a, b) = (&[1.0, 2.0, 3.0, 4.0][..], &[5.0, 6.0, 7.0, 8.0][..]);
-    assert_eq!(alone("matmul a[i, k], b[k, j] contract=k", &[("a", "{i:2, k:2}", a), ("b", "{k:2, j:2}", b)], "{i:2, j:2}").unwrap(), [19.0, 22.0, 43.0, 50.0]);
+    assert_eq!(alone("matmul a[i, k], b[k, j] contract=k", &[("a", "{i:2, k:2} f64", a), ("b", "{k:2, j:2} f64", b)], "{i:2, j:2} f64").unwrap(), [19.0, 22.0, 43.0, 50.0]);
     // the summed axis is the first one of a and the last one of b
-    assert_eq!(alone("matmul a[k, i], b[j, k] contract=k", &[("a", "{k:2, i:2}", a), ("b", "{j:2, k:2}", b)], "{i:2, j:2}").unwrap(), [23.0, 31.0, 34.0, 46.0]);
+    assert_eq!(alone("matmul a[k, i], b[j, k] contract=k", &[("a", "{k:2, i:2} f64", a), ("b", "{j:2, k:2} f64", b)], "{i:2, j:2} f64").unwrap(), [23.0, 31.0, 34.0, 46.0]);
     // z is in both and stays: 1·5 + 2·7 and 3·6 + 4·8
-    assert_eq!(alone("matmul a[z, k], b[k, z] contract=k", &[("a", "{z:2, k:2}", a), ("b", "{k:2, z:2}", b)], "{z:2}").unwrap(), [19.0, 50.0]);
+    assert_eq!(alone("matmul a[z, k], b[k, z] contract=k", &[("a", "{z:2, k:2} f64", a), ("b", "{k:2, z:2} f64", b)], "{z:2} f64").unwrap(), [19.0, 50.0]);
     // both are summed: 1·5 + 2·7 + 3·6 + 4·8
-    assert_eq!(alone("matmul a[k, g], b[g, k] contract=k,g", &[("a", "{k:2, g:2}", a), ("b", "{g:2, k:2}", b)], "{}").unwrap(), [69.0]);
+    assert_eq!(alone("matmul a[k, g], b[g, k] contract=k,g", &[("a", "{k:2, g:2} f64", a), ("b", "{g:2, k:2} f64", b)], "{} f64").unwrap(), [69.0]);
     // nothing is summed along i and j: all products
-    assert_eq!(alone("matmul a[i, k], b[k, j] contract=k", &[("a", "{i:2, k:1}", &a[..2]), ("b", "{k:1, j:2}", &b[..2])], "{i:2, j:2}").unwrap(), [5.0, 6.0, 10.0, 12.0]);
+    assert_eq!(alone("matmul a[i, k], b[k, j] contract=k", &[("a", "{i:2, k:1} f64", &a[..2]), ("b", "{k:1, j:2} f64", &b[..2])], "{i:2, j:2} f64").unwrap(), [5.0, 6.0, 10.0, 12.0]);
 }
 
 #[test]
 fn mul_and_add() {
-    let (x, w) = (("x", "{t:2, h:3}", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]), ("w", "{h:3}", &[10.0, 20.0, 30.0][..]));
-    assert_eq!(alone("mul x[t, h], w[h]", &[x, w], "{t:2, h:3}").unwrap(), [10.0, 40.0, 90.0, 40.0, 100.0, 180.0]);
-    assert_eq!(alone("add x[t, h], w[h]", &[x, w], "{t:2, h:3}").unwrap(), [11.0, 22.0, 33.0, 14.0, 25.0, 36.0]);
+    let (x, w) = (("x", "{t:2, h:3} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]), ("w", "{h:3} f64", &[10.0, 20.0, 30.0][..]));
+    assert_eq!(alone("mul x[t, h], w[h]", &[x, w], "{t:2, h:3} f64").unwrap(), [10.0, 40.0, 90.0, 40.0, 100.0, 180.0]);
+    assert_eq!(alone("add x[t, h], w[h]", &[x, w], "{t:2, h:3} f64").unwrap(), [11.0, 22.0, 33.0, 14.0, 25.0, 36.0]);
     // the axes are in another order, and the result has that of the first operand
-    let v = ("v", "{h:3, t:2}", &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0][..]);
-    assert_eq!(alone("add x[t, h], v[h, t]", &[x, v], "{t:2, h:3}").unwrap(), [11.0, 32.0, 53.0, 24.0, 45.0, 66.0]);
+    let v = ("v", "{h:3, t:2} f64", &[10.0, 20.0, 30.0, 40.0, 50.0, 60.0][..]);
+    assert_eq!(alone("add x[t, h], v[h, t]", &[x, v], "{t:2, h:3} f64").unwrap(), [11.0, 32.0, 53.0, 24.0, 45.0, 66.0]);
     // no axis in common
-    let u = ("u", "{t:2}", &[1.0, 2.0][..]);
-    assert_eq!(alone("mul u[t], w[h]", &[u, w], "{t:2, h:3}").unwrap(), [10.0, 20.0, 30.0, 20.0, 40.0, 60.0]);
-    assert_eq!(alone("add w[h], w[h]", &[w], "{h:3}").unwrap(), [20.0, 40.0, 60.0]);
+    let u = ("u", "{t:2} f64", &[1.0, 2.0][..]);
+    assert_eq!(alone("mul u[t], w[h]", &[u, w], "{t:2, h:3} f64").unwrap(), [10.0, 20.0, 30.0, 20.0, 40.0, 60.0]);
+    assert_eq!(alone("add w[h], w[h]", &[w], "{h:3} f64").unwrap(), [20.0, 40.0, 60.0]);
 }
 
 #[test]
 fn silu() {
     // 1 / (1 + e⁻¹) = 0.7310585786300049, −2 / (1 + e²) = −0.2384058440442351
-    let y = alone("silu x[t]", &[("x", "{t:4}", &[0.0, 1.0, -2.0, -1000.0])], "{t:4}").unwrap();
+    let y = alone("silu x[t]", &[("x", "{t:4} f64", &[0.0, 1.0, -2.0, -1000.0])], "{t:4} f64").unwrap();
     near(&y, &[0.0, 0.7310585786300049, -0.2384058440442351, 0.0]);
 }
 
@@ -98,8 +98,8 @@ fn softmax() {
     let (a, b, c) = (0.09003057317038046, 0.24472847105479764, 0.6652409557748219);
     // along the first axis. 1000 would overflow without subtracting the largest value
     let x = [1.0, 1000.0, 2.0, 1001.0, 3.0, 1002.0];
-    near(&alone("softmax x[t, z] over=t", &[("x", "{t:3, z:2}", &x)], "{t:3, z:2}").unwrap(), &[a, a, b, b, c, c]);
-    near(&alone("softmax x[z, t] over=t", &[("x", "{z:2, t:3}", &[1.0, 2.0, 3.0, 5.0, 5.0, f64::NEG_INFINITY])], "{z:2, t:3}").unwrap(), &[a, b, c, 0.5, 0.5, 0.0]);
+    near(&alone("softmax x[t, z] over=t", &[("x", "{t:3, z:2} f64", &x)], "{t:3, z:2} f64").unwrap(), &[a, a, b, b, c, c]);
+    near(&alone("softmax x[z, t] over=t", &[("x", "{z:2, t:3} f64", &[1.0, 2.0, 3.0, 5.0, 5.0, f64::NEG_INFINITY])], "{z:2, t:3} f64").unwrap(), &[a, b, c, 0.5, 0.5, 0.0]);
 }
 
 #[test]
@@ -107,48 +107,48 @@ fn rmsnorm() {
     // the mean of 9 and 16 is 12.5, and √12.50001 = 3.535535320146017…; √1.00001 = 1.0000049999875…
     let x = [3.0, 4.0, 1.0, -1.0, 0.0, 0.0];
     let want = [0.8485277980128057, 1.1313703973504076, 0.9999950000374997, -0.9999950000374997, 0.0, 0.0];
-    near(&alone("rmsnorm x[t, h] over=h eps=1e-5", &[("x", "{t:3, h:2}", &x)], "{t:3, h:2}").unwrap(), &want);
+    near(&alone("rmsnorm x[t, h] over=h eps=1e-5", &[("x", "{t:3, h:2} f64", &x)], "{t:3, h:2} f64").unwrap(), &want);
     let turned = [3.0, 1.0, 0.0, 4.0, -1.0, 0.0];
-    near(&alone("rmsnorm x[h, t] over=h eps=1e-5", &[("x", "{h:2, t:3}", &turned)], "{h:2, t:3}").unwrap(), &[want[0], want[2], 0.0, want[1], want[3], 0.0]);
+    near(&alone("rmsnorm x[h, t] over=h eps=1e-5", &[("x", "{h:2, t:3} f64", &turned)], "{h:2, t:3} f64").unwrap(), &[want[0], want[2], 0.0, want[1], want[3], 0.0]);
     // the same from a sum of squares, 25, 2 and 0
-    let s = ("s", "{t:3}", &[25.0, 2.0, 0.0][..]);
-    near(&alone("rmsnorm_apply x[t, h], s[t] over=h n=2 eps=1e-5", &[("x", "{t:3, h:2}", &x), s], "{t:3, h:2}").unwrap(), &want);
+    let s = ("s", "{t:3} f64", &[25.0, 2.0, 0.0][..]);
+    near(&alone("rmsnorm_apply x[t, h], s[t] over=h n=2 eps=1e-5", &[("x", "{t:3, h:2} f64", &x), s], "{t:3, h:2} f64").unwrap(), &want);
     // 1, 2 and 3, divided by √(14/3 + 0.00001) = 2.160249214018…
-    let (x, s) = (("x", "{h:3}", &[1.0, 2.0, 3.0][..]), ("s", "{}", &[14.0][..]));
-    near(&alone("rmsnorm_apply x[h], s[] over=h n=3 eps=1e-5", &[x, s], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
-    near(&alone("rmsnorm x[h] over=h eps=1e-5", &[x], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+    let (x, s) = (("x", "{h:3} f64", &[1.0, 2.0, 3.0][..]), ("s", "{} f64", &[14.0][..]));
+    near(&alone("rmsnorm_apply x[h], s[] over=h n=3 eps=1e-5", &[x, s], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+    near(&alone("rmsnorm x[h] over=h eps=1e-5", &[x], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
 }
 
 /// The number of the line counts. The mean of 0, 0, 3 and 1 with their squares 9 and 1 is 2.5.
 #[test]
 fn rmsnorm_adds_the_number_of_the_line() {
-    let (x, s) = (("x", "{h:4}", &[0.0, 0.0, 3.0, 1.0][..]), ("s", "{}", &[10.0][..]));
+    let (x, s) = (("x", "{h:4} f64", &[0.0, 0.0, 3.0, 1.0][..]), ("s", "{} f64", &[10.0][..]));
     // √6.25 = 2.5, √2.5 = 1.5811388300841898, √2.500001 = 1.5811391463119242
     for (eps, size) in [("3.75", 2.5), ("0", 1.5811388300841898), ("1e-6", 1.5811391463119242)] {
         let want = [0.0, 0.0, 3.0 / size, 1.0 / size];
-        near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4}").unwrap(), &want);
-        near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4}").unwrap(), &want);
+        near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4} f64").unwrap(), &want);
+        near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4} f64").unwrap(), &want);
     }
-    let zeros = ("x", "{h:2}", &[0.0, 0.0][..]);
-    assert_eq!(alone("rmsnorm x[h] over=h eps=1e-300", &[zeros], "{h:2}").unwrap(), [0.0, 0.0]);
-    assert!(alone("rmsnorm x[h] over=h eps=0", &[zeros], "{h:2}").unwrap().iter().all(|y| y.is_nan()));
+    let zeros = ("x", "{h:2} f64", &[0.0, 0.0][..]);
+    assert_eq!(alone("rmsnorm x[h] over=h eps=1e-300", &[zeros], "{h:2} f64").unwrap(), [0.0, 0.0]);
+    assert!(alone("rmsnorm x[h] over=h eps=0", &[zeros], "{h:2} f64").unwrap().iter().all(|y| y.is_nan()));
 }
 
 #[test]
 fn rotate_half() {
-    let y = alone("rotate_half x[t, z] axis=t", &[("x", "{t:4, z:2}", &[1.0, 10.0, 2.0, 20.0, 3.0, 30.0, 4.0, 40.0])], "{t:4, z:2}").unwrap();
+    let y = alone("rotate_half x[t, z] axis=t", &[("x", "{t:4, z:2} f64", &[1.0, 10.0, 2.0, 20.0, 3.0, 30.0, 4.0, 40.0])], "{t:4, z:2} f64").unwrap();
     assert_eq!(y, [-3.0, -30.0, -4.0, -40.0, 1.0, 10.0, 2.0, 20.0]);
     // PM3 forbids an odd size, so it is put into the program by hand
-    let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} ^  after(chip:ld1)\n  return y\n");
+    let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} f64 ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} f64 ^  after(chip:ld1)\n  return y\n");
     let p = DeviceProgram::parse("p0.prog", &text.replace("t:4", "t:3")).unwrap();
     assert_eq!(unsupported(&p, 0, &Cpu), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
 }
 
 #[test]
 fn rename() {
-    assert_eq!(alone("rename x[t, h] h→k", &[("x", "{t:2, h:2}", &[1.0, 2.0, 3.0, 4.0])], "{t:2, k:2}").unwrap(), [1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(alone("rename x[t, h] h→k", &[("x", "{t:2, h:2} f64", &[1.0, 2.0, 3.0, 4.0])], "{t:2, k:2} f64").unwrap(), [1.0, 2.0, 3.0, 4.0]);
     // split never writes a range condition into a program, so it is put there by hand
-    let text = program(1, "  chip:ld1: load x ← ext → x : {t:2} ^\n  chip:m1: rename x[t] t→k → y : {k:2} ^  after(chip:ld1)\n  return y\n");
+    let text = program(1, "  chip:ld1: load x ← ext → x : {t:2} f64 ^\n  chip:m1: rename x[t] t→k → y : {k:2} f64 ^  after(chip:ld1)\n  return y\n");
     let ranged = text.replace("rename x[t] t→k", "rename x[t] {t → k:t ≤ t}");
     assert_ne!(text, ranged);
     let p = DeviceProgram::parse("p0.prog", &ranged).unwrap();
@@ -157,8 +157,8 @@ fn rename() {
 
 #[test]
 fn lookup() {
-    let table = ("table", "{row:3, h:2}", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
-    let look = |ids: &[f64]| alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2}", ids)], "{z:2, t:2, h:2}");
+    let table = ("table", "{row:3, h:2} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
+    let look = |ids: &[f64]| alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2} f64", ids)], "{z:2, t:2, h:2} f64");
     assert_eq!(look(&[2.0, 0.0, 0.0, 1.0]).unwrap(), [5.0, 6.0, 1.0, 2.0, 1.0, 2.0, 3.0, 4.0]);
     for (id, why) in [(0.5, "0.5, which is not an integer"), (f64::NAN, "NaN, which is not an integer"), (3.0, "3, which is not a row of the table, which has 3 of them, counted from 0"), (-1.0, "-1, which is not a row")] {
         let e = look(&[2.0, 0.0, id, 7.0]).unwrap_err();
@@ -169,10 +169,10 @@ fn lookup() {
 /// Rows of another device are 0, and an id is counted in the whole table.
 #[test]
 fn a_table_that_is_split() {
-    let lines = "  chip:ld1: load table ← ext → table : {row:3} ^
-  chip:pd1: pad table axis=row 3→4 value=0 → table.pd : {row:3▹4{0}/chip}  after(chip:ld1)
-  chip:ld2: load ids ← ext → ids : {t:4} ^
-  chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y : {t:4} +chip  after(chip:ld2, chip:pd1)
+    let lines = "  chip:ld1: load table ← ext → table : {row:3} f64 ^
+  chip:pd1: pad table axis=row 3→4 value=0 → table.pd : {row:3▹4{0}/chip} f64  after(chip:ld1)
+  chip:ld2: load ids ← ext → ids : {t:4} f64 ^
+  chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
   return y
 ";
     let table = Tensor::new(vec![3], vec![5.0, 6.0, 7.0]);
@@ -186,11 +186,11 @@ fn a_table_that_is_split() {
 /// Each device reads its own part of a value that it has whole, and an error names the cell of the whole value.
 #[test]
 fn operands_that_are_cut_when_they_are_read() {
-    let lines = |op: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} ^\n  chip:ld2: load b ← ext → b : {{t:4/chip}}\n  chip:e1: {op} → y : {{t:4/chip}}  after(chip:ld1, chip:ld2)\n  return y\n");
+    let lines = |op: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} f64 ^\n  chip:ld2: load b ← ext → b : {{t:4/chip}} f64\n  chip:e1: {op} → y : {{t:4/chip}} f64  after(chip:ld1, chip:ld2)\n  return y\n");
     let (x, b) = (Tensor::new(vec![4], vec![1.0, 2.0, 3.0, 4.0]), Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 9.0]));
     let y = run(2, &lines("add x[t/chip], b[t/chip]"), &[("x", &x), ("b", &b)]).unwrap();
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 3.0][..], &[5.0, 13.0][..]));
-    let table = "  chip:ld1: load x ← ext → x : {row:4} ^\n  chip:ld2: load b ← ext → b : {t:4/chip}\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip}  after(chip:ld1, chip:ld2)\n  return y\n";
+    let table = "  chip:ld1: load x ← ext → x : {row:4} f64 ^\n  chip:ld2: load b ← ext → b : {t:4/chip} f64\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)\n  return y\n";
     let e = run(2, table, &[("x", &x), ("b", &b)]).unwrap_err();
     assert!(e.starts_with("the cell [3] of b is 9, which is not a row"), "{e}");
 }
@@ -201,10 +201,10 @@ fn operands_that_are_cut_when_they_are_read() {
 fn sumsq() {
     let x = Tensor::new(vec![2, 4], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     let sum = |lines: &str, devices| run(devices, lines, &[("x", &x)]).unwrap();
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip}\n  chip:e1: sumsq x[t, h/chip] over=h → y : {t:2} +chip  after(chip:ld1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y : {t:2} f64 +chip  after(chip:ld1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[5.0, 61.0][..], &[25.0, 113.0][..]));
     // the first axis
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4}\n  chip:e1: sumsq x[t/chip, h] over=t → y : {h:4} +chip  after(chip:ld1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y : {h:4} f64 +chip  after(chip:ld1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 4.0, 9.0, 16.0][..], &[25.0, 36.0, 49.0, 64.0][..]));
 }
 
@@ -227,10 +227,10 @@ fn padded_cells_stay_0() {
     ] {
         let z = if op.starts_with("lookup") { "z" } else { "t" };
         let lines = |devices: &str, op: &str, pad: bool| {
-            let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} ^\n");
+            let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} f64 ^\n");
             let (h, last) = if pad { ("h:5▹8{0}/chip", "pd1") } else { ("h:5", "ld2") };
-            let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}}  after(chip:ld2)\n") } else { String::new() };
-            format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}}{devices}  after(chip:ld1, chip:{last})\n  return y\n")
+            let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} f64  after(chip:ld2)\n") } else { String::new() };
+            format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
         };
         let inputs = [("x", x), ("b", first)];
         let want = run(1, &lines(" ^", &op.replace(".pd", "").replace("/chip", ""), false), &inputs).unwrap().remove(0);

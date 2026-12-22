@@ -7,31 +7,32 @@ use moonlet::*;
 
 /// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
 const LINES: &[(&str, &[&str])] = &[
-    ("chip:i: load x ← ext → x : {tok:8} ^", &[]),
-    ("ib:i: send x group=node from=0 to=1 → y : {tok:8} ^chip @node:1", &["{tok:8} ^chip @node:0"]),
-    ("pcie:i: move x from=prep → y : {tok:8} ^", &[]),
-    ("nvswitch:i: all_reduce x group=chip op=sum → y : {tok:8} ^", &["{tok:8} +chip"]),
-    ("sw.node:i: switch_reduce x group=chip op=sum → y : {tok:8} ^", &["{tok:8} +chip"]),
-    ("nvswitch:i: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} ^", &["{tok:8/chip}"]),
-    ("nvswitch:i: scatter x group=chip root=0 axis=tok order=[0 1] → y : {tok:8/chip}", &["{tok:8} @chip:0"]),
-    ("nvswitch:i: broadcast x group=chip root=0 → y : {tok:8} ^", &["{tok:8} @chip:0"]),
-    ("chip:i: matmul x[a, b/chip], y[b/chip, c] contract=b → z : {a:4, c:4} +chip", &["{a:4, b:4/chip}", "{b:4/chip, c:4}"]),
-    ("chip:i: mul x[a], y[a] → z : {a:4} ^", &["{a:4} ^", "{a:4} ^"]),
-    ("chip:i: add x[a], y[a] → z : {a:4} ^", &["{a:4} ^", "{a:4} ^"]),
-    ("chip:i: silu x[a] → z : {a:4} ^", &["{a:4} ^"]),
-    ("chip:i: softmax x[a] over=a → z : {a:4} ^", &["{a:4} ^"]),
-    ("chip:i: rmsnorm x[a] over=a eps=1e-5 → z : {a:4} ^", &["{a:4} ^"]),
-    ("chip:i: rotate_half x[a] axis=a → z : {a:4} ^", &["{a:4} ^"]),
-    ("chip:i: sumsq x[a, b/chip] over=b → z : {a:4} +chip", &["{a:4, b:4/chip}"]),
-    ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 eps=1e-5 → z : {a:4, b:4/chip}", &["{a:4, b:4/chip}", "{a:4} ^"]),
-    ("chip:i: rename x[a] a→b → z : {b:4} ^", &["{a:4} ^"]),
-    ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} ^", &["{a:4, b:4} ^", "{c:2} ^"]),
-    ("chip:i: pad x axis=a 4→6 value=0 → z : {a:4▹6{0}} ^", &["{a:4} ^"]),
-    ("chip:i: trim x axis=a → z : {a:4} ^", &["{a:4▹6{0}} ^"]),
+    ("chip:i: load x ← ext → x : {tok:8} f64 ^", &[]),
+    ("ib:i: send x group=node from=0 to=1 → y : {tok:8} f64 ^chip @node:1", &["{tok:8} f64 ^chip @node:0"]),
+    ("pcie:i: move x from=prep → y : {tok:8} f64 ^", &[]),
+    ("nvswitch:i: all_reduce x group=chip op=sum → y : {tok:8} f64 ^", &["{tok:8} f64 +chip"]),
+    ("sw.node:i: switch_reduce x group=chip op=sum → y : {tok:8} f64 ^", &["{tok:8} f64 +chip"]),
+    ("nvswitch:i: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} f64 ^", &["{tok:8/chip} f64"]),
+    ("nvswitch:i: scatter x group=chip root=0 axis=tok order=[0 1] → y : {tok:8/chip} f64", &["{tok:8} f64 @chip:0"]),
+    ("nvswitch:i: broadcast x group=chip root=0 → y : {tok:8} f64 ^", &["{tok:8} f64 @chip:0"]),
+    ("chip:i: matmul x[a, b/chip], y[b/chip, c] contract=b → z : {a:4, c:4} f64 +chip", &["{a:4, b:4/chip} f64", "{b:4/chip, c:4} f64"]),
+    ("chip:i: mul x[a], y[a] → z : {a:4} f64 ^", &["{a:4} f64 ^", "{a:4} f64 ^"]),
+    ("chip:i: add x[a], y[a] → z : {a:4} f64 ^", &["{a:4} f64 ^", "{a:4} f64 ^"]),
+    ("chip:i: convert x[a] → z : {a:4} bf16 ^", &["{a:4} f64 ^"]),
+    ("chip:i: silu x[a] → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: softmax x[a] over=a → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: rmsnorm x[a] over=a eps=1e-5 → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: rotate_half x[a] axis=a → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: sumsq x[a, b/chip] over=b → z : {a:4} f64 +chip", &["{a:4, b:4/chip} f64"]),
+    ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 eps=1e-5 → z : {a:4, b:4/chip} f64", &["{a:4, b:4/chip} f64", "{a:4} f64 ^"]),
+    ("chip:i: rename x[a] a→b → z : {b:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} f64 ^", &["{a:4, b:4} f64 ^", "{c:2} f64 ^"]),
+    ("chip:i: pad x axis=a 4→6 value=0 → z : {a:4▹6{0}} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: trim x axis=a → z : {a:4} f64 ^", &["{a:4▹6{0}} f64 ^"]),
 ];
 
 fn levels() -> Levels {
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} ^\n  return x\n";
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8} f64 ^\n  return x\n";
     System::parse("t", text).unwrap().levels().unwrap()
 }
 
@@ -117,18 +118,18 @@ fn a_collective_can_be_registered() {
     register(product("test_product")).unwrap();
     register(product("test_product")).unwrap(); // the same again
     let system = |binary: &str, x: &str, level: &str, y: &str| {
-        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load W ← ext → W : {{a:4, b:4/chip}}\n  chip:q1: sumsq W[a, b/chip] over=b → x : {x}  after(chip:ld1)\n  {binary}:p1: test_product x group={level} → y : {y}  after(chip:q1)\n  return y\n")
+        format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load W ← ext → W : {{a:4, b:4/chip}} f64\n  chip:q1: sumsq W[a, b/chip] over=b → x : {x}  after(chip:ld1)\n  {binary}:p1: test_product x group={level} → y : {y}  after(chip:q1)\n  return y\n")
     };
     let found = |text: String| {
         let s = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(s.to_string(), text);
         verify::verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
     };
-    assert_eq!(found(system("nvswitch", "{a:4} +chip", "chip", "{a:4} ^")), [""; 0]);
+    assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 ^")), [""; 0]);
     // the default answers: the link of the level, the owner of the input, and names that the topology has
-    assert_eq!(found(system("chip", "{a:4} +chip", "chip", "{a:4} ^")), ["L5"]);
-    assert_eq!(found(system("nvswitch", "{a:4} +chip", "chip", "{a:4} +chip")), ["OP2"]);
-    assert_eq!(found(system("nvswitch", "{a:4} +chip", "pod", "{a:4} ^")), ["AR1", "L1"]);
+    assert_eq!(found(system("chip", "{a:4} f64 +chip", "chip", "{a:4} f64 ^")), ["L5"]);
+    assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 +chip")), ["OP2"]);
+    assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "pod", "{a:4} f64 ^")), ["AR1", "L1"]);
 }
 
 /// One device, written in Rust and not as a definition.
@@ -190,7 +191,7 @@ fn tables_do_not_affect_each_other() {
     };
     let (free, whole) = (table("test_own x{*, a} → {*, a} keep a"), table("test_own x{*, a} → {*, a} whole a"));
     shared(&free);
-    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip}\n  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip}  after(chip:ld1)\n  return y\n";
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip} f64  after(chip:ld1)\n  return y\n";
     let violations = |t: &Instructions| (0..50).map(|_| verify::verify_system(&System::parse_with("t", text, t).unwrap()).unwrap().violations.len()).collect::<Vec<_>>();
     let (a, b) = std::thread::scope(|s| {
         let (a, b) = (s.spawn(|| violations(&free)), s.spawn(|| violations(&whole)));

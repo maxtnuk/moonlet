@@ -7,7 +7,7 @@ use moonlet_cpu::Cpu;
 use moonlet_runtime::{check_rules, random, Outcome};
 
 // silu on 4 × 6 cells: splitting it over devices changes nothing
-let input = ("{tok:4, hidden:6}".parse().unwrap(), random(&[4, 6], 1));
+let input = ("{tok:4, hidden:6} f64".parse().unwrap(), random(&[4, 6], 1));
 let tried = check_rules(&"silu x[tok, hidden]".parse().unwrap(), &[input], &Cpu).unwrap();
 assert!(tried.iter().all(|t| t.outcome == Outcome::Same));
 ```

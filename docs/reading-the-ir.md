@@ -13,10 +13,10 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -24,7 +24,7 @@ program
 |---|---|
 | `level chip device` | The things that compute are called `chip`. |
 | `level node = chip × 2  nvswitch bw=900` | A node has two chips, joined by `nvswitch` links of 900 GB/s in each direction. |
-| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}` | Every chip reads its own piece of `x` from outside. `x` has 8 × 4 cells in total. `/chip` means that `hidden` is split over the chips, so each chip holds 8 × 2 cells. |
+| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64` | Every chip reads its own piece of `x` from outside. `x` has 8 × 4 cells in total. `/chip` means that `hidden` is split over the chips, so each chip holds 8 × 2 cells. |
 | `chip:ld2: load W …` | The same for `W`: each chip holds 2 of the 4 rows. |
 | `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | Every chip multiplies its pieces and sums over the part of `hidden` that it has. The result has the full shape, but it is only a part of the sum. `+chip` says so: adding over the chips gives the real value. `after(…)` says that both loads must have finished. |
 | `nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
@@ -33,13 +33,14 @@ program
 ## The parts of a line
 
 ```text
-chip   :  m1  :  matmul x[…], W[…] contract=hidden  →  y.p  :  {tok:8, ffn:16} +chip   after(chip:ld1, chip:ld2)
+chip   :  m1  :  matmul x[…], W[…] contract=hidden  →  y.p  :  {tok:8, ffn:16} f64 +chip   after(chip:ld1, chip:ld2)
 binary    id     instruction                           name    type: sizes, and state  what it waits for
 ```
 
 - **Binary**: the part of the machine that does it. This is the device that computes (`chip`) or a kind of link (`nvswitch`, `ib`). The names come from the topology and [can be any](getting-started.md#the-names-are-yours).
 - **Instruction**: what is done, with the names of its operands and with settings such as `contract=hidden`. A setting can be a number: `rmsnorm x[tok, hidden] over=hidden eps=1e-5` adds 10⁻⁵ to the mean, so that a line of zeros is not divided by 0.
 - **Sizes** are those of the whole value, not of the piece on one device.
+- **Element type**: how a cell is stored, here `f64`. It is always written, and only the instruction `convert` changes it ([SPEC 3.8](../SPEC.md#38-element-types)).
 - **`after`** is the only thing that orders the program. The order of the lines has no meaning. A line that reads a value must wait, directly or through others, for the line that makes it.
 
 ## States
@@ -53,7 +54,7 @@ The type of a value says what each device has of it. There are four marks:
 | `^` | the whole value, the same on every chip | it is whole |
 | `@node:0` | something only if it is in node 0 | move it to others: `send` |
 
-- With several levels, a value can have a mark for each: `{tok:8/node, ffn:16} +chip` is divided over the nodes, and within a node it is a partial sum.
+- With several levels, a value can have a mark for each: `{tok:8/node, ffn:16} f64 +chip` is divided over the nodes, and within a node it is a partial sum.
 - `^chip` is a copy on every chip of a node. A single `^` means every device.
 - `hidden:4/(node·chip)` divides one axis over both levels. The first one counts most: node 0 has the first half.
 - `ffn:16▹18{0}` is an axis with 16 entries, padded with zeros to 18 so that it can be divided by 3.
@@ -75,8 +76,8 @@ In [`matmul-2-chips-broken.system.moonlet`](../examples/matmul-2-chips-broken.sy
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
-  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
+  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```
 

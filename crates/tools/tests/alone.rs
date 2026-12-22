@@ -68,9 +68,9 @@ fn a_recording_must_fit() {
     assert!(code == 1 && out.contains("device 1: nvswitch:ar1: ") && out.contains("nvswitch.ar1.npy: No such file"), "{out}");
     let head = dir.join("recording/device1/recording.txt");
     let text = std::fs::read_to_string(&head).unwrap();
-    std::fs::write(&head, text.replace("fnv1a64:8", "fnv1a64:9")).unwrap();
+    std::fs::write(&head, text.replace("fnv1a64:", "fnv1a64:9")).unwrap();
     let (code, out) = replay(&dir, 1);
-    assert!(code == 1 && out.contains("is not a recording of device 1 of the system fnv1a64:8"), "{out}");
+    assert!(code == 1 && out.contains("is not a recording of device 1 of the system fnv1a64:"), "{out}");
     std::fs::remove_file(&head).unwrap();
     let (code, out) = replay(&dir, 1);
     assert!(code == 1 && out.contains("no complete recording of device 1"), "{out}");

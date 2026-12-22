@@ -4,9 +4,9 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  chip:ld1: load W ← ext → W : {hidden:8/(node·chip), ffn:16}
-  chip:ld2: load x ← ext → x : {tok:12, hidden:8/(node·chip)}
-  chip:m1: matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn] contract=hidden → y.p : {tok:12, ffn:16} +node +chip  after(chip:ld2, chip:ld1)
-  nvswitch:rs1: reduce_scatter y.p group=chip axis=ffn op=sum → y.c : {tok:12, ffn:16/chip} +node  after(chip:m1)
-  ib:rs2: reduce_scatter y.c group=node axis=tok op=sum → y : {tok:12/node, ffn:16/chip}  after(nvswitch:rs1)
+  chip:ld1: load W ← ext → W : {hidden:8/(node·chip), ffn:16} f64
+  chip:ld2: load x ← ext → x : {tok:12, hidden:8/(node·chip)} f64
+  chip:m1: matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn] contract=hidden → y.p : {tok:12, ffn:16} f64 +node +chip  after(chip:ld2, chip:ld1)
+  nvswitch:rs1: reduce_scatter y.p group=chip axis=ffn op=sum → y.c : {tok:12, ffn:16/chip} f64 +node  after(chip:m1)
+  ib:rs2: reduce_scatter y.c group=node axis=tok op=sum → y : {tok:12/node, ffn:16/chip} f64  after(nvswitch:rs1)
   return y

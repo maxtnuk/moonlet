@@ -4,70 +4,70 @@ divided: ffn:32/chip
 layers: layer over node, 1·2 each
 
 model
-  ids : {tok:4} ^ @node:0
+  ids : {tok:4} f64 ^ @node:0
       input: the placement divides none of its axes
       on node:0: only these read it
-  E : {vocab:32/chip, hidden:16} ^node @node:0
+  E : {vocab:32/chip, hidden:16} f64 ^node @node:0
       input: the placement divides vocab over chip
       on node:0: only these read it
-  w1 : {layer:3, hidden:16} ^
+  w1 : {layer:3, hidden:16} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  w2 : {layer:3, hidden:16} ^
+  w2 : {layer:3, hidden:16} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  Wq : {layer:3, hidden:16, kv:8, g:4, hd:4} ^
+  Wq : {layer:3, hidden:16, kv:8, g:4, hd:4} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  Wk : {layer:3, hidden:16, kv:8, hd:4} ^
+  Wk : {layer:3, hidden:16, kv:8, hd:4} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  Wv : {layer:3, hidden:16, kv:8, hd:4} ^
+  Wv : {layer:3, hidden:16, kv:8, hd:4} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  Wo : {layer:3, kv:8, g:4, hd:4, hidden:16} ^
+  Wo : {layer:3, kv:8, g:4, hd:4, hidden:16} f64 ^
       input: the placement divides none of its axes
       each device loads the entries for its own layers of layer
-  Wg : {layer:3, hidden:16, ffn:32/chip} ^node
+  Wg : {layer:3, hidden:16, ffn:32/chip} f64 ^node
       input: the placement divides ffn over chip
       each device loads the entries for its own layers of layer
-  Wu : {layer:3, hidden:16, ffn:32/chip} ^node
+  Wu : {layer:3, hidden:16, ffn:32/chip} f64 ^node
       input: the placement divides ffn over chip
       each device loads the entries for its own layers of layer
-  Wd : {layer:3, ffn:32/chip, hidden:16} ^node
+  Wd : {layer:3, ffn:32/chip, hidden:16} f64 ^node
       input: the placement divides ffn over chip
       each device loads the entries for its own layers of layer
-  cos : {tok:4, hd:4} ^
+  cos : {tok:4, hd:4} f64 ^
       input: the placement divides none of its axes
       on all devices: it is read in several places
-  sin : {tok:4, hd:4} ^
+  sin : {tok:4, hd:4} f64 ^
       input: the placement divides none of its axes
       on all devices: it is read in several places
-  wn : {hidden:16} ^ @node:1
+  wn : {hidden:16} f64 ^ @node:1
       input: the placement divides none of its axes
       on node:1: only these read it
-  W_lm : {hidden:16, vocab:32/chip} ^node @node:1
+  W_lm : {hidden:16, vocab:32/chip} f64 ^node @node:1
       input: the placement divides vocab over chip
       on node:1: only these read it
-  embed : {tok:4, hidden:16} ^ @node:0
+  embed : {tok:4, hidden:16} f64 ^ @node:0
       lookup E[vocab/chip, hidden], ids[tok] axis=vocab
       vocab is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
       on node:0: only these read it
-  last : {tok:4, hidden:16} ^ @node:1
+  last : {tok:4, hidden:16} f64 ^ @node:1
       block, 3 times over layer, from embed; every layer gives what it gets
       layer 0: on node:0
       layers 1 to 2: on node:1
       layer 1 reads the result of layer 0: send from node:0 to node:1
       on node:1: where layer 2 is
-  xn : {tok:4, hidden:16} ^ @node:1
+  xn : {tok:4, hidden:16} f64 ^ @node:1
       rmsnorm last[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
       on node:1: where last is
-  norm : {tok:4, hidden:16} ^ @node:1
+  norm : {tok:4, hidden:16} f64 ^ @node:1
       mul xn[tok, hidden], wn[hidden]
       nothing that it reads is divided
       on node:1: where xn is
-  model : {tok:4, vocab:32/chip} ^node @node:1
+  model : {tok:4, vocab:32/chip} f64 ^node @node:1
       matmul norm[tok, hidden], W_lm[hidden, vocab/chip] contract=hidden
       vocab stays divided over chip, as in W_lm
       on node:1: where norm is
@@ -75,112 +75,112 @@ model
   return model
 
 block
-  x : {tok:4, hidden:16} ^
+  x : {tok:4, hidden:16} f64 ^
       input, as where it is called
-  w1 : {hidden:16} ^
+  w1 : {hidden:16} f64 ^
       input, as where it is called
-  w2 : {hidden:16} ^
+  w2 : {hidden:16} f64 ^
       input, as where it is called
-  Wq : {hidden:16, kv:8, g:4, hd:4} ^
+  Wq : {hidden:16, kv:8, g:4, hd:4} f64 ^
       input, as where it is called
-  Wk : {hidden:16, kv:8, hd:4} ^
+  Wk : {hidden:16, kv:8, hd:4} f64 ^
       input, as where it is called
-  Wv : {hidden:16, kv:8, hd:4} ^
+  Wv : {hidden:16, kv:8, hd:4} f64 ^
       input, as where it is called
-  Wo : {kv:8, g:4, hd:4, hidden:16} ^
+  Wo : {kv:8, g:4, hd:4, hidden:16} f64 ^
       input, as where it is called
-  Wg : {hidden:16, ffn:32/chip} ^node
+  Wg : {hidden:16, ffn:32/chip} f64 ^node
       input, as where it is called
-  Wu : {hidden:16, ffn:32/chip} ^node
+  Wu : {hidden:16, ffn:32/chip} f64 ^node
       input, as where it is called
-  Wd : {ffn:32/chip, hidden:16} ^node
+  Wd : {ffn:32/chip, hidden:16} f64 ^node
       input, as where it is called
-  cos : {tok:4, hd:4} ^
+  cos : {tok:4, hd:4} f64 ^
       input, as where it is called
-  sin : {tok:4, hd:4} ^
+  sin : {tok:4, hd:4} f64 ^
       input, as where it is called
-  xn : {tok:4, hidden:16} ^
+  xn : {tok:4, hidden:16} f64 ^
       rmsnorm x[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
-  input_layernorm : {tok:4, hidden:16} ^
+  input_layernorm : {tok:4, hidden:16} f64 ^
       mul xn[tok, hidden], w1[hidden]
       nothing that it reads is divided
-  q_proj : {tok:4, kv:8, g:4, hd:4} ^
+  q_proj : {tok:4, kv:8, g:4, hd:4} f64 ^
       matmul input_layernorm[tok, hidden], Wq[hidden, kv, g, hd] contract=hidden
       nothing that it reads is divided
-  k_proj : {tok:4, kv:8, hd:4} ^
+  k_proj : {tok:4, kv:8, hd:4} f64 ^
       matmul input_layernorm[tok, hidden], Wk[hidden, kv, hd] contract=hidden
       nothing that it reads is divided
-  v_proj : {tok:4, kv:8, hd:4} ^
+  v_proj : {tok:4, kv:8, hd:4} f64 ^
       matmul input_layernorm[tok, hidden], Wv[hidden, kv, hd] contract=hidden
       nothing that it reads is divided
-  q_rot : {tok:4, kv:8, g:4, hd:4} ^
+  q_rot : {tok:4, kv:8, g:4, hd:4} f64 ^
       rotate_half q_proj[tok, kv, g, hd] axis=hd
       nothing that it reads is divided
-  q_c : {tok:4, kv:8, g:4, hd:4} ^
+  q_c : {tok:4, kv:8, g:4, hd:4} f64 ^
       mul q_proj[tok, kv, g, hd], cos[tok, hd]
       nothing that it reads is divided
-  q_s : {tok:4, kv:8, g:4, hd:4} ^
+  q_s : {tok:4, kv:8, g:4, hd:4} f64 ^
       mul q_rot[tok, kv, g, hd], sin[tok, hd]
       nothing that it reads is divided
-  q_rope : {tok:4, kv:8, g:4, hd:4} ^
+  q_rope : {tok:4, kv:8, g:4, hd:4} f64 ^
       add q_c[tok, kv, g, hd], q_s[tok, kv, g, hd]
       nothing that it reads is divided
-  k_rot : {tok:4, kv:8, hd:4} ^
+  k_rot : {tok:4, kv:8, hd:4} f64 ^
       rotate_half k_proj[tok, kv, hd] axis=hd
       nothing that it reads is divided
-  k_c : {tok:4, kv:8, hd:4} ^
+  k_c : {tok:4, kv:8, hd:4} f64 ^
       mul k_proj[tok, kv, hd], cos[tok, hd]
       nothing that it reads is divided
-  k_s : {tok:4, kv:8, hd:4} ^
+  k_s : {tok:4, kv:8, hd:4} f64 ^
       mul k_rot[tok, kv, hd], sin[tok, hd]
       nothing that it reads is divided
-  k_rope : {tok:4, kv:8, hd:4} ^
+  k_rope : {tok:4, kv:8, hd:4} f64 ^
       add k_c[tok, kv, hd], k_s[tok, kv, hd]
       nothing that it reads is divided
-  k : {t:4, kv:8, hd:4} ^
+  k : {t:4, kv:8, hd:4} f64 ^
       rename k_rope[tok, kv, hd] tok→t
       nothing that it reads is divided
-  v : {t:4, kv:8, hd:4} ^
+  v : {t:4, kv:8, hd:4} f64 ^
       rename v_proj[tok, kv, hd] tok→t
       nothing that it reads is divided
-  scores : {tok:4, kv:8, g:4, t:4} ^
+  scores : {tok:4, kv:8, g:4, t:4} f64 ^
       matmul q_rope[tok, kv, g, hd], k[t, kv, hd] contract=hd
       nothing that it reads is divided
-  probs : {tok:4, kv:8, g:4, t:4} ^
+  probs : {tok:4, kv:8, g:4, t:4} f64 ^
       softmax scores[tok, kv, g, t] over=t
       nothing that it reads is divided
-  attn : {tok:4, kv:8, g:4, hd:4} ^
+  attn : {tok:4, kv:8, g:4, hd:4} f64 ^
       matmul probs[tok, kv, g, t], v[t, kv, hd] contract=t
       nothing that it reads is divided
-  o_proj : {tok:4, hidden:16} ^
+  o_proj : {tok:4, hidden:16} f64 ^
       matmul attn[tok, kv, g, hd], Wo[kv, g, hd, hidden] contract=kv,g,hd
       nothing that it reads is divided
-  residual1 : {tok:4, hidden:16} ^
+  residual1 : {tok:4, hidden:16} f64 ^
       add x[tok, hidden], o_proj[tok, hidden]
       nothing that it reads is divided
-  xn2 : {tok:4, hidden:16} ^
+  xn2 : {tok:4, hidden:16} f64 ^
       rmsnorm residual1[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
-  post_attention_layernorm : {tok:4, hidden:16} ^
+  post_attention_layernorm : {tok:4, hidden:16} f64 ^
       mul xn2[tok, hidden], w2[hidden]
       nothing that it reads is divided
-  gate_proj : {tok:4, ffn:32/chip} ^node
+  gate_proj : {tok:4, ffn:32/chip} f64 ^node
       matmul post_attention_layernorm[tok, hidden], Wg[hidden, ffn/chip] contract=hidden
       ffn stays divided over chip, as in Wg
-  up_proj : {tok:4, ffn:32/chip} ^node
+  up_proj : {tok:4, ffn:32/chip} f64 ^node
       matmul post_attention_layernorm[tok, hidden], Wu[hidden, ffn/chip] contract=hidden
       ffn stays divided over chip, as in Wu
-  act : {tok:4, ffn:32/chip} ^node
+  act : {tok:4, ffn:32/chip} f64 ^node
       silu gate_proj[tok, ffn/chip]
       ffn stays divided over chip, as in gate_proj
-  mlp : {tok:4, ffn:32/chip} ^node
+  mlp : {tok:4, ffn:32/chip} f64 ^node
       mul act[tok, ffn/chip], up_proj[tok, ffn/chip]
       ffn stays divided over chip, as in act
-  down_proj : {tok:4, hidden:16} ^
+  down_proj : {tok:4, hidden:16} f64 ^
       matmul mlp[tok, ffn/chip], Wd[ffn/chip, hidden] contract=ffn
       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
-  residual2 : {tok:4, hidden:16} ^
+  residual2 : {tok:4, hidden:16} f64 ^
       add residual1[tok, hidden], down_proj[tok, hidden]
       nothing that it reads is divided
   return residual2

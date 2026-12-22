@@ -1,6 +1,8 @@
 //! Splitting, joining, and folders that `join` must reject.
 
-use moonlet_split::{join, split, Files, Fingerprint};
+use moonlet::dtype::{DType, Precision};
+use moonlet::ops::Instructions;
+use moonlet_split::{join, join_with, split, split_with, Files, Fingerprint};
 
 const TWO_CHIPS: &str = include_str!("../../../../examples/matmul-2-chips.system.moonlet");
 
@@ -12,14 +14,14 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, a:4/chip} @node:0
-  chip:ld2: load V ← ext → V : {a:4/chip, b:4} @node:0
-  chip:ld3: load W ← ext → W : {b:4/chip, c:6} @node:1
-  chip:m1: matmul x[tok, a/chip], V[a/chip, b] contract=a → y.p : {tok:8, b:4} +chip @node:0  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, b:4} ^chip @node:0  after(chip:m1)
-  ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:8, b:4} ^chip @node:1  after(nvswitch:ar1)
-  chip:m2: matmul y.to1[tok, b/chip], W[b/chip, c] contract=b → z.p : {tok:8, c:6} +chip @node:1  after(ib:sd1, chip:ld3)
-  nvswitch:ar2: all_reduce z.p group=chip op=sum → z : {tok:8, c:6} ^chip @node:1  after(chip:m2)
+  chip:ld1: load x ← ext → x : {tok:8, a:4/chip} f64 @node:0
+  chip:ld2: load V ← ext → V : {a:4/chip, b:4} f64 @node:0
+  chip:ld3: load W ← ext → W : {b:4/chip, c:6} f64 @node:1
+  chip:m1: matmul x[tok, a/chip], V[a/chip, b] contract=a → y.p : {tok:8, b:4} f64 +chip @node:0  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, b:4} f64 ^chip @node:0  after(chip:m1)
+  ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:8, b:4} f64 ^chip @node:1  after(nvswitch:ar1)
+  chip:m2: matmul y.to1[tok, b/chip], W[b/chip, c] contract=b → z.p : {tok:8, c:6} f64 +chip @node:1  after(ib:sd1, chip:ld3)
+  nvswitch:ar2: all_reduce z.p group=chip op=sum → z : {tok:8, c:6} f64 ^chip @node:1  after(chip:m2)
   return z
 ";
 
@@ -30,12 +32,12 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, a:4/chip}
-  chip:s1: sumsq x[tok, a/chip] over=a → p : {tok:8} +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce p group=chip op=sum → p.r : {tok:8} ^  after(chip:s1)
-  chip:s2: sumsq x[tok, a/chip] over=a → q : {tok:8} +chip  after(chip:ld1)
-  nvswitch:ar2: all_reduce q group=chip op=sum → q.r : {tok:8} ^  after(chip:s2)
-  chip:a1: add p.r[tok], q.r[tok] → y : {tok:8} ^  after(nvswitch:ar1, nvswitch:ar2)
+  chip:ld1: load x ← ext → x : {tok:8, a:4/chip} f64
+  chip:s1: sumsq x[tok, a/chip] over=a → p : {tok:8} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce p group=chip op=sum → p.r : {tok:8} f64 ^  after(chip:s1)
+  chip:s2: sumsq x[tok, a/chip] over=a → q : {tok:8} f64 +chip  after(chip:ld1)
+  nvswitch:ar2: all_reduce q group=chip op=sum → q.r : {tok:8} f64 ^  after(chip:s2)
+  chip:a1: add p.r[tok], q.r[tok] → y : {tok:8} f64 ^  after(nvswitch:ar1, nvswitch:ar2)
   return y
 ";
 
@@ -205,7 +207,7 @@ fn join_rejects_changed_text() {
 /// A number in another form than the printed one is the same number, and the copy of the system keeps its text.
 #[test]
 fn numbers_in_another_form() {
-    let text = |eps: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}}\n  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}}  after(chip:ld1)\n  return y\n");
+    let text = |eps: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}} f64\n  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}} f64  after(chip:ld1)\n  return y\n");
     let mut files = split(&text("0.00001")).unwrap();
     assert!(files["p0.prog"].contains("eps=1e-5 →") && files["system.moonlet"] == text("0.00001"));
     assert_eq!(join(&files).unwrap(), text("0.00001"));
@@ -232,8 +234,8 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext at=chip:0 → x.w : {tok:8} @chip:0
-  nvswitch:bc1: broadcast x.w group=chip root=0 → x : {tok:8} ^  after(chip:ld1)
+  chip:ld1: load x ← ext at=chip:0 → x.w : {tok:8} f64 @chip:0
+  nvswitch:bc1: broadcast x.w group=chip root=0 → x : {tok:8} f64 ^  after(chip:ld1)
   return x
 ";
     stops(root, "SPEC does not define all of it: outside chip:ld1");
@@ -355,9 +357,9 @@ topology
 op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over
 
 program
-  chip:ld1: load x ← ext → x : {tok:8/chip, expert:6}
-  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2}, i.s : {tok:8/chip, best:2}  after(chip:ld1)
-  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:8, best:2} ^  after(chip:t1)
+  chip:ld1: load x ← ext → x : {tok:8/chip, expert:6} f64
+  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} f64  after(chip:ld1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:8, best:2} f64 ^  after(chip:t1)
   return i
 ";
 
@@ -375,4 +377,56 @@ fn programs_have_the_definitions_of_the_system() {
     let p = other.get_mut("p0.prog").unwrap();
     *p = p.replace("whole over, k", "whole over, whole *, k");
     assert!(join(&other).unwrap_err().contains("does not have the definitions (op) of system.moonlet"));
+}
+
+/// 4 cells share a scale.
+struct Four;
+
+impl DType for Four {
+    fn name(&self) -> &str {
+        "four"
+    }
+    fn bytes(&self, cells: u64) -> u64 {
+        cells / 2 + cells / 4
+    }
+    fn block(&self) -> usize {
+        4
+    }
+    fn adds(&self) -> bool {
+        false
+    }
+    fn precision(&self) -> Precision {
+        Precision::Digits(2)
+    }
+}
+
+/// An element type of another crate goes through split and join, and the rules about it apply.
+#[test]
+fn element_types_of_another_crate() {
+    let mut known = Instructions::standard();
+    known.dtypes_mut().add(Four).unwrap();
+    let text = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:8/chip} bf16
+  chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:16} four(hidden)
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} bf16 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} bf16 ^  after(chip:m1)
+  return y
+";
+    let files = split_with(text, &known).unwrap();
+    assert!(files["p0.prog"].contains("W : {hidden:8/chip, ffn:16} four(hidden)"), "{}", files["p0.prog"]);
+    assert_eq!(join_with(&files, &known).unwrap(), text);
+
+    assert!(split(text).unwrap_err().contains("unknown element type 'four'"));
+    let cut = split_with(&text.replace("hidden:8/chip", "hidden:4/chip"), &known).unwrap_err();
+    assert!(cut.contains("DT3"), "{cut}");
+    // a program with another element type is not a part of the system
+    let mut other = files;
+    let p = other.get_mut("p0.prog").unwrap();
+    *p = p.replace("four(hidden)", "f16");
+    assert!(join_with(&other, &known).is_err());
 }

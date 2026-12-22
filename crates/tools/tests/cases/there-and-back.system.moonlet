@@ -3,11 +3,11 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, a:4} @chip:0
-  chip:ld2: load V ← ext → V : {a:4, b:5} @chip:0
-  chip:m1: matmul x[tok, a], V[a, b] contract=a → y : {tok:8, b:5} @chip:0  after(chip:ld1, chip:ld2)
-  nvswitch:sd1: send y group=chip from=0 to=1 → y.to1 : {tok:8, b:5} @chip:1  after(chip:m1)
-  chip:ld3: load W ← ext → W : {b:5, c:6} @chip:1
-  chip:m2: matmul y.to1[tok, b], W[b, c] contract=b → z : {tok:8, c:6} @chip:1  after(chip:ld3, nvswitch:sd1)
-  nvswitch:sd2: send z group=chip from=1 to=0 → z.to0 : {tok:8, c:6} @chip:0  after(chip:m2)
+  chip:ld1: load x ← ext → x : {tok:8, a:4} f64 @chip:0
+  chip:ld2: load V ← ext → V : {a:4, b:5} f64 @chip:0
+  chip:m1: matmul x[tok, a], V[a, b] contract=a → y : {tok:8, b:5} f64 @chip:0  after(chip:ld1, chip:ld2)
+  nvswitch:sd1: send y group=chip from=0 to=1 → y.to1 : {tok:8, b:5} f64 @chip:1  after(chip:m1)
+  chip:ld3: load W ← ext → W : {b:5, c:6} f64 @chip:1
+  chip:m2: matmul y.to1[tok, b], W[b, c] contract=b → z : {tok:8, c:6} f64 @chip:1  after(chip:ld3, nvswitch:sd1)
+  nvswitch:sd2: send z group=chip from=1 to=0 → z.to0 : {tok:8, c:6} f64 @chip:0  after(chip:m2)
   return z.to0

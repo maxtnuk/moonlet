@@ -33,21 +33,21 @@ fn random_ids() {
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} ^
-  chip:ld2: load E ← ext → E : {vocab:16, hidden:4} ^
-  chip:ld3: load W_lm ← ext → W_lm : {hidden:4, vocab:16} ^
-  chip:e1: lookup E[vocab, hidden], ids[tok] axis=vocab → embed : {tok:4, hidden:4} ^  after(chip:ld1, chip:ld2)
-  chip:m1: matmul embed[tok, hidden], W_lm[hidden, vocab] contract=hidden → lm_head : {tok:4, vocab:16} ^  after(chip:e1, chip:ld3)
+  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld2: load E ← ext → E : {vocab:16, hidden:4} f64 ^
+  chip:ld3: load W_lm ← ext → W_lm : {hidden:4, vocab:16} f64 ^
+  chip:e1: lookup E[vocab, hidden], ids[tok] axis=vocab → embed : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)
+  chip:m1: matmul embed[tok, hidden], W_lm[hidden, vocab] contract=hidden → lm_head : {tok:4, vocab:16} f64 ^  after(chip:e1, chip:ld3)
   return lm_head
 ";
     compare("ids", one, VOCAB, &["--random", "1,2,3"]).is(0, "same");
     // the table split in another order
     let other = VOCAB.replace("vocab:16/(chip·node), hidden:4}", "vocab:16/(node·chip), hidden:4}").replace("lookup E[vocab/(chip·node)", "lookup E[vocab/(node·chip)");
     compare("ids-order", one, &other, &["--random", "1,2,3"]).is(0, "same");
-    let wrong = one.replace("ids[tok] axis=vocab → embed :", "ids[tok] axis=vocab → e :").replace("  chip:m1: matmul", "  chip:e2: silu e[tok, hidden] → embed : {tok:4, hidden:4} ^  after(chip:e1)\n  chip:m1: matmul").replace("after(chip:e1, chip:ld3)", "after(chip:e2, chip:ld3)");
+    let wrong = one.replace("ids[tok] axis=vocab → embed :", "ids[tok] axis=vocab → e :").replace("  chip:m1: matmul", "  chip:e2: silu e[tok, hidden] → embed : {tok:4, hidden:4} f64 ^  after(chip:e1)\n  chip:m1: matmul").replace("after(chip:e1, chip:ld3)", "after(chip:e2, chip:ld3)");
     compare("ids-wrong", one, &wrong, &["--random", "1"]).is(1, "different");
     // ids that no input is: the first one stops the run
-    let computed = one.replace("  chip:e1: lookup E[vocab, hidden], ids[tok]", "  chip:s1: silu ids[tok] → j : {tok:4} ^  after(chip:ld1)\n  chip:e1: lookup E[vocab, hidden], j[tok]").replace("after(chip:ld1, chip:ld2)", "after(chip:ld2, chip:s1)");
+    let computed = one.replace("  chip:e1: lookup E[vocab, hidden], ids[tok]", "  chip:s1: silu ids[tok] → j : {tok:4} f64 ^  after(chip:ld1)\n  chip:e1: lookup E[vocab, hidden], j[tok]").replace("after(chip:ld1, chip:ld2)", "after(chip:ld2, chip:s1)");
     let a = compare("ids-computed", &computed, &computed, &["--random", "1"]);
     a.is(1, "not compared");
     assert!(a.err.contains("of j is") && a.err.contains("not an integer"), "{}", a.err);
@@ -65,13 +65,13 @@ fn random_ids_of_one_side() {
   edge cpu[0] — chip[c]  pcie bw=64
 
 program prep on cpu[0]
-  cpu:ld1: load ids ← ext → ids : {{tok:4}} ^
+  cpu:ld1: load ids ← ext → ids : {{tok:4}} f64 ^
 
 program train on chip[0]
-  pcie:mv1: move ids from=prep → ids : {{tok:4}} ^  after(prep/cpu:ld1)
-  chip:ld1: load E ← ext → E : {{row:3, hidden:4}} ^
-  chip:ld2: load W ← ext → W : {{tok:4, hidden:4}} ^
-  chip:e1: {line} → y : {{tok:4, hidden:4}} ^  after(pcie:mv1, chip:ld1, chip:ld2)
+  pcie:mv1: move ids from=prep → ids : {{tok:4}} f64 ^  after(prep/cpu:ld1)
+  chip:ld1: load E ← ext → E : {{row:3, hidden:4}} f64 ^
+  chip:ld2: load W ← ext → W : {{tok:4, hidden:4}} f64 ^
+  chip:e1: {line} → y : {{tok:4, hidden:4}} f64 ^  after(pcie:mv1, chip:ld1, chip:ld2)
   return y
 "
         )
@@ -113,9 +113,9 @@ fn undivided(case: &str) -> String {
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {{{i}:{a}, {k}:{b}}} ^
-  chip:ld2: load W ← ext → W : {{{k}:{b}, {j}:{c}}} ^
-  chip:m1: matmul x[{i}, {k}], W[{k}, {j}] contract={k} → {} : {{{i}:{a}, {j}:{c}}} ^  after(chip:ld1, chip:ld2)
+  chip:ld1: load x ← ext → x : {{{i}:{a}, {k}:{b}}} f64 ^
+  chip:ld2: load W ← ext → W : {{{k}:{b}, {j}:{c}}} f64 ^
+  chip:m1: matmul x[{i}, {k}], W[{k}, {j}] contract={k} → {} : {{{i}:{a}, {j}:{c}}} f64 ^  after(chip:ld1, chip:ld2)
   return {0}
 ",
         system.returns
@@ -133,10 +133,10 @@ fn every_way_to_split_gives_the_same_values() {
     compare("hidden-ffn", &system("hidden-chip"), &system("ffn-chip"), &["--random", "3"]).is(0, "same");
     // a program of its own for the CPU, and W split over ffn instead of hidden
     let other = PREP_TRAIN
-        .replace("x : {tok:8, hidden:4/chip}  after(prep", "x : {tok:8, hidden:4} ^  after(prep")
-        .replace("W : {hidden:4/chip, ffn:16}", "W : {hidden:4, ffn:16/chip}")
+        .replace("x : {tok:8, hidden:4/chip} f64  after(prep", "x : {tok:8, hidden:4} f64 ^  after(prep")
+        .replace("W : {hidden:4/chip, ffn:16} f64", "W : {hidden:4, ffn:16/chip} f64")
         .replace("x[tok, hidden/chip], W[hidden/chip, ffn]", "x[tok, hidden], W[hidden, ffn/chip]")
-        .replace("y.p : {tok:8, ffn:16} +chip", "y.p : {tok:8, ffn:16/chip}")
+        .replace("y.p : {tok:8, ffn:16} f64 +chip", "y.p : {tok:8, ffn:16/chip} f64")
         .replace("all_reduce y.p group=chip op=sum", "all_gather y.p group=chip axis=ffn order=[0 1]");
     assert_ne!(other, PREP_TRAIN);
     compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "same");
@@ -150,15 +150,15 @@ const TWO: &str = include_str!("../../../examples/two-products.system.moonlet");
 fn wrong_programs_that_the_verifier_accepts_are_different() {
     let change = |from: &[(&str, &str)]| from.iter().fold(TWO.to_string(), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1);
     let split_otherwise = [
-        ("V : {a:4/chip, b:6}", "V : {a:4, b:6/chip}"),
-        ("x : {tok:8, a:4/chip}", "x : {tok:8, a:4} ^"),
-        ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip}"),
+        ("V : {a:4/chip, b:6} f64", "V : {a:4, b:6/chip} f64"),
+        ("x : {tok:8, a:4/chip} f64", "x : {tok:8, a:4} f64 ^"),
+        ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip} f64"),
         ("all_reduce u.p group=chip op=sum", "all_gather u.p group=chip axis=b order=[0 1]"),
     ];
-    let stale = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} ^  after(chip:ld4, nvswitch:ar2)");
+    let stale = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar2)");
     for (name, changed, first) in [
-        ("another matrix of the same type", change(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} +chip  after(chip:ld1, chip:ld3)")]), "u.p"),
-        ("the sum of something else", change(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} ^  after(chip:m2)")]), "u"),
+        ("another matrix of the same type", change(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld3)")]), "u.p"),
+        ("the sum of something else", change(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m2)")]), "u"),
         ("another value of the same type", change(&[stale]), "y"),
         ("the same, split in another way", change(&[&split_otherwise[..], &[stale]].concat()), "y"),
     ] {
@@ -189,9 +189,9 @@ fn canonical(text: &str) -> String {
 #[test]
 fn a_wrong_move_between_programs_is_different() {
     let two = PREP_TRAIN
-        .replace("  cpu:m1: ", "  cpu:ld3: load Q ← ext → Q : {feat:6, hidden:4} ^\n  cpu:m1: ")
-        .replace("\nprogram train", "  cpu:m2: matmul raw[tok, feat], Q[feat, hidden] contract=feat → q : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld3)\n\nprogram train");
-    let wrong = two.replace("move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)", "move q from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m2)");
+        .replace("  cpu:m1: ", "  cpu:ld3: load Q ← ext → Q : {feat:6, hidden:4} f64 ^\n  cpu:m1: ")
+        .replace("\nprogram train", "  cpu:m2: matmul raw[tok, feat], Q[feat, hidden] contract=feat → q : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld3)\n\nprogram train");
+    let wrong = two.replace("move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)", "move q from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m2)");
     assert_ne!(two, wrong);
     let a = compare("move", &two, &wrong, &["--random", "1"]);
     a.is(1, "different");
@@ -281,10 +281,10 @@ fn another_eps_is_different() {
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:6} ^
-  chip:ld2: load w ← ext → w : {hidden:6} ^
-  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} ^  after(chip:ld1)
-  chip:e2: mul xn[tok, hidden], w[hidden] → norm : {tok:8, hidden:6} ^  after(chip:e1, chip:ld2)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f64 ^
+  chip:ld2: load w ← ext → w : {hidden:6} f64 ^
+  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} f64 ^  after(chip:ld1)
+  chip:e2: mul xn[tok, hidden], w[hidden] → norm : {tok:8, hidden:6} f64 ^  after(chip:e1, chip:ld2)
   return norm
 ";
     let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;

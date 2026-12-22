@@ -7,7 +7,7 @@
 //!   level node = chip × 2  nvswitch bw=900
 //!
 //! program
-//!   chip:ld1: load x ← ext → x : {tok:8} ^
+//!   chip:ld1: load x ← ext → x : {tok:8} f64 ^
 //!   return x
 //! ";
 //! let files = moonlet_split::split(system).unwrap();

@@ -30,44 +30,44 @@ fn every_split(op: &str, inputs: &[&str], whole: &[&str]) {
 
 #[test]
 fn matmul() {
-    let all = tried("matmul x[tok, hidden], W[hidden, ffn] contract=hidden", &["{tok:4, hidden:6}", "{hidden:6, ffn:3}"], &Cpu).unwrap();
+    let all = tried("matmul x[tok, hidden], W[hidden, ffn] contract=hidden", &["{tok:4, hidden:6} f64", "{hidden:6, ffn:3} f64"], &Cpu).unwrap();
     // with padding if the size is not a multiple of the number of devices
     let want = [("tok", 2..=5), ("hidden", 2..=7), ("ffn", 2..=4)].into_iter().flat_map(|(axis, n)| n.map(move |n| (axis, n)));
     assert_eq!(all, want.map(|(axis, n)| (axis.to_string(), n, false)).collect::<Vec<_>>());
     // an axis that is in both and stays, two that are summed, and the axes in another order in each operand
-    every_split("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3}", "{hd:6, s:2, kv:2, t:4}"], &[]);
+    every_split("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3} f64", "{hd:6, s:2, kv:2, t:4} f64"], &[]);
 }
 
 #[test]
 fn cells_by_themselves() {
     for op in ["mul", "add"] {
-        every_split(&format!("{op} a[tok, hidden], b[hidden, z, tok]"), &["{tok:4, hidden:6}", "{hidden:6, z:2, tok:4}"], &[]);
-        every_split(&format!("{op} b[hidden], a[tok, hidden]"), &["{hidden:6}", "{tok:4, hidden:6}"], &[]);
+        every_split(&format!("{op} a[tok, hidden], b[hidden, z, tok]"), &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"], &[]);
+        every_split(&format!("{op} b[hidden], a[tok, hidden]"), &["{hidden:6} f64", "{tok:4, hidden:6} f64"], &[]);
     }
-    every_split("silu x[tok, hidden]", &["{tok:4, hidden:6}"], &[]);
-    every_split("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6}"], &[]);
+    every_split("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"], &[]);
+    every_split("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6} f64"], &[]);
 }
 
 #[test]
 fn lines_of_cells() {
     for op in ["softmax x[tok, hidden, z] over=hidden", "rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", "rotate_half x[tok, hidden, z] axis=hidden"] {
-        every_split(op, &["{tok:4, hidden:6, z:2}"], &["hidden"]);
+        every_split(op, &["{tok:4, hidden:6, z:2} f64"], &["hidden"]);
     }
-    every_split("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2}", "{tok:4, z:2}"], &[]);
+    every_split("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]);
 }
 
 #[test]
 fn lookup() {
     let op: Op = "lookup table[z, row, hidden], ids[tok, q] axis=row".parse().unwrap();
     let ids = Tensor::new(vec![2, 3], vec![5.0, 0.0, 2.0, 2.0, 3.0, 1.0]);
-    let inputs = [("{z:2, row:6, hidden:4}".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3}".parse().unwrap(), ids)];
+    let inputs = [("{z:2, row:6, hidden:4} f64".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3} f64".parse().unwrap(), ids)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.len() == 17 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
 }
 
 #[test]
 fn pad() {
-    let all = tried("pad x axis=hidden 6→8 value=0", &["{tok:4, hidden:6}"], &Cpu).unwrap();
+    let all = tried("pad x axis=hidden 6→8 value=0", &["{tok:4, hidden:6} f64"], &Cpu).unwrap();
     assert!(all.len() == 10 && all.iter().all(|(axis, _, refused)| *refused == (axis == "hidden")), "{all:?}");
 }
 
@@ -93,11 +93,11 @@ fn wrong_rules_are_found() {
         backend
     };
     let right = with("total x{*, over} → {*} sum over", total);
-    assert_eq!(tried("total x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], &right).unwrap().len(), 8);
+    assert_eq!(tried("total x[tok, hidden] over=hidden", &["{tok:2, hidden:6} f64"], &right).unwrap().len(), 8);
 
     let wrong = with("from_first x{*, over} → {*, over} keep over", from_first);
-    let e = tried("from_first x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], &wrong).unwrap_err();
-    assert!(e.starts_with("hidden split over 2 devices, from_first x[tok, hidden/part] over=hidden: the result 0 should be {tok:2, hidden:6/part}, but on device 1 cell 0"), "{e}");
+    let e = tried("from_first x[tok, hidden] over=hidden", &["{tok:2, hidden:6} f64"], &wrong).unwrap_err();
+    assert!(e.starts_with("hidden split over 2 devices, from_first x[tok, hidden/part] over=hidden: the result 0 should be {tok:2, hidden:6/part} f64, but on device 1 cell 0"), "{e}");
 }
 
 /// The CPU backend, but it computes with padded cells as with all others.
@@ -128,13 +128,13 @@ impl Backend for ThroughPadding {
 
 #[test]
 fn a_backend_that_computes_with_padding_is_found() {
-    let e = tried("add x[t, h], b[t]", &["{t:2, h:4}", "{t:2}"], &ThroughPadding).unwrap_err();
+    let e = tried("add x[t, h], b[t]", &["{t:2, h:4} f64", "{t:2} f64"], &ThroughPadding).unwrap_err();
     // t comes first: there both operands are padded, and 0 + 0 is right
     assert!(e.starts_with("h padded to 6 and split over 3 devices, add x[t, h/part], b[t]: on device 2 cell 0 of the result 0 is padding, which must be 0, but it is "), "{e}");
-    let e = tried("softmax x[t, h] over=t", &["{t:2, h:4}"], &ThroughPadding).unwrap_err();
+    let e = tried("softmax x[t, h] over=t", &["{t:2, h:4} f64"], &ThroughPadding).unwrap_err();
     assert!(e.ends_with("on device 2 cell 0 of the result 0 is padding, which must be 0, but it is 0.5"), "{e}");
     // 0 times something is 0
-    tried("mul x[t, h], b[t]", &["{t:2, h:4}", "{t:2}"], &ThroughPadding).unwrap();
+    tried("mul x[t, h], b[t]", &["{t:2, h:4} f64", "{t:2} f64"], &ThroughPadding).unwrap();
 }
 
 /// Padding that the caller gives is looked at too, without any split.
@@ -143,7 +143,7 @@ fn padded_inputs() {
     let op: Op = "softmax x[t, h] over=t".parse().unwrap();
     let mut x = Tensor::full(vec![2, 4], 0.0);
     x.put(&[0, 0], &random(&[2, 3], 1));
-    let inputs = [("{t:2, h:3▹4{0}}".parse().unwrap(), x)];
+    let inputs = [("{t:2, h:3▹4{0}} f64".parse().unwrap(), x)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.iter().all(|t| t.axis.as_str() == "t" && matches!(t.outcome, Outcome::Refused(_))), "{all:?}");
     let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();
@@ -164,7 +164,7 @@ fn sums_leave_padding_out() {
         all.add_fn(count.clone(), run).unwrap();
         all
     };
-    let of = |b: &Kernels| tried("count x[tok, hidden] over=hidden", &["{tok:2, hidden:6}"], b);
+    let of = |b: &Kernels| tried("count x[tok, hidden] over=hidden", &["{tok:2, hidden:6} f64"], b);
     assert_eq!(of(&backend(true)).unwrap().len(), 8);
     let e = of(&backend(false)).unwrap_err();
     assert!(e.starts_with("hidden padded to 8 and split over 4 devices") && e.ends_with("cell 0 is 8, and 6 if nothing is split"), "{e}");
@@ -181,9 +181,9 @@ op flip x{*, over} → {*, over} whole over
 op hop x{*} → {*}
 
 program
-  chip:ld1: load x ← ext → x : {tok:8} ^
-  chip:f1: flip x[tok] over=tok → f : {tok:8} ^  after(chip:ld1)
-  chip:h1: hop f[tok] → y : {tok:8} ^  after(chip:f1)
+  chip:ld1: load x ← ext → x : {tok:8} f64 ^
+  chip:f1: flip x[tok] over=tok → f : {tok:8} f64 ^  after(chip:ld1)
+  chip:h1: hop f[tok] → y : {tok:8} f64 ^  after(chip:f1)
   return y
 ";
     let files = moonlet_split::split(text).unwrap();

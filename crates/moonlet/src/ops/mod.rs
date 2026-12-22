@@ -43,10 +43,11 @@ mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
 pub use instruction::{AttrKind, Collective, Computation, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
-pub(crate) use def::{Clause, PartialInputs, Pattern, Slot, Var};
+pub(crate) use def::{Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
 
 use crate::decimal::Decimal;
+use crate::dtype::DTypes;
 use crate::types::*;
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -275,7 +276,7 @@ pub(crate) const REST: &str = "*";
 /// The Rust type of an instruction, and the instruction.
 type Known = (TypeId, Arc<dyn Instruction>);
 
-/// A table of instructions: the standard ones, and those that somebody adds.
+/// A table of what a text can name: the standard instructions and element types ([`DTypes`]), and those that somebody adds.
 ///
 /// It is a plain value. Fill it, and then share it between threads by reference or in an [`Arc`]; nothing in it changes by itself.
 /// What reads text takes one: [`System::parse_with`](crate::System::parse_with), `moonlet_split::split_with` and others that end in `_with`.
@@ -286,14 +287,17 @@ type Known = (TypeId, Arc<dyn Instruction>);
 /// let mut known = Instructions::standard();
 /// known.add("double x{*} → {*}".parse::<OpDef>().unwrap()).unwrap();
 /// let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  \
-///             chip:ld1: load x ← ext → x : {tok:8} ^\n  chip:d1: double x[tok] → y : {tok:8} ^  after(chip:ld1)\n  return y\n";
+///             chip:ld1: load x ← ext → x : {tok:8} f64 ^\n  chip:d1: double x[tok] → y : {tok:8} f64 ^  after(chip:ld1)\n  return y\n";
 /// std::thread::scope(|s| {
 ///     s.spawn(|| System::parse_with("a.system.moonlet", text, &known).unwrap());
 ///     s.spawn(|| System::parse_with("b.system.moonlet", text, &known).unwrap());
 /// });
 /// ```
 #[derive(Debug, Clone)]
-pub struct Instructions(BTreeMap<&'static str, Known>);
+pub struct Instructions {
+    all: BTreeMap<&'static str, Known>,
+    dtypes: DTypes,
+}
 
 /// The standard ones.
 impl Default for Instructions {
@@ -307,17 +311,27 @@ impl Instructions {
     pub fn standard() -> Instructions {
         let computed = standard::all().into_iter().map(|d| (TypeId::of::<OpDef>(), d.into()));
         let others = collective::all().into_iter().chain(structure::all()).map(|d| (TypeId::of::<()>(), d));
-        Instructions(computed.chain(others).map(|k: Known| (k.1.name(), k)).collect())
+        Instructions { all: computed.chain(others).map(|k: Known| (k.1.name(), k)).collect(), dtypes: DTypes::standard() }
+    }
+
+    /// The element types.
+    pub fn dtypes(&self) -> &DTypes {
+        &self.dtypes
+    }
+
+    /// To add an element type: `known.dtypes_mut().add(…)`.
+    pub fn dtypes_mut(&mut self) -> &mut DTypes {
+        &mut self.dtypes
     }
 
     /// The instruction with this name.
     pub fn find(&self, name: &str) -> Option<Arc<dyn Instruction>> {
-        self.0.get(name).map(|k| k.1.clone())
+        self.all.get(name).map(|k| k.1.clone())
     }
 
     /// All names, sorted.
     pub fn names(&self) -> Vec<&'static str> {
-        self.0.keys().copied().collect()
+        self.all.keys().copied().collect()
     }
 
     /// Adds an instruction. An error if the name has another definition, or if the instruction cannot be written. To add the same
@@ -329,7 +343,7 @@ impl Instructions {
             return Err(why);
         }
         let new: Known = (TypeId::of::<T>(), Arc::new(def));
-        let old = self.0.entry(new.1.name()).or_insert_with(|| new.clone());
+        let old = self.all.entry(new.1.name()).or_insert_with(|| new.clone());
         // what an instruction without a definition does is known only by its type
         let same = old.0 == new.0 && old.1.syntax() == new.1.syntax() && *old.1 == *new.1;
         if same { Ok(()) } else { Err(other_definition(&*old.1)) }
@@ -368,7 +382,11 @@ pub fn find(name: &str) -> Option<Arc<dyn Instruction>> {
 
 /// [`Instructions::add`] to the default table, for everything that is read afterwards without another table.
 pub fn register<T: Instruction + 'static>(def: T) -> Result<(), String> {
-    Arc::make_mut(&mut DEFAULT.write().expect("nothing panics while it is locked")).add(def)
+    change_default(|all| all.add(def))
+}
+
+pub(crate) fn change_default<T>(change: impl FnOnce(&mut Instructions) -> T) -> T {
+    change(Arc::make_mut(&mut DEFAULT.write().expect("nothing panics while it is locked")))
 }
 
 fn other_definition(known: &dyn Instruction) -> String {

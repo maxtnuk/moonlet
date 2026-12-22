@@ -11,14 +11,14 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8/chip}
-  chip:e1: silu x[tok/chip] → y : {tok:8} ^  after(chip:ld1)
+  chip:ld1: load x ← ext → x : {tok:8/chip} f64
+  chip:e1: silu x[tok/chip] → y : {tok:8} f64 ^  after(chip:ld1)
   return y
 ";
 let system = System::parse("example.system.moonlet", text).unwrap();
 let report = verify_system(&system).unwrap();
 // each chip has only a piece of y, but the line says that it has all of it
-assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip}"));
+assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip} f64"));
 ```
 
 - What the notation means: [Reading the IR](../../docs/reading-the-ir.md). The rules: [SPEC](../../SPEC.md).

@@ -2,9 +2,9 @@
 
 use crate::place::{block, fill_value, whole_shape};
 use crate::{Backend, Compute, Tensor};
-use moonlet::verify::{transfer, Expected, State};
+use moonlet::verify::{transfer, Expected, State, Stored};
 use moonlet::ops::Kind;
-use moonlet::{BinaryName, Digit, InstrId, InstrRef, Name, Op, Placement, Size, Type, Value};
+use moonlet::{dtype, BinaryName, Digit, InstrId, InstrRef, Name, Op, Placement, Size, Type, Value};
 use moonlet_split::Machine;
 
 /// One way to split the inputs that was tried.
@@ -47,7 +47,7 @@ pub enum Outcome {
 /// let def: moonlet::OpDef = "negate x{*} → {*}".parse().unwrap();
 /// moonlet::ops::register(def.clone()).unwrap();
 /// backend.add_fn(def, |_, x| Ok(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| -x).collect())])).unwrap();
-/// let tried = check_rules(&"negate x[tok]".parse().unwrap(), &[("{tok:4}".parse().unwrap(), random(&[4], 1))], &backend).unwrap();
+/// let tried = check_rules(&"negate x[tok]".parse().unwrap(), &[("{tok:4} f64".parse().unwrap(), random(&[4], 1))], &backend).unwrap();
 /// assert!(tried.iter().all(|t| t.outcome == Outcome::Same));
 /// // over 2 and 4 devices, and over 3 and 5 with padding
 /// assert_eq!(tried.iter().map(|t| t.padded).collect::<Vec<_>>(), [None, Some(6), None, Some(5)]);
@@ -120,10 +120,16 @@ fn results(op: &Op, inputs: &[Type]) -> Result<Result<Vec<Type>, String>, String
         _ => return Err(format!("there are no rules for {op}")),
     };
     let ty = |s: State| {
+        let elem = match s.elem {
+            Stored::As(e) => e,
+            // what a backend computes
+            Stored::Adds => dtype::f64(),
+            Stored::Any => return Err(format!("nothing says the element type of what {op} gives")),
+        };
         let marks = s.partial.into_iter().map(|digit| moonlet::Mark { kind: moonlet::MarkKind::Partial, digit }).collect();
-        Type { axes: s.axes, placement: Placement::Marks(marks), owner: s.owner }
+        Ok(Type { axes: s.axes, elem, placement: Placement::Marks(marks), owner: s.owner })
     };
-    Ok(Ok(std::iter::once(first).chain(t.more).map(ty).collect()))
+    std::iter::once(first).chain(t.more).map(ty).collect::<Result<_, String>>().map(Ok)
 }
 
 /// `x` as a value with the type `ty`, which can have padding that `x` does not have yet.

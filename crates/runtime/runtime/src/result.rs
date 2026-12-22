@@ -50,12 +50,12 @@ mod tests {
         let ty = |t: &str| format!("ld1: load x ← ext → x : {t}").parse::<Instr>().unwrap().out.ty;
         let piece = |x: f64| Tensor::new(vec![2, 1], vec![x, x + 10.0]);
         let four = |xs: [f64; 4]| xs.iter().enumerate().map(|(d, x)| (d, piece(*x))).collect::<Vec<_>>();
-        let split = ty("{a:2, b:2/chip} ^node");
+        let split = ty("{a:2, b:2/chip} f64 ^node");
         assert_eq!(assemble(&machine, &split, &four([1.0, 2.0, 1.0, 2.0])).unwrap().data(), [1.0, 2.0, 11.0, 12.0]);
         let e = assemble(&machine, &split, &four([1.0, 2.0, 1.0, 3.0])).unwrap_err();
         assert_eq!(e, "devices 1 and 3 should have the same copy, but cell 0 is 2.0 on one and 3.0 on the other");
         assert!(assemble(&machine, &split, &four([1.0; 4])[..1]).unwrap_err().contains("do not cover"));
-        assert!(assemble(&machine, &ty("{a:2, b:2/chip} +node"), &four([1.0; 4])).unwrap_err().contains("partial sum"));
-        assert!(assemble(&machine, &ty("{a:4, b:2/chip} ^node"), &four([1.0; 4])).unwrap_err().contains("does not fit"));
+        assert!(assemble(&machine, &ty("{a:2, b:2/chip} f64 +node"), &four([1.0; 4])).unwrap_err().contains("partial sum"));
+        assert!(assemble(&machine, &ty("{a:4, b:2/chip} f64 ^node"), &four([1.0; 4])).unwrap_err().contains("does not fit"));
     }
 }

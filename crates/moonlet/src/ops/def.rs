@@ -20,6 +20,7 @@ pub struct OpDef {
     pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
     pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
     pub(crate) partial: PartialInputs,
+    pub(crate) elems: Elems,
     pub(crate) parts: Option<InParts>,
     pub(crate) muls: Muls,
     /// The rules of SPEC to report: for the inputs, and for the results.
@@ -49,6 +50,19 @@ pub(crate) enum PartialInputs {
     Multiplied,
     /// Linear in two inputs together.
     Added,
+}
+
+/// The element type of the results (SPEC 3.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Elems {
+    /// The one of all operands that can be added. If there are none, the line says it.
+    Computed,
+    /// The same, for the operands before this one. Those from there on hold only numbers of rows.
+    Before(usize),
+    /// The one of the only operand. Nothing is computed.
+    Kept,
+    /// Whatever the line says.
+    Written,
 }
 
 /// `x{*, over}`.
@@ -115,7 +129,8 @@ impl OpDef {
     }
 
     /// Lets code determine the results instead of the rules, for instructions whose rules cannot be written. The text of the
-    /// definition does not contain the code, so a file cannot define such an instruction with an `op` line.
+    /// definition does not contain the code, so a file cannot define such an instruction with an `op` line. The element type is
+    /// not up to the code: it is that of the operands, as for all definitions (SPEC 3.8).
     pub fn with_code(self, code: Code) -> OpDef {
         OpDef { code: Some(code), ..self }
     }
@@ -189,6 +204,7 @@ impl OpDef {
             fate: None,
             parts: None,
             partial: PartialInputs::Refused,
+            elems: Elems::Computed,
             muls: Muls::Unknown,
             broken: (Rule::OP1, Rule::OP2),
         };
@@ -246,7 +262,7 @@ impl OpDef {
 /// that repeats the definition gets the one with the condition.
 impl PartialEq for OpDef {
     fn eq(&self, o: &OpDef) -> bool {
-        let text = |d: &OpDef| (d.partial, d.code.is_some());
+        let text = |d: &OpDef| (d.partial, d.elems, d.code.is_some());
         text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.clauses)
     }
 }
@@ -264,10 +280,16 @@ impl Instruction for OpDef {
 
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         self.also.iter().for_each(|also| also(op, inputs, t));
-        match self.code {
+        let elem = rules::elem(self.elems, op, inputs, t);
+        let mut expected = match self.code {
             Some(code) => code(op, inputs, t),
             None => rules::infer(self, op, inputs, t),
+        };
+        if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. }) = &mut expected {
+            s.elem = elem.clone();
         }
+        t.more.iter_mut().for_each(|s| s.elem = elem.clone());
+        expected
     }
 
     fn output_rule(&self) -> Rule {

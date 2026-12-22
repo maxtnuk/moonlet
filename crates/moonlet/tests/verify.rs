@@ -14,7 +14,7 @@ fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
 #[test]
 fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
-    assert_eq!(rows.len(), 18);
+    assert_eq!(rows.len(), 19);
     for r in &rows {
         assert_eq!(verify_system(&valid(&r["name"])).unwrap().violations, [], "{}", r["name"]);
     }
@@ -74,35 +74,35 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
 #[test]
 fn output_must_equal_input() {
     for (rule, line) in [
-        ("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} ^  after(chip:ld1)"),
-        ("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip}  after(chip:ld1)"),
-        ("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} ^  after(chip:ld1)"),
-        ("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4}  after(chip:ld1)"),
+        ("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} f64 ^  after(chip:ld1)"),
+        ("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"),
+        ("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"),
+        ("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4} f64  after(chip:ld1)"),
     ] {
-        assert_eq!(hits(&format!("ld1: load x ← ext → x : {{tok:4, hidden:4}} ^\n{line}\n")).0, [rule], "{line}");
+        assert_eq!(hits(&format!("ld1: load x ← ext → x : {{tok:4, hidden:4}} f64 ^\n{line}\n")).0, [rule], "{line}");
     }
-    let two = "ld1: load x ← ext → x : {tok:4, h:4/chip}\nld2: load s ← ext → s : {tok:4} ^\n";
-    assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 eps=1e-5 → y : {{tok:4, h:4}} ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
+    let two = "ld1: load x ← ext → x : {tok:4, h:4/chip} f64\nld2: load s ← ext → s : {tok:4} f64 ^\n";
+    assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 eps=1e-5 → y : {{tok:4, h:4}} f64 ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
 }
 
 /// An odd size is PM3. Whether the axis can be used at all comes first.
 #[test]
 fn halves_need_an_even_size() {
-    let rotate = |size: &str, axis: &str| hits(&format!("ld1: load x ← ext → x : {{tok:4, h:{size}}} ^\n{axis} → y : {{tok:4, h:{size}}} ^  after(chip:ld1)\n")).0;
+    let rotate = |size: &str, axis: &str| hits(&format!("ld1: load x ← ext → x : {{tok:4, h:{size}}} f64 ^\n{axis} → y : {{tok:4, h:{size}}} f64 ^  after(chip:ld1)\n")).0;
     let none: Vec<String> = vec![];
     assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=h"), ["PM3"]);
     assert_eq!(rotate("6", "e1: rotate_half x[tok, h] axis=h"), none);
     assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=tok"), none);
     // padding to an even size does not help: the halves would be those of the padded axis
-    let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} ^  after(chip:pd1)\n");
+    let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} f64 ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} f64 ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} f64 ^  after(chip:pd1)\n");
     assert_eq!(v, ["PM1"]);
 }
 
 /// SPEC 6.4: multiplying a partial sum, or adding two equal kinds, is not called a violation. What is arithmetically wrong is O3.
 #[test]
 fn partial_through_linear_ops_is_open() {
-    let head = "ld1: load x ← ext → x : {tok:4} +chip\nld2: load w ← ext → w : {tok:4} ^\nld3: load p ← ext → p : {tok:4} +chip\nld4: load s ← ext → s : {tok:4/chip}\n";
-    let run = |op: &str, tail: &str| hits(&format!("{head}e1: {op} → y : {{tok:4}} {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
+    let head = "ld1: load x ← ext → x : {tok:4} f64 +chip\nld2: load w ← ext → w : {tok:4} f64 ^\nld3: load p ← ext → p : {tok:4} f64 +chip\nld4: load s ← ext → s : {tok:4/chip} f64\n";
+    let run = |op: &str, tail: &str| hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
     let none: Vec<String> = vec![];
     assert_eq!(run("mul x[tok], w[tok]", "+chip"), (none.clone(), vec!["O3".to_string()]));
     assert_eq!(run("add x[tok], p[tok]", "+chip"), (none.clone(), vec!["O3".to_string()]));
@@ -117,11 +117,11 @@ fn partial_through_linear_ops_is_open() {
 /// SPEC 6.5: the value of padding that is thrown away is undecided; if it is summed, it must be 0.
 #[test]
 fn pad_value_matters_only_when_summed() {
-    let head = "ld1: load x ← ext → x : {tok:4, h:4} ^\nld2: load W ← ext → W : {h2:6, f:2} ^\npd1: pad x axis=h 4→6 value=1 → x.pd : {tok:4, h:4▹6{1}} ^  after(chip:ld1)\n";
-    let (v, n) = hits(&format!("{head}tr1: trim x.pd axis=h → y : {{tok:4, h:4}} ^  after(chip:pd1)\n"));
+    let head = "ld1: load x ← ext → x : {tok:4, h:4} f64 ^\nld2: load W ← ext → W : {h2:6, f:2} f64 ^\npd1: pad x axis=h 4→6 value=1 → x.pd : {tok:4, h:4▹6{1}} f64 ^  after(chip:ld1)\n";
+    let (v, n) = hits(&format!("{head}tr1: trim x.pd axis=h → y : {{tok:4, h:4}} f64 ^  after(chip:pd1)\n"));
     assert_eq!((v, n), (vec![], vec!["PD4".to_string()]));
     let (v, n) = hits(&format!(
-        "{head}e1: rename x.pd[tok, h] h→k → r : {{tok:4, k:4▹6{{1}}}} ^  after(chip:pd1)\ne2: silu r[tok, k] → q : {{tok:4, k:4▹6{{1}}}} ^  after(chip:e1)\nm1: matmul q[tok, k], q[tok, k] contract=k → y : {{tok:4}} ^  after(chip:e2)\n"
+        "{head}e1: rename x.pd[tok, h] h→k → r : {{tok:4, k:4▹6{{1}}}} f64 ^  after(chip:pd1)\ne2: silu r[tok, k] → q : {{tok:4, k:4▹6{{1}}}} f64 ^  after(chip:e1)\nm1: matmul q[tok, k], q[tok, k] contract=k → y : {{tok:4}} f64 ^  after(chip:e2)\n"
     ));
     assert_eq!((v, n), (vec!["PD4".to_string()], vec![]));
 }
@@ -129,7 +129,7 @@ fn pad_value_matters_only_when_summed() {
 /// Cutting a whole axis so that one digit splits two axes is N1.
 #[test]
 fn cutting_twice_by_one_digit() {
-    let (v, n) = hits("ld1: load x ← ext → x : {tok:4, h:4/chip}\ne1: silu x[tok/chip, h/chip] → y : {tok:4, h:4/chip}  after(chip:ld1)\n");
+    let (v, n) = hits("ld1: load x ← ext → x : {tok:4, h:4/chip} f64\ne1: silu x[tok/chip, h/chip] → y : {tok:4, h:4/chip} f64  after(chip:ld1)\n");
     assert_eq!((v, n), (vec!["N1".to_string(), "AP1".to_string()], vec!["LD3".to_string()]));
 }
 
@@ -137,12 +137,12 @@ fn cutting_twice_by_one_digit() {
 #[test]
 fn forms_outside_spec_are_only_noted() {
     let lines = [
-        "chip:ld1: load x ← ext at=chip:0 → x.w : {h:4} @chip:0".to_string(),
-        "nvswitch:sc1: scatter x.w group=chip root=0 axis=h order=[0 1] → x : {h:4/chip}  after(chip:ld1)".to_string(),
+        "chip:ld1: load x ← ext at=chip:0 → x.w : {h:4} f64 @chip:0".to_string(),
+        "nvswitch:sc1: scatter x.w group=chip root=0 axis=h order=[0 1] → x : {h:4/chip} f64  after(chip:ld1)".to_string(),
     ];
     let r = verify_system(&system(valid("hidden-chip").topology, &lines, "x")).unwrap();
     assert_eq!((r.violations, r.notes.iter().filter(|n| n.rule == Rule::Outside).count()), (vec![], 2));
-    let (v, n) = hits("ld1: load k ← ext → k : {tok, h:4} ^\ne1: rename k[tok, h] {tok → t:tok ≤ tok} → y : {t, h:4} ^  after(chip:ld1)\n");
+    let (v, n) = hits("ld1: load k ← ext → k : {tok, h:4} f64 ^\ne1: rename k[tok, h] {tok → t:tok ≤ tok} → y : {t, h:4} f64 ^  after(chip:ld1)\n");
     assert_eq!((v, n.iter().all(|r| r == "outside")), (vec![], true));
 }
 
@@ -171,12 +171,12 @@ fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> BTreeSet<Str
     let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
     let split = partial.replace(" +", "·").replace('+', "");
     let split = if split.contains('·') { format!("({split})") } else { split };
-    let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}}{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} {partial}{rest}  after(chip:ld1)\n");
+    let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}} f64{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} f64 {partial}{rest}  after(chip:ld1)\n");
     for (k, sets) in stages.iter().enumerate() {
         let groups: String = sets.iter().map(|s| format!("{{{}}}", s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))).collect();
         let tail = if k + 1 == stages.len() { "^".to_string() } else { format!("{partial}{rest}") };
         let after = if k == 0 { "chip:m1".to_string() } else { format!("pcie:ar{k}") };
-        text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum → y{} : {{t:3}} {tail}  after({after})\n", k + 1, k + 1);
+        text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum → y{} : {{t:3}} f64 {tail}  after({after})\n", k + 1, k + 1);
     }
     let s = System::parse("staged", &format!("{text}  return y{}\n", stages.len())).unwrap_or_else(|e| panic!("{e}\n{text}"));
     rules(&verify_system(&s).unwrap().violations)
@@ -227,7 +227,7 @@ fn stages_with_an_owner() {
     let own = " @chip⟨2⟩:0";
     let end = |groups: &str| {
         let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}}{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum → y : {{t:3}} ^{own}  after(chip:m1)\n  return y\n");
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}} f64{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} f64 +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
         rules(&verify_system(&System::parse("owner", &text).unwrap()).unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
@@ -288,14 +288,14 @@ fn gathers_are_right_if_the_cells_are() {
         let link = if group == "chip" { "pcie" } else { "ib" };
         let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨4⟩\n".to_string();
         let last = if to == size {
-            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}}\n", name(&split));
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64\n", name(&split));
             ("x", "chip:ld1")
         } else {
-            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} ^\n  chip:pd1: pad x axis=h {size}→{to} value=0 → x.pd : {{h:{written}{}}}  after(chip:ld1)\n", name(&split));
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} f64 ^\n  chip:pd1: pad x axis=h {size}→{to} value=0 → x.pd : {{h:{written}{}}} f64  after(chip:ld1)\n", name(&split));
             ("x.pd", "chip:pd1")
         };
         let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
-        text += &format!("  {link}:ag1: all_gather {} group={group} axis=h order=[{order}] → y : {{h:{written}{}}}{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
+        text += &format!("  {link}:ag1: all_gather {} group={group} axis=h order=[{order}] → y : {{h:{written}{}}} f64{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
         let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         let found = rules(&verify_system(&s).unwrap().violations);
         assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");
@@ -309,11 +309,11 @@ fn gathers_are_right_if_the_cells_are() {
 /// For generators: the types of the inputs alone give the output state.
 #[test]
 fn transfer_derives_the_output() {
-    let i: Instr = "m1: matmul x[tok, h/chip], W[h/chip, f] contract=h → y : {}".parse().unwrap();
+    let i: Instr = "m1: matmul x[tok, h/chip], W[h/chip, f] contract=h → y : {} f64".parse().unwrap();
     let ty = |s: &str| format!("ld1: load x ← ext → x : {s}").parse::<Instr>().unwrap().out.ty;
     // x is whole but is read cut
-    let t = transfer(&i.op, &[&ty("{tok:8, h:4} ^ @node:0"), &ty("{h:4/chip, f:16}")]);
+    let t = transfer(&i.op, &[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
     assert_eq!((t.broken, t.open), (vec![], vec![]));
     let Some(Expected::Exact(s)) = t.expected else { panic!() };
-    assert_eq!(s.to_string(), "{tok:8, f:16} +chip @node:0");
+    assert_eq!(s.to_string(), "{tok:8, f:16} f64 +chip @node:0");
 }

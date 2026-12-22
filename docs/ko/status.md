@@ -7,7 +7,7 @@
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
 - **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 18 가지와 프로그램 사이의 `move`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 19 가지와 프로그램 사이의 `move`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
 ## 컴파일러
@@ -28,7 +28,7 @@
 - **컴퓨터 한 대의 CPU 에서만 돈다.** 다른 하드웨어용 backend 가 없고, 실행 파일도 CPU 용이다.
 - **돌릴 수 있는 것**: 계산 명령 모두 (범위 조건이 있는 `rename` 은 안 된다), 그리고 `all_reduce`, `all_gather`, `send`, `move`.
 - **작은 프로그램만 돌려 봤다.** 곱, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. transformer 는 돌려 보지 않았다.
-- **원소는 늘 `f64` 다.** IR 에 원소의 종류가 없기 때문이다.
+- **`f64` 만 계산한다.** 파일에는 `bf16` 같은 다른 [원소 타입](../../SPEC.md#38-element-types) 을 적을 수 있고 `moonlet check` 가 그 규칙을 보지만, `moonlet run` 과 `moonlet build` 는 시작하기 전에 거절한다. 컴파일러는 `f64` 를 적는다.
 - **빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 525–799 ms, 실행 파일 135–222 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
 - **끝나지 않고 멈춰 있는 장치는 알아채지 못한다.** 나머지는 긴 계산을 기다리듯 그 장치를 기다린다.
 

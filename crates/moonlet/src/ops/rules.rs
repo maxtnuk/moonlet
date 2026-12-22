@@ -1,8 +1,32 @@
 //! The results of an instruction, from the rules of its definition.
 
-use super::{AttrKind, AxisRule, Op, OpDef, PartialInputs, REST};
+use super::{Attr, AttrKind, AxisRule, Elems, Op, OpDef, PartialInputs, REST};
+use crate::rule::Rule;
 use crate::types::*;
-use crate::verify::{Expected, State, Transfer};
+use crate::verify::{Expected, State, Stored, Transfer};
+
+/// The element type of the results.
+pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
+    let computes = match which {
+        Elems::Written => return Stored::Any,
+        Elems::Kept => {
+            let mut elem = made[0].elem.clone();
+            if let [Attr::Renaming { from, to, .. }] = op.attrs() {
+                elem.along.iter_mut().filter(|a| *a == from).for_each(|a| *a = to.clone());
+            }
+            return Stored::As(elem);
+        }
+        Elems::Computed => made.len(),
+        Elems::Before(k) => k,
+    };
+    let mut adds = op.operands().iter().zip(made).take(computes).filter(|(_, m)| m.elem.dtype.adds());
+    let Some((x, first)) = adds.next() else { return Stored::Adds };
+    if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {
+        t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", x.value, first.elem, y.value, other.elem));
+        return Stored::Any;
+    }
+    Stored::As(first.elem.clone())
+}
 
 /// The results that the definition demands for inputs of the types `made`.
 pub(super) fn infer(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
@@ -107,7 +131,7 @@ fn by_rules(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Vec
             let (name, size) = def.replaced(key).filter(|k| r.has(k)).map(new)?;
             Some(Axis { name: name.clone(), size: Size::Exact(size), split: vec![] })
         };
-        State { axes: whole.axes.iter().filter_map(axis).collect(), partial: whole.partial.clone(), owner: whole.owner.clone() }
+        State { axes: whole.axes.iter().filter_map(axis).collect(), elem: Stored::Any, partial: whole.partial.clone(), owner: whole.owner.clone() }
     });
     Some(results.collect())
 }

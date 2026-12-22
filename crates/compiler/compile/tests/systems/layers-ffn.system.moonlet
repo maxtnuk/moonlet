@@ -3,128 +3,128 @@ topology
   level node = chip × 4  nvswitch bw=900
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} ^
-  chip:ld2: load E ← ext → E : {vocab:32, hidden:16} ^
-  chip:ld1@0: load w1@0 ← ext → w1@0 : {hidden:16} ^
-  chip:ld1@1: load w1@1 ← ext → w1@1 : {hidden:16} ^
-  chip:ld1@2: load w1@2 ← ext → w1@2 : {hidden:16} ^
-  chip:ld2@0: load w2@0 ← ext → w2@0 : {hidden:16} ^
-  chip:ld2@1: load w2@1 ← ext → w2@1 : {hidden:16} ^
-  chip:ld2@2: load w2@2 ← ext → w2@2 : {hidden:16} ^
-  chip:ld3@0: load Wq@0 ← ext → Wq@0 : {hidden:16, kv:8, g:4, hd:4} ^
-  chip:ld3@1: load Wq@1 ← ext → Wq@1 : {hidden:16, kv:8, g:4, hd:4} ^
-  chip:ld3@2: load Wq@2 ← ext → Wq@2 : {hidden:16, kv:8, g:4, hd:4} ^
-  chip:ld4@0: load Wk@0 ← ext → Wk@0 : {hidden:16, kv:8, hd:4} ^
-  chip:ld4@1: load Wk@1 ← ext → Wk@1 : {hidden:16, kv:8, hd:4} ^
-  chip:ld4@2: load Wk@2 ← ext → Wk@2 : {hidden:16, kv:8, hd:4} ^
-  chip:ld5@0: load Wv@0 ← ext → Wv@0 : {hidden:16, kv:8, hd:4} ^
-  chip:ld5@1: load Wv@1 ← ext → Wv@1 : {hidden:16, kv:8, hd:4} ^
-  chip:ld5@2: load Wv@2 ← ext → Wv@2 : {hidden:16, kv:8, hd:4} ^
-  chip:ld6@0: load Wo@0 ← ext → Wo@0 : {kv:8, g:4, hd:4, hidden:16} ^
-  chip:ld6@1: load Wo@1 ← ext → Wo@1 : {kv:8, g:4, hd:4, hidden:16} ^
-  chip:ld6@2: load Wo@2 ← ext → Wo@2 : {kv:8, g:4, hd:4, hidden:16} ^
-  chip:ld7@0: load Wg@0 ← ext → Wg@0 : {hidden:16, ffn:32/chip}
-  chip:ld7@1: load Wg@1 ← ext → Wg@1 : {hidden:16, ffn:32/chip}
-  chip:ld7@2: load Wg@2 ← ext → Wg@2 : {hidden:16, ffn:32/chip}
-  chip:ld8@0: load Wu@0 ← ext → Wu@0 : {hidden:16, ffn:32/chip}
-  chip:ld8@1: load Wu@1 ← ext → Wu@1 : {hidden:16, ffn:32/chip}
-  chip:ld8@2: load Wu@2 ← ext → Wu@2 : {hidden:16, ffn:32/chip}
-  chip:ld9@0: load Wd@0 ← ext → Wd@0 : {ffn:32/chip, hidden:16}
-  chip:ld9@1: load Wd@1 ← ext → Wd@1 : {ffn:32/chip, hidden:16}
-  chip:ld9@2: load Wd@2 ← ext → Wd@2 : {ffn:32/chip, hidden:16}
-  chip:ld3: load cos ← ext → cos : {tok:4, hd:4} ^
-  chip:ld4: load sin ← ext → sin : {tok:4, hd:4} ^
-  chip:ld5: load wn ← ext → wn : {hidden:16} ^
-  chip:ld6: load W_lm ← ext → W_lm : {hidden:16, vocab:32} ^
-  chip:e1: lookup E[vocab, hidden], ids[tok] axis=vocab → embed : {tok:4, hidden:16} ^  after(chip:ld2, chip:ld1)
-  chip:e1@0: rmsnorm embed[tok, hidden] over=hidden eps=1e-5 → xn@0 : {tok:4, hidden:16} ^  after(chip:e1)
-  chip:e2@0: mul xn@0[tok, hidden], w1@0[hidden] → input_layernorm@0 : {tok:4, hidden:16} ^  after(chip:e1@0, chip:ld1@0)
-  chip:m1@0: matmul input_layernorm@0[tok, hidden], Wq@0[hidden, kv, g, hd] contract=hidden → q_proj@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e2@0, chip:ld3@0)
-  chip:m2@0: matmul input_layernorm@0[tok, hidden], Wk@0[hidden, kv, hd] contract=hidden → k_proj@0 : {tok:4, kv:8, hd:4} ^  after(chip:e2@0, chip:ld4@0)
-  chip:m3@0: matmul input_layernorm@0[tok, hidden], Wv@0[hidden, kv, hd] contract=hidden → v_proj@0 : {tok:4, kv:8, hd:4} ^  after(chip:e2@0, chip:ld5@0)
-  chip:e3@0: rotate_half q_proj@0[tok, kv, g, hd] axis=hd → q_rot@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@0)
-  chip:e4@0: mul q_proj@0[tok, kv, g, hd], cos[tok, hd] → q_c@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@0, chip:ld3)
-  chip:e5@0: mul q_rot@0[tok, kv, g, hd], sin[tok, hd] → q_s@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e3@0, chip:ld4)
-  chip:e6@0: add q_c@0[tok, kv, g, hd], q_s@0[tok, kv, g, hd] → q_rope@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e4@0, chip:e5@0)
-  chip:e7@0: rotate_half k_proj@0[tok, kv, hd] axis=hd → k_rot@0 : {tok:4, kv:8, hd:4} ^  after(chip:m2@0)
-  chip:e8@0: mul k_proj@0[tok, kv, hd], cos[tok, hd] → k_c@0 : {tok:4, kv:8, hd:4} ^  after(chip:m2@0, chip:ld3)
-  chip:e9@0: mul k_rot@0[tok, kv, hd], sin[tok, hd] → k_s@0 : {tok:4, kv:8, hd:4} ^  after(chip:e7@0, chip:ld4)
-  chip:e10@0: add k_c@0[tok, kv, hd], k_s@0[tok, kv, hd] → k_rope@0 : {tok:4, kv:8, hd:4} ^  after(chip:e8@0, chip:e9@0)
-  chip:e11@0: rename k_rope@0[tok, kv, hd] tok→t → k@0 : {t:4, kv:8, hd:4} ^  after(chip:e10@0)
-  chip:e12@0: rename v_proj@0[tok, kv, hd] tok→t → v@0 : {t:4, kv:8, hd:4} ^  after(chip:m3@0)
-  chip:m4@0: matmul q_rope@0[tok, kv, g, hd], k@0[t, kv, hd] contract=hd → scores@0 : {tok:4, kv:8, g:4, t:4} ^  after(chip:e6@0, chip:e11@0)
-  chip:e13@0: softmax scores@0[tok, kv, g, t] over=t → probs@0 : {tok:4, kv:8, g:4, t:4} ^  after(chip:m4@0)
-  chip:m5@0: matmul probs@0[tok, kv, g, t], v@0[t, kv, hd] contract=t → attn@0 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e13@0, chip:e12@0)
-  chip:m6@0: matmul attn@0[tok, kv, g, hd], Wo@0[kv, g, hd, hidden] contract=kv,g,hd → o_proj@0 : {tok:4, hidden:16} ^  after(chip:m5@0, chip:ld6@0)
-  chip:e14@0: add embed[tok, hidden], o_proj@0[tok, hidden] → residual1@0 : {tok:4, hidden:16} ^  after(chip:e1, chip:m6@0)
-  chip:e15@0: rmsnorm residual1@0[tok, hidden] over=hidden eps=1e-5 → xn2@0 : {tok:4, hidden:16} ^  after(chip:e14@0)
-  chip:e16@0: mul xn2@0[tok, hidden], w2@0[hidden] → post_attention_layernorm@0 : {tok:4, hidden:16} ^  after(chip:e15@0, chip:ld2@0)
-  chip:m7@0: matmul post_attention_layernorm@0[tok, hidden], Wg@0[hidden, ffn/chip] contract=hidden → gate_proj@0 : {tok:4, ffn:32/chip}  after(chip:e16@0, chip:ld7@0)
-  chip:m8@0: matmul post_attention_layernorm@0[tok, hidden], Wu@0[hidden, ffn/chip] contract=hidden → up_proj@0 : {tok:4, ffn:32/chip}  after(chip:e16@0, chip:ld8@0)
-  chip:e17@0: silu gate_proj@0[tok, ffn/chip] → act@0 : {tok:4, ffn:32/chip}  after(chip:m7@0)
-  chip:e18@0: mul act@0[tok, ffn/chip], up_proj@0[tok, ffn/chip] → mlp@0 : {tok:4, ffn:32/chip}  after(chip:e17@0, chip:m8@0)
-  chip:m9@0: matmul mlp@0[tok, ffn/chip], Wd@0[ffn/chip, hidden] contract=ffn → down_proj@0.p : {tok:4, hidden:16} +chip  after(chip:e18@0, chip:ld9@0)
-  nvswitch:ar1@0: all_reduce down_proj@0.p group=chip op=sum → down_proj@0 : {tok:4, hidden:16} ^  after(chip:m9@0)
-  chip:e19@0: add residual1@0[tok, hidden], down_proj@0[tok, hidden] → residual2@0 : {tok:4, hidden:16} ^  after(chip:e14@0, nvswitch:ar1@0)
-  chip:e1@1: rmsnorm residual2@0[tok, hidden] over=hidden eps=1e-5 → xn@1 : {tok:4, hidden:16} ^  after(chip:e19@0)
-  chip:e2@1: mul xn@1[tok, hidden], w1@1[hidden] → input_layernorm@1 : {tok:4, hidden:16} ^  after(chip:e1@1, chip:ld1@1)
-  chip:m1@1: matmul input_layernorm@1[tok, hidden], Wq@1[hidden, kv, g, hd] contract=hidden → q_proj@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e2@1, chip:ld3@1)
-  chip:m2@1: matmul input_layernorm@1[tok, hidden], Wk@1[hidden, kv, hd] contract=hidden → k_proj@1 : {tok:4, kv:8, hd:4} ^  after(chip:e2@1, chip:ld4@1)
-  chip:m3@1: matmul input_layernorm@1[tok, hidden], Wv@1[hidden, kv, hd] contract=hidden → v_proj@1 : {tok:4, kv:8, hd:4} ^  after(chip:e2@1, chip:ld5@1)
-  chip:e3@1: rotate_half q_proj@1[tok, kv, g, hd] axis=hd → q_rot@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@1)
-  chip:e4@1: mul q_proj@1[tok, kv, g, hd], cos[tok, hd] → q_c@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@1, chip:ld3)
-  chip:e5@1: mul q_rot@1[tok, kv, g, hd], sin[tok, hd] → q_s@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e3@1, chip:ld4)
-  chip:e6@1: add q_c@1[tok, kv, g, hd], q_s@1[tok, kv, g, hd] → q_rope@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e4@1, chip:e5@1)
-  chip:e7@1: rotate_half k_proj@1[tok, kv, hd] axis=hd → k_rot@1 : {tok:4, kv:8, hd:4} ^  after(chip:m2@1)
-  chip:e8@1: mul k_proj@1[tok, kv, hd], cos[tok, hd] → k_c@1 : {tok:4, kv:8, hd:4} ^  after(chip:m2@1, chip:ld3)
-  chip:e9@1: mul k_rot@1[tok, kv, hd], sin[tok, hd] → k_s@1 : {tok:4, kv:8, hd:4} ^  after(chip:e7@1, chip:ld4)
-  chip:e10@1: add k_c@1[tok, kv, hd], k_s@1[tok, kv, hd] → k_rope@1 : {tok:4, kv:8, hd:4} ^  after(chip:e8@1, chip:e9@1)
-  chip:e11@1: rename k_rope@1[tok, kv, hd] tok→t → k@1 : {t:4, kv:8, hd:4} ^  after(chip:e10@1)
-  chip:e12@1: rename v_proj@1[tok, kv, hd] tok→t → v@1 : {t:4, kv:8, hd:4} ^  after(chip:m3@1)
-  chip:m4@1: matmul q_rope@1[tok, kv, g, hd], k@1[t, kv, hd] contract=hd → scores@1 : {tok:4, kv:8, g:4, t:4} ^  after(chip:e6@1, chip:e11@1)
-  chip:e13@1: softmax scores@1[tok, kv, g, t] over=t → probs@1 : {tok:4, kv:8, g:4, t:4} ^  after(chip:m4@1)
-  chip:m5@1: matmul probs@1[tok, kv, g, t], v@1[t, kv, hd] contract=t → attn@1 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e13@1, chip:e12@1)
-  chip:m6@1: matmul attn@1[tok, kv, g, hd], Wo@1[kv, g, hd, hidden] contract=kv,g,hd → o_proj@1 : {tok:4, hidden:16} ^  after(chip:m5@1, chip:ld6@1)
-  chip:e14@1: add residual2@0[tok, hidden], o_proj@1[tok, hidden] → residual1@1 : {tok:4, hidden:16} ^  after(chip:e19@0, chip:m6@1)
-  chip:e15@1: rmsnorm residual1@1[tok, hidden] over=hidden eps=1e-5 → xn2@1 : {tok:4, hidden:16} ^  after(chip:e14@1)
-  chip:e16@1: mul xn2@1[tok, hidden], w2@1[hidden] → post_attention_layernorm@1 : {tok:4, hidden:16} ^  after(chip:e15@1, chip:ld2@1)
-  chip:m7@1: matmul post_attention_layernorm@1[tok, hidden], Wg@1[hidden, ffn/chip] contract=hidden → gate_proj@1 : {tok:4, ffn:32/chip}  after(chip:e16@1, chip:ld7@1)
-  chip:m8@1: matmul post_attention_layernorm@1[tok, hidden], Wu@1[hidden, ffn/chip] contract=hidden → up_proj@1 : {tok:4, ffn:32/chip}  after(chip:e16@1, chip:ld8@1)
-  chip:e17@1: silu gate_proj@1[tok, ffn/chip] → act@1 : {tok:4, ffn:32/chip}  after(chip:m7@1)
-  chip:e18@1: mul act@1[tok, ffn/chip], up_proj@1[tok, ffn/chip] → mlp@1 : {tok:4, ffn:32/chip}  after(chip:e17@1, chip:m8@1)
-  chip:m9@1: matmul mlp@1[tok, ffn/chip], Wd@1[ffn/chip, hidden] contract=ffn → down_proj@1.p : {tok:4, hidden:16} +chip  after(chip:e18@1, chip:ld9@1)
-  nvswitch:ar1@1: all_reduce down_proj@1.p group=chip op=sum → down_proj@1 : {tok:4, hidden:16} ^  after(chip:m9@1)
-  chip:e19@1: add residual1@1[tok, hidden], down_proj@1[tok, hidden] → residual2@1 : {tok:4, hidden:16} ^  after(chip:e14@1, nvswitch:ar1@1)
-  chip:e1@2: rmsnorm residual2@1[tok, hidden] over=hidden eps=1e-5 → xn@2 : {tok:4, hidden:16} ^  after(chip:e19@1)
-  chip:e2@2: mul xn@2[tok, hidden], w1@2[hidden] → input_layernorm@2 : {tok:4, hidden:16} ^  after(chip:e1@2, chip:ld1@2)
-  chip:m1@2: matmul input_layernorm@2[tok, hidden], Wq@2[hidden, kv, g, hd] contract=hidden → q_proj@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e2@2, chip:ld3@2)
-  chip:m2@2: matmul input_layernorm@2[tok, hidden], Wk@2[hidden, kv, hd] contract=hidden → k_proj@2 : {tok:4, kv:8, hd:4} ^  after(chip:e2@2, chip:ld4@2)
-  chip:m3@2: matmul input_layernorm@2[tok, hidden], Wv@2[hidden, kv, hd] contract=hidden → v_proj@2 : {tok:4, kv:8, hd:4} ^  after(chip:e2@2, chip:ld5@2)
-  chip:e3@2: rotate_half q_proj@2[tok, kv, g, hd] axis=hd → q_rot@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@2)
-  chip:e4@2: mul q_proj@2[tok, kv, g, hd], cos[tok, hd] → q_c@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:m1@2, chip:ld3)
-  chip:e5@2: mul q_rot@2[tok, kv, g, hd], sin[tok, hd] → q_s@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e3@2, chip:ld4)
-  chip:e6@2: add q_c@2[tok, kv, g, hd], q_s@2[tok, kv, g, hd] → q_rope@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e4@2, chip:e5@2)
-  chip:e7@2: rotate_half k_proj@2[tok, kv, hd] axis=hd → k_rot@2 : {tok:4, kv:8, hd:4} ^  after(chip:m2@2)
-  chip:e8@2: mul k_proj@2[tok, kv, hd], cos[tok, hd] → k_c@2 : {tok:4, kv:8, hd:4} ^  after(chip:m2@2, chip:ld3)
-  chip:e9@2: mul k_rot@2[tok, kv, hd], sin[tok, hd] → k_s@2 : {tok:4, kv:8, hd:4} ^  after(chip:e7@2, chip:ld4)
-  chip:e10@2: add k_c@2[tok, kv, hd], k_s@2[tok, kv, hd] → k_rope@2 : {tok:4, kv:8, hd:4} ^  after(chip:e8@2, chip:e9@2)
-  chip:e11@2: rename k_rope@2[tok, kv, hd] tok→t → k@2 : {t:4, kv:8, hd:4} ^  after(chip:e10@2)
-  chip:e12@2: rename v_proj@2[tok, kv, hd] tok→t → v@2 : {t:4, kv:8, hd:4} ^  after(chip:m3@2)
-  chip:m4@2: matmul q_rope@2[tok, kv, g, hd], k@2[t, kv, hd] contract=hd → scores@2 : {tok:4, kv:8, g:4, t:4} ^  after(chip:e6@2, chip:e11@2)
-  chip:e13@2: softmax scores@2[tok, kv, g, t] over=t → probs@2 : {tok:4, kv:8, g:4, t:4} ^  after(chip:m4@2)
-  chip:m5@2: matmul probs@2[tok, kv, g, t], v@2[t, kv, hd] contract=t → attn@2 : {tok:4, kv:8, g:4, hd:4} ^  after(chip:e13@2, chip:e12@2)
-  chip:m6@2: matmul attn@2[tok, kv, g, hd], Wo@2[kv, g, hd, hidden] contract=kv,g,hd → o_proj@2 : {tok:4, hidden:16} ^  after(chip:m5@2, chip:ld6@2)
-  chip:e14@2: add residual2@1[tok, hidden], o_proj@2[tok, hidden] → residual1@2 : {tok:4, hidden:16} ^  after(chip:e19@1, chip:m6@2)
-  chip:e15@2: rmsnorm residual1@2[tok, hidden] over=hidden eps=1e-5 → xn2@2 : {tok:4, hidden:16} ^  after(chip:e14@2)
-  chip:e16@2: mul xn2@2[tok, hidden], w2@2[hidden] → post_attention_layernorm@2 : {tok:4, hidden:16} ^  after(chip:e15@2, chip:ld2@2)
-  chip:m7@2: matmul post_attention_layernorm@2[tok, hidden], Wg@2[hidden, ffn/chip] contract=hidden → gate_proj@2 : {tok:4, ffn:32/chip}  after(chip:e16@2, chip:ld7@2)
-  chip:m8@2: matmul post_attention_layernorm@2[tok, hidden], Wu@2[hidden, ffn/chip] contract=hidden → up_proj@2 : {tok:4, ffn:32/chip}  after(chip:e16@2, chip:ld8@2)
-  chip:e17@2: silu gate_proj@2[tok, ffn/chip] → act@2 : {tok:4, ffn:32/chip}  after(chip:m7@2)
-  chip:e18@2: mul act@2[tok, ffn/chip], up_proj@2[tok, ffn/chip] → mlp@2 : {tok:4, ffn:32/chip}  after(chip:e17@2, chip:m8@2)
-  chip:m9@2: matmul mlp@2[tok, ffn/chip], Wd@2[ffn/chip, hidden] contract=ffn → down_proj@2.p : {tok:4, hidden:16} +chip  after(chip:e18@2, chip:ld9@2)
-  nvswitch:ar1@2: all_reduce down_proj@2.p group=chip op=sum → down_proj@2 : {tok:4, hidden:16} ^  after(chip:m9@2)
-  chip:e19@2: add residual1@2[tok, hidden], down_proj@2[tok, hidden] → residual2@2 : {tok:4, hidden:16} ^  after(chip:e14@2, nvswitch:ar1@2)
-  chip:e2: rmsnorm residual2@2[tok, hidden] over=hidden eps=1e-5 → xn : {tok:4, hidden:16} ^  after(chip:e19@2)
-  chip:e3: mul xn[tok, hidden], wn[hidden] → norm : {tok:4, hidden:16} ^  after(chip:e2, chip:ld5)
-  chip:m1: matmul norm[tok, hidden], W_lm[hidden, vocab] contract=hidden → model : {tok:4, vocab:32} ^  after(chip:e3, chip:ld6)
+  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld2: load E ← ext → E : {vocab:32, hidden:16} f64 ^
+  chip:ld1@0: load w1@0 ← ext → w1@0 : {hidden:16} f64 ^
+  chip:ld1@1: load w1@1 ← ext → w1@1 : {hidden:16} f64 ^
+  chip:ld1@2: load w1@2 ← ext → w1@2 : {hidden:16} f64 ^
+  chip:ld2@0: load w2@0 ← ext → w2@0 : {hidden:16} f64 ^
+  chip:ld2@1: load w2@1 ← ext → w2@1 : {hidden:16} f64 ^
+  chip:ld2@2: load w2@2 ← ext → w2@2 : {hidden:16} f64 ^
+  chip:ld3@0: load Wq@0 ← ext → Wq@0 : {hidden:16, kv:8, g:4, hd:4} f64 ^
+  chip:ld3@1: load Wq@1 ← ext → Wq@1 : {hidden:16, kv:8, g:4, hd:4} f64 ^
+  chip:ld3@2: load Wq@2 ← ext → Wq@2 : {hidden:16, kv:8, g:4, hd:4} f64 ^
+  chip:ld4@0: load Wk@0 ← ext → Wk@0 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld4@1: load Wk@1 ← ext → Wk@1 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld4@2: load Wk@2 ← ext → Wk@2 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld5@0: load Wv@0 ← ext → Wv@0 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld5@1: load Wv@1 ← ext → Wv@1 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld5@2: load Wv@2 ← ext → Wv@2 : {hidden:16, kv:8, hd:4} f64 ^
+  chip:ld6@0: load Wo@0 ← ext → Wo@0 : {kv:8, g:4, hd:4, hidden:16} f64 ^
+  chip:ld6@1: load Wo@1 ← ext → Wo@1 : {kv:8, g:4, hd:4, hidden:16} f64 ^
+  chip:ld6@2: load Wo@2 ← ext → Wo@2 : {kv:8, g:4, hd:4, hidden:16} f64 ^
+  chip:ld7@0: load Wg@0 ← ext → Wg@0 : {hidden:16, ffn:32/chip} f64
+  chip:ld7@1: load Wg@1 ← ext → Wg@1 : {hidden:16, ffn:32/chip} f64
+  chip:ld7@2: load Wg@2 ← ext → Wg@2 : {hidden:16, ffn:32/chip} f64
+  chip:ld8@0: load Wu@0 ← ext → Wu@0 : {hidden:16, ffn:32/chip} f64
+  chip:ld8@1: load Wu@1 ← ext → Wu@1 : {hidden:16, ffn:32/chip} f64
+  chip:ld8@2: load Wu@2 ← ext → Wu@2 : {hidden:16, ffn:32/chip} f64
+  chip:ld9@0: load Wd@0 ← ext → Wd@0 : {ffn:32/chip, hidden:16} f64
+  chip:ld9@1: load Wd@1 ← ext → Wd@1 : {ffn:32/chip, hidden:16} f64
+  chip:ld9@2: load Wd@2 ← ext → Wd@2 : {ffn:32/chip, hidden:16} f64
+  chip:ld3: load cos ← ext → cos : {tok:4, hd:4} f64 ^
+  chip:ld4: load sin ← ext → sin : {tok:4, hd:4} f64 ^
+  chip:ld5: load wn ← ext → wn : {hidden:16} f64 ^
+  chip:ld6: load W_lm ← ext → W_lm : {hidden:16, vocab:32} f64 ^
+  chip:e1: lookup E[vocab, hidden], ids[tok] axis=vocab → embed : {tok:4, hidden:16} f64 ^  after(chip:ld2, chip:ld1)
+  chip:e1@0: rmsnorm embed[tok, hidden] over=hidden eps=1e-5 → xn@0 : {tok:4, hidden:16} f64 ^  after(chip:e1)
+  chip:e2@0: mul xn@0[tok, hidden], w1@0[hidden] → input_layernorm@0 : {tok:4, hidden:16} f64 ^  after(chip:e1@0, chip:ld1@0)
+  chip:m1@0: matmul input_layernorm@0[tok, hidden], Wq@0[hidden, kv, g, hd] contract=hidden → q_proj@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e2@0, chip:ld3@0)
+  chip:m2@0: matmul input_layernorm@0[tok, hidden], Wk@0[hidden, kv, hd] contract=hidden → k_proj@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@0, chip:ld4@0)
+  chip:m3@0: matmul input_layernorm@0[tok, hidden], Wv@0[hidden, kv, hd] contract=hidden → v_proj@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@0, chip:ld5@0)
+  chip:e3@0: rotate_half q_proj@0[tok, kv, g, hd] axis=hd → q_rot@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@0)
+  chip:e4@0: mul q_proj@0[tok, kv, g, hd], cos[tok, hd] → q_c@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@0, chip:ld3)
+  chip:e5@0: mul q_rot@0[tok, kv, g, hd], sin[tok, hd] → q_s@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e3@0, chip:ld4)
+  chip:e6@0: add q_c@0[tok, kv, g, hd], q_s@0[tok, kv, g, hd] → q_rope@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e4@0, chip:e5@0)
+  chip:e7@0: rotate_half k_proj@0[tok, kv, hd] axis=hd → k_rot@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@0)
+  chip:e8@0: mul k_proj@0[tok, kv, hd], cos[tok, hd] → k_c@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@0, chip:ld3)
+  chip:e9@0: mul k_rot@0[tok, kv, hd], sin[tok, hd] → k_s@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e7@0, chip:ld4)
+  chip:e10@0: add k_c@0[tok, kv, hd], k_s@0[tok, kv, hd] → k_rope@0 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e8@0, chip:e9@0)
+  chip:e11@0: rename k_rope@0[tok, kv, hd] tok→t → k@0 : {t:4, kv:8, hd:4} f64 ^  after(chip:e10@0)
+  chip:e12@0: rename v_proj@0[tok, kv, hd] tok→t → v@0 : {t:4, kv:8, hd:4} f64 ^  after(chip:m3@0)
+  chip:m4@0: matmul q_rope@0[tok, kv, g, hd], k@0[t, kv, hd] contract=hd → scores@0 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:e6@0, chip:e11@0)
+  chip:e13@0: softmax scores@0[tok, kv, g, t] over=t → probs@0 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:m4@0)
+  chip:m5@0: matmul probs@0[tok, kv, g, t], v@0[t, kv, hd] contract=t → attn@0 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e13@0, chip:e12@0)
+  chip:m6@0: matmul attn@0[tok, kv, g, hd], Wo@0[kv, g, hd, hidden] contract=kv,g,hd → o_proj@0 : {tok:4, hidden:16} f64 ^  after(chip:m5@0, chip:ld6@0)
+  chip:e14@0: add embed[tok, hidden], o_proj@0[tok, hidden] → residual1@0 : {tok:4, hidden:16} f64 ^  after(chip:e1, chip:m6@0)
+  chip:e15@0: rmsnorm residual1@0[tok, hidden] over=hidden eps=1e-5 → xn2@0 : {tok:4, hidden:16} f64 ^  after(chip:e14@0)
+  chip:e16@0: mul xn2@0[tok, hidden], w2@0[hidden] → post_attention_layernorm@0 : {tok:4, hidden:16} f64 ^  after(chip:e15@0, chip:ld2@0)
+  chip:m7@0: matmul post_attention_layernorm@0[tok, hidden], Wg@0[hidden, ffn/chip] contract=hidden → gate_proj@0 : {tok:4, ffn:32/chip} f64  after(chip:e16@0, chip:ld7@0)
+  chip:m8@0: matmul post_attention_layernorm@0[tok, hidden], Wu@0[hidden, ffn/chip] contract=hidden → up_proj@0 : {tok:4, ffn:32/chip} f64  after(chip:e16@0, chip:ld8@0)
+  chip:e17@0: silu gate_proj@0[tok, ffn/chip] → act@0 : {tok:4, ffn:32/chip} f64  after(chip:m7@0)
+  chip:e18@0: mul act@0[tok, ffn/chip], up_proj@0[tok, ffn/chip] → mlp@0 : {tok:4, ffn:32/chip} f64  after(chip:e17@0, chip:m8@0)
+  chip:m9@0: matmul mlp@0[tok, ffn/chip], Wd@0[ffn/chip, hidden] contract=ffn → down_proj@0.p : {tok:4, hidden:16} f64 +chip  after(chip:e18@0, chip:ld9@0)
+  nvswitch:ar1@0: all_reduce down_proj@0.p group=chip op=sum → down_proj@0 : {tok:4, hidden:16} f64 ^  after(chip:m9@0)
+  chip:e19@0: add residual1@0[tok, hidden], down_proj@0[tok, hidden] → residual2@0 : {tok:4, hidden:16} f64 ^  after(chip:e14@0, nvswitch:ar1@0)
+  chip:e1@1: rmsnorm residual2@0[tok, hidden] over=hidden eps=1e-5 → xn@1 : {tok:4, hidden:16} f64 ^  after(chip:e19@0)
+  chip:e2@1: mul xn@1[tok, hidden], w1@1[hidden] → input_layernorm@1 : {tok:4, hidden:16} f64 ^  after(chip:e1@1, chip:ld1@1)
+  chip:m1@1: matmul input_layernorm@1[tok, hidden], Wq@1[hidden, kv, g, hd] contract=hidden → q_proj@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e2@1, chip:ld3@1)
+  chip:m2@1: matmul input_layernorm@1[tok, hidden], Wk@1[hidden, kv, hd] contract=hidden → k_proj@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@1, chip:ld4@1)
+  chip:m3@1: matmul input_layernorm@1[tok, hidden], Wv@1[hidden, kv, hd] contract=hidden → v_proj@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@1, chip:ld5@1)
+  chip:e3@1: rotate_half q_proj@1[tok, kv, g, hd] axis=hd → q_rot@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@1)
+  chip:e4@1: mul q_proj@1[tok, kv, g, hd], cos[tok, hd] → q_c@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@1, chip:ld3)
+  chip:e5@1: mul q_rot@1[tok, kv, g, hd], sin[tok, hd] → q_s@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e3@1, chip:ld4)
+  chip:e6@1: add q_c@1[tok, kv, g, hd], q_s@1[tok, kv, g, hd] → q_rope@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e4@1, chip:e5@1)
+  chip:e7@1: rotate_half k_proj@1[tok, kv, hd] axis=hd → k_rot@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@1)
+  chip:e8@1: mul k_proj@1[tok, kv, hd], cos[tok, hd] → k_c@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@1, chip:ld3)
+  chip:e9@1: mul k_rot@1[tok, kv, hd], sin[tok, hd] → k_s@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e7@1, chip:ld4)
+  chip:e10@1: add k_c@1[tok, kv, hd], k_s@1[tok, kv, hd] → k_rope@1 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e8@1, chip:e9@1)
+  chip:e11@1: rename k_rope@1[tok, kv, hd] tok→t → k@1 : {t:4, kv:8, hd:4} f64 ^  after(chip:e10@1)
+  chip:e12@1: rename v_proj@1[tok, kv, hd] tok→t → v@1 : {t:4, kv:8, hd:4} f64 ^  after(chip:m3@1)
+  chip:m4@1: matmul q_rope@1[tok, kv, g, hd], k@1[t, kv, hd] contract=hd → scores@1 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:e6@1, chip:e11@1)
+  chip:e13@1: softmax scores@1[tok, kv, g, t] over=t → probs@1 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:m4@1)
+  chip:m5@1: matmul probs@1[tok, kv, g, t], v@1[t, kv, hd] contract=t → attn@1 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e13@1, chip:e12@1)
+  chip:m6@1: matmul attn@1[tok, kv, g, hd], Wo@1[kv, g, hd, hidden] contract=kv,g,hd → o_proj@1 : {tok:4, hidden:16} f64 ^  after(chip:m5@1, chip:ld6@1)
+  chip:e14@1: add residual2@0[tok, hidden], o_proj@1[tok, hidden] → residual1@1 : {tok:4, hidden:16} f64 ^  after(chip:e19@0, chip:m6@1)
+  chip:e15@1: rmsnorm residual1@1[tok, hidden] over=hidden eps=1e-5 → xn2@1 : {tok:4, hidden:16} f64 ^  after(chip:e14@1)
+  chip:e16@1: mul xn2@1[tok, hidden], w2@1[hidden] → post_attention_layernorm@1 : {tok:4, hidden:16} f64 ^  after(chip:e15@1, chip:ld2@1)
+  chip:m7@1: matmul post_attention_layernorm@1[tok, hidden], Wg@1[hidden, ffn/chip] contract=hidden → gate_proj@1 : {tok:4, ffn:32/chip} f64  after(chip:e16@1, chip:ld7@1)
+  chip:m8@1: matmul post_attention_layernorm@1[tok, hidden], Wu@1[hidden, ffn/chip] contract=hidden → up_proj@1 : {tok:4, ffn:32/chip} f64  after(chip:e16@1, chip:ld8@1)
+  chip:e17@1: silu gate_proj@1[tok, ffn/chip] → act@1 : {tok:4, ffn:32/chip} f64  after(chip:m7@1)
+  chip:e18@1: mul act@1[tok, ffn/chip], up_proj@1[tok, ffn/chip] → mlp@1 : {tok:4, ffn:32/chip} f64  after(chip:e17@1, chip:m8@1)
+  chip:m9@1: matmul mlp@1[tok, ffn/chip], Wd@1[ffn/chip, hidden] contract=ffn → down_proj@1.p : {tok:4, hidden:16} f64 +chip  after(chip:e18@1, chip:ld9@1)
+  nvswitch:ar1@1: all_reduce down_proj@1.p group=chip op=sum → down_proj@1 : {tok:4, hidden:16} f64 ^  after(chip:m9@1)
+  chip:e19@1: add residual1@1[tok, hidden], down_proj@1[tok, hidden] → residual2@1 : {tok:4, hidden:16} f64 ^  after(chip:e14@1, nvswitch:ar1@1)
+  chip:e1@2: rmsnorm residual2@1[tok, hidden] over=hidden eps=1e-5 → xn@2 : {tok:4, hidden:16} f64 ^  after(chip:e19@1)
+  chip:e2@2: mul xn@2[tok, hidden], w1@2[hidden] → input_layernorm@2 : {tok:4, hidden:16} f64 ^  after(chip:e1@2, chip:ld1@2)
+  chip:m1@2: matmul input_layernorm@2[tok, hidden], Wq@2[hidden, kv, g, hd] contract=hidden → q_proj@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e2@2, chip:ld3@2)
+  chip:m2@2: matmul input_layernorm@2[tok, hidden], Wk@2[hidden, kv, hd] contract=hidden → k_proj@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@2, chip:ld4@2)
+  chip:m3@2: matmul input_layernorm@2[tok, hidden], Wv@2[hidden, kv, hd] contract=hidden → v_proj@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e2@2, chip:ld5@2)
+  chip:e3@2: rotate_half q_proj@2[tok, kv, g, hd] axis=hd → q_rot@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@2)
+  chip:e4@2: mul q_proj@2[tok, kv, g, hd], cos[tok, hd] → q_c@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:m1@2, chip:ld3)
+  chip:e5@2: mul q_rot@2[tok, kv, g, hd], sin[tok, hd] → q_s@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e3@2, chip:ld4)
+  chip:e6@2: add q_c@2[tok, kv, g, hd], q_s@2[tok, kv, g, hd] → q_rope@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e4@2, chip:e5@2)
+  chip:e7@2: rotate_half k_proj@2[tok, kv, hd] axis=hd → k_rot@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@2)
+  chip:e8@2: mul k_proj@2[tok, kv, hd], cos[tok, hd] → k_c@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:m2@2, chip:ld3)
+  chip:e9@2: mul k_rot@2[tok, kv, hd], sin[tok, hd] → k_s@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e7@2, chip:ld4)
+  chip:e10@2: add k_c@2[tok, kv, hd], k_s@2[tok, kv, hd] → k_rope@2 : {tok:4, kv:8, hd:4} f64 ^  after(chip:e8@2, chip:e9@2)
+  chip:e11@2: rename k_rope@2[tok, kv, hd] tok→t → k@2 : {t:4, kv:8, hd:4} f64 ^  after(chip:e10@2)
+  chip:e12@2: rename v_proj@2[tok, kv, hd] tok→t → v@2 : {t:4, kv:8, hd:4} f64 ^  after(chip:m3@2)
+  chip:m4@2: matmul q_rope@2[tok, kv, g, hd], k@2[t, kv, hd] contract=hd → scores@2 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:e6@2, chip:e11@2)
+  chip:e13@2: softmax scores@2[tok, kv, g, t] over=t → probs@2 : {tok:4, kv:8, g:4, t:4} f64 ^  after(chip:m4@2)
+  chip:m5@2: matmul probs@2[tok, kv, g, t], v@2[t, kv, hd] contract=t → attn@2 : {tok:4, kv:8, g:4, hd:4} f64 ^  after(chip:e13@2, chip:e12@2)
+  chip:m6@2: matmul attn@2[tok, kv, g, hd], Wo@2[kv, g, hd, hidden] contract=kv,g,hd → o_proj@2 : {tok:4, hidden:16} f64 ^  after(chip:m5@2, chip:ld6@2)
+  chip:e14@2: add residual2@1[tok, hidden], o_proj@2[tok, hidden] → residual1@2 : {tok:4, hidden:16} f64 ^  after(chip:e19@1, chip:m6@2)
+  chip:e15@2: rmsnorm residual1@2[tok, hidden] over=hidden eps=1e-5 → xn2@2 : {tok:4, hidden:16} f64 ^  after(chip:e14@2)
+  chip:e16@2: mul xn2@2[tok, hidden], w2@2[hidden] → post_attention_layernorm@2 : {tok:4, hidden:16} f64 ^  after(chip:e15@2, chip:ld2@2)
+  chip:m7@2: matmul post_attention_layernorm@2[tok, hidden], Wg@2[hidden, ffn/chip] contract=hidden → gate_proj@2 : {tok:4, ffn:32/chip} f64  after(chip:e16@2, chip:ld7@2)
+  chip:m8@2: matmul post_attention_layernorm@2[tok, hidden], Wu@2[hidden, ffn/chip] contract=hidden → up_proj@2 : {tok:4, ffn:32/chip} f64  after(chip:e16@2, chip:ld8@2)
+  chip:e17@2: silu gate_proj@2[tok, ffn/chip] → act@2 : {tok:4, ffn:32/chip} f64  after(chip:m7@2)
+  chip:e18@2: mul act@2[tok, ffn/chip], up_proj@2[tok, ffn/chip] → mlp@2 : {tok:4, ffn:32/chip} f64  after(chip:e17@2, chip:m8@2)
+  chip:m9@2: matmul mlp@2[tok, ffn/chip], Wd@2[ffn/chip, hidden] contract=ffn → down_proj@2.p : {tok:4, hidden:16} f64 +chip  after(chip:e18@2, chip:ld9@2)
+  nvswitch:ar1@2: all_reduce down_proj@2.p group=chip op=sum → down_proj@2 : {tok:4, hidden:16} f64 ^  after(chip:m9@2)
+  chip:e19@2: add residual1@2[tok, hidden], down_proj@2[tok, hidden] → residual2@2 : {tok:4, hidden:16} f64 ^  after(chip:e14@2, nvswitch:ar1@2)
+  chip:e2: rmsnorm residual2@2[tok, hidden] over=hidden eps=1e-5 → xn : {tok:4, hidden:16} f64 ^  after(chip:e19@2)
+  chip:e3: mul xn[tok, hidden], wn[hidden] → norm : {tok:4, hidden:16} f64 ^  after(chip:e2, chip:ld5)
+  chip:m1: matmul norm[tok, hidden], W_lm[hidden, vocab] contract=hidden → model : {tok:4, vocab:32} f64 ^  after(chip:e3, chip:ld6)
   return model

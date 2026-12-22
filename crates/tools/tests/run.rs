@@ -220,6 +220,9 @@ fn mistakes_are_found_before_anything_starts() {
 
     // the IR is right, but this backend cannot run it
     refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
+    // another element type: nothing is computed in f64 instead
+    let bf16 = system("hidden-chip").replace(" f64", " bf16");
+    refused(&case("bf16", &bf16, 1), &["device 0: 4 instructions cannot run", "chip:ld1: load: x is bf16, but only f64 can be computed yet; write f64 instead to run the file"]);
 
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);

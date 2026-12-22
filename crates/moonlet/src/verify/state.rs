@@ -2,6 +2,7 @@
 //!
 //! [`transfer`] covers every instruction. The verifier compares its result with the written output; a generator can use the same function to derive outputs.
 
+use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
 use crate::types::*;
@@ -12,10 +13,22 @@ use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
     pub axes: Vec<Axis>,
+    pub elem: Stored,
     /// The digits marked `+d`. Their order has no meaning.
     pub partial: Vec<Digit>,
     /// The order has no meaning.
     pub owner: Vec<Coord>,
+}
+
+/// What is known about the element type of a value (SPEC 3.8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stored {
+    /// It is this one.
+    As(Elem),
+    /// The line says it. It must be one whose values can be added, because the value is computed.
+    Adds,
+    /// The line says it, and it can be any, as for `convert`.
+    Any,
 }
 
 /// A statement about one rule: what should be different, and how.
@@ -60,7 +73,7 @@ impl State {
             Placement::Full => vec![],
             Placement::Marks(m) => m.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| m.digit.clone()).collect(),
         };
-        State { axes: t.axes.clone(), partial, owner: t.owner.clone() }
+        State { axes: t.axes.clone(), elem: Stored::As(t.elem.clone()), partial, owner: t.owner.clone() }
     }
 
     /// The axis with this name.
@@ -79,7 +92,7 @@ impl State {
         all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| overlap(e, d))).map(|(_, d)| *d)
     }
 
-    /// Whether axis names, order, sizes, splits and partial sums are equal. Padding values and owners are compared elsewhere.
+    /// Whether axis names, order, sizes, splits and partial sums are equal. Element types, padding values and owners are compared elsewhere.
     pub(crate) fn same_shape(&self, o: &State) -> bool {
         self.axes.len() == o.axes.len()
             && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && same_axis(a, b))
@@ -90,8 +103,14 @@ impl State {
 /// The type written without `^`.
 impl fmt::Display for State {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let marks = self.partial.iter().map(|d| Mark { kind: MarkKind::Partial, digit: d.clone() }).collect();
-        Type { axes: self.axes.clone(), placement: Placement::Marks(marks), owner: self.owner.clone() }.fmt(f)
+        f.write_str("{")?;
+        crate::print::list(f, &self.axes, ", ")?;
+        f.write_str("}")?;
+        if let Stored::As(e) = &self.elem {
+            write!(f, " {e}")?;
+        }
+        self.partial.iter().try_for_each(|d| write!(f, " +{d}"))?;
+        self.owner.iter().try_for_each(|c| write!(f, " @{c}"))
     }
 }
 

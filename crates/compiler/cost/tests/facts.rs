@@ -103,10 +103,10 @@ fn group_is_the_partial_digits() {
         &BIG[..2],
         &[
             "split chip = chip⟨4⟩ × chip⟨2⟩",
-            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} ^chip⟨2⟩",
-            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} ^chip⟨2⟩",
-            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} ^  after(chip:m1)",
+            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
+            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
+            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
             "return y",
         ],
     );
@@ -120,10 +120,10 @@ fn padded_size() {
     let t = system(
         &["level chip device", "level node = chip × 3  nvswitch bw=900"],
         &[
-            "chip:ld1: load y ← ext → y : {tok:2, ffn:16} ^",
-            "chip:pd1: pad y axis=ffn 16→18 value=0 → y.s : {tok:2, ffn:16▹18{0}/chip}  after(chip:ld1)",
-            "nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:2, ffn:16▹18{0}} ^  after(chip:pd1)",
-            "chip:tr1: trim y.g axis=ffn → y.t : {tok:2, ffn:16} ^  after(nvswitch:ag1)",
+            "chip:ld1: load y ← ext → y : {tok:2, ffn:16} f64 ^",
+            "chip:pd1: pad y axis=ffn 16→18 value=0 → y.s : {tok:2, ffn:16▹18{0}/chip} f64  after(chip:ld1)",
+            "nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:2, ffn:16▹18{0}} f64 ^  after(chip:pd1)",
+            "chip:tr1: trim y.g axis=ffn → y.t : {tok:2, ffn:16} f64 ^  after(nvswitch:ag1)",
             "return y.t",
         ],
     );
@@ -139,11 +139,11 @@ fn owner_and_send() {
     let t = system(
         &BIG,
         &[
-            "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} ^node @node:0",
-            "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} ^node @node:0",
-            "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} ^node +chip @node:0  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} ^ @node:0  after(chip:m1)",
-            "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} ^ @node:1  after(nvswitch:ar1)",
+            "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} f64 ^node @node:0",
+            "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} f64 ^node @node:0",
+            "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} f64 ^node +chip @node:0  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} f64 ^ @node:0  after(chip:m1)",
+            "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} f64 ^ @node:1  after(nvswitch:ar1)",
             "return y.to1",
         ],
     );
@@ -171,7 +171,7 @@ fn missing_bw_stays_missing() {
 fn stops_with_a_reason() {
     let uneven = NODE_CHIP.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
     assert!(try_facts(&uneven, 2).unwrap_err().contains("groups differ in size"));
-    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} ^", "y : {tok:8, ffn:16/node}");
+    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} f64 ^", "y : {tok:8, ffn:16/node} f64");
     assert!(try_facts(&wrong, 2).unwrap_err().contains("violation"));
 }
 

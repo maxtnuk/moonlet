@@ -22,7 +22,8 @@ ref        = binary ":" id
 binary     = name ("." name)*                               e.g. chip, sw.node
 id         = name ["@" layer]                               e.g. m1, ld1@3
 value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.to2
-type       = "{" [axis (", " axis)*] "}" tail
+type       = "{" [axis (", " axis)*] "}" " " element tail
+element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
 axis       = name [":" size ["▹" padded "{" fill "}"]] ["/" split]
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
 digit      = level  or  level "⟨" number "⟩"                e.g. node, chip⟨4⟩
@@ -42,6 +43,7 @@ The core instructions:
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
+| leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`; `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
@@ -142,15 +144,15 @@ topology
   edge cpu[0] — chip[c]  pcie bw=64
 
 program prep on cpu[0]
-  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6} ^
-  cpu:ld2: load P ← ext → P : {feat:6, hidden:4} ^
-  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld2)
+  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6} f64 ^
+  cpu:ld2: load P ← ext → P : {feat:6, hidden:4} f64 ^
+  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} f64 ^  after(cpu:ld1, cpu:ld2)
 
 program train on chip[0..1]
-  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)
-  chip:ld1: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(pcie:mv1, chip:ld1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
+  chip:ld1: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(pcie:mv1, chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -182,8 +184,8 @@ op sort x{*, over} → {*, over} whole over
 op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over
 
 program
-  chip:ld1: load x ← ext → x : {tok:8/chip, expert:6}
-  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2}, i.s : {tok:8/chip, best:2}  after(chip:ld1)
+  chip:ld1: load x ← ext → x : {tok:8/chip, expert:6} f64
+  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} f64  after(chip:ld1)
   …
 ```
 
@@ -265,6 +267,7 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
 | pad axis=a n→m | a has size n and is neither split nor padded; no `+` | a becomes `n▹m{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
 | pad value | value = the `{v}` in the type = 0, the identity of the sum | — | PD3 PD4 | T |
+| convert | no `+` (O3) | same as the input, except for the element type, which the line says | CV1 DT6 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
 | defined in the file (1.5) | what its `whole` clauses say; axes in several inputs have the same size and split; a new axis is not longer than the one it replaces | what its `keep` and `sum` clauses say, for every result; all results have the same owners (O4) | OP1 OP2 | T |
 
@@ -282,6 +285,7 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a n= eps=e | x / √(ss / n + e) |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
+| convert | x, rounded once to the element type of the result |
 | rename, pad, trim | x; what `pad` adds is its `value` |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 
@@ -356,6 +360,45 @@ The F8 of a `move` is about the sender: the instruction that makes the value mus
 
 **Refused because it is not supported yet**, always with a violation and never silently: a `move` from a program on several devices (MV1), communication between devices of an added kind (MV5), `return` in several programs (RT3), `split` lines in a named program (SP1), a value with padding other than 0 that goes to another program (PD4), and devices in groups that an overridden `level` line or an `insert` without a link makes (GR2). There is no way to write that a program runs repeatedly, or that two programs overlap in time.
 
+### 3.8 Element types
+
+The *element type* says how the cells of a value are stored: `x : {tok:8, hidden:4096} bf16`. It stands after the axes and before the marks: `{tok:8, ffn:16} bf16 +chip`. It is always written.
+
+| Name | Bytes of a cell | |
+|---|---:|---|
+| `f64` `f32` `f16` | 8, 4, 2 | binary floating point of IEEE 754 |
+| `bf16` | 2 | the sign, the exponent of an `f32`, and 7 bits of the fraction |
+| `i64` `i32` | 8, 4 | whole numbers with a sign |
+
+A program in Rust can add others (`moonlet::DType`), without a change in this crate. Each says its name, its bytes for a number of cells, and what the rules below ask:
+
+- **Its group**: how many neighbouring cells share a scale. If it is more than one, the type names their axis in parentheses. With a type `nvfp4` whose groups have 16 cells, that is `W : {hidden:4096, ffn:16384/chip} nvfp4(hidden)`.
+- **Whether values can be added** cell by cell. If cells share a scale, they cannot.
+- **Whether all cells of a value share a scale.**
+
+| Rule | Content | Class |
+|---|---|---|
+| DT1 | Every type has an element type, and it is a known one | T |
+| DT2 | An element type with groups names an axis of the value, and any other names none | T |
+| DT3 | The piece of the axis with the groups on one device, also one that is cut where it is read, is a multiple of the group. The axis need not be split for this rule: a group is never incomplete. Padded cells count | L |
+| DT4 | A partial sum (`+`) has an element type whose values can be added | T |
+| DT5 | The element type of a result is the one below | T |
+| DT6 | `convert` to an element type with a scale for all cells reads a value that is not split, and does not cut it. Devices that convert only a piece would each choose their own scale | T |
+
+**The element type of a result** (DT5). Only `convert` changes it, so no conversion is hidden:
+
+| Instruction | Element type of the result |
+|---|---|
+| load | what the line says |
+| convert | what the line says. Its operand can have any |
+| rename, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
+| lookup | as for the others below, but only the table counts, not the ids |
+| all others, also those of 1.5 | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
+
+So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gives what its line says, for example `bf16`.
+
+**What is executed today.** `moonlet compile` writes `f64` for every value. `moonlet run`, executables and `moonlet compare` compute only `f64` and refuse a program with any other element type before they start. That ids are whole numbers is checked by their values and not by their element type.
+
 ## 4. What can be judged, and by what
 
 The samples in `corpus/invalid` each contain one mistake:
@@ -406,12 +449,12 @@ The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
 
 | What | Content |
 |---|---|
-| `valid/`, `valid.tsv` | 18 programs without mistakes; they cover all 18 core instructions |
+| `valid/`, `valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
 | `invalid/`, `invalid.tsv` | 90 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
 | `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 | `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
 
-Six rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5).
+These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add.
 
 ```bash
 # in crates/moonlet/tests/corpus

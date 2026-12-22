@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 const LIMIT: Duration = Duration::from_secs(5);
 
 fn id(name: &str) -> InstrRef {
-    let line = format!("{name}: load x ← ext → x : {{a:1}}");
+    let line = format!("{name}: load x ← ext → x : {{a:1}} f64");
     let placed: moonlet::Placed = line.parse().unwrap();
     InstrRef { section: None, binary: placed.binary, id: placed.instr.id }
 }
