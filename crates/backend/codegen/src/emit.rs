@@ -14,7 +14,7 @@ use std::ops::Range;
 /// Names that a value cannot have in the source: what the source uses itself, and the keywords of Rust. Inside the block of an
 /// instruction there are more names, but there all values are read before the first of them is defined.
 const TAKEN: &str = "at block d device drop group id main lines \
-    Call Device Err None Ok Option PROGRAM Program ReduceOp Result Some String Tensor Transport \
+    row Call Device Err None Ok Option PROGRAM Program ReduceOp Result Some String Tensor Transport \
     Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
     match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use \
     virtual where while yield";
@@ -64,10 +64,13 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
 }
 
 /// What is the same for groups of devices: the devices, and their common value.
-type Cases<T> = Vec<(Vec<usize>, T)>;
+pub(crate) type Cases<T> = Vec<(Vec<usize>, T)>;
+
+/// The operands, by their numbers, of which a device reads only some cells.
+type Cuts = Vec<(usize, Cases<Vec<Range<usize>>>)>;
 
 pub(crate) struct Emit<'a> {
-    program: &'a DeviceProgram,
+    pub(crate) program: &'a DeviceProgram,
     emitters: &'a Emitters,
     /// The devices that run the program.
     runs: &'a [usize],
@@ -116,6 +119,7 @@ impl<'a> Emit<'a> {
             .map(|u| u.0)
             .chain(has("map_err(at(").then_some("at"))
             .chain(has("id: &id(").then_some("id"))
+            .chain(has("= row(").then_some("row"))
             .collect();
         let number = if self.numbered { "    let device = d.number;\n\n" } else { "" };
         let d = if p.steps.is_empty() { "_" } else { "d" };
@@ -155,14 +159,14 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         ))
     }
 
-    fn line(&mut self, indent: usize, text: &str) {
+    pub(crate) fn line(&mut self, indent: usize, text: &str) {
         self.text.push_str(&"    ".repeat(indent));
         self.text.push_str(text);
         self.text.push('\n');
     }
 
     /// Evaluates `f` for every device that runs the program, and puts equal results together.
-    fn cases<T: PartialEq>(&self, f: impl Fn(usize) -> Result<T, String>) -> Result<Cases<T>, String> {
+    pub(crate) fn cases<T: PartialEq>(&self, f: impl Fn(usize) -> Result<T, String>) -> Result<Cases<T>, String> {
         let mut all: Cases<T> = vec![];
         for d in self.runs {
             let x = f(*d)?;
@@ -175,7 +179,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
     }
 
     /// Defines `pattern` as a value that depends on the device.
-    fn choose(&mut self, indent: usize, pattern: &str, cases: &Cases<String>) {
+    pub(crate) fn choose(&mut self, indent: usize, pattern: &str, cases: &Cases<String>) {
         if let [(_, one)] = &cases[..] {
             return self.line(indent, &format!("let {pattern} = {one};"));
         }
@@ -300,15 +304,14 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
     }
 
     /// The instruction, its first result in the source, and the local shape of that.
-    fn site(&self, s: &Step) -> Result<(String, String, Vec<usize>), String> {
+    pub(crate) fn site(&self, s: &Step) -> Result<(String, String, Vec<usize>), String> {
         let out = &s.placed.instr.out;
         Ok((s.id().to_string(), self.names[&out.name].clone(), self.local(&out.ty)?))
     }
 
-    /// Code that somebody else wrote for an instruction. It sees only the pieces that it needs, and of the devices only the group.
-    fn given(&mut self, s: &Step, emitter: &dyn Emitter) -> Result<(), String> {
+    /// The shape of what is read of every operand, and the cells of those of which only a part is read.
+    pub(crate) fn reads(&self, s: &Step) -> Result<(Vec<Vec<usize>>, Cuts), String> {
         let c = &s.placed.instr.op;
-        let collective = matches!(c.kind(), Kind::Collective(_));
         let (mut cuts, mut inputs) = (vec![], vec![]);
         for (k, o) in c.operands().iter().enumerate() {
             let held = self.shape_of(&o.value)?;
@@ -326,6 +329,27 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
             }
             inputs.push(read);
         }
+        Ok((inputs, cuts))
+    }
+
+    /// Defines `in0`, `in1`, … as what is read of the operands, inside of a block.
+    pub(crate) fn bring(&mut self, s: &Step, cuts: Cuts) {
+        let operands = s.placed.instr.op.operands();
+        let tuple = |all: Vec<String>| if let [one] = &all[..] { one.clone() } else { format!("({})", all.join(", ")) };
+        // all values are read in one line, before any other name is defined
+        let numbers = (0..operands.len()).map(|k| format!("in{k}")).collect();
+        self.line(2, &format!("let {} = {};", tuple(numbers), tuple(operands.iter().map(|o| format!("&{}", self.names[&o.value])).collect())));
+        for (k, cells) in cuts {
+            self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
+            self.line(2, &format!("let in{k} = &in{k}.block(&cells);"));
+        }
+    }
+
+    /// Code that somebody else wrote for an instruction. It sees only the pieces that it needs, and of the devices only the group.
+    fn given(&mut self, s: &Step, emitter: &dyn Emitter) -> Result<(), String> {
+        let c = &s.placed.instr.op;
+        let collective = matches!(c.kind(), Kind::Collective(_));
+        let (inputs, cuts) = self.reads(s)?;
         let outs: Vec<_> = s.placed.instr.outs().collect();
         let outputs = outs.iter().map(|o| self.local(&o.ty)).collect::<Result<Vec<_>, _>>()?;
         let text = emitter.write(&Site { op: c, inputs, outputs: outputs.clone(), out: &s.placed.instr.out.ty }).map_err(|e| format!("{}: {e}", s.id()))?;
@@ -341,13 +365,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         } else {
             self.line(1, &format!("let {made_as} = {{"));
         }
-        // all values are read in one line, before any other name is defined
-        let numbers = (0..c.operands().len()).map(|k| format!("in{k}")).collect();
-        self.line(2, &format!("let {} = {};", tuple(numbers), tuple(c.operands().iter().map(|o| format!("&{}", self.names[&o.value])).collect())));
-        for (k, cells) in cuts {
-            self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
-            self.line(2, &format!("let in{k} = &in{k}.block(&cells);"));
-        }
+        self.bring(s, cuts);
         if collective {
             self.line(2, "Ok({");
             text.lines().for_each(|l| self.line(3, l));
@@ -383,48 +401,6 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         Ok(())
     }
 
-    /// The product a[i, k] · b[k, j], summed in the order of k like in `moonlet-cpu`.
-    pub(crate) fn matmul(&mut self, s: &Step) -> Result<(), String> {
-        let Some([a, b]) = s.placed.instr.op.computes("matmul").map(|c| c.operands()) else { return Err("not a matmul".to_string()) };
-        let (id, y, shape) = self.site(s)?;
-        let reads = self.cases(|d| {
-            let c = Compute::new(self.program, s, d)?;
-            Ok([c.reads(a)?, c.reads(b)?].concat())
-        })?;
-        let sizes = lens(&reads[0].1);
-        let [rows, inner, same, cols] = sizes[..] else { return Err(format!("{}: not two matrices", s.id())) };
-        if inner != same || reads.iter().any(|(_, r)| lens(r) != sizes) {
-            return Err(format!("{}: the pieces do not fit together: {sizes:?}", s.id()));
-        }
-        fits(&id, &[rows, cols], &shape)?;
-        let (wa, wb) = (self.shape_of(&a.value)?[1], self.shape_of(&b.value)?[1]);
-        self.line(1, &format!("let {y} = {{"));
-        self.line(2, &format!("let (a, b) = ({}.data(), {}.data());", self.names[&a.value], self.names[&b.value]));
-        // where the operands start in the pieces that the device has
-        let mut at = vec![];
-        for (axis, (var, name)) in [("i", "a_i"), ("k", "a_k"), ("k", "b_k"), ("j", "b_j")].into_iter().enumerate() {
-            let starts = self.regroup(&reads, |r| r[axis].start);
-            at.push(match &starts[..] {
-                [(_, 0)] => var.to_string(),
-                [(_, n)] => format!("({var} + {n})"),
-                _ => {
-                    self.choose(2, name, &strings(starts, |n| n.to_string()));
-                    format!("({var} + {name})")
-                }
-            });
-        }
-        self.line(2, &format!("let mut y = vec![0.0; {}];", rows * cols));
-        self.line(2, &format!("for i in 0..{rows} {{"));
-        self.line(3, &format!("for k in 0..{inner} {{"));
-        self.line(4, &format!("let x = a[{}];", index(&at[..2], &[rows, wa])));
-        self.line(4, &format!("for j in 0..{cols} {{"));
-        self.line(5, &format!("y[{}] += x * b[{}];", index(&["i".to_string(), "j".to_string()], &[rows, cols]), index(&at[2..], &[inner, wb])));
-        (2..5).rev().for_each(|n| self.line(n, "}"));
-        self.line(2, &format!("Tensor::new(vec!{:?}, y)", [rows, cols]));
-        self.line(1, "};");
-        Ok(())
-    }
-
     /// Copies a block of cells of `x` to the start of a new value that is filled with `fill`.
     fn copy(&mut self, x: &ValueName, from: &[usize], y: &str, shape: &[usize], cells: &Cases<Vec<Range<usize>>>, fill: &str) {
         self.line(1, &format!("let {y} = {{"));
@@ -440,7 +416,12 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
                     (format!("from{axis}..to{axis}"), format!("from{axis}"))
                 }
             };
-            write.push(if start == "0" { format!("i{axis}") } else { format!("(i{axis} - {start})") });
+            write.push(match &start[..] {
+                "0" => format!("i{axis}"),
+                // rustc warns about parentheses around a whole index
+                _ if from.len() == 1 => format!("i{axis} - {start}"),
+                _ => format!("(i{axis} - {start})"),
+            });
             ranges.push(range);
         }
         self.line(2, &format!("let mut y = vec![{fill}; {}];", shape.iter().product::<usize>()));
@@ -454,7 +435,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
     }
 
     /// The cases of a part of a value.
-    fn regroup<T, U: PartialEq>(&self, cases: &Cases<T>, part: impl Fn(&T) -> U) -> Cases<U> {
+    pub(crate) fn regroup<T, U: PartialEq>(&self, cases: &Cases<T>, part: impl Fn(&T) -> U) -> Cases<U> {
         let of = |d: usize| cases.iter().find(|c| c.0.contains(&d)).map(|c| part(&c.1)).ok_or_else(String::new);
         self.cases(of).expect("every device has a case")
     }
@@ -469,7 +450,7 @@ fn lens(block: &[Range<usize>]) -> Vec<usize> {
     block.iter().map(|r| r.len()).collect()
 }
 
-fn strings<T>(cases: Cases<T>, text: impl Fn(&T) -> String) -> Cases<String> {
+pub(crate) fn strings<T>(cases: Cases<T>, text: impl Fn(&T) -> String) -> Cases<String> {
     cases.into_iter().map(|(d, x)| (d, text(&x))).collect()
 }
 
@@ -500,7 +481,7 @@ fn names<'a>(values: impl Iterator<Item = &'a ValueName>) -> HashMap<&'a ValueNa
     names
 }
 
-fn plain(v: impl Display) -> String {
+pub(crate) fn plain(v: impl Display) -> String {
     v.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
 }
 
@@ -535,16 +516,17 @@ topology
   level chip device
   level node = chip × 2  nvswitch bw=900
 
+op hop x{*} → {*}
+
 program
-  chip:ld1: load x ← ext → x : {tok:8} ^
-  chip:s1: silu x[tok] → y : {tok:8} ^  after(chip:ld1)
-  chip:s2: silu y[tok] → z : {tok:8} ^  after(chip:s1)
+  chip:ld1: load x ← ext → x : {tok:3} ^
+  chip:h1: hop x[tok] → y : {tok:3} ^  after(chip:ld1)
+  chip:r1: rotate_half y[tok] axis=tok → z : {tok:3} ^  after(chip:h1)
   return z
 ";
-        assert_eq!(
-            sources(&split(text)).unwrap_err(),
-            "2 instructions cannot be built:\n  p0.prog: chip:s1: silu: not implemented; there are matmul, pad and trim\n  p0.prog: chip:s2: silu: not implemented; there are matmul, pad and trim"
-        );
+        let e = sources(&split(text)).unwrap_err();
+        assert!(e.starts_with("2 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented; there are matmul, mul, add,"), "{e}");
+        assert!(e.ends_with("\n  p0.prog: chip:r1: rotate_half: tok has 3 cells, which cannot be cut into two halves"), "{e}");
     }
 
     #[test]

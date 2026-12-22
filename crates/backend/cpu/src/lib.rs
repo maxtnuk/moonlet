@@ -15,6 +15,15 @@ mod plan;
 
 pub use padding::{pad_cells, trim_cells};
 
+/// The loops of every instruction on one device, or why it is not possible. `moonlet-codegen` writes its source from them, so that both add in
+/// the same order.
+pub mod loops {
+    pub use crate::cells::{contracted, one, renamed, two};
+    pub use crate::lines::{applied, halves, over, summed, Lines, EPSILON};
+    pub use crate::lookup::{rows, Lookup};
+    pub use crate::plan::{Loop, Plan};
+}
+
 use moonlet::ops;
 use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Tensor};
 use std::sync::LazyLock;

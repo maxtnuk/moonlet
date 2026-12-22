@@ -3,6 +3,7 @@
 use crate::emit::Emit;
 use moonlet::ops::{self, Instruction};
 use moonlet::{Op, Type};
+use moonlet_cpu::loops::{applied, contracted, halves, one, over, renamed, rows, summed, two};
 use moonlet_runtime::{Backend, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
 use moonlet_split::Step;
 use std::sync::Arc;
@@ -59,11 +60,21 @@ pub struct Emitters {
 }
 
 impl Emitters {
-    /// `matmul` of two matrices, `pad` and `trim`, with the same results as `moonlet-cpu`, and `all_reduce` and `all_gather`.
+    /// Everything that `moonlet-cpu` computes, with the same results, and `all_reduce` and `all_gather`.
     pub fn standard() -> Emitters {
         let (mut computed, mut collective) = (OpTable::default(), OpTable::default());
         let add = |to: &mut OpTable<_>, name, writer| to.add(ops::find(name).expect("a standard instruction"), writer).expect("different names");
-        add(&mut computed, "matmul", Writer::Own(matrices, |e, s| e.matmul(s)));
+        add(&mut computed, "matmul", Writer::Own(|c| contracted(c).map(drop), |e, s| e.cells(s, contracted, "{y} += {a} * {b};")));
+        add(&mut computed, "mul", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} * {b};")));
+        add(&mut computed, "add", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} + {b};")));
+        add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
+        add(&mut computed, "rename", Writer::Own(|c| renamed(c).map(drop), |e, s| e.cells(s, renamed, "{y} = {a};")));
+        add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));
+        add(&mut computed, "rmsnorm_apply", Writer::Own(|c| applied(c).map(drop), |e, s| e.rmsnorm_apply(s)));
+        add(&mut computed, "softmax", Writer::Own(|c| over(c).map(drop), |e, s| e.softmax(s)));
+        add(&mut computed, "rmsnorm", Writer::Own(|c| over(c).map(drop), |e, s| e.rmsnorm(s)));
+        add(&mut computed, "rotate_half", Writer::Own(|c| halves(c).map(drop), |e, s| e.rotate_half(s)));
+        add(&mut computed, "lookup", Writer::Own(|c| rows(c).map(drop), |e, s| e.lookup(s)));
         add(&mut computed, "pad", Writer::Own(|_| Ok(()), |e, s| e.pad(s)));
         add(&mut computed, "trim", Writer::Own(|_| Ok(()), |e, s| e.trim(s)));
         add(&mut collective, "all_reduce", Writer::Own(|_| Ok(()), |e, s| e.all_reduce(s)));
@@ -93,20 +104,6 @@ impl Emitters {
     pub(crate) fn collective(&self, op: &Op) -> Result<&Writer, String> {
         self.collective.get(op)
     }
-}
-
-/// Only the product of two matrices, `a[i, k] · b[k, j]` summed over k.
-fn matrices(c: &Compute) -> Result<(), String> {
-    if let [a, b] = c.op.operands() {
-        c.reads(a)?;
-        c.reads(b)?;
-        if let ([i, k], [l, j], [n]) = (&a.axes[..], &b.axes[..], c.op.axes("contract")?) {
-            if k.name == *n && l.name == *n && i.name != j.name {
-                return Ok(());
-            }
-        }
-    }
-    Err("only the product of two matrices, a[i, k] · b[k, j] with contract=k, is implemented".to_string())
 }
 
 /// Stands for an exchange of which there is only the source.

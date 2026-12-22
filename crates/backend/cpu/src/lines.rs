@@ -7,10 +7,11 @@ use moonlet_runtime::Compute;
 
 /// Added to the mean of the squares, so that a line of zeros is not divided by 0. The IR does not say this number, and it is
 /// provisional (SPEC 3.3).
-pub(crate) const EPSILON: f64 = 1e-5;
+pub const EPSILON: f64 = 1e-5;
 
 /// The loops over the other axes, and the one along the line.
-pub(crate) struct Lines {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lines {
     pub others: Plan<2>,
     pub line: Loop<2>,
 }
@@ -21,7 +22,8 @@ fn lines(c: &Compute, axis: &Name) -> Result<Lines, String> {
     Ok(Lines { others, line })
 }
 
-pub(crate) fn over(c: &Compute) -> Result<Lines, String> {
+/// The loops of `softmax` and `rmsnorm`.
+pub fn over(c: &Compute) -> Result<Lines, String> {
     lines(c, c.op.axis("over")?)
 }
 
@@ -46,7 +48,8 @@ pub(crate) fn rmsnorm(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
     });
 }
 
-pub(crate) fn halves(c: &Compute) -> Result<Lines, String> {
+/// The loops of `rotate_half`.
+pub fn halves(c: &Compute) -> Result<Lines, String> {
     let p = lines(c, c.op.axis("axis")?)?;
     if p.line.count % 2 == 1 {
         return Err(format!("{} has {} cells, which cannot be cut into two halves", p.line.name, p.line.count));
@@ -65,7 +68,8 @@ pub(crate) fn rotate_half(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
     });
 }
 
-pub(crate) fn summed(c: &Compute) -> Result<Plan<2>, String> {
+/// The loops of `sumsq`.
+pub fn summed(c: &Compute) -> Result<Plan<2>, String> {
     Plan::new([reads(c, 0)?, axes(c, c.out)?], std::slice::from_ref(c.op.axis("over")?))
 }
 
@@ -74,7 +78,7 @@ pub(crate) fn sumsq(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
 }
 
 /// The loops of `rmsnorm_apply`, and the number of cells that the sum of squares was made of.
-pub(crate) fn applied(c: &Compute) -> Result<(Plan<3>, f64), String> {
+pub fn applied(c: &Compute) -> Result<(Plan<3>, f64), String> {
     Ok((Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])?, c.op.number("n")? as f64))
 }
 

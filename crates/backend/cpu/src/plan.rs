@@ -45,7 +45,7 @@ pub(crate) fn reads(c: &Compute, k: usize) -> Result<Vec<Axis>, String> {
 
 /// A loop over one axis, for `N` arrays at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Loop<const N: usize> {
+pub struct Loop<const N: usize> {
     pub name: Name,
     /// Without padding.
     pub count: usize,
@@ -58,12 +58,12 @@ pub(crate) struct Loop<const N: usize> {
 /// They leave out padded cells. So these take part in no sum, and in the result they keep the 0 that the type promises, also
 /// where the instruction would make something else of a 0, as `add` and `softmax` can.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Plan<const N: usize>(pub Vec<Loop<N>>);
+pub struct Plan<const N: usize>(pub Vec<Loop<N>>);
 
 impl<const N: usize> Plan<N> {
     /// First the axes of the first array, then those of `summed`, then the others. An error if the arrays do not have the same
     /// cells of an axis, or if the result has other axes than the operands without `summed`.
-    pub fn new(arrays: [Vec<Axis>; N], summed: &[Name]) -> Result<Plan<N>, String> {
+    pub(crate) fn new(arrays: [Vec<Axis>; N], summed: &[Name]) -> Result<Plan<N>, String> {
         let result = arrays.last().ok_or("no arrays")?;
         let mut order: Vec<&Name> = vec![];
         let first = arrays[0].iter().map(|a| &a.name).filter(|n| !summed.contains(n));
@@ -88,13 +88,13 @@ impl<const N: usize> Plan<N> {
     }
 
     /// Takes the loop over an axis out, for an instruction that needs all cells along it at once.
-    pub fn take(&mut self, name: &Name) -> Result<Loop<N>, String> {
+    pub(crate) fn take(&mut self, name: &Name) -> Result<Loop<N>, String> {
         let at = self.0.iter().position(|l| l.name == *name).ok_or_else(|| format!("no operand has the axis {name}"))?;
         Ok(self.0.remove(at))
     }
 
     /// Calls `f` with the places of the cells that belong together, one in each array.
-    pub fn each(&self, mut f: impl FnMut([usize; N])) {
+    pub(crate) fn each(&self, mut f: impl FnMut([usize; N])) {
         nest(&self.0, [0; N], &mut f);
     }
 }
