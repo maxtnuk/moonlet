@@ -521,12 +521,12 @@ op hop x{*} → {*}
 program
   chip:ld1: load x ← ext → x : {tok:3} ^
   chip:h1: hop x[tok] → y : {tok:3} ^  after(chip:ld1)
-  chip:r1: rotate_half y[tok] axis=tok → z : {tok:3} ^  after(chip:h1)
+  chip:h2: hop y[tok] → z : {tok:3} ^  after(chip:h1)
   return z
 ";
         let e = sources(&split(text)).unwrap_err();
         assert!(e.starts_with("2 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented; there are matmul, mul, add,"), "{e}");
-        assert!(e.ends_with("\n  p0.prog: chip:r1: rotate_half: tok has 3 cells, which cannot be cut into two halves"), "{e}");
+        assert!(e.contains("\n  p0.prog: chip:h2: hop: not implemented"), "{e}");
     }
 
     #[test]

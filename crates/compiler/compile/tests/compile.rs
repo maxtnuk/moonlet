@@ -206,6 +206,19 @@ fn stops() {
     }
 }
 
+/// Then another placement would not help, and the message does not say so.
+#[test]
+fn what_no_placement_can_compile() {
+    let model = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a, axis=h)\n  return b\n";
+    let want = "f: rotate_half is not possible, however it is divided: h has 5 cells, but only an even number can be cut into two halves, in 'b = a⟨π h⟩'";
+    // not divided; divided; divided along the axis itself, with padding
+    for axis in ["t", "x.t", "h"] {
+        assert_eq!(refused(four_chips(model, &format!("  chip: {axis}\n"))), want);
+    }
+    let even = refused(four_chips(&model.replace("h:5", "h:8"), "  chip: h\n"));
+    assert!(even.contains("the placement does not fit rotate_half"), "{even}");
+}
+
 /// If an axis has padding, the cells that it adds must not change a sum.
 #[test]
 fn sums_over_padding() {

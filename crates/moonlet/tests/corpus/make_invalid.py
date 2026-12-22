@@ -63,6 +63,7 @@ CASES = [
     ("nm1-softmax-pad", PK, "NM1", "T",
      {("chip", "e9"): [("over=t", "over=kv")]}, "softmax over a padded and split axis"),
     ("pm1-perm-split", OP, "PM1", "T", {("chip", "e3"): [("axis=hd", "axis=kv")]}, "permutation of a split axis"),
+    ("pm3-odd", OP, "PM3", "T", {"*": [("hd:2", "hd:3")]}, "an axis with an odd size cannot be cut into two halves"),
     ("ap1-silu-shape", OP, "AP1", "T", {("chip", "e10"): [("b : {tok:4,", "b : {tok:4, t:4,")]}, "the output of silu gains an axis"),
     ("rn1-rename-exists", OP, "RN1", "T", {("chip", "e8"): [("tok→t", "tok→hd")]}, "rename to an axis name that already exists"),
     ("lk2-lookup-plus", VD, "LK2", "T", {("chip", "e1"): [("+node +chip", "^node +chip")]}, "lookup in a split table, but +node is missing"),

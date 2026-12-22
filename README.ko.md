@@ -517,7 +517,7 @@ crate 를 더하는 법:
 
 초기 버전이다.
 
-- **형식은 바뀔 수 있다.** 특히 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` 은 임시 제안이고 ([SPEC 1.3](SPEC.md)), 한 파일에 프로그램을 여럿 두는 것 ([SPEC 1.4](SPEC.md)) 과 `op` 줄 ([SPEC 1.5](SPEC.md)) 은 임시 첫걸음이며, 정해지지 않은 물음이 13 개 있다 ([SPEC 6](SPEC.md)).
+- **형식은 바뀔 수 있다.** 특히 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` 은 임시 제안이고 ([SPEC 1.3](SPEC.md)), 한 파일에 프로그램을 여럿 두는 것 ([SPEC 1.4](SPEC.md)) 과 `op` 줄 ([SPEC 1.5](SPEC.md)) 은 임시 첫걸음이며, 정해지지 않은 물음이 12 개 있다 ([SPEC 6](SPEC.md)).
 - **실행은 첫걸음이다.** `moonlet run` 과 `moonlet build` 는 컴퓨터 한 대의 CPU 에서 돈다. 둘 다 계산 명령을 모두 알고 ([무엇을 계산하는지](SPEC.md#33-compute-instructions-input-state--output-state)), 통신은 `all_reduce`, `all_gather`, `send`, `move` 를 안다. 범위 조건이 있는 `rename` 은 모른다. 지금까지 돌려 본 것은 곱, pipeline, 정규화 같은 작은 프로그램을 장치 18 개까지 쓴 것뿐이고, transformer 는 돌려 보지 않았다.
 - **빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 547–571 ms, 실행 파일 145–164 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
 - **실제 하드웨어용 backend 가 없고**, 실행 파일도 CPU 용이다. IR 에 원소의 종류가 없어서 원소는 늘 `f64` 다.

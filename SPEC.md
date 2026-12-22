@@ -245,7 +245,7 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | mul, add | axes in both inputs have the same size and split | axes = A, then new axes of B; splits kept | EW1 EW2 | T |
 | silu | — | same as the input | AP1 | T |
 | rmsnorm, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
-| rotate_half axis=a | a is neither split nor padded | same as the input | PM1 PM2 | T |
+| rotate_half axis=a | a is neither split nor padded, and has an even size | same as the input | PM1 PM2 PM3 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | lookup axis=a | a is an axis of the table | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
@@ -370,7 +370,7 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 
 ## 6. Open questions
 
-Except for 6, which has been decided and keeps its number, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision.
+Except for 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision.
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5). Sample: `u-caret-drop`.
 2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both. Samples: `u-gather-drop`, `u-trim-drop`, `u-dead`.
@@ -379,7 +379,7 @@ Except for 6, which has been decided and keeps its number, these points are **un
 5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. Sample: `pd3-value-trimmed`.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
-8. **The exact meaning of `rotate_half`.** The intended meaning is to cut the axis into halves (a, b) and produce (−b, a). No rule forbids an odd size.
+8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
 10. **Provisional rules.** These are implemented as described but have not been confirmed: owners and `send`, the notation of stages, the `order` field, `switch_reduce`, the order of digits in parentheses, the order in which digits are gathered, and cutting when reading.
 11. **May all_gather read a partial sum?** O3 lists only `all_reduce`, `switch_reduce` and `send`, but 3.4 says that all_gather keeps the `+` of other levels. The verifier follows 3.4 and accepts it.
@@ -394,7 +394,7 @@ The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
 | What | Content |
 |---|---|
 | `valid/`, `valid.tsv` | 18 programs without mistakes; they cover all 18 core instructions |
-| `invalid/`, `invalid.tsv` | 89 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
+| `invalid/`, `invalid.tsv` | 90 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
 | `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 | `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
 
