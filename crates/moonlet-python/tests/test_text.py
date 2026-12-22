@@ -1,6 +1,7 @@
 """The text that comes out, the Python code behind each part of it, and what Rust says about it."""
 
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -12,6 +13,8 @@ from helpers import text_of
 from models import mlp
 
 from moonlet import _native
+from moonlet._text import Axis, Document, Hanging, Rows, Section, concat, join
+from moonlet._text.render import render
 from moonlet.model import build
 
 HERE = Path(__file__).parent
@@ -133,3 +136,41 @@ def meaning(flat: str) -> list[str]:
             name, value = line.split(" = ", 1)
             known[name] = "(" + re.sub(r"\w+", lambda m, known=known: known.get(m[0], m[0]), value) + ")"
     return out
+
+
+# ---------------- layout ----------------
+
+
+def test_layout():
+    t = concat("f(", join(", ", ["a", concat("b", "=", Axis("tok"))]), ")")
+    assert render(t).text == "f(a, b=tok)\n"
+    rows = Rows(" : ", (("a", "1"), ("long", "2")))
+    assert render(Document((Section("one:", (rows, Section("two:", ("x", "y")))), "z"))).text == (
+        "one:\n  a    : 1\n  long : 2\n  two:\n    x\n    y\n\nz\n"
+    )
+    assert render(Section("none:", (Rows(" : ", ()),))).text == "none:\n"
+    long = ["a" * 45, "b" * 45]
+    assert render(Hanging("f(", (*long, "c"), "):")).text == f"f({long[0]}, {long[1]}, c):\n"
+    assert render(Hanging("f(", (*long, "cccccc"), "):")).text == f"f({long[0]},\n  {long[1]},\n  cccccc):\n"
+
+
+def test_one_place_decides_the_indent(monkeypatch):
+    two = build(llama.model, llama.SIZES)
+    assert two.text
+    monkeypatch.setattr("moonlet._text.render.INDENT", " " * 6)
+    six = build(llama.model, llama.SIZES)
+    assert six.text == re.sub(r"(?m)^  (?=\w)", " " * 6, two.text) != two.text
+    assert six.flat() == two.flat()
+
+
+def test_text_is_written_when_it_is_needed(monkeypatch):
+    m = build(mlp, MLP)
+    written = []
+    monkeypatch.setattr("moonlet._text.program.render", lambda d: written.append(d) or render(d))
+    assert not written
+    assert m.text == m.text
+    assert m.source(1)
+    assert len(written) == 1
+    copy = pickle.loads(pickle.dumps(m))
+    assert copy == m
+    assert copy.source(7) == m.source(7)

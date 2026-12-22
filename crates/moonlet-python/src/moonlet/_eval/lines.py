@@ -4,7 +4,7 @@ import ast
 from typing import Any
 
 from .._source import Reported, Shape, names_of
-from .._text import Mark, Text, join
+from .._text import Mark, Text, concat, join
 from ..errors import ModelError
 from .part import Part
 from .values import UNKNOWN, Frame, Setting, Several, Stacked, Tensor, Unknown, Value, what
@@ -33,7 +33,7 @@ class Lines(Part):
         return False
 
     def write(self, f: Frame, s: ast.stmt, text: Text) -> None:
-        f.lines.append((Mark(f.d.file, s, text),))
+        f.lines.append(Mark(f.d.file, s, text))
         if len(f.lines) > MAX_LINES:
             self.wrong(f, s, f"this function has more than {MAX_LINES} lines")
             raise ModelError(self.b.problems)
@@ -60,7 +60,7 @@ class Lines(Part):
             raise Reported
         e = self.b.expressions.eval(f, value)
         v = e.value
-        ty: Text = ()
+        ty: Text = ""
         if note:
             t = self.b.reader.read_type(f.d.file, note, f.d.axes, lambda n: None, f.d.node.name)
             if not isinstance(t, Shape) or t.open or not isinstance(v, (Tensor, Unknown)):
@@ -69,7 +69,7 @@ class Lines(Part):
             for n in ast.walk(note):
                 if isinstance(n, ast.Name):
                     self.b.names.axis(f, n)
-            ty = (" : ", Mark(f.d.file, note, self.b.groups.write_type(t, f.axes, f.d.file)))
+            ty = concat(" : ", Mark(f.d.file, note, self.b.groups.write_type(t, f.axes)))
         if v is UNKNOWN:
             raise Reported
         if isinstance(v, Setting):
@@ -94,8 +94,8 @@ class Lines(Part):
             raise Reported
         f.values |= {n.id: x for n, x in zip(names, values, strict=True)}
         if not isinstance(v, Setting) and all_good([self.b.reader.name(f.d.file, n, n.id) for n in names]):
-            left = join([(Mark(f.d.file, n, (n.id,)),) for n in names], ", ")
-            self.write(f, s, (*left, *ty, " = ", *e.text))
+            left = join(", ", [Mark(f.d.file, n, n.id) for n in names])
+            self.write(f, s, concat(left, ty, " = ", e.text))
 
     def leave(self, f: Frame, s: ast.stmt, value: ast.expr) -> None:
         all = value.elts if isinstance(value, ast.Tuple) else [value]
@@ -112,7 +112,7 @@ class Lines(Part):
         if not all:
             self.wrong(f, value, "a model function has to return a tensor")
             results = [UNKNOWN]
-        self.write(f, s, ("return ", *join(texts, ", ")))
+        self.write(f, s, concat("return ", join(", ", texts)))
         f.results = tuple(results)
 
     def loop(self, f: Frame, s: ast.For) -> bool:

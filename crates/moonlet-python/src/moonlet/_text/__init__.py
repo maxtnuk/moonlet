@@ -1,7 +1,23 @@
-"""The text of a logical program, while it is made and when it is finished."""
+"""Text as components that are written at the end, and the finished model."""
 
-from .page import Page, add_head
-from .parts import Axis, Call, Function, Mark, Renamed, Text, below, join, key, seen_in
+from .components import Axis, Call, Document, Function, Hanging, Mark, Renamed, Rows, Section, Text, axes_in, below, concat, join, key
 from .program import Model
 
-__all__ = ["Axis", "Call", "Function", "Mark", "Model", "Page", "Renamed", "Text", "add_head", "below", "join", "key", "seen_in"]
+__all__ = [
+    "Axis",
+    "Call",
+    "Document",
+    "Function",
+    "Hanging",
+    "Mark",
+    "Model",
+    "Renamed",
+    "Rows",
+    "Section",
+    "Text",
+    "axes_in",
+    "below",
+    "concat",
+    "join",
+    "key",
+]

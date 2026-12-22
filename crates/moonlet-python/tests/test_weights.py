@@ -38,6 +38,18 @@ def reads_extra[tok, hidden, ffn](x: {tok, hidden}, p: Block[hidden, ffn], extra
     return dot(dot(x, q.gate, over=hidden), q.down, over=ffn)
 
 
+def test_axis_that_is_only_in_the_second_use():
+    class P[hidden, ffn](Params):
+        w: {hidden, ffn}
+
+    def f[tok, hidden, ffn, layer](x: {tok, hidden}, p: P[hidden, ffn], q: P[hidden, layer]):
+        return dot(x, p.w, over=hidden), dot(x, q.w, over=hidden)
+
+    text = text_of(f)
+    assert text.startswith("dim tok:8, hidden:4, ffn:16, layer:3\n")
+    assert "q : P(ffn=layer)" in text
+
+
 def test_only_what_is_read_is_in_the_text():
     unread = ["nothing reads"]
     assert "extra : Mlp\n" in text_of(reads_extra, warnings=unread, extra=True)

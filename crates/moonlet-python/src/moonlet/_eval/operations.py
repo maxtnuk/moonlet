@@ -7,7 +7,7 @@ from typing import Any
 
 from .. import ops
 from .._source import Param
-from .._text import Axis, Mark, Text, join
+from .._text import Axis, Mark, Text, concat, join
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
 
@@ -28,10 +28,8 @@ class Operations(Part):
 
     def op_plain(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args.pop("x"))
-        text: list = [name, "(", *x.text]
-        for k, n in args.items():
-            text += [f", {k}=", Mark(f.d.file, n, (self.b.expressions.has(f, n, t, "the value"),))]
-        return Expr(t, (*text, ")"))
+        options = [concat(k, "=", Mark(f.d.file, n, self.b.expressions.has(f, n, t, "the value"))) for k, n in args.items()]
+        return Expr(t, concat(name, "(", join(", ", [x.text, *options]), ")"))
 
     def op_dot(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, a, y, b = self.b.expressions.two(f, args["a"], args["b"])
@@ -42,11 +40,11 @@ class Operations(Part):
         for n in nodes:
             gone.append(self.b.expressions.has(f, n, x, "the left side"))
             self.b.expressions.has(f, n, y, "the right side")
-            axes.append((Mark(f.d.file, n, (gone[-1],)),))
+            axes.append(Mark(f.d.file, n, gone[-1]))
         if not axes:
             return self.wrong(f, over, "dot needs at least one axis to sum over", "for a product of matching entries write *")
         v = Tensor(tuple(z for z in dict.fromkeys(x.axes + y.axes) if z not in gone))
-        return Expr(v, (*a.inside("*["), " *[", *join(axes, ", "), "] ", *b.inside()), "*[")
+        return Expr(v, concat(a.inside("*["), " *[", join(", ", axes), "] ", b.inside()), "*[")
 
     def op_top_k(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
@@ -56,7 +54,8 @@ class Operations(Part):
             return self.wrong(f, args["k"], f"k has to be a number from 1, not {k!r}")
         to = self.b.names.new_axis(f, args["to"], k)
         v = Tensor(tuple(to if a is over else a for a in t.axes))
-        return Expr(Several((v, v)), ("top_k(", *x.text, ", over=", over, ", k=", Mark(f.d.file, args["to"], (to, f":{k}")), ")"))
+        new = Mark(f.d.file, args["to"], concat(to, f":{k}"))
+        return Expr(Several((v, v)), concat("top_k(", x.text, ", over=", over, ", k=", new, ")"))
 
     def op_rename(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
@@ -69,18 +68,18 @@ class Operations(Part):
         until = self.b.expressions.choose(f, args["until"]) if "until" in args else None
         none = lambda n: n is None or isinstance(n, ast.Constant) and n.value is None
         if same and not none(same):
-            only.append(("same ", self.b.names.axis(f, same), "(", old, ", ", new, ")"))
+            only.append(concat("same ", self.b.names.axis(f, same), "(", old, ", ", new, ")"))
         if until and not none(until):
             limit: Text
             if isinstance(until, ast.Subscript) and isinstance(until.value, ast.Name):
                 self.b.expressions.tensor(f, until.value)
-                limit = (until.value.id, "[", self.b.names.axis(f, until.slice), "]")
+                limit = concat(until.value.id, "[", self.b.names.axis(f, until.slice), "]")
             else:
-                limit = (self.b.names.axis(f, until),)
-            only.append((new, " <= ", Mark(f.d.file, until, limit)))
+                limit = self.b.names.axis(f, until)
+            only.append(concat(new, " <= ", Mark(f.d.file, until, limit)))
         v = Tensor(tuple(new if a is old else a for a in t.axes))
-        text = ("rename(", *x.text, ", ", old, " -> ", Mark(f.d.file, args["to"], (new,)))
-        return Expr(v, (*text, *((" where ", *join(only, " and ")) if only else ()), ")"))
+        where = concat(" where ", join(" and ", only)) if only else ""
+        return Expr(v, concat("rename(", x.text, ", ", old, " -> ", Mark(f.d.file, args["to"], new), where, ")"))
 
     def op_take(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, i, over = self.b.expressions.eval(f, args["x"]), self.b.expressions.eval(f, args["index"]), self.b.names.axis(f, args["over"])
@@ -98,11 +97,11 @@ class Operations(Part):
         if isinstance(i.value, Setting):
             n = self.b.expressions.number(f, args["index"], over, i.value.value)
             more: tuple[Axis, ...] = ()
-            index: Text = (str(n),)
+            index: Text = str(n)
         else:
             ids, i = self.b.expressions.tensor(f, args["index"])
             more, index = ids.axes, i.text
-        text: Text = (*x.inside(), "[", Mark(f.d.file, args["over"], (over,)), "=", *index, "]")
+        text = concat(x.inside(), "[", Mark(f.d.file, args["over"], over), "=", index, "]")
         if isinstance(x.value, Stacked):
             g = x.value.group
             return Expr(dataclasses.replace(g, more=(*more, *g.more)), text)
@@ -112,4 +111,4 @@ class Operations(Part):
         t, x = self.b.expressions.tensor(f, args["x"])
         _, i, _, v = self.b.expressions.two(f, args["index"], args["value"])
         over = self.b.expressions.has(f, args["over"], t, "the table")
-        return Expr(t, (*x.inside(), "[", over, "=", *i.text, " <- ", *v.text, "]"))
+        return Expr(t, concat(x.inside(), "[", over, "=", i.text, " <- ", v.text, "]"))

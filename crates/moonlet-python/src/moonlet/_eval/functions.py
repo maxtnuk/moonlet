@@ -4,7 +4,7 @@ import ast
 from typing import TYPE_CHECKING
 
 from .._source import Def, Group, Layers, Reported, Shape, is_text
-from .._text import Axis, Call, Function, Mark, Text, below, join, key
+from .._text import Axis, Call, Function, Mark, Text, below, concat, join, key
 from .part import Part
 from .settings import fixed
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, Tensor, Unknown, Value, Weights, axes_of, shape, what
@@ -110,28 +110,27 @@ class Functions(Part):
             return None
         finally:
             self.b.stack = before
-        k, axes = key([*inputs, tail, *g.lines])
+        k, axes = key(*inputs, tail, *g.lines)
         full = (d.fn.__code__, id(d), k)
         if full not in self.functions:
-            used = {a.name for a in axes}
-            for t in g.lines:
-                used |= below(t)
-            self.functions[full] = Function(self.b.name if f is None else self.b.unique(d.node.name), inputs, tail, g.lines, axes, used)
-        return Call(self.functions[full], tuple(axes)), results  # ty: ignore[invalid-explicit-return]
+            name = self.b.name if f is None else self.b.unique(d.node.name)
+            used = {a.name for a in axes} | below(*g.lines)
+            self.functions[full] = Function(name, inputs, tail, tuple(g.lines), axes, used)
+        return Call(self.functions[full], axes), results  # ty: ignore[invalid-explicit-return]
 
-    def head(self, g: Frame, first: bool) -> tuple[list[Text], Text]:
+    def head(self, g: Frame, first: bool) -> tuple[tuple[Text, ...], Text]:
         """The inputs, and the shape of the result. Types of inputs are only needed in the first function."""
         d = g.d
         inputs: list[Text] = []
         for p in d.params:
             if p.type:
-                ty = (" : ", *self.b.groups.write_type(p.type, g.axes, d.file)) if first else ()
-                inputs.append((Mark(d.file, p.node, (p.name, *ty)),))
+                text = concat(p.name, " : ", self.b.groups.write_type(p.type, g.axes)) if first else p.name
+                inputs.append(Mark(d.file, p.node, text))
         out: list[Text] = []
         for t in d.returns or []:
             for n in t.node.elts if isinstance(t.node, ast.Set) else []:
                 if isinstance(n, ast.Name):
                     self.b.names.axis(g, n)
-            out.append((Mark(d.file, t.node, self.b.groups.write_type(t, g.axes, d.file)),))
+            out.append(Mark(d.file, t.node, self.b.groups.write_type(t, g.axes)))
         closed = out and not any(t.open for t in d.returns or [])
-        return inputs, (*((" -> ", *join(out, ", ")) if closed else ()), ":")
+        return tuple(inputs), concat(" -> ", join(", ", out), ":") if closed else ":"

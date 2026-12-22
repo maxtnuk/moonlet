@@ -6,7 +6,7 @@ from types import ModuleType
 from typing import Any
 
 from .._source import Reported
-from .._text import Axis, Mark
+from .._text import Axis, Mark, concat
 from ..errors import near
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
@@ -20,7 +20,7 @@ class Expressions(Part):
             e = self.apply(f, node)
         except Reported:
             return NOTHING
-        return Expr(e.value, (Mark(f.d.file, node, e.text),), e.kind)
+        return Expr(e.value, Mark(f.d.file, node, e.text), e.kind)
 
     def setting(self, f: Frame, node: ast.expr, why: str) -> Any:
         v = self.eval(f, node).value
@@ -87,7 +87,7 @@ class Expressions(Part):
             case ast.Constant(value=v):
                 return Expr(Setting(v))
             case ast.Name():
-                return Expr(self.b.names.find(f, node), (node.id,))
+                return Expr(self.b.names.find(f, node), node.id)
             case ast.IfExp():
                 return self.eval(f, self.choose(f, node))
             case ast.Attribute():
@@ -140,7 +140,7 @@ class Expressions(Part):
                 if w.optional:
                     self.b.groups.read.setdefault(g.path, {}).setdefault(g.cls.name, set()).add(name)
                 v = self.b.groups.make(w.type, dict(zip(g.cls.axes, g.axes, strict=True)), g.more, f"{g.path}.{name}")
-                return Expr(v, (*e.text, ".", name))
+                return Expr(v, concat(e.text, ".", name))
             case Stacked() as s:
                 return self.wrong(f, node, f"this is {what(s)}, so it has no {name}", "select one with [number], or write for … in …:")
             case Tensor() as t:
@@ -191,7 +191,7 @@ class Expressions(Part):
                         f"write take({ast.unparse(node.value)}, {ast.unparse(node.slice)}, over=<axis>)",
                     )
                 i = self.number(f, node.slice, s.axis, self.setting(f, node.slice, f"the {s.axis.name}"))
-                return Expr(s.group, (*e.text, "[", s.axis, f"={i}]"))
+                return Expr(s.group, concat(e.text, "[", s.axis, f"={i}]"))
             case Setting(value=v):
                 if isinstance(node.slice, ast.Slice):
                     ends = [
@@ -241,5 +241,5 @@ class Expressions(Part):
             )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         if sign == "+":
-            return Expr(v, (*a.text, " + ", *b.inside("*", "*[")), "+")
-        return Expr(v, (*a.inside("*"), " * ", *b.inside()), "*")
+            return Expr(v, concat(a.text, " + ", b.inside("*", "*[")), "+")
+        return Expr(v, concat(a.inside("*"), " * ", b.inside()), "*")

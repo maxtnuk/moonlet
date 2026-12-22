@@ -174,6 +174,21 @@ Python accepts a set as an annotation, but type checkers do not know it as a typ
 
 What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
 
+### How text is written
+
+`_eval/` never writes lines. It makes a tree of components, and `_text/render.py` writes them when `Model.text` is first read. Only that file knows about indents and widths.
+
+| Component | What it does |
+|---|---|
+| `concat(a, b)` | one after the other |
+| `join(", ", parts)` | the same with something in between |
+| `Section(head, body)` | a line, and lines that are indented below it |
+| `Rows(" : ", rows)` | lines whose columns begin at the same place |
+| `Hanging(start, parts, end)` | one line, or one for each part if that is too long |
+| `Document(sections)` | an empty line between sections |
+
+`Mark` remembers the Python code behind a text. `Axis` and `Call` are names that are known only at the end.
+
 ## Tests
 
 ```console
@@ -193,7 +208,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `errors.py` | what a user is told about a mistake, with the place in the Python file |
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
-| `_text/` | the text of the program, which Python code wrote each part, and checking it |
+| `_text/` | text as components, writing it at the end, which Python code wrote each part, and checking it |
 | `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |
 

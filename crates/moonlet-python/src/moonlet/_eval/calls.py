@@ -6,7 +6,7 @@ from types import FunctionType
 
 from .. import ops
 from .._source import Def, Param, Reported, importer
-from .._text import Renamed, join
+from .._text import Renamed, concat, join
 from ..errors import ModelError, near
 from ..weights import Params
 from .part import Part
@@ -94,6 +94,6 @@ class Calls(Part):
         if r is None:
             return NOTHING
         call, results = r
-        values = join([given[p.name][0].text for p in d.params if p.type], ", ")
+        values = join(", ", [given[p.name][0].text for p in d.params if p.type])
         v = results[0] if len(results) == 1 else Several(results)
-        return Expr(v, (call, "(", *values, Renamed(call), ")"))
+        return Expr(v, concat(call, "(", values, Renamed(call), ")"))

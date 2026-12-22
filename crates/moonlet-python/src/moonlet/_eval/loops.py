@@ -5,7 +5,7 @@ from types import FunctionType
 
 from .. import ops
 from .._source import Reported, names_of
-from .._text import Mark, Renamed, join
+from .._text import Mark, Renamed, concat, join
 from .part import Part
 from .values import UNKNOWN, Expr, Frame, Setting, Stacked, axes_of
 
@@ -87,7 +87,7 @@ class Loops(Part):
                     )
                     raise Reported
                 parts = ast.unparse(n)[len(var.id) :]
-                e = Expr(e.value, (Mark(f.d.file, n, (*path.text, parts)),))
+                e = Expr(e.value, Mark(f.d.file, n, concat(path.text, parts)))
             elif not isinstance(e.value, Setting) and stack.axis in axes_of(e.value):
                 self.wrong(
                     f,
@@ -113,12 +113,9 @@ class Loops(Part):
             )
             raise Reported
         texts = [given[p.name][0].text for p in inputs]
-        start, rest = join(texts[: len(carried)], ", "), join(texts[len(carried) :], ", ")
-        by = "" if not rest else ", " if len(carried) == 1 else " ; "
-        part = () if whole or stack.part is None else (f"[{stack.part[0]}..{stack.part[1] - 1}]",)
-        left = join([(Mark(f.d.file, n, (n.id,)),) for n in names_of(target) or []], ", ")
-        self.b.lines.write(
-            f,
-            s.body[0],
-            (*left, " = repeat ", ref, " over ", Mark(f.d.file, s.iter, (stack.axis, *part)), " (", *start, by, *rest, Renamed(ref), ")"),
-        )
+        start, rest = texts[: len(carried)], texts[len(carried) :]
+        values = join(", " if len(carried) == 1 else " ; ", [join(", ", t) for t in (start, rest) if t])
+        part = "" if whole or stack.part is None else f"[{stack.part[0]}..{stack.part[1] - 1}]"
+        left = join(", ", [Mark(f.d.file, n, n.id) for n in names_of(target) or []])
+        over = Mark(f.d.file, s.iter, concat(stack.axis, part))
+        self.b.lines.write(f, s.body[0], concat(left, " = repeat ", ref, " over ", over, " (", values, Renamed(ref), ")"))

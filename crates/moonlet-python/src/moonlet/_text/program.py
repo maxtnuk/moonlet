@@ -1,23 +1,43 @@
-"""The text of a model, and checking it."""
+"""A finished model: its text, and checking it."""
 
 import os
 import re
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from .. import _native
 from ..errors import ModelError, Place, Problem
+from .components import Document
 from .page import Page
+from .render import render
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Model:
-    """A finished logical program."""
+    """A finished logical program. Its text is written when it is first needed."""
 
     name: str
     """The name of its first function."""
-    text: str
-    _page: Page = field(repr=False, compare=False)
+    _document: Document = field(repr=False)
+
+    @cached_property
+    def _page(self) -> Page:
+        return render(self._document)
+
+    @property
+    def text(self) -> str:
+        return self._page.text
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Model) and (self.name, self.text) == (other.name, other.text)
+
+    def __hash__(self) -> int:
+        return hash((self.name, self.text))
+
+    def __getstate__(self) -> dict[str, object]:
+        # a copy for another process has the text. The source files behind it cannot go there
+        return {"name": self.name, "_page": self._page}
 
     def source(self, line: int, column: int | None = None) -> Place | None:
         """The Python code that wrote a line of the text, or a place in it. Both numbers are from 1."""

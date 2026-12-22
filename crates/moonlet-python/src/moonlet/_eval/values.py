@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .._source import Class, Def
-from .._text import Axis, Text
+from .._text import Axis, Text, concat
 from ..errors import Place
 
 
@@ -60,12 +60,12 @@ UNKNOWN = Unknown()
 @dataclass(frozen=True)
 class Expr:
     value: Value
-    text: Text = ()
+    text: Text = ""
     kind: str = ""
     """`+`, `*` or `*[`, if that is the outermost operator."""
 
     def inside(self, *kinds: str) -> Text:
-        return self.text if self.kind in ("", *kinds) else ("(", *self.text, ")")
+        return self.text if self.kind in ("", *kinds) else concat("(", self.text, ")")
 
 
 NOTHING = Expr(UNKNOWN)

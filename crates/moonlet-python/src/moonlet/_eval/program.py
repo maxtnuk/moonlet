@@ -5,7 +5,7 @@ from types import FunctionType
 from typing import Any
 
 from .._source import Def, Layers, Shape
-from .._text import Axis, Mark, Model, Page, Text, add_head, join, seen_in
+from .._text import Axis, Document, Hanging, Mark, Model, Section, Text, axes_in, concat, join
 from ..errors import ModelError, Problem, near
 from .part import Part
 from .settings import fixed
@@ -85,31 +85,17 @@ class Program(Part):
         return self.finish(d, axes)
 
     def finish(self, d: Def, axes: dict[str, Axis | None]) -> Model:
-        page = Page()
-        functions = list(self.b.functions.functions.values())
-        there: set[Axis] = set()
-        for t in [t for g in self.b.groups.groups.values() for t in g[2]] + [t for f in functions for t in (*f.inputs, f.tail, *f.lines)]:
-            there |= seen_in(t)
+        groups, functions = self.b.groups.groups.values(), self.b.functions.functions.values()
+        there = axes_in(*(c for g in groups for r in g.rows for c in r), *(t for f in functions for t in (*f.inputs, f.tail, *f.lines)))
         dims: list[Text] = []
         for n, a in axes.items():
             if a in there and n in self.b.names.given and self.b.names.given[n] is a:
                 if a.size is None:
                     self.b.report(d.file, d.axes[n], f"the axis {n} has no size", f"write build({d.node.name}, {{{n!r}: …}})")
-                dims.append((Mark(d.file, d.axes[n], (f"{n}:{a.size}",)),))
+                dims.append(Mark(d.file, d.axes[n], f"{n}:{a.size}"))
         if self.b.problems:
             raise ModelError(self.b.problems)
-        if dims:
-            page.add(("dim ", *join(dims, ", ")))
-        for c, (title, _, lines) in self.b.groups.groups.items():
-            page.add(())
-            page.add((Mark(c.file, c.node, (f"params {title}:",)),))
-            for t in lines:
-                page.add(t, "  ")
-        for f in functions:
-            page.add(())
-            add_head(page, f)
-            for t in f.lines:
-                page.add(t, "  ")
-        if page.lines[0] == "":
-            del page.lines[0], page.marks[0]
-        return Model(self.b.name, "\n".join(page.lines) + "\n", page)
+        first = [concat("dim ", join(", ", dims))] if dims else []
+        heads = [Hanging(f"{f.name}(", f.inputs, concat(")", f.tail)) for f in functions]
+        bodies = [Section(h, f.lines) for h, f in zip(heads, functions, strict=True)]
+        return Model(self.b.name, Document((*first, *(g.section for g in groups), *bodies)))
