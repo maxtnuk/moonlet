@@ -23,9 +23,9 @@ class Moe[hidden, ffn, expert](Params):
     experts: Stack[expert, Mlp[hidden, ffn]]
 
 
-class Net[hidden, ffn, expert, front, back](Params):
-    front: Stack[front, Dense[hidden, ffn]]
-    back: Stack[back, Moe[hidden, ffn, expert]] | None  # only if the model reads it
+class Net[hidden, ffn, expert, layer, moe_layer](Params):
+    front: Stack[layer, Dense[hidden, ffn]]
+    back: Stack[moe_layer, Moe[hidden, ffn, expert]] | None  # only if the model reads it
 
 
 def dense[tok, hidden, ffn](x: {tok, hidden}, p: Dense[hidden, ffn]) -> {tok, hidden}:
@@ -39,16 +39,16 @@ def moe[tok, hidden, ffn, expert, best](x: {tok, hidden}, p: Moe[hidden, ffn, ex
     return x + dot(softmax(score, over=best), y, over=best)
 
 
-def net[tok, hidden, ffn, expert, front, back](x: {tok, hidden}, p: Net[hidden, ffn, expert, front, back], cfg: Config):
+def net[tok, hidden, ffn, expert, layer, moe_layer](x: {tok, hidden}, p: Net[hidden, ffn, expert, layer, moe_layer], cfg: Config):
     for q in p.front:
         x = dense(x, q)
     if cfg.moe:
-        for q in p.back:
-            x = moe(x, q, cfg.chosen)
+        for r in p.back:
+            x = moe(x, r, cfg.chosen)
     return x
 
 
-SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "expert": 8, "front": 2, "back": 4}
+SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "expert": 8, "layer": 2, "moe_layer": 4}
 
 if __name__ == "__main__":
     print(build(net, SIZES, cfg=Config(moe=False)).text)

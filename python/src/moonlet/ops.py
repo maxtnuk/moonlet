@@ -3,9 +3,9 @@
 An axis is a type parameter of the function that uses it: in `def f[tok, hidden](...)`, write `over=hidden`.
 """
 
-from typing import Any
+from typing import Any, overload
 
-from .weights import Tensor, not_run
+from .weights import Stack, Tensor, not_run
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
@@ -52,7 +52,11 @@ def rename(x: Tensor, axis: Any, *, to: Any, until: Any = None, same: Any = None
     not_run("rename")
 
 
-def take[T](x: T, index: Any, *, over: Any) -> T:
+@overload
+def take[group](x: Stack[Any, group], index: Any, *, over: Any) -> group: ...
+@overload
+def take(x: Tensor, index: Any, *, over: Any) -> Tensor: ...
+def take(x: Any, index: Any, *, over: Any) -> Any:
     """The entry `index` of the axis `over`: a number known now, or a tensor of numbers. Also of a `Stack`."""
     not_run("take")
 

@@ -270,9 +270,9 @@ class Text(unittest.TestCase):
         mixed = load(EXAMPLES / "mixed.py", "mixed")
         dense, moe = (build(mixed.net, mixed.SIZES, cfg=mixed.Config(moe=b)).text for b in (False, True))
         self.assertNotIn("expert", dense)
-        self.assertNotIn("back", dense)
+        self.assertNotIn("moe_layer", dense)
         self.assertIn("params Moe:", moe)
-        self.assertIn("x = repeat moe over back (x, p.back)", moe)
+        self.assertIn("x = repeat moe over moe_layer (x, p.back)", moe)
 
     def test_same_names_in_two_files(self):
         t = build(two_files, THF).text
@@ -425,6 +425,20 @@ class Places(unittest.TestCase):
         self.assertTrue(m.source(n).text.startswith("    h = silu("))
         self.assertIsNone(m.source(2))
         self.assertIsNone(m.source(999))
+
+
+class Readme(unittest.TestCase):
+    def test_examples(self):
+        text = (HERE.parent / "README.md").read_text()
+        blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.S)
+        self.assertEqual(blocks[0], ("python", (EXAMPLES / "mlp.py").read_text()))
+        shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
+        self.assertEqual(len(shown), 2)
+        for b in shown:
+            command, out = b.split("\n", 1)
+            path = os.pathsep.join([str(HERE.parent / "src"), os.environ.get("PYTHONPATH", "")])
+            r = subprocess.run([sys.executable, *command.split()[2:]], cwd=HERE.parent, env=os.environ | {"PYTHONPATH": path}, capture_output=True, encoding="utf-8")
+            self.assertEqual(r.stdout, out)
 
 
 class Checked(unittest.TestCase):

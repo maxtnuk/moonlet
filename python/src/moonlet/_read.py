@@ -239,7 +239,10 @@ class Reader:
                 self.report(file, p, "* cannot be used here: every axis needs a name", "a shape {hidden, ...} takes any other axes")
             elif p.bound or p.default_value:
                 self.report(file, p, f"the axis {p.name} can have no type or default", "sizes are given to build")
-            elif self.name(file, p, p.name):
+            else:
+                self.name(file, p, p.name)
+            # also if something is wrong with it, so that its uses are not reported too
+            if isinstance(p, ast.TypeVar):
                 out[p.name] = p
         return out
 

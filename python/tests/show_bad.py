@@ -1,4 +1,5 @@
-"""Prints what a bad example says. `python tests/show_bad.py write` writes it to the .txt files, to be read before a commit."""
+"""Prints what bad examples say: `python tests/show_bad.py called`. With `write` instead of a name, it goes to the .txt
+files. Read those before a commit."""
 
 import importlib.util
 import os
@@ -29,8 +30,9 @@ def said(name: str) -> str:
 
 
 if __name__ == "__main__":
-    for path in sorted(BAD.glob("*.py")):
-        text = said(path.stem)
-        print(f"=== {path.stem}\n{text}")
-        if sys.argv[1:] == ["write"]:
-            path.with_suffix(".txt").write_text(text)
+    for name in sys.argv[1:]:
+        if name != "write":
+            print(said(name), end="")
+    if "write" in sys.argv:
+        for path in BAD.glob("*.py"):
+            path.with_suffix(".txt").write_text(said(path.stem))
