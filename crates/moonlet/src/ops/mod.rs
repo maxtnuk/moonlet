@@ -42,7 +42,7 @@ mod standard;
 mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
-pub use instruction::{AttrKind, Collective, Computation, Fate, Instruction, Kind, Muls, Party, Syntax};
+pub use instruction::{AttrKind, Collective, Computation, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
 pub(crate) use def::{Clause, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
 

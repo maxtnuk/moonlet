@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use moonlet::System;
-use moonlet::ops::Instructions;
+use moonlet::ops::{InParts, Instructions};
 use moonlet_compile::{Context, Failure, Flat, Ir, Pass, Pipeline, Placement, Problem};
 use std::path::Path;
 use std::sync::Arc;
@@ -41,7 +41,7 @@ fn refused((cx, model): (Context, Flat)) -> String {
 #[test]
 fn whole_systems() {
     let all = placements(&root().join("tests/systems"));
-    assert_eq!(all.len(), 9);
+    assert_eq!(all.len(), 10);
     for p in all {
         let want = text(Path::new(&p.to_str().unwrap().replace(".place.moonlet", ".ir")));
         assert!(system(read(&p)).to_string() == want, "{}", p.display());
@@ -111,6 +111,49 @@ program
     let why = refused(wide);
     assert!(why.contains("does not fit sort") && why.contains("hidden"), "{why}");
     assert_eq!(refused(four_chips(SORT, "  chip: tok\n")), "f: there is no instruction sort, in 'y = sort over hidden (x)'");
+}
+
+/// `part_of_all` divides every cell by the sum over an axis, and says how to do that if the axis is divided.
+#[test]
+fn an_instruction_in_parts() {
+    let with = |zeros: bool, size: usize| {
+        let (mut cx, model) = four_chips(&format!("f(x : {{tok:4, hidden:{size}}}):\n  y = sort(x, over=hidden)\n  return y\n"), "  chip: hidden\n");
+        let def = |text: &str| text.parse::<moonlet::OpDef>().unwrap();
+        let mut all = Instructions::standard();
+        // the text of a model knows no other name of this form
+        all.add(def("sort x{*, over} → {*, over} whole over").with_parts(InParts { sum: "total", apply: "divide_by", suffix: "all", zeros })).unwrap();
+        all.add(def("total x{*, over} → {*} sum over")).unwrap();
+        all.add(def("divide_by x{*, over}, all{*} n=number → {*, over} keep over")).unwrap();
+        cx.instructions = Arc::new(all);
+        (cx, model)
+    };
+    let s = system(with(false, 8)).to_string();
+    let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → y.all.p : {tok:4} +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce y.all.p group=chip op=sum → y.all : {tok:4} ^  after(chip:e1)
+  chip:e2: divide_by x[tok, hidden/chip], y.all[tok] over=hidden n=8 → y.s : {tok:4, hidden:8/chip}  after(chip:ld1, nvswitch:ar1)
+";
+    assert!(s.contains(want), "{s}");
+    assert!(system(with(true, 6)).to_string().contains("over=hidden n=6 →"));
+    let why = refused(with(false, 6));
+    assert!(why.contains("sort cannot be done in parts with the padding that hidden gets"), "{why}");
+}
+
+/// Both parts of a divided `rmsnorm` are on the devices of their layer, and it needs padding that is known to be 0.
+#[test]
+fn rmsnorm_over_a_divided_axis() {
+    let model = "layer(x : {t:8, h:4}, w : {h}):\n  a = rmsnorm(x, over=h)\n  return a * w\n\nf(x : {t:8, h:4}, w : {n:2, h}):\n  y = repeat layer over n (x ; w)\n  return y\n";
+    let (mut cx, model) = four_chips(model, "  node: n\n  chip: h\n");
+    cx.topology = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let s = system((cx, model)).to_string();
+    for line in [
+        "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} ^node +chip @node:0",
+        "all_reduce a@0.ss.p group=chip op=sum → a@0.ss : {t:8} ^ @node:0",
+        "over=h → a@1.ss.p : {t:8} ^node +chip @node:1",
+    ] {
+        assert!(s.contains(line), "{line}\n{s}");
+    }
+    let why = refused(four_chips("f(x : {t:8, h:6}):\n  return rmsnorm(silu(x), over=h)\n", "  chip: h\n"));
+    assert!(why.contains("sumsq would add up the cells that padding adds to h"), "{why}");
 }
 
 /// What the compiler cannot do is said, and never compiled to something else.
@@ -186,7 +229,7 @@ fn sums_over_padding() {
 /// One mistake does not hide another one, and what depends on it is not reported.
 #[test]
 fn several_mistakes() {
-    let model = "f(x : {t:8, h:4}):\n  a = softmax(x, over=t)\n  b = silu(a)\n  c = rmsnorm(x, over=t)\n  d = b + c\n  return d\n";
+    let model = "f(x : {t:8, h:4}):\n  a = softmax(x, over=t)\n  b = silu(a)\n  c = softmax(rmsnorm(x, over=h), over=t)\n  d = b + c\n  return d\n";
     let why = refused(four_chips(model, "  chip: t\n"));
     assert_eq!(why.lines().count(), 2, "{why}");
 }
@@ -356,7 +399,7 @@ fn divided_text() {
     let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
     assert_eq!(done.ir.to_string(), text(&root().join("tests/systems/product-hidden.divided")));
     // with the reasons for the order of the communication, for its stages and for the padding
-    for name in ["pipeline", "padded", "stages"] {
+    for name in ["pipeline", "norm", "padded", "stages"] {
         let (cx, model) = read(&root().join(format!("tests/systems/{name}.place.moonlet")));
         let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
         assert_eq!(done.ir.to_string(), text(&root().join(format!("tests/systems/{name}.divided"))));

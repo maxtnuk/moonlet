@@ -38,6 +38,26 @@ pub trait Instruction: Send + Sync {
     fn definition(&self) -> Option<&OpDef> {
         None
     }
+
+    /// How to compute the same if the axis that it needs whole is split. `None` if that is not possible, or not known.
+    fn in_parts(&self) -> Option<InParts> {
+        None
+    }
+}
+
+/// Two instructions that take the place of one whose axis is split: every device sums up something of its own piece, the partial
+/// sums are reduced, and with the sum every device computes its piece of the result.
+///
+/// `y = rmsnorm x over=a` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a n=<size of a>`.
+/// So `sum` reads the same and has the same attributes, and `apply` also reads the sum and has the actual size as one more attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InParts {
+    pub sum: &'static str,
+    pub apply: &'static str,
+    /// What the name of the sum ends in: `ss` for `y.ss`.
+    pub suffix: &'static str,
+    /// Cells that are 0, such as those that padding adds, add nothing to the sum and are 0 in the result.
+    pub zeros: bool,
 }
 
 /// Who does the work of a line. Tools distinguish these five, and nothing else about an instruction.

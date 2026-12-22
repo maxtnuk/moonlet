@@ -72,7 +72,7 @@ pub(crate) enum Why {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Value {
     pub(crate) name: Name,
-    /// `pad1` if it is a copy of the value `name`, with padding.
+    /// `pad1` if it is a copy of the value `name`, with padding; `ss` if it is a sum that `name` is computed from.
     pub(crate) suffix: Option<Name>,
     /// After partial sums are added up. If the placement pads an input, this is what a device has after that.
     pub(crate) shape: Shape,
@@ -173,6 +173,8 @@ pub(crate) enum Step {
         reads: Vec<ValueId>,
         /// The results, and the digits over which each is a partial sum before it is reduced.
         makes: Vec<(ValueId, Vec<DigitId>)>,
+        /// It is the first part of this instruction, which needs an axis whole that is divided.
+        part_of: Option<Name>,
     },
     /// Every layer of `axis` calls the function with the result of the one before.
     Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>,
@@ -258,7 +260,7 @@ impl Divided {
                         let whole = x.axes.iter().zip(&y.axes).all(|(x, y)| x == y || x.axis == y.axis && x.digits.is_empty() && x.padded.is_none() && y.padded.is_some());
                         good(x.axes.len() == y.axes.len() && whole, &format!("{name}: the padding of {}", b.values[*from].name))?;
                     }
-                    Step::Compute { op, reads, makes } => {
+                    Step::Compute { op, reads, makes, .. } => {
                         let all = reads.iter().chain(makes.iter().map(|(v, _)| v)).all(|v| b.values.has(*v));
                         good(all && makes.iter().flat_map(|(_, p)| p).all(|d| self.plan.digits.has(*d)), &format!("{name}: a value or digit of {op}"))?;
                         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
@@ -383,8 +385,8 @@ impl Display for Divided {
                 }
             }
             for s in &b.steps {
-                let (op, reads, makes) = match s {
-                    Step::Compute { op, reads, makes } => (op, reads, makes),
+                let (op, reads, makes, part_of) = match s {
+                    Step::Compute { op, reads, makes, part_of } => (op, reads, makes, part_of),
                     Step::Pad { from, makes } => {
                         let steps = b.values[*from].shape.paddings(&b.values[*makes].shape);
                         let axes: Vec<&str> = steps.iter().map(|(a, _)| self.plan.axes[*a].name.as_str()).collect();
@@ -419,6 +421,9 @@ impl Display for Divided {
                 }
                 let outs: Vec<String> = makes.iter().map(|(v, _)| format!("{} : {}", name(*v), ty(*v))).collect();
                 writeln!(f, "  {}\n      {op}", outs.join(", "))?;
+                if let Some(p) = part_of {
+                    writeln!(f, "      {p} needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device")?;
+                }
                 let from: Vec<(String, Divisions)> = reads.iter().zip(op.operands()).map(|(v, x)| (name(*v), read_as(x))).collect();
                 for (v, (n, now)) in reads.iter().zip(&from) {
                     let had = divisions(&ty(*v));

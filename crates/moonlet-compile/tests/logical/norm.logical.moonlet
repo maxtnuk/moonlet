@@ -1,0 +1,4 @@
+norm(x : {tok:8, hidden:6}, w : {hidden}):
+  xn = rmsnorm(x, over=hidden)
+  y = xn * w
+  return y

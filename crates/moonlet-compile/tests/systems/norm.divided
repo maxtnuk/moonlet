@@ -1,0 +1,32 @@
+levels: node 2, chip 2
+divided: hidden:6▹8{0}/(node·chip)
+
+norm
+  x : {tok:8, hidden:6▹8{0}/(node·chip)}
+      input: the placement divides hidden over node·chip
+      6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
+  w : {hidden:6▹8{0}/(node·chip)}
+      input: the placement divides hidden over node·chip
+      6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
+  xn.ss : {tok:8} ^
+      sumsq x[tok, hidden/(node·chip)] over=hidden
+      rmsnorm needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device
+      hidden is summed away but divided, so each device has a part of the sum (+node·chip): all_reduce over chip, then node (the inner level first)
+  xn : {tok:8, hidden:6▹8{0}/(node·chip)}
+      rmsnorm_apply x[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6
+      hidden stays divided over node·chip, as in x
+  y : {tok:8, hidden:6▹8{0}/(node·chip)}
+      mul xn[tok, hidden/(node·chip)], w[hidden/(node·chip)]
+      hidden stays divided over node·chip, as in xn
+  y is returned, so it has to be whole: all_gather of hidden over chip, then hidden over node (the digit that counts least first, so that neighbouring pieces are joined)
+  hidden is padded in it, and the added cells do not belong to the result: trim
+  return y
+
+links (stages: devices that are joined by faster links make their sums first)
+  node: ib bw=50
+  chip: nvswitch bw=900
+
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
+  mul a{*}, b{*} → {*}
+  rmsnorm_apply x{*, over}, sum{*} n=number → {*, over} keep over
+  sumsq x{*, over} → {*} sum over

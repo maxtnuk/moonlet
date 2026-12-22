@@ -10,7 +10,7 @@ use crate::links::Links;
 use crate::pass::{Context, Pass};
 use crate::plan::*;
 use crate::table::*;
-use moonlet::ops::{Fate, Kind};
+use moonlet::ops::{Fate, InParts, Kind};
 use moonlet::verify::{transfer, Expected};
 use moonlet::{Attr, Name, Op, Type};
 use moonlet_logical::flat::{self, Compute, Flat, FlatFunction};
@@ -152,8 +152,8 @@ impl<'a> Divider<'a> {
             // padding that a step needs comes before it, and others can read it too
             let layer = self.layer(s);
             while w.origins.len() < w.body.steps.len() {
-                let last = w.origins.len() + 1 == w.body.steps.len();
-                w.origins.push(Origin { step: s, layer: layer.filter(|_| last) });
+                let own = !matches!(w.body.steps[w.origins.len()], Step::Pad { .. });
+                w.origins.push(Origin { step: s, layer: layer.filter(|_| own) });
             }
         }
         let shape = self.returned(&mut w, given.is_some()).ok()?;
@@ -257,25 +257,42 @@ impl<'a> Divider<'a> {
         };
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
-        self.compute(w, s, name, reads, attrs, meaning)
+        self.compute(w, s, name, reads, attrs, meaning, None).map(|_| ())
     }
 
-    fn compute(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, mut reads: Vec<ValueId>, attrs: Vec<Attr>, meaning: Meaning) -> Res<()> {
+    /// Gives the first result. `sum`: it is not the result of the step, but a sum that this is computed from, with such a suffix.
+    #[allow(clippy::too_many_arguments)]
+    fn compute(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, mut reads: Vec<ValueId>, attrs: Vec<Attr>, meaning: Meaning, sum: Option<(&str, &InParts)>) -> Res<ValueId> {
         let at = |what: String| format!("{}: {what}, in '{s}'", w.function.name);
         let Some(def) = self.cx.instructions.find(name) else {
             return self.fail(at(format!("there is no instruction {name}")), "add its definition to the instructions of the compiler");
         };
         let made: Vec<Shape> = pad(reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
-        let operands = reads.iter().zip(cut(made.clone())).map(|(v, s)| self.plan.operand(&w.body.values[*v].name, &s)).collect();
-        let op = match Op::of(def, operands, attrs) {
+        let operands = reads.iter().zip(cut(made.clone())).map(|(v, s)| {
+            let value = &w.body.values[*v];
+            // the linker gives the names; this one is for those who read the program at this point
+            let sum = value.suffix.clone().filter(|_| !w.copies.iter().any(|(_, copy)| copy == v));
+            let mut x = self.plan.operand(&value.name, &s);
+            x.value.suffix.extend(sum);
+            x
+        }).collect();
+        let parts = def.in_parts();
+        let op = match Op::of(def, operands, attrs.clone()) {
             Ok(op) => op,
             Err(e) => return self.fail(at(e), ""),
         };
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
         let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());
         if !done.broken.is_empty() {
+            let divided = |a: &Name| types.iter().any(|t| t.axes.iter().any(|x| x.name == *a && !x.split.is_empty()));
+            if let (Some(parts), [Attr::Axis(a)], None) = (parts, &attrs[..], sum) {
+                if divided(a) {
+                    let a = a.clone();
+                    return self.in_parts(w, s, name, parts, reads, a);
+                }
+            }
             let needs = done.broken.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
-            let whole = op.named_attrs().any(|(k, _)| op.axes(k).is_ok_and(|all| all.iter().any(|a| types.iter().any(|t| t.axes.iter().any(|x| x.name == *a && !x.split.is_empty())))));
+            let whole = op.named_attrs().any(|(k, _)| op.axes(k).is_ok_and(|all| all.iter().any(divided)));
             let help = if whole { "divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it" } else { "" };
             return self.fail(at(format!("the placement does not fit {name}: {needs}")), help);
         }
@@ -285,7 +302,7 @@ impl<'a> Divider<'a> {
             _ => return self.fail(at(format!("not supported yet: {name} does not say what its result is")), ""),
         };
         let results: Vec<_> = results.map(|s| self.plan.shape_of(&s)).collect();
-        if results.len() != s.outputs.len() {
+        if sum.is_none() && results.len() != s.outputs.len() {
             return self.fail(at(format!("{name} has {} results", results.len())), "");
         }
         if let Some((a, k)) = self.not_zero(&op, &made, meaning) {
@@ -295,6 +312,19 @@ impl<'a> Divider<'a> {
         }
         for (v, to) in reads.iter_mut().zip(&made) {
             *v = self.padded(w, *v, to);
+        }
+        if let Some((whole, parts)) = sum {
+            let (Some(Some(mut shape)), Some(base)) = (results.into_iter().next(), Name::new(&s.outputs[0].name)) else {
+                return self.fail(at(format!("{name} does not give a sum that can be used")), "");
+            };
+            let partial = std::mem::take(&mut shape.partial);
+            if let Err(why) = self.links.reduction(self.plan, &partial) {
+                return self.fail(at(why), "");
+            }
+            shape.axes.iter_mut().flat_map(|x| &mut x.padded).for_each(|p| p.zero = false);
+            let made = w.body.values.add(Value { name: base, suffix: Name::new(parts.suffix), shape, place: Place::default() });
+            w.body.steps.push(Step::Compute { op, reads, makes: vec![(made, partial)], part_of: Name::new(whole) });
+            return Ok(made);
         }
         let mut makes = vec![];
         for (o, shape) in s.outputs.iter().zip(results) {
@@ -314,8 +344,24 @@ impl<'a> Divider<'a> {
             }
             makes.push((self.add(w, &o.name, shape)?, partial));
         }
-        w.body.steps.push(Step::Compute { op, reads, makes });
-        Ok(())
+        let first = makes[0].0;
+        w.body.steps.push(Step::Compute { op, reads, makes, part_of: None });
+        Ok(first)
+    }
+
+    /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done.
+    fn in_parts(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, parts: InParts, reads: Vec<ValueId>, axis: Name) -> Res<ValueId> {
+        let info = self.plan.axes.iter().find(|a| a.name == axis).expect("an axis that is divided is in the plan");
+        let size = info.size.expect("only axes of known size are divided") as u64;
+        let padded = reads.iter().any(|v| w.body.values[*v].shape.axes.iter().any(|x| x.padded.is_some() && self.plan.axes[x.axis].name == axis));
+        if padded && !parts.zeros {
+            let message = format!("{}: {name} cannot be done in parts with the padding that {axis} gets, in '{s}'", w.function.name);
+            return self.fail(message, &format!("divide {axis} into pieces of equal size, or divide another axis"));
+        }
+        let sum = self.compute(w, s, parts.sum, reads.clone(), vec![Attr::Axis(axis.clone())], Meaning::Any, Some((name, &parts)))?;
+        let meaning = if parts.zeros { Meaning::Moved } else { Meaning::Any };
+        let all = reads.into_iter().chain([sum]).collect();
+        self.compute(w, s, parts.apply, all, vec![Attr::Axis(axis), Attr::Number(size)], meaning, None)
     }
 
     /// What becomes of an axis of an operand.
