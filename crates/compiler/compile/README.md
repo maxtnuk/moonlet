@@ -76,6 +76,14 @@ rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divid
   silu x{*} → {*}
 ```
 
+### The name of the result
+
+The value that is returned has the name of the function, here `mlp`, whatever the model calls it and however it is divided. So results of two placements can be compared, and `moonlet run` writes a file of the same name.
+
+- In layers, only the last one gives this name. The others give `<function of the layer>@0`, `@1` and so on.
+- If another value of the model has the name of the function, it takes the one that the result had.
+- The names of inputs come from outside, so they stay. If an input has the name of the function, the result is `mlp_2`. If an input is returned, also through layers that give back what they get, the result has its name. Such an input cannot be divided: the whole value would need a second name.
+
 ### How communication is chosen
 
 Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: add its definition to `Context::instructions` ([in Rust](#in-rust); the command knows only the standard ones).

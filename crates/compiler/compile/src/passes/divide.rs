@@ -148,10 +148,19 @@ struct Work<'a> {
     /// How inputs are used: with all their entries, and one entry for each layer.
     whole: Vec<(ValueId, &'a Site)>,
     entries: Vec<ValueId>,
+    /// Values that have another name in the IR than in the flat program. See [`result_names`].
+    renamed: HashMap<&'a str, Name>,
     /// Copies with padding that were made already.
     copies: Vec<(ValueId, ValueId)>,
     /// For every step of the body.
     origins: Vec<Origin<'a>>,
+}
+
+impl Work<'_> {
+    /// The name in the IR of a value of the flat program.
+    fn name(&self, name: &str) -> Option<Name> {
+        self.renamed.get(name).cloned().or_else(|| Name::new(name))
+    }
 }
 
 /// What is known of the cells that padding adds, from what the logical language says that a computation does.
@@ -186,7 +195,7 @@ impl<'a> Divider<'a> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
         let body = Body { values: Table::new(), steps: vec![], sites: vec![], end: f.site.clone(), returned: ValueId::new(0), gathered: vec![], trimmed: vec![], sends: vec![] };
-        let mut w = Work { function: f, site: &f.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], copies: vec![], origins: vec![] };
+        let mut w = Work { function: f, site: &f.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed: if given.is_none() { result_names(f) } else { HashMap::new() }, copies: vec![], origins: vec![] };
         for (k, (v, i)) in info.values.iter().zip(&f.inputs).enumerate() {
             let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
             let _ = self.add(&mut w, &i.value.name, shape);
@@ -228,7 +237,7 @@ impl<'a> Divider<'a> {
     }
 
     fn add(&mut self, w: &mut Work<'a>, name: &'a str, shape: Shape) -> Res<ValueId> {
-        let Some(n) = Name::new(name) else { return self.fail(w.site, format!("{name} cannot be the name of a value in the IR"), "") };
+        let Some(n) = w.name(name) else { return self.fail(w.site, format!("{name} cannot be the name of a value in the IR"), "") };
         let id = w.body.values.add(Value { name: n, suffix: None, shape, place: Place::default() });
         w.known.insert(name, Some(id));
         Ok(id)
@@ -260,7 +269,9 @@ impl<'a> Divider<'a> {
             return Ok(shape);
         }
         let axes: Vec<(AxisId, Vec<DigitId>)> = shape.axes.iter().filter(|x| !x.digits.is_empty()).map(|x| (x.axis, x.digits.clone())).collect();
-        if !axes.is_empty() && id.index() < f.inputs.len() {
+        let source = self.source(w, id);
+        if !axes.is_empty() && source.index() < f.inputs.len() {
+            let name = &w.body.values[source].name;
             return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
         w.body.gathered = match self.links.gathering(self.plan, &axes) {
@@ -272,6 +283,24 @@ impl<'a> Divider<'a> {
         padded.sort_by(|a, b| self.plan.axes[*a].name.as_str().cmp(self.plan.axes[*b].name.as_str()));
         w.body.trimmed = padded;
         Ok(shape)
+    }
+
+    /// The value that this one is: layers can give back what they get.
+    fn source(&self, w: &Work<'a>, mut v: ValueId) -> ValueId {
+        while let Some((function, first, others)) = w.body.steps.iter().find_map(|s| match s {
+            Step::Repeat { function, first, others, makes, .. } if *makes == v => Some((function, first, others)),
+            _ => None,
+        }) {
+            let body = &self.bodies.iter().find(|(f, _)| f == function).expect("a repeat looks at its function first").1;
+            v = match body.returned.index() {
+                0 => *first,
+                k if k <= others.len() => match others[k - 1] {
+                    Argument::Shared(v) | Argument::Entry(v) => v,
+                },
+                _ => return v,
+            };
+        }
+        v
     }
 
     fn step(&mut self, w: &mut Work<'a>, s: &'a flat::Step, repeated: bool) -> Res<()> {
@@ -374,7 +403,7 @@ impl<'a> Divider<'a> {
             *v = self.padded(w, *v, to);
         }
         if let Some((whole, parts)) = sum {
-            let (Some(Some(mut shape)), Some(base)) = (results.into_iter().next(), Name::new(&s.outputs[0].name)) else {
+            let (Some(Some(mut shape)), Some(base)) = (results.into_iter().next(), w.name(&s.outputs[0].name)) else {
                 return self.fail(w.site, at(format!("{name} does not give a sum that can be used")), "");
             };
             let partial = std::mem::take(&mut shape.partial);
@@ -475,9 +504,13 @@ impl<'a> Divider<'a> {
     fn entry(&mut self, w: &mut Work<'a>, s: &'a flat::Step, input: &str, axis: &str, index: usize) -> Res<()> {
         match w.stacks.get(input) {
             Some((v, layers)) if index + 1 == *layers => {
-                w.known.insert(&s.outputs[0].name, Some(*v));
-                // the value has one name in the IR: the one that is read
-                w.body.values[*v].name = Name::new(&s.outputs[0].name).ok_or(Reported)?;
+                let name = s.outputs[0].name.as_str();
+                w.known.insert(name, Some(*v));
+                // the value has one name in the IR: the one that is read, and that of the result before all others
+                let result = w.function.returns.first().and_then(|r| w.renamed.get(r.as_str()));
+                if result != Some(&w.body.values[*v].name) {
+                    w.body.values[*v].name = w.name(name).ok_or(Reported)?;
+                }
                 Ok(())
             }
             None if w.known.get(input) == Some(&None) => Err(Reported),
@@ -539,6 +572,29 @@ impl<'a> Divider<'a> {
         w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, uses, makes });
         Ok(())
     }
+}
+
+/// The result of the function that is placed has the name of the function, whatever the model calls it, so that it does
+/// not depend on the placement. The names of inputs come from outside, so they stay: an input that is returned keeps its
+/// own, and next to an input with the name of the function the result is `f_2`. Another value with that name takes the one
+/// that the result had.
+fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
+    let input = |n: &str| f.inputs.iter().any(|i| i.value.name == n);
+    let [returned] = &f.returns[..] else { return HashMap::new() };
+    if input(returned) {
+        return HashMap::new();
+    }
+    let mut result = f.name.clone();
+    let mut k = 1;
+    while input(&result) {
+        k += 1;
+        result = format!("{}_{k}", f.name);
+    }
+    let other = f.steps.iter().flat_map(|s| &s.outputs).find(|v| v.name == result && v.name != *returned);
+    let mut names = HashMap::new();
+    names.extend(other.and_then(|v| Some((v.name.as_str(), Name::new(returned)?))));
+    names.extend(Name::new(&result).map(|n| (returned.as_str(), n)));
+    names
 }
 
 /// If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read.

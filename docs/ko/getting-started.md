@@ -105,16 +105,17 @@ program
   chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:4}
   chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip}  after(chip:ld1, chip:ld2)
   chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip}  after(chip:m1)
-  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → y.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
-  return y
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} ^  after(chip:m2)
+  return mlp
 ```
 
 시스템 전체의 IR 이다. `→` 뒤를 본다.
 
 - `up` 과 `down` 은 나뉘었다, `ffn:16/chip`: chip 마다 16 개 가운데 8 개를 읽는다. `x` 에는 `ffn` 이 없으니 chip 마다 전부 갖는다, `^`.
 - `silu` 는 칸마다 따로 하는 계산이라 `wide` 는 나뉜 채로 있다.
-- `m2` 는 `ffn` 을 따라 더하는데 chip 마다 절반만 갖고 있다. 그래서 결과 `y.p` 는 *부분합*, 곧 합의 일부다: `+chip`.
+- 결과의 이름은 배치와 상관없이 함수의 이름 `mlp` 다. 모델에서는 `y` 라고 부른다.
+- `m2` 는 `ffn` 을 따라 더하는데 chip 마다 절반만 갖고 있다. 그래서 결과 `mlp.p` 는 *부분합*, 곧 합의 일부다: `+chip`.
 - 그래서 컴파일러가 두 절반을 더하는 `all_reduce` 를 넣는다.
 
 표기 전체는 [IR 읽기](reading-the-ir.md) 에 있다.
@@ -128,7 +129,7 @@ $ moonlet split split-ffn.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
-y : {tok:8, hidden:4} ^ → out/y.npy
+mlp : {tok:8, hidden:4} ^ → out/mlp.npy
 ```
 
 입력은 모델의 입력마다 하나씩 있는 NumPy 파일이고 전체 값이 들어 있다. 프로세스는 저마다 제 조각을 읽는다. 결과를, 모델을 나누지 않고 NumPy 로 계산한 값과 맞댄다.
@@ -138,7 +139,7 @@ $ python3 -c "
 > import numpy as np
 > x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])
 > h = x @ up
-> y = np.load('out/y.npy')
+> y = np.load('out/mlp.npy')
 > print(y.shape, np.allclose(y, h / (1 + np.exp(-h)) @ down))"
 (8, 4) True
 ```
@@ -157,16 +158,16 @@ $ diff split-ffn.place.moonlet split-hidden.place.moonlet
 >   chip: hidden
 $ moonlet compile split-hidden.place.moonlet -o split-hidden.system.moonlet
 $ grep '  nvswitch:' split-ffn.system.moonlet
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} ^  after(chip:m2)
 $ grep '  nvswitch:' split-hidden.system.moonlet
   nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} ^  after(chip:m1)
-  nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y : {tok:8, hidden:4} ^  after(chip:m2)
+  nvswitch:ag1: all_gather mlp.s group=chip axis=hidden order=[0 1] → mlp : {tok:8, hidden:4} ^  after(chip:m2)
 ```
 
 이제 chip 들이 두 번 통신한다.
 
 - 첫 곱이 `hidden` 을 따라 더하므로 이번에는 그것이 부분합이다. `silu` **앞에서** 더해야 한다: `silu(a) + silu(b)` 는 `silu(a + b)` 가 아니다. 이 합은 8 × 4 가 아니라 8 × 16 칸이다.
-- 끝에는 chip 마다 `y` 의 한 조각이 있다. `all_gather` 가 조각을 이어 붙인다.
+- 끝에는 chip 마다 결과의 한 조각이 있다. `all_gather` 가 조각을 이어 붙인다.
 
 단계마다의 까닭은 `moonlet compile --stop-after divide split-hidden.place.moonlet` 으로 본다.
 
@@ -177,7 +178,7 @@ $ grep '  nvswitch:' split-hidden.system.moonlet
 ```console
 $ moonlet compare split-ffn.system.moonlet split-hidden.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 4.440892098500626e-16 at y[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
+  largest difference 4.440892098500626e-16 at mlp[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
 ```
 
 더한 차례가 달라서 마지막 자리가 다를 수 있다. 잘못이 아니라 반올림이다. 무엇을 같다고 하는지는 [견주기](comparing.md) 에 있다.
@@ -191,11 +192,11 @@ place mlp on G:
   core: ffn
 $ moonlet compile rack.place.moonlet -o rack.system.moonlet
 $ grep -E '  (bus|cable):' rack.system.moonlet
-  bus:ar1: all_reduce y.p group=core op=sum → y.s : {tok:8/board, hidden:4} ^core  after(core:m2)
-  cable:ag1: all_gather y.s group=board axis=tok order=[0 1] → y : {tok:8, hidden:4} ^  after(bus:ar1)
+  bus:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/board, hidden:4} ^core  after(core:m2)
+  cable:ag1: all_gather mlp.s group=board axis=tok order=[0 1] → mlp : {tok:8, hidden:4} ^  after(bus:ar1)
 $ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 0.0 at y[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+  largest difference 0.0 at mlp[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
 ```
 
 ## 8. 틀린 배치

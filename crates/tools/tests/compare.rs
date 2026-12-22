@@ -284,8 +284,8 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:6} ^
   chip:ld2: load w ← ext → w : {hidden:6} ^
   chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} ^  after(chip:ld1)
-  chip:e2: mul xn[tok, hidden], w[hidden] → y : {tok:8, hidden:6} ^  after(chip:e1, chip:ld2)
-  return y
+  chip:e2: mul xn[tok, hidden], w[hidden] → norm : {tok:8, hidden:6} ^  after(chip:e1, chip:ld2)
+  return norm
 ";
     let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;
     for (a, b, result) in [("1e-5", "1e-5", "same"), ("1e-6", "1e-6", "same"), ("0.1", "0.1", "same"), ("1e-5", "0.00001", "same"), ("1e-5", "1e-6", "different"), ("1e-6", "0.1", "different")] {

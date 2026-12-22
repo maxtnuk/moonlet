@@ -21,8 +21,8 @@ fn unread_values_are_gone() {
     dropping.insert_after("lower", DropUnread).unwrap();
 
     let names = |s: &System| s.program.instrs.iter().map(|p| p.instr.out.name.to_string()).collect::<Vec<_>>();
-    assert_eq!(names(&compile(with, &standard)), ["x", "w", "v", "a.p", "a", "b", "y.p", "y"]);
-    assert_eq!(names(&compile(with, &dropping)), ["x", "w", "y.p", "y"]);
+    assert_eq!(names(&compile(with, &standard)), ["x", "w", "v", "a.p", "a", "b", "f.p", "f"]);
+    assert_eq!(names(&compile(with, &dropping)), ["x", "w", "f.p", "f"]);
     // nothing to do
     assert_eq!(compile(without, &dropping), compile(without, &standard));
 }

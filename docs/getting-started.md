@@ -105,16 +105,17 @@ program
   chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:4}
   chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip}  after(chip:ld1, chip:ld2)
   chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip}  after(chip:m1)
-  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → y.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
-  return y
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} ^  after(chip:m2)
+  return mlp
 ```
 
 This is the IR of the whole system. Look at what stands after each `→`:
 
 - `up` and `down` are divided, `ffn:16/chip`: each chip loads 8 of the 16 entries. `x` has no `ffn`, so each chip has all of it, `^`.
 - `silu` works on each cell alone, so `wide` stays divided.
-- `m2` sums over `ffn`, but each chip has only half of it. The result `y.p` is a *partial sum*, `+chip`.
+- The result has the name of the function, `mlp`, for every placement. The model calls it `y`.
+- `m2` sums over `ffn`, but each chip has only half of it. What it makes, `mlp.p`, is a *partial sum*, `+chip`.
 - So the compiler adds the `all_reduce`, which adds the two halves.
 
 [Reading the IR](reading-the-ir.md) explains the whole notation.
@@ -128,7 +129,7 @@ $ moonlet split split-ffn.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
-y : {tok:8, hidden:4} ^ → out/y.npy
+mlp : {tok:8, hidden:4} ^ → out/mlp.npy
 ```
 
 The inputs are NumPy files with whole values, one for each input of the model. Each process reads its own piece. Compare the result with the model computed by NumPy, undivided:
@@ -138,7 +139,7 @@ $ python3 -c "
 > import numpy as np
 > x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])
 > h = x @ up
-> y = np.load('out/y.npy')
+> y = np.load('out/mlp.npy')
 > print(y.shape, np.allclose(y, h / (1 + np.exp(-h)) @ down))"
 (8, 4) True
 ```
@@ -157,16 +158,16 @@ $ diff split-ffn.place.moonlet split-hidden.place.moonlet
 >   chip: hidden
 $ moonlet compile split-hidden.place.moonlet -o split-hidden.system.moonlet
 $ grep '  nvswitch:' split-ffn.system.moonlet
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} ^  after(chip:m2)
 $ grep '  nvswitch:' split-hidden.system.moonlet
   nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} ^  after(chip:m1)
-  nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y : {tok:8, hidden:4} ^  after(chip:m2)
+  nvswitch:ag1: all_gather mlp.s group=chip axis=hidden order=[0 1] → mlp : {tok:8, hidden:4} ^  after(chip:m2)
 ```
 
 Now the chips communicate twice:
 
 - The first product sums over `hidden`, so it is the partial sum now. It must be added up **before** `silu`: `silu(a) + silu(b)` is not `silu(a + b)`. This sum has 8 × 16 cells, not 8 × 4.
-- At the end each chip has a piece of `y`. `all_gather` puts the pieces together.
+- At the end each chip has a piece of the result. `all_gather` puts the pieces together.
 
 To see the reason for each step, run `moonlet compile --stop-after divide split-hidden.place.moonlet`.
 
@@ -177,7 +178,7 @@ To see the reason for each step, run `moonlet compile --stop-after divide split-
 ```console
 $ moonlet compare split-ffn.system.moonlet split-hidden.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 4.440892098500626e-16 at y[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
+  largest difference 4.440892098500626e-16 at mlp[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
 ```
 
 The numbers were added in another order, so the last digit can differ. That is rounding and not a mistake. [Comparing](comparing.md) says what counts as the same.
@@ -191,11 +192,11 @@ place mlp on G:
   core: ffn
 $ moonlet compile rack.place.moonlet -o rack.system.moonlet
 $ grep -E '  (bus|cable):' rack.system.moonlet
-  bus:ar1: all_reduce y.p group=core op=sum → y.s : {tok:8/board, hidden:4} ^core  after(core:m2)
-  cable:ag1: all_gather y.s group=board axis=tok order=[0 1] → y : {tok:8, hidden:4} ^  after(bus:ar1)
+  bus:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/board, hidden:4} ^core  after(core:m2)
+  cable:ag1: all_gather mlp.s group=board axis=tok order=[0 1] → mlp : {tok:8, hidden:4} ^  after(bus:ar1)
 $ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 0.0 at y[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+  largest difference 0.0 at mlp[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
 ```
 
 ## 8. Mistakes
