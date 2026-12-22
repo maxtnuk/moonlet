@@ -124,9 +124,9 @@ fn placement_files() {
     for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
         assert_eq!(run(wrong).0, 2, "{wrong:?}");
     }
-    // two levels: said, with exit code 1
+    // divided layers: said, with exit code 1
     let (code, said) = run(&[place]);
-    assert!(code == 1 && said.contains("not supported yet: a topology with several levels"), "{said}");
+    assert!(code == 1 && said.contains("not supported yet: dividing the layers of layer"), "{said}");
 
     // what is printed on the way does not change the result
     let (code, all) = run(&["--print-after", "all", "--times", "--threads", "4", one]);

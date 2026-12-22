@@ -1,0 +1,4 @@
+level chip device
+level node = chip × 4  pcie bw=64
+edge chip[0] — chip[1]  nvlink bw=900
+edge chip[2] — chip[3]  nvlink bw=900

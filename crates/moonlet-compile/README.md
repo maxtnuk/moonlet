@@ -4,7 +4,7 @@ From a model and a **placement**, which says how the model is divided over the d
 
 It does what the placement says and looks for no better one. Finding a good placement is up to you or to another program; `moonlet-cost` and `moonlet time` help to compare two of them.
 
-**So far it writes IR only for topologies with one level**, without padding and with the layers not divided. For everything else it checks the placement, says what is missing, and stops.
+**The layers cannot be divided yet**, and every group of a level must have the same number of devices. In such cases it checks the placement, says what is missing, and stops.
 
 ## Five minutes
 
@@ -66,6 +66,9 @@ mlp
       nothing that it reads is divided
   return mlp
 
+links (stages: devices that are joined by faster links make their sums first)
+  chip: nvswitch bw=900
+
 rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
   add a{*}, b{*} → {*}
   matmul a{*, contract...}, b{*, contract...} → {*} sum contract
@@ -80,6 +83,15 @@ Only the inputs are divided by the placement. What a device has of any other val
 - A partial sum is added up directly where it is made: `all_reduce`.
 - The returned value has to be whole: `all_gather`, at the end.
 - If an instruction needs an axis whole that is divided, the compiler stops and says which. The placement does not ask for a gather there.
+
+### Several levels and links
+
+The order and the stages come from the topology. They are not estimated or searched. `--stop-after divide` gives the reason for each: under the values, and in the lines after `links`.
+
+- **Sums go from the inside out**: over the chips of a node first, then over the nodes.
+- **Stages.** If `edge` lines join some devices of a level with faster links, these make their sums first, and the slower links add up the results. With `nvlink` between the chips 0 and 1 and between 2 and 3, a sum over 4 chips is `group=chip[{0 1}{2 3}]` on `nvlink`, and then `group=chip[{0 2}{1 3}]`. This needs a `bw` on the links. The IR has stages only for all devices of a level, so a sum over a part of it is one step over the link of the level.
+- **An axis over several levels** is gathered with the digit that counts least first, so that each step joins neighbouring pieces. If there is a choice between axes, the inner level comes first.
+- If the faster links join parts of different sizes, or not in the same way in every node, the compiler stops.
 
 ### Passes
 
@@ -105,7 +117,7 @@ place model on G:
   chip: (hidden:2 · ffn)
 ```
 
-`--check` only reads it, compares it with the model and the topology, and says how every input is divided. This works for all topologies:
+`--check` only reads it, compares it with the model and the topology, and says how every input is divided. This also works if the layers are divided:
 
 ```console
 $ moonlet compile --check examples/two-nodes.place.moonlet
@@ -137,13 +149,17 @@ mlp
 | `chip: layers.up.ffn, head.vocab` | Only these inputs are divided. |
 | `node: layer` | `layer` is an axis of `repeat`: each node computes a block of layers. The blocks differ by at most one layer. |
 | `node: layer (12·10·10)` | The same, with the sizes of the blocks. |
-| `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. |
+| `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
 
 What no line names is not divided. `#` starts a comment.
 
 ### Sizes that do not divide
 
 `ffn:32` over 3 chips is padded with zeros to 33, so that every piece has the same size: `ffn:32▹33{0}/chip`. If a piece has only padding, there is a warning. Layers are never padded.
+
+Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.
+
+A sum over a padded axis is right only if the added cells are 0 in one of the factors. The compiler follows this from the inputs on: a product keeps zeros, but nothing is known of what other instructions, such as `silu`, write there. If no factor is known to have zeros, it stops. This takes for granted that the other factor is a finite number, because 0 times infinity is not 0.
 
 ### Mistakes
 
