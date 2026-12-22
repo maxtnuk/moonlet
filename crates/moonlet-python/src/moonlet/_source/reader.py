@@ -1,228 +1,29 @@
-"""Reading the source of functions and classes: what they may contain, and the types in their heads."""
+"""Reading functions and classes: the types in their heads, and whether their bodies can be read."""
 
 import ast
 import sys
-from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
 from types import FunctionType
 from typing import Any
 
-from . import _native
-from ._problem import near
-from ._source import File, Sources
-from .weights import Params, Stack
+from .. import _native
+from .._errors import near
+from ..weights import Params, Stack
+from .files import File, Sources
+from .grammar import is_text, scan
+from .imports import ADVICE
+from .types import Class, Def, Group, Layers, Param, Shape, Type, Weight
 
 RESERVED, MAX_NAME = _native.names()
 """Words of the grammar of a logical program, and the length of its longest name."""
+
 
 type Report = Callable[..., None]
 """Called with a file, a node, a message, and help."""
 
 
-# ---------------- types ----------------
-
-
-@dataclass(frozen=True)
-class Shape:
-    """`{tok, hidden}`, or `{hidden, ...}` with any other axes."""
-
-    names: tuple[str, ...]
-    open: bool
-    node: ast.expr
-
-
-@dataclass(frozen=True)
-class Group:
-    """`Mlp[hidden, ffn]`"""
-
-    cls: Class
-    names: tuple[str, ...]
-    node: ast.expr
-
-
-@dataclass(frozen=True)
-class Layers:
-    """`Stack[layer, Block[hidden]]`"""
-
-    axis: str
-    group: Group
-    node: ast.expr
-
-
-type Type = Shape | Group | Layers
-
-
-@dataclass(frozen=True)
-class Weight:
-    type: Type
-    optional: bool
-    node: ast.AnnAssign
-
-
-@dataclass(eq=False)
-class Class:
-    """A class of weights."""
-
-    name: str
-    file: File
-    node: ast.ClassDef
-    axes: tuple[str, ...]
-    weights: dict[str, Weight] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class Param:
-    name: str
-    node: ast.arg
-    type: Type | None
-    """`None` for a setting."""
-    default: tuple[Any] | None
-    keyword_only: bool = False
-    positional_only: bool = False
-
-
-@dataclass(eq=False)
-class Def:
-    """A function of the model."""
-
-    fn: FunctionType
-    file: File
-    node: ast.FunctionDef
-    axes: Mapping[str, ast.type_param]
-    params: list[Param]
-    returns: list[Shape] | None
-    names: dict[str, Any]
-    """What the function uses from the functions around it."""
-    good: bool
-
-    @property
-    def locals(self) -> set[str]:
-        return {*self.fn.__code__.co_varnames, *self.fn.__code__.co_cellvars}
-
-
-# ---------------- what a function may contain ----------------
-
-STATEMENTS = (ast.Assign, ast.AnnAssign, ast.Return, ast.If, ast.For, ast.Pass)
-EXPRESSIONS = (
-    ast.Name,
-    ast.Attribute,
-    ast.Call,
-    ast.BinOp,
-    ast.UnaryOp,
-    ast.BoolOp,
-    ast.Compare,
-    ast.IfExp,
-    ast.Constant,
-    ast.Tuple,
-    ast.List,
-    ast.Subscript,
-    ast.Slice,
-    ast.keyword,
-    ast.expr_context,
-    ast.operator,
-    ast.unaryop,
-    ast.boolop,
-    ast.cmpop,
-)
-WORDS: dict[type[ast.AST], tuple[str, ...]] = {
-    ast.AugAssign: ("+= and the like cannot be used", "write x = x + y"),
-    ast.While: ("while cannot be used", "write a for loop over range(…) or over the layers"),
-    ast.Break: ("break cannot be used", "give the loop the right range"),
-    ast.Continue: ("continue cannot be used", "put the rest of the loop in an if"),
-    ast.FunctionDef: ("a function cannot be defined inside a model function", "define it outside"),
-    ast.ClassDef: ("a class cannot be defined inside a model function", "define it outside"),
-    ast.Import: ("import cannot be used inside a model function", "import at the top of the file"),
-    ast.ImportFrom: ("import cannot be used inside a model function", "import at the top of the file"),
-    ast.Lambda: ("lambda cannot be used", "write a function with def"),
-    ast.NamedExpr: (":= cannot be used", "give the value a name on a line of its own"),
-    ast.Starred: ("* cannot be used in a list of values", "write the values one by one"),
-    ast.JoinedStr: ("f-strings cannot be used",),
-    ast.Raise: ("raise cannot be used", "check settings before calling build"),
-    ast.Assert: ("assert cannot be used", "check settings before calling build"),
-    ast.Try: ("try cannot be used",),
-    ast.With: ("with cannot be used",),
-    ast.Match: ("match cannot be used", "write if and elif"),
-    ast.Yield: ("yield cannot be used",),
-    ast.Await: ("await cannot be used",),
-    ast.ListComp: ("a list with for inside cannot be used", "write a for loop"),
-    ast.GeneratorExp: ("a generator cannot be used", "write a for loop"),
-    ast.Set: ("a set cannot be used in a formula", "a shape like {tok, hidden} belongs after a colon: h: {tok, hidden} = …"),
-}
-
-
-def names_of(target: ast.expr) -> list[ast.Name] | None:
-    """The names in `x = …` or `x, y = …`."""
-    all = target.elts if isinstance(target, ast.Tuple) else [target]
-    return [n for n in all if isinstance(n, ast.Name)] if all and all_names(all) else None
-
-
-def all_names(nodes: list[ast.expr]) -> bool:
-    return all(isinstance(n, ast.Name) for n in nodes)
-
-
-def is_text(s: ast.stmt) -> bool:
-    return isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant) and isinstance(s.value.value, str)
-
-
-def scan(body: list[ast.stmt]) -> Iterator[tuple[ast.AST, tuple[str, ...]]]:
-    """Everything that cannot be read, also in branches that are not taken now."""
-    for s in body:
-        if isinstance(s, ast.Expr):
-            yield (
-                s,
-                (
-                    "this line has no effect on the model: its value is not used",
-                    "only assignments, return, if and for can be lines of a model function",
-                ),
-            )
-            continue
-        if not isinstance(s, STATEMENTS):
-            yield s, WORDS.get(type(s), (f"{type(s).__name__.lower()} cannot be used in a model function",))
-            continue
-        inside: list[ast.expr | None] = []
-        match s:
-            case ast.Assign(targets=targets, value=value):
-                if len(targets) > 1:
-                    yield s, ("a = b = … cannot be used", "write one line for each name")
-                elif names_of(targets[0]) is None:
-                    yield targets[0], ("only names can be assigned to", "values do not change. To replace entries of a tensor, use put")
-                inside = [value]
-            case ast.AnnAssign(target=target, value=value):
-                if not isinstance(target, ast.Name) or value is None:
-                    yield s, ("a shape can only be given together with a value: h: {tok, hidden} = …",)
-                inside = [value]
-            case ast.Return(value=value):
-                if value is None:
-                    yield s, ("a model function has to return a tensor",)
-                inside = [value]
-            case ast.If(test=test, body=a, orelse=b):
-                inside = [test]
-                yield from scan(a)
-                yield from scan(b)
-            case ast.For(target=target, iter=it, body=a, orelse=b):
-                if names_of(target) is None:
-                    yield target, ("only names can be assigned to",)
-                if b:
-                    yield b[0], ("else after for cannot be used",)
-                inside = [it]
-                yield from scan(a)
-        for e in inside:
-            yield from scan_value(e)
-
-
-def scan_value(e: ast.AST | None) -> Iterator[tuple[ast.AST, tuple[str, ...]]]:
-    if e is None:
-        return
-    if not isinstance(e, EXPRESSIONS):
-        yield e, WORDS.get(type(e), (f"this cannot be used in a model function: {type(e).__name__}",))
-        return
-    if isinstance(e, ast.keyword) and e.arg is None:
-        yield e, ("** cannot be used in a call", "write the arguments one by one")
-    for c in ast.iter_child_nodes(e):
-        yield from scan_value(c)
-
-
-# ---------------- reading ----------------
+class Reported(Exception):
+    """The mistake is in the list already. What depends on it is left out."""
 
 
 def cells(fn: object) -> dict[str, Any]:
@@ -309,6 +110,7 @@ class Reader:
             head = node.value
             args = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
         cls: Any = None
+        name = ""
         match head:
             case ast.Name(id=name):
                 cls = find(name)
@@ -316,6 +118,14 @@ class Reader:
                 cls = getattr(find(name), attr, None)
         if not (isinstance(cls, type) and issubclass(cls, Params)):
             return None
+        if not file.imports.allows(name, find(name)):
+            self.report(
+                file,
+                head,
+                f"{name} comes from an import that a program did",
+                ADVICE,
+            )
+            raise Reported
         if cls is Stack:
             inner = self.read_type(file, args[1], axes, find, of) if len(args) == 2 else None
             if not isinstance(inner, Group):
@@ -470,7 +280,3 @@ class Reader:
             else:
                 self.report(file, n, "a function returns tensors, so this has to be a shape like {tok, hidden}")
         return out
-
-
-class Reported(Exception):
-    """The mistake is in the list already. What depends on it is left out."""

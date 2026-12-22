@@ -1,4 +1,4 @@
-"""Mistakes, and how they are shown."""
+"""What a user is told about mistakes: the message, the place in the Python file with a mark under it, and help."""
 
 import ast
 import difflib

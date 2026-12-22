@@ -3,6 +3,7 @@
 An axis is a type parameter of the function that uses it: in `def f[tok, hidden](...)`, write `over=hidden`.
 """
 
+from collections.abc import Callable
 from typing import Any, overload
 
 from .weights import Stack, Tensor, not_run
@@ -66,5 +67,5 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
     not_run("put")
 
 
-ALL = {f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, take, put)}
+ALL: dict[Callable[..., Any], str] = {f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, take, put)}
 """Every operation, by function."""

@@ -31,15 +31,24 @@ dev = ["pytest>=9", "ruff==0.17.*", "ty==1.5.*"]
 
 [tool.pytest]
 testpaths = ["tests"]
+pythonpath = ["examples"]
 
 [tool.ruff]
 line-length = 140
-# models with mistakes, and with lines broken where the messages need it
-extend-exclude = ["tests/bad.py"]
+
+[tool.ruff.lint]
+# imports are statements at the top of a file, so that everyone can see what a module needs
+extend-select = ["PLC0415", "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"importlib.import_module".msg = "Write an import statement."
+"importlib.util".msg = "Write an import statement."
+"builtins.__import__".msg = "Write an import statement."
 
 [tool.ruff.lint.per-file-ignores]
-# these models are strange on purpose
-"tests/test_build.py" = ["B006", "E702", "F841", "PLR1704", "RUF059", "S102"]
+# models with mistakes, and other strange ones
+"tests/test_*.py" = ["B", "E702", "F811", "F821", "F823", "F841", "PLR1704", "RUF059", "S102"]
+"examples/mistakes.py" = ["F821", "F841"]
 
 [tool.ty.rules]
 # a shape such as {tok, hidden} is a set, which is no type
@@ -47,3 +56,4 @@ invalid-type-form = "ignore"
 
 [tool.ty.src]
 include = ["src", "examples"]
+exclude = ["examples/mistakes.py"]

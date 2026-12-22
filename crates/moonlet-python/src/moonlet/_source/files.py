@@ -6,7 +6,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from types import CodeType, FunctionType
 
-from ._problem import ModelError, Place, Problem
+from .._errors import ModelError, Place, Problem
+from .imports import Imports
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,7 @@ class File:
     tree: ast.Module
     codes: dict[tuple[str, int], list[CodeType]]
     """What the file compiles to, by name and first line."""
+    imports: Imports
 
     def place(self, node: ast.AST) -> Place:
         return Place.of(self.name, self.lines, node)
@@ -56,7 +58,7 @@ class Sources:
         found: dict[tuple[str, int], list[CodeType]] = {}
         for c in codes(code):
             found.setdefault((c.co_name, c.co_firstlineno), []).append(c)
-        self.files[name] = File(name, lines, tree, found)
+        self.files[name] = File(name, lines, tree, found, Imports(tree, module))
         return self.files[name]
 
     def function(self, fn: FunctionType) -> tuple[File, ast.FunctionDef]:

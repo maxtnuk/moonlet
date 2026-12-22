@@ -1,10 +1,9 @@
 """Text in the making: it knows which Python code wrote each part, and axes get their names at the end."""
 
 import ast
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from ._problem import Place
-from ._source import File
+from .._source import File
 
 
 @dataclass(eq=False)
@@ -103,49 +102,26 @@ def renamed(c: Call) -> dict[str, str]:
     return names
 
 
-@dataclass
-class Page:
-    """Finished text, and where it came from."""
+def seen_in(text: Text) -> set[Axis]:
+    out: set[Axis] = set()
+    for t in text:
+        match t:
+            case Axis():
+                out.add(t)
+            case Mark():
+                out |= seen_in(t.parts)
+            case Call():
+                out |= {*t.axes}
+    return out
 
-    lines: list[str] = field(default_factory=list)
-    marks: list[list[tuple[int, int, Place]]] = field(default_factory=list)
-    """For every line: from, to, and the Python code that wrote it. Outer parts come after inner ones."""
 
-    def add(self, text: Text, indent: str = "") -> None:
-        line, marks = [indent], []
-        at = len(indent)
-
-        def put(s: str) -> None:
-            nonlocal at
-            line.append(s)
-            at += len(s)
-
-        def walk(text: Text) -> None:
-            for t in text:
-                match t:
-                    case str():
-                        put(t)
-                    case Axis():
-                        put(t.name)
-                    case Call():
-                        put(t.function.name)
-                    case Renamed():
-                        put("".join(f", {a}={b}" for a, b in renamed(t.call).items()))
-                    case Mark():
-                        start = at
-                        walk(t.parts)
-                        marks.append((start, at, t.file.place(t.node)))
-
-        walk(text)
-        self.lines.append("".join(line))
-        self.marks.append(marks)
-
-    def place(self, line: int, column: int | None = None, length: int = 1) -> Place | None:
-        """The Python code that wrote a part of the text. Without a column: that wrote the line."""
-        if not 1 <= line <= len(self.marks):
-            return None
-        marks = self.marks[line - 1]
-        if column is None:
-            return marks[-1][2] if marks else None
-        here = [m for m in marks if m[0] < column and column + max(length, 1) - 1 <= m[1]]
-        return min(here, key=lambda m: m[1] - m[0])[2] if here else marks[-1][2] if marks else None
+def below(text: Text) -> set[str]:
+    """The names of axes in the functions that are called."""
+    out: set[str] = set()
+    for t in text:
+        match t:
+            case Mark():
+                out |= below(t.parts)
+            case Call():
+                out |= t.function.used
+    return out

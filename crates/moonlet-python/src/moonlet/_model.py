@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import _native
-from ._problem import ModelError, Place, Problem
+from ._errors import ModelError, Place, Problem
 from ._text import Page
 
 

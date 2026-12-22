@@ -93,25 +93,51 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ### Mistakes
 
-They are shown at the Python code, all that can be found at once:
+They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](examples/mistakes.py):
+
+```python
+from moonlet import ModelError, Params, build, dot, silu, softmax
+
+
+class Mlp[hidden, ffn](Params):
+    gate: {hidden, ffn}
+    down: {ffn, hidden}
+
+
+def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    return dot(silu(x * p.gate), p.down, over=ffn)
+
+
+def model[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    y = mlp(x)
+    z = softmax(x, over=hiden)
+    return x + mlp(x, p)
+
+
+try:
+    build(model, {"tok": 8, "hidden": 4, "ffn": 16})
+except ModelError as e:
+    print(str(e).strip())
+```
 
 ```console
-$ python tests/bad.py called
-tests/bad.py:28:9: mlp needs more: p
+$ python examples/mistakes.py
+examples/mistakes.py:14:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
   help: it is called as mlp(x, p)
-tests/bad.py:31:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
-  | z = mlp(dot(x, p.gate, over=hidden), p)
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-tests/bad.py:21:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+examples/mistakes.py:15:25: there is no axis hiden in model
+  | z = softmax(x, over=hiden)
+  |                     ^^^^^
+  help: did you mean hidden?
+examples/mistakes.py:10:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
   help: to multiply matrices, write dot(x, p.gate, over=hidden)
-  in mlp, called in tests/bad.py:33: return x + mlp(x, p)
+  in mlp, called in examples/mistakes.py:16: return x + mlp(x, p)
 ```
 
-What `check()` finds is shown in the same way. More examples are in [`tests/bad.py`](tests/bad.py), with what is said under each line.
+What `check()` finds is shown in the same way. The files in [`tests`](tests) have many more, each with what is said under the line.
 
 ## What it cannot do
 
@@ -126,6 +152,7 @@ What `check()` finds is shown in the same way. More examples are in [`tests/bad.
 - **Source is needed.** Functions typed into the Python prompt, made with `exec`, or written as a lambda are refused. If a file has changed since it was imported, that is an error too.
 - **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused.
 - **From outside of a function**, only what cannot change may be used: numbers, texts, tuples, enums, frozen dataclasses, functions and modules. The same goes for defaults. Pass everything else as an argument.
+- **Imports are statements at the top of a file.** What comes from `importlib.import_module`, `__import__` or a module made by a program is refused in a model, so that the file always says what the model is made of.
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
 - **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
@@ -151,5 +178,21 @@ $ ruff check
 $ ruff format --check
 $ ty check
 ```
+
+Each file in `tests` is about one subject, with models that are right and models that are not. For the second kind, comments under the lines have what is said, and the test compares them. After a change of the words, `pytest --write` writes them again.
+
+Inside of `src/moonlet`, each part only imports those above it:
+
+| Part | What it does |
+|---|---|
+| `_errors.py` | what a user is told about a mistake, with the place in the Python file |
+| `ops.py`, `weights.py` | what models are written with; editors read them, nothing in them runs |
+| `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
+| `_text/` | the text of the program, and which Python code wrote each part |
+| `_model.py` | the finished text, and checking it |
+| `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
+| `layers.py` | layers that are ready |
+
+`py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
 What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../moonlet-logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

@@ -1,0 +1,47 @@
+"""The package itself: its README, and which part imports which."""
+
+import ast
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import moonlet
+
+ROOT = Path(__file__).parents[1]
+
+
+def test_readme():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.DOTALL)
+    for name, kind in [("mlp", 0), ("mistakes", None)]:
+        code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
+        assert ("python", code) in blocks if kind is None else blocks[kind] == ("python", code)
+    shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
+    assert len(shown) == 2
+    for b in shown:
+        command, out = b.split("\n", 1)
+        r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
+        assert r.stdout == out
+
+
+# From below to above. Each may import what stands before it.
+PARTS = ["_native", "_errors", "ops, weights", "_source", "_text", "_model", "_eval", "__init__, layers"]
+
+
+def test_parts_import_only_what_is_below():
+    level = {name: i for i, names in enumerate(PARTS) for name in names.split(", ")}
+    root = Path(moonlet.__file__).parent
+    found = set()
+    for file in root.rglob("*.py"):
+        path = file.relative_to(root).with_suffix("").parts
+        found.add(path[0])
+        for n in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            # the lints find all other dynamic imports
+            assert not isinstance(n, ast.Name) or n.id != "__import__"
+            if not isinstance(n, ast.ImportFrom) or n.level != len(path):
+                continue
+            for to in [n.module.split(".")[0]] if n.module else [a.name for a in n.names]:
+                assert level[to] <= level[path[0]], f"{'/'.join(path)} imports {to}"
+                assert to != path[0], f"{'/'.join(path)} imports its own part from outside"
+    assert found == {*level} - {"_native"}

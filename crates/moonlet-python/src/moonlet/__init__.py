@@ -4,9 +4,9 @@ The functions are never run. `build` reads their source and evaluates it, so fun
 are still there in the text that comes out.
 """
 
-from ._build import build
-from ._check import Model
-from ._problem import ModelError, Problem
+from ._errors import ModelError, Problem
+from ._eval import build
+from ._model import Model
 from .ops import dot, put, rename, rmsnorm, rotate_half, silu, softmax, sort, take, top_k
 from .weights import Params, Stack, Tensor
 

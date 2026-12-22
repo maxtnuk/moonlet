@@ -1,0 +1,86 @@
+"""What a build knows, and the parts that do it."""
+
+import ast
+from collections.abc import Mapping
+from typing import Any
+
+from .. import _native
+from .._errors import ModelError, Place, Problem
+from .._model import Model
+from .._source import File, Reader
+from .binding import Binding
+from .calls import Calls
+from .expressions import Expressions
+from .functions import Functions
+from .groups import Groups
+from .lines import Lines
+from .loops import Loops
+from .names import Names
+from .operations import Operations
+from .program import Program
+from .values import Frame
+
+MAX_WORK = 1_000_000
+OPERATIONS = frozenset(name for name, *_ in _native.operations())
+"""What is called by name in the text. No function can have such a name there."""
+
+
+class Builder:
+    """One build. It is used once."""
+
+    def __init__(self) -> None:
+        self.problems: list[Problem] = []
+        self.stack: tuple[tuple[str, Place | None], ...] = ()
+        """The calls that led to what is evaluated now, innermost first."""
+        self.name = ""
+        """The first function of the text."""
+        self.taken: set[str] = set()
+        self.work = 0
+        self.reader = Reader(self.report)
+
+        self.names = Names(self)
+        self.expressions = Expressions(self)
+        self.operations = Operations(self)
+        self.calls = Calls(self)
+        self.binding = Binding(self)
+        self.functions = Functions(self)
+        self.lines = Lines(self)
+        self.loops = Loops(self)
+        self.groups = Groups(self)
+        self.program = Program(self)
+
+    def report(self, file: File, node: ast.AST, message: str, *help: str) -> None:
+        p = Problem(message, file.place(node), help, self.stack)
+        self.reader.count += 1
+        if p not in self.problems:
+            self.problems.append(p)
+
+    def unique(self, name: str) -> str:
+        """A name that no other function and class of the text has."""
+        # an operation is still called by its own name
+        base = name + "_" if name in OPERATIONS else name
+        name, n = base, 2
+        while name in self.taken:
+            name, n = f"{base}_{n}", n + 1
+        self.taken.add(name)
+        return name
+
+    def spend(self, f: Frame, node: ast.AST) -> None:
+        self.work += 1
+        if self.work > MAX_WORK:
+            self.report(f.d.file, node, "this model is too large", "look for loops in loops, and for calls that multiply")
+            raise ModelError(self.problems)
+
+
+def build(model: Any, sizes: Mapping[str, int], /, **settings: Any) -> Model:
+    """Reads `model` and the functions it calls, and writes them as a logical program.
+
+    `sizes` has the size of each axis of `model`, and `settings` its inputs that are not tensors or weights. The result
+    is text. It does not change when the settings or the files change later.
+    """
+    try:
+        return Builder().program.model(model, sizes, settings)
+    except RecursionError:
+        raise ModelError(
+            [Problem("a formula or a chain of calls is nested too deeply", help=("give parts of it names on lines of their own",))]
+        ) from None
