@@ -322,7 +322,7 @@ impl<'a> Binder<'a> {
     fn input_share(&mut self, x: &InputAxis) -> Res<(Share, Vec<ValueId>)> {
         let path = x.input.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(".");
         let pos = x.input[0].pos;
-        let f = &self.plan.functions[FunctionId::new(0)];
+        let f = &self.plan.functions[FunctionId::FIRST];
         let found: Vec<ValueId> = f.values.ids().filter(|v| f.values[*v].path == path || f.values[*v].name == path).collect();
         let Some(&first) = found.first() else {
             let function = self.placement.function.as_str();
@@ -335,7 +335,7 @@ impl<'a> Binder<'a> {
             };
         };
         let axis = self.find_axis(&x.axis)?;
-        let f = &self.plan.functions[FunctionId::new(0)];
+        let f = &self.plan.functions[FunctionId::FIRST];
         if !f.values[first].axes.contains(&axis) {
             let has: Vec<&str> = f.values[first].axes.iter().map(|a| self.plan.axes[*a].name.as_str()).collect();
             let message = format!("{path} has no axis {}. It has {}", x.axis, has.join(", "));
@@ -478,7 +478,7 @@ impl<'a> Binder<'a> {
                 (None, input) => {
                     let made = Division { digits, pieces: d.range.pieces, padded: d.padded };
                     match input {
-                        Some(v) => self.plan.functions[FunctionId::new(0)].values[v].own.push((d.axis, made)),
+                        Some(v) => self.plan.functions[FunctionId::FIRST].values[v].own.push((d.axis, made)),
                         None => self.plan.axes[d.axis].division = Some(made),
                     }
                 }
@@ -524,7 +524,7 @@ impl<'a> Binder<'a> {
             v.sort();
             v
         };
-        let first = FunctionId::new(0);
+        let first = FunctionId::FIRST;
         let mut have: Vec<Vec<DigitId>> = self.plan.axes[a].division.iter().map(|d| d.digits.clone()).collect();
         have.extend(self.plan.functions[first].values.iter().flat_map(|v| &v.own).filter(|(x, _)| *x == a).map(|(_, d)| d.digits.clone()));
         let fits = |plan: &Plan, digits: &[DigitId]| sorted(digits.iter().map(|d| level(plan, *d)).collect()) == sorted(want.clone());
@@ -573,7 +573,7 @@ impl<'a> Binder<'a> {
                 found.push((pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value".to_string()));
             }
         }
-        let first = FunctionId::new(0);
+        let first = FunctionId::FIRST;
         for f in self.plan.functions.ids() {
             for id in self.plan.functions[f].values.ids() {
                 let v = &self.plan.functions[f].values[id];

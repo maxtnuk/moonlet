@@ -4,7 +4,9 @@
 //! moonlet check <system file> …
 //! moonlet topo <.topo file> …
 //! moonlet logical [--format] <logical file>
+//! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--times] [--threads <number>]
 //! moonlet compile --check <placement>
+//! moonlet compile --list-passes
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -17,7 +19,9 @@
 //! check: tests that the text prints back unchanged, and applies the rules of `SPEC.md`. The last line is JSON.
 //! topo: prints the canonical form, the levels and the binaries of each `.topo` file.
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
-//! compile: with `--check`, reads a placement and the logical file and topology that it names, and prints how every axis is divided. It cannot write a system file yet.
+//! compile: makes a system file from a placement and the logical file and topology that it names. For topologies with one level so far.
+//! With `--check`, it only prints how every axis is divided. `--print-after` shows the program on the way, on standard error;
+//! `--stop-after` gives it as the result.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -47,7 +51,9 @@ const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet topo <.topo file> …
   moonlet logical [--format] <logical file>
+  moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--times] [--threads <number>]
   moonlet compile --check <placement>
+  moonlet compile --list-passes
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]

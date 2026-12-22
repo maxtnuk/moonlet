@@ -14,3 +14,4 @@ publish.workspace = true
 moonlet.workspace = true
 moonlet-logical.workspace = true
 winnow = { version = "1.0.5", default-features = false, features = ["std", "parser"] }
+rayon = "1.12"

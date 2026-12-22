@@ -171,7 +171,7 @@ impl Plan {
         Axis { name: a.name.clone(), size, split: d.map_or(vec![], |d| self.names(&d.digits)) }
     }
 
-    fn names(&self, all: &[DigitId]) -> Vec<Digit> {
+    pub(crate) fn names(&self, all: &[DigitId]) -> Vec<Digit> {
         let one = |d: &DigitInfo| Digit { level: self.levels[d.level].name.clone(), part: d.part.then_some(d.count) };
         all.iter().map(|d| one(&self.digits[*d])).collect()
     }
@@ -209,9 +209,9 @@ impl Plan {
     }
 }
 
-/// For people. The IR has the same names for digits and types.
-impl Display for Plan {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+impl Plan {
+    /// The levels, and what is divided over them.
+    pub(crate) fn head(&self, f: &mut Formatter) -> fmt::Result {
         let levels: Vec<_> = self.levels.iter().map(|l| format!("{} {}", l.name, l.count)).collect();
         writeln!(f, "levels: {}", levels.join(", "))?;
         self.splits().iter().try_for_each(|s| writeln!(f, "{s}"))?;
@@ -220,6 +220,14 @@ impl Display for Plan {
             let (over, sizes): (Vec<_>, Vec<_>) = (b.over.iter().map(|d| d.to_string()).collect(), b.sizes.iter().map(|n| n.to_string()).collect());
             writeln!(f, "layers: {} over {}, {} each", b.axis, over.join("·"), sizes.join("·"))?;
         }
+        Ok(())
+    }
+}
+
+/// For people. The IR has the same names for digits and types.
+impl Display for Plan {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        self.head(f)?;
         for name in self.functions() {
             writeln!(f, "\n{name}")?;
             self.inputs(name).iter().flatten().try_for_each(|(n, ty)| writeln!(f, "  {n} : {ty}"))?;

@@ -32,13 +32,20 @@
 //! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too.
 
 mod bind;
+mod divide;
+mod divided;
+mod jobs;
+mod lower;
 mod parse;
+pub mod pass;
 pub mod placement;
 mod plan;
 mod table;
 
 pub use bind::bind;
-pub use moonlet_logical::{Problem, MAX_PROBLEMS};
+pub use divided::Divided;
+pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
+pub use pass::{Context, Failure, Ir, Pass, Pipeline};
 pub use placement::Placement;
 pub use plan::{Blocks, Plan};
 

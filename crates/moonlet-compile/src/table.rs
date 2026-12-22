@@ -17,6 +17,10 @@ macro_rules! ids {
         $(#[$doc])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub(crate) struct $name(u32);
+        #[allow(dead_code)]
+        impl $name {
+            pub(crate) const FIRST: $name = $name(0);
+        }
         impl Id for $name {
             fn new(index: usize) -> $name {
                 $name(u32::try_from(index).expect("a program has fewer than 2^32 parts of one kind"))
