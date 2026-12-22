@@ -33,8 +33,13 @@ fn same(dir: &Path, whole: &str, divided: &str) {
 /// Compiles for the devices of a topology and for one device. `has` is what the program must have, so that the case tests it.
 #[track_caller]
 fn check(name: &str, topology: &str, lines: &str, has: &[&str]) {
+    check_model(name, MODEL, topology, lines, has);
+}
+
+#[track_caller]
+fn check_model(name: &str, model: &str, topology: &str, lines: &str, has: &[&str]) {
     let dir = folder(&format!("compile-{name}"));
-    std::fs::write(dir.join("f.logical.moonlet"), MODEL).unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     let on = |file: &str, topology: &str, lines: &str| {
         std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
         let place = dir.join(format!("{file}.place.moonlet"));
@@ -65,6 +70,31 @@ fn padding_of_the_result() {
 #[test]
 fn stages_of_a_sum() {
     check("stages", PAIRS, "  chip: h\n", &["nvlink:ar1: all_reduce u.p group=chip[{0 1}{2 3}]", "pcie:ar2: all_reduce u.p1 group=chip[{0 2}{1 3}]"]);
+}
+
+const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):
+  a = x *[h] w
+  b = a *[k] v
+  c = b *[h] s
+  return c *[p] r
+
+f(x : {t, m:5}, e : {m, h}, c : {h, q:3}, d : {q, p}, w : {layer:5, h, k}, v : {layer, k, h}, r : {layer, p, h}, o : {h, n:7}):
+  y = x *[m] e
+  s = c *[q] d
+  z = repeat g over layer (y ; s, w, v, r)
+  return z *[h] o
+";
+
+/// Groups of devices with their own layers: blocks of other sizes, several levels, a part of a level.
+#[test]
+fn divided_layers() {
+    let six = "level chip device\nlevel node = chip × 6  nvswitch bw=900\n";
+    check_model("layers", LAYERS, NODES, "  node: layer (1·4)\n  chip: k\n", &["ib:sd1@0: send", "group=chip op=sum"]);
+    check_model("layers-digits", LAYERS, NODES, "  node,chip: layer\n", &["ib:sd2@1: send g@1 group=node·chip from=0·1 to=1·0"]);
+    check_model("layers-part", LAYERS, six, "  chip: (layer:2 · h:3)\n", &["group=chip⟨2⟩ from=0 to=1"]);
+    // two values go from layer to layer, and change places
+    let two = "g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):\n  a = x *[h] w\n  b = z *[h] w\n  return b *[k] v, a *[k] v\n\nf(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):\n  y, z = repeat g over layer (x, c ; w, v)\n  return z *[h] o\n";
+    check_model("layers-written-out", two, NODES, "  node: layer\n  chip: h\n", &["send", "group=node from=0 to=1"]);
 }
 
 /// Up to 18 devices.

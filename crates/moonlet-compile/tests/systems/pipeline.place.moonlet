@@ -1,0 +1,7 @@
+use ../logical/layers.logical.moonlet
+use ../topology/nodes-2x2.topo.moonlet
+
+place model on G:
+  node: layer (1·2)
+  chip: ffn
+  chip: vocab

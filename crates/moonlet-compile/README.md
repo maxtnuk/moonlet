@@ -4,7 +4,7 @@ From a model and a **placement**, which says how the model is divided over the d
 
 It does what the placement says and looks for no better one. Finding a good placement is up to you or to another program; `moonlet-cost` and `moonlet time` help to compare two of them.
 
-**The layers cannot be divided yet**, and every group of a level must have the same number of devices. In such cases it checks the placement, says what is missing, and stops.
+If something cannot be compiled yet, it says what, and stops. For example, every group of a level must have the same number of devices.
 
 ## Five minutes
 
@@ -93,6 +93,18 @@ The order and the stages come from the topology. They are not estimated or searc
 - **An axis over several levels** is gathered with the digit that counts least first, so that each step joins neighbouring pieces. If there is a choice between axes, the inner level comes first.
 - If the faster links join parts of different sizes, or not in the same way in every node, the compiler stops.
 
+### Layers
+
+`node: layer` gives every node a block of layers. What a layer computes, and the weights that only it reads, are then only on the devices of its node: `@node:0` in the type. The placement says nothing about the rest, so it follows from who reads what:
+
+- What is computed from the result of a layer is where that layer is. So the last node returns the value.
+- What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs.
+- If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ. Each device sends its piece to the device with the same place in the other node.
+
+`--stop-after divide` says for every value where it is and why, and what is sent. This also works for layers that were written out one by one.
+
+The compiler stops if a step outside of the layers needs results of two nodes, because the placement does not say which of them computes it; if something reads the weights of all layers at once; and if the axes of two repeats are to be divided.
+
 ### Passes
 
 ```console
@@ -117,7 +129,7 @@ place model on G:
   chip: (hidden:2 · ffn)
 ```
 
-`--check` only reads it, compares it with the model and the topology, and says how every input is divided. This also works if the layers are divided:
+`--check` only reads it, compares it with the model and the topology, and says how every input is divided:
 
 ```console
 $ moonlet compile --check examples/two-nodes.place.moonlet
