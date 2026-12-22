@@ -1,0 +1,12 @@
+# Tests that start one process for each device, or build programs with cargo, take turns.
+# nextest runs each test in a process of its own, so a lock inside the test program cannot do this.
+[test-groups]
+processes = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "package(moonlet-tools) & (binary(run) | binary(build))"
+test-group = "processes"
+
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 5 }
