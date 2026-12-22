@@ -8,6 +8,7 @@ from helpers import SIZES, body, text_of
 from models import Mlp, Net, mlp, step
 
 from moonlet import layers, ops
+from moonlet.layers import Block
 from moonlet.ops import dot
 from moonlet.weights import Stack
 
@@ -130,10 +131,17 @@ def test_mistakes(mistakes):
 # ---------------- moonlet.layers ----------------
 
 
+def small_eps[tok, hidden, kv, g, hd, ffn](x: {tok, hidden}, p: Block[hidden, kv, g, hd, ffn], cos: {tok, hd}, sin: {tok, hd}):
+    return layers.block(x, p, cos, sin, causal=True, eps=1e-6)
+
+
 def test_they_are_not_called_like_operations():
     here = {n for n, v in vars(layers).items() if isinstance(v, types.FunctionType) and v.__module__ == layers.__name__}
     assert here == {n for n in layers.__all__ if n.islower()}
     assert here & {*ops.ALL.values()} == set()
+    # the number of the settings gets to all norms
+    t = text_of(small_eps, {n: size for n, size in llama.SIZES.items() if n not in ("vocab", "layer")})
+    assert t.count("eps=1e-6") == 1 and "eps=1e-5" not in t
     # the example has all of them, so they are checked too
     written = set(re.findall(r"^(\w+)\(", text_of(llama.model, llama.SIZES), re.MULTILINE))
     assert written == here | {"model"}

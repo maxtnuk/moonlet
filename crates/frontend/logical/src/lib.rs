@@ -38,6 +38,7 @@
 //! This crate does not depend on the rest of Moonlet and executes nothing. The operations that a file can call are in
 //! one small table, [`ops`], until the IR has a registry of them.
 
+mod decimal;
 pub mod flat;
 mod flatten;
 pub mod ops;
@@ -48,6 +49,7 @@ mod problem;
 pub mod reading;
 pub mod syntax;
 
+pub use decimal::Decimal;
 pub use flat::Flat;
 pub use flatten::{flatten, Options};
 pub use problem::{near, Place, Problem, MAX_PROBLEMS};

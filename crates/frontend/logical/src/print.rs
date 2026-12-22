@@ -140,8 +140,12 @@ impl Display for StatementKind {
 
 impl Display for Named {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "{}={}", self.name, self.axis)?;
-        self.size.iter().try_for_each(|n| write!(f, ":{n}"))
+        write!(f, "{}=", self.name)?;
+        match &self.value {
+            NamedValue::Axis(axis) => write!(f, "{axis}"),
+            NamedValue::NewAxis { axis, size } => write!(f, "{axis}:{size}"),
+            NamedValue::Decimal(n) => write!(f, "{n}"),
+        }
     }
 }
 

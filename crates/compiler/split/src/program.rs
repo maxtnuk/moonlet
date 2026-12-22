@@ -1,5 +1,6 @@
 //! The text of device programs and of the run plan. **Provisional.** Reading is strict, as in `moonlet`: text that is not in
 //! canonical form is an error, so text that is read prints back byte for byte.
+//! Only a [`Decimal`](moonlet::Decimal) can be written in several ways; `split` writes the canonical one.
 
 use crate::{Crew, Fingerprint, Machine};
 use moonlet::ops::{Instructions, Kind, Party};

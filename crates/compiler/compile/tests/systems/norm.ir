@@ -11,7 +11,7 @@ program
   chip:e1: sumsq x.pd[tok, hidden/(node·chip)] over=hidden → xn.ss.p : {tok:8} +node +chip  after(chip:pd1)
   nvswitch:ar1: all_reduce xn.ss.p group=chip op=sum → xn.ss.c1 : {tok:8} +node ^chip  after(chip:e1)
   ib:ar2: all_reduce xn.ss.c1 group=node op=sum → xn.ss : {tok:8} ^  after(nvswitch:ar1)
-  chip:e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 → xn : {tok:8, hidden:6▹8{0}/(node·chip)}  after(chip:pd1, ib:ar2)
+  chip:e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 eps=1e-5 → xn : {tok:8, hidden:6▹8{0}/(node·chip)}  after(chip:pd1, ib:ar2)
   chip:e3: mul xn[tok, hidden/(node·chip)], w.pd[hidden/(node·chip)] → y.s : {tok:8, hidden:6▹8{0}/(node·chip)}  after(chip:e2, chip:pd2)
   nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y.g1 : {tok:8, hidden:6▹8{0}/node} ^chip  after(chip:e3)
   ib:ag2: all_gather y.g1 group=node axis=hidden order=[0 1] → y.g2 : {tok:8, hidden:6▹8{0}} ^  after(nvswitch:ag1)

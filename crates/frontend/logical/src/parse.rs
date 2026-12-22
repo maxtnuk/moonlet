@@ -3,6 +3,7 @@
 //!
 //! The symbols of older files (`·[a]`, `⊙`, `→`, `≤`, `x⟨π a⟩`, `f over a (x)`, `rename x {a → b}`) are read as well.
 
+use crate::decimal::Decimal;
 use crate::problem::{Problem, MAX_PROBLEMS};
 use crate::reading::*;
 use crate::syntax::*;
@@ -48,6 +49,14 @@ fn number(i: &mut In) -> Res<usize> {
     let at = i.current_token_start();
     let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_digit()), space).parse_next(i)?;
     s.parse().or_else(|_| not(at, "this number is too large", ""))
+}
+
+/// What begins like a number has to be one that is at least 0, such as 1e-5.
+fn decimal(i: &mut In) -> Res<Decimal> {
+    let at = i.current_token_start();
+    let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
+    let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_alphanumeric() || first(c)), space).verify(|s: &str| s.starts_with(first)).parse_next(i)?;
+    s.parse().or_else(|e: String| not(at, e, "a number is written like 1e-5 or 0.5"))
 }
 
 fn size(i: &mut In) -> Res<usize> {
@@ -139,7 +148,7 @@ fn postfix(i: &mut In) -> Res<Expr> {
             need("π").parse_next(i)?;
             let axis = name("an axis").parse_next(i)?;
             need("⟩").parse_next(i)?;
-            let named = vec![Named { name: Ident::read("axis", at), axis, size: None }];
+            let named = vec![Named { name: Ident::read("axis", at), value: NamedValue::Axis(axis) }];
             a = node(at, ExprKind::Call { function: Ident::read("rotate_half", at), args: vec![a], named });
             continue;
         }
@@ -180,7 +189,7 @@ fn primary(i: &mut In) -> Res<Expr> {
         // older: rmsnorm over hidden (x)
         let axis = name("an axis").parse_next(i)?;
         let x = (need("("), value("a value"), need(")")).parse_next(i)?.1;
-        let named = vec![Named { name: Ident::read("over", at), axis, size: None }];
+        let named = vec![Named { name: Ident::read("over", at), value: NamedValue::Axis(axis) }];
         return Ok(node(at, ExprKind::Call { function: f, args: vec![x], named }));
     }
     if yes(i, "(")? {
@@ -201,11 +210,15 @@ fn named(i: &mut In) -> Res<Named> {
         Ok(Ident::read("over", at))
     }));
     let name = terminated(word, t("=")).parse_next(i)?;
+    if let Some(n) = opt(decimal).parse_next(i)? {
+        return Ok(Named { name, value: NamedValue::Decimal(n) });
+    }
     let axis = cut_err(ident).context(Why::Want("an axis")).parse_next(i)?;
-    Ok(Named { name, axis, size: if yes(i, ":")? { Some(size(i)?) } else { None } })
+    let value = if yes(i, ":")? { NamedValue::NewAxis { axis, size: size(i)? } } else { NamedValue::Axis(axis) };
+    Ok(Named { name, value })
 }
 
-/// Values, then `name=axis`, up to the closing parenthesis.
+/// Values, then `name=…`, up to the closing parenthesis.
 fn arguments(i: &mut In) -> Res<(Vec<Expr>, Vec<Named>)> {
     let (mut args, mut names) = (vec![], vec![]);
     list(i, ")", |i| {

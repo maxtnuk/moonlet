@@ -3,7 +3,7 @@
 //! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
 
 use crate::emit::{plain, strings, Cases, Emit};
-use moonlet_cpu::loops::{applied, halves, over, rows, Lines, Loop, Lookup, Plan, EPSILON};
+use moonlet_cpu::loops::{applied, halves, over, rows, Lines, Loop, Lookup, Plan};
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
@@ -35,8 +35,9 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), String> {
-        let n = s.placed.instr.op.number("n")? as f64;
-        self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {EPSILON:?}).sqrt();"))
+        let op = &s.placed.instr.op;
+        let (n, eps) = (op.number("n")? as f64, op.decimal("eps")?);
+        self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {eps:?}).sqrt();"))
     }
 
     pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), String> {
@@ -50,10 +51,11 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), String> {
+        let eps = s.placed.instr.op.decimal("eps")?;
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is a number on all devices
-            e.line(depth, &format!("let size = (squares / {n}.0 + {EPSILON:?}).sqrt();"));
+            e.line(depth, &format!("let size = (squares / {n}.0 + {eps:?}).sqrt();"));
             e.line(depth, &format!("for {i} in 0..{n} {{"));
             e.line(depth + 1, &format!("{y} = {a} / size;"));
             e.line(depth, "}");

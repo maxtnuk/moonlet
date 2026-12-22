@@ -30,7 +30,7 @@ tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
 operand    = value "[" [name ["/" split] (", " name ["/" split])*] "]"
 ```
 
-A name consists of Unicode letters, digits and `_`. Numbers have no leading zeros. Suffixes of value names (`.p`, `.to2`) have no meaning.
+A name consists of Unicode letters, digits and `_`. Numbers have no leading zeros. A *decimal* is a number that need not be whole, such as `1e-5` (below). Suffixes of value names (`.p`, `.to2`) have no meaning.
 
 The core instructions:
 
@@ -39,9 +39,9 @@ The core instructions:
 | leaf | `load X ← ext` |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
 | leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `silu A[…]` |
-| leaf | `rmsnorm A[…] over=<axis>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
+| leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `lookup E[…], ids[…] axis=<axis>` |
-| leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size>` |
+| leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`; `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
@@ -49,6 +49,8 @@ The core instructions:
 | switch element | `switch_reduce X group=<level> op=sum` |
 
 Only compute instructions write operands with brackets. `load`, `pad`, `trim` and communication write just the name of the value.
+
+**Decimals.** `eps=` is a finite number that is not negative, an `f64`. It is always written; without it, the line is an error that says what to add. There is one canonical text: the shortest one that is read as the same `f64`, with an exponent (`1e-5`) or without (`0.5`), and without if both are equally long (`0.01`). Other forms, such as `0.00001`, `1E-5` and `1e-05`, can be read and are printed in the canonical one. A number that is too large for an `f64`, or so small that it would be read as 0, is an error.
 
 **Outside the core form.** The following can be read and printed, but this document defines no state rules for them, and the verifier only notes them:
 
@@ -93,7 +95,7 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
 - If the order within a binary contradicts `after` so that every first instruction is blocked, an instruction that is not blocked is moved forward by the same rule. The canonical order is the result of running the procedure once more on that order.
 - A cycle in `after` (F6) cannot be resolved, so the first instruction of the first binary by the same rule is simply written. An `after` that names a missing instruction (F5) is not waited for. The verifier reports both mistakes.
 
-Reading is strict. A single space or line out of canonical form is an error (F1), so text that is read and printed again is the same byte for byte.
+Reading is strict. A single space or line out of canonical form is an error (F1), so text that is read and printed again is the same byte for byte. The one exception are decimals (1.1), of which other forms can be read. `moonlet check` reports such a line, with its canonical form.
 
 ### 1.3 One level used as several digits (provisional)
 
@@ -158,7 +160,7 @@ A file can use a compute instruction that is not in the table of 1.1 if it says 
 ```
 file        = "topology" newline ("  " topology line)+ blank line
               [("op " definition newline)+ blank line] program …
-definition  = name " " operand (", " operand)* (" " attribute "=number")* " → " axes (", " axes)* [" " clause (", " clause)*]
+definition  = name " " operand (", " operand)* (" " attribute ("=number" or "=decimal"))* " → " axes (", " axes)* [" " clause (", " clause)*]
 operand     = name axes
 axes        = "{" ["*"] [", "] [attribute ["..."] (", " attribute ["..."])*] "}"
 clause      = ("keep" | "sum" | "whole") " " (attribute | "*")  or  attribute " ≤ " attribute
@@ -177,7 +179,7 @@ program
 - **Axes.** A name in braces is an attribute of the instruction, and its value is the axis: `over=expert`. With `...` it is a list of axes, `contract=a,b`. `*` stands for all other axes. An axis in several operands must have the same size and split in all of them.
 - **What happens to an axis that is split.** `keep`: the pieces are computed alone, and the results are split the same way. `sum`: the axis is not in the results, and a digit d that splits it becomes `+d`. `whole`: the axis must be neither split nor padded. `*` is kept if nothing else is said. **A named axis without a clause is whole**, which can cost communication but never gives wrong values.
 - **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. The size is not larger than that of `over`, which must be whole.
-- **Numbers.** `low=number` is an attribute that is a number and has no effect on types.
+- **Numbers.** `low=number` is an attribute that is a whole number, and `eps=decimal` one that need not be whole (1.1). They have no effect on types.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
 - **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
@@ -244,12 +246,12 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | matmul | contract axes are in both inputs; axes in both have the same size and split | axes = remaining axes of A, then new axes of B. **A digit d that splits a contract axis becomes `+d`**; `/d` of other axes is kept | MM1 MM2 | T |
 | mul, add | axes in both inputs have the same size and split | axes = A, then new axes of B; splits kept | EW1 EW2 | T |
 | silu | — | same as the input | AP1 | T |
-| rmsnorm, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
+| rmsnorm over=a eps=, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
 | rotate_half axis=a | a is neither split nor padded, and has an even size | same as the input | PM1 PM2 PM3 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | lookup axis=a | a is an axis of the table | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
-| rmsnorm_apply x, ss over=a n= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
+| rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
 | pad axis=a n→m | a has size n and is neither split nor padded; no `+` | a becomes `n▹m{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
 | pad value | value = the `{v}` in the type = 0, the identity of the sum | — | PD3 PD4 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
@@ -265,14 +267,14 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 | mul, add | a · b, a + b |
 | silu | x / (1 + exp(−x)) |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
-| rmsnorm over=a | x / √(mean of x² along a + 10⁻⁵) |
+| rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
 | sumsq over=a | Σ x² along a |
-| rmsnorm_apply over=a n= | x / √(ss / n + 10⁻⁵) |
+| rmsnorm_apply over=a n= eps=e | x / √(ss / n + e) |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
 | rename, pad, trim | x; what `pad` adds is its `value` |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 
-- **10⁻⁵ is provisional.** It keeps a line of zeros from being divided by 0. The text of a program does not show it, so a program that needs another number cannot say so yet.
+- **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 

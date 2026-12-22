@@ -271,6 +271,47 @@ fn the_tolerance_can_be_chosen() {
     }
 }
 
+/// The number that a norm adds is a part of what it computes, whether it is divided or not.
+#[test]
+fn another_eps_is_different() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems");
+    let divided = std::fs::read_to_string(dir.join("norm.ir")).unwrap();
+    let whole = "topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} ^
+  chip:ld2: load w ← ext → w : {hidden:6} ^
+  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} ^  after(chip:ld1)
+  chip:e2: mul xn[tok, hidden], w[hidden] → y : {tok:8, hidden:6} ^  after(chip:e1, chip:ld2)
+  return y
+";
+    let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;
+    for (a, b, result) in [("1e-5", "1e-5", "same"), ("1e-6", "1e-6", "same"), ("0.1", "0.1", "same"), ("1e-5", "0.00001", "same"), ("1e-5", "1e-6", "different"), ("1e-6", "0.1", "different")] {
+        let name = format!("eps-{a}-{b}");
+        compare(&name, &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "same") as i32, result);
+        compare(&name, &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "same") as i32, result);
+    }
+}
+
+/// `check` reads another form of a number, and says how the line should be.
+#[test]
+fn check_shows_the_canonical_form_of_a_number() {
+    let dir = folder("compare-canonical");
+    let file = dir.join("a.ir");
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    let check = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        let o = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap())
+    };
+    assert_eq!(check(&text).0, 0);
+    let (code, out) = check(&text.replace("eps=1e-5", "eps=0.00001"));
+    assert!(code == 1 && out.contains("prints back differently: the canonical form of this line is '") && out.contains("eps=1e-5 → ") && out.contains("\"differ\": 1"), "{out}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The commands of the README, with the files that come with it.
 #[test]
 fn the_examples_of_the_readme_are_compared() {

@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(&path)?;
 
     let system = System::parse(&path, &text)?;
-    assert_eq!(system.to_string(), text); // reading is strict, so this always holds
+    assert_eq!(System::parse(&path, &system.to_string())?, system); // what is printed reads back as the same
 
     for placed in &system.program.instrs {
         let made = &placed.instr.out;

@@ -26,11 +26,11 @@ pub(super) fn all() -> Vec<OpDef> {
         two(def("add a{*}, b{*} → {*}", (EW1, EW2), Muls::None), PartialInputs::Added),
         def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
         def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
-        def("rmsnorm x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
+        def("rmsnorm x{*, over} eps=decimal → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
         OpDef { also: Some(even), ..def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None) },
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
-        def("rmsnorm_apply x{*, over}, sum{*} n=number → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
+        def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
         and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed),
         def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up),
         bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad),

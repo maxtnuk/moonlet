@@ -7,11 +7,11 @@ use moonlet::ops::{Instructions, Kind};
 use moonlet::*;
 use std::collections::{HashMap, HashSet};
 
-/// Checks the files of a run folder and returns the system text put together from the device programs.
+/// Checks the files of a run folder and returns the system text, if the device programs together give it.
 ///
 /// Checked are: fingerprints and levels; that `run.plan` has every device once; that every line is a line of `system.ir`, in
 /// the same order on every device; that every value is on exactly the devices that its type says, and is there before it is
-/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the result equals `system.ir`.
+/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the lines put together say the same as `system.ir`.
 ///
 /// The topology comes from `system.ir`, and so does the order of two instructions that no device has both of: the parts do not contain them.
 pub fn join(files: &Files) -> Result<String, String> {
@@ -23,6 +23,8 @@ pub fn join_with(files: &Files, known: &Instructions) -> Result<String, String> 
     let text = files.get(SYSTEM).ok_or_else(|| format!("{SYSTEM} is missing"))?;
     let (system, layout) = load(text, known)?;
     let source = Fingerprint::of(text);
+    // not always the text itself, because a number such as 1e-5 can be written in several ways
+    let printed = system.to_string();
     let mixed = |file: &str, found: Fingerprint| match found == source {
         true => Ok(()),
         false => Err(format!("{file} belongs to another system: it has the fingerprint {found}, {SYSTEM} has {source}")),
@@ -82,10 +84,10 @@ pub fn join_with(files: &Files, known: &Instructions) -> Result<String, String> 
         Section { head: s.head, program: Program { splits: s.program.splits, instrs: found.into_iter().flatten().collect() }, returns }
     });
     let joined = SystemFile { ops: system.ops, ..SystemFile::new(system.topology, sections.collect()) }.to_string();
-    if joined != *text {
+    if joined != printed {
         return Err(format!("the programs together do not give {SYSTEM}"));
     }
-    Ok(joined)
+    Ok(text.clone())
 }
 
 /// Every line is one of the system, and they are in its order. As every device then keeps one common order, the devices of

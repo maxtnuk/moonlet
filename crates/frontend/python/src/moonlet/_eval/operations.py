@@ -5,11 +5,14 @@ import dataclasses
 from types import FunctionType
 from typing import Any
 
-from .. import ops
-from .._source import Param
+from .. import _native, ops
+from .._source import Param, Reported
 from .._text import Axis, Mark, Text, concat, join
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
+
+DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
+"""The arguments that are numbers and not axes."""
 
 
 class Operations(Part):
@@ -28,8 +31,20 @@ class Operations(Part):
 
     def op_plain(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args.pop("x"))
-        options = [concat(k, "=", Mark(f.d.file, n, self.b.expressions.has(f, n, t, "the value"))) for k, n in args.items()]
+        value = lambda k, n: self.decimal(f, n, k) if k in DECIMALS else self.b.expressions.has(f, n, t, "the value")
+        options = [concat(k, "=", Mark(f.d.file, n, value(k, n))) for k, n in args.items()]
         return Expr(t, concat(name, "(", join(", ", [x.text, *options]), ")"))
+
+    def decimal(self, f: Frame, node: ast.expr, name: str) -> str:
+        n = self.b.expressions.setting(f, node, name)
+        try:
+            text = _native.decimal(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
+        except OverflowError:  # an int that no float can hold
+            text = None
+        if text is None:
+            self.wrong(f, node, f"{name} has to be a number that is at least 0, such as 1e-5, not {what(Setting(n))}")
+            raise Reported
+        return text
 
     def op_dot(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, a, y, b = self.b.expressions.two(f, args["a"], args["b"])

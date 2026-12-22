@@ -1,6 +1,7 @@
 //! System IR: topology and program in one file (grammar in `SPEC.md` 1.2). Files with several programs are in [`crate::sections`].
 //!
 //! Reading is strict: one space or one line out of canonical form is an error, so text that parses prints back byte for byte.
+//! Only a [`Decimal`](crate::Decimal) can be written in several ways.
 //! Binaries without instructions are not written; the topology says which exist ([`crate::topology::Graph::binaries`]).
 
 mod split;

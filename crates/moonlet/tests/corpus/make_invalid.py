@@ -146,7 +146,7 @@ CASES = [
     # visible only in the values
     ("v-op", OP, "-", "V", {("chip", "e11"): [("add a", "mul a")]}, "mul instead of add"),
     ("v-operand", OP, "-", "V", {("chip", "e7"): [("k0[", "k2[")]}, "reads a different value of the same type"),
-    ("v-norm", OP, "-", "V", {("chip", "e1"): [("rmsnorm", "softmax")]}, "a different function with the same types"),
+    ("v-norm", OP, "-", "V", {("chip", "e1"): [("rmsnorm", "softmax"), (" eps=1e-5", "")]}, "a different function with the same types"),
     ("v-op-drop", OP, "-", "V", {("chip", "e10"): None, ("chip", "e11"): [("b[", "a["), (", chip:e10", "")]}, "a silu is left out and the ends are joined"),
     ("v-weight", NP, "-", "V", {("chip", "e4"): [("x.pd[", "xn["), ("chip:pd1", "chip:e2")]}, "the residual adds xn instead of x"),
     # rule undecided

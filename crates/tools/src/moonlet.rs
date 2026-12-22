@@ -243,9 +243,13 @@ fn check() -> Result<bool, String> {
                 continue;
             }
         };
-        if s.to_string() != text {
+        let printed = s.to_string();
+        if printed != text {
             differ += 1;
-            println!("{file}: prints back differently");
+            match text.lines().zip(printed.lines()).enumerate().find(|(_, (a, b))| a != b) {
+                Some((k, (_, want))) => println!("{file}:{}: prints back differently: the canonical form of this line is '{want}'", k + 1),
+                None => println!("{file}: prints back differently"),
+            }
         }
         let r = verify_file(&s)?;
         let n = s.sections.iter().map(|s| s.program.instrs.len()).sum::<usize>();

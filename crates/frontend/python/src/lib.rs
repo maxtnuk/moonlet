@@ -7,6 +7,10 @@ use pyo3::prelude::*;
 /// Line, column and length in characters. The first two count from 1.
 type Place = (usize, usize, usize);
 
+type Argument = Option<&'static str>;
+/// See `operations`.
+type Operation = (&'static str, Argument, Argument, usize, Argument);
+
 /// One mistake or warning.
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 struct Problem {
@@ -20,11 +24,11 @@ struct Problem {
 
 #[pymodule]
 mod _native {
-    use super::Place;
+    use super::{Operation, Place};
     #[pymodule_export]
     use super::Problem;
     use moonlet_logical::syntax::{MAX_NAME, RESERVED};
-    use moonlet_logical::{File, Options, Pos, ops};
+    use moonlet_logical::{Decimal, File, Options, Pos, ops};
     use pyo3::exceptions::PyRuntimeError;
     use pyo3::prelude::*;
     use std::thread::{Builder, scope};
@@ -74,10 +78,16 @@ mod _native {
     }
 
     /// The operations that a program can call by name: the name, the argument for the axis to work along, the one for
-    /// the axis that replaces it, and the number of results.
+    /// the axis that replaces it, the number of results, and the argument that is a number.
     #[pyfunction]
-    fn operations() -> Vec<(&'static str, Option<&'static str>, Option<&'static str>, usize)> {
-        ops::all().iter().map(|o| (o.name, o.axis, o.new_axis, o.results)).collect()
+    fn operations() -> Vec<Operation> {
+        ops::all().iter().map(|o| (o.name, o.axis, o.new_axis, o.results, o.decimal.map(|d| d.0))).collect()
+    }
+
+    /// How a number is written, or `None` if it is negative or not finite.
+    #[pyfunction]
+    fn decimal(n: f64) -> Option<String> {
+        Decimal::new(n).map(|d| d.to_string())
     }
 
     /// Words that cannot be names, and the length of the longest name.

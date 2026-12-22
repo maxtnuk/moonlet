@@ -35,6 +35,45 @@ net(x : {tok, hidden}):
   return softmax(x, over=t)
 #                        ^ there is no axis t in the value {tok, hidden}
 
+--- a number that is an axis
+net(x : {tok, hidden}):
+  return rmsnorm(x, over=hidden, eps=nan)
+#                                    ^ eps has to be a number that is at least 0, such as 1e-5, not nan
+
+--- a number below 0
+net(x : {tok, hidden}):
+  return rmsnorm(x, over=hidden, eps=-1)
+#                                    ^ expected a number that is at least 0, such as 1e-5 or 0.5, found '-1'
+#                                    help: a number is written like 1e-5 or 0.5
+
+--- a number that is too large
+net(x : {tok, hidden}):
+  return rmsnorm(x, over=hidden, eps=1e400)
+#                                    ^ number too large: 1e400
+#                                    help: a number is written like 1e-5 or 0.5
+
+--- a number for an operation that takes none
+net(x : {tok, hidden}):
+  return softmax(x, over=hidden, eps=1e-5)
+#                                ^ softmax does not take eps=1e-5. It is called as softmax(x, over=<axis>)
+
+--- a number twice
+net(x : {tok, hidden}):
+  return rmsnorm(x, over=hidden, eps=1e-5, eps=1e-6)
+#                                          ^ rmsnorm does not take eps=1e-6. It is called as rmsnorm(x, over=<axis>[, eps=1e-5])
+
+--- a number without the axis
+net(x : {tok, hidden}):
+  return rmsnorm(x, eps=1e-6)
+#        ^ rmsnorm needs more: rmsnorm(x, over=<axis>[, eps=1e-5]). The value is {tok, hidden}
+
+--- a number for an axis of a function
+f(y):
+  return silu(y)
+net(x : {tok, hidden}):
+  return f(x, hidden=0.5)
+#             ^ hidden=0.5 does not make sense for the function f. Write hidden=<axis>
+
 --- too many values
 net(x : {tok, hidden}):
   return softmax(x, x, over=tok)

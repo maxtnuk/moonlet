@@ -1,15 +1,16 @@
 """The operations: which there are, how they are written, and what they need."""
 
 import inspect
+import math
 import types
 
 import parts
 import pytest
-from helpers import text_of
+from helpers import fails, text_of
 from models import Mlp
 
 from moonlet import _native, ops
-from moonlet.ops import dot, put, rename, silu, softmax, top_k
+from moonlet.ops import dot, put, rename, rmsnorm, silu, softmax, top_k
 
 # ---------------- which there are ----------------
 
@@ -24,11 +25,11 @@ def test_same_names():
     }
 
 
-@pytest.mark.parametrize("name, axis, new_axis, results", _native.operations(), ids=lambda v: v if isinstance(v, str) else "")
-def test_same_arguments_and_results(name, axis, new_axis, results):
+@pytest.mark.parametrize("name, axis, new_axis, results, decimal", _native.operations(), ids=lambda v: v if isinstance(v, str) else "")
+def test_same_arguments_and_results(name, axis, new_axis, results, decimal):
     s = inspect.signature(getattr(ops, name))
     # Python has the size of a new axis and its name in two arguments
-    want = ["x", *([axis] if axis else []), *([new_axis, "to"] if new_axis else [])]
+    want = ["x", *([axis] if axis else []), *([new_axis, "to"] if new_axis else []), *([decimal] if decimal else [])]
     assert list(s.parameters) == want
     out = s.return_annotation
     assert (1 if out is ops.Tensor else len(out.__args__)) == results
@@ -61,6 +62,34 @@ def best_of[tok, hidden, best](x: {tok, hidden}, k: int) -> {tok}:
 
 def test_top_k():
     assert "v, i = top_k(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads i"], k=2)
+
+
+def normed[tok, hidden](x: {tok, hidden}, eps: float):
+    return rmsnorm(x, over=hidden, eps=eps)
+
+
+def normed_as_usual[tok, hidden](x: {tok, hidden}):
+    return rmsnorm(x, over=hidden)
+
+
+@pytest.mark.parametrize(
+    "eps, text", [(1e-5, "1e-5"), (1e-6, "1e-6"), (0.5, "0.5"), (0.001, "1e-3"), (0, "0"), (-0.0, "0"), (1, "1"), (1e-300, "1e-300")]
+)
+def test_a_number(eps, text):
+    assert f"return rmsnorm(x, over=hidden, eps={text})" in text_of(normed, eps=eps)
+
+
+def test_the_usual_number():
+    assert "return rmsnorm(x, over=hidden)\n" in text_of(normed_as_usual)
+    # what Python shows is what Rust takes
+    usual = inspect.signature(rmsnorm).parameters["eps"].default
+    flat = lambda t: _native.flatten(t)[0].replace("normed_as_usual", "normed")
+    assert flat(text_of(normed_as_usual)) == flat(text_of(normed, eps=usual))
+
+
+@pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])
+def test_what_is_no_such_number(eps):
+    fails("eps has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)
 
 
 def own_softmax[tok, hidden](x: {tok, hidden}):

@@ -20,10 +20,10 @@ const LINES: &[(&str, &[&str])] = &[
     ("chip:i: add x[a], y[a] → z : {a:4} ^", &["{a:4} ^", "{a:4} ^"]),
     ("chip:i: silu x[a] → z : {a:4} ^", &["{a:4} ^"]),
     ("chip:i: softmax x[a] over=a → z : {a:4} ^", &["{a:4} ^"]),
-    ("chip:i: rmsnorm x[a] over=a → z : {a:4} ^", &["{a:4} ^"]),
+    ("chip:i: rmsnorm x[a] over=a eps=1e-5 → z : {a:4} ^", &["{a:4} ^"]),
     ("chip:i: rotate_half x[a] axis=a → z : {a:4} ^", &["{a:4} ^"]),
     ("chip:i: sumsq x[a, b/chip] over=b → z : {a:4} +chip", &["{a:4, b:4/chip}"]),
-    ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 → z : {a:4, b:4/chip}", &["{a:4, b:4/chip}", "{a:4} ^"]),
+    ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 eps=1e-5 → z : {a:4, b:4/chip}", &["{a:4, b:4/chip}", "{a:4} ^"]),
     ("chip:i: rename x[a] a→b → z : {b:4} ^", &["{a:4} ^"]),
     ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} ^", &["{a:4, b:4} ^", "{c:2} ^"]),
     ("chip:i: pad x axis=a 4→6 value=0 → z : {a:4▹6{0}} ^", &["{a:4} ^"]),
@@ -168,6 +168,15 @@ fn what_cannot_be_registered() {
     // a file cannot define what this process has code for
     let mut file = vec![];
     assert!(known().declare(&mut file, "test_reverse x{*} → {*}".parse().unwrap()).unwrap_err().contains("is not a compute instruction with a definition"));
+}
+
+/// An instruction written in Rust can have such a number too.
+#[test]
+fn a_decimal_in_an_instruction_of_another_crate() {
+    register(Reverse(Syntax::values("test_scaled", 1).attr("axis", AttrKind::Axis).attr("by", AttrKind::Decimal))).unwrap();
+    let op: Op = "test_scaled x[a] axis=a by=0.25".parse().unwrap();
+    assert_eq!((op.decimal("by"), op.to_string().as_str()), (Ok(0.25), "test_scaled x[a] axis=a by=0.25"));
+    assert_eq!(op.def().to_string(), "test_scaled <value>[<axes>] axis=<axis> by=<decimal>");
 }
 
 /// Two tables with different instructions of one name, used at the same time, and the default table knows neither.

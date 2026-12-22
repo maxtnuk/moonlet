@@ -19,7 +19,7 @@ pub use padding::{pad_cells, trim_cells};
 /// the same order.
 pub mod loops {
     pub use crate::cells::{contracted, one, renamed, two};
-    pub use crate::lines::{applied, halves, over, summed, Lines, EPSILON};
+    pub use crate::lines::{applied, halves, over, summed, Lines};
     pub use crate::lookup::{rows, Lookup};
     pub use crate::plan::{Loop, Plan};
 }
@@ -61,7 +61,7 @@ pub fn kernels() -> Kernels {
         all.add(def("add"), Loops(cells::two, cells::add)),
         all.add(def("silu"), Loops(cells::one, cells::silu)),
         all.add(def("softmax"), Loops(lines::over, lines::softmax)),
-        all.add(def("rmsnorm"), Loops(lines::over, lines::rmsnorm)),
+        all.add(def("rmsnorm"), Loops(lines::normed, lines::rmsnorm)),
         all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
         all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),

@@ -1103,20 +1103,25 @@ impl<'a> Checker<'a> {
             return Err(self.fail(sc, name.pos, format!("{name} takes one value, but gets {}. It is called as {}", args.len(), op.usage())));
         };
         let t = self.one(arg, from, b, sc)?;
-        let (mut axis, mut new_axis) = (None, None);
+        let (mut axis, mut new_axis, mut decimal) = (None, None, None);
         for n in named {
             let (is_axis, is_new) = (Some(n.name.as_str()) == op.axis, Some(n.name.as_str()) == op.new_axis);
-            match n.size {
-                None if is_axis && axis.is_none() => {
-                    if !t.axes.contains(&sc.axis(&n.axis)) {
-                        return Err(self.no_axis(sc, &n.axis, "the value", &t.axes));
+            let is_decimal = op.decimal.is_some_and(|(k, _)| k == n.name.as_str());
+            match &n.value {
+                NamedValue::Axis(a) if is_axis && axis.is_none() => {
+                    if !t.axes.contains(&sc.axis(a)) {
+                        return Err(self.no_axis(sc, a, "the value", &t.axes));
                     }
-                    axis = Some(sc.axis(&n.axis));
+                    axis = Some(sc.axis(a));
                 }
-                Some(size) if is_new && new_axis.is_none() => {
-                    let a = sc.axis(&n.axis);
-                    self.size(&n.axis, &a, size)?;
-                    new_axis = Some((a, size, n.axis.pos));
+                NamedValue::NewAxis { axis: new, size } if is_new && new_axis.is_none() => {
+                    let a = sc.axis(new);
+                    self.size(new, &a, *size)?;
+                    new_axis = Some((a, *size, new.pos));
+                }
+                NamedValue::Decimal(d) if is_decimal && decimal.is_none() => decimal = Some(*d),
+                NamedValue::Axis(a) if is_decimal => {
+                    return Err(self.fail(sc, a.pos, format!("{} has to be a number that is at least 0, such as 1e-5, not {a}", n.name)));
                 }
                 _ => return Err(self.fail(sc, n.name.pos, format!("{name} does not take {n}. It is called as {}", op.usage()))),
             }
@@ -1133,8 +1138,9 @@ impl<'a> Checker<'a> {
             axes.iter_mut().filter(|x| *x == a).for_each(|x| x.clone_from(new));
         }
         let new_axis = new_axis.map(|(a, n, _)| (a, n));
+        let decimal = op.decimal.map(|(k, usual)| (k.to_string(), decimal.unwrap_or(usual)));
         let name_ = name.to_string();
-        self.make_all(b, sc, wish, name.as_str(), name.pos, vec![axes; op.results], vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone() })
+        self.make_all(b, sc, wish, name.as_str(), name.pos, vec![axes; op.results], vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
     }
 
     /// Checks a call before its arguments are looked at.
@@ -1185,10 +1191,11 @@ impl<'a> Checker<'a> {
         self.spend(seen.len(), sc, pos)?;
         let mut m = (*sc.axes).clone();
         for n in named {
-            let (inner, outer) = (n.name.as_str(), n.axis.as_str());
-            if n.size.is_some() {
+            let inner = n.name.as_str();
+            let NamedValue::Axis(axis) = &n.value else {
                 return Err(self.fail(sc, n.name.pos, format!("{n} does not make sense for the function {}. Write {inner}=<axis>", g.name)));
-            }
+            };
+            let outer = axis.as_str();
             if !used.contains(inner) {
                 return Err(self.unknown(&sc.calls, n.name.pos, format!("{} uses no axis {inner}. It uses {}", g.name, some(used.iter().map(|x| x.as_str()))), inner, used.iter().map(|x| x.as_str())));
             }
@@ -1196,7 +1203,7 @@ impl<'a> Checker<'a> {
                 let p = Problem::error(n.name.pos, format!("{n} would mix two axes, because {} already uses {outer} for another one", g.name));
                 return Err(self.report(p.help(format!("give that one another name too: {outer}=<another axis>")), &sc.calls));
             }
-            m.insert(inner.to_string(), sc.axis(&n.axis));
+            m.insert(inner.to_string(), sc.axis(axis));
         }
         Ok(Rc::new(m))
     }
@@ -1217,8 +1224,8 @@ impl<'a> Checker<'a> {
                     ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
-                    ExprKind::Call { named, .. } => named.iter().for_each(|n| add(&n.axis)),
-                    ExprKind::Repeat { layers, named, .. } => named.iter().map(|n| &n.axis).chain([&layers.axis]).for_each(&mut add),
+                    ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),
+                    ExprKind::Repeat { layers, named, .. } => named.iter().filter_map(|n| n.axis()).chain([&layers.axis]).for_each(&mut add),
                     _ => {}
                 });
             }

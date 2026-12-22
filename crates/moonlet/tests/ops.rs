@@ -39,6 +39,7 @@ fn definitions_print_back_unchanged() {
         "product a{*, contract...}, b{*, contract...} → {*} sum contract",
         "nothing_split x{*} → {*} whole *",
         "clip x{*} low=number high=number → {*}",
+        "leak x{*, over} times=number slope=decimal → {*, over} whole over",
         "transpose x{a, b} → {b, a} keep a, keep b",
         "total x{} → {}",
     ] {
@@ -64,6 +65,8 @@ fn definitions_that_make_no_sense_are_errors() {
         ("sort x{*, a...}, y{*, a} → {*}", "everywhere or nowhere"),
         ("sort x{*}, x{*} → {*}", "the name of two operands"),
         ("sort x{*, n} n=number → {*, n}", "the name of two attributes"),
+        ("sort x{*} n=number n=decimal → {*}", "the name of two attributes"),
+        ("sort x{*} n=text → {*}", "expected number or decimal"),
     ] {
         let e = def.parse::<OpDef>().unwrap_err();
         assert!(e.contains(why), "{def}: {e}");
@@ -83,6 +86,17 @@ fn a_file_brings_its_own_instructions() {
         broken(&[SORT], "{tok:8/chip, hidden:6}", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} ^"),
         ["OP2  chip:s1 (line 9): the output must be {tok:8/chip, hidden:6}, found {tok:8, hidden:6} ^"]
     );
+}
+
+/// Numbers of both kinds, each in its place, in an instruction that only the file knows.
+#[test]
+fn a_file_defines_an_instruction_with_numbers() {
+    let leak = "op leak x{*} slope=decimal times=number → {*}";
+    assert!(broken(&[leak], "{tok:8} ^", "leak x[tok] slope=0.01 times=2 → y : {tok:8} ^").is_empty());
+    assert!(unreadable(&[leak], "leak x[tok, hidden] slope=0.01 times=0.5 → y : {tok:8, hidden:6} ^").contains("expected ' → '"));
+    assert!(unreadable(&[leak], "leak x[tok, hidden] times=2 → y : {tok:8, hidden:6} ^").contains("missing field slope= (before ' times=2"));
+    // a file that says something else about an instruction of this table
+    assert!(unreadable(&["op rmsnorm x{*, over} → {*, over} whole over"], "silu x[tok] → y : {tok:8} ^").contains("rmsnorm already has another definition here"));
 }
 
 #[test]
@@ -159,5 +173,12 @@ fn operands_and_attributes_must_fit() {
     assert_eq!(Op::new("softmax", vec![x(&["tok", "hidden"])], vec![over()]).unwrap().to_string(), "softmax x[tok, hidden] over=hidden");
     assert!(Op::new("softmax", vec![], vec![over()]).is_err());
     assert!(Op::new("softmax", vec![x(&["hidden"])], vec![Attr::Number(1)]).is_err());
+    let eps = |n| Attr::Decimal(Decimal::new(n).unwrap());
+    let mut norm = Op::new("rmsnorm", vec![x(&["hidden"])], vec![over(), eps(1e-6)]).unwrap();
+    assert_eq!((norm.to_string().as_str(), norm.decimal("eps")), ("rmsnorm x[hidden] over=hidden eps=1e-6", Ok(1e-6)));
+    assert!(norm.set("eps", Attr::Number(1)).is_err() && norm.number("eps").is_err() && norm.decimal("over").is_err());
+    norm.set("eps", eps(0.5)).unwrap();
+    assert_eq!(norm.decimal("eps"), Ok(0.5));
+    assert!(Op::new("rmsnorm", vec![x(&["hidden"])], vec![over()]).is_err());
     assert!(Op::new("unheard_of", vec![], vec![]).is_err());
 }

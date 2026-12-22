@@ -36,6 +36,25 @@ fn older_symbols() {
     assert_eq!(flat(text, false), flat(&new, false));
 }
 
+/// A call keeps what it says, and the flat form always has the number.
+#[test]
+fn the_number_of_an_operation() {
+    let text = |call: &str| format!("f(x : {{t:8, h:4}}):\n  y = {call}\n  return y\n");
+    for (written, printed, eps) in [
+        ("rmsnorm(x, over=h)", "rmsnorm(x, over=h)", "1e-5"),
+        ("rmsnorm over h (x)", "rmsnorm(x, over=h)", "1e-5"),
+        ("rmsnorm(x, over=h, eps=1e-5)", "rmsnorm(x, over=h, eps=1e-5)", "1e-5"),
+        ("rmsnorm(x, over=h, eps = 1e-06)", "rmsnorm(x, over=h, eps=1e-6)", "1e-6"),
+        ("rmsnorm(x, eps=0.50, over=h)", "rmsnorm(x, eps=0.5, over=h)", "0.5"),
+        ("rmsnorm(x, over=h, eps=0,)", "rmsnorm(x, over=h, eps=0)", "0"),
+    ] {
+        assert_eq!(read(&text(written)).to_string(), text(printed));
+        let flat_ = flat(&text(written), false);
+        assert!(flat_.to_string().contains(&format!("  y = rmsnorm(x, over=h, eps={eps})\n")), "{flat_}");
+        assert_eq!(flat(&flat_.to_string(), false), flat_);
+    }
+}
+
 #[test]
 fn names() {
     let text = "\

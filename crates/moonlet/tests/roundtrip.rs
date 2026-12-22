@@ -12,9 +12,9 @@ const LINES: &[&str] = &[
     "e19@15: add residual1@15[tok, hidden], down_proj@15[tok, hidden] → residual2@15 : {tok:4, hidden:16} ^ @node:0  after(chip:e14@15, nvswitch:ar2@15)",
     "e16: silu gate_proj[tok, ffn/pod] → act : {tok:4, ffn:16▹18{0}/pod} ^node ^chip  after(chip:m7)",
     "e13: softmax scores[tok, kv/chip, g, t] over=t → probs : {tok:4, kv:8/chip, g:4, t:4} ^pod ^node @pod:0 @node:1  after(chip:m4)",
-    "e1@16: rmsnorm residual2@15.to1[tok, hidden] over=hidden → xn@16 : {tok:4, hidden:16} ^ @node:1  after(ib:sd1@15)",
+    "e1@16: rmsnorm residual2@15.to1[tok, hidden] over=hidden eps=1e-5 → xn@16 : {tok:4, hidden:16} ^ @node:1  after(ib:sd1@15)",
     "e1: sumsq x.pd[tok, hidden/(node·chip)] over=hidden → xn.ss.p : {tok:4} +node +chip  after(chip:pd1)",
-    "e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=16 → xn : {tok:4, hidden:16▹18{0}/(node·chip)}  after(chip:pd1, ib:ar2)",
+    "e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=16 eps=1e-5 → xn : {tok:4, hidden:16▹18{0}/(node·chip)}  after(chip:pd1, ib:ar2)",
     "e11: rename k_rope[tok, kv, hd] tok→t → k : {t:4, kv:8, hd:4} ^  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok ≤ tok} → k : {t, kv:8▹10{0}/chip, hd:128}  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok | same req(tok, t) ∧ t ≤ tok} → k : {t, kv:8▹9{0}/chip, hd:128}  after(chip:e10)",
@@ -31,7 +31,7 @@ const LINES: &[&str] = &[
     "nr1: switch_reduce o_proj.p group=chip op=sum → o_proj.c1 : {tok:4, hidden:16} +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)",
     // corner cases: a table bound, and values without axes
     "e11: rename Kc2[ctx, kv, hd] {ctx → t:ctx ≤ slot[tok]} → k : {t:8, kv:8, hd:4} ^  after(chip:e10)",
-    "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden n=4 → n : {hidden:4/chip}  after(chip:ld1, nvswitch:ar1)",
+    "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden n=4 eps=1e-5 → n : {hidden:4/chip}  after(chip:ld1, nvswitch:ar1)",
     "ar1: all_reduce n.ss.p group=chip op=sum → n.ss : {} ^  after(chip:e1)",
 ];
 
@@ -41,6 +41,25 @@ fn every_line_prints_back() {
         let i: Instr = l.parse().unwrap_or_else(|e| panic!("{l}\n{e}"));
         assert_eq!(&i.to_string(), l);
     }
+}
+
+/// One number has one text, whatever it was written like, and reading that gives the same number.
+#[test]
+fn decimals_have_one_text() {
+    let line = |eps: &str| format!("e1: rmsnorm x[h] over=h eps={eps} → y : {{h:4}} ^");
+    for (written, printed) in [
+        ("1e-5", "1e-5"), ("1e-05", "1e-5"), ("0.00001", "1e-5"), ("1E-5", "1e-5"), ("10e-6", "1e-5"), ("1e-6", "1e-6"), ("0.001", "1e-3"), ("1e-2", "0.01"), ("5e-1", "0.5"),
+        ("0", "0"), ("0.0", "0"), ("0e7", "0"), ("1", "1"), ("1e+2", "100"), ("1000", "1e3"), ("1e-300", "1e-300"), ("5e-324", "5e-324"), ("0.1", "0.1"),
+        ("0.30000000000000004", "0.30000000000000004"), ("1.7976931348623157e308", "1.7976931348623157e308"),
+    ] {
+        let i: Instr = line(written).parse().unwrap_or_else(|e| panic!("{written}: {e}"));
+        assert_eq!(i.op.decimal("eps").unwrap().to_bits(), written.parse::<f64>().unwrap().to_bits(), "{written}");
+        assert_eq!(i.to_string(), line(printed), "{written}");
+        assert_eq!(line(printed).parse::<Instr>().unwrap(), i, "{written}");
+    }
+    let number = |s: &str| s.parse::<Decimal>().unwrap();
+    assert_eq!(std::collections::HashSet::from(["1e-5", "0.00001", "1e-6"].map(number)).len(), 2);
+    assert_eq!((Decimal::new(-0.0).unwrap().to_string(), Decimal::new(-1.0), Decimal::new(f64::NAN), Decimal::new(f64::INFINITY)), ("0".to_string(), None, None, None));
 }
 
 /// The lines above include all twenty instructions.
