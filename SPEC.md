@@ -3,7 +3,7 @@
 This document defines the text of Moonlet IR, what a value means on each device, and the rules a program must follow. The rules can be checked without running the program. Points that are not decided are collected in section 6.
 
 - Every rule has a name (`F1`, `MM2`, …). The verifier reports these names, and the sample corpus (section 7) uses them.
-- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4), `op` lines (1.5) and the device programs (section 8) in particular are provisional.
+- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4) and `op` lines (1.5) in particular are provisional.
 
 ## 1. Grammar
 
@@ -410,136 +410,20 @@ python3 -B make_invalid.py <new folder> <new tsv>        # then compare with inv
 The tools:
 
 ```bash
+moonlet logical <logical file>                # check a model, and print it with one computation per line
+moonlet compile <placement> -o <new system file>   # model, topology and placement → system file
 moonlet check <system file> …                 # read, print back, apply all rules
 moonlet topo <.topo file> …                   # canonical form, levels, binaries
-moonlet split <system file> -o <new folder>   # system file → device programs (section 8)
+moonlet split <system file> -o <new folder>   # system file → device programs
 moonlet join <folder>                         # check them, and print the system text they make
-moonlet run <folder> --inputs <folder> --results <new folder> …   # run them (section 8.1)
-moonlet compare <system file> <changed system file> --random <seed>   # do both compute the same? (section 8.3)
-moonlet time <system file> --random <seed>    # how long each instruction takes on this computer (section 8.4)
+moonlet build <folder> -o <new folder>        # device programs → executables
+moonlet run <folder> --inputs <folder> --results <new folder> …   # run them
+moonlet compare <system file> <changed system file> --random <seed>   # do both compute the same?
+moonlet time <system file> --random <seed>    # how long each instruction takes on this computer
 ```
 
-## 8. Device programs (provisional)
+The [tools reference](docs/tools-reference.md) has the details from `split` on. For `logical` and `compile`, see the pages of [moonlet-logical](crates/frontend/logical/README.md) and [moonlet-compile](crates/compiler/compile/README.md).
 
-> **This format is provisional and may change.** The files are generated from a system IR, which stays the only source. Nobody edits them.
+## 8. Device programs
 
-`moonlet split` writes a folder:
-
-| File | Content |
-|---|---|
-| `system.ir` | a copy of the system IR, byte for byte |
-| `<name>.prog` | a device program. Devices that do the same share one file |
-| `run.plan` | which device runs which program |
-
-```
-program file = "moonlet device program (provisional)" newline
-               "source " fingerprint newline
-               "levels " level " × " number (", " level " × " number)* newline      all levels, outermost first
-               (split line newline)*                                                as in 1.3
-               ("op " definition newline)*                                          those of the system (1.5)
-               newline "program" newline ("  " step newline)* ["  return " value newline]
-step         = program line of 1.2; in a send, "recv" replaces "send" on the devices that receive
-plan file    = "moonlet run plan (provisional)" newline "source " fingerprint newline (device newline)+
-device       = "device " number [" " kind] (" " level ":" number)+ " runs " name    every device once, in the order of their numbers;
-                                                                                    the kind if the programs of the system have names
-fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
-```
-
-- **Fingerprint.** The 64-bit FNV-1a hash of the bytes of `system.ir`. It notices files that were mixed by accident. It gives no security: anyone can make another file with the same value.
-- **Device number.** The coordinates are the digits of the device number, outermost level first. With `levels node × 2, chip × 4`, device 6 is chip 2 of node 1.
-- **Which device has which line.** A device has a compute or collective instruction if it holds the output: all devices do, unless the type names owners (`@node:0`). `send` is on the devices at `from`, `recv` on those at `to`; the other coordinates of the two ends are equal, and the output type says which receivers there are. Both keep the instruction name, so they can be paired. `return` is in the programs of the devices that hold the value.
-- **Lines are not specialised.** They are those of the system, so a device finds its piece, its group and its peer from the line, the levels and its own coordinates (section 2 and 3.4). The group of a collective are the devices that differ only in the digits of the level that are partial (`all_reduce`, `switch_reduce`) or split the axis (`all_gather`) in the input. They are counted in the order of their numbers, and `order=` refers to that. A device that a stage does not list keeps its value.
-- **Named programs** (1.4). Instead of `levels` and `split` lines there is `section <name>`, the program of this device, and then one line for every program of the system: `devices train on chip 0 1  levels chip × 2`, the numbers of its devices in this run and its levels. The devices that some program uses are numbered in the order of the first kind and then the `element` lines, and `run.plan` gives their kind and their coordinates in the topology (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the devices that receive it and, with the name of its program in front (`train/pcie:mv1: move …`), in that of the sender. In "levels" and "digits" above, the devices are counted within the program.
-- **`after`** is kept unchanged. It can name an instruction that the device does not have; the device does not wait for it.
-- **Order.** The lines of every program are in the order of the system (1.2). So all devices follow one common sequence, and blocking communication cannot deadlock: among the instructions at which devices wait, take the first one in that sequence. No device that takes part in it can be past it, and none waits before it, so all of them reach it and it runs. A runtime that overlaps work by `after` must keep the order of communication in some other way.
-
-`moonlet join` accepts a folder only if the fingerprints, levels and definitions agree, `run.plan` has every device once with its kind and coordinates, every line is a line of `system.ir` in the same order, every device holds exactly the values that their types say and has them before reading them, all devices of a group and both ends of a `send` have the instruction, and the programs together give `system.ir` byte for byte. The programs contain neither the links of the topology nor the order of two instructions that no device has both of; these come from `system.ir`.
-
-Not supported yet, and refused by `moonlet split`: a system that breaks a rule, everything outside the core form (1.1), levels whose groups differ in size, stages over only a part of a level, and an instruction added by a program (1.5) that gathers or hands out pieces over several digits in an order other than that of the `split` line and has no `order=`.
-
-### 8.1 Running device programs (provisional)
-
-This describes what `moonlet run` does today. The file formats and options may change.
-
-```
-moonlet run <folder> --inputs <folder> --results <new folder> [--built <folder>] [--device-program <kind>=<file>] … [--record <new folder>] [--timeout <seconds>]
-moonlet run <folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
-moonlet run <folder> --inputs <folder> --results <folder> --device <number> --replay <recording>
-```
-
-The first form starts one process per device with the second form (or, with `--built`, the executables of 8.2), waits for them, and puts the result together. The second form is one device of a joint run. The third form is one device alone.
-
-- **Execution.** A device executes the lines of its program one after the other, and drops a value after its last use. Before it starts, it checks the folder as `moonlet join` does, asks the backend about every instruction, and compares the shapes of the inputs with the program. `switch_reduce` is not supported: no process stands for a switch.
-- **Elements** are `f64`. The IR does not say what an element is; this is an open point.
-- **Inputs.** `<value>.npy` for every loaded value: the whole value, little-endian `f64`, C order. A device reads only the cells of its own piece. The inputs of a named program are in a folder with its name: `prep/raw.npy`.
-- **Device programs.** `--device-program cpu=<file>` starts that file, with the arguments of the second form, for every device whose kind is `cpu`. Only files given like this are used, none is searched for by the name of a kind; a file name without `/` is looked up in `PATH`, as in a shell. All other kinds run in `moonlet` itself, on its CPU backend, or with `--built` as their executables. The first form does not ask such a program beforehand what it can execute; it finds that out itself before it meets the others.
-- **Results.** Device k writes the piece it returns to `<value>.device<k>.npy`. The first form also writes `<value>.npy`, the whole value, padding included. Copies of the same piece must have the same bits. A partial sum cannot be put together.
-- **Meeting.** Device 0 listens at the address; port 0 means any free port, and the device prints which one it is. The other devices connect to it, and all compare the fingerprint and the number of devices. A difference, a device that appears twice, and a device that does not appear in time are errors on all devices.
-- **Only loopback addresses are accepted,** because the connections are neither authenticated nor encrypted.
-- **Sums.** `all_reduce` computes `((x₀ + x₁) + x₂) + …` once, in the order of the device numbers in the group. So all devices get the same bits. They can differ in rounding from the undivided computation.
-- **Messages** carry the name of their instruction (`nvswitch:ar1`). If a device gets a message of another instruction, that is an error.
-- **Failures.** A device that fails tells the others why. If a process dies, whoever waits for it stops with an error that names it. The first form ends the devices that do not stop by themselves within two seconds. A device that hangs without ending is not noticed.
-- **No process stays behind.** The first form sets the variable `MOONLET_STOP_ON_EOF` for the processes it starts and keeps their standard input open. A device with this variable ends when its standard input ends, so it ends also if the process that started it is killed. Ctrl-C needs nothing else.
-- **Recording.** `--record` writes, for every device, `device<k>/<binary>.<id>.npy` for every communication instruction that gave it a value (`train.pcie.mv1.npy` in a named program; `nvswitch.rs1#2.npy` for the second value that one instruction receives, which none of 1.1 does), and at the end `device<k>/recording.txt` with the fingerprint and the number of the device. `--replay` takes the values from there, ignores what the device sends, and gives the same bits as the joint run if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
-
-### 8.2 Executables (provisional)
-
-This describes what `moonlet build` does today.
-
-```
-moonlet build <folder> -o <new folder> [--moonlet <folder>]
-moonlet run <folder> --built <folder> --inputs <folder> --results <new folder> [--record <new folder>] [--timeout <seconds>]
-<executable> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>] [--source <fingerprint>]
-<executable> --inputs <folder> --results <folder> --device <number> --replay <recording> [--source <fingerprint>]
-```
-
-- **What is written.** For every program `<name>.prog` an executable `<name>`, and the folder `rust-source` with a cargo package that has one source file per program. The folder is checked as `moonlet join` does. Instructions that cannot be built are listed, and then nothing is written. If cargo fails, `rust-source` stays, to be looked at.
-- **The source.** Each instruction is preceded by its line. Shapes are constants. What depends on the device, namely the cells of its pieces and the members of its groups, is a `match` over the devices that run the program, so the source grows with their number. Computation is written as loops. Communication calls the same transport as the interpreter.
-- **Named programs** (1.4) are built like others. The sender of a `move` has one `send` per receiver, with the block that the receiver gets. All programs of the folder are built, so all kinds of devices must do with the instructions that can be built, also a kind for which `--device-program` names another program later.
-- **An executable is a device of 8.1**: inputs, results, meeting, messages, failures and recordings are the same, and `MOONLET_STOP_ON_EOF` has the same effect. So built and interpreted devices can take part in one run, and one kind can replay a recording of the other.
-- **Same bits.** The source goes through the cells in the same order as the interpreter, with the same formulas (3.3), so the results are equal bit for bit.
-- **What an executable checks.** It contains the fingerprint, the number of devices, and the devices that run its program. It refuses another device number, and with `--source` another fingerprint than its own; `moonlet run --built` gives it that of the folder. It does not read the folder of the programs. Started by hand, it notices devices of another system when they meet.
-- **Finding Moonlet.** The source is linked with the crate `moonlet-device` by its path: in the folder given with `--moonlet`, or else in the one that the tool was built from. If it is not there, that is an error. Moonlet is not on crates.io.
-- **Not done:** other hardware than the CPU, overlapping of work, and optimisation beyond that of `rustc`.
-
-### 8.3 Comparing two systems (provisional)
-
-This describes what `moonlet compare` does today.
-
-```
-moonlet compare <reference> <changed> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
-```
-
-It splits both system files, runs both as in 8.1 with the same inputs, and compares the returned values. The verifier cannot do this: it does not know what a program is meant to compute (section 4).
-
-- **What must agree.** The inputs (names, with that of the program in front if it has one; axes in the same order; whole sizes, padding included) and the returned value (the same, but without the name of the program). If not, nothing is run. How values are split, how many devices there are, and all other values can differ.
-- **Inputs.** `--inputs` is the folder of 8.1. `--random` draws every cell between −1 and 1; the same seed gives the same inputs.
-- **Random ids.** An input that is the `ids` of a `lookup` gets numbers of rows instead: integers from 0 and below the number of rows of the table, without padding. It is found through `pad`, `trim`, `rename`, `all_gather`, `send` and `move`, in either of the two systems. With several tables the smallest one counts, so the last rows of the others are never read. If the input is computed with too, it has the same integers there. If the ids are computed from an input in another way, the input is drawn between −1 and 1, and the run stops at the first id that is not a row.
-- **Tolerance.** With r = 10⁻¹⁰, or the number given, a cell may be off by **r × the largest absolute value in the result of the reference**. Another order of adding n products changes a sum by about √n · 10⁻¹⁶ of its size, so there is room for rounding and hardly any for mistakes. It is not a proof: a mistake with a smaller effect passes.
-- **Answers.** `same`; `different`; `nothing proven`; `not compared`, if the systems do not fit together or one of them did not run. With several seeds, one `different` decides, and otherwise one `nothing proven`. The exit code is 0 only for `same`, 1 for the other three, and 2 for wrong usage or a file that cannot be opened.
-- **Nothing proven** means that the results look equal and would also do so for many wrong programs: both have NaN or the same infinity in one place, every cell is 0, all cells (if there are several) have the same value, there are no cells, or more than one cell in 100 is off by more than r times its own size and passes only because another cell is much larger. A NaN or infinity on one side only is a difference.
-- **Notes.** Said, but not a failure: an input in `--inputs` whose cells are all equal, and two files with the same text.
-- **The first value that differs.** After `different`, both run once more and keep all values. Those with the same name (in programs of the same name), the same axes and the same sizes without padding are compared in the order of the reference. A partial sum is added up first. Not compared are values between the stages of a reduction, more generally every `+` value that communication made. A name can mean something else in the changed file, so this is a hint.
-- **The last line is JSON**: `result`, `why` (text or null), `value`, `largest_difference`, `at` (seed, cell, both numbers), `allowed`, `same_bits`, `hidden_cells` (cells that pass only because of larger ones), `first_different` (value, the instructions that make it, cell, both numbers) or null, `notes`, `tolerance`, `seeds`. For `not compared` there are only `result`, `why`, `tolerance` and `seeds`. NaN and infinity are strings.
-- **Files** are in the folder for temporary files (`TMPDIR`) and are removed at the end, but not if the process is killed.
-
-### 8.4 Times (provisional)
-
-This describes what `moonlet time` does today.
-
-```
-moonlet time <folder or system file> (--inputs <folder> | --random <seed>) [--repeat <number>]
-```
-
-**These are the times of this computer: its CPU and its loopback network, not those of the hardware that the topology describes.** They show where a program waits and what its parts cost here. They do not say which of two placements is faster on real chips and links.
-
-- **Runs.** One process per device, as in 8.1, runs its program once to warm up. Then it runs 10 times (or the number of `--repeat`) with a clock at both ends of every line, and as many times without, in turns. All devices start each run together, within the time of one small `all_reduce`.
-- **Times** are the median, the quartiles and the extremes over these runs. Sums per device add up medians, so the parts need not give the whole exactly.
-- **Waiting and moving.** In communication, a device waits until the last device that it needs has reached the instruction: all of the group in a collective, the sender in a receive. The rest of its time is moving data (and adding, in a reduction). Data that moves while somebody is still missing counts as waiting. A sender waits only if it was still sending when the last receiver came; a message that fits into the buffers on the way needs no receiver. `waits_for` is the device that came last most often, if there was waiting in at least half of the runs.
-- **Reading files** is part of the run, since the `load` lines are, and is shown on its own. Another device can wait for it. Starting the processes, checking the programs and connecting is not part of the run and is given as one number.
-- **What measuring costs** is shown in two ways: the time of whole runs with and without clocks at the lines, and the number of clock readings times the time of one. If the first difference is smaller than the spread, only the second one says something.
-- **Memory.** The peak of the process (`VmHWM`, so only on Linux; it contains the program itself), and the most bytes that the values of the device need at once, counted from their shapes. Messages and copies within an instruction are only in the first.
-- **The last line is JSON**: `warning`, `runs`, `whole_us`, `whole_without_clocks_us`, `clock_reading_us`, `start_us`, `longest` (the instruction that takes longest, without waiting and files), `devices` and `instructions`, one entry per device and line. All times are in microseconds. If it fails, there is no JSON and the exit code is 1.
-- **Not done:** executables of 8.2 and other device programs (`--device-program`) are not timed.
-
-Neither command changes what `moonlet run` does. Both start the devices with options that are only meant for them (`--values`; `--times` and `--repeat`).
+The files that `moonlet split` writes, and what the tools do with them, are not rules of the IR. They are in the [tools reference](docs/tools-reference.md).

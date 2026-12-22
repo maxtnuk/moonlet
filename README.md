@@ -86,7 +86,8 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | write a model as text, or in Python | [Models](crates/frontend/logical/README.md), [Python](crates/frontend/python/README.md) |
 | write a placement, and know what the compiler does with it | [Placements](crates/compiler/compile/README.md) |
 | count bytes and estimate times | [Cost](crates/compiler/cost/README.md) |
-| look up the exact rules | [Specification](SPEC.md) |
+| look up the files and options of the tools | [Tools reference](docs/tools-reference.md) |
+| look up the exact rules of the IR | [Specification](SPEC.md) |
 
 ## Status
 
