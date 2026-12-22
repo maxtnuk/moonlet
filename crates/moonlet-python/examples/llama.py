@@ -1,7 +1,9 @@
 """Llama 3 8B with small sizes, from the layers that come with the package."""
 
-from moonlet import Params, Stack, build, dot, take
 from moonlet.layers import Block, block, norm
+from moonlet.model import build
+from moonlet.ops import dot, take
+from moonlet.weights import Params, Stack
 
 SIZES = {"tok": 4, "hidden": 16, "kv": 8, "g": 4, "hd": 4, "ffn": 32, "vocab": 32, "layer": 32}
 

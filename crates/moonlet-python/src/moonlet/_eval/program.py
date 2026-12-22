@@ -4,10 +4,9 @@ from collections.abc import Mapping
 from types import FunctionType
 from typing import Any
 
-from .._errors import ModelError, Problem, near
-from .._model import Model
 from .._source import Def, Layers, Shape
-from .._text import Axis, Mark, Page, Text, add_head, join, seen_in
+from .._text import Axis, Mark, Model, Page, Text, add_head, join, seen_in
+from ..errors import ModelError, Problem, near
 from .part import Part
 from .settings import fixed
 from .values import Frame, Setting, Value

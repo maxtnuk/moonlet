@@ -11,7 +11,9 @@ It needs Python 3.14 or newer. The checker inside is written in Rust, so install
 Install it from this folder with `pip install .`. This is all of [`examples/mlp.py`](examples/mlp.py):
 
 ```python
-from moonlet import Params, build, dot, silu
+from moonlet.model import build
+from moonlet.ops import dot, silu
+from moonlet.weights import Params
 
 
 class Mlp[hidden, ffn](Params):
@@ -96,7 +98,10 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](examples/mistakes.py):
 
 ```python
-from moonlet import ModelError, Params, build, dot, silu, softmax
+from moonlet.errors import ModelError
+from moonlet.model import build
+from moonlet.ops import dot, silu, softmax
+from moonlet.weights import Params
 
 
 class Mlp[hidden, ffn](Params):
@@ -122,19 +127,19 @@ except ModelError as e:
 
 ```console
 $ python examples/mistakes.py
-examples/mistakes.py:14:9: mlp needs more: p
+examples/mistakes.py:17:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
   help: it is called as mlp(x, p)
-examples/mistakes.py:15:25: there is no axis hiden in model
+examples/mistakes.py:18:25: there is no axis hiden in model
   | z = softmax(x, over=hiden)
   |                     ^^^^^
   help: did you mean hidden?
-examples/mistakes.py:10:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
   help: to multiply matrices, write dot(x, p.gate, over=hidden)
-  in mlp, called in examples/mistakes.py:16: return x + mlp(x, p)
+  in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
 What `check()` finds is shown in the same way. The files in [`tests`](tests) have many more, each with what is said under the line.
@@ -185,13 +190,14 @@ Inside of `src/moonlet`, each part only imports those above it:
 
 | Part | What it does |
 |---|---|
-| `_errors.py` | what a user is told about a mistake, with the place in the Python file |
-| `ops.py`, `weights.py` | what models are written with; editors read them, nothing in them runs |
+| `errors.py` | what a user is told about a mistake, with the place in the Python file |
+| `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
-| `_text/` | the text of the program, and which Python code wrote each part |
-| `_model.py` | the finished text, and checking it |
+| `_text/` | the text of the program, which Python code wrote each part, and checking it |
 | `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
-| `layers.py` | layers that are ready |
+| `model.py` | `build`, which puts them together |
+
+Users import from the modules without `_`: `from moonlet.ops import dot`. The package itself shows only these modules.
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 

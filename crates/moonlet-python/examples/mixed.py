@@ -2,8 +2,10 @@
 
 from dataclasses import dataclass
 
-from moonlet import Params, Stack, build, dot, softmax, take, top_k
 from moonlet.layers import Mlp, mlp, norm
+from moonlet.model import build
+from moonlet.ops import dot, softmax, take, top_k
+from moonlet.weights import Params, Stack
 
 
 @dataclass(frozen=True)

@@ -5,9 +5,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from .. import _native
-from .._errors import ModelError, Place, Problem
-from .._model import Model
 from .._source import File, Reader
+from .._text import Model
+from ..errors import ModelError, Place, Problem
 from .binding import Binding
 from .calls import Calls
 from .expressions import Expressions

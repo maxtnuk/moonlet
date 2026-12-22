@@ -1,4 +1,4 @@
-"""The operations of a model. They are read by `moonlet.build`; calling one in Python is an error.
+"""The operations of a model. They are read by `moonlet.model.build`; calling one in Python is an error.
 
 An axis is a type parameter of the function that uses it: in `def f[tok, hidden](...)`, write `over=hidden`.
 """
@@ -7,6 +7,8 @@ from collections.abc import Callable
 from typing import Any, overload
 
 from .weights import Stack, Tensor, not_run
+
+__all__ = ["dot", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k"]
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:

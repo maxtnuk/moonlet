@@ -8,7 +8,8 @@ import pytest
 from helpers import text_of
 from models import Mlp
 
-from moonlet import _native, dot, ops, put, rename, silu, softmax, top_k
+from moonlet import _native, ops
+from moonlet.ops import dot, put, rename, silu, softmax, top_k
 
 # ---------------- which there are ----------------
 

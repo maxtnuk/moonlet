@@ -7,7 +7,8 @@ import mixed
 import parts
 from helpers import body, text_of
 
-from moonlet import build, silu
+from moonlet.model import build
+from moonlet.ops import silu
 
 
 class Kind(enum.Enum):

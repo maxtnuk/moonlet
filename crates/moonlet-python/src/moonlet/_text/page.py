@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from .._errors import Place
+from ..errors import Place
 from .parts import Axis, Call, Function, Mark, Renamed, Text, join, renamed
 
 

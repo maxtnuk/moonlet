@@ -4,7 +4,9 @@ import re
 
 import pytest
 
-from moonlet import ModelError, _native, build
+from moonlet import _native
+from moonlet.errors import ModelError
+from moonlet.model import build
 
 SIZES = {"tok": 8, "hidden": 4, "ffn": 16, "layer": 3}
 

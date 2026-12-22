@@ -1,4 +1,7 @@
-from moonlet import ModelError, Params, build, dot, silu, softmax
+from moonlet.errors import ModelError
+from moonlet.model import build
+from moonlet.ops import dot, silu, softmax
+from moonlet.weights import Params
 
 
 class Mlp[hidden, ffn](Params):

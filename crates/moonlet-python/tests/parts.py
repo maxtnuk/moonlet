@@ -2,7 +2,9 @@
 
 import functools
 
-from moonlet import Params, dot, ops, silu
+from moonlet import ops
+from moonlet.ops import dot, silu
+from moonlet.weights import Params
 
 
 class Mlp[hidden, wide](Params):

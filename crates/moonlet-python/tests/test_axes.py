@@ -5,7 +5,8 @@ import re
 from helpers import fails, text_of
 from models import Lin, Mlp, mlp
 
-from moonlet import Params, dot, rename, silu, softmax
+from moonlet.ops import dot, rename, silu, softmax
+from moonlet.weights import Params
 
 # ---------------- in calls ----------------
 

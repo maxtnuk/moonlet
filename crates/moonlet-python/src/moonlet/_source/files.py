@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from types import CodeType, FunctionType
 
-from .._errors import ModelError, Place, Problem
+from ..errors import ModelError, Place, Problem
 from .imports import Imports
 
 

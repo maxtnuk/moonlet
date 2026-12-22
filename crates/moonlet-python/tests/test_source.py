@@ -6,17 +6,19 @@ import sys
 from helpers import fails
 from models import Mlp
 
-from moonlet import build
+from moonlet.model import build
 
 
 def test_typed_in():
     space = {"__name__": "__main__"}
-    exec("from moonlet import silu\ndef f[tok](x: {tok}):\n  return silu(x)\n", space)
+    exec("from moonlet.ops import silu\ndef f[tok](x: {tok}):\n  return silu(x)\n", space)
     fails("the function f has no source file", "write it in a .py file", f=space["f"], sizes={"tok": 2})
 
 
 def test_typed_into_python():
-    code = "from moonlet import *\ndef f[tok](x: {tok}):\n  return silu(x)\n\nbuild(f, {'tok': 2})\n"
+    code = (
+        "from moonlet.model import build\nfrom moonlet.ops import silu\ndef f[tok](x: {tok}):\n  return silu(x)\n\nbuild(f, {'tok': 2})\n"
+    )
     r = subprocess.run([sys.executable, "-i", "-q"], input=code, capture_output=True, text=True, check=False)
     assert "the function f has no source file" in r.stderr
 
@@ -27,9 +29,7 @@ def test_lambda_and_objects():
 
 
 def test_file_changed_after_import(written):
-    text = (
-        "from moonlet import Params, dot, silu\nclass P[tok](Params):\n    w: {tok}\ndef f[tok](x: {tok}, p: P[tok]):\n    return silu(x)\n"
-    )
+    text = "from moonlet.ops import dot, silu\nfrom moonlet.weights import Params\nclass P[tok](Params):\n    w: {tok}\ndef f[tok](x: {tok}, p: P[tok]):\n    return silu(x)\n"
     p, m = written("changes", text)
     build(m.f, {"tok": 2})
     p.write_text(text.replace("silu(x)", "x + x  "))
@@ -45,7 +45,7 @@ def test_file_changed_after_import(written):
 
 
 def test_annotations_kept_as_text(written):
-    text = "from __future__ import annotations\nfrom moonlet import Params, dot\nclass P[tok](Params):\n    w: {tok}\ndef f[tok](x: {tok}, p: P[tok]):\n    return x * p.w\n"
+    text = "from __future__ import annotations\nfrom moonlet.ops import dot\nfrom moonlet.weights import Params\nclass P[tok](Params):\n    w: {tok}\ndef f[tok](x: {tok}, p: P[tok]):\n    return x * p.w\n"
     p, m = written("future", text)
     assert "return x * p.w" in build(m.f, {"tok": 2}).text
     p.write_text(text.replace("    w: {tok}", "    v: {tok}"))

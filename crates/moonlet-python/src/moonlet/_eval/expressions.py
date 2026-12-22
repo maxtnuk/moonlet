@@ -5,9 +5,9 @@ import operator
 from types import ModuleType
 from typing import Any
 
-from .._errors import near
 from .._source import Reported
 from .._text import Axis, Mark
+from ..errors import near
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what

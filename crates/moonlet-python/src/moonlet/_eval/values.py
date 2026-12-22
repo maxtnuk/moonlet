@@ -3,9 +3,9 @@
 from dataclasses import dataclass, field
 from typing import Any
 
-from .._errors import Place
 from .._source import Class, Def
 from .._text import Axis, Text
+from ..errors import Place
 
 
 @dataclass(frozen=True)

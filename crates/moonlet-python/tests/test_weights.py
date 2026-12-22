@@ -4,7 +4,8 @@ import pytest
 from helpers import text_of
 from models import Mlp
 
-from moonlet import Params, dot
+from moonlet.ops import dot
+from moonlet.weights import Params
 
 # fmt: off
 

@@ -5,7 +5,7 @@ PYTEST_DONT_REWRITE: pytest would load another `assert` than the file has.
 
 from helpers import fails
 
-from moonlet import silu
+from moonlet.ops import silu
 
 # fmt: off
 

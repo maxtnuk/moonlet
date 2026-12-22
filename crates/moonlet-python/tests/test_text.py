@@ -11,7 +11,8 @@ import llama
 from helpers import text_of
 from models import mlp
 
-from moonlet import _native, build
+from moonlet import _native
+from moonlet.model import build
 
 HERE = Path(__file__).parent
 EXAMPLES = Path(llama.__file__).parent
@@ -34,10 +35,10 @@ def test_always_the_same():
     code = (
         f"import sys; sys.path[:0] = [{str(EXAMPLES)!r}, {str(HERE)!r}]\n"
         "import mixed, moonlet, models, test_axes as t\n"
-        "print(moonlet.build(mixed.net, mixed.SIZES, cfg=mixed.Config(True)).text)\n"
-        "print(moonlet.build(t.two, t.TWO).text)\n"
-        "try: moonlet.build(models.mlp, {'a': 1, 'b': 2}, c=1, d=2)\n"
-        "except moonlet.ModelError as e: print(e)\n"
+        "print(moonlet.model.build(mixed.net, mixed.SIZES, cfg=mixed.Config(True)).text)\n"
+        "print(moonlet.model.build(t.two, t.TWO).text)\n"
+        "try: moonlet.model.build(models.mlp, {'a': 1, 'b': 2}, c=1, d=2)\n"
+        "except moonlet.errors.ModelError as e: print(e)\n"
     )
     out = {
         subprocess.run([sys.executable, "-c", code], env=os.environ | {"PYTHONHASHSEED": str(n)}, capture_output=True, check=True).stdout

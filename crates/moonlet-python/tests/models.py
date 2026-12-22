@@ -1,6 +1,7 @@
 """Weights and functions that the tests of several subjects use."""
 
-from moonlet import Params, Stack, dot, silu
+from moonlet.ops import dot, silu
+from moonlet.weights import Params, Stack
 
 
 class Mlp[hidden, ffn](Params):

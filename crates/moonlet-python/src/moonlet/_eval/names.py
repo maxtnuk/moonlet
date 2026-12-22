@@ -5,9 +5,9 @@ import builtins
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
-from .._errors import near
 from .._source import ADVICE, Reported, made
 from .._text import Axis
+from ..errors import near
 from .part import Part
 from .settings import fixed
 from .values import Frame, Setting, Value

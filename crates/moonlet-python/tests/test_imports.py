@@ -3,9 +3,10 @@
 import pytest
 
 import moonlet
-from moonlet import ModelError, build
+from moonlet.errors import ModelError
+from moonlet.model import build
 
-HEAD = "import importlib\nimport types\nimport moonlet\nfrom moonlet import Params, dot, silu\n"
+HEAD = "import importlib\nimport types\nimport moonlet\nfrom moonlet.ops import dot, silu\nfrom moonlet.weights import Params\n"
 MODEL = "def f[tok](x: {tok}):\n    return silu(x)\n"
 
 
@@ -14,25 +15,25 @@ MODEL = "def f[tok](x: {tok}):\n    return silu(x)\n"
     {
         "in the function": ("def f[tok](x: {tok}):\n    import moonlet.ops as o\n    return o.silu(x)\n", "import cannot be used inside"),
         "import_module": (
-            "def f[tok](x: {tok}):\n    return importlib.import_module('moonlet').silu(x)\n",
+            "def f[tok](x: {tok}):\n    return importlib.import_module('moonlet.ops').silu(x)\n",
             "importlib.import_module cannot be called",
         ),
-        "__import__": ("def f[tok](x: {tok}):\n    return __import__('moonlet').silu(x)\n", "__import__ cannot be called"),
+        "__import__": ("def f[tok](x: {tok}):\n    return __import__('moonlet.ops').ops.silu(x)\n", "__import__ cannot be called"),
         "a module": (
-            "m = importlib.import_module('moonlet')\ndef f[tok](x: {tok}):\n    return m.silu(x)\n",
+            "m = importlib.import_module('moonlet.ops')\ndef f[tok](x: {tok}):\n    return m.silu(x)\n",
             "m comes from an import that",
         ),
-        "a function": ("silu = __import__('moonlet').silu\n" + MODEL, "silu comes from an import that"),
+        "a function": ("silu = __import__('moonlet.ops').ops.silu\n" + MODEL, "silu comes from an import that"),
         "in two steps": (
-            "m = importlib.import_module('moonlet')\ns = m.silu\n" + MODEL.replace("silu", "s"),
+            "m = importlib.import_module('moonlet.ops')\ns = m.silu\n" + MODEL.replace("silu", "s"),
             "s comes from an import that",
         ),
         "in try": (
-            "try:\n    silu = importlib.import_module('moonlet').silu\nexcept ImportError:\n    pass\n" + MODEL,
+            "try:\n    silu = importlib.import_module('moonlet.ops').silu\nexcept ImportError:\n    pass\n" + MODEL,
             "silu comes from an",
         ),
         "in a helper": (
-            "def get(n):\n    return importlib.import_module(n)\nm = get('moonlet')\ndef f[tok](x: {tok}):\n    return m.silu(x)\n",
+            "def get(n):\n    return importlib.import_module(n)\nm = get('moonlet.ops')\ndef f[tok](x: {tok}):\n    return m.silu(x)\n",
             "m comes from an import that",
         ),
         "a module made by hand": (
@@ -63,16 +64,16 @@ def test_refused(written, monkeypatch, lines, says):
 @pytest.mark.parametrize(
     "lines",
     [
-        "from moonlet import *\n" + MODEL,
+        "from moonlet.ops import *\n" + MODEL,
         "import moonlet.ops as o\ndef f[tok](x: {tok}):\n    return o.silu(x)\n",
         "o = moonlet.ops\ndef f[tok](x: {tok}):\n    return o.silu(x)\n",
         "act = silu\n" + MODEL.replace("silu", "act"),
-        "try:\n    from nowhere import silu\nexcept ImportError:\n    from moonlet import silu\n" + MODEL,
+        "try:\n    from nowhere import silu\nexcept ImportError:\n    from moonlet.ops import silu\n" + MODEL,
         "act = {'silu': silu}.get('silu')\n" + MODEL.replace("silu", "act"),
         # it is not used in the model
         "other = importlib.import_module('json')\n" + MODEL,
         # the last line counts
-        "silu = importlib.import_module('moonlet').silu\nfrom moonlet import silu\n" + MODEL,
+        "silu = importlib.import_module('moonlet.ops').silu\nfrom moonlet.ops import silu\n" + MODEL,
         "N = int('2')\ndef f[tok](x: {tok}):\n    for i in range(N):\n        x = silu(x)\n    return x\n",
     ],
 )

@@ -7,7 +7,7 @@ from types import FunctionType
 from typing import Any
 
 from .. import _native
-from .._errors import near
+from ..errors import near
 from ..weights import Params, Stack
 from .files import File, Sources
 from .grammar import is_text, scan

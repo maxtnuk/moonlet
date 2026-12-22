@@ -5,9 +5,9 @@ import dataclasses
 from types import FunctionType
 
 from .. import ops
-from .._errors import ModelError, near
 from .._source import Def, Param, Reported, importer
 from .._text import Renamed, join
+from ..errors import ModelError, near
 from ..weights import Params
 from .part import Part
 from .settings import BUILTINS

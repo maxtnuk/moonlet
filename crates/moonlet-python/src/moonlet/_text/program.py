@@ -5,9 +5,9 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import _native
-from ._errors import ModelError, Place, Problem
-from ._text import Page
+from .. import _native
+from ..errors import ModelError, Place, Problem
+from .page import Page
 
 
 @dataclass(frozen=True)

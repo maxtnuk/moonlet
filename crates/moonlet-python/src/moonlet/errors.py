@@ -6,6 +6,8 @@ import os
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+__all__ = ["ModelError", "Place", "Problem"]
+
 
 @dataclass(frozen=True)
 class Place:

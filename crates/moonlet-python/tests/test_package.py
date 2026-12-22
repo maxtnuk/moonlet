@@ -4,6 +4,7 @@ import ast
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import moonlet
@@ -25,8 +26,16 @@ def test_readme():
         assert r.stdout == out
 
 
+def test_the_package_shows_only_modules():
+    assert {n for n in vars(moonlet) if n[0] != "_"} == {*moonlet.__all__}
+    for name in moonlet.__all__:
+        module = getattr(moonlet, name)
+        assert isinstance(module, types.ModuleType)
+        assert all(hasattr(module, n) for n in module.__all__)
+
+
 # From below to above. Each may import what stands before it.
-PARTS = ["_native", "_errors", "ops, weights", "_source", "_text", "_model", "_eval", "__init__, layers"]
+PARTS = ["_native", "errors", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__"]
 
 
 def test_parts_import_only_what_is_below():

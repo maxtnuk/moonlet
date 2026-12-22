@@ -1,4 +1,6 @@
-from moonlet import Params, build, dot, silu
+from moonlet.model import build
+from moonlet.ops import dot, silu
+from moonlet.weights import Params
 
 
 class Mlp[hidden, ffn](Params):

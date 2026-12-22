@@ -7,7 +7,8 @@ import pytest
 from helpers import body, fails, text_of
 from models import Mlp, mlp
 
-from moonlet import build, dot, silu
+from moonlet.model import build
+from moonlet.ops import dot, silu
 
 # ---------------- calls ----------------
 

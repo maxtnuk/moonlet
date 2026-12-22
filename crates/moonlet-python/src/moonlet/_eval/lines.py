@@ -3,9 +3,9 @@
 import ast
 from typing import Any
 
-from .._errors import ModelError
 from .._source import Reported, Shape, names_of
 from .._text import Mark, Text, join
+from ..errors import ModelError
 from .part import Part
 from .values import UNKNOWN, Frame, Setting, Several, Stacked, Tensor, Unknown, Value, what
 

@@ -7,7 +7,9 @@ import llama
 from helpers import SIZES, body, text_of
 from models import Mlp, Net, mlp, step
 
-from moonlet import Stack, dot, layers, ops
+from moonlet import layers, ops
+from moonlet.ops import dot
+from moonlet.weights import Stack
 
 # ---------------- loops ----------------
 
