@@ -3,7 +3,7 @@
 use super::*;
 use crate::rule::Rule;
 use crate::verify::{join, same_set, Expected, Levels, Line, State, Transfer};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 struct AllReduce(Syntax);
 struct SwitchReduce(Syntax);
@@ -75,40 +75,37 @@ impl Collective for AllReduce {
 
     /// AR4 · AR5.
     fn check(&self, line: &Line, t: &mut Transfer) {
-        let (ins, Some((level, _))) = (line.instr(), line.instr().op.stage()) else { return };
-        let more = line.input(0).is_some_and(|x| same_set(&State::of(x).partial, &State::of(&ins.out.ty).partial));
-        if more {
-            if !line.readers(&ins.out.name).any(|r| r.op.stage().is_some_and(|(l, _)| l == level)) {
-                t.bad(Rule::AR4, format!("the next stage, all_reduce group={level}[…], must read {}, which is still +{level}", ins.out.name));
+        let (ins, Some((level, sets))) = (line.instr(), line.instr().op.stage()) else { return };
+        let mut listed = HashSet::new();
+        if let Some(d) = sets.iter().flatten().find(|d| !listed.insert(**d)) {
+            t.bad(Rule::AR5, format!("a stage must list each device once, so that it is clear with whom it adds, but device {d} is there twice"));
+            return;
+        }
+        let Some(x) = line.input(0) else { return };
+        if same_set(&State::of(x).partial, &State::of(&ins.out.ty).partial) {
+            let next = |r: &&Instr| r.op.stage().is_some_and(|(l, _)| l == level);
+            let what = format!("the next stage, all_reduce group={level}[…], must read {}, which is still +{level}", ins.out.name);
+            if !line.readers(&ins.out.name).any(|r| next(&r)) {
+                t.bad(Rule::AR4, what);
+            } else if let Some(r) = line.readers(&ins.out.name).find(|r| !next(r)) {
+                t.bad(Rule::AR4, format!("{what}, and nothing else may, but {} does: some shares are added already", r.id));
             }
             return;
         }
-        // shares added so far, per device: (device, times)
-        let chain = stages(line);
-        let mut have: HashMap<usize, HashMap<usize, u64>> = chain.iter().copied().flatten().flatten().map(|&d| (d, HashMap::from([(d, 1)]))).collect();
-        for sets in chain {
-            let old = have.clone();
-            for set in sets {
-                let mut sum: HashMap<usize, u64> = HashMap::new();
-                for (d, n) in set.iter().flat_map(|d| &old[d]) {
-                    let s = sum.entry(*d).or_default();
-                    *s = s.saturating_add(*n);
-                }
-                for d in set {
-                    have.insert(*d, sum.clone());
-                }
-            }
+        if replicated(line, x, level).is_some_and(|d| !d.is_empty()) {
+            return; // L9
         }
+        let chain = stages(line);
+        let have = shares(&chain, chain.iter().copied().flatten().flatten().map(|d| (*d, *d)));
         let mut wrong: Vec<_> = have.iter().filter(|(_, h)| h.len() != have.len() || h.values().any(|n| *n != 1)).map(|(d, _)| *d).collect();
         wrong.sort_unstable();
         if let Some(d) = wrong.first() {
-            let mut h: Vec<_> = have[d].iter().map(|(d, n)| format!("device {d} × {n}")).collect();
-            h.sort();
+            let h = have[d].iter().map(|(d, n)| format!("device {d} × {n}"));
             t.bad(Rule::AR5, format!("after all stages, each of the {} devices listed must contribute exactly once, but device {d} has {}", have.len(), join(h)));
         }
     }
 
-    /// L7 · L8.
+    /// L7 · L8 · L9.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
         op.level().into_iter().for_each(|l| line.inner_first(l, t));
@@ -121,11 +118,72 @@ impl Collective for AllReduce {
         if last {
             let seen: HashSet<usize> = stages(line).into_iter().flatten().flatten().copied().collect();
             let missing: Vec<_> = (0..n).filter(|d| !seen.contains(d)).collect();
-            if !missing.is_empty() {
+            if missing.is_empty() {
+                parts_once(line, level, n, t);
+            } else {
                 t.bad(Rule::L7, format!("stage groups must contain all devices of {level}, {n} in number; missing {}", join(missing)));
             }
         }
     }
+}
+
+/// The digits of `level` over which `x` is not a partial sum, if it is one over others. `None` if the level does not exist.
+fn replicated(line: &Line, x: &Type, level: &Name) -> Option<Vec<Digit>> {
+    let partial = partial(x, level);
+    let parts = &line.levels().level(level)?.parts;
+    let digits = parts.iter().map(|n| Digit { level: level.clone(), part: Some(*n) });
+    Some(if partial.iter().any(|d| d.part.is_none()) { vec![] } else { digits.filter(|d| !partial.contains(d)).collect() })
+}
+
+/// L9, after the last stage. If only some digits of a level are partial, devices that differ in the other ones hold the same part of
+/// the sum. So the parts are counted, and not the devices.
+fn parts_once(line: &Line, level: &Name, n: usize, t: &mut Transfer) {
+    let (Some(x), Some(l)) = (line.input(0), line.levels().level(level)) else { return };
+    let Some(same) = replicated(line, x, level).filter(|d| !d.is_empty()) else { return };
+    if n == 0 || l.parts.iter().try_fold(1usize, |a, b| a.checked_mul(*b)) != Some(n) {
+        return; // SP1
+    }
+    let (partial, owner) = (partial(x, level), &x.owner);
+    // the index of a device on every digit, most significant first
+    let index = |device: usize| {
+        let mut step = n;
+        l.parts.iter().map(move |p| {
+            step /= p;
+            (Digit { level: level.clone(), part: Some(*p) }, device / step % p, *p)
+        })
+    };
+    let part = |device| index(device).filter(|(d, _, _)| partial.contains(d)).fold(0, |k, (_, i, n)| k * n + i);
+    let holds = |device| index(device).all(|(d, i, _)| owner.iter().all(|c| c.digit != d || c.index == i));
+    let count = part(n - 1) + 1;
+    // what a device without the value would add is not a part
+    let have = shares(&stages(line), (0..n).map(|d| (d, if holds(d) { part(d) } else { count })));
+    let right = |h: &BTreeMap<usize, u64>| h.len() == count && h.iter().all(|(k, n)| *k < count && *n == 1);
+    if let Some(d) = (0..n).find(|d| holds(*d) && !right(&have[d])) {
+        let h = have[&d].iter().map(|(k, n)| if *k < count { format!("part {k} × {n}") } else { format!("{n} × nothing, from devices without the value") });
+        t.bad(
+            Rule::L9,
+            format!("{level} is partial only over {}, so devices that differ in {} hold the same one of its {count} parts. After all stages every device must have each part exactly once, but device {d} has {}", join(&partial), join(&same), join(h)),
+        );
+    }
+}
+
+/// What every device has after the stages of `chain`: how many times it has each share. `start` is the share of each device.
+fn shares(chain: &[&[Vec<usize>]], start: impl Iterator<Item = (usize, usize)>) -> HashMap<usize, BTreeMap<usize, u64>> {
+    let mut have: HashMap<_, _> = start.map(|(d, share)| (d, BTreeMap::from([(share, 1u64)]))).collect();
+    for sets in chain {
+        let old = have.clone();
+        for set in *sets {
+            let mut sum = BTreeMap::new();
+            for (share, n) in set.iter().filter_map(|d| old.get(d)).flatten() {
+                let s: &mut u64 = sum.entry(*share).or_default();
+                *s = s.saturating_add(*n);
+            }
+            for d in set {
+                have.insert(*d, sum.clone());
+            }
+        }
+    }
+    have
 }
 
 /// The groups of the stages within a level that lead up to a line, first stage first.
@@ -223,7 +281,7 @@ impl Collective for AllGather {
         Party::Pieces(level_and_axis(op).map_or(vec![], |(level, axis)| split_in(inputs[0], axis, level)))
     }
 
-    /// L6.
+    /// L6, and what is open in AG5.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
         let (Some((level, axis)), Some(order), Some(x)) = (level_and_axis(op), op.order(), line.input(0)) else { return };
@@ -232,8 +290,14 @@ impl Collective for AllGather {
         if hit.is_empty() {
             return; // AG1
         }
-        if let Some(n) = line.levels().product(hit).filter(|n| *n != order.len()) {
+        if let Some(n) = line.levels().product(hit.iter().copied()).filter(|n| *n != order.len()) {
             t.bad(Rule::L6, format!("the length of order must be the number of devices in the group, {n}, found {}", order.len()));
+        }
+        // the devices of a group are counted in the order of the split line
+        let parts = line.levels().level(level).map_or(&[][..], |l| &l.parts);
+        let places: Vec<_> = hit.iter().filter_map(|d| parts.iter().position(|p| Some(*p) == d.part)).collect();
+        if !places.is_sorted() && order.is_sorted() {
+            t.open(Rule::AG5, format!("gathers several digits ({}) that are not in the order of the split line, so device k of the group does not hold piece k, but order is in number order (SPEC 6.6)", join(&hit)));
         }
     }
 }

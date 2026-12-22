@@ -10,6 +10,7 @@ f7-load-drop	hidden-chip	-chip:ld1 chip:m1	F7	T	a load is missing
 f8-after-drop	hidden-chip	nvswitch:ar1	F8	T	after is missing
 f8-after-drop-one	ops-kv-g	chip:m3	F8	T	one of two after entries is missing
 n1-digit-twice	hidden-chip	chip:ld1	N1	T	chip splits two axes at once
+n1-level-and-digit	ops-kv-g	chip:ld4	N1	T	chip and a digit of it split one axis
 n2-size	hidden-chip	nvswitch:ar1	N2	T	the same axis has different sizes on different lines
 n4-caret-split	ops-kv-g	chip:m2	N4	T	a digit that splits an axis is marked ^
 n6-pad-note	ffn-chip-3	chip:m1	N6	T	the padding value in the type changes along the way
@@ -60,6 +61,8 @@ pd1-again	ffn-chip-3	+chip:pd2 chip:m1	PD1	T	pads an axis that is already padded
 pd5-split-whole	ffn-chip-3	chip:pd1 chip:m1	PD5	T	a whole, unpadded axis becomes split at a pad
 ar3-op	hidden-chip	nvswitch:ar1	AR3	T	reduces a partial sum with max
 ar4-stage-open	stage-2	pcie:ar2	AR4	T	a value between stages is read by an all_reduce that is not a stage (adds the same shares twice)
+ar4-stage-two-readers	stage-2	+pcie:ar3	AR4	T	a value between stages is read by the next stage, and also by an all_reduce that is not one
+ar5-stage-device-twice	stage-2	pcie:ar2	AR5	T	devices 0 and 2 are in two groups of one stage
 ag1-axis	ffn-chip-3	nvswitch:ag1	AG1	T	gathers an axis that is not split
 ag2-still-split	ffn-chip-node	nvswitch:ag2	AG2	T	gathered, but the output is still split
 sd2-shape	pp-node2	ib:sd1@1	SD2	T	the shape changes in a send
@@ -71,6 +74,7 @@ l5-wrong-file	ops-kv-g	-nvswitch:ar1 +ib:ar1 ib:ar2	L5	L	a sum across chips is p
 l6-order-short	ffn-chip-3	nvswitch:ag1	L6	L	order names two devices only; 18 also divides by 2, so the program alone looks fine
 ar5-stage-groups	stage-2	pcie:ar2	AR5	T	the second stage has the same groups as the first
 l7-stage-short	stage-2	nvlink:ar1 -pcie:ar2	L7	L	devices 2 and 3 never appear in the stage groups
+l9-stage-part	ops-kv-g	+chip:m6 +nvswitch:ar2	L9	L	chips 0 and 1 hold the same part of the sum, so all parts are added twice
 l5-wrong-switch	ops-innet	-sw.node:nr1 sw.pod:nr2 +sw.pod:nr1	L5	L	the sum across chips is placed in the switch that connects nodes
 l8-outer-first	ops-kv-g	ib:ar2 nvswitch:ar1 chip:e12	L8	L	reduces the outer level first; the sum is the same
 v-op	ops-kv-g	chip:e11	-	V	mul instead of add

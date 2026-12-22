@@ -12,7 +12,7 @@ mod topology;
 pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
 pub use line::Line;
-pub(crate) use state::{join, same_set};
+pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Transfer};
 
 use crate::ops::{Attr, Fate, Kind};
@@ -333,7 +333,7 @@ impl<'a> Checker<'a> {
                 Placement::Full => used.clone(),
                 Placement::Marks(m) => m.iter().filter(|m| m.kind == MarkKind::Replicated).map(|m| &m.digit).collect(),
             };
-            let wrong: Vec<_> = copied.iter().filter(|d| used.contains(d)).collect();
+            let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| overlap(u, d))).collect();
             if !wrong.is_empty() {
                 self.bad(i, Rule::N4, format!("{} is split or partial here, so it must not be marked ^: {}", join(wrong), out.ty));
                 continue;
