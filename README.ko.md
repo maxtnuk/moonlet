@@ -65,7 +65,7 @@ True
 
 ## 설치
 
-[Rust](https://rustup.rs) 1.85 이상이 필요하다. Moonlet 은 crates.io 에 없으니 이 저장소를 받아 그 폴더에서 설치한다.
+[Rust](https://rustup.rs) 1.100 이상이 필요하다. `rustup` 이 맞는 버전을 알아서 받는다. Moonlet 은 crates.io 에 없으니 이 저장소를 받아 그 폴더에서 설치한다.
 
 ```bash
 cargo install --locked --path crates/tools   # puts moonlet on your PATH

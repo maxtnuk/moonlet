@@ -417,10 +417,8 @@ fn statement(i: &mut In) -> Res<StatementKind> {
     let names = if yes(i, "(")? { list(i, ")", |i| name("a name").parse_next(i))? } else { separated(i, ",", |i| name("'name = value' or return").parse_next(i))? };
     let ty = if names.len() == 1 && yes(i, ":")? { Some(ty(i)?) } else { None };
     need("=").parse_next(i)?;
-    if let [x] = &names[..] {
-        if let Some(s) = opt(|i: &mut In| stack(i, x)).parse_next(i)? {
-            return Ok(s);
-        }
+    if let [x] = &names[..] && let Some(s) = opt(|i: &mut In| stack(i, x)).parse_next(i)? {
+        return Ok(s);
     }
     Ok(StatementKind::Let { names, ty, value: value("a value").parse_next(i)? })
 }

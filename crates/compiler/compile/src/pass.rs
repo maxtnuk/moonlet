@@ -145,10 +145,8 @@ impl Sealed for Flat {
                 if let Some(n) = reads(&s.compute).into_iter().find(|n| !known.contains(n)) {
                     return Err(format!("{}: '{s}' reads {n}, which is not there", f.name));
                 }
-                if let Compute::Repeat { function, .. } = &s.compute {
-                    if !functions.contains(function.as_str()) {
-                        return Err(format!("{} repeats {function}, which has to come before it", f.name));
-                    }
+                if let Compute::Repeat { function, .. } = &s.compute && !functions.contains(function.as_str()) {
+                    return Err(format!("{} repeats {function}, which has to come before it", f.name));
                 }
                 for o in &s.outputs {
                     if !known.insert(&o.name) {

@@ -147,10 +147,8 @@ pub(crate) fn settle(placement: &Placement, plan: &Plan, links: &Links, function
             }
             let send = Send { value: r.value, layer: r.layer, from, to };
             let level = plan.digits[plan.hops(from, to)[0].0].level;
-            if let Err(why) = links.usable(plan, level) {
-                if unusable.insert(level) {
-                    problems.push(at(o, why).help("the layers next to each other are on different devices of this level, so it needs links"));
-                }
+            if let Err(why) = links.usable(plan, level) && unusable.insert(level) {
+                problems.push(at(o, why).help("the layers next to each other are on different devices of this level, so it needs links"));
             }
             body.sends.push(send);
         }

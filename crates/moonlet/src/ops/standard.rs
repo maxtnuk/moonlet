@@ -69,10 +69,8 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
             if !want.same_shape(&ss) {
                 t.bad(Rule::RA1, format!("the sum of squares must have the type of x without {over}, {want}, found {ss}"));
             }
-            if let Size::Exact(k) | Size::Padded { actual: k, .. } = size {
-                if k as u64 != n {
-                    t.bad(Rule::RA3, format!("n must be the actual size of {over}, {k}, found {n}"));
-                }
+            if let Size::Exact(k) | Size::Padded { actual: k, .. } = size && k as u64 != n {
+                t.bad(Rule::RA3, format!("n must be the actual size of {over}, {k}, found {n}"));
             }
         }
     }

@@ -1,0 +1,6 @@
+# The Rust that cargo uses in this folder. rustup installs it by itself.
+# To change it, change rust-version in Cargo.toml and examples/*/Cargo.toml too; a test compares them.
+[toolchain]
+channel = "1.100"
+profile = "minimal"
+components = ["clippy", "rust-src"]

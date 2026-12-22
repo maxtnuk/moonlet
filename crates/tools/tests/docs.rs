@@ -186,3 +186,16 @@ fn links_lead_somewhere() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The version of Rust is written in several places, because `cargo`, `rustup` and people each read another one.
+#[test]
+fn one_version_of_rust() {
+    let version = env!("CARGO_PKG_RUST_VERSION");
+    let root = root();
+    let mut places = vec![(root.join("rust-toolchain.toml"), format!("channel = \"{version}\""))];
+    places.extend(files(&root.join("examples"), &["Cargo.toml"]).into_iter().map(|p| (p, format!("rust-version = \"{version}\""))));
+    places.extend(["README.md", "README.ko.md", "crates/frontend/python/README.md"].map(|p| (root.join(p), format!("[Rust](https://rustup.rs) {version} "))));
+    for (file, says) in places {
+        assert!(read(&file).contains(&says), "{} must say: {says}", file.display());
+    }
+}
