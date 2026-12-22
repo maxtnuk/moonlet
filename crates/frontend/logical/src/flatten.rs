@@ -239,6 +239,11 @@ fn walk<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a Expr)) {
     }
 }
 
+/// A size that is not a number, for a message.
+fn quoted(symbol: &str) -> String {
+    format!("'{}'", crate::reading::short(symbol))
+}
+
 /// The functions that a function calls.
 fn calls(g: &Function) -> Vec<&str> {
     let mut all = vec![];
@@ -342,7 +347,10 @@ impl<'a> Checker<'a> {
                         match &d.size {
                             DimSize::Known(n) => drop(self.size(&d.axis, a, *n)),
                             DimSize::Symbolic(s) if !self.sizes.contains_key(a) && self.symbolic.insert(a.to_string()) => self.flat.symbolic.push((a.to_string(), s.clone())),
-                            DimSize::Symbolic(_) => drop(self.report(Problem::error(d.axis.pos, format!("the axis {a} has two sizes")), &[])),
+                            DimSize::Symbolic(s) => {
+                                let before = self.sizes.get(a).map_or_else(|| self.symbol(a), |n| n.to_string());
+                                self.two_sizes(d.axis.pos, a, &before, &quoted(s));
+                            }
                         }
                     }
                 }
@@ -408,14 +416,26 @@ impl<'a> Checker<'a> {
     fn size(&mut self, at: &Ident, axis: &str, n: usize) -> Res<()> {
         match self.sizes.get(axis) {
             _ if n == 0 => Err(self.report(Problem::error(at.pos, "a size has to be at least 1"), &[])),
-            Some(m) if *m != n => Err(self.report(Problem::error(at.pos, format!("the axis {axis} has two sizes: {m} and {n}")).help("write the size once, in a dim line"), &[])),
-            None if self.symbolic.contains(axis) => Err(self.report(Problem::error(at.pos, format!("the axis {axis} has two sizes: {n}, and one that is not a number")), &[])),
+            Some(m) if *m != n => Err(self.two_sizes(at.pos, axis, &m.to_string(), &n.to_string())),
+            None if self.symbolic.contains(axis) => Err(self.two_sizes(at.pos, axis, &self.symbol(axis), &n.to_string())),
             Some(_) => Ok(()),
             None => {
                 self.sizes.insert(axis.to_string(), n);
                 Ok(())
             }
         }
+    }
+    /// In the order of the file.
+    fn two_sizes(&mut self, pos: Pos, axis: &str, before: &str, now: &str) -> Reported {
+        let mut p = Problem::error(pos, format!("the axis {axis} has two sizes: {before} and {now}")).help("write the size once, in a dim line");
+        if let Some(s) = [before, now].into_iter().find(|s| s.starts_with('\'')) {
+            p = p.help(format!("{s} stands for a size that is not known"));
+        }
+        self.report(p, &[])
+    }
+    /// What the dim line of an axis says in place of a number: `'R'`.
+    fn symbol(&self, axis: &str) -> String {
+        quoted(self.flat.symbolic.iter().find(|(a, _)| a == axis).map_or("", |(_, s)| s))
     }
     fn known(&self, axis: &str) -> bool {
         self.sizes.contains_key(axis) || self.symbolic.contains(axis)
@@ -505,6 +525,10 @@ impl<'a> Checker<'a> {
     fn range(&mut self, l: &Layers, sc: &Scope) -> Res<(usize, usize)> {
         let axis = sc.axis(&l.axis);
         let Some(&n) = self.sizes.get(&axis) else {
+            if self.symbolic.contains(&axis) {
+                let p = Problem::error(l.axis.pos, format!("the number of layers is not known: the size of {axis} is {}, which is not a number", self.symbol(&axis)));
+                return Err(self.report(p.help(format!("write a number in the dim line of {axis}")), &sc.calls));
+            }
             let all: Vec<String> = self.sizes.keys().cloned().collect();
             return Err(self.unknown(&sc.calls, l.axis.pos, format!("the number of layers is not known: the axis {axis} has no size"), &axis, all.iter().map(|x| x.as_str())));
         };

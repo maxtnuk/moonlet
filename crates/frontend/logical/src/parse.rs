@@ -10,7 +10,7 @@ use crate::syntax::*;
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
-use winnow::stream::Location;
+use winnow::stream::{Location, LocatingSlice};
 use winnow::token::{literal, take_while};
 
 /// The deepest nesting of brackets.
@@ -29,8 +29,20 @@ fn word<'a>(w: &'static str) -> impl Parser<In<'a>, (), ErrMode<Fail>> {
     raw.verify(move |s: &str| s == w).void()
 }
 
+/// The help for a name that begins with a digit.
+const NAMES: &str = "a name begins with a letter or _";
+
+/// What comes next, if it begins with a digit but is not a number: `2nd`.
+fn digit_first<'a>(i: &mut In<'a>) -> Res<Option<&'a str>> {
+    let s = peek(opt(letters)).parse_next(i)?;
+    Ok(s.filter(|s| s.starts_with(|c: char| c.is_ascii_digit()) && s.parse::<f64>().is_err()))
+}
+
 fn ident(i: &mut In) -> Res<Ident> {
     let at = i.current_token_start();
+    if let Some(s) = digit_first(i)? {
+        return Err(ErrMode::Backtrack(Fail { at, why: Why::Not(format!("'{}' cannot be a name, because it begins with a digit", short(s)), NAMES) }));
+    }
     let s = raw.parse_next(i)?;
     if s.chars().count() > MAX_NAME {
         return not(at, format!("this name is longer than {MAX_NAME} characters"), "");
@@ -56,7 +68,10 @@ fn decimal(i: &mut In) -> Res<Decimal> {
     let at = i.current_token_start();
     let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
     let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_alphanumeric() || first(c)), space).verify(|s: &str| s.starts_with(first)).parse_next(i)?;
-    s.parse().or_else(|e: String| not(at, e, "a number is written like 1e-5 or 0.5"))
+    s.parse().or_else(|e: String| match digit_first(&mut LocatingSlice::new(s)) {
+        Ok(Some(word)) if word.len() == s.len() => not(at, format!("'{}' is not a number, and it cannot be a name, because it begins with a digit", short(s)), NAMES),
+        _ => not(at, e, "a number is written like 1e-5 or 0.5"),
+    })
 }
 
 fn size(i: &mut In) -> Res<usize> {
@@ -158,6 +173,9 @@ fn postfix(i: &mut In) -> Res<Expr> {
         }
         let axis = opt(terminated(ident, t("="))).parse_next(i)?;
         let of = Box::new(a);
+        if axis.is_some() && digit_first(i)?.is_some() {
+            cut_err(ident).parse_next(i)?;
+        }
         if let (Some(axis), Some(index)) = (&axis, opt(number).parse_next(i)?) {
             need("]").parse_next(i)?;
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });
@@ -539,17 +557,29 @@ fn lines(text: &str, problems: &mut Vec<Problem>) -> (Vec<Line>, Vec<String>) {
 
 /// Reads a whole line with `item`.
 fn read_line<'a, T>(text: &'a str, line: &Line, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
-    read(text, line.start, line.end, item, |rest| guess(rest, &text[line.start..line.end]))
+    let whole = &text[line.start..line.end];
+    read(text, line.start, line.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
+        // where reading stopped says nothing about it
+        Some(word) => Problem::error(Pos::at(line.start), format!("there are no {word} lines: a model is one file")).help("write the functions and params of the other file here"),
+        None => p,
+    })
+}
+
+/// The first word of a line that was meant to bring in another file. A function or a value can have such a name too.
+fn import(line: &str) -> Option<&str> {
+    let end = line.find(|c| !Ident::allows(c)).unwrap_or(line.len());
+    let (word, rest) = line.split_at(end);
+    let other = rest.trim_start().starts_with(['(', '=', ',', ':']);
+    (matches!(word, "use" | "import" | "from" | "include") && !other).then_some(word)
 }
 
 /// What someone probably wanted who wrote `rest` where it cannot be read.
 fn guess(rest: &str, line: &str) -> &'static str {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {
-        _ if matches!(first, "use" | "import" | "from" | "include") => "a model is one file, so there is no way to import another one",
         _ if first == "def" => "a function starts with its name: mlp(x, p):",
         Some('-' | '/') => "there is no subtraction, division or constant yet",
-        Some(c) if c.is_ascii_digit() => "there are no constants yet; a name cannot start with a digit",
+        Some(c) if c.is_ascii_digit() => "a number cannot stand here, because there are no constants yet",
         Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over",
         _ => "",
     }

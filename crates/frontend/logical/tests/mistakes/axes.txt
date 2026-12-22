@@ -46,13 +46,43 @@ f(x : {tok, hidden:8}):
 --- a symbol for an axis that has a size
 dim tok:8, req:4
 dim req : R
-#   ^ the axis req has two sizes
+#   ^ the axis req has two sizes: 4 and 'R'
+#   help: write the size once, in a dim line
+#   help: 'R' stands for a size that is not known
 f(x : {tok, req}):
   return silu(x)
 
 --- a size for an axis that has a symbol
 dim tok:8, n : N
 dim n:3
-#   ^ the axis n has two sizes: 3, and one that is not a number
+#   ^ the axis n has two sizes: 'N' and 3
+#   help: write the size once, in a dim line
+#   help: 'N' stands for a size that is not known
 f(x : {tok}):
   return silu(x)
+
+--- two symbols for an axis
+dim tok:8, n : N
+dim n : the number of requests in this batch
+#   ^ the axis n has two sizes: 'N' and 'the number of requests i…'
+#   help: write the size once, in a dim line
+#   help: 'N' stands for a size that is not known
+f(x : {tok}):
+  return silu(x)
+
+--- a symbol for an axis that has a size in a type
+dim tok:8, req : R
+f(x : {tok, req:4}):
+#           ^ the axis req has two sizes: 'R' and 4
+#           help: write the size once, in a dim line
+#           help: 'R' stands for a size that is not known
+  return silu(x)
+
+--- a symbol for the number of layers
+dim tok:8, n : N
+g(x, w):
+  return x * w
+f(x : {tok}, w : {n, tok}):
+  return repeat g over n (x ; w)
+#                      ^ the number of layers is not known: the size of n is 'N', which is not a number
+#                      help: write a number in the dim line of n
