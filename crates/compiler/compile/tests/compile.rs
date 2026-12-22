@@ -134,9 +134,9 @@ op sort x{*, over} → {*, over} whole over
 
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, hidden:6}
-  chip:e1: sort x[tok/chip, hidden] over=hidden → y.s : {tok:8/chip, hidden:6}  after(chip:ld1)
-  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1 2 3] → y : {tok:8, hidden:6} ^  after(chip:e1)
-  return y
+  chip:e1: sort x[tok/chip, hidden] over=hidden → f.s : {tok:8/chip, hidden:6}  after(chip:ld1)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1 2 3] → f : {tok:8, hidden:6} ^  after(chip:e1)
+  return f
 ";
     assert_eq!(system(with_sort("  chip: tok\n")).to_string(), want);
     let mut wide = with_sort("  chip: hidden\n");
@@ -161,9 +161,9 @@ fn an_instruction_in_parts() {
         (cx, model)
     };
     let s = system(with(false, 8)).to_string();
-    let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → y.all.p : {tok:4} +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce y.all.p group=chip op=sum → y.all : {tok:4} ^  after(chip:e1)
-  chip:e2: divide_by x[tok, hidden/chip], y.all[tok] over=hidden n=8 → y.s : {tok:4, hidden:8/chip}  after(chip:ld1, nvswitch:ar1)
+    let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} ^  after(chip:e1)
+  chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden n=8 → f.s : {tok:4, hidden:8/chip}  after(chip:ld1, nvswitch:ar1)
 ";
     assert!(s.contains(want), "{s}");
     assert!(system(with(true, 6)).to_string().contains("over=hidden n=6 →"));
@@ -320,16 +320,16 @@ fn layers() {
   chip:e2@0: mul a@0[t/chip, h], all[h] → layer@0 : {t:8/chip, h:4}  after(chip:e1@0, chip:ld2)
   chip:e1@1: mul layer@0[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4}  after(chip:e2@0, chip:ld1@1)
   chip:e2@1: mul a@1[t/chip, h], all[h] → layer@1 : {t:8/chip, h:4}  after(chip:e1@1, chip:ld2)
-  chip:e2: add layer@1[t/chip, h], first[t/chip, h] → z.s : {t:8/chip, h:4}  after(chip:e2@1, chip:e1)
-  nvswitch:ag1: all_gather z.s group=chip axis=t order=[0 1 2 3] → z : {t:8, h:4} ^  after(chip:e2)
-  return z
+  chip:e2: add layer@1[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4}  after(chip:e2@1, chip:e1)
+  nvswitch:ag1: all_gather f.s group=chip axis=t order=[0 1 2 3] → f : {t:8, h:4} ^  after(chip:e2)
+  return f
 ";
     assert_eq!(s.split("program\n").nth(1).unwrap(), want);
 
     // the layers give back what they get
     let nothing = model.replace("return a * all", "return x");
     let s = system(four_chips(&nothing, "  chip: t\n")).to_string();
-    assert!(s.contains("chip:e2: add first[t/chip, h], first[t/chip, h] → z.s : {t:8/chip, h:4}  after(chip:e1)"), "{s}");
+    assert!(s.contains("chip:e2: add first[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4}  after(chip:e1)"), "{s}");
 
     // each layer has its own entry of w, so it cannot be read as a whole
     let both = model.replace("return z", "return softmax(w, over=n)");
@@ -464,6 +464,51 @@ fn wrong_passes_are_named() {
     assert!(matches!(&e, Failure::Wrong { pass, .. } if pass == "break"), "{e}");
 }
 
+/// Whatever the placement divides, the result has the name of the function.
+#[test]
+fn the_name_of_the_result() {
+    const STEP: &str = "step(x : {t:8, h:4}, w : {h}):\n  return silu(x) * w\n\n";
+    let result = |model: &str, lines: &str| system(four_chips(model, lines)).returns.to_string();
+    let named = |f: &str, body: &str| format!("{STEP}f({f} : {{t:8, h:4}}, v : {{n:4, h}}):\n{body}");
+    let layers = named("x", "  return repeat step over n (x ; v)\n");
+    for (model, name) in [
+        ("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n".to_string(), "f"),
+        (layers.clone(), "f"),
+        (named("x", "  y = repeat step over n (x ; v)\n  return repeat step over n (y ; v)\n"), "f"),
+        // something else reads it under the name that it has in the model
+        (named("x", "  y = repeat step over n (x ; v)\n  z = silu(y)\n  return y\n"), "f"),
+        (named("x", "  all = step(shift(all, n, +1, fill=x), v)\n  y = all[n=3]\n  z = all[n=3]\n  u = silu(z)\n  return y\n"), "f"),
+        // another value of the model has the name
+        (named("x", "  f = silu(x)\n  y = repeat step over n (f ; v)\n  return y + f\n"), "f"),
+        // an input has it, and its name comes from outside
+        (named("f", "  return repeat step over n (f ; v)\n"), "f_2"),
+        // the layers give back what they get
+        (named("x", "  y = silu(x)\n  return repeat step over n (y ; v)\n").replace("return silu(x) * w", "return x"), "f"),
+    ] {
+        let mut placements = vec!["", "  chip: t\n", "  chip: h\n"];
+        if model.contains("v :") && !model.contains("return x\n") {
+            placements.push("  chip: n\n");
+        }
+        for lines in placements {
+            assert_eq!(result(&model, lines), name, "{lines}{model}");
+        }
+    }
+    // only the last layer is called like that, and the two values that change names do not mix
+    let s = system(four_chips(&layers, "")).to_string();
+    assert!(s.contains("→ step@2 : ") && !s.contains("step@3 : ") && s.contains("chip:e2@3: mul silu@3[t, h], v@3[h] → f : "), "{s}");
+    let s = system(four_chips(&named("x", "  f = silu(x)\n  y = f * f\n  return y\n"), "")).to_string();
+    assert!(s.contains("silu x[t, h] → y : ") && s.contains("mul y[t, h], y[t, h] → f : "), "{s}");
+    let s = system(four_chips(&named("x", "  f = rmsnorm(x, over=h)\n  y = f * rmsnorm(f, over=h)\n  return y\n"), "  chip: h\n")).to_string();
+    assert!(s.contains("→ y.ss.p : ") && s.contains(", y.ss[t] over=h ") && !s.contains("f.ss"), "{s}");
+
+    // an input that is returned keeps its name. If it is divided, no name is left for the whole value
+    for body in ["  y = silu(x)\n  return x\n", "  return repeat step over n (x ; v)\n"] {
+        let model = named("x", body).replace("return silu(x) * w", "return x");
+        assert_eq!(result(&model, ""), "x");
+        assert!(refused(four_chips(&model, "  chip: t\n")).contains("f returns its input x, which is divided"));
+    }
+}
+
 /// The text for people says for every value how it is divided, and which rule says so.
 #[test]
 fn divided_text() {
@@ -477,7 +522,7 @@ fn divided_text() {
         assert_eq!(done.ir.to_string(), text(&root().join(format!("tests/systems/{name}.divided"))));
     }
     let Ir::Divided(d) = done.ir else { unreachable!() };
-    let y = d.values("product").unwrap().into_iter().find(|(n, _)| *n == "y").unwrap();
+    let y = d.values("product").unwrap().into_iter().find(|(n, _)| *n == "product").unwrap();
     assert_eq!(y.1.to_string(), "{tok:8, ffn:16} ^");
 }
 

@@ -10,13 +10,13 @@ product
       input: the placement divides ffn over pod, hidden over node·chip
       4 entries of hidden do not make 6 equal pieces: every device loads all of them, adds zeros up to 6, and keeps its piece
       16 entries of ffn do not make 3 equal pieces: every device loads all of them, adds zeros up to 18, and keeps its piece
-  y : {tok:8, ffn:16▹18{0}/pod} ^node ^chip
+  product : {tok:8, ffn:16▹18{0}/pod} ^node ^chip
       matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn/pod] contract=hidden
       ffn stays divided over pod, as in W
       hidden is summed away but divided, so each device has a part of the sum (+node·chip): all_reduce over chip, then node (the inner level first)
-  y is returned, so it has to be whole: all_gather of ffn over pod
+  product is returned, so it has to be whole: all_gather of ffn over pod
   ffn is padded in it, and the added cells do not belong to the result: trim
-  return y
+  return product
 
 links (stages: devices that are joined by faster links make their sums first)
   pod: ib bw=25

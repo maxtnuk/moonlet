@@ -45,6 +45,8 @@ pub(super) struct Linker<'a> {
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
     sent: HashMap<(ValueName, usize), Made>,
+    /// What makes the value that is returned: the line, which of its results, the function and the layer. `None` if it is an input.
+    result: Option<(usize, usize, FunctionId, Option<usize>)>,
 }
 
 impl<'a> Linker<'a> {
@@ -84,7 +86,8 @@ impl<'a> Linker<'a> {
                 sum.insert(l.id.0, start + l.id.1);
             }
         }
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new() };
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None };
+        l.result = l.origin(l.templates[TOP].returned);
         for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
             let (name, _) = l.source(s);
             let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer };
@@ -95,6 +98,38 @@ impl<'a> Linker<'a> {
             l.sent.insert((name, s.to), (to, InstrRef { section: None, binary, id }));
         }
         l
+    }
+
+    /// The line that makes a value of the function that is placed.
+    fn origin(&self, mut s: Source) -> Option<(usize, usize, FunctionId, Option<usize>)> {
+        loop {
+            s = match s {
+                Source::Input(_) => return None,
+                Source::Line(l, k) => return Some((l, k, TOP, None)),
+                Source::Last(f) => {
+                    let call = &self.calls[&f];
+                    // a layer can give back what it gets
+                    let v = match self.templates[f].returned {
+                        Source::Line(l, k) => return Some((l, k, f, Some(call.layers - 1))),
+                        Source::Input(v) if v.index() == 0 => call.first,
+                        Source::Input(v) => match call.others[v.index() - 1] {
+                            Argument::Shared(v) => v,
+                            Argument::Entry(_) => return None,
+                        },
+                        Source::Last(_) => unreachable!("there are no layers inside of layers"),
+                    };
+                    self.templates[TOP].from[&v]
+                }
+            }
+        }
+    }
+
+    /// The name of what a line makes. The result of the program has one that does not say which layer made it.
+    fn name(&self, line: usize, result: usize, f: FunctionId, layer: Option<usize>) -> ValueName {
+        if self.result == Some((line, result, f, layer)) {
+            return local(&self.ir.bodies[TOP].values[self.ir.bodies[TOP].returned].name);
+        }
+        ValueName { layer, ..self.templates[f].lines[line].makes[result].0.clone() }
     }
 
     /// All that is to be written, in the order of the text.
@@ -116,9 +151,9 @@ impl<'a> Linker<'a> {
             Job::Sends => self.ir.bodies[TOP].sends.iter().map(|s| self.send(s)).collect(),
             Job::Lines(a, b) => {
                 let t = &self.templates[TOP];
-                t.lines[a..b].iter().zip(&t.groups[a..b]).map(|(l, g)| self.line(l, TOP, None, *g)).collect()
+                (a..b).map(|l| self.line(l, TOP, None, t.groups[l])).collect()
             }
-            Job::Layer(f, layer) => self.templates[f].lines.iter().map(|l| self.line(l, f, Some(layer), self.calls[&f].groups[layer])).collect(),
+            Job::Layer(f, layer) => (0..self.templates[f].lines.len()).map(|l| self.line(l, f, Some(layer), self.calls[&f].groups[layer])).collect(),
         }
     }
 
@@ -203,7 +238,8 @@ impl<'a> Linker<'a> {
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })
     }
 
-    fn line(&self, l: &Line, f: FunctionId, layer: Option<usize>, group: Option<usize>) -> Placed {
+    fn line(&self, line: usize, f: FunctionId, layer: Option<usize>, group: Option<usize>) -> Placed {
+        let l = &self.templates[f].lines[line];
         let mut op = l.op.clone();
         let mut after: Vec<InstrRef> = vec![];
         for (x, s) in op.operands_mut().iter_mut().zip(&l.reads) {
@@ -214,7 +250,7 @@ impl<'a> Linker<'a> {
             }
         }
         let owner = self.ir.plan.owner(group);
-        let mut outs = l.makes.iter().map(|(n, ty)| Value { name: ValueName { layer, ..n.clone() }, ty: Type { owner: owner.clone(), ..ty.clone() } });
+        let mut outs = l.makes.iter().enumerate().map(|(k, (_, ty))| Value { name: self.name(line, k, f, layer), ty: Type { owner: owner.clone(), ..ty.clone() } });
         let out = outs.next().expect("every instruction has a result");
         Placed { binary: l.binary.clone(), instr: Instr { id: self.id(l, f, layer), op, out, more: outs.collect(), after } }
     }
@@ -226,8 +262,7 @@ impl<'a> Linker<'a> {
 
     fn made(&self, line: usize, result: usize, f: FunctionId, layer: Option<usize>) -> Made {
         let l = &self.templates[f].lines[line];
-        let name = ValueName { layer, ..l.makes[result].0.clone() };
-        (name, InstrRef { section: None, binary: l.binary.clone(), id: self.id(l, f, layer) })
+        (self.name(line, result, f, layer), InstrRef { section: None, binary: l.binary.clone(), id: self.id(l, f, layer) })
     }
 
     /// A value of the function that is placed.

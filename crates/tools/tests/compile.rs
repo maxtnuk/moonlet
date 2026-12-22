@@ -176,3 +176,31 @@ f(x : {t:4, h:6}, v_l0 : {h}, v_l1 : {h}, u_l0 : {n:4, h}, u_l1 : {n, h}, u : {n
         same(&dir, &on(written_out), &on(model));
     }
 }
+
+/// The same model with other placements has the same result, also by name, so that the files can be compared.
+#[test]
+fn placements_of_layers() {
+    let step = "step(x, w):\n  return silu(x) * w\n\n";
+    let outer = "outer(x, v):\n  return repeat step over b (x ; v)\n\n";
+    for (name, model) in [
+        ("one", format!("{step}net(x : {{t:4, h:6}}, v : {{a:4, h}}):\n  return repeat step over a (x ; v)\n")),
+        ("nested", format!("{step}{outer}net(x : {{t:4, h:6}}, v : {{a:4, b:2, h}}):\n  return repeat outer over a (x ; v)\n")),
+        ("called", format!("{step}{outer}net(x : {{t:4, h:6}}, v : {{b:4, h}}):\n  return outer(x, v)\n")),
+    ] {
+        let dir = folder(&format!("compile-placements-{name}"));
+        std::fs::write(dir.join("f.logical.moonlet"), &model).unwrap();
+        std::fs::write(dir.join("f.topo.moonlet"), NODES).unwrap();
+        let layer = if name == "called" { "b" } else { "a" };
+        let on = |lines: &str| {
+            let place = dir.join("f.place.moonlet");
+            std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace net on G:\n{lines}")).unwrap();
+            compile(&place)
+        };
+        let whole = on("");
+        for (lines, sends) in [("  chip: h\n".to_string(), false), ("  node: t\n".to_string(), false), (format!("  node: {layer}\n"), true), (format!("  node: {layer}\n  chip: h\n"), true)] {
+            let divided = on(&lines);
+            assert_eq!(divided.contains(": send "), sends, "{divided}");
+            same(&dir, &whole, &divided);
+        }
+    }
+}

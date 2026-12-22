@@ -131,7 +131,7 @@ fn a_norm_over_a_split_axis() {
         let c = case("norm", &text.replace("eps=1e-5", &format!("eps={eps}")), seed);
         let (code, _, err) = moonlet(&c.args(&c.dir.join("out")));
         assert_eq!((code, err.as_str()), (0, ""));
-        let y = npy::read(&c.dir.join("out/y.npy"), &[8, 6]).unwrap();
+        let y = npy::read(&c.dir.join("out/norm.npy"), &[8, 6]).unwrap();
         let [x, w] = ["x", "w"].map(|n| c.matrices.iter().find(|m| m.0 == n).unwrap().1.data());
         for (tok, row) in x.chunks(6).enumerate() {
             let mean = row.iter().map(|x| x * x).sum::<f64>() / 6.0;

@@ -67,12 +67,12 @@ model
       mul xn[tok, hidden], wn[hidden]
       nothing that it reads is divided
       on node:1: where xn is
-  lm_head : {tok:4, vocab:32/chip} ^node @node:1
+  model : {tok:4, vocab:32/chip} ^node @node:1
       matmul norm[tok, hidden], W_lm[hidden, vocab/chip] contract=hidden
       vocab stays divided over chip, as in W_lm
       on node:1: where norm is
-  lm_head is returned, so it has to be whole: all_gather of vocab over chip
-  return lm_head
+  model is returned, so it has to be whole: all_gather of vocab over chip
+  return model
 
 block
   x : {tok:4, hidden:16} ^

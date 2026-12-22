@@ -6,10 +6,10 @@ product
       input: the placement divides hidden over chip
   W : {hidden:4/chip, ffn:16}
       input: the placement divides hidden over chip
-  y : {tok:8, ffn:16} ^
+  product : {tok:8, ffn:16} ^
       matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden
       hidden is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip in 2 stages
-  return y
+  return product
 
 links (stages: devices that are joined by faster links make their sums first)
   chip: pcie bw=64; a sum over all of it in 2 stages: nvlink bw=900 {0 1}{2 3}, then pcie bw=64 {0 2}{1 3}

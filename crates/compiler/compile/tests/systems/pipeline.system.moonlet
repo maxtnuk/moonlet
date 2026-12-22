@@ -129,6 +129,6 @@ program
   chip:e19@2: add residual1@2[tok, hidden], down_proj@2[tok, hidden] → residual2@2 : {tok:4, hidden:16} ^ @node:1  after(chip:e14@2, nvswitch:ar1@2)
   chip:e2: rmsnorm residual2@2[tok, hidden] over=hidden eps=1e-5 → xn : {tok:4, hidden:16} ^ @node:1  after(chip:e19@2)
   chip:e3: mul xn[tok, hidden], wn[hidden] → norm : {tok:4, hidden:16} ^ @node:1  after(chip:e2, chip:ld5)
-  chip:m1: matmul norm[tok, hidden], W_lm[hidden, vocab/chip] contract=hidden → lm_head.s : {tok:4, vocab:32/chip} ^node @node:1  after(chip:e3, chip:ld6)
-  nvswitch:ag1: all_gather lm_head.s group=chip axis=vocab order=[0 1] → lm_head : {tok:4, vocab:32} ^ @node:1  after(chip:m1)
-  return lm_head
+  chip:m1: matmul norm[tok, hidden], W_lm[hidden, vocab/chip] contract=hidden → model.s : {tok:4, vocab:32/chip} ^node @node:1  after(chip:e3, chip:ld6)
+  nvswitch:ag1: all_gather model.s group=chip axis=vocab order=[0 1] → model : {tok:4, vocab:32} ^ @node:1  after(chip:m1)
+  return model
