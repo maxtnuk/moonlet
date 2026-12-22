@@ -1,7 +1,7 @@
 name: Python
 
 # Runs once each time the label run-ci is put on a pull request, and by hand from the Actions page.
-# To run again after new commits, take the label off and put it on again.
+# The workflow CI takes the label off.
 on:
   pull_request:
     types: [labeled]

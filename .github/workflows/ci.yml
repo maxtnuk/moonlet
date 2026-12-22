@@ -1,7 +1,7 @@
 name: CI
 
 # Runs once each time the label run-ci is put on a pull request, and by hand from the Actions page.
-# To run again after new commits, take the label off and put it on again.
+# The label is taken off when the run starts. To run again after new commits, put it on again.
 on:
   pull_request:
     types: [labeled]
@@ -19,6 +19,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # so that the label can be put on again for the next run
+  unlabel:
+    # in a pull request from a fork, the token may only read
+    if: github.event.label.name == 'run-ci' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      # it is off already if someone runs this job again
+      - run: |
+          if gh api "$LABELS" --jq '.[].name' | grep -qx run-ci; then
+            gh api --silent --method DELETE "$LABELS/run-ci"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS: repos/${{ github.repository }}/issues/${{ github.event.number }}/labels
+
   test:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
     runs-on: ubuntu-latest
