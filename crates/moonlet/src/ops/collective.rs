@@ -261,12 +261,8 @@ impl Instruction for AllGather {
         sorted.sort_unstable();
         if sorted.iter().enumerate().any(|(i, k)| i != *k) {
             t.bad(Rule::AG4, format!("order must contain each of 0 … {} once, found {order:?}", order.len().saturating_sub(1)));
-        } else if sorted != *order {
-            if hit.len() == 1 {
-                t.bad(Rule::AG5, format!("an order that gathers a single digit must be in number order, found {order:?}"));
-            } else {
-                t.open(Rule::AG5, format!("gathers several digits ({}) with order {order:?} (SPEC 6.6)", join(&hit)));
-            }
+        } else if hit.len() == 1 && sorted != *order {
+            t.bad(Rule::AG5, format!("an order that gathers a single digit must be in number order, found {order:?}"));
         }
         Some(Expected::Exact(s))
     }
@@ -281,7 +277,23 @@ impl Collective for AllGather {
         Party::Pieces(level_and_axis(op).map_or(vec![], |(level, axis)| split_in(inputs[0], axis, level)))
     }
 
-    /// L6, and what is open in AG5.
+    /// AG5 for several digits: every piece must get the place that the type gives it.
+    fn check(&self, line: &Line, t: &mut Transfer) {
+        let op = &line.instr().op;
+        let (Some((level, axis)), Some(order), Some(x)) = (level_and_axis(op), op.order(), line.input(0)) else { return };
+        let digits = split_in(x, axis, level);
+        let mut found = order.to_vec();
+        found.sort_unstable();
+        if digits.len() < 2 || !found.into_iter().eq(0..order.len()) {
+            return; // AG4
+        }
+        // if it cannot be said, a digit is not in the split line (L1), or the length is wrong (L6)
+        if let Some(want) = holders(line.levels(), level, &digits).filter(|w| w.len() == order.len() && w != order) {
+            t.bad(Rule::AG5, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(&digits)));
+        }
+    }
+
+    /// L6.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
         let (Some((level, axis)), Some(order), Some(x)) = (level_and_axis(op), op.order(), line.input(0)) else { return };
@@ -290,16 +302,25 @@ impl Collective for AllGather {
         if hit.is_empty() {
             return; // AG1
         }
-        if let Some(n) = line.levels().product(hit.iter().copied()).filter(|n| *n != order.len()) {
+        if let Some(n) = line.levels().product(hit).filter(|n| *n != order.len()) {
             t.bad(Rule::L6, format!("the length of order must be the number of devices in the group, {n}, found {}", order.len()));
         }
-        // the devices of a group are counted in the order of the split line
-        let parts = line.levels().level(level).map_or(&[][..], |l| &l.parts);
-        let places: Vec<_> = hit.iter().filter_map(|d| parts.iter().position(|p| Some(*p) == d.part)).collect();
-        if !places.is_sorted() && order.is_sorted() {
-            t.open(Rule::AG5, format!("gathers several digits ({}) that are not in the order of the split line, so device k of the group does not hold piece k, but order is in number order (SPEC 6.6)", join(&hit)));
-        }
     }
+}
+
+/// For every piece of an axis split over `digits` of a level, the number within the group of the device that has it. The devices
+/// of a group are counted by their numbers, so by the digits in the order of the split line.
+fn holders(levels: &Levels, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
+    let parts = &levels.level(level)?.parts;
+    // place in the split line and count
+    let digits = digits.iter().map(|d| Some((parts.iter().position(|p| Some(*p) == d.part)?, d.part?))).collect::<Option<Vec<_>>>()?;
+    // how far the number of the device goes up with one step of a digit
+    let step = |place: usize| digits.iter().filter(|(p, _)| *p > place).map(|(_, n)| n).product::<usize>();
+    let mut all = vec![0];
+    for (place, n) in &digits {
+        all = all.iter().flat_map(|d| (0..*n).map(move |i| d + i * step(*place))).collect();
+    }
+    Some(all)
 }
 
 // SPEC has no rules for the state, the order or the root of scatter and broadcast

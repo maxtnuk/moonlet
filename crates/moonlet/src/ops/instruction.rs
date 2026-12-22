@@ -119,7 +119,8 @@ pub trait Collective: Send + Sync {
 pub enum Party<'a> {
     /// Those that differ only in these digits.
     Digits(Vec<Digit>),
-    /// The same, and device k of the group has piece k of an axis that is split over these digits, in this order.
+    /// The same, and every device of the group has one piece of an axis that is split over these digits, in this order. If the line has
+    /// `order=`, that says which device has piece k; otherwise it must be device k.
     Pieces(Vec<Digit>),
     /// Within `level`, those whose numbers are in one of the `sets`. A device in none of them is alone. `partial` are the
     /// digits of the level over which the value is a partial sum.

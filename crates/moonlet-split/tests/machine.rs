@@ -84,6 +84,8 @@ program
     assert_eq!(of_13("switch_reduce p group=chip op=sum"), [8, 9, 10, 11, 12, 13, 14, 15]);
     assert_eq!(of_13("all_gather r group=chip axis=a order=[0 1 2 3]"), [9, 11, 13, 15]);
     assert_eq!(of_13("all_gather r group=chip axis=b order=[0 1]"), [12, 13]);
+    // in the order of their numbers also if the pieces are not
+    assert_eq!(of_13("all_gather s group=chip axis=a order=[0 2 4 6 1 3 5 7]"), [8, 9, 10, 11, 12, 13, 14, 15]);
     // stages: chip 5 of node 1
     assert_eq!(of_13("all_reduce p group=chip[{0 1 2 3}{4 5 6 7}] op=sum"), [12, 13, 14, 15]);
     assert_eq!(of_13("all_reduce p group=chip[{0 4}{1 5}{2 6}{3 7}] op=sum"), [9, 13]);
@@ -94,7 +96,6 @@ program
     assert!(group(send, 2).is_err());
 
     let error = |op: &str| group(op, 13).unwrap_err();
-    assert!(error("all_gather s group=chip axis=a order=[0 1 2 3 4 5 6 7]").contains("SPEC 6.6"));
     assert!(error("all_reduce q group=chip[{0 1}] op=sum").contains("part of chip"));
     assert!(error("all_reduce p group=chip[{0 5}{5 6}] op=sum").contains("twice"));
     assert!(error("broadcast p group=chip root=0").contains("not supported"));

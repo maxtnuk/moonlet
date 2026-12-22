@@ -170,10 +170,10 @@ impl DeviceProgram {
             Party::Digits(digits) => m.group(&digits, device)?,
             Party::Pieces(digits) => {
                 let group = m.group(&digits, device)?;
-                // Piece k must be on the k-th device; with digits in another order, the meaning of order= is open
-                for (k, d) in group.iter().enumerate() {
+                // without order=, nothing on the line says which device has piece k, so it must be the k-th
+                for (k, d) in group.iter().enumerate().filter(|_| op.order().is_none()) {
                     if m.piece(&digits, *d)? != k {
-                        return Err(format!("pieces over several digits in this order are undecided (SPEC 6.6): {op}"));
+                        return Err(format!("pieces over several digits in another order than that of the split line are not supported yet without order=: {op}"));
                     }
                 }
                 group

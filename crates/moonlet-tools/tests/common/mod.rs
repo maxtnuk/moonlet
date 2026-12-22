@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
 
 /// Cases that compute y = x · W, from 2 to 18 devices.
-pub const PRODUCTS: [&str; 14] = [
-    "ffn-chip", "ffn-chip-3", "ffn-chip-node", "ffn-chip4-3lv", "ffn-chip4-node", "ffn-node-chip", "ffn-node2-chip3", "hidden-chip", "hidden-chip-3",
+pub const PRODUCTS: [&str; 15] = [
+    "ffn-chip", "ffn-chip-3", "ffn-chip-node", "ffn-chip4-3lv", "ffn-chip4-node", "ffn-digits", "ffn-node-chip", "ffn-node2-chip3", "hidden-chip", "hidden-chip-3",
     "hidden-ffn-rack3", "hidden-node2-chip3", "split-result", "stage-2", "x-hidden-chip",
 ];
 /// Cases that compute z = x · V · W on two devices with different programs.

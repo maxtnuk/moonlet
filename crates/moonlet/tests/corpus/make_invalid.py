@@ -140,6 +140,8 @@ CASES = [
      {("ib", "ar2"): "ar2: all_reduce o.p group=node op=sum → o.c1 : {tok:4, hidden:4} ^node +chip⟨4⟩ +chip⟨2⟩  after(chip:m5)",
       ("nvswitch", "ar1"): "ar1: all_reduce o.c1 group=chip op=sum → o : {tok:4, hidden:4} ^  after(ib:ar2)",
       ("chip", "e12"): [("ib:ar2", "nvswitch:ar1")]}, "reduces the outer level first; the sum is the same"),
+    # needs the split line, which is in the program
+    ("ag5-digits-order", "ffn-digits", "AG5", "T", {("nvswitch", "ag1"): [("[0 2 4 1 3 5]", "[0 1 2 3 4 5]")]}, "number order, but the digits of the axis are not in the order of the split line"),
     # visible only in the values
     ("v-op", OP, "-", "V", {("chip", "e11"): [("add a", "mul a")]}, "mul instead of add"),
     ("v-operand", OP, "-", "V", {("chip", "e7"): [("k0[", "k2[")]}, "reads a different value of the same type"),
