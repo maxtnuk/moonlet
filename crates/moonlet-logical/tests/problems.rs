@@ -2,7 +2,7 @@
 //!
 //! `BLESS=1 cargo test -p moonlet-logical --test problems` writes the `.txt` files. Read the changes before you keep them.
 
-use moonlet_logical::{flatten, File, Options, Problem};
+use moonlet_logical::{flatten, File, Options, Place, Pos, Problem};
 use std::path::Path;
 
 #[test]
@@ -33,4 +33,20 @@ fn messages() {
     }
     assert!(n >= 34, "{n} files");
     assert!(wrong.is_empty(), "{}", wrong.concat());
+}
+
+#[test]
+fn places_count_characters() {
+    let text = "dim größe:4\nf(é : {größe}):\n  return é + größe_2\n";
+    let at = |part: &str| Pos::at(text.rfind(part).unwrap()).place(text).unwrap();
+    assert_eq!(at("größe_2"), Place { line: 3, column: 14, length: 7 });
+    assert_eq!(at("+"), Place { line: 3, column: 12, length: 1 });
+    assert_eq!(at("\n"), Place { line: 3, column: 21, length: 0 });
+    // also inside of a character, and behind the end
+    assert_eq!(Pos::at(text.find("é").unwrap() + 1).place(text), Some(Place { line: 2, column: 3, length: 1 }));
+    assert_eq!(Pos::at(1000).place(text), Some(Place { line: 4, column: 1, length: 0 }));
+    assert_eq!(Pos::NONE.place(text), None);
+
+    let problems = File::parse(text).and_then(|f| flatten(&f, Options::default())).unwrap_err();
+    assert_eq!(problems[0].pos.place(text), Some(at("größe_2")), "{problems:?}");
 }
