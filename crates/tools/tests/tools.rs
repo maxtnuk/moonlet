@@ -65,6 +65,11 @@ fn topo_prints_the_canonical_form() {
     let (code, out) = run(&["topo", file.to_str().unwrap()]);
     assert!(code == 0 && out.contains("levels: chip 4 pcie; binaries: chip nvlink nvsw pcie sw.node"), "{out}");
     assert!(out.ends_with(&canonical), "{out}");
+    // a level joined without a switch says how
+    let ring = System::parse("stage-ring", &text(&corpus().join("valid/stage-ring.system.moonlet"))).unwrap().topology.to_string();
+    std::fs::write(&file, &ring).unwrap();
+    let (code, out) = run(&["topo", file.to_str().unwrap()]);
+    assert!(code == 0 && out.contains("4 elements, 6 links, levels: chip 4 wire ring; binaries: bridge chip wire"), "{out}");
 }
 
 /// `moonlet logical`: `--format` and the exit codes. What it prints is in the README of the crate, see `docs.rs`.

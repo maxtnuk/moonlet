@@ -31,6 +31,11 @@ impl<'a> Line<'a> {
         self.checker.readers.get(v).into_iter().flatten().map(|r| &all[*r].instr)
     }
 
+    /// The binary of the line.
+    pub fn binary(&self) -> &'a BinaryName {
+        &self.checker.all[self.at].binary
+    }
+
     /// The levels of the topology.
     pub fn levels(&self) -> &'a Levels {
         self.checker.levels

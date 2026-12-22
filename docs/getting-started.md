@@ -7,6 +7,8 @@ Start in the folder of the repository, and work in a copy of the example:
 ```console
 $ cp -r examples/small-mlp my-mlp && cd my-mlp
 $ ls
+grid.place.moonlet
+grid.topo.moonlet
 inputs
 mlp.logical.moonlet
 rack.place.moonlet
@@ -74,6 +76,19 @@ level rack = board × 2  cable bw=10
 ```
 
 These are four cores on two boards. The same model runs there too, see [below](#7-is-the-result-the-same).
+
+### Links without a switch
+
+A level line like those above joins the members of a group through one switch, so that each can reach each in one step. Many machines join only neighbours. A word at the end of the line says how:
+
+```console
+$ cat grid.topo.moonlet
+level core device
+level row = core × 4  wire bw=100  ring
+level grid = row × 2  wire bw=100  line
+```
+
+These are eight cores in two rows. The four cores of a row are a ring: each is joined with the next, and the last with the first. The cores at the same place of the two rows are a line: only next to each other. `full` joins each with each. A grid has a level for each of its directions, so communication along a row is over `core`, and across the rows over `row`. How to go round a ring is up to whatever runs the program; the program says only which devices take part ([SPEC 1.2](../SPEC.md#12-the-system-file)).
 
 ## 3. The placement
 
@@ -197,6 +212,21 @@ $ grep -E '  (bus|cable):' rack.system.moonlet
 $ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
 same
   largest difference 0.0 at mlp[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+```
+
+The [grid](#links-without-a-switch) with the same lines: a sum within each row, and the halves of `tok` from the two rows:
+
+```console
+$ tail -n 2 grid.place.moonlet
+  row: tok
+  core: ffn
+$ moonlet compile grid.place.moonlet -o grid.system.moonlet
+$ grep -E '  wire:' grid.system.moonlet
+  wire:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/row, hidden:4} f64 ^core  after(core:m2)
+  wire:ag1: all_gather mlp.s group=row axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f64 ^  after(wire:ar1)
+$ moonlet compare split-ffn.system.moonlet grid.system.moonlet --inputs inputs | sed '$d'
+same
+  largest difference 4.440892098500626e-16 at mlp[tok 1, hidden 3]: reference 2.7266894956905996, changed 2.726689495690599; allowed 2.7266894956905997e-10
 ```
 
 ## 8. Mistakes

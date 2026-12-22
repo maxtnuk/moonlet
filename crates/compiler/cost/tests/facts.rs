@@ -194,3 +194,21 @@ fn constants_file() {
         assert!(Constants::parse(bad).is_err(), "{bad}");
     }
 }
+
+/// In a 4×4 grid of rings, the groups of a row use only the links of their row, and no link is shared.
+#[test]
+fn rings_of_a_grid() {
+    let t = system(
+        &["level core device", "level row = core × 4  wire bw=100  ring", "level grid = row × 4  wire bw=100  ring"],
+        &[
+            "core:ld1: load x ← ext → x : {tok:4, h:8/core} f64 ^row",
+            "core:ld2: load W ← ext → W : {h:8/core, o:4} f64 ^row",
+            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 +core ^row  after(core:ld1, core:ld2)",
+            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f64 ^  after(core:m1)",
+            "return y",
+        ],
+    );
+    let ar = comm(&t, 4, "wire:ar1");
+    // 4 rows of 4 links, both directions
+    assert_eq!((ar.group_size, ar.groups, ar.links), (4, 4, vec![link("wire", 100, 1, 32)]));
+}

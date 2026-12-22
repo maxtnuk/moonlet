@@ -14,9 +14,14 @@ fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
 #[test]
 fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 20);
     for r in &rows {
-        assert_eq!(verify_system(&valid(&r["name"])).unwrap().violations, [], "{}", r["name"]);
+        let got = verify_system(&valid(&r["name"])).unwrap();
+        assert_eq!(got.violations, [], "{}", r["name"]);
+        // the second stage of a ring of 4 joins devices that are not next to each other
+        let through: Vec<_> = got.notes.iter().filter(|n| n.rule == Rule::L10).map(|n| n.detail.as_str()).collect();
+        let want: &[&str] = if r["name"] == "stage-ring" { &["wire links do not join the group {0 2} of chip among themselves: what it sends goes through other devices"] } else { &[] };
+        assert_eq!(through, want, "{}", r["name"]);
     }
 }
 

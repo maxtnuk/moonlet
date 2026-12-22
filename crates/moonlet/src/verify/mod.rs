@@ -134,6 +134,8 @@ struct Checker<'a> {
     /// The instructions that make a value. If there are several (F4), checking continues with the type of the first.
     makers: HashMap<&'a ValueName, Vec<usize>>,
     readers: HashMap<&'a ValueName, Vec<usize>>,
+    /// The links between elements, for L10. `None` in a named program.
+    joins: Option<topology::Joins>,
     report: SystemReport,
 }
 
@@ -162,7 +164,8 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let added = part.head.is_some_and(|h| h.on.kind != t.device);
-        Checker { part, levels, added, sent: sent.collect(), all, lines, first, by_id, makers, readers, report: SystemReport::default() }
+        let joins = part.head.is_none().then(|| topology::Joins::of(t)).flatten();
+        Checker { part, levels, added, sent: sent.collect(), all, lines, first, by_id, makers, readers, joins, report: SystemReport::default() }
     }
 
     fn at(&self, i: usize) -> InstrRef {

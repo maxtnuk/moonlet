@@ -39,6 +39,48 @@ pub struct LevelLine {
     pub sub: Name,
     pub count: usize,
     pub link: Link,
+    /// How the members are joined.
+    pub shape: Shape,
+}
+
+/// How the members of a group of a level are joined by the link of the level (SPEC 1.2).
+///
+/// Without a switch, member k is joined to member k+1. If the members are groups themselves, each device is joined to the
+/// device at the same place in the other member, so a grid is a level for each of its directions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum Shape {
+    /// All members to one switch element `sw.<level>[…]`. Written as nothing.
+    #[default]
+    Switch,
+    /// `ring`: k to k+1, and the last to the first.
+    Ring,
+    /// `line`: k to k+1, without the last to the first.
+    Line,
+    /// `full`: every member to every other one.
+    Full,
+}
+
+impl Shape {
+    /// The word of the level line, `None` for a switch.
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Shape::Switch => None,
+            Shape::Ring => Some("ring"),
+            Shape::Line => Some("line"),
+            Shape::Full => Some("full"),
+        }
+    }
+
+    /// The pairs of members, out of `n`, that are joined directly. Empty for a switch.
+    pub fn pairs(self, n: usize) -> Vec<(usize, usize)> {
+        match self {
+            Shape::Switch => vec![],
+            Shape::Line => (1..n).map(|k| (k - 1, k)).collect(),
+            // with two members, the way back is the same link
+            Shape::Ring => (0..n).map(|k| (k, (k + 1) % n)).filter(|(a, b)| a < b || n > 2 && a > b).collect(),
+            Shape::Full => (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b))).collect(),
+        }
+    }
 }
 
 /// `level node[1] = chip × 4  nvswitch bw=900`: only group number `index` is different.

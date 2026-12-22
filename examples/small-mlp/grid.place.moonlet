@@ -1,0 +1,6 @@
+use mlp.logical.moonlet
+use grid.topo.moonlet
+
+place mlp on G:
+  row: tok
+  core: ffn
