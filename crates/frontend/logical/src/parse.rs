@@ -3,7 +3,7 @@
 //!
 //! The symbols of older files (`·[a]`, `⊙`, `→`, `≤`, `x⟨π a⟩`, `f over a (x)`, `rename x {a → b}`) are read as well.
 
-use crate::decimal::Decimal;
+use crate::decimal::{Decimal, DecimalError};
 use crate::problem::{Problem, MAX_PROBLEMS};
 use crate::reading::*;
 use crate::syntax::*;
@@ -68,9 +68,9 @@ fn decimal(i: &mut In) -> Res<Decimal> {
     let at = i.current_token_start();
     let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
     let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_alphanumeric() || first(c)), space).verify(|s: &str| s.starts_with(first)).parse_next(i)?;
-    s.parse().or_else(|e: String| match digit_first(&mut LocatingSlice::new(s)) {
+    s.parse().or_else(|e: DecimalError| match digit_first(&mut LocatingSlice::new(s)) {
         Ok(Some(word)) if word.len() == s.len() => not(at, format!("'{}' is not a number, and it cannot be a name, because it begins with a digit", short(s)), NAMES),
-        _ => not(at, e, "a number is written like 1e-5 or 0.5"),
+        _ => not(at, e.to_string(), "a number is written like 1e-5 or 0.5"),
     })
 }
 
