@@ -222,3 +222,27 @@ fn the_examples_of_the_readme_are_compared() {
     a.is(1, "different");
     assert!(a.out.contains("first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file"), "{}", a.out);
 }
+
+/// What the compiler makes from every way to divide two products computes the same as the undivided program.
+#[test]
+fn compiled_systems_compute_the_same() {
+    let dir = folder("compare-compiled");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("f.logical.moonlet", "f(x : {t:8, h:4}, a : {h, k:8}, b : {k, o:16}):\n  y = x *[h] a *[k] b\n  return y\n");
+    let compile = |chips: usize, lines: &str| {
+        write("g.topo.moonlet", &format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\n"));
+        write("p.place.moonlet", &format!("use f.logical.moonlet\nuse g.topo.moonlet\n\nplace f on G:\n{lines}"));
+        let o = Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet"))]).output().unwrap();
+        assert!(o.status.success(), "{lines}{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let whole = compile(4, "");
+    assert!(!whole.contains("nvswitch:"));
+    // the last one: a reduction over one part of the chips, and a gather over the other one
+    for (k, (chips, lines)) in [(4, "h"), (4, "k"), (4, "o"), (4, "x.t"), (8, "(k:2 · o)")].into_iter().enumerate() {
+        let system = compile(chips, &format!("  chip: {lines}\n"));
+        assert!(system.contains("nvswitch:"), "{system}");
+        compare(&format!("compiled-{k}"), &whole, &system, &["--random", "1,2"]).is(0, "same");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

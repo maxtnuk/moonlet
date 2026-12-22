@@ -1,0 +1,5 @@
+use layers.logical.moonlet
+use chips-4.topo.moonlet
+
+place model on G:
+  chip: ffn

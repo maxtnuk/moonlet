@@ -1,0 +1,7 @@
+use layers.logical.moonlet
+use chips-16.topo.moonlet
+
+place model on G:
+  chip: (kv · g)
+  chip: ffn
+  chip: vocab

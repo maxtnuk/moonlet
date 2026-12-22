@@ -98,11 +98,19 @@ fn placement_files() {
     };
     let (path, place) = (root.join("README.md"), "examples/mlp.place.moonlet");
     let mut readme = text(&path);
-    for (file, code) in [(place, 0), ("tests/invalid/many.place.moonlet", 1)] {
-        let head = format!("```console\n$ moonlet compile --check {file}\n");
+    let one = "examples/one-node.place.moonlet";
+    let shown: [(&[&str], i32); 5] = [
+        (&[one], 0),
+        (&["--stop-after", "divide", one], 0),
+        (&["--list-passes"], 0),
+        (&["--check", place], 0),
+        (&["--check", "tests/invalid/many.place.moonlet"], 1),
+    ];
+    for (args, code) in shown {
+        let head = format!("```console\n$ moonlet compile {}\n", args.join(" "));
         let start = readme.find(&head).unwrap() + head.len();
         let end = start + readme[start..].find("```").unwrap();
-        let (status, said) = run(&["--check", file]);
+        let (status, said) = run(args);
         assert_eq!(status, code);
         if std::env::var_os("BLESS").is_some() {
             readme.replace_range(start..end, &said);
@@ -111,6 +119,20 @@ fn placement_files() {
             assert_eq!(readme[start..end], said);
         }
     }
+    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(one)))));
     assert!(readme.contains(&format!("```text\n{}```", text(&root.join(place)))));
-    assert_eq!((run(&[]).0, run(&["--chek", place]).0, run(&["--check", "missing"]).0), (2, 2, 2));
+    for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
+        assert_eq!(run(wrong).0, 2, "{wrong:?}");
+    }
+    // two levels: said, with exit code 1
+    let (code, said) = run(&[place]);
+    assert!(code == 1 && said.contains("not supported yet: a topology with several levels"), "{said}");
+
+    // what is printed on the way does not change the result
+    let (code, all) = run(&["--print-after", "all", "--times", "--threads", "4", one]);
+    let system = run(&[one]).1;
+    assert!(code == 0 && all.starts_with(&system), "{all}");
+    let heads: Vec<&str> = all.lines().filter(|l| l.starts_with("# after ")).collect();
+    assert_eq!(heads, ["# after flatten", "# after divide", "# after lower"]);
+    assert!(all.contains("\nlower: "), "{all}");
 }

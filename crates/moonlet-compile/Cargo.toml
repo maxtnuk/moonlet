@@ -1,6 +1,6 @@
 [package]
 name = "moonlet-compile"
-description = "Reads placements, which say how a logical program is divided over devices, and checks them against the program and the topology"
+description = "Makes a Moonlet system from a logical program, a topology and a placement, which says how the program is divided over the devices"
 readme = "README.md"
 keywords = ["ir", "compiler", "tensor", "distributed", "sharding"]
 categories = ["compilers", "parser-implementations"]

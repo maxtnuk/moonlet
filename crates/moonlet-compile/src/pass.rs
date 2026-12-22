@@ -337,14 +337,14 @@ impl Pipeline {
 
     fn insert<P: Pass + 'static>(&mut self, at: usize, pass: P) -> Result<(), String> {
         let (all, new) = (self.passes(), pass.info());
-        if all.iter().any(|p| p.name == new.name) {
-            return Err(format!("there is a pass {} already", new.name));
-        }
         if let Some(before) = at.checked_sub(1).map(|k| &all[k]).filter(|b| b.to != new.from) {
             return Err(format!("the pass {} reads the {}, but {} before it makes the {}", new.name, new.from, before.name, before.to));
         }
         if let Some(after) = all.get(at).filter(|a| a.from != new.to) {
             return Err(format!("the pass {} makes the {}, but {} after it reads the {}", new.name, new.to, after.name, after.from));
+        }
+        if all.iter().any(|p| p.name == new.name) {
+            return Err(format!("there is a pass {} already", new.name));
         }
         self.passes.insert(at, Box::new(pass));
         Ok(())

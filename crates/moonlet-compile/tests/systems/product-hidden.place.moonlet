@@ -1,0 +1,5 @@
+use product.logical.moonlet
+use chips-2.topo.moonlet
+
+place product on G:
+  chip: hidden

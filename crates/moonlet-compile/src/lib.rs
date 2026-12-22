@@ -1,8 +1,8 @@
 //! From a logical program, a topology and a placement to a system IR file.
 //!
-//! **It does not write IR yet.** So far it reads placements ([`Placement`]) and fits them to a program and a topology:
-//! [`bind`] checks everything and gives a [`Plan`], which says for every axis over which parts of the topology it is divided,
-//! and with how much padding.
+//! A [`Pipeline`] of passes makes a [`moonlet::System`] from a [`Flat`] program and a [`Context`]; see [`pass`]. So far this works for
+//! topologies with one level. [`bind`] works for all: it checks a [`Placement`] and gives a [`Plan`], which says for every axis
+//! over which parts of the topology it is divided, and with how much padding.
 //!
 //! The compiler does what the placement says. It looks for no better one.
 //!

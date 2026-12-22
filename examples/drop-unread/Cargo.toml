@@ -1,0 +1,18 @@
+[package]
+name = "drop-unread"
+description = "Example: a compiler pass that Moonlet itself does not have"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+moonlet = { path = "../../crates/moonlet" }
+moonlet-compile = { path = "../../crates/moonlet-compile" }
+
+[dev-dependencies]
+moonlet-logical = { path = "../../crates/moonlet-logical" }
+
+# not a part of the workspace around it, like a crate somewhere else
+[workspace]
