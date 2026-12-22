@@ -5,7 +5,7 @@
 //! passes that fit together. After each pass the result is checked, and the time is measured.
 //!
 //! ```
-//! use moonlet_compile::{Context, Flat, Pass, Pipeline, Problem};
+//! use moonlet_compile::{Context, Flat, Mistake, Pass, Pipeline, Problem};
 //!
 //! struct Count;
 //! impl Pass for Count {
@@ -14,7 +14,7 @@
 //!     fn name(&self) -> &str {
 //!         "count"
 //!     }
-//!     fn run(&self, _: &Context, ir: Flat) -> Result<(Flat, Vec<Problem>), Vec<Problem>> {
+//!     fn run(&self, _: &Context, ir: Flat) -> Result<(Flat, Vec<Problem>), Vec<Mistake>> {
 //!         println!("{} functions", ir.functions.len());
 //!         Ok((ir, vec![]))
 //!     }
@@ -27,6 +27,7 @@
 //! ```
 
 use crate::passes::divided::Divided;
+use crate::mistake::Mistake;
 use crate::placement::Placement;
 use crate::passes::{divide::Divide, lower::Lower};
 use moonlet::ops::Instructions;
@@ -229,16 +230,16 @@ pub trait Pass: Send + Sync {
     /// Lower-case words with `-` between them.
     fn name(&self) -> &str;
 
-    /// Makes the next IR. The second part of the result are warnings. Errors are mistakes of the user, or something that is
-    /// not supported; their positions are in the placement.
-    fn run(&self, cx: &Context, ir: Self::From) -> Result<(Self::To, Vec<Problem>), Vec<Problem>>;
+    /// Makes the next IR. The second part of the result are warnings, with positions in the placement. Errors are mistakes of
+    /// the user, or something that is not supported. If a step of a [`Flat`] is the reason, use [`Mistake::at`] with its site.
+    fn run(&self, cx: &Context, ir: Self::From) -> Result<(Self::To, Vec<Problem>), Vec<Mistake>>;
 }
 
 /// A [`Pass`] of any type.
 trait AnyPass: Send + Sync {
     fn info(&self) -> PassInfo;
     /// `None` if it is given the wrong kind.
-    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Problem>>>;
+    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Mistake>>>;
 }
 
 struct Made {
@@ -252,7 +253,7 @@ impl<P: Pass> AnyPass for P {
     fn info(&self) -> PassInfo {
         PassInfo { name: self.name().to_string(), from: P::From::KIND, to: P::To::KIND }
     }
-    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Problem>>> {
+    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Mistake>>> {
         let ir = P::From::unwrap(ir)?;
         let start = Instant::now();
         let done = Pass::run(self, cx, ir);
@@ -287,8 +288,8 @@ pub struct Done {
 /// Why there is no result.
 #[derive(Debug, Clone)]
 pub enum Failure {
-    /// Mistakes in the input, or something that is not supported. Positions are in the placement.
-    Problems { pass: String, problems: Vec<Problem> },
+    /// Mistakes in the input, or something that is not supported.
+    Problems { pass: String, problems: Vec<Mistake> },
     /// A pass made an IR that breaks the rules. This is a mistake in the pass, not in the input.
     Wrong { pass: String, what: String },
     /// The passes cannot run like this.
@@ -375,11 +376,11 @@ impl Pipeline {
     }
 }
 
-/// For people. Problems are written without their lines; [`Problem::show`] writes them with the text of the placement.
+/// For people. Problems are written without their lines; [`Mistake::show`] writes them with the texts.
 impl Display for Failure {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
-            Failure::Problems { problems, .. } => problems.iter().try_for_each(|p| writeln!(f, "{}", p.message)),
+            Failure::Problems { problems, .. } => problems.iter().try_for_each(|p| writeln!(f, "{}", p.problem.message)),
             Failure::Wrong { pass, what } => write!(f, "{pass} is wrong, which is a mistake of the compiler and not of the input: {what}"),
             Failure::Order(what) => f.write_str(what),
         }

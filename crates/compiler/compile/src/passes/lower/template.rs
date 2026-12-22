@@ -1,5 +1,6 @@
 //! One function as instructions, with names that are good for one layer.
 
+use crate::mistake::Mistake;
 use crate::pass::Context;
 use crate::passes::divided::*;
 use crate::placement::plan::Plan;
@@ -79,7 +80,7 @@ pub(super) struct Maker<'a> {
 }
 
 impl Maker<'_> {
-    pub(super) fn template(&self, f: FunctionId) -> Result<Template, String> {
+    pub(super) fn template(&self, f: FunctionId) -> Result<Template, Box<Mistake>> {
         let (b, plan) = (&self.ir.bodies[f], &self.ir.plan);
         let mut t = Template { lines: vec![], groups: vec![], calls: vec![], returned: Source::Input(b.returned), from: HashMap::new() };
         let mut from: HashMap<ValueId, Source> = plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
@@ -90,7 +91,8 @@ impl Maker<'_> {
             (s, *n)
         };
         let mut group = None;
-        for s in &b.steps {
+        for (s, site) in b.steps.iter().zip(&b.sites) {
+            let stop = |e: String| Box::new(Mistake::at(site, e));
             let made = match s {
                 Step::Compute { makes, .. } => makes[0].0,
                 Step::Pad { makes, .. } | Step::Repeat { makes, .. } => *makes,
@@ -106,7 +108,7 @@ impl Maker<'_> {
                     for p in paddings(plan, &b.values[*v].shape, &b.values[*makes].shape, &suffix) {
                         let makes = (named(&b.values[*v].name, Some(&p.suffix)), p.ty);
                         // the linker gives the name of the operand
-                        let line = self.alone("pad", local(&b.values[*v].name), x, p.attrs, count(Series::Pad), makes)?;
+                        let line = self.alone("pad", local(&b.values[*v].name), x, p.attrs, count(Series::Pad), makes).map_err(stop)?;
                         x = Source::Line(t.lines.len(), 0);
                         t.lines.push(line);
                     }
@@ -132,7 +134,7 @@ impl Maker<'_> {
                 from.insert(*v, Source::Line(line, k));
                 let value = &b.values[*v];
                 let mut shape = Shape { partial: partial.clone(), ..value.shape.clone() };
-                let order = self.ir.links.reduction(plan, partial)?;
+                let order = self.ir.links.reduction(plan, partial).map_err(stop)?;
                 let mut between = 0;
                 for (i, (l, stages)) in order.iter().enumerate() {
                     let level = plan.levels[*l].name.clone();
@@ -156,7 +158,7 @@ impl Maker<'_> {
                         };
                         let Source::Line(at, k) = from[v] else { unreachable!("a line has just made it") };
                         let x = t.lines[at].makes[k].0.clone();
-                        let l = self.exchange("all_reduce", x, from[v], vec![Attr::Group(group), Attr::ReduceOp(ReduceOp::Sum)], link, id, (name, plan.shape_type(&shape)))?;
+                        let l = self.exchange("all_reduce", x, from[v], vec![Attr::Group(group), Attr::ReduceOp(ReduceOp::Sum)], link, id, (name, plan.shape_type(&shape))).map_err(stop)?;
                         from.insert(*v, Source::Line(t.lines.len(), 0));
                         t.lines.push(l);
                     }
@@ -167,6 +169,7 @@ impl Maker<'_> {
         // whoever reads the returned value too does not wait until it is whole
         t.from = from.clone();
         // the value that is returned has to be whole
+        let stop = |e: String| Box::new(Mistake::at(&b.end, e));
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
         // the linker gives the name of what is not made here
@@ -183,7 +186,7 @@ impl Maker<'_> {
             let id = count(Series::Gather);
             let name = if k + 1 == b.gathered.len() && b.trimmed.is_empty() { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
             let attrs = vec![Attr::Group(ReduceGroup::Level(level)), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
-            let l = self.exchange("all_gather", x, from[&b.returned], attrs, None, id, (name, plan.shape_type(&shape)))?;
+            let l = self.exchange("all_gather", x, from[&b.returned], attrs, None, id, (name, plan.shape_type(&shape))).map_err(stop)?;
             from.insert(b.returned, Source::Line(t.lines.len(), 0));
             t.lines.push(l);
         }
@@ -191,7 +194,7 @@ impl Maker<'_> {
             shape.axes.iter_mut().filter(|x| x.axis == *a).for_each(|x| x.padded = None);
             let name = if k + 1 == b.trimmed.len() { local(&value.name) } else { named(&value.name, Some(&format!("t{}", k + 1))) };
             let x = made(&t, from[&b.returned]);
-            let l = self.alone("trim", x, from[&b.returned], vec![Attr::Axis(plan.axes[*a].name.clone())], count(Series::Trim), (name, plan.shape_type(&shape)))?;
+            let l = self.alone("trim", x, from[&b.returned], vec![Attr::Axis(plan.axes[*a].name.clone())], count(Series::Trim), (name, plan.shape_type(&shape))).map_err(stop)?;
             from.insert(b.returned, Source::Line(t.lines.len(), 0));
             t.lines.push(l);
         }

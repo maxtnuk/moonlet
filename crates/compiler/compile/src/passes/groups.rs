@@ -5,12 +5,15 @@
 //! - what is computed from such values is where they are;
 //! - what comes before them is where it is read, or on all devices if several groups read it.
 
+use crate::mistake::Mistake;
+use crate::passes::divide::lines;
 use crate::passes::divided::*;
 use crate::passes::links::Links;
 use crate::placement::plan::*;
+use crate::placement::Placement;
 use crate::table::*;
 use moonlet::Coord;
-use moonlet_logical::{flat, Pos, Problem};
+use moonlet_logical::flat;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// Where a step of the placed function comes from.
@@ -67,8 +70,10 @@ fn makes(step: &Step) -> Vec<ValueId> {
 }
 
 /// Finds the place of every value of the function that is placed, and what has to be sent.
-pub(crate) fn settle(plan: &Plan, links: &Links, function: &FunctionInfo, body: &mut Body, origins: &[Origin]) -> Vec<Problem> {
+pub(crate) fn settle(placement: &Placement, plan: &Plan, links: &Links, function: &FunctionInfo, body: &mut Body, origins: &[Origin]) -> Vec<Mistake> {
     let Some(layers) = &plan.layers else { return vec![] };
+    // all that can be wrong here comes from dividing the layers
+    let at = |o: &Origin, message: String| Mistake { divided: lines(placement, plan, &[layers.extent()]), ..Mistake::at(&o.step.site, message) };
     let mut problems = vec![];
     let mut places: BTreeMap<ValueId, Place> = BTreeMap::new();
     for v in function.values.ids() {
@@ -94,7 +99,7 @@ pub(crate) fn settle(plan: &Plan, links: &Links, function: &FunctionInfo, body: 
             if found.len() > 1 {
                 let all: Vec<String> = found.iter().map(|(g, v)| format!("{} is on {}", body.values[*v].name, plan.group_name(*g))).collect();
                 let message = format!("{}: the placement does not say which devices compute '{}': {}, because these come from different layers", function.name, o.step, all.join(", "));
-                problems.push(Problem::error(Pos::NONE, message).help("do it inside of a layer, or do not divide the layers"));
+                problems.push(at(o, message).help("do it inside of a layer, or do not divide the layers"));
             }
             let Some((g, v)) = found.last_key_value() else { continue };
             Place { group: Some(*g), why: Why::Reads(*v) }
@@ -133,7 +138,7 @@ pub(crate) fn settle(plan: &Plan, links: &Links, function: &FunctionInfo, body: 
 
     let mut known: HashSet<(ValueId, Option<usize>, usize)> = HashSet::new();
     let mut unusable: BTreeSet<LevelId> = BTreeSet::new();
-    for s in &body.steps {
+    for (s, o) in body.steps.iter().zip(origins) {
         for r in reads(plan, s, body.values[makes(s)[0]].place.group) {
             let from = r.layer.map_or(body.values[r.value].place.group, |l| plan.group(l));
             let (Some(from), Some(to)) = (from, r.by) else { continue };
@@ -144,7 +149,7 @@ pub(crate) fn settle(plan: &Plan, links: &Links, function: &FunctionInfo, body: 
             let level = plan.digits[plan.hops(from, to)[0].0].level;
             if let Err(why) = links.usable(plan, level) {
                 if unusable.insert(level) {
-                    problems.push(Problem::error(Pos::NONE, why).help("the layers next to each other are on different devices of this level, so it needs links"));
+                    problems.push(at(o, why).help("the layers next to each other are on different devices of this level, so it needs links"));
                 }
             }
             body.sends.push(send);

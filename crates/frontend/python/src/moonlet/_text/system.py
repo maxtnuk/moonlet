@@ -38,12 +38,15 @@ class Given:
             raise TypeError(f"the {name} is the name of a file, but a str has to be the text itself. For the file, write Path({what!r})")
         return Given(f"<{name}>", what)
 
+    def place(self, at: _native.Place | None) -> Place | None:
+        if not self.file or not at:
+            return None
+        line, column, length = at
+        return Place(self.file, line, column, column + length, self.text.split("\n")[line - 1].rstrip("\r"))
+
     def problem(self, p: _native.Problem) -> Problem:
-        message, place = p.message, None
-        if self.file and p.place:
-            line, column, length = p.place
-            place = Place(self.file, line, column, column + length, self.text.split("\n")[line - 1].rstrip("\r"))
-        elif self.file:
+        message, place = p.message, self.place(p.place)
+        if self.file and not place:
             # not about a single line; the command says the file too
             message = f"{shown(self.file)}: {message}"
         return Problem(message, place, tuple(p.help), warning=p.warning)

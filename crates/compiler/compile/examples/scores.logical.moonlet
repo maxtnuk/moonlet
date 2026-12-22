@@ -1,0 +1,7 @@
+dim tok:8, hidden:6
+
+norm(x):
+  return softmax(x, over=hidden)
+
+scores(x : {tok, hidden}):
+  return x + norm(x)

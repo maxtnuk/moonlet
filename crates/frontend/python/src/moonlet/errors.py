@@ -59,6 +59,8 @@ class Problem:
     help: tuple[str, ...] = ()
     calls: tuple[tuple[str, Place | None], ...] = field(default=(), compare=False)
     """The calls that led here, innermost first."""
+    divided: tuple[Place, ...] = field(default=(), compare=False)
+    """If the model cannot be compiled: the lines of the placement that divide what is computed at `place`."""
     warning: bool = False
     """A warning does not stop anything."""
 
@@ -69,6 +71,7 @@ class Problem:
         s += "".join(f"  help: {h}\n" for h in self.help)
         for name, at in self.calls:
             s += f"  in {name}" + (f", called in {shown(at.file)}:{at.line}: {at.text.strip()}" if at else "") + "\n"
+        s += "".join(f"  divided in {shown(at.file)}:{at.line}: {at.text.strip()}\n" for at in self.divided)
         return s.rstrip("\n")
 
 

@@ -3,7 +3,9 @@
 
 use crate::decimal::Decimal;
 use crate::print::head;
+use crate::syntax::Pos;
 use std::fmt::{self, Display, Formatter};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Flat {
@@ -21,7 +23,28 @@ pub struct FlatFunction {
     pub inputs: Vec<FlatInput>,
     pub steps: Vec<Step>,
     pub returns: Vec<String>,
+    /// Of its `return`.
+    pub site: Site,
 }
+
+/// Where something is written in the logical file, for messages. A program that does not come from a file has the default,
+/// which is nowhere.
+///
+/// It is not a part of what the program means: two sites are always equal, and [`Display`] does not write them.
+#[derive(Debug, Clone, Default)]
+pub struct Site {
+    pub pos: Pos,
+    /// The calls that led there, innermost first, as in [`crate::Problem`]. All steps of a call share them.
+    pub calls: Arc<[(String, Pos)]>,
+}
+
+impl PartialEq for Site {
+    fn eq(&self, _: &Site) -> bool {
+        true
+    }
+}
+
+impl Eq for Site {}
 
 /// A tensor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +70,8 @@ pub struct Step {
     pub compute: Compute,
     /// The layer this step was written out for, if layers were written out one by one: `("layer", 3)`.
     pub layers: Vec<(String, usize)>,
+    /// Of the operator or the name of the operation.
+    pub site: Site,
 }
 
 /// What a step computes from the values it names.

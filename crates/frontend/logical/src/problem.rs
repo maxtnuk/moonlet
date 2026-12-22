@@ -38,6 +38,11 @@ impl Pos {
         let length = rest().take_while(|c| Ident::allows(*c)).count().max(rest().take(1).count());
         Some(Place { line, column, length })
     }
+    /// The number of the line and what it says, as messages show it. `None` for [`Pos::NONE`].
+    pub fn line(self, text: &str) -> Option<(usize, String)> {
+        let (n, column, line) = place(text, self.byte()?);
+        Some((n, window(line, column).0))
+    }
 }
 
 /// The longest part of a source line that is shown, in characters.
@@ -94,8 +99,8 @@ impl Problem {
         self.help.iter().for_each(|h| s += &format!("  help: {h}\n"));
         for (function, pos) in &self.calls {
             let _ = write!(s, "  in {function}");
-            if let Some((n, column, line)) = pos.byte().map(|b| place(text, b)) {
-                let _ = write!(s, ", called in line {n}: {}", window(line, column).0);
+            if let Some((n, line)) = pos.line(text) {
+                let _ = write!(s, ", called in line {n}: {line}");
             }
             s.push('\n');
         }

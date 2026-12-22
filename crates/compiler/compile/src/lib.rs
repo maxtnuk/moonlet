@@ -29,14 +29,16 @@
 //! - Things are pointed to by number, and one table owns each kind. Entries are only added. The numbers stay inside of this
 //!   crate; its types have no lifetimes and give names.
 //! - Inputs are not changed, there is no global state, and all public types are `Send` and `Sync`.
-//! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too.
+//! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too. A [`Mistake`] says in which file it is.
 
+mod mistake;
 pub mod pass;
 mod passes;
 pub mod placement;
 mod table;
 
 pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
+pub use mistake::{Mistake, Within};
 pub use pass::{Context, Failure, Ir, Pass, Pipeline};
 pub use passes::divided::Divided;
 pub use placement::bind::bind;

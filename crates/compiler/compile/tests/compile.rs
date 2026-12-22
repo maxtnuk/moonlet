@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use moonlet::System;
 use moonlet::ops::{InParts, Instructions};
-use moonlet_compile::{Context, Failure, Flat, Ir, Pass, Pipeline, Placement, Problem};
+use moonlet_compile::{Context, Failure, Flat, Ir, Pass, Pipeline, Mistake, Placement, Problem};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -31,7 +31,7 @@ fn system((cx, model): (Context, Flat)) -> System {
 /// Why it is not compiled.
 fn refused((cx, model): (Context, Flat)) -> String {
     match Pipeline::standard().run(&cx, model, None) {
-        Err(Failure::Problems { problems, .. }) => problems.iter().map(|p| p.message.clone()).collect::<Vec<_>>().join("\n"),
+        Err(Failure::Problems { problems, .. }) => problems.iter().map(|p| p.problem.message.clone()).collect::<Vec<_>>().join("\n"),
         Err(e) => panic!("{e}"),
         Ok(done) => panic!("{}", done.ir),
     }
@@ -69,7 +69,7 @@ fn threads_change_nothing() {
             cx.threads = threads;
             match Pipeline::standard().run(&cx, model.clone(), None) {
                 Ok(done) => Ok(done.ir.to_string()),
-                Err(Failure::Problems { problems, .. }) => Err(shown(&problems, "")),
+                Err(Failure::Problems { problems, .. }) => Err(problems.iter().map(|m| m.show(("p", ""), ("m", ""))).collect::<String>()),
                 Err(e) => panic!("{k}: {lines}{e}"),
             }
         };
@@ -373,7 +373,7 @@ impl Pass for Rename {
     fn name(&self) -> &str {
         "rename"
     }
-    fn run(&self, _: &Context, mut ir: Flat) -> Result<(Flat, Vec<Problem>), Vec<Problem>> {
+    fn run(&self, _: &Context, mut ir: Flat) -> Result<(Flat, Vec<Problem>), Vec<Mistake>> {
         ir.functions[0].returns = vec![self.0.to_string()];
         Ok((ir, vec![]))
     }
@@ -387,7 +387,7 @@ impl Pass for Break {
     fn name(&self) -> &str {
         "break"
     }
-    fn run(&self, _: &Context, mut ir: System) -> Result<(System, Vec<Problem>), Vec<Problem>> {
+    fn run(&self, _: &Context, mut ir: System) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
         if self.0 {
             ir.program.instrs.retain(|i| i.instr.op.mnemonic() != "all_gather");
         }

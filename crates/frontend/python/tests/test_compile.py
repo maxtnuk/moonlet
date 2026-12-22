@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import two_chips
 from helpers import SIZES
-from models import Net, mlp, step
+from models import Mlp, Net, mlp, step
 
 from moonlet import _native
 from moonlet.errors import ModelError
@@ -135,8 +135,64 @@ def test_a_mistake_in_a_whole_line():
 
 def test_a_mistake_in_no_line():
     assert said(mlp, "") == "<topology>: missing line 'level <name> device'"
-    # the compiler does not say where in the model this is
-    assert said(soft, CHIPS, "place soft on G:\n  chip: hidden\n").startswith("<placement>: soft: the placement does not fit softmax")
+
+
+def scores[tok, hidden](x: {tok, hidden}):
+    return x + soft(silu(x))
+
+
+def several[tok, hidden](x: {tok, hidden}):
+    return x + x, silu(x)
+
+
+def block[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    return scores(step(x, p))
+
+
+def layered[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer]):
+    for q in p.layers:
+        x = block(x, q)
+    return x
+
+
+HELP = "  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it"
+
+
+def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
+    first, *lines = said(scores, CHIPS, "place scores on G:\n  # all of it\n  chip: hidden\n").split("\n")
+    assert re.match(r".*test_compile\.py:\d+:12: scores: the placement does not fit softmax: axis hidden must exist", first)
+    assert lines[:3] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23, HELP]
+    assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[3])
+    assert lines[4:] == ["  divided in <placement>:3: chip: hidden"]
+    # the placement is a file
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "a.place.moonlet").write_text("place scores on G:\r\n  chip: x.hidden\r\n", encoding="utf-8", newline="")
+    assert said(scores, CHIPS, tmp_path / "a.place.moonlet").endswith("\n  divided in a.place.moonlet:2: chip: x.hidden")
+
+
+def test_a_computation_in_layers():
+    with pytest.raises(ModelError) as e:
+        model_of(layered).compile(CHIPS, "place layered on G:\n  chip: hidden\n")
+    (p,) = e.value.problems
+    assert p.place.text.strip() == "return softmax(x, over=hidden)"
+    assert [(name, at.text.strip()) for name, at in p.calls] == [
+        ("soft", "return x + soft(silu(x))"),
+        ("scores", "return scores(step(x, p))"),
+        ("block", "x = block(x, q)"),
+    ]
+    assert [(at.file, at.line) for at in p.divided] == [("<placement>", 2)]
+    # the text alone goes to another process, and the places too
+    with pytest.raises(ModelError) as again:
+        pickle.loads(pickle.dumps(model_of(layered))).compile(CHIPS, "place layered on G:\n  chip: hidden\n")
+    assert str(again.value) == str(e.value)
+
+
+def test_a_model_that_no_placement_fits():
+    # nobody wrote the placement, so nothing is said about it
+    text = said(several, CHIPS)
+    first = text.split("\n")[0]
+    assert re.fullmatch(r".*test_compile\.py:\d+:5: not supported yet: several returns 2 values\. The IR has one result", first)
+    assert "<placement>" not in text
 
 
 def test_warnings():

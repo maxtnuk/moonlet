@@ -186,8 +186,11 @@ typo.place.moonlet:5:9: there is no axis fnn in mlp
 $ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
 $ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
 $ moonlet compile softmax.place.moonlet
-softmax.place.moonlet: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip}, in 'wide = softmax over ffn (wide_dot)'
+softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip}, in 'wide = softmax over ffn (wide_dot)'
+  | wide = softmax(x *[hidden] up, over=ffn)
+  |        ^
   help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+  divided in softmax.place.moonlet:5: chip: ffn
 ```
 
 컴파일러는 배치를 고쳐 주지 않는다. 무엇이 틀렸는지 말하고 멈춘다.

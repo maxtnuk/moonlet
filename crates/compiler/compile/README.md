@@ -199,6 +199,20 @@ examples/mistakes.place.moonlet:9:9: tok is divided twice
   help: to divide it over several levels, write them in one line: node,chip: tok
 ```
 
+If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that. The computation comes first because there is always exactly one, but several lines of the placement can lead to it, or none.
+
+```console
+$ moonlet compile examples/scores.place.moonlet
+examples/scores.logical.moonlet:4:10: scores: the placement does not fit softmax: axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip}, in 'norm = softmax over hidden (x)'
+  | return softmax(x, over=hidden)
+  |        ^
+  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+  in norm, called in line 7: return x + norm(x)
+  divided in examples/scores.place.moonlet:5: chip: hidden
+```
+
+In Rust, `Failure::Problems` has a `Mistake` for each: a `Problem`, and which of the two files it is in. A `Flat` that was not made from a text has no lines; then the message alone says which step it is.
+
 ## In Rust
 
 A `Context` has everything that does not change: placement, topology, instructions, number of threads. A `Pipeline` has the passes.
