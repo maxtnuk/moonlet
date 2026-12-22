@@ -14,7 +14,7 @@ fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
 #[test]
 fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
-    assert_eq!(rows.len(), 17);
+    assert_eq!(rows.len(), 18);
     for r in &rows {
         assert_eq!(verify_system(&valid(&r["name"])).unwrap().violations, [], "{}", r["name"]);
     }
@@ -52,7 +52,7 @@ fn invalid_falls_in_its_class() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(seen, BTreeMap::from([("T".into(), 68), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
+    assert_eq!(seen, BTreeMap::from([("T".into(), 69), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
     assert_eq!(unreadable, ["f1-brace", "f1-wait-tail", "f2-op", "ag4-no-order", "ar3-op"]);
 }
 
@@ -221,18 +221,76 @@ fn stages_with_an_owner() {
     assert_eq!(end("{0 3 4 7}{1 2 5 6}"), BTreeSet::from(["L9".to_string()]));
 }
 
-/// SPEC 6.6: with digits in another order, device k of the group does not hold piece k. This is noted whatever `order` says.
+/// `all_gather` is accepted exactly if every cell gets the place that the type of the result gives it. The cells are gathered here with
+/// numbers: over one digit or several, with other levels in the split, and with padding.
 #[test]
-fn gathering_digits_in_another_order_is_open() {
-    let run = |digits: &str, order: &str| {
-        let t = "topology\n  level chip device\n  level node = chip × 6  pcie bw=64\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨2⟩\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{h:6/({digits})}}\n  pcie:ag1: all_gather x group=chip axis=h order=[{order}] → y : {{h:6}} ^  after(chip:ld1)\n  return y\n");
-        let r = verify_system(&System::parse("digits", &text).unwrap()).unwrap();
-        (rules(&r.violations), rules(&r.notes).contains("AG5"))
+fn gathers_are_right_if_the_cells_are() {
+    // outermost first: count, and how far one step goes in the device number. Together 24 devices
+    let digits = [("node", 2, 12), ("chip⟨3⟩", 3, 4), ("chip⟨4⟩", 4, 1)];
+    let mut seed = 11u64;
+    let mut below = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
     };
-    assert_eq!(run("chip⟨3⟩·chip⟨2⟩", "0 1 2 3 4 5"), (BTreeSet::new(), false));
-    assert_eq!(run("chip⟨2⟩·chip⟨3⟩", "0 1 2 3 4 5"), (BTreeSet::new(), true));
-    assert_eq!(run("chip⟨2⟩·chip⟨3⟩", "0 2 4 1 3 5"), (BTreeSet::new(), true));
+    let (mut good, mut bad, mut padded) = ([0; 3], [0; 3], 0);
+    for _ in 0..3000 {
+        let mut split = digits.to_vec();
+        (1..3).rev().for_each(|i| split.swap(i, below(i + 1)));
+        split.truncate(1 + below(3));
+        // the last digits of one level are gathered
+        let level = |d: &(&str, usize, usize)| d.0.split('⟨').next().unwrap().to_string();
+        let group = level(split.last().unwrap());
+        if split.iter().skip_while(|d| level(d) != group).any(|d| level(d) != group) {
+            continue; // AG3
+        }
+        let (rest, hit): (Vec<_>, Vec<_>) = split.iter().copied().partition(|d| level(d) != group);
+        let count = |ds: &[(&str, usize, usize)]| ds.iter().map(|d| d.1).product::<usize>();
+        let (n, pieces) = (count(&hit), count(&split));
+        let size = pieces * (1 + below(2)) - below(2).min(pieces - 1);
+        let to = size.div_ceil(pieces) * pieces;
+        // the devices of the group of device 0, by number
+        let mut members: Vec<usize> = (0..24).filter(|d| digits.iter().all(|x| hit.contains(x) || d / x.2 % x.1 == 0)).collect();
+        members.sort_unstable();
+        let mut order: Vec<usize> = (0..n).collect();
+        match below(3) {
+            0 => (1..n).rev().for_each(|i| order.swap(i, below(i + 1))),
+            1 => order.sort_by_key(|k| hit.iter().fold(0, |p, x| p * x.1 + members[*k] / x.2 % x.1)),
+            _ => {}
+        }
+        // a device has the cells of its piece, before and after
+        let cells = |d: usize, ds: &[(&str, usize, usize)]| {
+            let (piece, width) = (ds.iter().fold(0, |p, x| p * x.1 + d / x.2 % x.1), to / count(ds));
+            (piece * width..(piece + 1) * width).collect::<Vec<_>>()
+        };
+        let got: Vec<usize> = order.iter().flat_map(|k| cells(members[*k], &split)).collect();
+        let right = got == cells(members[0], &rest);
+
+        let name = |ds: &[(&str, usize, usize)]| match ds {
+            [] => String::new(),
+            [d] => format!("/{}", d.0),
+            _ => format!("/({})", ds.iter().map(|d| d.0).collect::<Vec<_>>().join("·")),
+        };
+        let written = if to == size { size.to_string() } else { format!("{size}▹{to}{{0}}") };
+        let marks = if rest.is_empty() { " ^" } else { "" };
+        let link = if group == "chip" { "pcie" } else { "ib" };
+        let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨4⟩\n".to_string();
+        let last = if to == size {
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}}\n", name(&split));
+            ("x", "chip:ld1")
+        } else {
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} ^\n  chip:pd1: pad x axis=h {size}→{to} value=0 → x.pd : {{h:{written}{}}}  after(chip:ld1)\n", name(&split));
+            ("x.pd", "chip:pd1")
+        };
+        let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
+        text += &format!("  {link}:ag1: all_gather {} group={group} axis=h order=[{order}] → y : {{h:{written}{}}}{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
+        let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        let found = rules(&verify_system(&s).unwrap().violations);
+        assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");
+        let kind = if hit.len() == 1 { 0 } else if hit[0].0 == "chip⟨3⟩" { 1 } else { 2 };
+        if right { good[kind] += 1 } else { bad[kind] += 1 }
+        padded += (to > size) as usize;
+    }
+    assert!(good.iter().chain(&bad).all(|n| *n > 50) && padded > 500, "{good:?} {bad:?} {padded}");
 }
 
 /// For generators: the types of the inputs alone give the output state.

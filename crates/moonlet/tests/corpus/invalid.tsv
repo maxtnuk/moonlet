@@ -77,6 +77,7 @@ l7-stage-short	stage-2	nvlink:ar1 -pcie:ar2	L7	L	devices 2 and 3 never appear in
 l9-stage-part	ops-kv-g	+chip:m6 +nvswitch:ar2	L9	L	chips 0 and 1 hold the same part of the sum, so all parts are added twice
 l5-wrong-switch	ops-innet	-sw.node:nr1 sw.pod:nr2 +sw.pod:nr1	L5	L	the sum across chips is placed in the switch that connects nodes
 l8-outer-first	ops-kv-g	ib:ar2 nvswitch:ar1 chip:e12	L8	L	reduces the outer level first; the sum is the same
+ag5-digits-order	ffn-digits	nvswitch:ag1	AG5	T	number order, but the digits of the axis are not in the order of the split line
 v-op	ops-kv-g	chip:e11	-	V	mul instead of add
 v-operand	ops-kv-g	chip:e7	-	V	reads a different value of the same type
 v-norm	ops-kv-g	chip:e1	-	V	a different function with the same types

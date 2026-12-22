@@ -268,10 +268,10 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 | all_reduce, switch_reduce group=L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
 | all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; if only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
 | all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
-| all_gather order | contains each of 0 … n−1 once. For a single digit, number order is the one that matches the type | — | AG4 AG5 | T |
+| all_gather order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k (section 2) | — | AG4 AG5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
 
-`order[k]` is the number, within the group, of the device that contributed piece k.
+`order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip⟨3⟩ × chip⟨2⟩`, gathering `/(chip⟨2⟩·chip⟨3⟩)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
 
 A communication instruction waits for its whole group. Therefore F8 only asks that earlier instructions **on this device** have finished. That `send` waits for both sides in the same way is provisional (6.10).
 
@@ -330,7 +330,7 @@ The samples in `corpus/invalid` each contain one mistake:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 68 | the program section alone |
+| T | 69 | the program section alone |
 | L | 10 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
@@ -351,14 +351,14 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 
 ## 6. Open questions
 
-These points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision.
+Except for 6, which has been decided and keeps its number, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision.
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5). Sample: `u-caret-drop`.
 2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both. Samples: `u-gather-drop`, `u-trim-drop`, `u-dead`.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3). Sample: `u-load-whole`.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
 5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. Sample: `pd3-value-trimmed`.
-6. **The meaning of order when an all_gather covers several digits of one level** whose order in the split was changed. AG5 looks only at single digits; the verifier notes every such gather, whether `order` is in number order or not.
+6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **The exact meaning of `rotate_half`.** The intended meaning is to cut the axis into halves (a, b) and produce (−b, a). No rule forbids an odd size.
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
@@ -374,8 +374,8 @@ The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
 
 | What | Content |
 |---|---|
-| `valid/`, `valid.tsv` | 17 programs without mistakes; they cover all 18 core instructions |
-| `invalid/`, `invalid.tsv` | 88 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
+| `valid/`, `valid.tsv` | 18 programs without mistakes; they cover all 18 core instructions |
+| `invalid/`, `invalid.tsv` | 89 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
 | `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 | `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
 
@@ -427,14 +427,14 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **Fingerprint.** The 64-bit FNV-1a hash of the bytes of `system.ir`. It notices files that were mixed by accident. It gives no security: anyone can make another file with the same value.
 - **Device number.** The coordinates are the digits of the device number, outermost level first. With `levels node × 2, chip × 4`, device 6 is chip 2 of node 1.
 - **Which device has which line.** A device has a compute or collective instruction if it holds the output: all devices do, unless the type names owners (`@node:0`). `send` is on the devices at `from`, `recv` on those at `to`; the other coordinates of the two ends are equal, and the output type says which receivers there are. Both keep the instruction name, so they can be paired. `return` is in the programs of the devices that hold the value.
-- **Lines are not specialised.** They are those of the system, so a device finds its piece, its group and its peer from the line, the levels and its own coordinates (section 2 and 3.4). The group of a collective are the devices that differ only in the digits of the level that are partial (`all_reduce`, `switch_reduce`) or split the axis (`all_gather`) in the input. A device that a stage does not list keeps its value.
+- **Lines are not specialised.** They are those of the system, so a device finds its piece, its group and its peer from the line, the levels and its own coordinates (section 2 and 3.4). The group of a collective are the devices that differ only in the digits of the level that are partial (`all_reduce`, `switch_reduce`) or split the axis (`all_gather`) in the input. They are counted in the order of their numbers, and `order=` refers to that. A device that a stage does not list keeps its value.
 - **Named programs** (1.4). Instead of `levels` and `split` lines there is `section <name>`, the program of this device, and then one line for every program of the system: `devices train on chip 0 1  levels chip × 2`, the numbers of its devices in this run and its levels. The devices that some program uses are numbered in the order of the first kind and then the `element` lines, and `run.plan` gives their kind and their coordinates in the topology (`device 2 cpu cpu:0 runs p1`). A `move` is in the programs of the devices that receive it and, with the name of its program in front (`train/pcie:mv1: move …`), in that of the sender. In "levels" and "digits" above, the devices are counted within the program.
 - **`after`** is kept unchanged. It can name an instruction that the device does not have; the device does not wait for it.
 - **Order.** The lines of every program are in the order of the system (1.2). So all devices follow one common sequence, and blocking communication cannot deadlock: among the instructions at which devices wait, take the first one in that sequence. No device that takes part in it can be past it, and none waits before it, so all of them reach it and it runs. A runtime that overlaps work by `after` must keep the order of communication in some other way.
 
 `moonlet join` accepts a folder only if the fingerprints, levels and definitions agree, `run.plan` has every device once with its kind and coordinates, every line is a line of `system.ir` in the same order, every device holds exactly the values that their types say and has them before reading them, all devices of a group and both ends of a `send` have the instruction, and the programs together give `system.ir` byte for byte. The programs contain neither the links of the topology nor the order of two instructions that no device has both of; these come from `system.ir`.
 
-Not supported yet, and refused by `moonlet split`: a system that breaks a rule, everything outside the core form (1.1), levels whose groups differ in size, stages over only a part of a level, and gathering several digits of one level in an order other than that of the `split` line (6.6).
+Not supported yet, and refused by `moonlet split`: a system that breaks a rule, everything outside the core form (1.1), levels whose groups differ in size, stages over only a part of a level, and an instruction added by a program (1.5) that gathers or hands out pieces over several digits in an order other than that of the `split` line and has no `order=`.
 
 ### 8.1 Running device programs (provisional)
 

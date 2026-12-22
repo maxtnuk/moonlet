@@ -16,3 +16,4 @@ norm-pad	sumsq and rmsnorm_apply; nested padding
 pp-node2	layers @l, owners @node:k, send
 pp-podnode4	owners over two digits, send with group=pod·node
 rmsnorm-model-1l	a one-layer language model with embedding and lm_head, and three split rmsnorms
+ffn-digits	an axis over several digits of a level, in another order than that of the split line
