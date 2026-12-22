@@ -517,7 +517,7 @@ Possible future crates are more backends and transports, or a bridge to MLIR. No
 
 This is an early version.
 
-- **The format may change** in any release. In particular, the line `split chip = chip⟨4⟩ × chip⟨2⟩`, for using one level as several digits, is a provisional proposal ([SPEC 1.3](SPEC.md)), several programs in one file ([SPEC 1.4](SPEC.md)) and `op` lines ([SPEC 1.5](SPEC.md)) are provisional first steps, and 13 questions are open ([SPEC 6](SPEC.md)).
+- **The format may change** in any release. In particular, the line `split chip = chip⟨4⟩ × chip⟨2⟩`, for using one level as several digits, is a provisional proposal ([SPEC 1.3](SPEC.md)), several programs in one file ([SPEC 1.4](SPEC.md)) and `op` lines ([SPEC 1.5](SPEC.md)) are provisional first steps, and 12 questions are open ([SPEC 6](SPEC.md)).
 - **Running is a first step.** `moonlet run` and `moonlet build` work on one computer, on the CPU. They know all compute instructions ([what they compute](SPEC.md#33-compute-instructions-input-state--output-state)), but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`. Only small programs have been run, such as products, pipelines and a normalisation, on up to 18 devices; a transformer has not.
 - **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 547–571 ms interpreted and 145–164 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **There is no backend for real hardware**, and executables are for the CPU too. Elements are always `f64`, because the IR does not say what an element is.

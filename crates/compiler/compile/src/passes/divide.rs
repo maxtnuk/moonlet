@@ -11,8 +11,8 @@ use crate::pass::{Context, Pass};
 use crate::placement::plan::*;
 use crate::table::*;
 use moonlet::ops::{Fate, InParts, Kind};
-use moonlet::verify::{transfer, Expected};
-use moonlet::{Attr, Name, Op, Type};
+use moonlet::verify::{transfer, Expected, Remark, Transfer};
+use moonlet::{Attr, Name, Op, Placement, Size, Type};
 use moonlet_logical::flat::{self, Compute, Flat, FlatFunction};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
 use std::collections::{HashMap, HashSet};
@@ -51,6 +51,22 @@ impl Pass for Divide {
 
 fn problem(message: String) -> Problem {
     Problem::error(Pos::NONE, message)
+}
+
+/// What the rules say if one device has all of every operand.
+fn undivided(op: &Op, types: &[Type]) -> Transfer {
+    let (mut op, mut types) = (op.clone(), types.to_vec());
+    op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| a.split.clear());
+    for t in &mut types {
+        (t.placement, t.owner) = (Placement::Full, vec![]);
+        for a in &mut t.axes {
+            a.split.clear();
+            if let Size::Padded { actual, .. } = a.size {
+                a.size = Size::Exact(actual);
+            }
+        }
+    }
+    transfer(&op, &types.iter().collect::<Vec<_>>())
 }
 
 /// Adds the axes that no input has, but a computed value does. A placement cannot name them.
@@ -291,7 +307,12 @@ impl<'a> Divider<'a> {
                     return self.in_parts(w, s, name, parts, reads, a);
                 }
             }
-            let needs = done.broken.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
+            let says = |all: &[Remark]| all.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
+            let undivided = undivided(&op, &types).broken;
+            if sum.is_none() && !undivided.is_empty() {
+                return self.fail(at(format!("{name} is not possible, however it is divided: {}", says(&undivided))), "");
+            }
+            let needs = says(&done.broken);
             let whole = op.named_attrs().any(|(k, _)| op.axes(k).is_ok_and(|all| all.iter().any(divided)));
             let help = if whole { "divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it" } else { "" };
             return self.fail(at(format!("the placement does not fit {name}: {needs}")), help);

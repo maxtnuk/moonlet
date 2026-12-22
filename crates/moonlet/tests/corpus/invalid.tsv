@@ -29,6 +29,7 @@ ew2-out-axes	ops-kv-g	chip:e2	EW2	T	an axis is missing from the output
 nm1-softmax-split	ops-kv-g	chip:e9	NM1	T	softmax over a split axis (would normalise within each piece only)
 nm1-softmax-pad	ops-pad-kv	chip:e9	NM1	T	softmax over a padded and split axis
 pm1-perm-split	ops-kv-g	chip:e3	PM1	T	permutation of a split axis
+pm3-odd	ops-kv-g	chip:ld3 chip:ld4 chip:ld5 chip:ld6 chip:m1 chip:m2 chip:e3 chip:e4 chip:e5 chip:e6 chip:e7 chip:e8 chip:m4 chip:e10 chip:e11	PM3	T	an axis with an odd size cannot be cut into two halves
 ap1-silu-shape	ops-kv-g	chip:e10	AP1	T	the output of silu gains an axis
 rn1-rename-exists	ops-kv-g	chip:e8	RN1	T	rename to an axis name that already exists
 lk2-lookup-plus	vocab-digits-n2c2	chip:e1	LK2	T	lookup in a split table, but +node is missing

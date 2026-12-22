@@ -27,7 +27,7 @@ pub(super) fn all() -> Vec<OpDef> {
         def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
         def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
         def("rmsnorm x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
-        def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None),
+        OpDef { also: Some(even), ..def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None) },
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
@@ -36,6 +36,15 @@ pub(super) fn all() -> Vec<OpDef> {
         bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad),
         bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed),
     ]
+}
+
+/// An axis that is split or padded breaks PM1, so its size does not matter here.
+fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
+    let Ok(axis) = c.axis("axis") else { return };
+    match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
+        Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
+        _ => {}
+    }
 }
 
 fn sumsq(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {

@@ -16,6 +16,8 @@ pub struct OpDef {
     pub(crate) clauses: Vec<Clause>,
     /// Takes the place of the rules when the result is determined.
     pub(crate) code: Option<Code>,
+    /// What the inputs must also be, besides the rules.
+    pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
     pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
     pub(crate) partial: PartialInputs,
     pub(crate) parts: Option<InParts>,
@@ -182,6 +184,7 @@ impl OpDef {
             results,
             clauses,
             code: None,
+            also: None,
             fate: None,
             parts: None,
             partial: PartialInputs::Refused,
@@ -238,7 +241,8 @@ impl OpDef {
     }
 }
 
-/// Compares what the text says, and whether there is code, but not what the code does.
+/// Compares what the text says, and whether there is code, but not what the code does. A further condition is not compared: a file
+/// that repeats the definition gets the one with the condition.
 impl PartialEq for OpDef {
     fn eq(&self, o: &OpDef) -> bool {
         let text = |d: &OpDef| (d.partial, d.code.is_some());
@@ -258,6 +262,7 @@ impl Instruction for OpDef {
     }
 
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        self.also.iter().for_each(|also| also(op, inputs, t));
         match self.code {
             Some(code) => code(op, inputs, t),
             None => rules::infer(self, op, inputs, t),

@@ -52,7 +52,7 @@ fn invalid_falls_in_its_class() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(seen, BTreeMap::from([("T".into(), 69), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
+    assert_eq!(seen, BTreeMap::from([("T".into(), 70), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
     assert_eq!(unreadable, ["f1-brace", "f1-wait-tail", "f2-op", "ag4-no-order", "ar3-op"]);
 }
 
@@ -83,6 +83,19 @@ fn output_must_equal_input() {
     }
     let two = "ld1: load x ← ext → x : {tok:4, h:4/chip}\nld2: load s ← ext → s : {tok:4} ^\n";
     assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 → y : {{tok:4, h:4}} ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
+}
+
+/// An odd size is PM3. Whether the axis can be used at all comes first.
+#[test]
+fn halves_need_an_even_size() {
+    let rotate = |size: &str, axis: &str| hits(&format!("ld1: load x ← ext → x : {{tok:4, h:{size}}} ^\n{axis} → y : {{tok:4, h:{size}}} ^  after(chip:ld1)\n")).0;
+    let none: Vec<String> = vec![];
+    assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=h"), ["PM3"]);
+    assert_eq!(rotate("6", "e1: rotate_half x[tok, h] axis=h"), none);
+    assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=tok"), none);
+    // padding to an even size does not help: the halves would be those of the padded axis
+    let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} ^  after(chip:pd1)\n");
+    assert_eq!(v, ["PM1"]);
 }
 
 /// SPEC 6.4: multiplying a partial sum, or adding two equal kinds, is not called a violation. What is arithmetically wrong is O3.

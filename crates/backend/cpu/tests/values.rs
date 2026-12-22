@@ -123,8 +123,10 @@ fn rmsnorm() {
 fn rotate_half() {
     let y = alone("rotate_half x[t, z] axis=t", &[("x", "{t:4, z:2}", &[1.0, 10.0, 2.0, 20.0, 3.0, 30.0, 4.0, 40.0])], "{t:4, z:2}").unwrap();
     assert_eq!(y, [-3.0, -30.0, -4.0, -40.0, 1.0, 10.0, 2.0, 20.0]);
-    let e = alone("rotate_half x[t] axis=t", &[("x", "{t:3}", &[1.0, 2.0, 3.0])], "{t:3}").unwrap_err();
-    assert_eq!(e, "t has 3 cells, which cannot be cut into two halves");
+    // PM3 forbids an odd size, so it is put into the program by hand
+    let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} ^  after(chip:ld1)\n  return y\n");
+    let p = DeviceProgram::parse("p0.prog", &text.replace("t:4", "t:3")).unwrap();
+    assert_eq!(unsupported(&p, 0, &Cpu), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
 }
 
 #[test]
