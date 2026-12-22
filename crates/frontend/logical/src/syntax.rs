@@ -1,6 +1,7 @@
 //! A logical file as types. The parser makes them, and so can any other front end; [`std::fmt::Display`] writes the
 //! text in canonical form.
 
+use crate::decimal::Decimal;
 use std::fmt;
 
 /// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
@@ -229,13 +230,31 @@ pub enum ExprKind {
     },
 }
 
-/// `name=axis` or `name=axis:size` in a call.
+/// `name=…` in a call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Named {
     pub name: Ident,
-    pub axis: Ident,
-    /// Only for a new axis.
-    pub size: Option<usize>,
+    pub value: NamedValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NamedValue {
+    /// `over=hidden`
+    Axis(Ident),
+    /// `k=best:2`
+    NewAxis { axis: Ident, size: usize },
+    /// `eps=1e-6`
+    Decimal(Decimal),
+}
+
+impl Named {
+    /// The axis in the value, if there is one.
+    pub fn axis(&self) -> Option<&Ident> {
+        match &self.value {
+            NamedValue::Axis(axis) | NamedValue::NewAxis { axis, .. } => Some(axis),
+            NamedValue::Decimal(_) => None,
+        }
+    }
 }
 
 /// Which entries of a renamed axis can be read. By default all.

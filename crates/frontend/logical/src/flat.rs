@@ -1,6 +1,7 @@
 //! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
 //! what a compiler reads to place the computations on devices.
 
+use crate::decimal::Decimal;
 use crate::print::head;
 use std::fmt::{self, Display, Formatter};
 
@@ -54,8 +55,8 @@ pub enum Compute {
     Contract { left: String, right: String, over: Vec<String> },
     Mul(String, String),
     Add(String, String),
-    /// An operation of [`crate::ops`].
-    Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)> },
+    /// An operation of [`crate::ops`]. `decimal` is the name of the argument and its value, also if the call did not say it.
+    Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)>, decimal: Option<(String, Decimal)> },
     Rename { input: String, from: String, to: String, until: Option<Until>, same: Option<String> },
     /// One entry of an axis.
     Entry { input: String, axis: String, index: usize },
@@ -114,11 +115,12 @@ impl Display for Step {
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
             // the one operation with a symbol of its own
             Compute::Op { name, input, axis: Some(a), .. } if name == "rotate_half" => write!(f, "{input}⟨π {a}⟩")?,
-            Compute::Op { name, input, axis: Some(a), new_axis: None } => write!(f, "{name} over {a} ({input})")?,
-            Compute::Op { name, input, axis, new_axis } => {
+            Compute::Op { name, input, axis: Some(a), new_axis: None, decimal: None } => write!(f, "{name} over {a} ({input})")?,
+            Compute::Op { name, input, axis, new_axis, decimal } => {
                 write!(f, "{name}({input}")?;
                 axis.iter().try_for_each(|a| write!(f, ", over={a}"))?;
                 new_axis.iter().try_for_each(|(a, n)| write!(f, ", k={a}:{n}"))?;
+                decimal.iter().try_for_each(|(k, n)| write!(f, ", {k}={n}"))?;
                 write!(f, ")")?;
             }
             Compute::Rename { input, from, to, until, same } => {

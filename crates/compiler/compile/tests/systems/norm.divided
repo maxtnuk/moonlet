@@ -13,7 +13,7 @@ norm
       rmsnorm needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device
       hidden is summed away but divided, so each device has a part of the sum (+node·chip): all_reduce over chip, then node (the inner level first)
   xn : {tok:8, hidden:6▹8{0}/(node·chip)}
-      rmsnorm_apply x[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6
+      rmsnorm_apply x[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 eps=1e-5
       hidden stays divided over node·chip, as in x
   y : {tok:8, hidden:6▹8{0}/(node·chip)}
       mul xn[tok, hidden/(node·chip)], w[hidden/(node·chip)]
@@ -28,5 +28,5 @@ links (stages: devices that are joined by faster links make their sums first)
 
 rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
   mul a{*}, b{*} → {*}
-  rmsnorm_apply x{*, over}, sum{*} n=number → {*, over} keep over
+  rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over
   sumsq x{*, over} → {*} sum over

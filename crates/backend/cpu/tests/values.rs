@@ -107,16 +107,31 @@ fn rmsnorm() {
     // the mean of 9 and 16 is 12.5, and √12.50001 = 3.535535320146017…; √1.00001 = 1.0000049999875…
     let x = [3.0, 4.0, 1.0, -1.0, 0.0, 0.0];
     let want = [0.8485277980128057, 1.1313703973504076, 0.9999950000374997, -0.9999950000374997, 0.0, 0.0];
-    near(&alone("rmsnorm x[t, h] over=h", &[("x", "{t:3, h:2}", &x)], "{t:3, h:2}").unwrap(), &want);
+    near(&alone("rmsnorm x[t, h] over=h eps=1e-5", &[("x", "{t:3, h:2}", &x)], "{t:3, h:2}").unwrap(), &want);
     let turned = [3.0, 1.0, 0.0, 4.0, -1.0, 0.0];
-    near(&alone("rmsnorm x[h, t] over=h", &[("x", "{h:2, t:3}", &turned)], "{h:2, t:3}").unwrap(), &[want[0], want[2], 0.0, want[1], want[3], 0.0]);
+    near(&alone("rmsnorm x[h, t] over=h eps=1e-5", &[("x", "{h:2, t:3}", &turned)], "{h:2, t:3}").unwrap(), &[want[0], want[2], 0.0, want[1], want[3], 0.0]);
     // the same from a sum of squares, 25, 2 and 0
     let s = ("s", "{t:3}", &[25.0, 2.0, 0.0][..]);
-    near(&alone("rmsnorm_apply x[t, h], s[t] over=h n=2", &[("x", "{t:3, h:2}", &x), s], "{t:3, h:2}").unwrap(), &want);
+    near(&alone("rmsnorm_apply x[t, h], s[t] over=h n=2 eps=1e-5", &[("x", "{t:3, h:2}", &x), s], "{t:3, h:2}").unwrap(), &want);
     // 1, 2 and 3, divided by √(14/3 + 0.00001) = 2.160249214018…
     let (x, s) = (("x", "{h:3}", &[1.0, 2.0, 3.0][..]), ("s", "{}", &[14.0][..]));
-    near(&alone("rmsnorm_apply x[h], s[] over=h n=3", &[x, s], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
-    near(&alone("rmsnorm x[h] over=h", &[x], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+    near(&alone("rmsnorm_apply x[h], s[] over=h n=3 eps=1e-5", &[x, s], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+    near(&alone("rmsnorm x[h] over=h eps=1e-5", &[x], "{h:3}").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+}
+
+/// The number of the line counts. The mean of 0, 0, 3 and 1 with their squares 9 and 1 is 2.5.
+#[test]
+fn rmsnorm_adds_the_number_of_the_line() {
+    let (x, s) = (("x", "{h:4}", &[0.0, 0.0, 3.0, 1.0][..]), ("s", "{}", &[10.0][..]));
+    // √6.25 = 2.5, √2.5 = 1.5811388300841898, √2.500001 = 1.5811391463119242
+    for (eps, size) in [("3.75", 2.5), ("0", 1.5811388300841898), ("1e-6", 1.5811391463119242)] {
+        let want = [0.0, 0.0, 3.0 / size, 1.0 / size];
+        near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4}").unwrap(), &want);
+        near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4}").unwrap(), &want);
+    }
+    let zeros = ("x", "{h:2}", &[0.0, 0.0][..]);
+    assert_eq!(alone("rmsnorm x[h] over=h eps=1e-300", &[zeros], "{h:2}").unwrap(), [0.0, 0.0]);
+    assert!(alone("rmsnorm x[h] over=h eps=0", &[zeros], "{h:2}").unwrap().iter().all(|y| y.is_nan()));
 }
 
 #[test]
@@ -205,9 +220,9 @@ fn padded_cells_stay_0() {
         ("mul x.pd[t, h/chip], b[t]", &b, &x),
         ("softmax x.pd[t, h/chip] over=t", &b, &x), // would be 1/2
         ("silu x.pd[t, h/chip]", &b, &x),
-        ("rmsnorm x.pd[t, h/chip] over=t", &b, &x),
+        ("rmsnorm x.pd[t, h/chip] over=t eps=1e-5", &b, &x),
         ("rotate_half x.pd[t, h/chip] axis=t", &b, &x),
-        ("rmsnorm_apply x.pd[t, h/chip], b[t] over=h n=5", &s, &x),
+        ("rmsnorm_apply x.pd[t, h/chip], b[t] over=h n=5 eps=1e-5", &s, &x),
         ("lookup b[t], x.pd[z, h/chip] axis=t", &table, &ids), // would be row 0
     ] {
         let z = if op.starts_with("lookup") { "z" } else { "t" };

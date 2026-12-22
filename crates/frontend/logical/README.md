@@ -44,7 +44,7 @@ The names of the values come from the text around them, so they stay when you ad
 |---|---|
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
 | `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, `rotate_half(x, axis=…)`, `silu(x)`, `sort(x, over=…)` and `v, i = top_k(x, over=expert, k=best:2)`. |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `sort(x, over=…)` and `v, i = top_k(x, over=expert, k=best:2)`. |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
 | `x[layer=3]` | One entry. |
@@ -107,7 +107,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 ## What it cannot do
 
-- **Constants, subtraction and division.** There are no numbers in formulas, so a factor such as `1/sqrt(hd)` in attention cannot be written.
+- **Constants, subtraction and division.** The only number in a formula is the `eps` of `rmsnorm`, so a factor such as `1/sqrt(hd)` in attention cannot be written.
 - **Training.** There are no gradients, losses or optimizers.
 - **Convolution**, pooling, and anything else where neighbours along an axis matter.
 - **Shapes from data**, conditions, loops other than `repeat`, random numbers, and types of numbers such as `f16`.

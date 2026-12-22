@@ -11,7 +11,7 @@ program
   chip:ld4: load V ← ext → V : {hidden:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩
   chip:ld5: load O ← ext → O : {kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2, hidden:4}
   chip:ld6: load c ← ext → c : {tok:4, hd:2} ^
-  chip:e1: rmsnorm x[tok, hidden] over=hidden → xn : {tok:4, hidden:4} ^  after(chip:ld1)
+  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:4, hidden:4} ^  after(chip:ld1)
   chip:e2: mul xn[tok, hidden], w[hidden] → n : {hidden:4} ^  after(chip:e1, chip:ld2)
   chip:m1: matmul n[tok, hidden], W[hidden, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] contract=hidden → q : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2}  after(chip:e2, chip:ld3)
   chip:m2: matmul n[tok, hidden], V[hidden, kv/(node·chip⟨4⟩), hd] contract=hidden → k0 : {tok:4, kv:8/(node·chip⟨4⟩), hd:2} ^chip⟨2⟩  after(chip:e2, chip:ld4)

@@ -124,10 +124,10 @@ fn samples() -> (Vec<String>, usize) {
     (samples, valid)
 }
 
-const PIECES: [&str; 60] = [
+const PIECES: [&str; 62] = [
     "(", ")", "[", "]", "{", "}", "*", "*[", "+", "·", "⊙", "⟨π hd⟩", "→", "->", "<-", "←", "<=", "≤", "=", ":", ",", ".", ";", "#", "\n", "\n  ", "\t", " ", "\r\n", "\u{feff}",
     "0", "1", "99999999999999999999", "-", "/", "@", "x", "p", "hidden", "tok", "layer", "ffn=wide", "over", "repeat ", "rename ", "shift(", "return ", "params ", "dim ", "where ", "and ",
-    "same ", "layer[0..1]", "..", "'", "\"", "é", "\u{d55c}", "🦀", "softmax(x, over=t)",
+    "same ", "layer[0..1]", "..", "'", "\"", "é", "\u{d55c}", "🦀", "softmax(x, over=t)", "eps=1e-6", "0.5",
 ];
 
 /// Changes a text in a few places.

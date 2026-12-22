@@ -82,7 +82,7 @@ Only the inputs are divided by the placement. What a device has of any other val
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.
 - The returned value has to be whole: `all_gather`, at the end.
-- `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`). An instruction that you define can have such parts too, with `OpDef::with_parts`.
+- `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`, with the same `eps`). An instruction that you define can have such parts too, with `OpDef::with_parts`.
 - If any other instruction, such as `softmax`, needs an axis whole that is divided, the compiler stops and says which. The placement does not ask for a gather there.
 
 ### Several levels and links

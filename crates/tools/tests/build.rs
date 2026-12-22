@@ -103,7 +103,7 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   a = silu(x *[h] w)
   c = softmax(a + b, over=k)
   d = rotate_half(c * a, axis=k)
-  e = rmsnorm(d + b, over=k)
+  e = rmsnorm(d + b, over=k, eps=1e-6)
   return e * b
 ";
 
@@ -235,13 +235,14 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
     let norm = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
     let cases = [
         case("norm", &norm),
+        case("norm-eps", &norm.replace("eps=1e-5", "eps=0.1")),
         case("table", TABLE),
         case("ids", IDS),
         case("padded", PADDED),
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
     ];
-    cases[1..3].iter().for_each(|c| put_ids(c, ROWS));
+    cases[2..4].iter().for_each(|c| put_ids(c, ROWS));
     let mut all = String::new();
     for c in &cases {
         let built = c.build();
@@ -254,11 +255,11 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
-    let y = npy::read(&cases[3].dir.join("joint/y.npy"), &[2, 8]).unwrap();
+    let y = npy::read(&cases[4].dir.join("joint/y.npy"), &[2, 8]).unwrap();
     assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");
 
     // an id that is no row: both say the same, also about the place in the whole value
-    let c = &cases[2];
+    let c = &cases[3];
     let mut ids = ROWS;
     ids[9] = 5.0;
     put_ids(c, ids);

@@ -202,6 +202,17 @@ fn join_rejects_changed_text() {
     }
 }
 
+/// A number in another form than the printed one is the same number, and the copy of the system keeps its text.
+#[test]
+fn numbers_in_another_form() {
+    let text = |eps: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}}\n  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}}  after(chip:ld1)\n  return y\n");
+    let mut files = split(&text("0.00001")).unwrap();
+    assert!(files["p0.prog"].contains("eps=1e-5 →") && files["system.ir"] == text("0.00001"));
+    assert_eq!(join(&files).unwrap(), text("0.00001"));
+    edit(&mut files, "p0.prog", "eps=1e-5", "eps=1e-6");
+    rejected(&files, "chip:e1 differs");
+}
+
 #[test]
 fn split_stops_at_what_it_cannot_do() {
     let stops = |text: &str, why: &str| {

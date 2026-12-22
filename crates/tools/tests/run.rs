@@ -127,8 +127,8 @@ fn a_norm_over_a_split_axis() {
     let _g = alone();
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
     assert!(["sumsq", "rmsnorm_apply", "hidden:6▹8{0}/(node·chip)"].iter().all(|t| text.contains(t)));
-    for seed in [7, 42] {
-        let c = case("norm", &text, seed);
+    for (seed, eps) in [(7, "1e-5"), (42, "1e-5"), (8, "1e-6"), (9, "0.1")] {
+        let c = case("norm", &text.replace("eps=1e-5", &format!("eps={eps}")), seed);
         let (code, _, err) = moonlet(&c.args(&c.dir.join("out")));
         assert_eq!((code, err.as_str()), (0, ""));
         let y = npy::read(&c.dir.join("out/y.npy"), &[8, 6]).unwrap();
@@ -136,7 +136,7 @@ fn a_norm_over_a_split_axis() {
         for (tok, row) in x.chunks(6).enumerate() {
             let mean = row.iter().map(|x| x * x).sum::<f64>() / 6.0;
             for h in 0..6 {
-                let (got, want) = (y.data()[tok * 6 + h], row[h] * w[h] / (mean + 1e-5).sqrt());
+                let (got, want) = (y.data()[tok * 6 + h], row[h] * w[h] / (mean + eps.parse::<f64>().unwrap()).sqrt());
                 assert!((got - want).abs() <= 1e-14, "seed {seed}, cell [{tok}, {h}]: {got} instead of {want}");
             }
         }

@@ -60,7 +60,7 @@ model
       layer 1 reads the result of layer 0: send from node:0 to node:1
       on node:1: where layer 2 is
   xn : {tok:4, hidden:16} ^ @node:1
-      rmsnorm last[tok, hidden] over=hidden
+      rmsnorm last[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
       on node:1: where last is
   norm : {tok:4, hidden:16} ^ @node:1
@@ -100,7 +100,7 @@ block
   sin : {tok:4, hd:4} ^
       input, as where it is called
   xn : {tok:4, hidden:16} ^
-      rmsnorm x[tok, hidden] over=hidden
+      rmsnorm x[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
   input_layernorm : {tok:4, hidden:16} ^
       mul xn[tok, hidden], w1[hidden]
@@ -160,7 +160,7 @@ block
       add x[tok, hidden], o_proj[tok, hidden]
       nothing that it reads is divided
   xn2 : {tok:4, hidden:16} ^
-      rmsnorm residual1[tok, hidden] over=hidden
+      rmsnorm residual1[tok, hidden] over=hidden eps=1e-5
       nothing that it reads is divided
   post_attention_layernorm : {tok:4, hidden:16} ^
       mul xn2[tok, hidden], w2[hidden]
@@ -195,7 +195,7 @@ rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divid
   matmul a{*, contract...}, b{*, contract...} → {*} sum contract
   mul a{*}, b{*} → {*}
   rename x{*} → {*}
-  rmsnorm x{*, over} → {*, over} whole over
+  rmsnorm x{*, over} eps=decimal → {*, over} whole over
   rotate_half x{*, axis} → {*, axis} whole axis
   silu x{*} → {*}
   softmax x{*, over} → {*, over} whole over

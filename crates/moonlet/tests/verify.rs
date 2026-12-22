@@ -74,7 +74,7 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
 #[test]
 fn output_must_equal_input() {
     for (rule, line) in [
-        ("NM2", "e1: rmsnorm x[tok, hidden] over=hidden → y : {tok:4} ^  after(chip:ld1)"),
+        ("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} ^  after(chip:ld1)"),
         ("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip}  after(chip:ld1)"),
         ("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} ^  after(chip:ld1)"),
         ("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4}  after(chip:ld1)"),
@@ -82,7 +82,7 @@ fn output_must_equal_input() {
         assert_eq!(hits(&format!("ld1: load x ← ext → x : {{tok:4, hidden:4}} ^\n{line}\n")).0, [rule], "{line}");
     }
     let two = "ld1: load x ← ext → x : {tok:4, h:4/chip}\nld2: load s ← ext → s : {tok:4} ^\n";
-    assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 → y : {{tok:4, h:4}} ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
+    assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 eps=1e-5 → y : {{tok:4, h:4}} ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
 }
 
 /// An odd size is PM3. Whether the axis can be used at all comes first.

@@ -5,10 +5,6 @@ use crate::plan::{axes, reads, Loop, Plan};
 use moonlet::Name;
 use moonlet_runtime::Compute;
 
-/// Added to the mean of the squares, so that a line of zeros is not divided by 0. The IR does not say this number, and it is
-/// provisional (SPEC 3.3).
-pub const EPSILON: f64 = 1e-5;
-
 /// The loops over the other axes, and the one along the line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lines {
@@ -38,12 +34,17 @@ pub(crate) fn softmax(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
     });
 }
 
-pub(crate) fn rmsnorm(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
+/// The loops of `rmsnorm`, and what is added to the mean of the squares.
+pub(crate) fn normed(c: &Compute) -> Result<(Lines, f64), String> {
+    Ok((over(c)?, c.op.decimal("eps")?))
+}
+
+pub(crate) fn rmsnorm((p, eps): &(Lines, f64), x: &[&[f64]], y: &mut [f64]) {
     let (n, [from, to]) = (p.line.count, p.line.step);
     p.others.each(|[i, k]| {
         let line = (0..n).map(|j| x[0][i + j * from]);
         let squares = line.clone().fold(0.0, |s, v| s + v * v);
-        let size = (squares / n as f64 + EPSILON).sqrt();
+        let size = (squares / n as f64 + eps).sqrt();
         line.enumerate().for_each(|(j, v)| y[k + j * to] = v / size);
     });
 }
@@ -77,11 +78,11 @@ pub(crate) fn sumsq(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[i, k]| y[k] += x[0][i] * x[0][i]);
 }
 
-/// The loops of `rmsnorm_apply`, and the number of cells that the sum of squares was made of.
-pub fn applied(c: &Compute) -> Result<(Plan<3>, f64), String> {
-    Ok((Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])?, c.op.number("n")? as f64))
+/// The loops of `rmsnorm_apply`, the number of cells that the sum of squares was made of, and what is added to their mean.
+pub fn applied(c: &Compute) -> Result<(Plan<3>, f64, f64), String> {
+    Ok((Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])?, c.op.number("n")? as f64, c.op.decimal("eps")?))
 }
 
-pub(crate) fn rmsnorm_apply((p, n): &(Plan<3>, f64), x: &[&[f64]], y: &mut [f64]) {
-    p.each(|[i, s, k]| y[k] = x[0][i] / (x[1][s] / n + EPSILON).sqrt());
+pub(crate) fn rmsnorm_apply((p, n, eps): &(Plan<3>, f64, f64), x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, s, k]| y[k] = x[0][i] / (x[1][s] / n + eps).sqrt());
 }

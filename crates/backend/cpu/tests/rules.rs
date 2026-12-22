@@ -50,10 +50,10 @@ fn cells_by_themselves() {
 
 #[test]
 fn lines_of_cells() {
-    for op in ["softmax x[tok, hidden, z] over=hidden", "rmsnorm x[tok, hidden, z] over=hidden", "rotate_half x[tok, hidden, z] axis=hidden"] {
+    for op in ["softmax x[tok, hidden, z] over=hidden", "rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", "rotate_half x[tok, hidden, z] axis=hidden"] {
         every_split(op, &["{tok:4, hidden:6, z:2}"], &["hidden"]);
     }
-    every_split("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6", &["{tok:4, hidden:6, z:2}", "{tok:4, z:2}"], &[]);
+    every_split("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2}", "{tok:4, z:2}"], &[]);
 }
 
 #[test]

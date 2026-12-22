@@ -12,7 +12,7 @@ use crate::placement::plan::*;
 use crate::table::*;
 use moonlet::ops::{Fate, InParts, Kind};
 use moonlet::verify::{transfer, Expected, Remark, Transfer};
-use moonlet::{Attr, Name, Op, Placement, Size, Type};
+use moonlet::{Attr, Decimal, Name, Op, Placement, Size, Type};
 use moonlet_logical::flat::{self, Compute, Flat, FlatFunction};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
 use std::collections::{HashMap, HashSet};
@@ -262,9 +262,10 @@ impl<'a> Divider<'a> {
                 let (Some(from), Some(to)) = (Name::new(from), Name::new(to)) else { return self.fail(no("the name of an axis"), "") };
                 ("rename", vec![input], vec![Attr::Renaming { from, to, range: None }])
             }
-            Compute::Op { name, input, axis: a, new_axis } => {
+            Compute::Op { name, input, axis: a, new_axis, decimal } => {
                 let new = new_axis.iter().filter_map(|(n, size)| Some(Attr::NewAxis { name: Name::new(n)?, size: *size }));
-                (name, vec![input], a.iter().map(|a| axis(a)).chain(new).collect())
+                let decimal = decimal.iter().map(|(_, n)| Attr::Decimal(Decimal::new(n.get()).expect("both crates take the same numbers")));
+                (name, vec![input], a.iter().map(|a| axis(a)).chain(new).chain(decimal).collect())
             }
             Compute::Update { .. } => return self.fail(no("writing entries of a table. The IR has no instruction for it"), ""),
             Compute::Entry { input, axis, index } => return self.entry(w, s, input, axis, *index),
@@ -301,10 +302,9 @@ impl<'a> Divider<'a> {
         let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());
         if !done.broken.is_empty() {
             let divided = |a: &Name| types.iter().any(|t| t.axes.iter().any(|x| x.name == *a && !x.split.is_empty()));
-            if let (Some(parts), [Attr::Axis(a)], None) = (parts, &attrs[..], sum) {
+            if let (Some(parts), [Attr::Axis(a), more @ ..], None) = (parts, &attrs[..], sum) {
                 if divided(a) {
-                    let a = a.clone();
-                    return self.in_parts(w, s, name, parts, reads, a);
+                    return self.in_parts(w, s, name, parts, reads, a.clone(), more);
                 }
             }
             let says = |all: &[Remark]| all.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
@@ -371,7 +371,9 @@ impl<'a> Divider<'a> {
     }
 
     /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done.
-    fn in_parts(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, parts: InParts, reads: Vec<ValueId>, axis: Name) -> Res<ValueId> {
+    /// `more` are its attributes after the axis.
+    #[allow(clippy::too_many_arguments)]
+    fn in_parts(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, parts: InParts, reads: Vec<ValueId>, axis: Name, more: &[Attr]) -> Res<ValueId> {
         let info = self.plan.axes.iter().find(|a| a.name == axis).expect("an axis that is divided is in the plan");
         let size = info.size.expect("only axes of known size are divided") as u64;
         let padded = reads.iter().any(|v| w.body.values[*v].shape.axes.iter().any(|x| x.padded.is_some() && self.plan.axes[x.axis].name == axis));
@@ -382,7 +384,7 @@ impl<'a> Divider<'a> {
         let sum = self.compute(w, s, parts.sum, reads.clone(), vec![Attr::Axis(axis.clone())], Meaning::Any, Some((name, &parts)))?;
         let meaning = if parts.zeros { Meaning::Moved } else { Meaning::Any };
         let all = reads.into_iter().chain([sum]).collect();
-        self.compute(w, s, parts.apply, all, vec![Attr::Axis(axis), Attr::Number(size)], meaning, None)
+        self.compute(w, s, parts.apply, all, [&[Attr::Axis(axis), Attr::Number(size)], more].concat(), meaning, None)
     }
 
     /// What becomes of an axis of an operand.
