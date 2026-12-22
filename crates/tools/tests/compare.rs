@@ -312,16 +312,6 @@ fn check_shows_the_canonical_form_of_a_number() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The commands of the README, with the files that come with it.
-#[test]
-fn the_examples_of_the_readme_are_compared() {
-    let read = |name: &str| std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name)).unwrap();
-    compare("readme-1", &read("matmul-2-chips.ir"), &read("matmul-2-chips-ffn.ir"), &["--random", "1,2,3"]).is(0, "same");
-    let a = compare("readme-2", TWO, &read("two-products-wrong.ir"), &["--random", "1"]);
-    a.is(1, "different");
-    assert!(a.out.contains("first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file"), "{}", a.out);
-}
-
 /// What the compiler makes from every way to divide two products computes the same as the undivided program.
 #[test]
 fn compiled_systems_compute_the_same() {

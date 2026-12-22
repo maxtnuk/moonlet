@@ -4,7 +4,7 @@
 processes = { max-threads = 1 }
 
 [[profile.default.overrides]]
-filter = "package(moonlet-tools) & (binary(run) | binary(build))"
+filter = "package(moonlet-tools) & (binary(run) | binary(build) | binary(docs))"
 test-group = "processes"
 
 [profile.ci]

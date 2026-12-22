@@ -1,0 +1,72 @@
+# 견주기
+
+사람이나 프로그램이 IR 파일을 고쳐 빠르게 만들려고 한다. 값은 그대로인가, 시간은 어디로 가는가? 여기 나오는 두 명령은 IR 파일을 받으므로 미리 나눌 필요가 없다.
+
+## 값이 같은가
+
+`moonlet compare` 는 기준 파일과 고친 파일을 같은 입력으로 돌려 결과를 맞댄다. 여기서는 `hidden` 대신 `ffn` 을 나눴다.
+
+```console
+$ moonlet compare examples/matmul-2-chips.ir examples/matmul-2-chips-ffn.ir --random 1
+seed 1: same
+  largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
+{"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
+```
+
+마지막 줄은 같은 내용의 JSON 이다. 결과가 같을 때만 종료 코드가 0 이다. 기준 결과에서 가장 큰 칸의 10⁻¹⁰ 까지는 달라도 된다. 반올림에는 넉넉한 폭이다 (`--tolerance` 로 다른 비율을 준다).
+
+[`two-products-wrong.ir`](../../examples/two-products-wrong.ir) 은 타입이 같은 두 값 가운데 틀린 쪽을 곱한다. 타입은 모두 맞아서 `check` 는 어김을 찾지 못한다. `compare` 는 찾아내고, 처음으로 달라진 값도 알려 준다.
+
+```console
+$ moonlet check examples/two-products-wrong.ir | sed '$d'
+examples/two-products-wrong.ir: 9 instructions, 0 violations, 1 notes
+  note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
+$ moonlet compare examples/two-products.ir examples/two-products-wrong.ir --random 1 | sed '$d'
+seed 1: different
+  largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
+first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file
+  largest difference 3.5984578321582275 at y[tok 7, c 3]; allowed 2.371087853219664e-10
+  compared by name: 8 values besides the result; the same name is taken to mean the same value
+```
+
+- **seed 는 여럿 주는 것이 좋다**: `--random 1,2,3`. 직접 만든 입력은 `--inputs <폴더>` 로 준다. `lookup` 의 `ids` 가 되는 입력에는 줄 번호를 준다.
+- **같아 보여도 증명하는 것이 없으면 성공이 아니다.** 결과가 모두 0 이거나 모두 같은 수일 때, 양쪽에 NaN 이 있을 때, 두 파일의 입력 · 축 · 크기가 달라 돌리지 못했을 때다. 답은 `nothing proven` 이나 `not compared` 이고, 까닭을 함께 적고, 종료 코드는 1 이다.
+- **시험이지 증명이 아니다.** 그 입력에 대해서만 말해 준다.
+
+허용 오차와 JSON 의 뜻은 [SPEC 8.3](../../SPEC.md#83-comparing-two-systems-provisional) 에 있다.
+
+## 시간이 어디로 가는가
+
+`moonlet time` 은 시스템을 10 번 돌려 장치마다 명령마다 걸린 시간을 알려 준다. 마지막 줄은 같은 수와 더 자세한 수를 담은 JSON 인데 여기서는 뺐다.
+
+```console
+$ moonlet time examples/matmul-2-chips.ir --random 1 | sed '$d'
+These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
+2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
+
+device  instruction                            median  middle half  waiting   own  waits for
+0       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+0       chip:ld2      load (read file)            5.1      5.0–5.1            5.1
+0       chip:m1       matmul (compute)            2.5      2.3–2.7            2.5
+0       nvswitch:ar1  all_reduce (collective)    19.1    18.3–21.5      3.3  15.6  device 1
+1       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+1       chip:ld2      load (read file)            5.1      5.0–5.7            5.1
+1       chip:m1       matmul (compute)            2.7      2.3–3.1            2.7
+1       nvswitch:ar1  all_reduce (collective)    19.9    18.4–21.7      0.0  19.9
+
+device   all  files  compute  waiting  moving  rest   memory  values
+0       39.1   15.5      2.5      3.3    15.6   2.1  4.7 MiB  2.0 KiB at nvswitch:ar1
+1       39.7   15.5      2.7      0.0    19.9   1.6  4.8 MiB  2.0 KiB at nvswitch:ar1
+memory: the most that the process had, with the program itself; values: the most that the values of the program need at once
+
+longest without waiting and files: nvswitch:ar1 on device 1, 19.9 µs
+a whole run: 42.5 µs (41.7–44.4)
+  without clocks at the lines: 48.0 µs (40.6–53.5); reading the clocks takes at most 0.1 µs per device
+not in it: 2987.5 µs to start the processes, to check the programs, and to connect
+```
+
+`own` 은 기다린 시간을 뺀 것, 곧 계산하거나 데이터를 옮긴 시간이다. pipeline 에서는 `waits for` 를 따라가면 다른 장치를 붙잡고 있는 장치가 나온다.
+
+**이 시간은 컴퓨터 한 대의 CPU 와 loopback 통신의 것이다.** 실제 장비에서는 비율이 다르므로, 거기서 어느 배치가 나은지는 알려 주지 않는다. 기다림과 JSON 의 뜻은 [SPEC 8.4](../../SPEC.md#84-times-provisional) 에 있다.
+
+명령마다의 바이트와 곱셈에서 다른 하드웨어의 시간을 어림하려면 [`moonlet-cost`](../../crates/compiler/cost/README.ko.md) 를 본다.

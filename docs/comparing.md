@@ -1,0 +1,72 @@
+# Comparing
+
+You changed an IR file, by hand or with a program, to make it faster. Does it still compute the same, and what takes the time? Both commands here take IR files; nothing has to be split first.
+
+## Are the values the same?
+
+`moonlet compare` runs a reference and a changed file with the same inputs and compares the results. Here `ffn` is split instead of `hidden`:
+
+```console
+$ moonlet compare examples/matmul-2-chips.ir examples/matmul-2-chips-ffn.ir --random 1
+seed 1: same
+  largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
+{"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
+```
+
+The last line has the same as JSON. The exit code is 0 only if the result is the same. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part).
+
+[`two-products-wrong.ir`](../examples/two-products-wrong.ir) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `compare` does find it, and names the first value that differs:
+
+```console
+$ moonlet check examples/two-products-wrong.ir | sed '$d'
+examples/two-products-wrong.ir: 9 instructions, 0 violations, 1 notes
+  note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
+$ moonlet compare examples/two-products.ir examples/two-products-wrong.ir --random 1 | sed '$d'
+seed 1: different
+  largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
+first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file
+  largest difference 3.5984578321582275 at y[tok 7, c 3]; allowed 2.371087853219664e-10
+  compared by name: 8 values besides the result; the same name is taken to mean the same value
+```
+
+- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows.
+- **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
+- **It is a test and not a proof.** It says something about these inputs only.
+
+[SPEC 8.3](../SPEC.md#83-comparing-two-systems-provisional) defines the tolerance and the JSON.
+
+## Where the time goes
+
+`moonlet time` runs a system 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
+
+```console
+$ moonlet time examples/matmul-2-chips.ir --random 1 | sed '$d'
+These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
+2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
+
+device  instruction                            median  middle half  waiting   own  waits for
+0       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+0       chip:ld2      load (read file)            5.1      5.0–5.1            5.1
+0       chip:m1       matmul (compute)            2.5      2.3–2.7            2.5
+0       nvswitch:ar1  all_reduce (collective)    19.1    18.3–21.5      3.3  15.6  device 1
+1       chip:ld1      load (read file)           10.4    10.3–10.7           10.4
+1       chip:ld2      load (read file)            5.1      5.0–5.7            5.1
+1       chip:m1       matmul (compute)            2.7      2.3–3.1            2.7
+1       nvswitch:ar1  all_reduce (collective)    19.9    18.4–21.7      0.0  19.9
+
+device   all  files  compute  waiting  moving  rest   memory  values
+0       39.1   15.5      2.5      3.3    15.6   2.1  4.7 MiB  2.0 KiB at nvswitch:ar1
+1       39.7   15.5      2.7      0.0    19.9   1.6  4.8 MiB  2.0 KiB at nvswitch:ar1
+memory: the most that the process had, with the program itself; values: the most that the values of the program need at once
+
+longest without waiting and files: nvswitch:ar1 on device 1, 19.9 µs
+a whole run: 42.5 µs (41.7–44.4)
+  without clocks at the lines: 48.0 µs (40.6–53.5); reading the clocks takes at most 0.1 µs per device
+not in it: 2987.5 µs to start the processes, to check the programs, and to connect
+```
+
+`own` is the time without waiting: computing, or moving data. In a pipeline, `waits for` leads to the device that holds up the others.
+
+**These are times of the CPU and the loopback network of one computer.** On real hardware the proportions are different, so they do not tell which placement is better there. [SPEC 8.4](../SPEC.md#84-times-provisional) defines waiting and the JSON.
+
+To estimate times for other hardware from the bytes and multiplications of each instruction, see [`moonlet-cost`](../crates/compiler/cost/README.md).

@@ -67,7 +67,7 @@ fn topo_prints_the_canonical_form() {
     assert!(out.ends_with(&canonical), "{out}");
 }
 
-/// `moonlet logical`: the README of the crate shows what really comes out, and `--format` and the exit codes work.
+/// `moonlet logical`: `--format` and the exit codes. What it prints is in the README of the crate, see `docs.rs`.
 #[test]
 fn logical_files() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../frontend/logical");
@@ -75,14 +75,8 @@ fn logical_files() {
         let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("logical").args(args).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
     };
-    let readme = text(&root.join("README.md"));
-    let shown: Vec<(&str, &str)> = readme.split("```console\n$ moonlet logical ").skip(1).map(|s| s.split("```").next().unwrap().split_once('\n').unwrap()).collect();
-    assert_eq!(shown.len(), 2);
-    for (n, (file, output)) in shown.into_iter().enumerate() {
-        assert_eq!(run(&[file]), (n as i32, output.to_string()));
-    }
     let mlp = "examples/mlp.logical.moonlet";
-    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(mlp)))));
+    assert_eq!((run(&[mlp]).0, run(&["examples/mistakes.logical.moonlet"]).0), (0, 1));
     assert_eq!(run(&["--format", mlp]), (0, text(&root.join(mlp))));
     // a warning is not a mistake
     let unused = tmp().join("unused.logical.moonlet");
@@ -92,7 +86,7 @@ fn logical_files() {
     assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
 }
 
-/// The README of `moonlet-compile` shows what the command says.
+/// `moonlet compile`: the exit codes and the options. What it prints is in the README of the crate, see `docs.rs`.
 #[test]
 fn placement_files() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile");
@@ -100,31 +94,8 @@ fn placement_files() {
         let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
     };
-    let (path, place) = (root.join("README.md"), "examples/two-nodes.place.moonlet");
-    let mut readme = text(&path);
-    let one = "examples/one-node.place.moonlet";
-    let shown: [(&[&str], i32); 5] = [
-        (&[one], 0),
-        (&["--stop-after", "divide", one], 0),
-        (&["--list-passes"], 0),
-        (&["--check", place], 0),
-        (&["--check", "examples/mistakes.place.moonlet"], 1),
-    ];
-    for (args, code) in shown {
-        let head = format!("```console\n$ moonlet compile {}\n", args.join(" "));
-        let start = readme.find(&head).unwrap() + head.len();
-        let end = start + readme[start..].find("```").unwrap();
-        let (status, said) = run(args);
-        assert_eq!(status, code);
-        if std::env::var_os("BLESS").is_some() {
-            readme.replace_range(start..end, &said);
-            std::fs::write(&path, &readme).unwrap();
-        } else {
-            assert_eq!(readme[start..end], said);
-        }
-    }
-    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(one)))));
-    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(place)))));
+    let (one, place) = ("examples/one-node.place.moonlet", "examples/two-nodes.place.moonlet");
+    assert_eq!((run(&["--check", place]).0, run(&["--check", "examples/mistakes.place.moonlet"]).0), (0, 1));
     for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
         assert_eq!(run(wrong).0, 2, "{wrong:?}");
     }

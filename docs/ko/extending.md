@@ -1,0 +1,243 @@
+# 늘리기
+
+명령, 장치 종류, 통신 방법, 컴파일러 pass, crate 를 더하는 법과 라이브러리로 쓰는 법이다. 여기 있는 crate 는 고치지 않아도 된다. 다만 더한 것을 `moonlet` 명령이 다 쓰지는 못한다. 그런 곳은 저마다 적었다.
+
+## 명령 더하기
+
+읽기, 검증, `split`, `join`, 비용 세기, 실행은 명령에게 정해진 몇 가지만 묻는다. 그래서 새 명령을 더할 때 이것들은 고치지 않는다. 따로 있는 crate 로 만든 예가 둘 있다. [`sort-top-k`](../../examples/sort-top-k) 는 장치마다 혼자 계산하는 `sort` 와 `top_k` 를, [`reduce-scatter`](../../examples/reduce-scatter) 는 [통신 명령](#통신-명령-더하기)을 더한다.
+
+계산 명령에는 정의 한 줄이면 된다. 정의는 피연산자, 속성, 그리고 축이 나뉘면 어떻게 되는지를 말한다.
+
+**1. 파일에 정의를 적는다.** `whole over` 는 정렬하는 축이 한 조각이어야 한다는 뜻이고, 나머지 축 `*` 는 나뉘어도 된다. 아래에서는 `hidden` 이 나뉘어 있어서 `all_gather` 가 먼저 온다 ([`sort-split-hidden.ir`](../../examples/sort-top-k/systems/sort-split-hidden.ir)).
+
+```
+op sort x{*, over} → {*, over} whole over
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip}
+  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} ^  after(chip:ld1)
+  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} ^  after(nvswitch:ag1)
+  return y
+```
+
+이 문법은 임시다 ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)). 여기까지만 해도 `moonlet check` 로 검사할 수 있다. 정의가 없거나, 통째여야 하는 축이 나뉘어 있으면 줄 번호와 함께 알려 준다. 명령은 수도 가질 수 있다. 정수는 `n=number`, 소수는 `eps=decimal` 로 적는다: `clip x{*} low=decimal high=decimal → {*}`.
+
+**2. 계산을 짜서** backend 에 이름으로 더한다 ([`src/lib.rs`](../../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../../examples/sort-top-k/src/main.rs)).
+
+```rust
+pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
+
+/// The CPU backend, with `sort` and `top_k` added.
+pub fn backend() -> Kernels {
+    let mut all = moonlet_cpu::kernels();
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    …
+    all
+}
+```
+
+```rust
+fn main() -> std::process::ExitCode {
+    moonlet_device::interpret(&sort_top_k::backend())
+}
+```
+
+**3. 정의를 시험한다.** `moonlet_runtime::check_rules` 는 작은 무작위 입력의 축을 하나씩 나누어 조각마다 따로 계산하고, 나누지 않은 결과와 맞댄다. 덧댄 축도 시험한다: 결과의 덧댄 칸은 0 이어야 하고, `fill_padding` 이 그렇게 만든다. `keep over` 라고 잘못 적은 `sort` 는 여기서 잡힌다 ([`tests/values.rs`](../../examples/sort-top-k/tests/values.rs)). 틀린 정의를 알아챌 수 있는 도구는 이것뿐이다.
+
+**4. 돌린다.**
+
+```console
+$ moonlet split examples/sort-top-k/systems/sort-split-hidden.ir -o sort-parts
+sort-parts: p0.prog run.plan system.ir
+$ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
+$ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
+4 devices, one process each: 1708632 1708634 1708636 1708638
+y : {tok:5, hidden:8} ^ → sort-out/y.npy
+$ python3 -c "
+> import numpy as np
+> x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
+> print((y == np.sort(x)).all())"
+True
+```
+
+명령을 모르는 backend 는 실행하기 전에, 없는 명령의 목록을 내고 거절한다.
+
+- **실행 파일.** `moonlet build` 는 기본 명령만 안다. 다른 명령은 소스를 내는 함수를 `moonlet_codegen::Emitters` 에 더하고 `sources_with` 를 부르는 프로그램을 직접 짜면 된다. 예에 들어 있다.
+- **`op` 줄로 적을 수 없는 규칙** (`lookup`, `pad` 같은 명령) 은 Rust 함수로 단다: `OpDef::with_code` 와 `moonlet::ops::register`. 이때는 파일을 읽는 프로그램마다 등록해야 하고, `moonlet` 명령으로는 읽을 수 없다.
+
+모델에서는 `sort(x, over=…)` 를 벌써 쓰고 검사할 수 있다. `moonlet compile` 은 기본 명령만 안다. Rust 에서는 [컴파일러에 정의를 줄 수 있다](../../crates/compiler/compile/README.md#how-communication-is-chosen).
+
+## 통신 명령 더하기
+
+`reduce_scatter` 는 장치마다 합에서 자기 조각만 받는 명령이다.
+
+```
+nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16}  after(chip:m1)
+```
+
+`op` 줄로는 적을 수 없으므로 Rust 타입 하나에 trait 셋을 구현한다 ([`src/lib.rs`](../../examples/reduce-scatter/src/lib.rs)). `Instruction` 은 결과가 어떠해야 하는지, `Collective` 는 누가 참여하는지, `Exchange` 는 장치들이 무엇을 주고받는지를 답한다.
+
+```rust
+impl Instruction for ReduceScatter {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Collective(self)
+    }
+
+    /// The partial sum over the level is gone, and the axis is split over the same digits.
+    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        let (level, axis) = (op.level()?, op.axis("axis").ok()?);
+        let digits = partial(inputs[0], op);
+        let mut s = t.reduced(State::of(inputs[0]), level)?;
+        let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
+            t.bad(Rule::OP2, format!("the input has no axis {axis}"));
+            return None;
+        };
+        a.split.extend(digits);
+        Some(Expected::Exact(s))
+    }
+}
+
+impl Collective for ReduceScatter {
+    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
+        Party::Pieces(partial(inputs[0], op))
+    }
+
+    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+        line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
+    }
+}
+
+impl Exchange for ReduceScatter {
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
+        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis")?)?);
+        let mut shape = x.shape().to_vec();
+        shape[axis] /= m.call.group.len();
+        let mut pieces = vec![];
+        if let Some((sum, others)) = net.gather(&m.call, x)?.split_first_mut() {
+            for y in others {
+                sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
+            }
+            for k in 0..m.call.group.len() {
+                let mut cells: Vec<_> = shape.iter().map(|n| 0..*n).collect();
+                cells[axis] = k * shape[axis]..(k + 1) * shape[axis];
+                pieces.push(sum.block(&cells));
+            }
+        }
+        Ok(vec![net.scatter(&m.call, &pieces, &shape)?])
+    }
+}
+
+fn definition() -> ReduceScatter {
+    ReduceScatter(Syntax::names("reduce_scatter", 1).attr("group", AttrKind::Level).attr("axis", AttrKind::Axis).attr("op", AttrKind::ReduceOp))
+}
+```
+
+- **표에 넣는다.** `let mut known = Instructions::standard(); known.add(definition())?;`. 시스템을 읽는 함수에 이 표를 넘긴다: `System::parse_with(file, text, &known)`, `moonlet_split::split_with(text, &known)`. 표는 그냥 값이라 여러 스레드가 함께 쓸 수 있다. `moonlet::ops::register` 는 기본 표에 넣는다. 이름에 `_with` 가 없는 함수는 기본 표를 쓴다.
+- **backend 에 더한다.** `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`. 여기서 `all` 은 `moonlet_cpu::kernels()` 다. `main` 함수는 `moonlet_device::interpret_with(&all, &known)` 이다.
+- **통신**은 `Transport` 로 한다: `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다.
+- **`moonlet` 명령은 이런 파일을 읽지 못한다.** 그 명령을 모르기 때문이고, 오류가 줄 번호와 할 일을 알려 준다. 그래서 예의 시험은 시스템을 직접 나누고 장치를 직접 띄운다 ([`tests/values.rs`](../../examples/reduce-scatter/tests/values.rs)). 프로세스 넷의 값을 나누지 않은 곱과 맞대고, `all_reduce` 한 뒤 자른 값과도 맞댄다.
+
+```bash
+cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
+```
+
+`load`, `send`, `move` 와 같은 종류는 더할 수 없다. 값이 들어오는 곳, 값이 다른 묶음이나 다른 프로그램으로 가는 길이라서 프로그램의 구조에 속한다.
+
+## Backend 더하기
+
+*backend* 는 장치 한 종류에서 계산하는 것이다. [`moonlet_runtime::Backend`](../../crates/runtime/runtime/src/backend.rs) 를 구현한 crate 로 만든다: 이름, 어떤 명령을 실행할 수 있는지, 그리고 실행. `main` 은 `moonlet_device::interpret(&MyBackend)` 한 줄이다.
+
+어느 backend 든 결과의 덧댄 칸을 0 으로 두어야 한다. 뒤의 명령이 그렇다고 믿기 때문이다 ([SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state)). 돌릴 때는 검사하지 않고, `check_rules` 가 작은 값으로 검사한다.
+
+그 프로그램을 `moonlet run` 에 `--device-program <종류>=<파일>` 로 준다 ([돌리기](running.md#종류가-다른-장치)). CPU backend 에 명령 몇 개만 더하려면 [위](#명령-더하기) 처럼 `moonlet_cpu::kernels()` 에서 시작한다.
+
+## 통신 방법 더하기
+
+*transport* 는 통신하는 방법이다. [`moonlet_runtime::Transport`](../../crates/runtime/runtime/src/transport.rs) 를 구현한 crate 로 만든다. 명령 줄 도구는 늘 `moonlet-tcp` 를 쓰고, 고르는 옵션은 아직 없다.
+
+## 컴파일러 pass 더하기
+
+컴파일러는 pass 를 늘어놓은 것이고, 직접 짠 프로그램은 그 사이에 pass 를 더 넣을 수 있다. [`drop-unread`](../../examples/drop-unread) 는 아무도 읽지 않는 결과를 내는 명령을 지우는 pass 의 crate 다.
+
+```rust
+let mut passes = moonlet_compile::Pipeline::standard();
+passes.insert_after("lower", drop_unread::DropUnread).unwrap();
+```
+
+pass 사이에 어떤 IR 들이 있는지는 [moonlet-compile (영어)](../../crates/compiler/compile/README.md#in-rust) 에 있다.
+
+## 라이브러리 쓰기
+
+```toml
+[dependencies]
+moonlet = { path = "<저장소>/crates/moonlet" }
+```
+
+[`inspect.rs`](../../crates/moonlet/examples/inspect.rs) 는 IR 파일을 읽어 검사하고, 바이너리마다 하는 일을 출력한다. 중심은 이것이다.
+
+```rust
+    let system = System::parse(&path, &text)?;
+    …
+    for placed in &system.program.instrs {
+        let made = &placed.instr.out;
+        println!("{}: {} makes {} : {}", placed.binary, placed.instr.op.mnemonic(), made.name, made.ty);
+    }
+    let report = verify_system(&system)?;
+```
+
+```console
+$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.ir
+chip: load makes x : {tok:8, hidden:4/chip}
+chip: load makes W : {hidden:4/chip, ffn:16}
+chip: matmul makes y.p : {tok:8, ffn:16} +chip
+nvswitch: all_reduce makes y : {tok:8, ffn:16} ^
+returns y, 0 violations
+```
+
+IR 을 만들어 내려면 타입을 채워 출력한다. `System::new` 가 명령을 정식 차례로 놓는다. `verify::transfer` 는 입력의 꼴에서 명령의 출력 상태를 낸다. 전체 API 는 `cargo doc --open` 으로 본다.
+
+## Crate 들
+
+```text
+crates/
+  moonlet/    IR: 타입, 읽기, 쓰기, 토폴로지, 검증기
+  frontend/   모델을 쓰고 읽기
+    logical/  logical 파일을 읽고 검사하고 풀어 낸다
+    python/   logical 파일을 쓰는 Python 패키지
+  compiler/   장치의 프로그램 만들기
+    compile/  모델, 토폴로지, 배치 → 시스템
+    split/    시스템 → 장치마다 프로그램 하나
+    cost/     명령마다의 사실, 어림한 시간
+  runtime/    장치 하나의 프로세스
+    runtime/  장치 프로그램 하나를 돌린다. 인터페이스 Backend 와 Transport
+    device/   프로그램을 둘러싼 것: 옵션, 만남, 결과
+    tcp/      transport 하나: 컴퓨터 한 대 안의 TCP
+  backend/    장치 한 종류에서 계산하기
+    cpu/      backend 하나: 계산 명령 모두, 단순한 반복문으로
+    codegen/  장치 프로그램 → Rust 소스와 실행 파일
+  tools/      명령 줄 도구
+```
+
+`crates/backend/cpu` 의 패키지 이름은 `moonlet-cpu` 이고 나머지도 같다. `crates/tools` 는 `moonlet-tools` 다. 이들을 둘러싼 폴더는 crate 가 아니라, 무엇이 함께 있는지만 말한다.
+
+`moonlet` 와 `moonlet-logical` 은 서로도, 다른 crate 도 모른다. 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
+
+crate 를 더하는 법:
+
+1. `crates/<묶음>/<이름>/` 을 만들고 패키지 이름을 `moonlet-<이름>` 으로 한다. 네 묶음 안의 것은 모두 workspace 에 든다.
+2. 그 `Cargo.toml` 에서 공통 칸을 물려받고 (`version.workspace = true`, `edition`, `rust-version`, `license`, `publish` 도 같게), `moonlet.workspace = true` 로 core 에 의존한다.
+3. `LICENSE` 를 복사해 넣는다. 그래야 포장한 crate 에 들어간다.
+
+바깥 라이브러리는 parser 의 `winnow`, 컴파일러의 스레드에 쓰는 `rayon`, Python 패키지의 `pyo3` 다.
+
+고친 것을 넣기 전에는 모든 시험이 통과해야 한다.
+
+```bash
+cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
+```
+
+앞으로 있을 수 있는 crate 는 다른 backend 와 transport, MLIR 다리다. 지금은 하나도 없다.

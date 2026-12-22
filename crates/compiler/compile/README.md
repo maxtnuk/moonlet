@@ -10,7 +10,8 @@ If something cannot be compiled yet, it says what, and stops. For example, every
 
 A placement names the two files that it belongs to, and the function to place. This is all of [`examples/one-node.place.moonlet`](examples/one-node.place.moonlet):
 
-```text
+```console
+$ cat examples/one-node.place.moonlet
 use mlp.logical.moonlet
 use one-node.topo.moonlet
 
@@ -77,7 +78,7 @@ rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divid
 
 ### How communication is chosen
 
-Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../README.md#adding-an-instruction) works the same way: add its definition to `Context::instructions` ([in Rust](#in-rust); the command knows only the standard ones).
+Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: add its definition to `Context::instructions` ([in Rust](#in-rust); the command knows only the standard ones).
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.
@@ -121,7 +122,8 @@ lower: divided IR → system IR
 
 This is [another placement](examples/two-nodes.place.moonlet) of the same model, for [two levels](examples/two-nodes.topo.moonlet):
 
-```text
+```console
+$ cat examples/two-nodes.place.moonlet
 use mlp.logical.moonlet
 use two-nodes.topo.moonlet
 
