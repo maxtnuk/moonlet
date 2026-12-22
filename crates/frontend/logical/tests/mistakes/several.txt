@@ -1,0 +1,66 @@
+# Several mistakes in one file: one does not hide the next.
+
+dim tok:8, hidden:4, ffn:16, layer:4
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+--- in a function, and in the one that calls it
+mlp(x, p):
+  gate = silu(x *[hiden] p.gate)
+#                 ^ there is no axis hiden in the left side {tok, hidden}
+#                 help: did you mean hidden?
+#                 in mlp, called in: y = mlp(x, p)
+  up = x *[hidden] p.upp
+#                    ^ p has no weight upp. It has gate, up, down
+#                    help: did you mean up?
+#                    in mlp, called in: y = mlp(x, p)
+  return (gate * up) *[ffn] p.down
+net(x : {tok, hidden}, p : Mlp):
+  y = mlp(x, p)
+  z = softmax(x)
+#     ^ softmax needs more: softmax(x, over=<axis>). The value is {tok, hidden}
+  return y + z + w
+#                ^ there is no value w
+
+--- lines that cannot be read
+mlp(x p):
+#     ^ expected ')', found 'p):'
+  return x *[hidden p.gate
+#           ^ this '[' is never closed
+
+net(x : {tok, hidden}, p : Mlp):
+  y = 2 * x
+#     ^ expected a value, found '2 * x'
+#     help: there are no constants yet; a name cannot start with a digit
+  z : {tok hidden} = x
+#          ^ expected '}', found 'hidden} = x'
+  if x:
+#    ^ expected '=', found 'x:'
+  return y ** z
+#           ^ expected a value to multiply by, found '* z'
+
+--- inside of brackets that go on over several lines
+net(x : {tok, hidden}, p : Mlp):
+  y = add(
+    x *[hiden] p.gate,
+#       ^ there is no axis hiden in the left side {tok, hidden}
+#       help: did you mean hidden?
+    softmax(x)
+#   ^ softmax needs more: softmax(x, over=<axis>). The value is {tok, hidden}
+  )
+  return y + w
+#            ^ there is no value w
+add(x, y):
+  return x + y
+
+--- inside of such brackets, in lines that cannot be read
+net(
+  x : {tok hidden},
+#          ^ expected '}', found 'hidden},…'
+  p : Mlp
+):
+  return silu(
+    x y
+#     ^ expected ')', found 'y…'
+  )

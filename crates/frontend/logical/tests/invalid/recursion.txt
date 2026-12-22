@@ -1,6 +1,0 @@
-recursion.moonlet:9:10: a function calls itself: net -> f -> g -> f
-  | return f(x, p)
-  |        ^
-  help: use repeat for layers
-  in g, called in line 7: return g(x, p)
-  in f, called in line 11: return f(x, p)

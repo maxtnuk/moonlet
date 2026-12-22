@@ -1,4 +1,0 @@
-axis-typo.moonlet:7:20: there is no axis hiden in the left side {tok, hidden}
-  | return (silu(x *[hiden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
-  |                  ^
-  help: did you mean hidden?

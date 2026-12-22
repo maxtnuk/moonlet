@@ -1,7 +1,0 @@
-dim tok:8
-
-g(over : {tok}):
-  return over
-
-h(x : {tok}, 2nd : {tok}):
-  return x

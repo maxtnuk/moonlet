@@ -1,0 +1,27 @@
+# Not wrong, but probably not what was meant.
+
+dim tok:8, hidden:4, ffn:16, layer:4
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+--- weights that nothing reads
+net(x : {tok, hidden}, p : Mlp):
+#                      ^ nothing reads p_gate
+#                      ^ nothing reads p_up
+#                      ^ nothing reads p_down
+  return silu(x)
+
+--- a value that nothing reads
+net(x : {tok, hidden}):
+  y = silu(x)
+# ^ nothing reads y
+  z = x + x
+  return z
+
+--- a function with the name of an operation
+silu(x):
+#^ silu is also an operation. In this file it means this function
+  return softmax(x, over=tok)
+f(x : {tok}):
+  return silu(x)

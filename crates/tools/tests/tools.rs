@@ -84,7 +84,11 @@ fn logical_files() {
     let mlp = "examples/mlp.logical.moonlet";
     assert!(readme.contains(&format!("```text\n{}```", text(&root.join(mlp)))));
     assert_eq!(run(&["--format", mlp]), (0, text(&root.join(mlp))));
-    assert_eq!(run(&["tests/invalid/unused.moonlet"]).0, 0);
+    // a warning is not a mistake
+    let unused = tmp().join("unused.logical.moonlet");
+    std::fs::write(&unused, "f(x : {t:8}):\n  y = silu(x)\n  return x\n").unwrap();
+    let (code, out) = run(&[unused.to_str().unwrap()]);
+    assert!(code == 0 && out.contains("warning: nothing reads y"), "{out}");
     assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
 }
 

@@ -1,6 +1,0 @@
-size-and-symbol.moonlet:2:5: the axis req has two sizes
-  | dim req : R
-  |     ^
-size-and-symbol.moonlet:4:5: the axis n has two sizes: 3, and one that is not a number
-  | dim n:3
-  |     ^

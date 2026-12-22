@@ -1,0 +1,57 @@
+# Functions and calls.
+
+dim tok:8, hidden:4, ffn:16, layer:4
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+--- too few arguments
+mlp(x, p):
+  return x *[hidden] p.gate *[ffn] p.down
+net(x : {tok, hidden}, p : Mlp):
+  return mlp(x, p) + mlp(x)
+#                    ^ mlp takes 2 (x, p), but gets 1
+
+--- too many arguments, in a repeat
+mlp(x, p):
+  return x *[hidden] p.gate *[ffn] p.down
+net(x : {tok, hidden}, p : Mlp):
+  return repeat mlp over layer (x, p, x)
+#               ^ mlp takes 2 (x, p), but gets 3
+
+--- another name for an axis that mixes it with a second one
+mlp(x, p):
+  return x *[hidden] p.gate *[ffn] p.down
+net(x : {tok, hidden}, p : Mlp):
+  return mlp(x, p, hidden=ffn)
+#                  ^ hidden=ffn would mix two axes, because mlp already uses ffn for another one
+#                  help: give that one another name too: ffn=<another axis>
+
+--- lines after return
+f(x : {tok}):
+  y = silu(x)
+  return y
+# ^ the lines after this one are not reached: return ends the function f
+  z = x
+
+--- a function that calls itself
+f(x, p):
+  return g(x, p)
+g(x, p):
+  return f(x, p)
+#        ^ a function calls itself: net -> f -> g -> f
+#        help: use repeat for layers
+#        in g, called in: return g(x, p)
+#        in f, called in: return x + f(x, p)
+net(x : {tok, hidden}, p : Mlp):
+  return x + f(x, p)
+
+--- a circle that nothing else calls
+f(x):
+#^ the function f is only called by functions that call each other in a circle
+#help: a function cannot call itself; use repeat for layers
+  return g(x)
+g(x):
+#^ the function g is only called by functions that call each other in a circle
+#help: a function cannot call itself; use repeat for layers
+  return f(x)
