@@ -2,6 +2,7 @@
 
 from .components import Axis, Call, Document, Function, Hanging, Mark, Renamed, Rows, Section, Text, axes_in, below, concat, join, key
 from .program import Model
+from .system import System
 
 __all__ = [
     "Axis",
@@ -14,6 +15,7 @@ __all__ = [
     "Renamed",
     "Rows",
     "Section",
+    "System",
     "Text",
     "axes_in",
     "below",

@@ -3,7 +3,7 @@
 - `moonlet.ops`: the operations, such as `dot` and `softmax`
 - `moonlet.weights`: `Params` and `Stack`, for classes of weights
 - `moonlet.layers`: layers that are ready
-- `moonlet.model`: `build`, which writes the program
+- `moonlet.model`: `build`, which writes the program, and can compile it for several devices
 - `moonlet.errors`: what `build` says about mistakes
 
 The functions of a model are never run. `build` reads their source and evaluates it, so functions, names and loops over

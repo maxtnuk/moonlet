@@ -93,6 +93,34 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 `moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. `norm` and `block` have a setting `eps`, which is 1e-5 if you do not give it. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
 
+### Compiling for several devices
+
+`compile` divides the model as a [placement](../../compiler/compile/README.md#placements) says over the devices of a topology. This is [`examples/two_chips.py`](examples/two_chips.py):
+
+```python
+"""The model of mlp.py for two chips, each with half of ffn."""
+
+from mlp import mlp
+
+from moonlet.model import build
+
+TOPOLOGY = """\
+level chip device
+level node = chip × 2  nvswitch bw=900
+"""
+
+PLACEMENT = """\
+place mlp on G:
+  chip: ffn
+"""
+
+if __name__ == "__main__":
+    model = build(mlp, {"tok": 8, "hidden": 4, "ffn": 16})
+    print(model.compile(TOPOLOGY, PLACEMENT).text, end="")
+```
+
+The result is a `System`. It has the `text`, `save(path)` and `warnings`, and is the same file that `moonlet compile` writes. For a topology or placement in a file, give a `Path`. Without a placement, every device computes everything. The `use` lines of a placement are not followed.
+
 ### Mistakes
 
 They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](examples/mistakes.py):
@@ -142,7 +170,7 @@ examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left
   in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
-What `check()` finds is shown in the same way. The files in [`tests`](tests) have many more, each with what is said under the line.
+What `check()` and `compile` find is shown in the same way, for a topology or placement at its own lines. The files in [`tests`](tests) have many more, each with what is said under the line.
 
 ## What it cannot do
 
@@ -208,7 +236,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `errors.py` | what a user is told about a mistake, with the place in the Python file |
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
-| `_text/` | text as components, writing it at the end, which Python code wrote each part, and checking it |
+| `_text/` | text as components, writing it at the end, which Python code wrote each part, checking and compiling it |
 | `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |
 
@@ -216,4 +244,4 @@ Users import from the modules without `_`: `from moonlet.ops import dot`. The pa
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
-What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.
