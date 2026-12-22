@@ -26,8 +26,11 @@ def softmax(x: Tensor, *, over: Any) -> Tensor:
     not_run("softmax")
 
 
-def rmsnorm(x: Tensor, *, over: Any) -> Tensor:
-    """Divides by the root of the mean square along the axis `over`. `moonlet.layers.norm` also has the weight."""
+def rmsnorm(x: Tensor, *, over: Any, eps: float = 1e-5) -> Tensor:
+    """Divides by the root of the mean square along the axis `over`. `moonlet.layers.norm` also has the weight.
+
+    `eps` is added to the mean, so that zeros are not divided by 0. It is a setting: known when the text is written.
+    """
     not_run("rmsnorm")
 
 

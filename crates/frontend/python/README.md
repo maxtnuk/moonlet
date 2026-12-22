@@ -58,7 +58,7 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 |---|---|
 | `dot(a, b, over=hidden)` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`. The matrix product. |
 | `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
-| `silu(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. |
+| `silu(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
 | `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. |
@@ -91,7 +91,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ### Layers that are ready
 
-`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
+`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. `norm` and `block` have a setting `eps`, which is 1e-5 if you do not give it. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
 
 ### Mistakes
 

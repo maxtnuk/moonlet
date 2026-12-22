@@ -26,9 +26,12 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
-def operations() -> list[tuple[str, str | None, str | None, int]]:
+def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for
-    the axis that replaces it, and the number of results."""
+    the axis that replaces it, the number of results, and the argument that is a number."""
+
+def decimal(n: float) -> str | None:
+    """How a number is written, or `None` if it is negative or not finite."""
 
 def names() -> tuple[list[str], int]:
     """Words that cannot be names, and the length of the longest name."""

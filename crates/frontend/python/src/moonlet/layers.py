@@ -31,9 +31,9 @@ class Block[hidden, kv, g, hd, ffn](Params):
     mlp: Mlp[hidden, ffn]
 
 
-def norm[hidden](x: {hidden, ...}, w: {hidden}) -> {hidden, ...}:
-    """Root mean square normalization with a weight."""
-    return rmsnorm(x, over=hidden) * w
+def norm[hidden](x: {hidden, ...}, w: {hidden}, *, eps: float = 1e-5) -> {hidden, ...}:
+    """Root mean square normalization with a weight. `eps` is added to the mean of the squares."""
+    return rmsnorm(x, over=hidden, eps=eps) * w
 
 
 def rope[tok, hd](x: {tok, hd, ...}, cos: {tok, hd}, sin: {tok, hd}) -> {tok, hd, ...}:
@@ -58,10 +58,11 @@ def mlp[hidden, ffn](x: {hidden, ...}, p: Mlp[hidden, ffn]) -> {hidden, ...}:
 
 
 def block[tok, hidden, kv, g, hd, ffn](
-    x: {tok, hidden}, p: Block[hidden, kv, g, hd, ffn], cos: {tok, hd}, sin: {tok, hd}, *, causal: bool
+    x: {tok, hidden}, p: Block[hidden, kv, g, hd, ffn], cos: {tok, hd}, sin: {tok, hd}, *, causal: bool, eps: float = 1e-5
 ) -> {tok, hidden}:
-    x = x + attention(norm(x, p.norm1), p.attn, cos, sin, causal=causal)
-    return x + mlp(norm(x, p.norm2), p.mlp)
+    """`eps` is that of both norms."""
+    x = x + attention(norm(x, p.norm1, eps=eps), p.attn, cos, sin, causal=causal)
+    return x + mlp(norm(x, p.norm2, eps=eps), p.mlp)
 
 
 __all__ = ["Attention", "Block", "Mlp", "attention", "block", "mlp", "norm", "rope"]
