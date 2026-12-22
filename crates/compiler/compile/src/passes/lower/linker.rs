@@ -1,6 +1,7 @@
 //! Puts templates together: copies them for every layer, and gives instructions and values the names that they have in the file.
 
-use super::*;
+use super::template::*;
+use super::TOP;
 use crate::passes::divided::*;
 use crate::table::*;
 use moonlet::ops::Instructions;
