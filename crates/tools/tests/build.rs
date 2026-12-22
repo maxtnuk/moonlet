@@ -232,7 +232,7 @@ fn compiled(name: &str, model: &str, lines: &str) -> Case {
 #[test]
 fn every_instruction_gives_the_same_bits_as_the_interpreter() {
     let _g = alone();
-    let norm = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    let norm = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.system.moonlet")).unwrap();
     let cases = [
         case("norm", &norm),
         case("norm-eps", &norm.replace("eps=1e-5", "eps=0.1")),

@@ -135,7 +135,7 @@ fn quotes(text: &str) -> Vec<&str> {
 #[test]
 fn quotes_are_in_the_examples_and_in_both_languages() {
     let root = root();
-    let sources: String = [root.join("examples"), root.join("crates/moonlet/examples")].iter().flat_map(|d| files(d, &[".rs", ".ir"])).map(|p| read(&p)).collect();
+    let sources: String = [root.join("examples"), root.join("crates/moonlet/examples")].iter().flat_map(|d| files(d, &[".rs", ".system.moonlet"])).map(|p| read(&p)).collect();
     let mut wrong = vec![];
     for (path, _) in pages().into_iter().filter(|(p, _)| !p.starts_with(root.join("crates"))) {
         let text = read(&path);

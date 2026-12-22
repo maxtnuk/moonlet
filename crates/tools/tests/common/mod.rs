@@ -17,7 +17,7 @@ pub const PRODUCTS: [&str; 15] = [
 pub const PIPELINES: [&str; 2] = ["pipeline", "there-and-back"];
 
 pub fn system(case: &str) -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/cases/{case}.ir"));
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/cases/{case}.system.moonlet"));
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
@@ -74,10 +74,10 @@ impl Random {
 }
 
 /// A `lookup` in a table that is split over 2 × 2 devices.
-pub const VOCAB: &str = include_str!("../../../moonlet/tests/corpus/valid/vocab-digits-n2c2.ir");
+pub const VOCAB: &str = include_str!("../../../moonlet/tests/corpus/valid/vocab-digits-n2c2.system.moonlet");
 
 /// A CPU computes x = raw · P, and two chips y = x · W.
-pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.ir");
+pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
 
 /// Both programs multiply something that the other one needs, so each waits for the other once: z = p · A · B.
 pub const THERE_AND_BACK: &str = "\

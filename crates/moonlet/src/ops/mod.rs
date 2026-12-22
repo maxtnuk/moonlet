@@ -288,8 +288,8 @@ type Known = (TypeId, Arc<dyn Instruction>);
 /// let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  \
 ///             chip:ld1: load x ← ext → x : {tok:8} ^\n  chip:d1: double x[tok] → y : {tok:8} ^  after(chip:ld1)\n  return y\n";
 /// std::thread::scope(|s| {
-///     s.spawn(|| System::parse_with("a.ir", text, &known).unwrap());
-///     s.spawn(|| System::parse_with("b.ir", text, &known).unwrap());
+///     s.spawn(|| System::parse_with("a.system.moonlet", text, &known).unwrap());
+///     s.spawn(|| System::parse_with("b.system.moonlet", text, &known).unwrap());
 /// });
 /// ```
 #[derive(Debug, Clone)]

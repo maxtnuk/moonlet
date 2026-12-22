@@ -4,10 +4,10 @@ use moonlet_cost::models::{Basic, Constants, Ring};
 use moonlet_cost::*;
 use moonlet::System;
 
-const NODE_CHIP: &str = include_str!("ir/ffn-node-chip.ir");
-const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.ir");
+const NODE_CHIP: &str = include_str!("ir/ffn-node-chip.system.moonlet");
+const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.system.moonlet");
 /// Three stages within one level, on a topology with nvlink, nvswitch and pcie links.
-const G3: &str = include_str!("ir/g3.ir");
+const G3: &str = include_str!("ir/g3.system.moonlet");
 
 fn try_facts(text: &str, elem_bytes: u64) -> Result<Vec<Fact>, String> {
     facts(&System::parse("x", text).unwrap_or_else(|e| panic!("{e}")), elem_bytes)

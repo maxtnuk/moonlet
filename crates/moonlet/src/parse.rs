@@ -507,8 +507,8 @@ mod tests {
     fn columns_count_characters() {
         let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip⟨4⟩, ffn:16▹18{0}/chip⟨2}";
         let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
-        let e = System::parse("x.ir", &text).unwrap_err();
-        assert_eq!(e.to_string(), "x.ir:6:70: expected '⟩', found '}'");
+        let e = System::parse("x.system.moonlet", &text).unwrap_err();
+        assert_eq!(e.to_string(), "x.system.moonlet:6:70: expected '⟩', found '}'");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
     }
 

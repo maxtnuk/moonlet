@@ -8,8 +8,8 @@ Reads a Moonlet system IR file and computes **facts** about every instruction. *
 # in crates/compiler/cost
 cargo build
 T=../../../target/debug/moonlet-cost
-$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.ir tests/ir/ffn-chip-node.ir   # one table per file, and a comparison
-$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.ir | python3 examples/model.py                       # facts only, as JSON
+$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # one table per file, and a comparison
+$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # facts only, as JSON
 ```
 
 - `--elem-bytes` is the number of bytes per element. The IR does not say it, so it is required. The same number is used for all values.
@@ -84,8 +84,8 @@ The following choices are provisional. They have not been validated and may chan
 
 Same expression and topology (`node 2 × chip 2`, nvswitch 900, ib 50); only the order of the digits that split ffn differs. This is the end of the output of the first command above.
 
-- (1) tests/ir/ffn-node-chip.ir
-- (2) tests/ir/ffn-chip-node.ir
+- (1) tests/ir/ffn-node-chip.system.moonlet
+- (2) tests/ir/ffn-chip-node.system.moonlet
 
 | binary | kind | (1) count | (2) count | (1) basic estimate (s) | (2) basic estimate (s) | (1) ring estimate (s) | (2) ring estimate (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- |

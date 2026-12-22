@@ -35,8 +35,8 @@ place mlp on G:
 둘째 파일은 *토폴로지* 다: 어떤 장치가 있고 무엇으로 이어져 있는가. 셋째는 *배치* 다: 축 `ffn` 을 chip 들에 나눈다. 나머지는 컴파일러가 알아낸다. 다음은 컴파일러가 쓴 글의 마지막 두 단계다.
 
 ```console
-$ moonlet compile split-ffn.place.moonlet -o mlp.ir
-$ grep -E ':m2:|:ar1:' mlp.ir
+$ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
+$ grep -E ':m2:|:ar1:' mlp.system.moonlet
   chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → y.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
 ```
@@ -48,8 +48,8 @@ $ grep -E ':m2:|:ar1:' mlp.ir
 이제 chip 마다 프로세스 하나로 돌리고, 모델을 나누지 않고 계산한 NumPy 의 값과 맞댄다.
 
 ```console
-$ moonlet split mlp.ir -o parts
-parts: p0.prog run.plan system.ir
+$ moonlet split mlp.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
 y : {tok:8, hidden:4} ^ → out/y.npy

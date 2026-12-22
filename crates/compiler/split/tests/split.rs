@@ -2,7 +2,7 @@
 
 use moonlet_split::{join, split, Files, Fingerprint};
 
-const TWO_CHIPS: &str = include_str!("../../../../examples/matmul-2-chips.ir");
+const TWO_CHIPS: &str = include_str!("../../../../examples/matmul-2-chips.system.moonlet");
 
 /// Node 0 computes a and b and sends b to node 1, which goes on. All chips reduce over their own node.
 const PIPELINE: &str = "\
@@ -73,7 +73,7 @@ fn rejected(files: &Files, why: &str) {
 #[test]
 fn devices_that_do_the_same_share_a_program() {
     let files = split(TWO_CHIPS).unwrap();
-    assert_eq!(names(&files), ["p0.prog", "run.plan", "system.ir"]);
+    assert_eq!(names(&files), ["p0.prog", "run.plan", "system.moonlet"]);
     let source = Fingerprint::of(TWO_CHIPS);
     let program = TWO_CHIPS.split_once("program\n").unwrap().1;
     let head = format!("moonlet device program (provisional)\nsource {source}\nlevels chip × 2\n\nprogram\n");
@@ -86,7 +86,7 @@ fn devices_that_do_the_same_share_a_program() {
 #[test]
 fn a_pipeline_has_two_programs() {
     let files = split(PIPELINE).unwrap();
-    assert_eq!(names(&files), ["p0.prog", "p1.prog", "run.plan", "system.ir"]);
+    assert_eq!(names(&files), ["p0.prog", "p1.prog", "run.plan", "system.moonlet"]);
     let plan: Vec<_> = files["run.plan"].lines().skip(2).collect();
     assert_eq!(plan, ["device 0 node:0 chip:0 runs p0", "device 1 node:0 chip:1 runs p0", "device 2 node:1 chip:0 runs p1", "device 3 node:1 chip:1 runs p1"]);
     let ids = |f: &str| files[f].lines().filter_map(|l| l.strip_prefix("  ")).map(|l| l.split(' ').take(2).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>();
@@ -144,12 +144,12 @@ fn join_rejects_files_that_do_not_belong_together() {
         rejected(&files, &format!("{file} belongs to another system"));
     }
     let mut files = good.clone();
-    edit(&mut files, "system.ir", "bw=50", "bw=51");
+    edit(&mut files, "system.moonlet", "bw=50", "bw=51");
     rejected(&files, "belongs to another system");
     let mut files = good.clone();
     edit(&mut files, "p1.prog", "node × 2", "node × 4");
     rejected(&files, "does not have the levels");
-    for file in ["system.ir", "run.plan", "p1.prog"] {
+    for file in ["system.moonlet", "run.plan", "p1.prog"] {
         let mut files = good.clone();
         files.remove(file);
         rejected(&files, "missing");
@@ -190,7 +190,7 @@ fn join_rejects_changed_text() {
     rejected(&files, "ib:sd1 differs");
     let mut files = good.clone();
     edit(&mut files, "p1.prog", "chip:ld3:", "chip:ld4:");
-    rejected(&files, "chip:ld4 is not in system.ir");
+    rejected(&files, "chip:ld4 is not in system.moonlet");
     let mut files = good.clone();
     remove(&mut files, "p1.prog", "return z");
     rejected(&files, "must return z");
@@ -207,7 +207,7 @@ fn join_rejects_changed_text() {
 fn numbers_in_another_form() {
     let text = |eps: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8/chip, h:4}}\n  chip:e1: rmsnorm x[tok/chip, h] over=h eps={eps} → y : {{tok:8/chip, h:4}}  after(chip:ld1)\n  return y\n");
     let mut files = split(&text("0.00001")).unwrap();
-    assert!(files["p0.prog"].contains("eps=1e-5 →") && files["system.ir"] == text("0.00001"));
+    assert!(files["p0.prog"].contains("eps=1e-5 →") && files["system.moonlet"] == text("0.00001"));
     assert_eq!(join(&files).unwrap(), text("0.00001"));
     edit(&mut files, "p0.prog", "eps=1e-5", "eps=1e-6");
     rejected(&files, "chip:e1 differs");
@@ -219,8 +219,8 @@ fn split_stops_at_what_it_cannot_do() {
         let e = split(text).unwrap_err();
         assert!(e.contains(why), "{e}");
     };
-    stops(include_str!("../../../../examples/matmul-2-chips-broken.ir"), "2 violations; the first is MM2");
-    stops("topology\n", "system.ir:1: missing line");
+    stops(include_str!("../../../../examples/matmul-2-chips-broken.system.moonlet"), "2 violations; the first is MM2");
+    stops("topology\n", "system.moonlet:1: missing line");
     let uneven = PIPELINE.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
     stops(&uneven, "different sizes");
     // the same size with another bandwidth is fine
@@ -241,13 +241,13 @@ program
 
 // ---------------- several programs ----------------
 
-const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.ir");
-const PING_PONG: &str = include_str!("../../../moonlet/tests/corpus/sections/ping-pong.ir");
+const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
+const PING_PONG: &str = include_str!("../../../moonlet/tests/corpus/sections/ping-pong.system.moonlet");
 
 #[test]
 fn every_program_goes_to_its_own_devices() {
     let files = split(PREP_TRAIN).unwrap();
-    assert_eq!(names(&files), ["p0.prog", "p1.prog", "run.plan", "system.ir"]);
+    assert_eq!(names(&files), ["p0.prog", "p1.prog", "run.plan", "system.moonlet"]);
     let plan = files["run.plan"].lines().skip(2).collect::<Vec<_>>();
     assert_eq!(plan, ["device 0 chip chip:0 runs p0", "device 1 chip chip:1 runs p0", "device 2 cpu cpu:0 runs p1"]);
     let head = |name: &str| format!("moonlet device program (provisional)\nsource {}\nsection {name}\ndevices prep on cpu 2\ndevices train on chip 0 1  levels chip × 2\n\nprogram\n", Fingerprint::of(PREP_TRAIN));
@@ -278,7 +278,7 @@ fn join_checks_the_lines_between_programs() {
     rejected(&files, "train/pcie:mv1");
     let mut files = good.clone();
     edit(&mut files, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1");
-    rejected(&files, "does not have the levels of system.ir");
+    rejected(&files, "does not have the levels of system.moonlet");
     let mut files = good.clone();
     edit(&mut files, "run.plan", "chip:1 runs p0", "chip:1 runs p1");
     rejected(&files, "this is a program for other devices");
@@ -343,7 +343,7 @@ fn ordering_each_program_alone_would_block() {
     let mut bad = files.clone();
     let mv = remove(&mut bad, "p1.prog", "  pcie:mv1: ");
     edit(&mut bad, "p1.prog", "\nprogram\n", &format!("\nprogram\n{mv}"));
-    rejected(&bad, "is not in the order of system.ir");
+    rejected(&bad, "is not in the order of system.moonlet");
 }
 
 /// An instruction that only the file knows, with two results.
@@ -374,5 +374,5 @@ fn programs_have_the_definitions_of_the_system() {
     let mut other = files;
     let p = other.get_mut("p0.prog").unwrap();
     *p = p.replace("whole over, k", "whole over, whole *, k");
-    assert!(join(&other).unwrap_err().contains("does not have the definitions (op) of system.ir"));
+    assert!(join(&other).unwrap_err().contains("does not have the definitions (op) of system.moonlet"));
 }

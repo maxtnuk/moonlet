@@ -87,7 +87,7 @@ program train on chip[0]
 /// Compares two texts. Nothing may be left in the folder for temporary files.
 fn compare(name: &str, reference: &str, changed: &str, more: &[&str]) -> Answer {
     let dir = folder(&format!("compare-{name}"));
-    let (a, b, tmp) = (dir.join("a.ir"), dir.join("b.ir"), dir.join("tmp"));
+    let (a, b, tmp) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"), dir.join("tmp"));
     std::fs::write(&a, reference).unwrap();
     std::fs::write(&b, changed).unwrap();
     std::fs::create_dir(&tmp).unwrap();
@@ -143,7 +143,7 @@ fn every_way_to_split_gives_the_same_values() {
 }
 
 /// y = x · V · W with `a` split. V2 has the type of V; what is made of it is not used.
-const TWO: &str = include_str!("../../../examples/two-products.ir");
+const TWO: &str = include_str!("../../../examples/two-products.system.moonlet");
 
 /// All of these pass `moonlet check`, because the types are right.
 #[test]
@@ -163,7 +163,7 @@ fn wrong_programs_that_the_verifier_accepts_are_different() {
         ("the same, split in another way", change(&[&split_otherwise[..], &[stale]].concat()), "y"),
     ] {
         let dir = folder("compare-check");
-        let file = dir.join("changed.ir");
+        let file = dir.join("changed.system.moonlet");
         // this also shows that the text is in canonical form
         std::fs::write(&file, canonical(&changed)).unwrap();
         let check = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
@@ -208,7 +208,7 @@ fn systems_that_cannot_be_compared_are_not_run() {
         (base.replace("load x ← ext → x", "load X ← ext → X").replace("matmul x[", "matmul X["), "the input x : {tok:8, hidden:4} is only in the reference; the input X : {tok:8, hidden:4} is only in the changed file"),
         (base.replace("return y", "return y.p"), "the result of the changed file is a partial sum"),
         (base.replace(" ^  after(chip:m1)", " +chip  after(chip:m1)"), "violations"),
-        ("nonsense\n".to_string(), "b.ir: "),
+        ("nonsense\n".to_string(), "b.system.moonlet: "),
     ] {
         let a = compare("stop", &base, &changed, &["--random", "1"]);
         a.is(1, "not compared");
@@ -275,7 +275,7 @@ fn the_tolerance_can_be_chosen() {
 #[test]
 fn another_eps_is_different() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems");
-    let divided = std::fs::read_to_string(dir.join("norm.ir")).unwrap();
+    let divided = std::fs::read_to_string(dir.join("norm.system.moonlet")).unwrap();
     let whole = "topology
   level chip device
   level node = chip × 1  nvswitch bw=900
@@ -299,8 +299,8 @@ program
 #[test]
 fn check_shows_the_canonical_form_of_a_number() {
     let dir = folder("compare-canonical");
-    let file = dir.join("a.ir");
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    let file = dir.join("a.system.moonlet");
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.system.moonlet")).unwrap();
     let check = |text: &str| {
         std::fs::write(&file, text).unwrap();
         let o = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();

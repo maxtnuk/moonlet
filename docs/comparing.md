@@ -7,7 +7,7 @@ You changed an IR file, by hand or with a program, to make it faster. Does it st
 `moonlet compare` runs a reference and a changed file with the same inputs and compares the results. Here `ffn` is split instead of `hidden`:
 
 ```console
-$ moonlet compare examples/matmul-2-chips.ir examples/matmul-2-chips-ffn.ir --random 1
+$ moonlet compare examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1
 seed 1: same
   largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
 {"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
@@ -15,13 +15,13 @@ seed 1: same
 
 The last line has the same as JSON. The exit code is 0 only if the result is the same. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part).
 
-[`two-products-wrong.ir`](../examples/two-products-wrong.ir) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `compare` does find it, and names the first value that differs:
+[`two-products-wrong.system.moonlet`](../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `compare` does find it, and names the first value that differs:
 
 ```console
-$ moonlet check examples/two-products-wrong.ir | sed '$d'
-examples/two-products-wrong.ir: 9 instructions, 0 violations, 1 notes
+$ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
+examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 notes
   note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
-$ moonlet compare examples/two-products.ir examples/two-products-wrong.ir --random 1 | sed '$d'
+$ moonlet compare examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
 first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file
@@ -40,7 +40,7 @@ The [tools reference](tools-reference.md#comparing-two-systems) defines the tole
 `moonlet time` runs a system 10 times and says how long every instruction takes on every device. The last line is JSON with the same numbers and more; it is left out here:
 
 ```console
-$ moonlet time examples/matmul-2-chips.ir --random 1 | sed '$d'
+$ moonlet time examples/matmul-2-chips.system.moonlet --random 1 | sed '$d'
 These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
 2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
 

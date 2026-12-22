@@ -23,7 +23,7 @@
 //!   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
 //!   return y
 //! ";
-//! let system = System::parse("example.ir", text).unwrap();
+//! let system = System::parse("example.system.moonlet", text).unwrap();
 //! assert_eq!(system.to_string(), text);
 //! assert!(verify_system(&system).unwrap().violations.is_empty());
 //! ```

@@ -12,7 +12,7 @@ The files and the exact behaviour of `moonlet split`, `join`, `run`, `build`, `c
 
 | File | Content |
 |---|---|
-| `system.ir` | a copy of the system IR, byte for byte |
+| `system.moonlet` | a copy of the system IR, byte for byte |
 | `<name>.prog` | a device program. Devices that do the same share one file |
 | `run.plan` | which device runs which program |
 
@@ -30,7 +30,7 @@ device       = "device " number [" " kind] (" " level ":" number)+ " runs " name
 fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 ```
 
-- **Fingerprint.** The 64-bit FNV-1a hash of the bytes of `system.ir`. It notices files that were mixed by accident. It gives no security: anyone can make another file with the same value.
+- **Fingerprint.** The 64-bit FNV-1a hash of the bytes of `system.moonlet`. It notices files that were mixed by accident. It gives no security: anyone can make another file with the same value.
 - **Device number.** The coordinates are the digits of the device number, outermost level first. With `levels node × 2, chip × 4`, device 6 is chip 2 of node 1.
 - **Which device has which line.** A device has a compute or collective instruction if it holds the output: all devices do, unless the type names owners (`@node:0`). `send` is on the devices at `from`, `recv` on those at `to`; the other coordinates of the two ends are equal, and the output type says which receivers there are. Both keep the instruction name, so they can be paired. `return` is in the programs of the devices that hold the value.
 - **Lines are not specialised.** They are those of the system, so a device finds its piece, its group and its peer from the line, the levels and its own coordinates (2, 3.4). The group of a collective are the devices that differ only in the digits of the level that are partial (`all_reduce`, `switch_reduce`) or split the axis (`all_gather`) in the input. They are counted in the order of their numbers, and `order=` refers to that. A device that a stage does not list keeps its value.
@@ -38,7 +38,7 @@ fingerprint  = "fnv1a64:" 16 hexadecimal digits, lower case
 - **`after`** is kept unchanged. It can name an instruction that the device does not have; the device does not wait for it.
 - **Order.** The lines of every program are in the order of the system (1.2). So all devices follow one common sequence, and blocking communication cannot deadlock: among the instructions at which devices wait, take the first one in that sequence. No device that takes part in it can be past it, and none waits before it, so all of them reach it and it runs. A runtime that overlaps work by `after` must keep the order of communication in some other way.
 
-`moonlet join` accepts a folder only if the fingerprints, levels and definitions agree, `run.plan` has every device once with its kind and coordinates, every line is a line of `system.ir` in the same order, every device holds exactly the values that their types say and has them before reading them, all devices of a group and both ends of a `send` have the instruction, and the programs together give `system.ir` byte for byte. The programs contain neither the links of the topology nor the order of two instructions that no device has both of; these come from `system.ir`.
+`moonlet join` accepts a folder only if the fingerprints, levels and definitions agree, `run.plan` has every device once with its kind and coordinates, every line is a line of `system.moonlet` in the same order, every device holds exactly the values that their types say and has them before reading them, all devices of a group and both ends of a `send` have the instruction, and the programs together give `system.moonlet` byte for byte. The programs contain neither the links of the topology nor the order of two instructions that no device has both of; these come from `system.moonlet`.
 
 Not supported yet, and refused by `moonlet split`: a system that breaks a rule, everything outside the core form (1.1), levels whose groups differ in size, stages over only a part of a level, and an instruction added by a program (1.5) that gathers or hands out pieces over several digits in an order other than that of the `split` line and has no `order=`.
 

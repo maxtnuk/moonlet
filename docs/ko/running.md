@@ -7,8 +7,8 @@ IR 파일을 이 컴퓨터에서 장치마다 프로세스 하나로 돌리는 �
 `moonlet split` 은 장치마다 할 일을 적어 낸다. 예의 두 chip 은 같은 일을 하므로 프로그램이 하나다. pipeline 이면 여럿이 된다. 어느 장치가 어느 프로그램을 돌리는지는 `run.plan` 에 있다.
 
 ```console
-$ moonlet split examples/matmul-2-chips.ir -o parts
-parts: p0.prog run.plan system.ir
+$ moonlet split examples/matmul-2-chips.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
 $ cat parts/p0.prog
 moonlet device program (provisional)
 source fnv1a64:8fa22ec57f2fea4f
@@ -27,10 +27,10 @@ device 0 chip:0 runs p0
 device 1 chip:1 runs p0
 ```
 
-`moonlet join` 은 거꾸로 간다. 폴더를 믿지 않고 파일마다 `system.ir` 과 맞대어 검사한 뒤, 프로그램들을 합친 글을 출력한다.
+`moonlet join` 은 거꾸로 간다. 폴더를 믿지 않고 파일마다 `system.moonlet` 과 맞대어 검사한 뒤, 프로그램들을 합친 글을 출력한다.
 
 ```console
-$ moonlet join parts | cmp - examples/matmul-2-chips.ir && echo same
+$ moonlet join parts | cmp - examples/matmul-2-chips.system.moonlet && echo same
 same
 ```
 
@@ -110,7 +110,7 @@ device 1: y → alone-built/y.device1.npy
 
 ## 종류가 다른 장치
 
-**임시다: 이 문법은 첫걸음이고 바뀔 수 있다.** 파일 하나에 프로그램을 여럿 두고, 저마다 다른 장치 묶음에 맡길 수 있다. [`prep-2-chips.ir`](../../examples/prep-2-chips.ir) 에서는 CPU 가 `x = raw · P` 를 계산하고 두 chip 이 그것을 쓴다.
+**임시다: 이 문법은 첫걸음이고 바뀔 수 있다.** 파일 하나에 프로그램을 여럿 두고, 저마다 다른 장치 묶음에 맡길 수 있다. [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) 에서는 CPU 가 `x = raw · P` 를 계산하고 두 chip 이 그것을 쓴다.
 
 ```
 program prep on cpu[0]
@@ -123,13 +123,13 @@ program train on chip[0..1]
 ```
 
 ```console
-$ moonlet check examples/prep-2-chips.ir
-examples/prep-2-chips.ir: 7 instructions, 0 violations, 0 notes
+$ moonlet check examples/prep-2-chips.system.moonlet
+examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
   program prep on cpu[0] sends x (by train/pcie:mv1)
   program train on chip[0..1] sends nothing
 {"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
-$ moonlet split examples/prep-2-chips.ir -o prep-parts
-prep-parts: p0.prog p1.prog run.plan system.ir
+$ moonlet split examples/prep-2-chips.system.moonlet -o prep-parts
+prep-parts: p0.prog p1.prog run.plan system.moonlet
 $ grep device prep-parts/run.plan
 device 0 chip chip:0 runs p0
 device 1 chip chip:1 runs p0

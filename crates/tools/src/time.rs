@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn both_results_of_a_line_take_memory() {
-        let files = moonlet_split::split(include_str!("../../../examples/sort-top-k/systems/top-k-split-tok.ir")).unwrap();
+        let files = moonlet_split::split(include_str!("../../../examples/sort-top-k/systems/top-k-split-tok.system.moonlet")).unwrap();
         let program = DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
         // the gathered values and the numbers, 8 × 2 each, and this device's 2 × 2 numbers
         assert_eq!(held(&program, 0).unwrap(), ((16 + 16 + 4) * 8, "nvswitch:ag2".to_string()));

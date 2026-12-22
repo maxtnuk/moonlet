@@ -1,7 +1,7 @@
 //! Reads a system IR file, checks it, and prints what each binary does.
 //!
 //! ```text
-//! cargo run -p moonlet --example inspect -- examples/matmul-2-chips.ir
+//! cargo run -p moonlet --example inspect -- examples/matmul-2-chips.system.moonlet
 //! ```
 
 use moonlet::System;

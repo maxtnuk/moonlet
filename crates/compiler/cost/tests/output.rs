@@ -4,7 +4,7 @@ use std::os::{fd::OwnedFd, unix::net::UnixStream};
 use std::process::{Command, Output, Stdio};
 
 fn run(out: Stdio) -> Output {
-    let args = ["--elem-bytes", "2", "--facts", "tests/ir/ffn-node-chip.ir"];
+    let args = ["--elem-bytes", "2", "--facts", "tests/ir/ffn-node-chip.system.moonlet"];
     Command::new(env!("CARGO_BIN_EXE_moonlet-cost")).current_dir(env!("CARGO_MANIFEST_DIR")).args(args).stdout(out).output().unwrap()
 }
 

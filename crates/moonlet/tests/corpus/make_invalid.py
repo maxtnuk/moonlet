@@ -248,7 +248,7 @@ def main():
     os.makedirs(out)
     rows = ["name\tbase\tchanged\trule\tclass\tnote"]
     for name, base, rule, cls, edits, note in CASES:
-        top, splits, files, ret = read(os.path.join(HERE, "valid", base + ".ir"))
+        top, splits, files, ret = read(os.path.join(HERE, "valid", base + ".system.moonlet"))
         edits = dict(edits)
         ch = []
         for a, b in edits.pop("topology", []):
@@ -256,7 +256,7 @@ def main():
                 raise SystemExit(f"{name}: '{a}' not in the topology")
             top, ch = top.replace(a, b), ["topology"]
         ch += apply(files, edits, name)
-        with open(os.path.join(out, name + ".ir"), "w", encoding="utf-8") as f:
+        with open(os.path.join(out, name + ".system.moonlet"), "w", encoding="utf-8") as f:
             f.write(text(top, splits, files, ret))
         rows.append("\t".join([name, base, " ".join(ch), rule, cls, re.sub(r"\s+", " ", note)]))
     with open(tsv, "w", encoding="utf-8") as f:

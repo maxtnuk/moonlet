@@ -7,7 +7,7 @@ What an IR file says, line by line, and how to check it. `moonlet compile` write
 `y = x · W`, a matrix product that sums over the axis `hidden`, which is divided over two chips:
 
 ```console
-$ cat examples/matmul-2-chips.ir
+$ cat examples/matmul-2-chips.system.moonlet
 topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -65,16 +65,16 @@ The marks follow from the instruction and its inputs. [SPEC 3.3](../SPEC.md#33-c
 `moonlet check` reads a file, checks that it prints back unchanged, and applies all rules of the specification:
 
 ```console
-$ moonlet check examples/matmul-2-chips.ir
-examples/matmul-2-chips.ir: 4 instructions, 0 violations, 0 notes
+$ moonlet check examples/matmul-2-chips.system.moonlet
+examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-In [`matmul-2-chips-broken.ir`](../examples/matmul-2-chips-broken.ir), the `matmul` claims that its result is already whole (`^` instead of `+chip`):
+In [`matmul-2-chips-broken.system.moonlet`](../examples/matmul-2-chips-broken.system.moonlet), the `matmul` claims that its result is already whole (`^` instead of `+chip`):
 
 ```console
-$ moonlet check examples/matmul-2-chips-broken.ir
-examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
+$ moonlet check examples/matmul-2-chips-broken.system.moonlet
+examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
   violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}

@@ -65,6 +65,17 @@ Every other instruction name is an error, unless the file defines it (1.5) or th
 
 ### 1.2 The system file
 
+The names of the files say what is in them:
+
+| Ending | Content | Written by |
+|---|---|---|
+| `.logical.moonlet` | the model, without devices | people, or the Python package |
+| `.topo.moonlet` | the topology: levels, links and switches | people |
+| `.place.moonlet` | the placement: which axis is divided over which level | people |
+| `.system.moonlet` | the system file, which this document defines | `moonlet compile` |
+
+A placement finds the other two files by these endings. Otherwise they are only a convention: a command reads a file with any name.
+
 Symbols not defined here are those of 1.1.
 
 ```
@@ -86,7 +97,7 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
 ```
 
 - **Meaning of topology lines.** `level node = chip × 8  nvswitch bw=900` says that one `node` groups 8 `chip`, joined by `nvswitch` links to a switch element `sw.node`. `element` and `edge` add elements and links beyond that. In an `element` or `edge` line, the variable `n` is the number of the group just above the device and `c` the device number inside it; another variable takes the range of the `element` at that position. `c/2` divides rounding down. `replace <level>` removes the links that the `level` line made. An `insert` without a link shares the links of the level around it and adds no switch.
-- A separate `.topo` file has the same lines. People write it by hand, so spacing, line order and `#` comments are free. Inside a system file the canonical text above is required, without comments.
+- A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order and `#` comments are free. Inside a system file the canonical text above is required, without comments.
 - Binaries without instructions are not written. The topology says which binaries exist: the element names, and the link kinds that remain after `replace`.
 - `return` names one value. There is no form for returning several.
 

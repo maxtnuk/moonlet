@@ -8,7 +8,7 @@
 
 계산 명령에는 정의 한 줄이면 된다. 정의는 피연산자, 속성, 그리고 축이 나뉘면 어떻게 되는지를 말한다.
 
-**1. 파일에 정의를 적는다.** `whole over` 는 정렬하는 축이 한 조각이어야 한다는 뜻이고, 나머지 축 `*` 는 나뉘어도 된다. 아래에서는 `hidden` 이 나뉘어 있어서 `all_gather` 가 먼저 온다 ([`sort-split-hidden.ir`](../../examples/sort-top-k/systems/sort-split-hidden.ir)).
+**1. 파일에 정의를 적는다.** `whole over` 는 정렬하는 축이 한 조각이어야 한다는 뜻이고, 나머지 축 `*` 는 나뉘어도 된다. 아래에서는 `hidden` 이 나뉘어 있어서 `all_gather` 가 먼저 온다 ([`sort-split-hidden.system.moonlet`](../../examples/sort-top-k/systems/sort-split-hidden.system.moonlet)).
 
 ```
 op sort x{*, over} → {*, over} whole over
@@ -47,8 +47,8 @@ fn main() -> std::process::ExitCode {
 **4. 돌린다.**
 
 ```console
-$ moonlet split examples/sort-top-k/systems/sort-split-hidden.ir -o sort-parts
-sort-parts: p0.prog run.plan system.ir
+$ moonlet split examples/sort-top-k/systems/sort-split-hidden.system.moonlet -o sort-parts
+sort-parts: p0.prog run.plan system.moonlet
 $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638
@@ -190,7 +190,7 @@ moonlet = { path = "<저장소>/crates/moonlet" }
 ```
 
 ```console
-$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.ir
+$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.system.moonlet
 chip: load makes x : {tok:8, hidden:4/chip}
 chip: load makes W : {hidden:4/chip, ffn:16}
 chip: matmul makes y.p : {tok:8, ffn:16} +chip

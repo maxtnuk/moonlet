@@ -6,11 +6,15 @@ use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
 use moonlet_runtime::{prepare, Backend, Ready, Tensor, Transport};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM, SYSTEM};
+use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: a device program for `moonlet run --device-program <kind>=<this file>`, which can also be started by itself:
   run <folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
   run <folder> --inputs <folder> --results <folder> --device <number> --replay <recording>";
+
+/// The name that `moonlet split` once gave to the copy of the system.
+const OLD_SYSTEM: &str = "system.ir";
 
 /// The files that `moonlet split` writes, from a folder.
 pub fn read_folder(dir: &str) -> Result<Files, String> {
@@ -21,6 +25,10 @@ pub fn read_folder(dir: &str) -> Result<Files, String> {
         if name == SYSTEM || name == PLAN || name.ends_with(PROGRAM) {
             files.insert(name, std::fs::read_to_string(e.path()).map_err(|x| format!("{}: {x}", e.path().display()))?);
         }
+    }
+    let old = Path::new(dir).join(OLD_SYSTEM);
+    if !files.contains_key(SYSTEM) && old.exists() {
+        return Err(format!("{dir}: made by an older moonlet split: it has {OLD_SYSTEM} instead of {SYSTEM}. Split it again: moonlet split {} -o <new folder>", old.display()));
     }
     Ok(files)
 }

@@ -8,7 +8,7 @@ use moonlet::*;
 use std::collections::BTreeSet;
 
 fn sample(name: &str) -> SystemFile {
-    let t = text(&format!("sections/{name}.ir"));
+    let t = text(&format!("sections/{name}.system.moonlet"));
     let s = SystemFile::parse(name, &t).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.to_string(), t, "{name}");
     s
@@ -61,7 +61,7 @@ fn what_a_program_sends() {
 /// two devices would wait for a value that the other one makes only after its own move.
 #[test]
 fn the_order_is_that_of_the_whole_file() {
-    let t = text("sections/ping-pong.ir");
+    let t = text("sections/ping-pong.system.moonlet");
     let ids = |s: &Section| s.program.instrs.iter().map(|p| p.instr.id.to_string()).collect::<Vec<_>>().join(" ");
     let s = sample("ping-pong");
     assert_eq!(s.sections.iter().map(ids).collect::<Vec<_>>(), ["ld1 e1 mv1 e2", "mv1 ld1 e1 e2"]);
@@ -82,18 +82,18 @@ fn the_order_is_that_of_the_whole_file() {
 /// What the older reader accepts is still the same type, and it refuses the rest.
 #[test]
 fn one_program_without_a_name_is_a_system() {
-    let t = text("valid/hidden-chip.ir");
+    let t = text("valid/hidden-chip.system.moonlet");
     let (one, file) = (System::parse("x", &t).unwrap(), SystemFile::parse("x", &t).unwrap());
     assert_eq!((SystemFile::from(one.clone()), file.to_string()), (file.clone(), t));
     assert_eq!(verify_system(&one).unwrap(), verify_file(&file).unwrap());
     for name in ["prep-train", "gr1-no-name"] {
-        assert!(System::parse("x", &text(&format!("sections/{name}.ir"))).is_err());
+        assert!(System::parse("x", &text(&format!("sections/{name}.system.moonlet"))).is_err());
     }
 }
 
 #[test]
 fn reading_is_strict() {
-    let t = text("sections/prep-train.ir");
+    let t = text("sections/prep-train.system.moonlet");
     for (from, to, why) in [
         ("program prep on cpu[0]", "program prep  on cpu[0]", "expected"),
         ("program prep on cpu[0]", "program prep on cpu", "expected"),
