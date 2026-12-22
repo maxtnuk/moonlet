@@ -299,7 +299,8 @@ fn if_a_device_is_killed_the_others_stop() {
 #[test]
 fn if_the_launcher_is_killed_no_device_is_left() {
     let _g = alone();
-    for signal in ["-INT", "-KILL"] {
+    // not INT: a shell lets what it starts in the background ignore it, and then the launcher would run to its end
+    for signal in ["-TERM", "-KILL"] {
         let (c, mut launcher, ids) = long_run("orphans");
         kill(signal, &launcher.id().to_string());
         launcher.wait().unwrap();
