@@ -424,7 +424,7 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 ## Python 으로 모델 쓰기
 
-[`python/`](python/README.md) 의 패키지는 Python 함수로 쓴 모델을 읽어, `moonlet logical` 이 검사하는 logical 글을 만든다. 안내는 영어다.
+[`crates/moonlet-python`](crates/moonlet-python/README.md) 의 패키지는 Python 함수로 쓴 모델을 읽어, `moonlet logical` 이 검사하는 logical 글을 만든다. 안내는 영어다.
 
 ## 라이브러리 쓰기
 

@@ -1,6 +1,6 @@
 # moonlet for Python
 
-Write a model as Python functions over named axes, and get a [logical program](../crates/moonlet-logical/README.md): one text file with the whole model, before anyone thinks about devices.
+Write a model as Python functions over named axes, and get a [logical program](../moonlet-logical/README.md): one text file with the whole model, before anyone thinks about devices.
 
 Your functions are never run. The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
@@ -149,4 +149,4 @@ $ pip install .
 $ python -m unittest discover -s tests
 ```
 
-What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../crates/moonlet-logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../moonlet-logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

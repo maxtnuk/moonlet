@@ -19,7 +19,7 @@ from moonlet import ModelError, Params, Stack, _native, build, dot, layers, ops,
 
 HERE = Path(__file__).parent
 EXAMPLES = HERE.parent / "examples"
-CRATE = HERE.parents[1] / "crates" / "moonlet-logical" / "examples"
+CRATE = HERE.parents[1] / "moonlet-logical" / "examples"
 
 
 def load(path: Path, name: str):

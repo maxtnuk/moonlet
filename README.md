@@ -424,7 +424,7 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 ## Writing models in Python
 
-The package in [`python/`](python/README.md) reads a model written as Python functions and writes the logical file that `moonlet logical` checks.
+The package in [`crates/moonlet-python`](crates/moonlet-python/README.md) reads a model written as Python functions and writes the logical file that `moonlet logical` checks.
 
 ## Using the library
 
