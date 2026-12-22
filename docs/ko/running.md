@@ -34,7 +34,7 @@ $ moonlet join parts | cmp - examples/matmul-2-chips.ir && echo same
 same
 ```
 
-이 파일들은 자동으로 만든 것이라 손으로 고치지 않는다. 형식은 임시다 ([SPEC 8](../../SPEC.md#8-device-programs-provisional)).
+이 파일들은 자동으로 만든 것이라 손으로 고치지 않는다. 형식은 임시다 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 
 ## 프로그램 돌리기
 
@@ -58,7 +58,7 @@ $ python3 -c "
 - **입력과 결과는 NumPy 파일이다** (`.npy`, little-endian `f64`, C order). 입력 폴더에는 읽을 값마다 전체 값이 든 파일이 하나씩 있다. `y.device1.npy` 는 장치 1 이 돌려준 것이고, `y.npy` 는 모든 조각을 합친 것이다. 같아야 하는 사본은 비트까지 맞대어 본다.
 - **잘못은 되도록 시작하기 전에 찾는다**: 서로 맞지 않는 파일, 없거나 크기가 다른 입력, backend 가 실행하지 못하는 명령. 도는 중에 한 장치가 실패하면 나머지는 그 장치를 밝힌 오류를 내고 멈추며, 남는 프로세스가 없다.
 - **장치를 하나씩 따로 띄울 수도 있다.** `moonlet run` 이 부르는 것은 클러스터 관리 도구가 부를 명령과 같다: `moonlet run parts --device 1 --join 127.0.0.1:4000 …`. 장치 0 이 그 주소에서 기다린다. 모든 장치가 모일 때까지 기다릴 시간은 `--timeout <초>` 로 준다 (안 주면 30).
-- **이 컴퓨터 안에서만 된다.** 연결에 인증도 암호화도 없어서 loopback 주소만 받는다. 자세한 것은 [SPEC 8.1](../../SPEC.md#81-running-device-programs-provisional) 에 있다.
+- **이 컴퓨터 안에서만 된다.** 연결에 인증도 암호화도 없어서 loopback 주소만 받는다. 자세한 것은 [도구 참고 (영어)](../tools-reference.md#running-device-programs) 에 있다.
 
 ## 장치 하나만 혼자
 

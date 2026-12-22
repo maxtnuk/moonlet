@@ -33,7 +33,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 - **같아 보여도 증명하는 것이 없으면 성공이 아니다.** 결과가 모두 0 이거나 모두 같은 수일 때, 양쪽에 NaN 이 있을 때, 두 파일의 입력 · 축 · 크기가 달라 돌리지 못했을 때다. 답은 `nothing proven` 이나 `not compared` 이고, 까닭을 함께 적고, 종료 코드는 1 이다.
 - **시험이지 증명이 아니다.** 그 입력에 대해서만 말해 준다.
 
-허용 오차와 JSON 의 뜻은 [SPEC 8.3](../../SPEC.md#83-comparing-two-systems-provisional) 에 있다.
+허용 오차와 JSON 의 뜻은 [도구 참고 (영어)](../tools-reference.md#comparing-two-systems) 에 있다.
 
 ## 시간이 어디로 가는가
 
@@ -67,6 +67,6 @@ not in it: 2987.5 µs to start the processes, to check the programs, and to conn
 
 `own` 은 기다린 시간을 뺀 것, 곧 계산하거나 데이터를 옮긴 시간이다. pipeline 에서는 `waits for` 를 따라가면 다른 장치를 붙잡고 있는 장치가 나온다.
 
-**이 시간은 컴퓨터 한 대의 CPU 와 loopback 통신의 것이다.** 실제 장비에서는 비율이 다르므로, 거기서 어느 배치가 나은지는 알려 주지 않는다. 기다림과 JSON 의 뜻은 [SPEC 8.4](../../SPEC.md#84-times-provisional) 에 있다.
+**이 시간은 컴퓨터 한 대의 CPU 와 loopback 통신의 것이다.** 실제 장비에서는 비율이 다르므로, 거기서 어느 배치가 나은지는 알려 주지 않는다. 기다림과 JSON 의 뜻은 [도구 참고 (영어)](../tools-reference.md#times) 에 있다.
 
 명령마다의 바이트와 곱셈에서 다른 하드웨어의 시간을 어림하려면 [`moonlet-cost`](../../crates/compiler/cost/README.ko.md) 를 본다.

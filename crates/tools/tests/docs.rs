@@ -142,6 +142,9 @@ fn quotes_are_in_the_examples_and_in_both_languages() {
         wrong.extend(lines.filter(|l| !sources.contains(l)).map(|l| format!("{}: in no example: {l}", path.display())));
 
         let name = path.file_name().unwrap();
+        if name == "tools-reference.md" {
+            continue; // only in English, like the specification
+        }
         let korean = if name == "README.md" { root.join("README.ko.md") } else { root.join("docs/ko").join(name) };
         let other = read(&korean);
         let (mut here, mut there) = (parts(&text), parts(&other));

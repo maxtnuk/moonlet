@@ -16,7 +16,7 @@
 //! ```
 //!
 //! [`split`] and [`join`] work on file names and texts; reading and writing the folder is up to the caller.
-//! The files are described in `SPEC.md` section 8. **Their format is provisional.**
+//! The files are described in `docs/tools-reference.md`. **Their format is provisional.**
 //!
 //! # Which device does what
 //! - A device executes a compute instruction, and takes part in a collective, if it holds the output: all devices do,

@@ -86,7 +86,8 @@ cargo install --locked --path crates/tools   # puts moonlet on your PATH
 | 모델을 글이나 Python 으로 쓰기 | [모델 (영어)](crates/frontend/logical/README.md), [Python (영어)](crates/frontend/python/README.md) |
 | 배치를 쓰고, 컴파일러가 그것으로 무엇을 하는지 알기 | [배치 (영어)](crates/compiler/compile/README.md) |
 | 바이트를 세고 시간을 어림하기 | [비용](crates/compiler/cost/README.ko.md) |
-| 정확한 규칙 찾기 | [명세 (영어)](SPEC.md) |
+| 도구의 파일과 옵션 찾기 | [도구 참고 (영어)](docs/tools-reference.md) |
+| IR 의 정확한 규칙 찾기 | [명세 (영어)](SPEC.md) |
 
 ## 상태
 

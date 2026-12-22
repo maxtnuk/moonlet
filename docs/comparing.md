@@ -33,7 +33,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
 - **It is a test and not a proof.** It says something about these inputs only.
 
-[SPEC 8.3](../SPEC.md#83-comparing-two-systems-provisional) defines the tolerance and the JSON.
+The [tools reference](tools-reference.md#comparing-two-systems) defines the tolerance and the JSON.
 
 ## Where the time goes
 
@@ -67,6 +67,6 @@ not in it: 2987.5 µs to start the processes, to check the programs, and to conn
 
 `own` is the time without waiting: computing, or moving data. In a pipeline, `waits for` leads to the device that holds up the others.
 
-**These are times of the CPU and the loopback network of one computer.** On real hardware the proportions are different, so they do not tell which placement is better there. [SPEC 8.4](../SPEC.md#84-times-provisional) defines waiting and the JSON.
+**These are times of the CPU and the loopback network of one computer.** On real hardware the proportions are different, so they do not tell which placement is better there. The [tools reference](tools-reference.md#times) defines waiting and the JSON.
 
 To estimate times for other hardware from the bytes and multiplications of each instruction, see [`moonlet-cost`](../crates/compiler/cost/README.md).
