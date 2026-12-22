@@ -193,13 +193,13 @@ built: p0
 $ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
     // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
     let y_p = {
-        let (a, b) = (x.data(), W.data());
+        let (in0, in1) = (&x, &W);
+        let (a, b) = (in0.data(), in1.data());
         let mut y = vec![0.0; 128];
-        for i in 0..8 {
-            for k in 0..2 {
-                let x = a[i * 2 + k];
-                for j in 0..16 {
-                    y[i * 16 + j] += x * b[k * 16 + j];
+        for i_tok in 0..8 {
+            for i_hidden in 0..2 {
+                for i_ffn in 0..16 {
+                    y[i_tok * 16 + i_ffn] += a[i_tok * 2 + i_hidden] * b[i_hidden * 16 + i_ffn];
                 }
             }
         }
@@ -219,7 +219,7 @@ device 1: y → alone-built/y.device1.npy
 - **`--device-program` 과 함께 쓰면** 그 종류의 장치는 거기 준 프로그램이고, 나머지는 실행 파일이다.
 - **실행 파일은 제 시스템을 안다.** 다른 시스템이나 다른 장치의 것이면 오류를 내고 멈춘다.
 - **만들 때 `cargo` 와 Moonlet 의 소스가 필요하다.** Moonlet 이 crates.io 에 없기 때문이다. 소스는 `moonlet` 을 빌드한 곳에서 찾고, 다른 곳이면 `--moonlet <폴더>` 로 준다. `CARGO_TARGET_DIR` 을 정해 두면 컴파일한 라이브러리가 남아 다음부터 빠르다.
-- **만들 수 있는 명령은 아직 해석기가 아는 것보다 적다**: 행렬 둘의 `matmul`, `pad`, `trim` 과 통신. 나머지는 컴파일하기 전에 목록으로 알려 준다. 나중에 `--device-program` 으로 바꿀 종류까지 모두 만들기 때문에, 다른 backend 만 아는 명령이 있는 시스템은 만들 수 없다 ([더 보기](#명령-더하기)).
+- **해석기가 아는 명령만** 만들 수 있다. 나머지는 컴파일하기 전에 목록으로 알려 준다. 나중에 `--device-program` 으로 바꿀 종류까지 모두 만들기 때문에, 다른 backend 만 아는 명령이 있는 시스템은 만들 수 없다 ([더 보기](#명령-더하기)).
 
 ## 명령 더하기
 
@@ -518,8 +518,8 @@ crate 를 더하는 법:
 초기 버전이다.
 
 - **형식은 바뀔 수 있다.** 특히 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` 은 임시 제안이고 ([SPEC 1.3](SPEC.md)), 한 파일에 프로그램을 여럿 두는 것 ([SPEC 1.4](SPEC.md)) 과 `op` 줄 ([SPEC 1.5](SPEC.md)) 은 임시 첫걸음이며, 정해지지 않은 물음이 13 개 있다 ([SPEC 6](SPEC.md)).
-- **실행은 첫걸음이다.** `moonlet run` 과 `moonlet build` 는 컴퓨터 한 대의 CPU 에서 돈다. `moonlet run` 은 계산 명령을 모두 알고 ([무엇을 계산하는지](SPEC.md#33-compute-instructions-input-state--output-state)), 통신은 `all_reduce`, `all_gather`, `send`, `move` 를 안다. 범위 조건이 있는 `rename` 은 모른다. `moonlet build` 가 아는 계산 명령은 셋뿐이다: 행렬 둘의 `matmul`, `pad`, `trim`. 지금까지 돌려 본 것은 곱, pipeline, 정규화 같은 작은 프로그램을 장치 18 개까지 쓴 것뿐이고, transformer 는 돌려 보지 않았다.
-- **빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 588–694 ms, 실행 파일 138–197 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
+- **실행은 첫걸음이다.** `moonlet run` 과 `moonlet build` 는 컴퓨터 한 대의 CPU 에서 돈다. 둘 다 계산 명령을 모두 알고 ([무엇을 계산하는지](SPEC.md#33-compute-instructions-input-state--output-state)), 통신은 `all_reduce`, `all_gather`, `send`, `move` 를 안다. 범위 조건이 있는 `rename` 은 모른다. 지금까지 돌려 본 것은 곱, pipeline, 정규화 같은 작은 프로그램을 장치 18 개까지 쓴 것뿐이고, transformer 는 돌려 보지 않았다.
+- **빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 547–571 ms, 실행 파일 145–164 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
 - **실제 하드웨어용 backend 가 없고**, 실행 파일도 CPU 용이다. IR 에 원소의 종류가 없어서 원소는 늘 `f64` 다.
 - **끝나지 않고 멈춰 있는 장치는 알아채지 못한다.** 나머지는 긴 계산을 기다리듯 그 장치를 기다린다.
 - **이 IR 을 만들어 내는 프로그램은 들어 있지 않다.** 지금은 손으로 쓰거나 직접 짠 코드로 만든다.
