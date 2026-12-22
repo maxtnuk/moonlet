@@ -1,0 +1,87 @@
+# IR 읽기
+
+IR 파일이 한 줄마다 무엇을 말하는지, 어떻게 검사하는지 적는다. 이 파일은 `moonlet compile` 이 쓴다. 손으로 쓰거나 고쳐도 된다. 정확한 규칙은 [명세 (영어)](../../SPEC.md) 에 있다.
+
+## 작은 파일 하나
+
+`y = x · W`, 축 `hidden` 을 따라 더하는 행렬 곱이다. `hidden` 을 chip 두 개로 나눴다.
+
+```console
+$ cat examples/matmul-2-chips.ir
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  return y
+```
+
+| 줄 | 뜻 |
+|---|---|
+| `level chip device` | 계산하는 것의 이름은 `chip` 이다. |
+| `level node = chip × 2  nvswitch bw=900` | node 하나에 chip 이 둘 있고, 한 방향 900 GB/s 인 `nvswitch` 연결로 이어진다. |
+| `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}` | chip 마다 `x` 의 제 조각을 바깥에서 읽는다. `x` 는 모두 8 × 4 칸이다. `/chip` 은 `hidden` 이 chip 으로 나뉘었다는 뜻이라, chip 하나는 8 × 2 칸을 갖는다. |
+| `chip:ld2: load W …` | `W` 도 같다. chip 마다 4 줄 가운데 2 줄을 갖는다. |
+| `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | chip 마다 제 조각끼리 곱하고, 가진 만큼의 `hidden` 을 따라 더한다. 결과의 모양은 온전하지만 합의 일부일 뿐이다. `+chip` 이 그것을 말한다: chip 끼리 더해야 진짜 값이 된다. `after(…)` 는 두 load 가 먼저 끝나야 한다는 뜻이다. |
+| `nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {…} ^` | nvswitch 연결이 두 chip 의 몫을 더한다. `^` 는 이제 모든 chip 이 온전한 같은 값을 갖는다는 뜻이다. |
+| `return y` | 프로그램의 결과. |
+
+## 한 줄의 부분들
+
+```text
+chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8, ffn:16} +chip   after(chip:ld1, chip:ld2)
+바이너리     이름    명령                                    값 이름  타입: 크기와 상태          기다리는 것
+```
+
+- **바이너리**: 그 일을 맡은 기계의 부분. 계산하는 장치 (`chip`) 이거나 연결의 종류 (`nvswitch`, `ib`) 다.
+- **명령**: 하는 일, 피연산자의 이름, `contract=hidden` 같은 설정. 설정은 수일 수도 있다: `rmsnorm x[tok, hidden] over=hidden eps=1e-5` 는 평균에 10⁻⁵ 을 더해, 0 뿐인 줄을 0 으로 나누지 않게 한다.
+- **크기** 는 장치 하나가 가진 조각이 아니라 전체 값의 크기다.
+- **`after`** 만이 실행 순서를 정한다. 줄의 차례에는 뜻이 없다. 값을 읽는 줄은 그 값을 만드는 줄을 바로, 또는 다른 줄을 거쳐 기다려야 한다.
+
+## 상태
+
+값의 타입은 장치마다 그 값의 무엇을 갖는지 말한다. 표시는 넷이다.
+
+| 표시 | chip 이 가진 것 | 온전하게 만드는 길 |
+|---|---|---|
+| `hidden:4/chip` | 그 축의 제 조각 | 조각을 이어 붙인다: `all_gather` |
+| `+chip` | 부분합. 칸은 다 있지만 저마다 합의 일부다 | chip 끼리 더한다: `all_reduce` |
+| `^` | 온전한 값. 모든 chip 이 같다 | 이미 온전하다 |
+| `@node:0` | node 0 에 있을 때만 갖는다 | 다른 곳으로 옮긴다: `send` |
+
+- level 이 여럿이면 저마다 표시가 있을 수 있다. `{tok:8/node, ffn:16} +chip` 은 node 들에 나뉘어 있고 node 안에서는 부분합이다.
+- `^chip` 은 node 안의 모든 chip 에 사본이 있다는 뜻이다. `^` 만 있으면 모든 장치다.
+- `hidden:4/(node·chip)` 은 축 하나를 두 level 에 나눈다. 앞의 것이 크게 센다: node 0 이 앞 절반을 갖는다.
+- `ffn:16▹18{0}` 은 16 개짜리 축을 3 으로 나눌 수 있게 0 을 덧대어 18 개로 늘린 것이다.
+
+표시는 명령과 입력에서 정해진다. [SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state) 에 그 표가 있고, 명령마다 무엇을 계산하는지도 있다.
+
+## 파일 검사하기
+
+`moonlet check` 는 파일을 읽고, 다시 출력해도 같은지 보고, 명세의 모든 규칙을 잰다.
+
+```console
+$ moonlet check examples/matmul-2-chips.ir
+examples/matmul-2-chips.ir: 4 instructions, 0 violations, 0 notes
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+[`matmul-2-chips-broken.ir`](../../examples/matmul-2-chips-broken.ir) 에서는 `matmul` 이 결과가 벌써 온전하다고 적었다 (`+chip` 대신 `^`).
+
+```console
+$ moonlet check examples/matmul-2-chips-broken.ir
+examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
+  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
+```
+
+- `MM2` 와 `AR1` 은 [명세](../../SPEC.md#3-rules) 의 규칙 이름이다.
+- *note* 는 명세가 아직 정하지 않은 점이다.
+- 종료 코드는 어김이 없으면 0, 어김이 있거나 글을 못 읽으면 1, 쓰는 법이 틀리면 2 다.
+
+**글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet compare`](comparing.md) 는 알아챌 수 있다.

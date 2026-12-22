@@ -1,0 +1,201 @@
+# Getting started
+
+From a model to a result, one step at a time. You need `moonlet` ([install](../README.md#install)), and Python with NumPy to look at the numbers.
+
+Start in the folder of the repository, and work in a copy of the example:
+
+```console
+$ cp -r examples/small-mlp my-mlp && cd my-mlp
+$ ls
+inputs
+mlp.logical.moonlet
+split-ffn.place.moonlet
+split-hidden.place.moonlet
+two-chips.topo.moonlet
+```
+
+## 1. The model
+
+A model is a function of tensors whose axes have names. It says nothing about devices:
+
+```console
+$ cat mlp.logical.moonlet
+mlp(x : {tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
+  wide = silu(x *[hidden] up)
+  y = wide *[ffn] down
+  return y
+```
+
+`x` has 8 × 4 cells. `*[hidden]` multiplies and sums over `hidden`, which is a matrix product here. An axis needs its size only once.
+
+`moonlet logical` checks a model and prints it with one computation in each line:
+
+```console
+$ moonlet logical mlp.logical.moonlet
+mlp(x : {tok:8, hidden:4}, up : {hidden:4, ffn:16}, down : {ffn:16, hidden:4}):
+  wide_dot = x ·[hidden] up
+  wide = silu(wide_dot)
+  y = wide ·[ffn] down
+  return y
+```
+
+More about models: [as text](../crates/frontend/logical/README.md), [in Python](../crates/frontend/python/README.md).
+
+## 2. The topology
+
+```console
+$ cat two-chips.topo.moonlet
+level chip device
+level node = chip × 2  nvswitch bw=900
+```
+
+A *level* is a kind of group in the machine. The first line says that the things that compute are called `chip`. The second says that a `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction.
+
+## 3. The placement
+
+A *placement* says which axis is divided over which level. It also names the other two files, so it is the only one that you give to the compiler:
+
+```console
+$ cat split-ffn.place.moonlet
+use mlp.logical.moonlet
+use two-chips.topo.moonlet
+
+place mlp on G:
+  chip: ffn
+```
+
+`chip: ffn` means: each chip gets a piece of `ffn`, in every input that has this axis. `G` stands for the topology.
+
+## 4. Compile
+
+```console
+$ moonlet compile split-ffn.place.moonlet -o split-ffn.ir
+$ cat split-ffn.ir
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} ^
+  chip:ld2: load up ← ext → up : {hidden:4, ffn:16/chip}
+  chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:4}
+  chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip}  after(chip:ld1, chip:ld2)
+  chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip}  after(chip:m1)
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → y.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
+  return y
+```
+
+This is the IR of the whole system. Look at what stands after each `→`:
+
+- `up` and `down` are divided, `ffn:16/chip`: each chip loads 8 of the 16 entries. `x` has no `ffn`, so each chip has all of it, `^`.
+- `silu` works on each cell alone, so `wide` stays divided.
+- `m2` sums over `ffn`, but each chip has only half of it. The result `y.p` is a *partial sum*, `+chip`.
+- So the compiler adds the `all_reduce`, which adds the two halves.
+
+[Reading the IR](reading-the-ir.md) explains the whole notation.
+
+## 5. Run
+
+`moonlet split` writes one program for each device, and `moonlet run` starts one process for each:
+
+```console
+$ moonlet split split-ffn.ir -o parts
+parts: p0.prog run.plan system.ir
+$ moonlet run parts --inputs inputs --results out
+2 devices, one process each: 3209587 3209589
+y : {tok:8, hidden:4} ^ → out/y.npy
+```
+
+The inputs are NumPy files with whole values, one for each input of the model. Each process reads its own piece. Compare the result with the model computed by NumPy, undivided:
+
+```console
+$ python3 -c "
+> import numpy as np
+> x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])
+> h = x @ up
+> y = np.load('out/y.npy')
+> print(y.shape, np.allclose(y, h / (1 + np.exp(-h)) @ down))"
+(8, 4) True
+```
+
+[Running](running.md) has the rest: one device alone, executables, other kinds of devices.
+
+## 6. Another placement
+
+The other placement divides `hidden` instead. The model and the topology stay as they are:
+
+```console
+$ diff split-ffn.place.moonlet split-hidden.place.moonlet
+5c5
+<   chip: ffn
+---
+>   chip: hidden
+$ moonlet compile split-hidden.place.moonlet -o split-hidden.ir
+$ grep '  nvswitch:' split-ffn.ir
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
+$ grep '  nvswitch:' split-hidden.ir
+  nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} ^  after(chip:m1)
+  nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y : {tok:8, hidden:4} ^  after(chip:m2)
+```
+
+Now the chips communicate twice:
+
+- The first product sums over `hidden`, so it is the partial sum now. It must be added up **before** `silu`: `silu(a) + silu(b)` is not `silu(a + b)`. This sum has 8 × 16 cells, not 8 × 4.
+- At the end each chip has a piece of `y`. `all_gather` puts the pieces together.
+
+To see the reason for each step, run `moonlet compile --stop-after divide split-hidden.place.moonlet`.
+
+## 7. Is the result the same?
+
+`moonlet compare` runs both files with the same inputs:
+
+```console
+$ moonlet compare split-ffn.ir split-hidden.ir --inputs inputs | sed '$d'
+same
+  largest difference 4.440892098500626e-16 at y[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
+```
+
+The numbers were added in another order, so the last digit can differ. That is rounding and not a mistake. [Comparing](comparing.md) says what counts as the same.
+
+## 8. Mistakes
+
+A placement with a name that does not exist:
+
+```console
+$ sed 's/chip: ffn/chip: fnn/' split-ffn.place.moonlet > typo.place.moonlet
+$ moonlet compile typo.place.moonlet
+typo.place.moonlet:5:9: there is no axis fnn in mlp
+  | chip: fnn
+  |       ^
+  help: did you mean ffn?
+```
+
+A placement that the model does not allow. `softmax` over `ffn` needs all of `ffn`, but each chip has only a piece:
+
+```console
+$ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
+$ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
+$ moonlet compile softmax.place.moonlet
+softmax.place.moonlet: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip}, in 'wide = softmax over ffn (wide_dot)'
+  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+```
+
+The compiler does not repair a placement. It says what is wrong and stops.
+
+## All commands
+
+| Command | Purpose |
+|---|---|
+| `moonlet logical` | check a model, and print it with one computation in each line ([more](../crates/frontend/logical/README.md)) |
+| `moonlet compile` | make an IR file from a model, a topology and a placement ([more](../crates/compiler/compile/README.md)) |
+| `moonlet check` | check IR files ([more](reading-the-ir.md#checking-a-file)) |
+| `moonlet topo` | print a topology file in canonical form, with its levels and binaries ([more](../SPEC.md#12-the-system-file)) |
+| `moonlet split`, `moonlet join` | write one program per device, and check that such programs join back to the IR file ([more](running.md#one-program-per-device)) |
+| `moonlet run` | run such programs, one process per device, or one device alone ([more](running.md#running-the-programs)) |
+| `moonlet build` | make an executable from each such program ([more](running.md#executables)) |
+| `moonlet compare` | run a changed IR file and its reference, and compare the results ([more](comparing.md)) |
+| `moonlet time` | measure how long each instruction takes, on this computer ([more](comparing.md#where-the-time-goes)) |
+| `moonlet-cost` | count bytes, multiplications and links per instruction, and estimate times with a model that you supply ([more](../crates/compiler/cost/README.md)) |
+
+`moonlet-cost` is a program of its own: `cargo install --locked --path crates/compiler/cost`.

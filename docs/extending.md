@@ -1,0 +1,243 @@
+# Extending
+
+How to add an instruction, a kind of device, a transport, a compiler pass or a crate, and how to use Moonlet as a library. The crates that are here stay as they are, but the `moonlet` command cannot use everything that you add. Each part says where that is so.
+
+## An instruction
+
+The parser, the verifier, `split`, `join`, the cost count and the runtime know instructions only by their answers to a few questions, so a new one needs no change in them. Two examples are crates of their own: [`sort-top-k`](../examples/sort-top-k) adds `sort` and `top_k`, which every device computes alone, and [`reduce-scatter`](../examples/reduce-scatter) adds [a communication instruction](#a-communication-instruction).
+
+An instruction that is computed needs only a definition, which is one line: its operands, its attributes, and what happens to each axis if it is split.
+
+**1. Write the definition into the file.** `whole over` says that the sorted axis must be in one piece; all others, `*`, can be split. Here `hidden` is split, so an `all_gather` comes first ([`sort-split-hidden.ir`](../examples/sort-top-k/systems/sort-split-hidden.ir)):
+
+```
+op sort x{*, over} → {*, over} whole over
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip}
+  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} ^  after(chip:ld1)
+  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} ^  after(nvswitch:ag1)
+  return y
+```
+
+This syntax is provisional ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`.
+
+**2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../examples/sort-top-k/src/main.rs)):
+
+```rust
+pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
+
+/// The CPU backend, with `sort` and `top_k` added.
+pub fn backend() -> Kernels {
+    let mut all = moonlet_cpu::kernels();
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    …
+    all
+}
+```
+
+```rust
+fn main() -> std::process::ExitCode {
+    moonlet_device::interpret(&sort_top_k::backend())
+}
+```
+
+**3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. It pads axes too: padded cells of a result must be 0, which `fill_padding` does. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](../examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
+
+**4. Run it:**
+
+```console
+$ moonlet split examples/sort-top-k/systems/sort-split-hidden.ir -o sort-parts
+sort-parts: p0.prog run.plan system.ir
+$ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
+$ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
+4 devices, one process each: 1708632 1708634 1708636 1708638
+y : {tok:5, hidden:8} ^ → sort-out/y.npy
+$ python3 -c "
+> import numpy as np
+> x, y = np.load('examples/sort-top-k/inputs/x.npy'), np.load('sort-out/y.npy')
+> print((y == np.sort(x)).all())"
+True
+```
+
+A backend that does not have an instruction refuses the program before the run, with a list of what is missing.
+
+- **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `sources_with`, as the example does.
+- **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
+
+In a model, `sort(x, over=…)` can be written and checked already. `moonlet compile` knows only the standard instructions; from Rust, [give the compiler the definition](../crates/compiler/compile/README.md#how-communication-is-chosen).
+
+## A communication instruction
+
+`reduce_scatter` gives every device only its own piece of a sum:
+
+```
+nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:12/chip, ffn:16}  after(chip:m1)
+```
+
+An `op` line cannot say that, so it is a type in Rust that implements three traits ([`src/lib.rs`](../examples/reduce-scatter/src/lib.rs)). `Instruction` says what the result must be, `Collective` who takes part, and `Exchange` what the devices send:
+
+```rust
+impl Instruction for ReduceScatter {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Collective(self)
+    }
+
+    /// The partial sum over the level is gone, and the axis is split over the same digits.
+    fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        let (level, axis) = (op.level()?, op.axis("axis").ok()?);
+        let digits = partial(inputs[0], op);
+        let mut s = t.reduced(State::of(inputs[0]), level)?;
+        let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
+            t.bad(Rule::OP2, format!("the input has no axis {axis}"));
+            return None;
+        };
+        a.split.extend(digits);
+        Some(Expected::Exact(s))
+    }
+}
+
+impl Collective for ReduceScatter {
+    fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
+        Party::Pieces(partial(inputs[0], op))
+    }
+
+    fn check_topology(&self, line: &Line, t: &mut Transfer) {
+        line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
+    }
+}
+
+impl Exchange for ReduceScatter {
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
+        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis")?)?);
+        let mut shape = x.shape().to_vec();
+        shape[axis] /= m.call.group.len();
+        let mut pieces = vec![];
+        if let Some((sum, others)) = net.gather(&m.call, x)?.split_first_mut() {
+            for y in others {
+                sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
+            }
+            for k in 0..m.call.group.len() {
+                let mut cells: Vec<_> = shape.iter().map(|n| 0..*n).collect();
+                cells[axis] = k * shape[axis]..(k + 1) * shape[axis];
+                pieces.push(sum.block(&cells));
+            }
+        }
+        Ok(vec![net.scatter(&m.call, &pieces, &shape)?])
+    }
+}
+
+fn definition() -> ReduceScatter {
+    ReduceScatter(Syntax::names("reduce_scatter", 1).attr("group", AttrKind::Level).attr("axis", AttrKind::Axis).attr("op", AttrKind::ReduceOp))
+}
+```
+
+- **Put it into a table**: `let mut known = Instructions::standard(); known.add(definition())?;`. Pass the table to whatever reads a system, such as `System::parse_with(file, text, &known)` and `moonlet_split::split_with(text, &known)`. It is a plain value that threads can share. `moonlet::ops::register` adds to a default table instead, which functions without `_with` use.
+- **Add it to a backend**: `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`, where `all` is `moonlet_cpu::kernels()`. The `main` function is `moonlet_device::interpret_with(&all, &known)`.
+- **Communication** goes through `Transport`: `send`, `recv`, `gather`, `scatter`, `all_reduce` and `all_gather`. A transport has to implement only the first two (and `stop`); it can override the others if it has something faster.
+- **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. So the tests of the example split the system and start the devices themselves ([`tests/values.rs`](../examples/reduce-scatter/tests/values.rs)). They compare four processes with the undivided product, and with `all_reduce` followed by cutting:
+
+```bash
+cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
+```
+
+`load`, `send` and `move` cannot be added to. They are the structure of a program: where values enter, and how they get from one group or program to another.
+
+## A backend
+
+A *backend* computes on one kind of device. It is a crate that implements [`moonlet_runtime::Backend`](../crates/runtime/runtime/src/backend.rs): its name, whether it can execute an instruction, and the execution. Its `main` is one line, `moonlet_device::interpret(&MyBackend)`.
+
+Every backend must leave 0 in the padded cells of a result, because later instructions rely on it ([SPEC 3.3](../SPEC.md#33-compute-instructions-input-state--output-state)). No run checks this, but `check_rules` does with small values.
+
+Give the program to `moonlet run` with `--device-program <kind>=<file>` ([Running](running.md#different-kinds-of-devices)). To add only some instructions to the CPU backend, start from `moonlet_cpu::kernels()` as [above](#an-instruction).
+
+## A transport
+
+A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/transport.rs). The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
+
+## A compiler pass
+
+The compiler is a list of passes, and a program of your own can put more between them. [`drop-unread`](../examples/drop-unread) is a crate with a pass that removes instructions whose results nobody reads:
+
+```rust
+let mut passes = moonlet_compile::Pipeline::standard();
+passes.insert_after("lower", drop_unread::DropUnread).unwrap();
+```
+
+[moonlet-compile](../crates/compiler/compile/README.md#in-rust) says which kinds of IR there are between the passes.
+
+## Using the library
+
+```toml
+[dependencies]
+moonlet = { path = "<the repository>/crates/moonlet" }
+```
+
+[`inspect.rs`](../crates/moonlet/examples/inspect.rs) reads an IR file, checks it, and prints what each binary does. The main part:
+
+```rust
+    let system = System::parse(&path, &text)?;
+    …
+    for placed in &system.program.instrs {
+        let made = &placed.instr.out;
+        println!("{}: {} makes {} : {}", placed.binary, placed.instr.op.mnemonic(), made.name, made.ty);
+    }
+    let report = verify_system(&system)?;
+```
+
+```console
+$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.ir
+chip: load makes x : {tok:8, hidden:4/chip}
+chip: load makes W : {hidden:4/chip, ffn:16}
+chip: matmul makes y.p : {tok:8, ffn:16} +chip
+nvswitch: all_reduce makes y : {tok:8, ffn:16} ^
+returns y, 0 violations
+```
+
+To generate IR, build the types and print them; `System::new` puts the instructions in canonical order. `verify::transfer` gives the output state of an instruction from the types of its inputs. `cargo doc --open` shows the full API.
+
+## The crates
+
+```text
+crates/
+  moonlet/    the IR: types, parser, printer, topology, verifier
+  frontend/   writing a model, and reading it
+    logical/  reads, checks and flattens logical files
+    python/   the Python package, which writes logical files
+  compiler/   making the programs of the devices
+    compile/  model, topology and placement → system
+    split/    system → one program for each device
+    cost/     facts per instruction, estimated times
+  runtime/    the process of a device
+    runtime/  runs one device program; interfaces Backend and Transport
+    device/   everything around the program: options, meeting, results
+    tcp/      a transport: TCP on one computer
+  backend/    computing on one kind of device
+    cpu/      a backend: all compute instructions, as plain loops
+    codegen/  device programs → Rust source and executables
+  tools/      the command-line tools
+```
+
+The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; that of `crates/tools` is `moonlet-tools`. The folders around them are not crates: they only say what belongs together.
+
+`moonlet` and `moonlet-logical` know nothing about the others or each other: `moonlet-compile` joins them. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
+
+To add a crate:
+
+1. Create `crates/<group>/<name>/` and call the package `moonlet-<name>`. The workspace includes everything in the four groups.
+2. In its `Cargo.toml`, take the shared fields (`version.workspace = true`, and the same for `edition`, `rust-version`, `license` and `publish`) and depend on the core with `moonlet.workspace = true`.
+3. Copy `LICENSE` into it, so that a packaged crate contains it.
+
+The libraries from outside are `winnow` for the parsers, `rayon` for the threads of the compiler, and `pyo3` for the Python package.
+
+Before a change goes in, all tests have to pass:
+
+```bash
+cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
+```
+
+Possible future crates are more backends and transports, or a bridge to MLIR. None of them exists.

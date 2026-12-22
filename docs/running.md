@@ -1,0 +1,149 @@
+# Running
+
+How to run an IR file on this computer, with one process for each device. The example is the product of [Reading the IR](reading-the-ir.md#a-small-file) on two chips.
+
+## One program per device
+
+`moonlet split` writes what each device has to do. Both chips of the example do the same, so there is one program. In a pipeline there are several. `run.plan` says which device runs which.
+
+```console
+$ moonlet split examples/matmul-2-chips.ir -o parts
+parts: p0.prog run.plan system.ir
+$ cat parts/p0.prog
+moonlet device program (provisional)
+source fnv1a64:8fa22ec57f2fea4f
+levels chip × 2
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  return y
+$ cat parts/run.plan
+moonlet run plan (provisional)
+source fnv1a64:8fa22ec57f2fea4f
+device 0 chip:0 runs p0
+device 1 chip:1 runs p0
+```
+
+`moonlet join` is the way back. It does not trust the folder: it checks every file against `system.ir` and prints the text put together from the programs.
+
+```console
+$ moonlet join parts | cmp - examples/matmul-2-chips.ir && echo same
+same
+```
+
+The files are generated and not meant to be edited. Their format is provisional ([SPEC 8](../SPEC.md#8-device-programs-provisional)).
+
+## Running the programs
+
+`moonlet run` starts one process per device. Each one reads its own pieces of the inputs, executes its own program, and exchanges values with the others over TCP. No process directs the others: they wait for each other only where the program communicates.
+
+```console
+$ moonlet run parts --inputs examples/matmul-2-chips.inputs --results out --record recording
+2 devices, one process each: 1708632 1708634
+y : {tok:8, ffn:16} ^ → out/y.npy
+$ ls out
+y.device0.npy
+y.device1.npy
+y.npy
+$ python3 -c "
+> import numpy as np
+> x, W, y = (np.load(f) for f in ['examples/matmul-2-chips.inputs/x.npy', 'examples/matmul-2-chips.inputs/W.npy', 'out/y.npy'])
+> print(y.shape, (y == x @ W).all())"
+(8, 16) True
+```
+
+- **Inputs and results are NumPy files** (`.npy`, little-endian `f64`, C order). The input folder has one file per loaded value, with the whole value. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit.
+- **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
+- **Each device can be started by itself.** `moonlet run` calls the same command that a cluster manager would call, `moonlet run parts --device 1 --join 127.0.0.1:4000 …`. Device 0 listens at that address. `--timeout <seconds>` (30 if not given) says how long to wait until all devices are there.
+- **Only this computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted. [SPEC 8.1](../SPEC.md#81-running-device-programs-provisional) has the details.
+
+## One device alone
+
+`--record` stores what every device receives. With that, one device can run again without the others and without a network, and gives the same bits:
+
+```console
+$ moonlet run parts --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone
+device 1: y → alone/y.device1.npy
+$ cmp out/y.device1.npy alone/y.device1.npy && echo same
+same
+```
+
+## Executables
+
+Until here, `moonlet run` interprets the programs. `moonlet build` turns each program into Rust source and compiles it. The source is meant to be read: above each piece of code stands its line of the IR, and the computation is written out as loops.
+
+```console
+$ moonlet build parts -o built
+built: p0
+$ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
+    // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
+    let y_p = {
+        let (in0, in1) = (&x, &W);
+        let (a, b) = (in0.data(), in1.data());
+        let mut y = vec![0.0; 128];
+        for i_tok in 0..8 {
+            for i_hidden in 0..2 {
+                for i_ffn in 0..16 {
+                    y[i_tok * 16 + i_ffn] += a[i_tok * 2 + i_hidden] * b[i_hidden * 16 + i_ffn];
+                }
+            }
+        }
+        Tensor::new(vec![8, 16], y)
+    };
+$ moonlet run parts --built built --inputs examples/matmul-2-chips.inputs --results out-built
+2 devices, one process each: 1777274 1777276
+y : {tok:8, ffn:16} ^ → out-built/y.npy
+$ cmp out/y.npy out-built/y.npy && echo same
+same
+$ built/p0 --device 1 --replay recording --inputs examples/matmul-2-chips.inputs --results alone-built
+device 1: y → alone-built/y.device1.npy
+```
+
+- **An executable is one device.** It takes the options of `moonlet run --device`, without the folder. The device number is one of them, so devices with the same program share an executable. Built and interpreted devices can take part in the same run.
+- **The results have the same bits** as those of the interpreter, because the loops add in the same order.
+- **An executable knows its system.** If it was built from another one, or for other devices, it stops with an error.
+- **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
+- **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled.
+
+## Different kinds of devices
+
+**This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.ir`](../examples/prep-2-chips.ir) a CPU computes `x = raw · P`, and the two chips use it:
+
+```
+program prep on cpu[0]
+  …
+  cpu:m1: matmul raw[tok, feat], P[feat, hidden] contract=feat → x : {tok:8, hidden:4} ^  after(cpu:ld1, cpu:ld2)
+
+program train on chip[0..1]
+  pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip}  after(prep/cpu:m1)
+  …
+```
+
+```console
+$ moonlet check examples/prep-2-chips.ir
+examples/prep-2-chips.ir: 7 instructions, 0 violations, 0 notes
+  program prep on cpu[0] sends x (by train/pcie:mv1)
+  program train on chip[0..1] sends nothing
+{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+$ moonlet split examples/prep-2-chips.ir -o prep-parts
+prep-parts: p0.prog p1.prog run.plan system.ir
+$ grep device prep-parts/run.plan
+device 0 chip chip:0 runs p0
+device 1 chip chip:1 runs p0
+device 2 cpu cpu:0 runs p1
+```
+
+`run` and `build` work as before, with one process per device of either kind. The inputs of a program are in a folder with its name, `inputs/prep/raw.npy`.
+
+To execute one kind with something else than the built-in CPU backend, name a program for it. `./my-device` stands for one that you [write yourself](extending.md#a-backend):
+
+```bash
+moonlet run prep-parts --inputs inputs --results out --device-program cpu=./my-device
+```
+
+- Only programs named with this option are used. Nothing is searched for.
+- With `--built`, the devices of that kind are the program named here, and all others are executables. `moonlet build` still builds the programs of all kinds, so an instruction that only another backend knows cannot be in the system.
+- So far a value can only be moved from a program that runs on a single device. SPEC [1.4](../SPEC.md#14-several-programs-in-one-file-provisional) and [3.7](../SPEC.md#37-rules-for-several-programs-provisional) list what is refused.

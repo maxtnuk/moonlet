@@ -1,0 +1,37 @@
+# 상태와 한계
+
+초기 버전이다. 안 되는 것을 부분마다 적는다.
+
+## 형식
+
+- **바뀔 수 있다.** 어느 판에서든 그렇다.
+- **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), `moonlet split` 의 파일 ([8](../../SPEC.md#8-device-programs-provisional)).
+- **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
+- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 18 가지와 프로그램 사이의 `move`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
+- **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
+
+## 컴파일러
+
+- **더 나은 배치를 찾지 않는다.** 배치에 적힌 대로 하거나, 못 하는 까닭을 말한다.
+- **프로그램 중간에 모으지 않는다.** `softmax` 처럼 축이 통째로 필요한 명령에서 그 축이 나뉘어 있으면 멈춘다.
+- **한 level 의 묶음은 모두 장치 수가 같아야 한다.**
+- **컴파일할 수 있는 것보다 많이 읽는다.** 결과가 여럿이거나 `top_k` 가 있는 모델은 쓰고 검사할 수 있지만 `moonlet compile` 은 거기서 멈추고, 그렇다고 말한다.
+- [Llama 3 8B 예](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet) 는 `ffn` 을 chip 둘에 나누면 어김 없는 명령 1226 개로 컴파일된다. 돌려 보지는 않았다.
+
+## 검증기
+
+- **글이 서로 맞는지를 볼 뿐 의도는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다 ([SPEC 4](../../SPEC.md#4-what-can-be-judged-and-by-what)). 맞는 판이 있고 backend 가 둘 다 돌릴 수 있으면 [`moonlet compare`](comparing.md) 가 알아챈다.
+
+## 실행
+
+- **컴퓨터 한 대의 CPU 에서만 돈다.** 다른 하드웨어용 backend 가 없고, 실행 파일도 CPU 용이다.
+- **돌릴 수 있는 것**: 계산 명령 모두 (범위 조건이 있는 `rename` 은 안 된다), 그리고 `all_reduce`, `all_gather`, `send`, `move`.
+- **작은 프로그램만 돌려 봤다.** 곱, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. transformer 는 돌려 보지 않았다.
+- **원소는 늘 `f64` 다.** IR 에 원소의 종류가 없기 때문이다.
+- **빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 525–799 ms, 실행 파일 135–222 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
+- **끝나지 않고 멈춰 있는 장치는 알아채지 못한다.** 나머지는 긴 계산을 기다리듯 그 장치를 기다린다.
+
+## 시간
+
+- **잰 시간은 CPU 하나의 것이다.** chip 대신 프로세스, 연결 대신 loopback 이다. 실행 파일과 다른 장치 프로그램의 시간은 아직 재지 않는다.
+- **어림한 시간은 잰 시간과 맞댄 적이 없다.** `moonlet-cost` 는 이름 있는 프로그램이 든 파일을 읽지 않는다.

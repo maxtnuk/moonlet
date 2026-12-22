@@ -1,0 +1,37 @@
+# Status and limits
+
+This is an early version. What does not work is listed here, by part.
+
+## The format
+
+- **It may change** in any release.
+- **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), and the files of `moonlet split` ([8](../SPEC.md#8-device-programs-provisional)).
+- **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
+- **The instruction set** covers what was needed for transformer inference: 18 core instructions, and `move` between programs. Cache updates, several return values and mixture-of-experts routing are missing.
+- **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
+
+## The compiler
+
+- **It looks for no better placement.** It does what the placement says, or says why it cannot.
+- **It does not gather in the middle of a program.** If an instruction such as `softmax` needs an axis whole that is divided, it stops.
+- **Every group of a level must have the same number of devices.**
+- **It reads more than it can compile.** A model with several results, or with `top_k`, can be written and checked, but `moonlet compile` stops at it. It says so.
+- The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations. It has not been run.
+
+## The verifier
+
+- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet compare`](comparing.md) can, if there is a right version to compare with and the backend can run both.
+
+## Running
+
+- **One computer, on the CPU.** There is no backend for other hardware, and executables are for the CPU too.
+- **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
+- **Only small programs have been run**, such as products, pipelines and a normalisation, on up to 18 devices. A transformer has not.
+- **Elements are always `f64`**, because the IR does not say what an element is.
+- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
+- **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
+
+## Times
+
+- **Measured times are those of one CPU,** with processes instead of chips and loopback instead of links. Executables and other device programs are not timed yet.
+- **Estimated times have never been compared with measurements.** `moonlet-cost` does not read files with named programs.
