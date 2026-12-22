@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "moonlet"
+version = "0.1.0"
+description = "Write a model as Python functions over named axes, and get a logical program for Moonlet"
+readme = "README.md"
+requires-python = ">=3.14"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = []
+classifiers = [
+  "Programming Language :: Python :: 3.14",
+  # Guard against publishing by accident; remove it for the first release.
+  "Private :: Do Not Upload",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+moonlet = ["py.typed"]
