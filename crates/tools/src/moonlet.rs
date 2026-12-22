@@ -31,7 +31,12 @@
 //! compare: runs two systems with the same inputs and compares the results. Exit code 0 only if they are the same. The last line is JSON.
 //! time: runs a system several times and says how long every instruction takes on every device. The last line is JSON.
 //!
-//! Exit code 1 if a rule is broken or a text cannot be read; 2 for wrong usage or file errors.
+//! Exit code 1 if a rule is broken or a text cannot be read; 2 for wrong usage or file errors. It is the same if the reader of the
+//! output closes it early, as `head -1` does.
+
+// in all modules, output that nobody reads any more is no error; see `moonlet_device::output`
+#[macro_use(print, println, eprintln)]
+extern crate moonlet_device;
 
 mod compare;
 mod compile;

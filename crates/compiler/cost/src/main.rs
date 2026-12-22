@@ -3,6 +3,7 @@
 use moonlet_cost::models::{Basic, Constants, Ring};
 use moonlet_cost::{facts, json, table, Fact};
 use moonlet::System;
+use std::io::{ErrorKind, Write};
 
 const USAGE: &str = "usage:
   moonlet-cost --elem-bytes <bytes per element> --constants <constants file> <system file> …
@@ -47,9 +48,17 @@ fn run() -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
+/// Output that nobody reads any more, as with `| head -1`, is no error.
+fn print(out: String) -> Result<(), String> {
+    match std::io::stdout().write_all(out.as_bytes()) {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => Err(format!("cannot write the output: {e}")),
+        _ => Ok(()),
+    }
+}
+
 fn main() {
-    match run() {
-        Ok(out) => print!("{out}"),
+    match run().and_then(print) {
+        Ok(()) => {}
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(2);
