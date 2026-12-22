@@ -387,7 +387,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 {"result": "different", "why": null, "value": "y", "largest_difference": 3.5984578321582275, "at": {"seed": 1, "cell": {"tok": 7, "c": 3}, "reference": 2.371087853219664, "changed": -1.2273699789385633}, "allowed": 2.371087853219664e-10, "same_bits": false, "hidden_cells": 0, "first_different": {"value": "y", "reference_by": "chip:m3", "changed_by": "chip:m3", "cell": {"tok": 7, "c": 3}, "reference": 2.371087853219664, "changed": -1.2273699789385633}, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-- **seed 는 여럿 주는 것이 좋다**: `--random 1,2,3`. 직접 만든 입력은 `--inputs <폴더>` 로 준다.
+- **seed 는 여럿 주는 것이 좋다**: `--random 1,2,3`. 직접 만든 입력은 `--inputs <폴더>` 로 준다. `lookup` 의 `ids` 가 되는 입력에는 줄 번호를 준다.
 - **같아 보여도 증명하는 것이 없으면 성공이 아니다.** 결과가 모두 0 이거나 모두 같은 수일 때, 양쪽에 NaN 이 있을 때, 두 파일의 입력 · 축 · 크기가 달라 돌리지 못했을 때다. 답은 `nothing proven` 이나 `not compared` 이고, 까닭을 함께 적고, 종료 코드는 1 이다.
 - **시험이지 증명이 아니다.** 그 입력에 대해서만 말해 준다.
 

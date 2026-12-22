@@ -73,6 +73,9 @@ impl Random {
     }
 }
 
+/// A `lookup` in a table that is split over 2 × 2 devices.
+pub const VOCAB: &str = include_str!("../../../moonlet/tests/corpus/valid/vocab-digits-n2c2.ir");
+
 /// A CPU computes x = raw · P, and two chips y = x · W.
 pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.ir");
 
