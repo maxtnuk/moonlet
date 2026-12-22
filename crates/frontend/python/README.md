@@ -4,7 +4,7 @@ Write a model as Python functions over named axes, and get a [logical program](.
 
 Your functions are never run. The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
-It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.85 or newer.
+It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.100 or newer.
 
 ## Five minutes
 

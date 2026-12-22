@@ -338,10 +338,8 @@ impl<'a> Divider<'a> {
         let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());
         if !done.broken.is_empty() {
             let divided = |a: &Name| types.iter().any(|t| t.axes.iter().any(|x| x.name == *a && !x.split.is_empty()));
-            if let (Some(parts), [Attr::Axis(a), more @ ..], None) = (parts, &attrs[..], sum) {
-                if divided(a) {
-                    return self.in_parts(w, s, name, parts, reads, a.clone(), more);
-                }
+            if let (Some(parts), [Attr::Axis(a), more @ ..], None) = (parts, &attrs[..], sum) && divided(a) {
+                return self.in_parts(w, s, name, parts, reads, a.clone(), more);
             }
             let says = |all: &[Remark]| all.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
             let undivided = undivided(&op, &types).broken;

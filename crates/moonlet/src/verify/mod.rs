@@ -406,10 +406,8 @@ impl<'a> Checker<'a> {
         // the results after the first; nothing is known if the inputs do not say what they must be
         for (k, o) in ins.more.iter().enumerate() {
             let other = State::of(&o.ty);
-            if let Some(want) = others.get(k) {
-                if !want.same_shape(&other) {
-                    self.bad(i, rule, format!("the result {} must be {want}, found {}", o.name, o.ty));
-                }
+            if let Some(want) = others.get(k) && !want.same_shape(&other) {
+                self.bad(i, rule, format!("the result {} must be {want}, found {}", o.name, o.ty));
             }
             self.pad_values(i, &made, &other);
             if !same_set(&got.owner, &other.owner) {
@@ -439,10 +437,8 @@ impl<'a> Checker<'a> {
     /// LD1 · LD2.
     fn load(&mut self, i: usize, got: &State) {
         let ins = &self.all[i].instr;
-        if let Kind::Load { source, .. } = ins.op.kind() {
-            if *source != ins.out.name {
-                self.bad(i, Rule::LD1, format!("the output must have the name of the input, {source}, found {}", ins.out.name));
-            }
+        if let Kind::Load { source, .. } = ins.op.kind() && *source != ins.out.name {
+            self.bad(i, Rule::LD1, format!("the output must have the name of the input, {source}, found {}", ins.out.name));
         }
         let padded = got.axes.iter().any(|a| matches!(a.size, Size::Padded { .. }));
         if !got.partial.is_empty() || padded || !ins.after.is_empty() {
@@ -491,13 +487,11 @@ impl<'a> Checker<'a> {
                 self.bad(i, Rule::N6, format!("the padding value must stay {{{}}} as in the value read, found {a}", read[0]));
             }
         }
-        if let Some((axis, value)) = pads {
-            if value != 0 {
-                if let Some(why) = self.summed(i, axis) {
-                    self.bad(i, Rule::PD4, format!("axis {axis} {why}, so its padding value must be 0, the identity of the sum, found {value}"));
-                } else {
-                    self.note(i, Rule::PD4, format!("the padding value of axis {axis} is {value}, and the axis is never summed; whether cells that are thrown away must also be 0 is undecided (SPEC 6.5)"));
-                }
+        if let Some((axis, value)) = pads && value != 0 {
+            if let Some(why) = self.summed(i, axis) {
+                self.bad(i, Rule::PD4, format!("axis {axis} {why}, so its padding value must be 0, the identity of the sum, found {value}"));
+            } else {
+                self.note(i, Rule::PD4, format!("the padding value of axis {axis} is {value}, and the axis is never summed; whether cells that are thrown away must also be 0 is undecided (SPEC 6.5)"));
             }
         }
     }

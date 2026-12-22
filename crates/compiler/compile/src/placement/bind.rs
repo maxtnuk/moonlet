@@ -358,7 +358,7 @@ impl<'a> Binder<'a> {
         let written: Vec<usize> = shares.iter().filter_map(|s| s.pieces).collect();
         let product = written.iter().try_fold(1usize, |n, p| n.checked_mul(*p));
         let open = written.len() < shares.len();
-        let fits = product.is_some_and(|p| if open { devices % p == 0 } else { devices == p });
+        let fits = product.is_some_and(|p| if open { devices.is_multiple_of(p) } else { devices == p });
         if !fits {
             let all = if written.len() > 1 { product.map_or(String::new(), |p| format!(" = {p}")) } else { String::new() };
             return self.fail(shares[0].pos, format!("{}{all} pieces do not fit the {devices} devices of {}", times(&written), quoted(levels)), "");
@@ -372,7 +372,7 @@ impl<'a> Binder<'a> {
             let pieces = match s.pieces {
                 Some(p) if p > n => return self.fail(s.pos, format!("{axis} has only {n} entries, which is less than {p}"), ""),
                 Some(p) => p,
-                None if left % n.min(left) == 0 => n.min(left),
+                None if left.is_multiple_of(n.min(left)) => n.min(left),
                 // some devices get nothing but padding
                 None if last == Some(k) && !layers => left,
                 None => {
@@ -424,7 +424,7 @@ impl<'a> Binder<'a> {
             let count = self.plan.levels[l].count;
             for at in [d.range.step, d.range.step * d.range.pieces] {
                 if inside < at && at < inside * count {
-                    if at % inside != 0 || (inside * count) % at != 0 {
+                    if at % inside != 0 || !(inside * count).is_multiple_of(at) {
                         let name = &self.plan.levels[l].name;
                         let message = format!("{} pieces of {axis} do not fit {}: the {count} {name} would have to be cut where they cannot be", d.range.pieces, quoted(levels));
                         return self.fail(d.pos, message, "");

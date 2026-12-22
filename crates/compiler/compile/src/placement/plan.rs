@@ -177,7 +177,7 @@ impl Plan {
             good(self.axes.has(a), "the axis of a division")?;
             digits(&d.digits, d.pieces)?;
             let Some(n) = self.axes[a].size else { return Err("an axis of unknown size is divided".to_string()) };
-            good(d.padded.is_none_or(|to| to > n) && d.padded.unwrap_or(n) % d.pieces == 0, "the size of the pieces")
+            good(d.padded.is_none_or(|to| to > n) && d.padded.unwrap_or(n).is_multiple_of(d.pieces), "the size of the pieces")
         };
         for a in self.axes.ids() {
             self.axes[a].division.iter().try_for_each(|d| division(a, d))?;

@@ -56,7 +56,7 @@ pub fn to_bytes(data: &[f64]) -> impl Iterator<Item = u8> {
 
 /// The cells of little-endian bytes. An incomplete last cell is dropped.
 pub fn from_bytes(bytes: &[u8]) -> impl Iterator<Item = f64> {
-    bytes.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().expect("8 bytes")))
+    bytes.as_chunks().0.iter().map(|b| f64::from_le_bytes(*b))
 }
 
 fn named<T>(path: &Path, r: Result<T, String>) -> Result<T, String> {
