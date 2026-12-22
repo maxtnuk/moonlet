@@ -25,6 +25,7 @@
 //! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.starts_with("unknown element type 'grouped4'"));
 //! ```
 
+use crate::parse::RULES;
 use crate::types::Name;
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -36,7 +37,7 @@ use std::sync::{Arc, LazyLock};
 /// It must be able to hold 0 exactly, because padded cells are 0. It must not have a state that changes: many threads can ask the
 /// same one, and must get the same answers.
 pub trait DType: Send + Sync {
-    /// The name in the text: letters, digits and `_`.
+    /// The name in the text: letters, digits and `_`, but not `keep`, `sum` or `whole`, which are rules of `op` lines.
     fn name(&self) -> &str;
 
     /// The bytes of so many cells, with all scales. `cells` is a multiple of [`block`](DType::block).
@@ -204,7 +205,7 @@ impl DTypes {
 /// Why this cannot be an element type, if so.
 fn refused(d: &dyn DType) -> Option<String> {
     let name = d.name();
-    if Name::new(name).is_none() {
+    if Name::new(name).is_none() || RULES.contains(&name) {
         return Some(format!("'{name}' cannot be the name of an element type"));
     }
     if d.block() == 0 {

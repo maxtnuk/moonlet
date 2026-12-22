@@ -7,8 +7,8 @@
 //! - [`emitters`] does the same for building executables: it writes the loops as Rust source.
 //!
 //! Names and meaning follow `sort` of StableHLO and `top_k` of its companion dialect CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
-//! and where they were, and of equal values the one with the lower index first. All results of an `op` line have the element type of the
-//! operand, so indices are numbers like all others.
+//! and where they were, and of equal values the one with the lower index first. The definition says no element type for the
+//! indices, so it is that of the operand.
 
 use moonlet::OpDef;
 use moonlet_codegen::{Emitters, Site};

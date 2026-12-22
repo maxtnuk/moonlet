@@ -354,24 +354,28 @@ topology
   level chip device
   level node = chip × 2  nvswitch bw=900
 
-op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over
+op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
 
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, expert:6} f64
-  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} f64  after(chip:ld1)
-  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:8, best:2} f64 ^  after(chip:t1)
+  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} i32  after(chip:ld1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:8, best:2} i32 ^  after(chip:t1)
   return i
 ";
 
 #[test]
 fn programs_have_the_definitions_of_the_system() {
     let files = split(WITH_DEFINITION).unwrap();
-    assert!(files["p0.prog"].contains("\nlevels chip × 2\nop top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over\n\nprogram\n"), "{}", files["p0.prog"]);
+    assert!(files["p0.prog"].contains("\nlevels chip × 2\nop top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\nprogram\n"), "{}", files["p0.prog"]);
     assert_eq!(join(&files).unwrap(), WITH_DEFINITION);
 
     let mut other = files.clone();
     let p = other.get_mut("p0.prog").unwrap();
     *p = p.replace("whole over", "sum over").replace(", k ≤ over", "");
+    assert!(join(&other).is_err());
+    let mut other = files.clone();
+    let p = other.get_mut("p0.prog").unwrap();
+    *p = p.replace(" i32 whole", " i64 whole");
     assert!(join(&other).is_err());
     let mut other = files;
     let p = other.get_mut("p0.prog").unwrap();

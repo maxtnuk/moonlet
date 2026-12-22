@@ -389,7 +389,11 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
 }
 
 /// The text of a definition: `sort x{*, over} → {*, over} whole over`.
-pub(crate) fn op_def(i: &mut &str) -> Res<OpDef> {
+pub(crate) fn op_def<'a>(known: &DTypes) -> impl Parser<&'a str, OpDef, ErrMode<Fail>> {
+    move |i: &mut &'a str| definition(known, i)
+}
+
+fn definition(known: &DTypes, i: &mut &str) -> Res<OpDef> {
     let at = *i;
     let key = |what| name(what).map(|n: Name| ops::keep(n.as_str()));
     let (op, _) = (key("the name of an instruction"), text(" ")).parse_next(i)?;
@@ -400,7 +404,7 @@ pub(crate) fn op_def(i: &mut &str) -> Res<OpDef> {
         numbers.push((delimited(text(" "), key("the name of a number"), text("=")), kind).parse_next(i)?);
     }
     text(" → ").parse_next(i)?;
-    let results = list(", ", pattern).parse_next(i)?;
+    let results = list(", ", |i: &mut _| Ok((pattern(i)?, stored(known, i)?))).parse_next(i)?;
     let clauses = after(" ", list(", ", clause)).parse_next(i)?.unwrap_or_default();
     OpDef::build(op, operands, numbers, results, clauses).or_else(|e| not(at, Rule::F2, e))
 }
@@ -419,6 +423,26 @@ fn pattern(i: &mut &str) -> Res<Pattern> {
     list0("}", var).map(|axes| Pattern { rest, axes }).parse_next(i)
 }
 
+/// The element type of a result, ` i32`, unless a rule or the next result comes.
+fn stored(known: &DTypes, i: &mut &str) -> Res<Option<Elem>> {
+    let Some(rest) = i.strip_prefix(' ') else { return Ok(None) };
+    let word = &rest[..rest.find(|c| !Name::allows(c)).unwrap_or(rest.len())];
+    let next = &rest[word.len()..];
+    let Some(dtype) = known.find(word).filter(|_| !next.starts_with(" ≤")) else {
+        // no rule is only one word
+        let alone = next.is_empty() || next.starts_with(", {");
+        return if alone && !RULES.contains(&word) { not(rest, Rule::DT1, dtype::unknown(word, known)) } else { Ok(None) };
+    };
+    if !dtype.adds() {
+        return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is {word}; write another one, and convert the result"));
+    }
+    *i = next;
+    Ok(Some(Elem { dtype, along: None }))
+}
+
+/// The words that start a rule of a definition, so no element type can have such a name.
+pub(crate) const RULES: [&str; 3] = ["keep", "sum", "whole"];
+
 /// `whole over`, `sum *` or `k ≤ over`.
 fn clause(i: &mut &str) -> Res<Clause> {
     let at = *i;
@@ -430,7 +454,7 @@ fn clause(i: &mut &str) -> Res<Clause> {
         "keep" => AxisRule::Keep,
         "sum" => AxisRule::Sum,
         "whole" => AxisRule::Whole,
-        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, or '<new axis> ≤ <axis>', found '{x}'")),
+        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, '<new axis> ≤ <axis>', or the element type of the result, found '{x}'")),
     };
     text(" ").parse_next(i)?;
     alt((REST.value(REST), name("the name of an axis").map(|n| ops::keep(n.as_str())))).map(|key| Clause::Rule(rule, key)).parse_next(i)

@@ -7,7 +7,7 @@ use crate::verify::{Expected, State, Stored, Transfer};
 
 /// `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
 fn def(text: &str, broken: (Rule, Rule), muls: Muls) -> OpDef {
-    OpDef { broken, muls, ..text.parse().unwrap_or_else(|e| panic!("{e}")) }
+    OpDef { broken, muls, ..OpDef::of_text(text, &DTypes::standard()).unwrap_or_else(|e| panic!("{e}")) }
 }
 
 /// Adds an attribute that the text of a definition cannot say.
