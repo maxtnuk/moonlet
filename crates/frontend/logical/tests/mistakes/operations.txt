@@ -1,0 +1,102 @@
+# Operations, new names for axes, and entries.
+
+dim tok:8, hidden:4, ffn:16, layer:4
+
+--- an operation that is not there
+net(x : {tok, hidden}):
+  return sofmax(x, over=tok)
+#        ^ there is no function or operation sofmax
+#        help: did you mean softmax?
+
+--- an operation that is like none of them
+net(x : {tok, hidden}):
+  return fourier(x)
+#        ^ there is no function or operation fourier
+#        help: the operations are rmsnorm, rotate_half, silu, softmax, sort, top_k
+
+--- an operation without its axis
+net(x : {tok, hidden}, w : {hidden, ffn}):
+  return softmax(x *[hidden] w)
+#        ^ softmax needs more: softmax(x, over=<axis>). The value is {tok, ffn}
+
+--- an operation without its new axis
+net(x : {tok, hidden}):
+  f, g = top_k(x, over=tok)
+#        ^ top_k needs more: top_k(x, over=<axis>, k=<new axis>:<size>). The value is {tok, hidden}
+  return f
+
+--- an axis for an operation that takes none
+net(x : {tok, hidden}):
+  return silu(x, over=tok)
+#                ^ silu does not take over=tok. It is called as silu(x)
+
+--- an axis that the value does not have
+net(x : {tok, hidden}):
+  return softmax(x, over=t)
+#                        ^ there is no axis t in the value {tok, hidden}
+
+--- too many values
+net(x : {tok, hidden}):
+  return softmax(x, x, over=tok)
+#        ^ softmax takes one value, but gets 2. It is called as softmax(x, over=<axis>)
+
+--- more names than results
+net(x : {tok, hidden}):
+  c, d, e = top_k(x, over=tok, k=best:2)
+# ^ the number of values on the right is 2, but the number of names on the left is 3
+  return c
+
+--- a new axis with the name of another one
+net(x : {tok, hidden}):
+  j, k = top_k(x, over=tok, k=hidden:2)
+#                             ^ the axis hidden has two sizes: 4 and 2
+#                             help: write the size once, in a dim line
+  return j
+
+--- rename: an axis that is not there
+net(x : {tok, hidden}):
+  return rename(x, token -> t)
+#                  ^ there is no axis token in the value {tok, hidden}
+#                  help: did you mean tok?
+
+--- rename: a name that the value has already
+net(x : {tok, hidden}):
+  return rename(x, tok -> hidden)
+#                         ^ the value has an axis hidden already: {tok, hidden}
+
+--- rename: an axis with another size
+net(x : {tok, hidden}):
+  return rename(x, tok -> ffn)
+#                         ^ tok has the size 8, so it cannot be renamed to ffn, which has the size 16
+#                         help: use another name, or say it in the call: net(…, ffn=<another axis>)
+
+--- rename: an axis that is not there, in the condition
+net(x : {tok, hidden}):
+  return rename(x, tok -> t where t <= tik)
+#                                      ^ there is no axis tik
+#                                      help: did you mean tok?
+
+--- rename: a condition with more than one number
+net(x : {tok, hidden}, slot : {tok, hidden}):
+  return rename(x, tok -> t where t <= slot[tok])
+#                                           ^ slot[tok] has to be one number, but slot is {tok, hidden}
+
+--- an entry along an axis that is not there
+net(x : {tok, hidden}):
+  return x[layer=1]
+#          ^ there is no axis layer in the value {tok, hidden}
+
+--- an entry behind the last one
+net(x : {tok, hidden}):
+  return x[tok=8]
+#          ^ tok has the entries 0 to 7, so there is no 8
+
+--- a table without the axis to look up
+net(ids : {tok}, E : {hidden, ffn}):
+  return E[vocab=ids]
+#          ^ there is no axis vocab in the table {hidden, ffn}
+
+--- entries to write that have another shape
+net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
+  return x[tok=ids <- E]
+#                     ^ the entries to write should be {tok, hidden}, but are {hidden, ffn}

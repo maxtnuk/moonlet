@@ -1,3 +1,0 @@
-open-bracket.moonlet:7:14: this '(' is never closed
-  | return silu(x *[hidden] p.gate
-  |            ^

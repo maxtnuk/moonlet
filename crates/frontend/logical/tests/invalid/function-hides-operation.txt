@@ -1,3 +1,0 @@
-function-hides-operation.moonlet:2:1: warning: silu is also an operation. In this file it means this function
-  | silu(x):
-  | ^

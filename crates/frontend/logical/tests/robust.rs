@@ -1,5 +1,7 @@
 //! Text that nobody would write: no panic, no endless work, and an answer that can be shown.
 
+mod common;
+use common::*;
 use moonlet_logical::{flatten, File, Options};
 use std::time::{Duration, Instant};
 
@@ -115,15 +117,11 @@ impl Random {
 
 /// Example files, and how many of them, at the start, have no mistakes.
 fn samples() -> (Vec<String>, usize) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let all = |d: &str| {
-        let mut all: Vec<_> = std::fs::read_dir(root.join(d)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "moonlet")).collect();
-        all.sort();
-        all.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect::<Vec<_>>()
-    };
-    let valid = [all("examples"), all("tests/older")].concat();
-    let n = valid.len();
-    ([valid, all("tests/invalid")].concat(), n)
+    let all = |dir: &str| files(&root().join(dir), ".moonlet").into_iter().filter(|p| !p.ends_with("mistakes.logical.moonlet")).map(|p| text(&p));
+    let mut samples: Vec<String> = all("examples").chain(all("tests/older")).collect();
+    let valid = samples.len();
+    samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.shared + &c.lines));
+    (samples, valid)
 }
 
 const PIECES: [&str; 60] = [

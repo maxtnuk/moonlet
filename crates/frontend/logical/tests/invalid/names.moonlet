@@ -1,9 +1,0 @@
-dim tok:8, hidden:4, tok:9
-
-f(x : {tok}, x : {hidden}):
-  y = x
-  return y
-  z = x
-
-f(a : {tok}):
-  y = a

@@ -1,5 +1,0 @@
-use layers.moonlet
-import layers
-
-def net(x):
-  return x

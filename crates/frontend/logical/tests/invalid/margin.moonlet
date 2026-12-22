@@ -1,7 +1,0 @@
-  dim tok:8
-
-f(x : {tok}):
-return x
-
-params P:
-  a = {tok}

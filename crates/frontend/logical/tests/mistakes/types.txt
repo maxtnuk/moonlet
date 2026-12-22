@@ -1,0 +1,38 @@
+# Values that are not what their place needs.
+
+dim tok:8, hidden:4, ffn:16, layer:4
+params Mlp:
+  gate, up : {hidden, ffn}
+  down     : {ffn, hidden}
+
+--- the type of a value
+net(x : {tok, hidden}, p : Mlp):
+  g : {tok, hidden} = silu(x *[hidden] p.gate)
+# ^ g should be {tok, hidden}, but is {tok, ffn}
+  return g
+
+--- the type of a result
+mlp(x, p) -> {tok, ffn}:
+  return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
+#                                                        ^ the result of mlp should be {tok, ffn}, but is {tok, hidden}
+#                                                        in mlp, called in: return mlp(x, p)
+net(x : {tok, hidden}, p : Mlp):
+  return mlp(x, p)
+
+--- a group of weights in place of a tensor
+net(x : {tok, hidden}, p : Mlp):
+  return x *[hidden] p
+#                    ^ a tensor is needed here, but this is a group of weights: gate, up, down
+
+--- a tensor in place of a group of weights
+mlp(x, p : Mlp):
+  return x *[hidden] p.gate *[ffn] p.down
+net(x : {tok, hidden}, w : {hidden, ffn}):
+  return mlp(x, w)
+#        ^ the input p of mlp should be a group of weights, but is a tensor
+
+--- an input without a type
+mlp(x, p : Mlp):
+#   ^ the input x of mlp needs a type, because nothing in this file calls mlp
+#   help: write x : {…}, or remove the function
+  return x *[hidden] p.gate *[ffn] p.down

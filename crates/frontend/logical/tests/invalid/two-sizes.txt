@@ -1,4 +1,0 @@
-two-sizes.moonlet:3:13: the axis hidden has two sizes: 4 and 8
-  | f(x : {tok, hidden:8}):
-  |             ^
-  help: write the size once, in a dim line

@@ -1,4 +1,0 @@
-subtraction.moonlet:7:12: expected the end of the line, found '- x'
-  | return x - x
-  |          ^
-  help: there is no subtraction, division or constant yet

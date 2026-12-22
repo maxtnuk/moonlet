@@ -1,0 +1,91 @@
+# Lines that cannot be read. Nothing else is checked then, so the names in them do not have to exist.
+
+--- a minus sign
+f(x):
+  return x - x
+#          ^ expected the end of the line, found '- x'
+#          help: there is no subtraction, division or constant yet
+
+--- a sign for the product of matrices
+f(x, p):
+  return x @ p.gate
+#          ^ expected the end of the line, found '@ p.gate'
+#          help: a matrix product is written a *[axis] b, with the axis to sum over
+
+--- two kinds of products without parentheses
+f(x, p):
+  return silu(x *[hidden] p.gate) * x *[hidden] p.up *[ffn] p.down
+#                                     ^ * and *[…] are mixed without parentheses
+#                                     help: put parentheses around what is computed first
+
+--- a bracket that is never closed
+f(x, p):
+  return silu(x *[hidden] p.gate
+#            ^ this '(' is never closed
+g(x):
+  return x
+
+--- another file, with use
+use layers.moonlet
+#   ^ expected '(', found 'layers.moonlet'
+#   help: a model is one file, so there is no way to import another one
+
+--- another file, with import
+import layers
+#      ^ expected '(', found 'layers'
+#      help: a model is one file, so there is no way to import another one
+
+--- a function that begins with def
+def net(x):
+#   ^ expected '(', found 'net(x):'
+#   help: a function starts with its name: mlp(x, p):
+  return x
+
+--- a word of the grammar as a name
+g(over : {tok}):
+# ^ 'over' cannot be a name, because it is a word of the grammar
+# help: choose another name
+  return over
+#        ^ 'over' cannot be a name, because it is a word of the grammar
+#        help: choose another name
+
+--- a name that begins with a digit
+h(x : {tok}, 2nd : {tok}):
+#            ^ expected the name of an input, found '2nd : {tok}):'
+#            help: there are no constants yet; a name cannot start with a digit
+  return x
+
+--- a line that is indented, but below nothing
+  dim tok:8
+# ^ this line is indented, but it is not below the head of a function or of params
+
+--- a line of a function that is not indented
+f(x : {tok}):
+return x
+#^ 'return' cannot be a name, because it is a word of the grammar
+#help: choose another name
+
+--- = in place of :
+params P:
+  a = {tok}
+#   ^ expected ':', found '= {tok}'
+
+--- rename: a sign in place of the arrow
+f(x):
+  return rename(x, tok : t)
+#                      ^ expected '->', found ': t)'
+
+--- rename: a condition with < in place of <=
+f(x):
+  return rename(x, tok -> t where t < tok)
+#                                   ^ expected '<=', found '< tok)'
+
+--- rename: a condition with its sides exchanged
+f(x):
+  return rename(x, tok -> t where tok <= t)
+#                                 ^ this condition can only be written t <= …, and only once
+
+--- rename: a condition with another axis
+f(x):
+  return rename(x, tok -> t where same doc(tok, hidden))
+#                                 ^ this condition can only be written same doc(tok, t), and only once

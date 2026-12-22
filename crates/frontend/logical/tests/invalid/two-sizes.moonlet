@@ -1,4 +1,0 @@
-dim tok:8, hidden:4
-
-f(x : {tok, hidden:8}):
-  return silu(x)

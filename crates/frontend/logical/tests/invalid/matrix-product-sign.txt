@@ -1,4 +1,0 @@
-matrix-product-sign.moonlet:7:12: expected the end of the line, found '@ p.gate'
-  | return x @ p.gate
-  |          ^
-  help: a matrix product is written a *[axis] b, with the axis to sum over
