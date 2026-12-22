@@ -21,6 +21,7 @@ pub fn facts(s: &System, elem_bytes: u64) -> Result<Vec<Fact>, String> {
         levels: s.levels()?,
         net: Net::new(&graph),
         made: s.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect(),
+        shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
         elem_bytes,
     };
     if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
@@ -46,6 +47,8 @@ struct Ctx<'a> {
     levels: Levels,
     net: Net,
     made: HashMap<&'a ValueName, &'a Type>,
+    /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
+    shapes: HashMap<Name, moonlet::topology::Shape>,
     elem_bytes: u64,
 }
 
@@ -57,9 +60,11 @@ impl Ctx<'_> {
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| self.made[*v]).collect();
-                return self.comm(i, &inputs, self.groups(inputs[0], c.party(&i.op, &inputs, &i.out.ty), i.op.level(), c.root(&i.op)));
+                let party = c.party(&i.op, &inputs, &i.out.ty);
+                let shape = self.shape(&party);
+                return self.comm(i, &inputs, self.groups(inputs[0], party, i.op.level(), c.root(&i.op)), shape);
             }
-            Kind::Send { x, hops } => return self.comm(i, &[self.made[x]], self.sends(self.made[x], hops)),
+            Kind::Send { x, hops } => return self.comm(i, &[self.made[x]], self.sends(self.made[x], hops), None),
             Kind::Move { .. } => return Err("files with named programs are not supported".to_string()),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute(c) => {
@@ -78,7 +83,16 @@ impl Ctx<'_> {
         Ok(Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read: bytes(bytes_read), bytes_written: bytes(written), muls }))
     }
 
-    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, String>) -> Result<Work, String> {
+    /// The shape of the level whose devices are a group, if a group is all of one level.
+    fn shape(&self, party: &Party) -> Option<moonlet::topology::Shape> {
+        let (Party::Digits(digits) | Party::Pieces(digits)) = party else { return None };
+        let level = &digits.first()?.level;
+        let parts = &self.levels.level(level)?.parts;
+        let whole = digits.iter().all(|d| d.level == *level) && (digits.iter().any(|d| d.part.is_none()) || parts.iter().all(|n| digits.iter().any(|d| d.part == Some(*n))));
+        whole.then(|| self.shapes.get(level).copied()).flatten()
+    }
+
+    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, String>, shape: Option<moonlet::topology::Shape>) -> Result<Work, String> {
         let groups = groups?;
         let size = groups.first().ok_or("no device executes this instruction")?.size;
         if groups.iter().any(|g| g.size != size) {
@@ -105,6 +119,7 @@ impl Ctx<'_> {
             group_size: size,
             groups: groups.len(),
             links: links.collect(),
+            shape,
         }))
     }
 
