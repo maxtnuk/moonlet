@@ -5,8 +5,8 @@ topology
   edge cpu[c] — chip[c]  pcie bw=64
 
 program prep on cpu[0..1]
-  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6/cpu}
-  cpu:ld2: load P ← ext → P : {feat:6/cpu, hidden:4}
-  cpu:m1: matmul raw[tok, feat/cpu], P[feat/cpu, hidden] contract=feat → x.p : {tok:8, hidden:4} +cpu  after(cpu:ld1, cpu:ld2)
-  pcie:ar1: all_reduce x.p group=cpu op=sum → x : {tok:8, hidden:4} ^  after(cpu:m1)
+  cpu:ld1: load raw ← ext → raw : {tok:8, feat:6/cpu} f64
+  cpu:ld2: load P ← ext → P : {feat:6/cpu, hidden:4} f64
+  cpu:m1: matmul raw[tok, feat/cpu], P[feat/cpu, hidden] contract=feat → x.p : {tok:8, hidden:4} f64 +cpu  after(cpu:ld1, cpu:ld2)
+  pcie:ar1: all_reduce x.p group=cpu op=sum → x : {tok:8, hidden:4} f64 ^  after(cpu:m1)
   return x

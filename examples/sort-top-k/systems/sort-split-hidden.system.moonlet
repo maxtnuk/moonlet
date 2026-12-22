@@ -5,7 +5,7 @@ topology
 op sort x{*, over} → {*, over} whole over
 
 program
-  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip}
-  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} ^  after(chip:ld1)
-  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} ^  after(nvswitch:ag1)
+  chip:ld1: load x ← ext → x : {tok:5, hidden:8/chip} f64
+  nvswitch:ag1: all_gather x group=chip axis=hidden order=[0 1 2 3] → x.g : {tok:5, hidden:8} f64 ^  after(chip:ld1)
+  chip:s1: sort x.g[tok, hidden] over=hidden → y : {tok:5, hidden:8} f64 ^  after(nvswitch:ag1)
   return y

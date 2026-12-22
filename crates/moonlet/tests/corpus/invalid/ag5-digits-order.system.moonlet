@@ -5,11 +5,11 @@ topology
 
 program
   split chip = chip⟨3⟩ × chip⟨2⟩
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} ^
-  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} ^
-  chip:pd1: pad W axis=ffn 16→24 value=0 → W.pd : {hidden:4, ffn:16▹24{0}/(node·chip⟨2⟩·chip⟨3⟩)}  after(chip:ld2)
-  chip:m1: matmul x[tok, hidden], W.pd[hidden, ffn/(node·chip⟨2⟩·chip⟨3⟩)] contract=hidden → y.s : {tok:8, ffn:16▹24{0}/(node·chip⟨2⟩·chip⟨3⟩)}  after(chip:ld1, chip:pd1)
-  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2 3 4 5] → y.g1 : {tok:8, ffn:16▹24{0}/node} ^chip⟨3⟩ ^chip⟨2⟩  after(chip:m1)
-  ib:ag2: all_gather y.g1 group=node axis=ffn order=[0 1] → y.g2 : {tok:8, ffn:16▹24{0}} ^  after(nvswitch:ag1)
-  chip:tr1: trim y.g2 axis=ffn → y : {tok:8, ffn:16} ^  after(ib:ag2)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
+  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} f64 ^
+  chip:pd1: pad W axis=ffn 16→24 value=0 → W.pd : {hidden:4, ffn:16▹24{0}/(node·chip⟨2⟩·chip⟨3⟩)} f64  after(chip:ld2)
+  chip:m1: matmul x[tok, hidden], W.pd[hidden, ffn/(node·chip⟨2⟩·chip⟨3⟩)] contract=hidden → y.s : {tok:8, ffn:16▹24{0}/(node·chip⟨2⟩·chip⟨3⟩)} f64  after(chip:ld1, chip:pd1)
+  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2 3 4 5] → y.g1 : {tok:8, ffn:16▹24{0}/node} f64 ^chip⟨3⟩ ^chip⟨2⟩  after(chip:m1)
+  ib:ag2: all_gather y.g1 group=node axis=ffn order=[0 1] → y.g2 : {tok:8, ffn:16▹24{0}} f64 ^  after(nvswitch:ag1)
+  chip:tr1: trim y.g2 axis=ffn → y : {tok:8, ffn:16} f64 ^  after(ib:ag2)
   return y

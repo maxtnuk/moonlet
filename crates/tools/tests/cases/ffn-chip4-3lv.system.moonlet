@@ -5,10 +5,10 @@ topology
   level all = pod × 2  ib bw=25
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} ^
-  chip:ld2: load W ← ext → W : {hidden:4, ffn:32/(pod·node·chip)}
-  chip:m1: matmul x[tok, hidden], W[hidden, ffn/(pod·node·chip)] contract=hidden → y.s : {tok:8, ffn:32/(pod·node·chip)}  after(chip:ld1, chip:ld2)
-  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2 3] → y.c1 : {tok:8, ffn:32/(pod·node)}  after(chip:m1)
-  ib:ag2: all_gather y.c1 group=node axis=ffn order=[0 1] → y.c2 : {tok:8, ffn:32/pod}  after(nvswitch:ag1)
-  ib:ag3: all_gather y.c2 group=pod axis=ffn order=[0 1] → y : {tok:8, ffn:32} ^  after(ib:ag2)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
+  chip:ld2: load W ← ext → W : {hidden:4, ffn:32/(pod·node·chip)} f64
+  chip:m1: matmul x[tok, hidden], W[hidden, ffn/(pod·node·chip)] contract=hidden → y.s : {tok:8, ffn:32/(pod·node·chip)} f64  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2 3] → y.c1 : {tok:8, ffn:32/(pod·node)} f64  after(chip:m1)
+  ib:ag2: all_gather y.c1 group=node axis=ffn order=[0 1] → y.c2 : {tok:8, ffn:32/pod} f64  after(nvswitch:ag1)
+  ib:ag3: all_gather y.c2 group=pod axis=ffn order=[0 1] → y : {tok:8, ffn:32} f64 ^  after(ib:ag2)
   return y

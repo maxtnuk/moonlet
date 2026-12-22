@@ -9,10 +9,10 @@ topology
   edge nic[0, i] — nic[1, i]  ib bw=50  replace cluster
 
 program
-  chip:ld1: load x ← ext → x : {tok:4, hidden:8/(node·chip)}
-  chip:ld2: load W ← ext → W : {hidden:8/(node·chip), ffn:16}
-  chip:m1: matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn] contract=hidden → y.p : {tok:4, ffn:16} +node +chip  after(chip:ld1, chip:ld2)
-  nvlink:ar1: all_reduce y.p group=chip[{0 1}{2 3}] op=sum → y.p1 : {tok:4, ffn:16} +node +chip  after(chip:m1)
-  pcie:ar2: all_reduce y.p1 group=chip[{0 2}{1 3}] op=sum → y.p2 : {tok:4, ffn:16} +node ^chip  after(nvlink:ar1)
-  ib:ar3: all_reduce y.p2 group=node op=sum → y : {tok:4, ffn:16} ^  after(pcie:ar2)
+  chip:ld1: load x ← ext → x : {tok:4, hidden:8/(node·chip)} f64
+  chip:ld2: load W ← ext → W : {hidden:8/(node·chip), ffn:16} f64
+  chip:m1: matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn] contract=hidden → y.p : {tok:4, ffn:16} f64 +node +chip  after(chip:ld1, chip:ld2)
+  nvlink:ar1: all_reduce y.p group=chip[{0 1}{2 3}] op=sum → y.p1 : {tok:4, ffn:16} f64 +node +chip  after(chip:m1)
+  pcie:ar2: all_reduce y.p1 group=chip[{0 2}{1 3}] op=sum → y.p2 : {tok:4, ffn:16} f64 +node ^chip  after(nvlink:ar1)
+  ib:ar3: all_reduce y.p2 group=node op=sum → y : {tok:4, ffn:16} f64 ^  after(pcie:ar2)
   return y

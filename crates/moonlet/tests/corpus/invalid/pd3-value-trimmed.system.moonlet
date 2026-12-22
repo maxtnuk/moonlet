@@ -3,10 +3,10 @@ topology
   level node = chip × 3  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} ^
-  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} ^
-  chip:pd1: pad W axis=ffn 16→18 value=1 → W.pd : {hidden:4, ffn:16▹18{0}/chip}  after(chip:ld2)
-  chip:m1: matmul x[tok, hidden], W.pd[hidden, ffn/chip] contract=hidden → y.s : {tok:8, ffn:16▹18{0}/chip}  after(chip:ld1, chip:pd1)
-  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:8, ffn:16▹18{0}} ^  after(chip:m1)
-  chip:tr1: trim y.g axis=ffn → y : {tok:8, ffn:16} ^  after(nvswitch:ag1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
+  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} f64 ^
+  chip:pd1: pad W axis=ffn 16→18 value=1 → W.pd : {hidden:4, ffn:16▹18{0}/chip} f64  after(chip:ld2)
+  chip:m1: matmul x[tok, hidden], W.pd[hidden, ffn/chip] contract=hidden → y.s : {tok:8, ffn:16▹18{0}/chip} f64  after(chip:ld1, chip:pd1)
+  nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:8, ffn:16▹18{0}} f64 ^  after(chip:m1)
+  chip:tr1: trim y.g axis=ffn → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ag1)
   return y

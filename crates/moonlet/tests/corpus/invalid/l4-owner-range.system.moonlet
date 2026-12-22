@@ -4,85 +4,85 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} ^ @node:0
-  chip:ld2: load E ← ext → E : {vocab:8/chip, hidden:4} ^node @node:0
-  chip:ld1@0: load w@0 ← ext → w@0 : {hidden:4} ^ @node:0
-  chip:ld1@1: load w@1 ← ext → w@1 : {hidden:4} ^ @node:0
-  chip:ld1@2: load w@2 ← ext → w@2 : {hidden:4} ^ @node:2
-  chip:ld1@3: load w@3 ← ext → w@3 : {hidden:4} ^ @node:2
-  chip:ld2@0: load W@0 ← ext → W@0 : {hidden:4, kv:4/chip, hd:2} ^node @node:0
-  chip:ld2@1: load W@1 ← ext → W@1 : {hidden:4, kv:4/chip, hd:2} ^node @node:0
-  chip:ld2@2: load W@2 ← ext → W@2 : {hidden:4, kv:4/chip, hd:2} ^node @node:2
-  chip:ld2@3: load W@3 ← ext → W@3 : {hidden:4, kv:4/chip, hd:2} ^node @node:2
-  chip:ld3@0: load O@0 ← ext → O@0 : {kv:4/chip, hd:2, hidden:4} ^node @node:0
-  chip:ld3@1: load O@1 ← ext → O@1 : {kv:4/chip, hd:2, hidden:4} ^node @node:0
-  chip:ld3@2: load O@2 ← ext → O@2 : {kv:4/chip, hd:2, hidden:4} ^node @node:2
-  chip:ld3@3: load O@3 ← ext → O@3 : {kv:4/chip, hd:2, hidden:4} ^node @node:2
-  chip:ld3: load c ← ext → c : {tok:4, hd:2} ^
-  chip:ld4: load L ← ext → L : {hidden:4, vocab:8/chip} ^node @node:2
-  chip:e1: lookup E[vocab/chip, hidden], ids[tok] axis=vocab → e.p : {tok:4, hidden:4} ^node +chip @node:0  after(chip:ld2, chip:ld1)
-  nvswitch:ar1: all_reduce e.p group=chip op=sum → e : {tok:4, hidden:4} ^ @node:0  after(chip:e1)
-  chip:e1@0: rmsnorm e[tok, hidden] over=hidden eps=1e-5 → xn@0 : {tok:4, hidden:4} ^ @node:0  after(nvswitch:ar1)
-  chip:e2@0: mul xn@0[tok, hidden], w@0[hidden] → n@0 : {tok:4, hidden:4} ^ @node:0  after(chip:e1@0, chip:ld1@0)
-  chip:m1@0: matmul n@0[tok, hidden], W@0[hidden, kv/chip, hd] contract=hidden → q@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e2@0, chip:ld2@0)
-  chip:e3@0: rotate_half q@0[tok, kv/chip, hd] axis=hd → qr@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m1@0)
-  chip:e4@0: mul qr@0[tok, kv/chip, hd], c[tok, hd] → qc@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e3@0, chip:ld3)
-  chip:e5@0: rename q@0[tok, kv/chip, hd] tok→t → k@0 : {t:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m1@0)
-  chip:m2@0: matmul qc@0[tok, kv/chip, hd], k@0[t, kv/chip, hd] contract=hd → s@0 : {tok:4, kv:4/chip, t:4} ^node @node:0  after(chip:e4@0, chip:e5@0)
-  chip:e6@0: softmax s@0[tok, kv/chip, t] over=t → p@0 : {tok:4, kv:4/chip, t:4} ^node @node:0  after(chip:m2@0)
-  chip:m3@0: matmul p@0[tok, kv/chip, t], k@0[t, kv/chip, hd] contract=t → a@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e6@0, chip:e5@0)
-  chip:e7@0: silu a@0[tok, kv/chip, hd] → b@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m3@0)
-  chip:e8@0: mul a@0[tok, kv/chip, hd], b@0[tok, kv/chip, hd] → m@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m3@0, chip:e7@0)
-  chip:e9@0: add m@0[tok, kv/chip, hd], a@0[tok, kv/chip, hd] → j@0 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e8@0, chip:m3@0)
-  chip:m4@0: matmul j@0[tok, kv/chip, hd], O@0[kv/chip, hd, hidden] contract=kv,hd → o@0.p : {tok:4, hidden:4} ^node +chip @node:0  after(chip:e9@0, chip:ld3@0)
-  nvswitch:ar1@0: all_reduce o@0.p group=chip op=sum → o@0 : {tok:4, hidden:4} ^ @node:0  after(chip:m4@0)
-  chip:e10@0: add e[tok, hidden], o@0[tok, hidden] → r@0 : {tok:4, hidden:4} ^ @node:0  after(nvswitch:ar1, nvswitch:ar1@0)
-  chip:e1@1: rmsnorm r@0[tok, hidden] over=hidden eps=1e-5 → xn@1 : {tok:4, hidden:4} ^ @node:0  after(chip:e10@0)
-  chip:e2@1: mul xn@1[tok, hidden], w@1[hidden] → n@1 : {tok:4, hidden:4} ^ @node:0  after(chip:e1@1, chip:ld1@1)
-  chip:m1@1: matmul n@1[tok, hidden], W@1[hidden, kv/chip, hd] contract=hidden → q@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e2@1, chip:ld2@1)
-  chip:e3@1: rotate_half q@1[tok, kv/chip, hd] axis=hd → qr@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m1@1)
-  chip:e4@1: mul qr@1[tok, kv/chip, hd], c[tok, hd] → qc@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e3@1, chip:ld3)
-  chip:e5@1: rename q@1[tok, kv/chip, hd] tok→t → k@1 : {t:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m1@1)
-  chip:m2@1: matmul qc@1[tok, kv/chip, hd], k@1[t, kv/chip, hd] contract=hd → s@1 : {tok:4, kv:4/chip, t:4} ^node @node:0  after(chip:e4@1, chip:e5@1)
-  chip:e6@1: softmax s@1[tok, kv/chip, t] over=t → p@1 : {tok:4, kv:4/chip, t:4} ^node @node:0  after(chip:m2@1)
-  chip:m3@1: matmul p@1[tok, kv/chip, t], k@1[t, kv/chip, hd] contract=t → a@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e6@1, chip:e5@1)
-  chip:e7@1: silu a@1[tok, kv/chip, hd] → b@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m3@1)
-  chip:e8@1: mul a@1[tok, kv/chip, hd], b@1[tok, kv/chip, hd] → m@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:m3@1, chip:e7@1)
-  chip:e9@1: add m@1[tok, kv/chip, hd], a@1[tok, kv/chip, hd] → j@1 : {tok:4, kv:4/chip, hd:2} ^node @node:0  after(chip:e8@1, chip:m3@1)
-  chip:m4@1: matmul j@1[tok, kv/chip, hd], O@1[kv/chip, hd, hidden] contract=kv,hd → o@1.p : {tok:4, hidden:4} ^node +chip @node:0  after(chip:e9@1, chip:ld3@1)
-  nvswitch:ar1@1: all_reduce o@1.p group=chip op=sum → o@1 : {tok:4, hidden:4} ^ @node:0  after(chip:m4@1)
-  chip:e10@1: add r@0[tok, hidden], o@1[tok, hidden] → r@1 : {tok:4, hidden:4} ^ @node:0  after(chip:e10@0, nvswitch:ar1@1)
-  ib:sd1@1: send r@1 group=node from=0 to=2 → r@1.to1 : {tok:4, hidden:4} ^ @node:2  after(chip:e10@1)
-  chip:e1@2: rmsnorm r@1.to1[tok, hidden] over=hidden eps=1e-5 → xn@2 : {tok:4, hidden:4} ^ @node:2  after(ib:sd1@1)
-  chip:e2@2: mul xn@2[tok, hidden], w@2[hidden] → n@2 : {tok:4, hidden:4} ^ @node:2  after(chip:e1@2, chip:ld1@2)
-  chip:m1@2: matmul n@2[tok, hidden], W@2[hidden, kv/chip, hd] contract=hidden → q@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e2@2, chip:ld2@2)
-  chip:e3@2: rotate_half q@2[tok, kv/chip, hd] axis=hd → qr@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m1@2)
-  chip:e4@2: mul qr@2[tok, kv/chip, hd], c[tok, hd] → qc@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e3@2, chip:ld3)
-  chip:e5@2: rename q@2[tok, kv/chip, hd] tok→t → k@2 : {t:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m1@2)
-  chip:m2@2: matmul qc@2[tok, kv/chip, hd], k@2[t, kv/chip, hd] contract=hd → s@2 : {tok:4, kv:4/chip, t:4} ^node @node:2  after(chip:e4@2, chip:e5@2)
-  chip:e6@2: softmax s@2[tok, kv/chip, t] over=t → p@2 : {tok:4, kv:4/chip, t:4} ^node @node:2  after(chip:m2@2)
-  chip:m3@2: matmul p@2[tok, kv/chip, t], k@2[t, kv/chip, hd] contract=t → a@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e6@2, chip:e5@2)
-  chip:e7@2: silu a@2[tok, kv/chip, hd] → b@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m3@2)
-  chip:e8@2: mul a@2[tok, kv/chip, hd], b@2[tok, kv/chip, hd] → m@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m3@2, chip:e7@2)
-  chip:e9@2: add m@2[tok, kv/chip, hd], a@2[tok, kv/chip, hd] → j@2 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e8@2, chip:m3@2)
-  chip:m4@2: matmul j@2[tok, kv/chip, hd], O@2[kv/chip, hd, hidden] contract=kv,hd → o@2.p : {tok:4, hidden:4} ^node +chip @node:2  after(chip:e9@2, chip:ld3@2)
-  nvswitch:ar1@2: all_reduce o@2.p group=chip op=sum → o@2 : {tok:4, hidden:4} ^ @node:2  after(chip:m4@2)
-  chip:e10@2: add r@1.to1[tok, hidden], o@2[tok, hidden] → r@2 : {tok:4, hidden:4} ^ @node:2  after(ib:sd1@1, nvswitch:ar1@2)
-  chip:e1@3: rmsnorm r@2[tok, hidden] over=hidden eps=1e-5 → xn@3 : {tok:4, hidden:4} ^ @node:2  after(chip:e10@2)
-  chip:e2@3: mul xn@3[tok, hidden], w@3[hidden] → n@3 : {tok:4, hidden:4} ^ @node:2  after(chip:e1@3, chip:ld1@3)
-  chip:m1@3: matmul n@3[tok, hidden], W@3[hidden, kv/chip, hd] contract=hidden → q@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e2@3, chip:ld2@3)
-  chip:e3@3: rotate_half q@3[tok, kv/chip, hd] axis=hd → qr@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m1@3)
-  chip:e4@3: mul qr@3[tok, kv/chip, hd], c[tok, hd] → qc@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e3@3, chip:ld3)
-  chip:e5@3: rename q@3[tok, kv/chip, hd] tok→t → k@3 : {t:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m1@3)
-  chip:m2@3: matmul qc@3[tok, kv/chip, hd], k@3[t, kv/chip, hd] contract=hd → s@3 : {tok:4, kv:4/chip, t:4} ^node @node:2  after(chip:e4@3, chip:e5@3)
-  chip:e6@3: softmax s@3[tok, kv/chip, t] over=t → p@3 : {tok:4, kv:4/chip, t:4} ^node @node:2  after(chip:m2@3)
-  chip:m3@3: matmul p@3[tok, kv/chip, t], k@3[t, kv/chip, hd] contract=t → a@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e6@3, chip:e5@3)
-  chip:e7@3: silu a@3[tok, kv/chip, hd] → b@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m3@3)
-  chip:e8@3: mul a@3[tok, kv/chip, hd], b@3[tok, kv/chip, hd] → m@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:m3@3, chip:e7@3)
-  chip:e9@3: add m@3[tok, kv/chip, hd], a@3[tok, kv/chip, hd] → j@3 : {tok:4, kv:4/chip, hd:2} ^node @node:2  after(chip:e8@3, chip:m3@3)
-  chip:m4@3: matmul j@3[tok, kv/chip, hd], O@3[kv/chip, hd, hidden] contract=kv,hd → o@3.p : {tok:4, hidden:4} ^node +chip @node:2  after(chip:e9@3, chip:ld3@3)
-  nvswitch:ar1@3: all_reduce o@3.p group=chip op=sum → o@3 : {tok:4, hidden:4} ^ @node:2  after(chip:m4@3)
-  chip:e10@3: add r@2[tok, hidden], o@3[tok, hidden] → r@3 : {tok:4, hidden:4} ^ @node:2  after(chip:e10@2, nvswitch:ar1@3)
-  chip:m1: matmul r@3[tok, hidden], L[hidden, vocab/chip] contract=hidden → y.s : {tok:4, vocab:8/chip} ^node @node:2  after(chip:e10@3, chip:ld4)
-  nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1] → y : {tok:4, vocab:8} ^ @node:2  after(chip:m1)
+  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^ @node:0
+  chip:ld2: load E ← ext → E : {vocab:8/chip, hidden:4} f64 ^node @node:0
+  chip:ld1@0: load w@0 ← ext → w@0 : {hidden:4} f64 ^ @node:0
+  chip:ld1@1: load w@1 ← ext → w@1 : {hidden:4} f64 ^ @node:0
+  chip:ld1@2: load w@2 ← ext → w@2 : {hidden:4} f64 ^ @node:2
+  chip:ld1@3: load w@3 ← ext → w@3 : {hidden:4} f64 ^ @node:2
+  chip:ld2@0: load W@0 ← ext → W@0 : {hidden:4, kv:4/chip, hd:2} f64 ^node @node:0
+  chip:ld2@1: load W@1 ← ext → W@1 : {hidden:4, kv:4/chip, hd:2} f64 ^node @node:0
+  chip:ld2@2: load W@2 ← ext → W@2 : {hidden:4, kv:4/chip, hd:2} f64 ^node @node:2
+  chip:ld2@3: load W@3 ← ext → W@3 : {hidden:4, kv:4/chip, hd:2} f64 ^node @node:2
+  chip:ld3@0: load O@0 ← ext → O@0 : {kv:4/chip, hd:2, hidden:4} f64 ^node @node:0
+  chip:ld3@1: load O@1 ← ext → O@1 : {kv:4/chip, hd:2, hidden:4} f64 ^node @node:0
+  chip:ld3@2: load O@2 ← ext → O@2 : {kv:4/chip, hd:2, hidden:4} f64 ^node @node:2
+  chip:ld3@3: load O@3 ← ext → O@3 : {kv:4/chip, hd:2, hidden:4} f64 ^node @node:2
+  chip:ld3: load c ← ext → c : {tok:4, hd:2} f64 ^
+  chip:ld4: load L ← ext → L : {hidden:4, vocab:8/chip} f64 ^node @node:2
+  chip:e1: lookup E[vocab/chip, hidden], ids[tok] axis=vocab → e.p : {tok:4, hidden:4} f64 ^node +chip @node:0  after(chip:ld2, chip:ld1)
+  nvswitch:ar1: all_reduce e.p group=chip op=sum → e : {tok:4, hidden:4} f64 ^ @node:0  after(chip:e1)
+  chip:e1@0: rmsnorm e[tok, hidden] over=hidden eps=1e-5 → xn@0 : {tok:4, hidden:4} f64 ^ @node:0  after(nvswitch:ar1)
+  chip:e2@0: mul xn@0[tok, hidden], w@0[hidden] → n@0 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:e1@0, chip:ld1@0)
+  chip:m1@0: matmul n@0[tok, hidden], W@0[hidden, kv/chip, hd] contract=hidden → q@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e2@0, chip:ld2@0)
+  chip:e3@0: rotate_half q@0[tok, kv/chip, hd] axis=hd → qr@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m1@0)
+  chip:e4@0: mul qr@0[tok, kv/chip, hd], c[tok, hd] → qc@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e3@0, chip:ld3)
+  chip:e5@0: rename q@0[tok, kv/chip, hd] tok→t → k@0 : {t:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m1@0)
+  chip:m2@0: matmul qc@0[tok, kv/chip, hd], k@0[t, kv/chip, hd] contract=hd → s@0 : {tok:4, kv:4/chip, t:4} f64 ^node @node:0  after(chip:e4@0, chip:e5@0)
+  chip:e6@0: softmax s@0[tok, kv/chip, t] over=t → p@0 : {tok:4, kv:4/chip, t:4} f64 ^node @node:0  after(chip:m2@0)
+  chip:m3@0: matmul p@0[tok, kv/chip, t], k@0[t, kv/chip, hd] contract=t → a@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e6@0, chip:e5@0)
+  chip:e7@0: silu a@0[tok, kv/chip, hd] → b@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m3@0)
+  chip:e8@0: mul a@0[tok, kv/chip, hd], b@0[tok, kv/chip, hd] → m@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m3@0, chip:e7@0)
+  chip:e9@0: add m@0[tok, kv/chip, hd], a@0[tok, kv/chip, hd] → j@0 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e8@0, chip:m3@0)
+  chip:m4@0: matmul j@0[tok, kv/chip, hd], O@0[kv/chip, hd, hidden] contract=kv,hd → o@0.p : {tok:4, hidden:4} f64 ^node +chip @node:0  after(chip:e9@0, chip:ld3@0)
+  nvswitch:ar1@0: all_reduce o@0.p group=chip op=sum → o@0 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:m4@0)
+  chip:e10@0: add e[tok, hidden], o@0[tok, hidden] → r@0 : {tok:4, hidden:4} f64 ^ @node:0  after(nvswitch:ar1, nvswitch:ar1@0)
+  chip:e1@1: rmsnorm r@0[tok, hidden] over=hidden eps=1e-5 → xn@1 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:e10@0)
+  chip:e2@1: mul xn@1[tok, hidden], w@1[hidden] → n@1 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:e1@1, chip:ld1@1)
+  chip:m1@1: matmul n@1[tok, hidden], W@1[hidden, kv/chip, hd] contract=hidden → q@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e2@1, chip:ld2@1)
+  chip:e3@1: rotate_half q@1[tok, kv/chip, hd] axis=hd → qr@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m1@1)
+  chip:e4@1: mul qr@1[tok, kv/chip, hd], c[tok, hd] → qc@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e3@1, chip:ld3)
+  chip:e5@1: rename q@1[tok, kv/chip, hd] tok→t → k@1 : {t:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m1@1)
+  chip:m2@1: matmul qc@1[tok, kv/chip, hd], k@1[t, kv/chip, hd] contract=hd → s@1 : {tok:4, kv:4/chip, t:4} f64 ^node @node:0  after(chip:e4@1, chip:e5@1)
+  chip:e6@1: softmax s@1[tok, kv/chip, t] over=t → p@1 : {tok:4, kv:4/chip, t:4} f64 ^node @node:0  after(chip:m2@1)
+  chip:m3@1: matmul p@1[tok, kv/chip, t], k@1[t, kv/chip, hd] contract=t → a@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e6@1, chip:e5@1)
+  chip:e7@1: silu a@1[tok, kv/chip, hd] → b@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m3@1)
+  chip:e8@1: mul a@1[tok, kv/chip, hd], b@1[tok, kv/chip, hd] → m@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:m3@1, chip:e7@1)
+  chip:e9@1: add m@1[tok, kv/chip, hd], a@1[tok, kv/chip, hd] → j@1 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:0  after(chip:e8@1, chip:m3@1)
+  chip:m4@1: matmul j@1[tok, kv/chip, hd], O@1[kv/chip, hd, hidden] contract=kv,hd → o@1.p : {tok:4, hidden:4} f64 ^node +chip @node:0  after(chip:e9@1, chip:ld3@1)
+  nvswitch:ar1@1: all_reduce o@1.p group=chip op=sum → o@1 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:m4@1)
+  chip:e10@1: add r@0[tok, hidden], o@1[tok, hidden] → r@1 : {tok:4, hidden:4} f64 ^ @node:0  after(chip:e10@0, nvswitch:ar1@1)
+  ib:sd1@1: send r@1 group=node from=0 to=2 → r@1.to1 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:e10@1)
+  chip:e1@2: rmsnorm r@1.to1[tok, hidden] over=hidden eps=1e-5 → xn@2 : {tok:4, hidden:4} f64 ^ @node:2  after(ib:sd1@1)
+  chip:e2@2: mul xn@2[tok, hidden], w@2[hidden] → n@2 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:e1@2, chip:ld1@2)
+  chip:m1@2: matmul n@2[tok, hidden], W@2[hidden, kv/chip, hd] contract=hidden → q@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e2@2, chip:ld2@2)
+  chip:e3@2: rotate_half q@2[tok, kv/chip, hd] axis=hd → qr@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m1@2)
+  chip:e4@2: mul qr@2[tok, kv/chip, hd], c[tok, hd] → qc@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e3@2, chip:ld3)
+  chip:e5@2: rename q@2[tok, kv/chip, hd] tok→t → k@2 : {t:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m1@2)
+  chip:m2@2: matmul qc@2[tok, kv/chip, hd], k@2[t, kv/chip, hd] contract=hd → s@2 : {tok:4, kv:4/chip, t:4} f64 ^node @node:2  after(chip:e4@2, chip:e5@2)
+  chip:e6@2: softmax s@2[tok, kv/chip, t] over=t → p@2 : {tok:4, kv:4/chip, t:4} f64 ^node @node:2  after(chip:m2@2)
+  chip:m3@2: matmul p@2[tok, kv/chip, t], k@2[t, kv/chip, hd] contract=t → a@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e6@2, chip:e5@2)
+  chip:e7@2: silu a@2[tok, kv/chip, hd] → b@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m3@2)
+  chip:e8@2: mul a@2[tok, kv/chip, hd], b@2[tok, kv/chip, hd] → m@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m3@2, chip:e7@2)
+  chip:e9@2: add m@2[tok, kv/chip, hd], a@2[tok, kv/chip, hd] → j@2 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e8@2, chip:m3@2)
+  chip:m4@2: matmul j@2[tok, kv/chip, hd], O@2[kv/chip, hd, hidden] contract=kv,hd → o@2.p : {tok:4, hidden:4} f64 ^node +chip @node:2  after(chip:e9@2, chip:ld3@2)
+  nvswitch:ar1@2: all_reduce o@2.p group=chip op=sum → o@2 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:m4@2)
+  chip:e10@2: add r@1.to1[tok, hidden], o@2[tok, hidden] → r@2 : {tok:4, hidden:4} f64 ^ @node:2  after(ib:sd1@1, nvswitch:ar1@2)
+  chip:e1@3: rmsnorm r@2[tok, hidden] over=hidden eps=1e-5 → xn@3 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:e10@2)
+  chip:e2@3: mul xn@3[tok, hidden], w@3[hidden] → n@3 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:e1@3, chip:ld1@3)
+  chip:m1@3: matmul n@3[tok, hidden], W@3[hidden, kv/chip, hd] contract=hidden → q@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e2@3, chip:ld2@3)
+  chip:e3@3: rotate_half q@3[tok, kv/chip, hd] axis=hd → qr@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m1@3)
+  chip:e4@3: mul qr@3[tok, kv/chip, hd], c[tok, hd] → qc@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e3@3, chip:ld3)
+  chip:e5@3: rename q@3[tok, kv/chip, hd] tok→t → k@3 : {t:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m1@3)
+  chip:m2@3: matmul qc@3[tok, kv/chip, hd], k@3[t, kv/chip, hd] contract=hd → s@3 : {tok:4, kv:4/chip, t:4} f64 ^node @node:2  after(chip:e4@3, chip:e5@3)
+  chip:e6@3: softmax s@3[tok, kv/chip, t] over=t → p@3 : {tok:4, kv:4/chip, t:4} f64 ^node @node:2  after(chip:m2@3)
+  chip:m3@3: matmul p@3[tok, kv/chip, t], k@3[t, kv/chip, hd] contract=t → a@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e6@3, chip:e5@3)
+  chip:e7@3: silu a@3[tok, kv/chip, hd] → b@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m3@3)
+  chip:e8@3: mul a@3[tok, kv/chip, hd], b@3[tok, kv/chip, hd] → m@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:m3@3, chip:e7@3)
+  chip:e9@3: add m@3[tok, kv/chip, hd], a@3[tok, kv/chip, hd] → j@3 : {tok:4, kv:4/chip, hd:2} f64 ^node @node:2  after(chip:e8@3, chip:m3@3)
+  chip:m4@3: matmul j@3[tok, kv/chip, hd], O@3[kv/chip, hd, hidden] contract=kv,hd → o@3.p : {tok:4, hidden:4} f64 ^node +chip @node:2  after(chip:e9@3, chip:ld3@3)
+  nvswitch:ar1@3: all_reduce o@3.p group=chip op=sum → o@3 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:m4@3)
+  chip:e10@3: add r@2[tok, hidden], o@3[tok, hidden] → r@3 : {tok:4, hidden:4} f64 ^ @node:2  after(chip:e10@2, nvswitch:ar1@3)
+  chip:m1: matmul r@3[tok, hidden], L[hidden, vocab/chip] contract=hidden → y.s : {tok:4, vocab:8/chip} f64 ^node @node:2  after(chip:e10@3, chip:ld4)
+  nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1] → y : {tok:4, vocab:8} f64 ^ @node:2  after(chip:m1)
   return y
