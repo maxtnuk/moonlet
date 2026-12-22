@@ -249,7 +249,7 @@ pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
 /// The CPU backend, with `sort` and `top_k` added.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| Ok(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
     …
     all
 }
@@ -261,7 +261,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-**3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
+**3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. It pads axes too: padded cells of a result must be 0, which `fill_padding` does. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
 
 **4. Run it:**
 

@@ -180,12 +180,12 @@ program
 - **Numbers.** `low=number` is an attribute that is a number and has no effect on types.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
-- **Padding of an axis that is kept** stays in the type with its fill. Whether the instruction really leaves that value in the padded cells is not checked; the same is true of core instructions such as `softmax`.
+- **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
 - **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
 - **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send` and `move` are the structure of a program, and there are no others like them.
 - **Errors (F2).** An instruction that nobody defines, two definitions of one name in a file, and a definition of a core instruction, or of one registered in the program that reads the file, that differs from it. The error gives the line and the name, and for an unknown instruction what to do.
 
-The definition is a claim about what the instruction computes, and nothing in the file can show that it is true. `moonlet_runtime::check_rules` compares it with an implementation.
+The definition is a claim about what the instruction computes, and nothing in the file can show that it is true. `moonlet_runtime::check_rules` compares it with an implementation, with padded axes too.
 
 ## 2. What a state means
 
@@ -274,7 +274,7 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 
 - **10⁻⁵ is provisional.** It keeps a line of zeros from being divided by 0. The text of a program does not show it, so a program that needs another number cannot say so yet.
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
-- **Padded cells** of a result are 0, as its type says, also where the formula gives something else for 0, as `add` and `softmax` can. `moonlet run` and executables leave padded cells out of the computation. The verifier does not check whether another backend does the same (1.5).
+- **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 
 PD4 asks for 0 because padded cells either enter a sum or are thrown away. Whether cells that are thrown away (`trim`, table lookup) must be 0 too is undecided (6.5).
 

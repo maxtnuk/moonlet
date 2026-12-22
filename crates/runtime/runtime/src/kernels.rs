@@ -59,7 +59,8 @@ pub trait Kernel: Send + Sync {
         Ok(())
     }
 
-    /// Like [`Backend::run_all`]: the local pieces of all results.
+    /// Like [`Backend::run_all`]: the local pieces of all results. Their padded cells must be the 0 that the types say; see
+    /// [`Backend`].
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String>;
 }
 
@@ -93,7 +94,8 @@ impl Kernels {
         self.table.add(def, Box::new(kernel))
     }
 
-    /// Like [`Kernels::add`], for a function that supports every line of the instruction.
+    /// Like [`Kernels::add`], for a function that supports every line of the instruction. If it does not look at padding itself, it
+    /// can end with [`Compute::fill_padding`].
     pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, String> + Send + Sync + 'static) -> Result<(), String> {
         self.add(def, Function(run))
     }

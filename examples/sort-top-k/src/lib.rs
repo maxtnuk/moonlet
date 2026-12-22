@@ -23,11 +23,11 @@ fn def(text: &str) -> OpDef {
     text.parse().expect("the constant is a definition")
 }
 
-/// The CPU backend, with `sort` and `top_k` added.
+/// The CPU backend, with `sort` and `top_k` added. Padded cells must stay 0, and the index of the largest of some zeros is not.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| Ok(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
-    all.add_fn(def(TOP_K), |c, x| Ok(top_k(&read(c, x)?, over(c)?, c.op.new_axis("k")?.1))).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    all.add_fn(def(TOP_K), |c, x| c.fill_padding(top_k(&read(c, x)?, over(c)?, c.op.new_axis("k")?.1))).expect("a new name");
     all
 }
 

@@ -249,7 +249,7 @@ pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
 /// The CPU backend, with `sort` and `top_k` added.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| Ok(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
     …
     all
 }
@@ -261,7 +261,7 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-**3. 정의를 시험한다.** `moonlet_runtime::check_rules` 는 작은 무작위 입력의 축을 하나씩 나누어 조각마다 따로 계산하고, 나누지 않은 결과와 맞댄다. `keep over` 라고 잘못 적은 `sort` 는 여기서 잡힌다 ([`tests/values.rs`](examples/sort-top-k/tests/values.rs)). 틀린 정의를 알아챌 수 있는 도구는 이것뿐이다.
+**3. 정의를 시험한다.** `moonlet_runtime::check_rules` 는 작은 무작위 입력의 축을 하나씩 나누어 조각마다 따로 계산하고, 나누지 않은 결과와 맞댄다. 덧댄 축도 시험한다: 결과의 덧댄 칸은 0 이어야 하고, `fill_padding` 이 그렇게 만든다. `keep over` 라고 잘못 적은 `sort` 는 여기서 잡힌다 ([`tests/values.rs`](examples/sort-top-k/tests/values.rs)). 틀린 정의를 알아챌 수 있는 도구는 이것뿐이다.
 
 **4. 돌린다.**
 
