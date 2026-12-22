@@ -173,19 +173,20 @@ A file can use a compute instruction that is not in the table of 1.1 if it says 
 ```
 file        = "topology" newline ("  " topology line)+ blank line
               [("op " definition newline)+ blank line] program …
-definition  = name " " operand (", " operand)* (" " attribute ("=number" or "=decimal"))* " → " axes (", " axes)* [" " clause (", " clause)*]
+definition  = name " " operand (", " operand)* (" " attribute ("=number" or "=decimal"))* " → " made (", " made)* [" " clause (", " clause)*]
 operand     = name axes
+made        = axes [" " element]                                the element type of this result (3.8)
 axes        = "{" ["*"] [", "] [attribute ["..."] (", " attribute ["..."])*] "}"
 clause      = ("keep" | "sum" | "whole") " " (attribute | "*")  or  attribute " ≤ " attribute
 ```
 
 ```
 op sort x{*, over} → {*, over} whole over
-op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over
+op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
 
 program
   chip:ld1: load x ← ext → x : {tok:8/chip, expert:6} f64
-  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} f64  after(chip:ld1)
+  chip:t1: top_k x[tok/chip, expert] over=expert k=best:2 → v.s : {tok:8/chip, best:2} f64, i.s : {tok:8/chip, best:2} i32  after(chip:ld1)
   …
 ```
 
@@ -193,6 +194,7 @@ program
 - **What happens to an axis that is split.** `keep`: the pieces are computed alone, and the results are split the same way. `sum`: the axis is not in the results, and a digit d that splits it becomes `+d`. `whole`: the axis must be neither split nor padded. `*` is kept if nothing else is said. **A named axis without a clause is whole**, which can cost communication but never gives wrong values.
 - **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. The size is not larger than that of `over`, which must be whole.
 - **Numbers.** `low=number` is an attribute that is a whole number, and `eps=decimal` one that need not be whole (1.1). They have no effect on types.
+- **Element types.** A result can have one, as the numbers of `top_k` above: `{*, k} i32`. It is one whose values can be added. A result without one follows the rule for all instructions that compute (3.8). If all results have one, the operands need not have the same.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
 - **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
@@ -393,7 +395,8 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 | convert | what the line says. Its operand can have any |
 | rename, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
 | lookup | as for the others below, but only the table counts, not the ids |
-| all others, also those of 1.5 | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
+| those of 1.5, for a result with an element type in the definition | that one |
+| all others | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
 
 So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gives what its line says, for example `bf16`.
 
@@ -405,7 +408,7 @@ The samples in `corpus/invalid` each contain one mistake:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 69 | the program section alone |
+| T | 70 | the program section alone |
 | L | 10 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |

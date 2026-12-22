@@ -341,7 +341,7 @@ impl<'a> Reader<'a> {
     /// The `op` lines and the blank line after them, if there are any.
     fn definitions(&mut self) -> Result<(), ParseError> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
-            let def = self.line(def, op_def)?;
+            let def = self.line(def, op_def(self.known.dtypes()))?;
             if let Err(e) = self.known.declare(&mut self.ops, def) {
                 self.at -= 1; // back to the line of the definition
                 return Err(ParseError { rule: Some(Rule::F2), ..self.fail(0, e) });

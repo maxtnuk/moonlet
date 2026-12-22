@@ -20,7 +20,7 @@ program
   return y
 ```
 
-This syntax is provisional ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`.
+This syntax is provisional ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`. A result can say its [element type](../SPEC.md#38-element-types), `less a{*}, b{*} → {*} i32`; otherwise it has that of the operands.
 
 **2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](../examples/sort-top-k/src/lib.rs), [`src/main.rs`](../examples/sort-top-k/src/main.rs)):
 

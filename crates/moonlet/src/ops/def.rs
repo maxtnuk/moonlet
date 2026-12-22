@@ -1,9 +1,10 @@
 //! What a definition consists of, and its text.
 
 use super::*;
+use crate::dtype::Elem;
 use crate::parse::{op_def, read};
 use crate::rule::Rule;
-use crate::verify::{Expected, Transfer};
+use crate::verify::{Expected, Stored, Transfer};
 use std::fmt;
 
 /// The definition of a compute instruction in one line of text. The [module](super) explains it.
@@ -13,6 +14,8 @@ pub struct OpDef {
     pub(crate) operands: Vec<Slot>,
     /// At least one.
     pub(crate) results: Vec<Pattern>,
+    /// The element type that the text gives each result. Where it gives none, [`Elems`] decides.
+    pub(crate) stored: Vec<Option<Elem>>,
     pub(crate) clauses: Vec<Clause>,
     /// Takes the place of the rules when the result is determined.
     pub(crate) code: Option<Code>,
@@ -123,6 +126,15 @@ impl Pattern {
 }
 
 impl OpDef {
+    /// Reads the text after `op ` with the element types of this table.
+    pub fn read_with(text: &str, known: &Instructions) -> Result<OpDef, String> {
+        OpDef::of_text(text, known.dtypes())
+    }
+
+    pub(crate) fn of_text(text: &str, known: &DTypes) -> Result<OpDef, String> {
+        read(text, op_def(known)).map_err(|e| format!("'{text}' is not a definition: {} (column {})", e.reason, e.column))
+    }
+
     /// The instruction name.
     pub fn name(&self) -> &'static str {
         self.syntax.name
@@ -130,7 +142,7 @@ impl OpDef {
 
     /// Lets code determine the results instead of the rules, for instructions whose rules cannot be written. The text of the
     /// definition does not contain the code, so a file cannot define such an instruction with an `op` line. The element type is
-    /// not up to the code: it is that of the operands, as for all definitions (SPEC 3.8).
+    /// not up to the code: it is that of the definition or of the operands, as for all definitions (SPEC 3.8).
     pub fn with_code(self, code: Code) -> OpDef {
         OpDef { code: Some(code), ..self }
     }
@@ -168,7 +180,8 @@ impl OpDef {
     }
 
     /// `numbers` are the attributes that are no axes, with their kinds. Puts the parts of a definition together. An error if they contradict each other.
-    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<Pattern>, clauses: Vec<Clause>) -> Result<OpDef, String> {
+    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<(Pattern, Option<Elem>)>, clauses: Vec<Clause>) -> Result<OpDef, String> {
+        let (results, stored): (Vec<_>, Vec<_>) = results.into_iter().unzip();
         let mut vars: Vec<Var> = vec![];
         let mut new: Vec<Var> = vec![];
         for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
@@ -198,6 +211,7 @@ impl OpDef {
             syntax: attrs.fold(syntax, |s, (key, kind)| s.attr(key, kind)),
             operands,
             results,
+            stored,
             clauses,
             code: None,
             also: None,
@@ -263,7 +277,7 @@ impl OpDef {
 impl PartialEq for OpDef {
     fn eq(&self, o: &OpDef) -> bool {
         let text = |d: &OpDef| (d.partial, d.elems, d.code.is_some());
-        text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.clauses)
+        text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.stored, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.stored, &o.clauses)
     }
 }
 
@@ -280,15 +294,17 @@ impl Instruction for OpDef {
 
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         self.also.iter().for_each(|also| also(op, inputs, t));
-        let elem = rules::elem(self.elems, op, inputs, t);
+        // what the text says needs no operands that agree
+        let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { rules::elem(self.elems, op, inputs, t) };
+        let elem = |k: usize| self.stored.get(k).cloned().flatten().map_or_else(|| elem.clone(), Stored::As);
         let mut expected = match self.code {
             Some(code) => code(op, inputs, t),
             None => rules::infer(self, op, inputs, t),
         };
         if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. }) = &mut expected {
-            s.elem = elem.clone();
+            s.elem = elem(0);
         }
-        t.more.iter_mut().for_each(|s| s.elem = elem.clone());
+        t.more.iter_mut().enumerate().for_each(|(k, s)| s.elem = elem(k + 1));
         expected
     }
 
@@ -328,9 +344,9 @@ impl From<OpDef> for Arc<dyn Instruction> {
 
 impl std::str::FromStr for OpDef {
     type Err = String;
-    /// Reads the text after `op `. Reading is strict, so the text prints back unchanged.
+    /// Reads the text after `op `. Reading is strict, so the text prints back unchanged. Knows the default table, [`known`].
     fn from_str(s: &str) -> Result<OpDef, String> {
-        read(s, op_def).map_err(|e| format!("'{s}' is not a definition: {} (column {})", e.reason, e.column))
+        OpDef::read_with(s, &known())
     }
 }
 
@@ -349,7 +365,10 @@ impl fmt::Display for OpDef {
             }
         }
         f.write_str(" → ")?;
-        crate::print::list(f, &self.results, ", ")?;
+        for (i, (r, elem)) in self.results.iter().zip(&self.stored).enumerate() {
+            write!(f, "{}{r}", if i > 0 { ", " } else { "" })?;
+            elem.iter().try_for_each(|e| write!(f, " {e}"))?;
+        }
         if !self.clauses.is_empty() {
             f.write_str(" ")?;
         }

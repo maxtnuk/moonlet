@@ -232,7 +232,7 @@ impl std::str::FromStr for Step {
 /// Whether a line is the definition of an instruction, which is then added to `ops`.
 fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Result<bool, String> {
     let Some(def) = line.strip_prefix("op ") else { return Ok(false) };
-    known.declare(ops, def.parse()?)?;
+    known.declare(ops, OpDef::read_with(def, known)?)?;
     Ok(true)
 }
 

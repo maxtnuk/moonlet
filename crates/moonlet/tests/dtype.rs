@@ -203,15 +203,36 @@ fn a_scale_of_the_whole_value_needs_the_whole_value() {
     assert!(broken("", &convert("h:8/chip} f32", "h/chip", "h:8} bf16 ^"))[0].starts_with("CV1"));
 }
 
-/// Definitions in a file follow the rule of all that is computed, for every result.
+/// A definition in a file says the format of a result, or the rule of all that is computed holds.
 #[test]
 fn definitions_of_a_file() {
-    let ops = "op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over\n\n";
     let lines = |x: &str, v: &str, i: &str| format!("  chip:ld1: load x ← ext → x : {{t:4, h:8}} {x} ^\n  chip:t1: top_k x[t, h] over=h k=best:2 → v : {{t:4, best:2}} {v} ^, i : {{t:4, best:2}} {i} ^  after(chip:ld1)\n");
-    assert_eq!(broken(ops, &lines("bf16", "bf16", "bf16")), [""; 0]);
-    assert_eq!(broken(ops, &lines("four(h)", "f32", "f32")), [""; 0]);
-    let found = broken(ops, &lines("bf16", "bf16", "i32"));
+    let same = "op top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over\n\n";
+    assert_eq!(broken(same, &lines("bf16", "bf16", "bf16")), [""; 0]);
+    assert_eq!(broken(same, &lines("four(h)", "f32", "f32")), [""; 0]);
+    let found = broken(same, &lines("bf16", "bf16", "i32"));
     assert!(found.len() == 1 && found[0].starts_with("DT5") && found[0].contains("of i must be bf16"), "{found:#?}");
+
+    let written = "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\n";
+    assert_eq!(broken(written, &lines("bf16", "bf16", "i32")), [""; 0]);
+    assert_eq!(broken(written, &lines("four(h)", "f16", "i32")), [""; 0]);
+    let found = broken(written, &lines("bf16", "i32", "bf16"));
+    assert!(found.len() == 2 && found[0].contains("of v must be bf16, found i32") && found[1].contains("of i must be i32, found bf16"), "{found:#?}");
+
+    // operands of two formats: only if every result says its own
+    let two = |z: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} f32 ^\n  chip:ld2: load y ← ext → y : {{t:4}} bf16 ^\n  chip:e1: less x[t], y[t] → z : {{t:4}} {z} ^  after(chip:ld1, chip:ld2)\n");
+    assert_eq!(broken("op less a{*}, b{*} → {*} i32\n\n", &two("i32")), [""; 0]);
+    assert!(broken("op less a{*}, b{*} → {*}\n\n", &two("f32"))[0].contains("convert one of them before"));
+}
+
+/// The format of a result in an `op` line is one of the table, and one that can be added.
+#[test]
+fn formats_in_a_definition() {
+    let e = |def: &str| moonlet::OpDef::read_with(def, &known()).unwrap_err();
+    assert!(e("double x{*} → {*} four").contains("must have an element type whose values can be added, but this result is four"));
+    assert!(e("double x{*} → {*} five").contains("unknown element type 'five'; there are bf16, both, f16"));
+    let mut table = known();
+    assert!(table.dtypes_mut().add(Shared { name: "whole", block: 4, whole: false }).unwrap_err().contains("cannot be the name"));
 }
 
 /// DT5 for a `move`, whose input is in another program.
