@@ -52,6 +52,7 @@ Without Rust, read the JSON of `--facts`. Field names are those below, and a mis
 | `bytes_in`, `bytes_out` | bytes one device puts in, and ends up with, padding included |
 | `group_size`, `groups` | devices in one group, and groups working at the same time |
 | `links` | links crossed: `kind`, `bw` (GB/s in one direction, missing if unknown), `sharing` (number of groups that share this direction of this link), `count` (number of such links, each direction counted) |
+| `shape` | if a group is all devices of one level: `switch`, or the `ring`, `line` or `full` of its level line. Missing for a stage, a part of a level and `send` |
 
 How many bytes one link carries depends on the algorithm (ring, tree), so it is not a fact.
 
@@ -76,9 +77,11 @@ The following choices are provisional. They have not been validated and may chan
 | | communication | compute |
 |---|---|---|
 | `Basic` | latency + bytes × `sharing` ÷ bandwidth. Bytes as in a ring. Latency once per instruction, the largest among the link kinds crossed | the longer of multiplication time and memory time. No time for `load` |
-| `Ring` | no latency. `all_reduce` 2(k−1)/k·S, `all_gather` (k−1)/k·S, where S is the size of the value (after gathering, for `all_gather`). No formula for the others | not covered |
+| `Ring` | no latency. `all_reduce` 2(k−1)/k·S, `all_gather` (k−1)/k·S, where S is the size of the value (after gathering, for `all_gather`). Half of that on a `ring` of three or more, and 2/k·S and 1/k·S with `full`. No formula for the others | not covered |
 | `examples/tree.rs` | reduces and broadcasts along a binary tree | not covered |
 | `examples/model.py` | same form as `Basic`, reads only JSON | not covered |
+
+Why the shape changes the bytes: through a switch or on a `line` the data goes round one ring (on a line, the way back takes the other direction of the same links); a `ring` carries two, one in each direction, with half of the data each; with `full`, each device sends its 1/k share straight to each other one.
 
 ## Comparing two placements (estimates)
 

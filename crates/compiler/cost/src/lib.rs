@@ -10,6 +10,7 @@ pub mod models;
 pub mod table;
 
 pub use facts::facts;
+pub use moonlet::topology::Shape;
 
 /// Seconds.
 pub type Seconds = f64;
@@ -66,6 +67,9 @@ pub struct CommFacts {
     pub groups: usize,
     /// The links crossed, collected by equal kind, bandwidth and sharing.
     pub links: Vec<LinkUse>,
+    /// How the devices of a group are joined, if a group is all devices of one level: by its switch, or as its level line says
+    /// (`ring`, `line`, `full`). `None` for a stage, a part of a level, and `send`.
+    pub shape: Option<Shape>,
 }
 
 /// One direction of a link.

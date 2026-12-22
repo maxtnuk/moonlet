@@ -3,6 +3,7 @@
 use moonlet_cost::models::{Basic, Constants, Ring};
 use moonlet_cost::*;
 use moonlet::System;
+use test_case::test_case;
 
 const NODE_CHIP: &str = include_str!("ir/ffn-node-chip.system.moonlet");
 const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.system.moonlet");
@@ -59,7 +60,7 @@ fn compute_by_hand() {
 fn comm_by_hand() {
     // node 2 × chip 2. Across chips: 2 groups; each of the 4 devices goes out and in through its own switch → 8 directions, one group each
     let ag1 = comm(NODE_CHIP, 2, "nvswitch:ag1");
-    assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)] });
+    assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)], shape: Some(Shape::Switch) });
     // across nodes: both groups cross sw.node ↔ sw.pod (2 ib links, 4 directions)
     let ag2 = comm(NODE_CHIP, 2, "ib:ag2");
     assert_eq!((ag2.bytes_in, ag2.bytes_out, ag2.group_size, ag2.groups), (128, 256, 2, 2));
@@ -211,4 +212,43 @@ fn rings_of_a_grid() {
     let ar = comm(&t, 4, "wire:ar1");
     // 4 rows of 4 links, both directions
     assert_eq!((ar.group_size, ar.groups, ar.links), (4, 4, vec![link("wire", 100, 1, 32)]));
+}
+
+/// The shape of the level is a fact, and the ring model takes it into account: S = 4 · 4 cells × 4 bytes = 64 bytes over 4 devices.
+#[test_case("", Some(Shape::Switch), 96.0; "switch: one ring, 2 · 3/4 · S")]
+#[test_case("  line", Some(Shape::Line), 96.0; "line: one ring, back over the same links")]
+#[test_case("  ring", Some(Shape::Ring), 48.0; "ring: two rings with half each")]
+#[test_case("  full", Some(Shape::Full), 32.0; "full: 2 · S/4 over each link")]
+fn the_shape_of_a_level(word: &str, shape: Option<Shape>, bytes: f64) {
+    let t = system(
+        &["level core device", &format!("level board = core × 4  wire bw=100{word}")],
+        &[
+            "core:ld1: load x ← ext → x : {tok:4, h:8/core} f64",
+            "core:ld2: load W ← ext → W : {h:8/core, o:4} f64",
+            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 +core  after(core:ld1, core:ld2)",
+            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f64 ^  after(core:m1)",
+            "return y",
+        ],
+    );
+    let f = comm(&t, 4, "wire:ar1");
+    assert_eq!((f.bytes_in, f.shape), (64, shape));
+    near(Ring.comm(&f), bytes / 100e9);
+}
+
+/// A part of a level, or a stage, has no shape.
+#[test]
+fn no_shape_for_a_part() {
+    let t = system(
+        &BIG[..2],
+        &[
+            "split chip = chip⟨4⟩ × chip⟨2⟩",
+            "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
+            "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
+            "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
+            "return y",
+        ],
+    );
+    assert_eq!(comm(&t, 1, "nvswitch:ar1").shape, None);
+    assert_eq!(comm(G3, 1, "nvlink:ar1").shape, None);
 }

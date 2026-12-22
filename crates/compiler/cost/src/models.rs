@@ -88,11 +88,20 @@ impl CostModel for Ring {
 }
 
 /// Bytes that one direction of a link carries in a ring. `None` for other instructions.
+///
+/// Through a switch, and on a `line`, the data goes round one ring; on a line, the way back from the last device to the first
+/// takes the other direction of the same links. On a `ring` of three or more, two rings go round in opposite directions with
+/// half of the data each. With `full`, every device sends its share for each other one over the link between them.
 fn ring_bytes(f: &CommFacts) -> Option<f64> {
     let k = f.group_size as f64;
+    let each = match (f.shape, f.group_size) {
+        (Some(Shape::Ring), 3..) => (k - 1.0) / k / 2.0,
+        (Some(Shape::Full), _) => 1.0 / k,
+        _ => (k - 1.0) / k,
+    };
     match f.kind {
-        "all_reduce" => Some(2.0 * (k - 1.0) / k * f.bytes_in as f64),
-        "all_gather" => Some((k - 1.0) / k * f.bytes_out as f64), // bytes_out is the size after gathering
+        "all_reduce" => Some(2.0 * each * f.bytes_in as f64),
+        "all_gather" => Some(each * f.bytes_out as f64), // bytes_out is the size after gathering
         _ => None,
     }
 }
