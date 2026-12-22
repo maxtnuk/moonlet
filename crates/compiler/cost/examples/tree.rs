@@ -1,7 +1,7 @@
 //! Example of a model written outside the crate: a group reduces along a binary tree and then broadcasts. In each step the whole value crosses a link.
 //!
 //! ```text
-//! cargo run --example tree -- <bytes per element> <system file> …
+//! cargo run --example tree -- <system file> …
 //! ```
 
 use moonlet_cost::models::{slowest, Ring};
@@ -36,13 +36,14 @@ impl CostModel for Tree {
 }
 
 fn main() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
-    let bytes = args.next().and_then(|x| x.parse().ok()).ok_or("usage: tree <bytes per element> <system file> …")?;
     let mut files = vec![];
-    for name in args {
+    for name in std::env::args().skip(1) {
         let text = std::fs::read_to_string(&name).map_err(|e| format!("{name}: {e}"))?;
         let s = System::parse(&name, &text).map_err(|e| e.to_string())?;
-        files.push((name, facts(&s, bytes)?));
+        files.push((name, facts(&s)?));
+    }
+    if files.is_empty() {
+        return Err("usage: tree <system file> …".to_string());
     }
     print!("{}", table::compare(&files, &[("tree", &Tree { latency: 1e-6 }), ("ring", &Ring)]));
     Ok(())

@@ -193,7 +193,7 @@ fn other_backends_refuse_before_the_run() {
 /// Bytes and groups are counted from the same answers.
 #[test]
 fn costs_are_counted() {
-    let facts = moonlet_cost::facts(&System::parse_with("t", NODE_CHIP, &instructions()).unwrap(), 8).unwrap();
+    let facts = moonlet_cost::facts(&System::parse_with("t", NODE_CHIP, &instructions()).unwrap()).unwrap();
     let of = |at: &str| match &facts.iter().find(|f| f.at == at).unwrap().work {
         moonlet_cost::Work::Comm(c) => (c.kind, c.bytes_in, c.bytes_out, c.group_size, c.groups),
         other => panic!("{other:?}"),

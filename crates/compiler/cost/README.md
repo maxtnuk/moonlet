@@ -8,16 +8,16 @@ Reads a Moonlet system IR file and computes **facts** about every instruction. *
 # in crates/compiler/cost
 cargo build
 T=../../../target/debug/moonlet-cost
-$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # one table per file, and a comparison
-$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # facts only, as JSON
+$T --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # one table per file, and a comparison
+$T --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # facts only, as JSON
 ```
 
-- `--elem-bytes` is the number of bytes per element. It is required, and the same number is used for all values: the element types in the IR are not used yet.
+- Bytes follow from the element type that each value has in the file: a cell of `bf16`, as in these two files, takes 2 bytes. To see what another type would cost, change it in the file.
 - The values in `example.constants` are only illustrative. They were not measured and do not come from product tables. Replace them with those of your hardware.
 
 ## Writing a model
 
-Implement the two functions of `CostModel`. This crate needs no changes. `examples/tree.rs` is a complete example (`cargo run --example tree -- 2 <file> …`).
+Implement the two functions of `CostModel`. This crate needs no changes. `examples/tree.rs` is a complete example (`cargo run --example tree -- <file> …`).
 
 ```rust
 use moonlet_cost::{models::slowest, *};
@@ -31,7 +31,7 @@ impl CostModel for Mine {
         slowest(&f.links, f.bytes_in as f64) // the link that finishes last: bytes × sharing ÷ bandwidth
     }
 }
-// table::instrs(name, &facts(&system, 2)?, &[("mine", &Mine)]), table::compare(…)
+// table::instrs(name, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)
 ```
 
 If a time cannot be determined, return `Err(reason)`. The table shows `—`, and the number of such instructions appears next to the total.

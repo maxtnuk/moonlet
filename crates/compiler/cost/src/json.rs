@@ -2,8 +2,8 @@
 
 use crate::*;
 
-/// `{"elem_bytes": …, "files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
-pub fn facts(elem_bytes: u64, files: &[(String, Vec<Fact>)]) -> String {
+/// `{"files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
+pub fn facts(files: &[(String, Vec<Fact>)]) -> String {
     let files: Vec<_> = files
         .iter()
         .map(|(name, facts)| {
@@ -11,7 +11,7 @@ pub fn facts(elem_bytes: u64, files: &[(String, Vec<Fact>)]) -> String {
             format!("  {{\"file\": {}, \"instrs\": [\n{}\n  ]}}", text(name), instrs.join(",\n"))
         })
         .collect();
-    format!("{{\"elem_bytes\": {elem_bytes}, \"files\": [\n{}\n]}}\n", files.join(",\n"))
+    format!("{{\"files\": [\n{}\n]}}\n", files.join(",\n"))
 }
 
 fn fact(f: &Fact) -> String {
