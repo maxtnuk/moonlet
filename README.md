@@ -239,7 +239,7 @@ program
   return y
 ```
 
-This syntax is provisional ([SPEC 1.5](SPEC.md)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line.
+This syntax is provisional ([SPEC 1.5](SPEC.md)). `moonlet check` can already check the file. Without a definition, or with a split axis that must be whole, it says so, with the line. An instruction can also have numbers, `n=number` for whole ones and `eps=decimal` for others: `clip x{*} low=decimal high=decimal → {*}`.
 
 **2. Write the computation** and add it to a backend by its name ([`src/lib.rs`](examples/sort-top-k/src/lib.rs), [`src/main.rs`](examples/sort-top-k/src/main.rs)):
 
@@ -451,7 +451,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(&path)?;
 
     let system = System::parse(&path, &text)?;
-    assert_eq!(system.to_string(), text); // reading is strict, so this always holds
+    assert_eq!(System::parse(&path, &system.to_string())?, system); // what is printed reads back as the same
 
     for placed in &system.program.instrs {
         let made = &placed.instr.out;

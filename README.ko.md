@@ -239,7 +239,7 @@ program
   return y
 ```
 
-이 문법은 임시다 ([SPEC 1.5](SPEC.md)). 여기까지만 해도 `moonlet check` 로 검사할 수 있다. 정의가 없거나, 통째여야 하는 축이 나뉘어 있으면 줄 번호와 함께 알려 준다.
+이 문법은 임시다 ([SPEC 1.5](SPEC.md)). 여기까지만 해도 `moonlet check` 로 검사할 수 있다. 정의가 없거나, 통째여야 하는 축이 나뉘어 있으면 줄 번호와 함께 알려 준다. 명령은 수도 가질 수 있다. 정수는 `n=number`, 소수는 `eps=decimal` 로 적는다: `clip x{*} low=decimal high=decimal → {*}`.
 
 **2. 계산을 짜서** backend 에 이름으로 더한다 ([`src/lib.rs`](examples/sort-top-k/src/lib.rs), [`src/main.rs`](examples/sort-top-k/src/main.rs)).
 
@@ -451,7 +451,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text = std::fs::read_to_string(&path)?;
 
     let system = System::parse(&path, &text)?;
-    assert_eq!(system.to_string(), text); // reading is strict, so this always holds
+    assert_eq!(System::parse(&path, &system.to_string())?, system); // what is printed reads back as the same
 
     for placed in &system.program.instrs {
         let made = &placed.instr.out;

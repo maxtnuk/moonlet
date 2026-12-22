@@ -47,7 +47,7 @@
 //!
 //! # What reading guarantees
 //! Reading is strict: a single space out of canonical form is an error. So text that parses prints back byte for
-//! byte. Nothing unknown is stored. Only a separate `.topo` file, which people write by hand, may have free spacing
+//! byte, except that a [`Decimal`] is written in one form only: `eps=0.00001` becomes `eps=1e-5`. Nothing unknown is stored. Only a separate `.topo` file, which people write by hand, may have free spacing
 //! and comments.
 //!
 //! Reading does **not** check whether `after` names an existing instruction, whether types agree with the meaning
@@ -55,6 +55,7 @@
 //! a permutation. That is the job of the verifier.
 
 
+mod decimal;
 pub mod ops;
 pub mod parse;
 pub mod print;
@@ -65,6 +66,7 @@ pub mod topology;
 pub mod types;
 pub mod verify;
 
+pub use decimal::Decimal;
 pub use ops::{Attr, Op, OpDef};
 pub use parse::ParseError;
 pub use sections::{Group, Head, Section, Span, SystemFile};

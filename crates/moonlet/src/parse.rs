@@ -1,5 +1,6 @@
 //! Reading IR text. Anything not in canonical form is an error; the crate documentation says why.
 
+use crate::decimal::Decimal;
 use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Op, OpDef, Pattern, Slot, Var, REST};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
@@ -97,6 +98,8 @@ pub(crate) enum Why {
     Text(&'static str),
     Item(&'static str),
     Field(&'static str),
+    /// Like `Field`, for a number that some instruction cannot do without.
+    Decimal(&'static str),
     /// The arrow after the fields of this instruction.
     Arrow(&'static str),
     /// Well formed, but not allowed.
@@ -149,6 +152,7 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
             Why::Text(t) => format!("expected '{t}', found {found}"),
             Why::Item(t) => format!("expected {t}, found {found}"),
             Why::Field(key) => format!("missing field {key} (before {found})"),
+            Why::Decimal(key) => format!("missing field {key} (before {found}); add the number, for example {key}1e-5"),
             Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
             Why::Not(reason) => reason,
         };
@@ -193,6 +197,13 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     let digits = take_while(1.., '0'..='9').verify(|s: &str| s == "0" || !s.starts_with('0'));
     let s = digits.context(Why::Item("a number")).parse_next(i)?;
     s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
+}
+
+/// A number that need not be whole. Other forms than the one that is printed can be read too.
+fn decimal(i: &mut &str) -> Res<Decimal> {
+    let at = *i;
+    let s: &str = take_while(1.., |c: char| !c.is_whitespace()).context(Why::Item("a number such as 1e-5")).parse_next(i)?;
+    s.parse().or_else(|e| not(at, Rule::F1, e))
 }
 
 /// The value of the field that starts with `key` (` axis=`).
@@ -337,6 +348,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Coords => return after(a.text, list(",", coord)).map(|at| Attr::Coords(at.unwrap_or_default())).parse_next(i),
         AttrKind::Hops => return hops(i).map(Attr::Hops),
         _ if a.key.is_empty() => text(a.text).void().parse_next(i)?,
+        AttrKind::Decimal => a.text.context(Why::Decimal(a.text.trim_start())).void().parse_next(i)?,
         _ => field(a.text, winnow::combinator::empty).parse_next(i)?,
     }
     match a.kind {
@@ -344,6 +356,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Axes => list(",", axis_name).map(Attr::Axes).parse_next(i),
         AttrKind::NewAxis => (axis_name, text(":"), num).map(|(name, _, size)| Attr::NewAxis { name, size }).parse_next(i),
         AttrKind::Number => num.map(Attr::Number).parse_next(i),
+        AttrKind::Decimal => decimal.map(Attr::Decimal).parse_next(i),
         AttrKind::Resize => (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to }).parse_next(i),
         AttrKind::Renaming => renaming(i),
         AttrKind::Level => name(a.key).map(|l| Attr::Group(ReduceGroup::Level(l))).parse_next(i),
@@ -363,7 +376,8 @@ pub(crate) fn op_def(i: &mut &str) -> Res<OpDef> {
     let operands = list(", ", |i: &mut _| seq!(Slot { name: name("the name of an operand"), pattern: pattern }).parse_next(i)).parse_next(i)?;
     let mut numbers = vec![];
     while !i.starts_with(" →") {
-        numbers.push(delimited(text(" "), key("the name of a number"), text("=number")).parse_next(i)?);
+        let kind = alt(("number".value(AttrKind::Number), "decimal".value(AttrKind::Decimal))).context(Why::Item("number or decimal"));
+        numbers.push((delimited(text(" "), key("the name of a number"), text("=")), kind).parse_next(i)?);
     }
     text(" → ").parse_next(i)?;
     let results = list(", ", pattern).parse_next(i)?;

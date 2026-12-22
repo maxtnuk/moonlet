@@ -46,6 +46,7 @@ pub use instruction::{AttrKind, Collective, Computation, Fate, InParts, Instruct
 pub(crate) use def::{Clause, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
 
+use crate::decimal::Decimal;
 use crate::types::*;
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,6 +79,8 @@ pub enum Attr {
     NewAxis { name: Name, size: usize },
     /// `n=16`.
     Number(u64),
+    /// `eps=1e-5`.
+    Decimal(Decimal),
     /// `16→18`, only in `pad`.
     Resize { from: usize, to: usize },
     /// `tok→t`, optionally with a condition that limits the range of the new axis. Only in `rename`.
@@ -206,6 +209,14 @@ impl Op {
         match self.attr(key)? {
             Attr::Number(n) => Ok(*n),
             a => Err(format!("{key}={a} is not a number")),
+        }
+    }
+
+    /// A number that need not be whole: `eps=1e-5`.
+    pub fn decimal(&self, key: &str) -> Result<f64, String> {
+        match self.attr(key)? {
+            Attr::Decimal(n) => Ok(n.get()),
+            a => Err(format!("{key}={a} is not a decimal number")),
         }
     }
 

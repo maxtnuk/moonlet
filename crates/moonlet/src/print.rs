@@ -158,6 +158,7 @@ impl Display for Attr {
             Attr::Axes(ns) => list(f, ns, ","),
             Attr::NewAxis { name, size } => write!(f, "{name}:{size}"),
             Attr::Number(n) => write!(f, "{n}"),
+            Attr::Decimal(n) => write!(f, "{n}"),
             Attr::Group(g) => write!(f, "{g}"),
             Attr::Order(order) => {
                 f.write_str("[")?;

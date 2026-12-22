@@ -88,6 +88,7 @@ impl AttrKind {
             Attr::Axes(_) => AttrKind::Axes,
             Attr::NewAxis { .. } => AttrKind::NewAxis,
             Attr::Number(_) => AttrKind::Number,
+            Attr::Decimal(_) => AttrKind::Decimal,
             Attr::Resize { .. } => AttrKind::Resize,
             Attr::Renaming { .. } => AttrKind::Renaming,
             Attr::Group(ReduceGroup::Level(_)) if self == AttrKind::Level => AttrKind::Level,
@@ -151,8 +152,8 @@ impl OpDef {
         })
     }
 
-    /// Puts the parts of a definition together. An error if they contradict each other.
-    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<&'static str>, results: Vec<Pattern>, clauses: Vec<Clause>) -> Result<OpDef, String> {
+    /// `numbers` are the attributes that are no axes, with their kinds. Puts the parts of a definition together. An error if they contradict each other.
+    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<Pattern>, clauses: Vec<Clause>) -> Result<OpDef, String> {
         let mut vars: Vec<Var> = vec![];
         let mut new: Vec<Var> = vec![];
         for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
@@ -168,7 +169,7 @@ impl OpDef {
                 }
             }
         }
-        let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().copied()).collect();
+        let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().map(|n| n.0)).collect();
         if let Some(k) = keys.iter().enumerate().find(|(i, k)| keys[..*i].contains(k)).map(|(_, k)| k) {
             return Err(format!("{k} is the name of two attributes"));
         }
@@ -176,7 +177,7 @@ impl OpDef {
             return Err(format!("{} is the name of two operands", o.name));
         }
         let kind = |v: &Var| if v.many { AttrKind::Axes } else { AttrKind::Axis };
-        let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().map(|n| (*n, AttrKind::Number)));
+        let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().copied());
         let syntax = Syntax::values(name, operands.len()).results(results.len());
         let def = OpDef {
             syntax: attrs.fold(syntax, |s, (key, kind)| s.attr(key, kind)),
@@ -318,8 +319,12 @@ impl fmt::Display for OpDef {
         for (i, o) in self.operands.iter().enumerate() {
             write!(f, "{}{}{}", if i > 0 { ", " } else { "" }, o.name, o.pattern)?;
         }
-        for a in self.syntax.attrs.iter().filter(|a| a.kind == AttrKind::Number) {
-            write!(f, "{}number", a.text)?;
+        for a in &self.syntax.attrs {
+            match a.kind {
+                AttrKind::Number => write!(f, "{}number", a.text)?,
+                AttrKind::Decimal => write!(f, "{}decimal", a.text)?,
+                _ => {}
+            }
         }
         f.write_str(" → ")?;
         crate::print::list(f, &self.results, ", ")?;

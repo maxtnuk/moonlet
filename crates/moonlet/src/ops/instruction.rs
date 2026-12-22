@@ -48,8 +48,9 @@ pub trait Instruction: Send + Sync {
 /// Two instructions that take the place of one whose axis is split: every device sums up something of its own piece, the partial
 /// sums are reduced, and with the sum every device computes its piece of the result.
 ///
-/// `y = rmsnorm x over=a` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a n=<size of a>`.
-/// So `sum` reads the same and has the same attributes, and `apply` also reads the sum and has the actual size as one more attribute.
+/// `y = rmsnorm x over=a eps=e` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a n=<size of a> eps=e`.
+/// So the first attribute is the axis. `sum` reads the same and has only that attribute. `apply` also reads the sum, and has the
+/// axis, its actual size, and then the other attributes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InParts {
     pub sum: &'static str,
@@ -191,7 +192,10 @@ pub enum AttrKind {
     Axis,
     Axes,
     NewAxis,
+    /// A whole number, from 0.
     Number,
+    /// A number from 0 that need not be whole: `eps=1e-5`.
+    Decimal,
     /// Only in `pad`.
     Resize,
     /// Only in `rename`.
