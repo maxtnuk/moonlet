@@ -1,11 +1,22 @@
 //! A plain CPU backend: simple loops on one thread, written to be read and not to be fast.
 //!
-//! It executes `matmul`, `pad` and `trim`. [`Backend::supports`] refuses every other instruction before a run starts.
-//! [`kernels`] has the same functions in a table to which others can be added.
+//! It executes every compute instruction of the core form. SPEC 3.3 has the formulas. [`Backend::supports`] refuses what is
+//! missing, such as a `rename` with a range condition, before a run starts. [`kernels`] has the same functions in a table to
+//! which others can be added.
+//!
+//! - Cells are matched by the **names** of their axes. The order in which a value has its axes makes no difference.
+//! - **Padded cells** are not computed with, and in every result they are 0, as its type says.
 
-use moonlet::{ops, Name, Size};
+mod cells;
+mod lines;
+mod lookup;
+mod padding;
+mod plan;
+
+pub use padding::{pad_cells, trim_cells};
+
+use moonlet::ops;
 use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Tensor};
-use std::ops::Range;
 use std::sync::LazyLock;
 
 /// The backend. It has no state.
@@ -35,84 +46,56 @@ impl Backend for Cpu {
 pub fn kernels() -> Kernels {
     let mut all = Kernels::new("cpu");
     let def = |name| ops::find(name).expect("a standard instruction");
-    let added = [all.add(def("matmul"), MatMul), all.add_fn(def("pad"), pad), all.add_fn(def("trim"), trim)];
+    let added = [
+        all.add(def("matmul"), Loops(cells::contracted, cells::matmul)),
+        all.add(def("mul"), Loops(cells::two, cells::mul)),
+        all.add(def("add"), Loops(cells::two, cells::add)),
+        all.add(def("silu"), Loops(cells::one, cells::silu)),
+        all.add(def("softmax"), Loops(lines::over, lines::softmax)),
+        all.add(def("rmsnorm"), Loops(lines::over, lines::rmsnorm)),
+        all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
+        all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
+        all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
+        all.add(def("rename"), Loops(cells::renamed, cells::copy)),
+        all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
+        all.add_fn(def("pad"), padding::pad),
+        all.add_fn(def("trim"), padding::trim),
+    ];
     added.into_iter().collect::<Result<(), _>>().expect("different names");
     all
 }
 
-struct MatMul;
+/// An instruction with one result: what to go through, which also finds out whether that is possible, and what to compute.
+/// The second function gets the cells that every operand reads, and those of the result, which are 0.
+struct Loops<P, R>(fn(&Compute) -> Result<P, String>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
-impl Kernel for MatMul {
+impl<P, R: Outcome> Kernel for Loops<P, R> {
     fn supports(&self, c: &Compute) -> Result<(), String> {
-        matrices(c)
+        self.0(c).map(|_| ())
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
-        let [a, b] = c.op.operands() else { return Err("two operands are needed".to_string()) };
-        Ok(vec![matmul(&inputs[0].block(&c.reads(a)?), &inputs[1].block(&c.reads(b)?))])
+        let plan = self.0(c)?;
+        let read = c.op.operands().iter().zip(inputs).map(|(o, x)| Ok(x.block(&c.reads(o)?))).collect::<Result<Vec<_>, String>>()?;
+        let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), 0.0);
+        self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
+        Ok(vec![y])
     }
 }
 
-fn pad(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
-    let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), c.op.number("value")? as f64);
-    let cells = inputs[0].block(&pad_cells(c, inputs[0].shape())?);
-    y.put(&vec![0; cells.shape().len()], &cells);
-    Ok(vec![y])
+/// What a computation returns: nothing, or an error if it depends on the values whether it is possible.
+trait Outcome {
+    fn result(self) -> Result<(), String>;
 }
 
-fn trim(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
-    Ok(vec![inputs[0].block(&trim_cells(c, c.op.axis("axis")?, inputs[0].shape()))])
-}
-
-/// Only the product of two matrices, `a[i, k] · b[k, j]` summed over k.
-pub fn matrices(c: &Compute) -> Result<(), String> {
-    if let [a, b] = c.op.operands() {
-        c.reads(a)?;
-        c.reads(b)?;
-        if let ([i, k], [l, j], [n]) = (&a.axes[..], &b.axes[..], c.op.axes("contract")?) {
-            if k.name == *n && l.name == *n && i.name != j.name {
-                return Ok(());
-            }
-        }
+impl Outcome for () {
+    fn result(self) -> Result<(), String> {
+        Ok(())
     }
-    Err("only the product of two matrices, a[i, k] · b[k, j] with contract=k, is implemented".to_string())
 }
 
-/// Every cell is the sum of its products in the order of k, starting from 0.
-fn matmul(a: &Tensor, b: &Tensor) -> Tensor {
-    let (rows, inner, cols) = (a.shape()[0], a.shape()[1], b.shape()[1]);
-    let mut y = Tensor::full(vec![rows, cols], 0.0);
-    for i in 0..rows {
-        for k in 0..inner {
-            let x = a.data()[i * inner + k];
-            for j in 0..cols {
-                y.data_mut()[i * cols + j] += x * b.data()[k * cols + j];
-            }
-        }
+impl Outcome for Result<(), String> {
+    fn result(self) -> Result<(), String> {
+        self
     }
-    y
-}
-
-/// The cells of a local piece with the shape `local` that `pad` copies to the start of its result; the rest is filled.
-///
-/// `pad` can also cut its result into pieces, so an axis that is whole in the input is cut to this device's block of the
-/// output; a device can get nothing but padding.
-pub fn pad_cells(c: &Compute, local: &[usize]) -> Result<Vec<Range<usize>>, String> {
-    let axes = c.inputs[0].ty.axes.iter().zip(local).zip(c.block(c.out)?);
-    Ok(axes
-        .map(|((held, size), block)| {
-            // an axis that is split already keeps its piece
-            let block = if held.split.is_empty() { block } else { 0..*size };
-            block.start.min(*size)..block.end.min(*size)
-        })
-        .collect())
-}
-
-/// The cells of a local piece with the shape `local` that `trim` keeps: the actual ones of the padded axis.
-pub fn trim_cells(c: &Compute, axis: &Name, local: &[usize]) -> Vec<Range<usize>> {
-    let keep = c.inputs[0].ty.axes.iter().zip(local).map(|(a, n)| match a.size {
-        Size::Padded { actual, .. } if a.name == *axis => 0..actual,
-        _ => 0..*n,
-    });
-    keep.collect()
 }

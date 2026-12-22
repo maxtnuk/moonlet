@@ -72,6 +72,28 @@ fn stages_of_a_sum() {
     check("stages", PAIRS, "  chip: h\n", &["nvlink:ar1: all_reduce u.p group=chip[{0 1}{2 3}]", "pcie:ar2: all_reduce u.p1 group=chip[{0 2}{1 3}]"]);
 }
 
+/// The compiler divides `rmsnorm` into a sum of squares, reductions, and the rest.
+#[test]
+fn a_norm_over_a_split_axis() {
+    let model = "f(x : {t:7, h:6}, w : {h}):\n  n = rmsnorm(x, over=h)\n  y = n * w\n  return y\n";
+    let has = ["h:6▹8{0}/(node·chip)", "sumsq", "+node ^chip", "rmsnorm_apply", "trim"];
+    check_model("norm", model, NODES, "  node,chip: h\n", &has);
+    check_model("norm-levels", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8{0}/node", "h:6/chip", "group=chip op=sum"]);
+}
+
+/// Every other instruction for cells and lines, with an axis per level and padding.
+#[test]
+fn cells_and_lines() {
+    let model = "f(x : {t:7, h:5}, w : {h, k:6}, b : {k}):
+  a = silu(x *[h] w)
+  c = softmax(a + b, over=k)
+  d = rotate_half(c * a, axis=k)
+  return d + b
+";
+    check_model("cells-t", model, NODES, "  node,chip: t\n", &["t:7▹8{0}/(node·chip)", "softmax", "rotate_half", "silu", "add"]);
+    check_model("cells-h", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8{0}/node", "h:5▹6{0}/chip"]);
+}
+
 const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):
   a = x *[h] w
   b = a *[k] v

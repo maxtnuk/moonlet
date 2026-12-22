@@ -26,6 +26,15 @@ pub fn factors(case: &str) -> &'static [&'static str] {
     if PIPELINES.contains(&case) { &["x", "V", "W"] } else { &["x", "W"] }
 }
 
+/// The case `hidden-chip` with an instruction `hop` at its end that only the file defines, so no backend has it.
+pub fn unknown_at_the_end() -> String {
+    let after = "→ y : {tok:8, ffn:16} ^  after(chip:m1)\n";
+    let hop = "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:h1: hop y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n";
+    let text = system("hidden-chip").replace(after, hop).replace("\nprogram\n", "\nop hop x{*} → {*}\n\nprogram\n");
+    assert!(text.contains(hop) && text.contains("op hop"), "{text}");
+    text
+}
+
 /// A new empty folder.
 pub fn folder(name: &str) -> PathBuf {
     let p = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);

@@ -3,7 +3,6 @@
 use crate::emit::Emit;
 use moonlet::ops::{self, Instruction};
 use moonlet::{Op, Type};
-use moonlet_cpu::matrices;
 use moonlet_runtime::{Backend, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
 use moonlet_split::Step;
 use std::sync::Arc;
@@ -60,7 +59,7 @@ pub struct Emitters {
 }
 
 impl Emitters {
-    /// `matmul`, `pad` and `trim`, as in `moonlet-cpu`, and `all_reduce` and `all_gather`.
+    /// `matmul` of two matrices, `pad` and `trim`, with the same results as `moonlet-cpu`, and `all_reduce` and `all_gather`.
     pub fn standard() -> Emitters {
         let (mut computed, mut collective) = (OpTable::default(), OpTable::default());
         let add = |to: &mut OpTable<_>, name, writer| to.add(ops::find(name).expect("a standard instruction"), writer).expect("different names");
@@ -94,6 +93,20 @@ impl Emitters {
     pub(crate) fn collective(&self, op: &Op) -> Result<&Writer, String> {
         self.collective.get(op)
     }
+}
+
+/// Only the product of two matrices, `a[i, k] · b[k, j]` summed over k.
+fn matrices(c: &Compute) -> Result<(), String> {
+    if let [a, b] = c.op.operands() {
+        c.reads(a)?;
+        c.reads(b)?;
+        if let ([i, k], [l, j], [n]) = (&a.axes[..], &b.axes[..], c.op.axes("contract")?) {
+            if k.name == *n && l.name == *n && i.name != j.name {
+                return Ok(());
+            }
+        }
+    }
+    Err("only the product of two matrices, a[i, k] · b[k, j] with contract=k, is implemented".to_string())
 }
 
 /// Stands for an exchange of which there is only the source.
