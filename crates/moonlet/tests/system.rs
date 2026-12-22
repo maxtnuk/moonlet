@@ -17,10 +17,10 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ";
 
@@ -49,7 +49,7 @@ fn order(files: &[(&str, &str)]) -> String {
 
 fn load(id: &str, after: &str) -> String {
     let after = if after.is_empty() { String::new() } else { format!("  after({after})") };
-    format!("{id}: load {id} ← ext → {id} : {{}} ^{after}\n")
+    format!("{id}: load {id} ← ext → {id} : {{}} f64 ^{after}\n")
 }
 
 #[test]
@@ -179,7 +179,7 @@ fn findings_point_into_the_file() {
     let t = HIDDEN_CHIP.replace("+chip  after", "^  after");
     let r = verify_system(&System::parse("x", &t).unwrap()).unwrap();
     let f = r.violations.iter().find(|f| f.rule == Rule::MM2).unwrap();
-    assert_eq!(f.to_string(), "MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^");
+    assert_eq!(f.to_string(), "MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^");
     assert!(t.lines().nth(7).unwrap().starts_with("  chip:m1: "));
 }
 

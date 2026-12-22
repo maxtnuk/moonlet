@@ -12,7 +12,7 @@ let def: moonlet::OpDef = "double x{*} → {*}".parse().unwrap();
 moonlet::ops::register(def.clone()).unwrap();
 backend.add_fn(def, |_, x| Ok(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| 2.0 * x).collect())])).unwrap();
 
-let input = ("{tok:4}".parse().unwrap(), random(&[4], 1));
+let input = ("{tok:4} f64".parse().unwrap(), random(&[4], 1));
 let tried = check_rules(&"double x[tok]".parse().unwrap(), &[input], &backend).unwrap();
 assert!(tried.iter().all(|t| t.outcome == Outcome::Same));
 ```

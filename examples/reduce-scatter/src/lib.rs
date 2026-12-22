@@ -1,7 +1,7 @@
 //! `reduce_scatter`, a communication instruction that Moonlet does not have. No crate of Moonlet is changed for it.
 //!
 //! ```text
-//! nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:8/chip, ffn:16}
+//! nvswitch:rs1: reduce_scatter y.p group=chip axis=tok op=sum → y : {tok:8/chip, ffn:16} f64
 //! ```
 //!
 //! Every device of the group has a partial sum, and gets only its own piece of the whole sum. That is `all_reduce` and then

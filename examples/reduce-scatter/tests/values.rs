@@ -168,12 +168,12 @@ fn mistakes_are_found() {
         found(&CHIP.replace(from, to))
     };
     assert_eq!((found(CHIP), found(NODE_CHIP)), (vec![], vec![]));
-    assert_eq!(wrong("→ y : {tok:12/chip, ffn:16}", "→ y : {tok:12, ffn:16} ^"), ["OP2"]);
-    assert_eq!(wrong("→ y : {tok:12/chip, ffn:16}", "→ y : {tok:12, ffn:16/chip}"), ["OP2"]);
+    assert_eq!(wrong("→ y : {tok:12/chip, ffn:16} f64", "→ y : {tok:12, ffn:16} f64 ^"), ["OP2"]);
+    assert_eq!(wrong("→ y : {tok:12/chip, ffn:16} f64", "→ y : {tok:12, ffn:16/chip} f64"), ["OP2"]);
     assert_eq!(wrong("axis=tok", "axis=layer"), ["OP2"]);
     assert_eq!(wrong("nvswitch:rs1", "chip:rs1"), ["L5"]);
     // the outer level first
-    let outer = NODE_CHIP.replace("nvswitch:rs1: reduce_scatter y.p group=chip axis=ffn op=sum → y.c : {tok:12, ffn:16/chip} +node", "ib:rs1: reduce_scatter y.p group=node axis=ffn op=sum → y.c : {tok:12, ffn:16/node} +chip");
+    let outer = NODE_CHIP.replace("nvswitch:rs1: reduce_scatter y.p group=chip axis=ffn op=sum → y.c : {tok:12, ffn:16/chip} f64 +node", "ib:rs1: reduce_scatter y.p group=node axis=ffn op=sum → y.c : {tok:12, ffn:16/node} f64 +chip");
     assert!(found(&outer).contains(&"L8".to_string()), "{:?}", found(&outer));
 }
 

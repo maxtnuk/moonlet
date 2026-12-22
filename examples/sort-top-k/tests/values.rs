@@ -131,10 +131,10 @@ fn padded_rows_stay_0() {
     let text = format!(
         "{top}
 program
-  chip:ld1: load x ← ext → x : {{tok:5, hidden:6}} ^
-  chip:pd1: pad x axis=tok 5→8 value=0 → x.pd : {{tok:5▹8{{0}}/chip, hidden:6}}  after(chip:ld1)
-  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}}, i.s : {{tok:5▹8{{0}}/chip, best:2}}  after(chip:pd1)
-  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} ^  after(chip:t1)
+  chip:ld1: load x ← ext → x : {{tok:5, hidden:6}} f64 ^
+  chip:pd1: pad x axis=tok 5→8 value=0 → x.pd : {{tok:5▹8{{0}}/chip, hidden:6}} f64  after(chip:ld1)
+  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}} f64, i.s : {{tok:5▹8{{0}}/chip, best:2}} f64  after(chip:pd1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} f64 ^  after(chip:t1)
   return i
 "
     );
@@ -154,7 +154,7 @@ fn the_rules_are_right() {
     }
     for op in ["sort x[tok, hidden, z] over=hidden", "top_k x[tok, hidden, z] over=hidden k=best:2"] {
         let op: Op = op.parse().unwrap();
-        let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2}".parse().unwrap(), random(&[4, 6, 2], 5))], &backend()).unwrap();
+        let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2} f64".parse().unwrap(), random(&[4, 6, 2], 5))], &backend()).unwrap();
         let split: Vec<_> = tried.iter().filter(|t| t.outcome == Outcome::Same).map(|t| (t.axis.as_str(), t.devices)).collect();
         // with padding, the size is not a multiple of the number of devices
         assert_eq!(split, [("tok", 2), ("tok", 3), ("tok", 4), ("tok", 5), ("z", 2), ("z", 3)]);
@@ -170,7 +170,7 @@ fn a_wrong_rule_is_found() {
     let mut backend = Kernels::new("test");
     backend.add_fn(wrong, |_, x| Ok(vec![sort_top_k::sort(x[0], 1)])).unwrap();
     let op: Op = "piecewise_sort x[tok, hidden] over=hidden".parse().unwrap();
-    let e = check_rules(&op, &[("{tok:4, hidden:6}".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err();
+    let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err();
     assert!(e.starts_with("hidden split over 2 devices"), "{e}");
 }
 

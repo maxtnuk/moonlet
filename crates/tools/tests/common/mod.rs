@@ -28,8 +28,8 @@ pub fn factors(case: &str) -> &'static [&'static str] {
 
 /// The case `hidden-chip` with an instruction `hop` at its end that only the file defines, so no backend has it.
 pub fn unknown_at_the_end() -> String {
-    let after = "→ y : {tok:8, ffn:16} ^  after(chip:m1)\n";
-    let hop = "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:h1: hop y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n";
+    let after = "→ y : {tok:8, ffn:16} f64 ^  after(chip:m1)\n";
+    let hop = "→ y.a : {tok:8, ffn:16} f64 ^  after(chip:m1)\n  chip:h1: hop y.a[tok, ffn] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)\n";
     let text = system("hidden-chip").replace(after, hop).replace("\nprogram\n", "\nop hop x{*} → {*}\n\nprogram\n");
     assert!(text.contains(hop) && text.contains("op hop"), "{text}");
     text
@@ -88,19 +88,19 @@ topology
   edge cpu[0] — chip[c]  pcie bw=64
 
 program a on cpu[0]
-  cpu:ld1: load p ← ext → p : {tok:8, a:5} ^
-  cpu:ld2: load A ← ext → A : {a:5, b:4} ^
-  cpu:m1: matmul p[tok, a], A[a, b] contract=a → u : {tok:8, b:4} ^  after(cpu:ld1, cpu:ld2)
-  pcie:mv1: move v from=b → v : {b:4, c:6} ^  after(b/chip:m1)
-  cpu:m2: matmul u[tok, b], v[b, c] contract=b → z : {tok:8, c:6} ^  after(cpu:m1, pcie:mv1)
+  cpu:ld1: load p ← ext → p : {tok:8, a:5} f64 ^
+  cpu:ld2: load A ← ext → A : {a:5, b:4} f64 ^
+  cpu:m1: matmul p[tok, a], A[a, b] contract=a → u : {tok:8, b:4} f64 ^  after(cpu:ld1, cpu:ld2)
+  pcie:mv1: move v from=b → v : {b:4, c:6} f64 ^  after(b/chip:m1)
+  cpu:m2: matmul u[tok, b], v[b, c] contract=b → z : {tok:8, c:6} f64 ^  after(cpu:m1, pcie:mv1)
   return z
 
 program b on chip[0]
-  pcie:mv1: move u from=a → u : {tok:8, b:4} ^  after(a/cpu:m1)
-  chip:ld1: load B ← ext → B : {b:4, k:3} ^
-  chip:ld2: load C ← ext → C : {k:3, c:6} ^
-  chip:m1: matmul B[b, k], C[k, c] contract=k → v : {b:4, c:6} ^  after(chip:ld1, chip:ld2)
-  chip:m2: matmul u[tok, b], v[b, c] contract=b → w : {tok:8, c:6} ^  after(pcie:mv1, chip:m1)
+  pcie:mv1: move u from=a → u : {tok:8, b:4} f64 ^  after(a/cpu:m1)
+  chip:ld1: load B ← ext → B : {b:4, k:3} f64 ^
+  chip:ld2: load C ← ext → C : {k:3, c:6} f64 ^
+  chip:m1: matmul B[b, k], C[k, c] contract=k → v : {b:4, c:6} f64 ^  after(chip:ld1, chip:ld2)
+  chip:m2: matmul u[tok, b], v[b, c] contract=b → w : {tok:8, c:6} f64 ^  after(pcie:mv1, chip:m1)
 ";
 
 /// Writes random inputs for every `load` of a system to `<dir>/inputs` and returns that folder and the inputs. Those of a named

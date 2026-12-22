@@ -28,7 +28,7 @@ fn broken(ops: &[&str], x: &str, line: &str) -> Vec<String> {
 }
 
 fn unreadable(ops: &[&str], line: &str) -> String {
-    System::parse("t.system.moonlet", &text(ops, "{tok:8, hidden:6} ^", line)).unwrap_err().to_string()
+    System::parse("t.system.moonlet", &text(ops, "{tok:8, hidden:6} f64 ^", line)).unwrap_err().to_string()
 }
 
 #[test]
@@ -76,15 +76,15 @@ fn definitions_that_make_no_sense_are_errors() {
 #[test]
 fn a_file_brings_its_own_instructions() {
     // the axis that is not sorted can be split
-    assert!(broken(&[SORT], "{tok:8/chip, hidden:6}", "sort x[tok/chip, hidden] over=hidden → y : {tok:8/chip, hidden:6}").is_empty());
+    assert!(broken(&[SORT], "{tok:8/chip, hidden:6} f64", "sort x[tok/chip, hidden] over=hidden → y : {tok:8/chip, hidden:6} f64").is_empty());
     // the lines are counted with those of the definitions
     assert_eq!(
-        broken(&[SORT, TOP_K], "{tok:8, hidden:6/chip}", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip}"),
-        ["OP1  chip:s1 (line 10): axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip}"]
+        broken(&[SORT, TOP_K], "{tok:8, hidden:6/chip} f64", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip} f64"),
+        ["OP1  chip:s1 (line 10): axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip} f64"]
     );
     assert_eq!(
-        broken(&[SORT], "{tok:8/chip, hidden:6}", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} ^"),
-        ["OP2  chip:s1 (line 9): the output must be {tok:8/chip, hidden:6}, found {tok:8, hidden:6} ^"]
+        broken(&[SORT], "{tok:8/chip, hidden:6} f64", "sort x[tok/chip, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^"),
+        ["OP2  chip:s1 (line 9): the output must be {tok:8/chip, hidden:6} f64, found {tok:8, hidden:6} f64 ^"]
     );
 }
 
@@ -92,24 +92,24 @@ fn a_file_brings_its_own_instructions() {
 #[test]
 fn a_file_defines_an_instruction_with_numbers() {
     let leak = "op leak x{*} slope=decimal times=number → {*}";
-    assert!(broken(&[leak], "{tok:8} ^", "leak x[tok] slope=0.01 times=2 → y : {tok:8} ^").is_empty());
-    assert!(unreadable(&[leak], "leak x[tok, hidden] slope=0.01 times=0.5 → y : {tok:8, hidden:6} ^").contains("expected ' → '"));
-    assert!(unreadable(&[leak], "leak x[tok, hidden] times=2 → y : {tok:8, hidden:6} ^").contains("missing field slope= (before ' times=2"));
+    assert!(broken(&[leak], "{tok:8} f64 ^", "leak x[tok] slope=0.01 times=2 → y : {tok:8} f64 ^").is_empty());
+    assert!(unreadable(&[leak], "leak x[tok, hidden] slope=0.01 times=0.5 → y : {tok:8, hidden:6} f64 ^").contains("expected ' → '"));
+    assert!(unreadable(&[leak], "leak x[tok, hidden] times=2 → y : {tok:8, hidden:6} f64 ^").contains("missing field slope= (before ' times=2"));
     // a file that says something else about an instruction of this table
-    assert!(unreadable(&["op rmsnorm x{*, over} → {*, over} whole over"], "silu x[tok] → y : {tok:8} ^").contains("rmsnorm already has another definition here"));
+    assert!(unreadable(&["op rmsnorm x{*, over} → {*, over} whole over"], "silu x[tok] → y : {tok:8} f64 ^").contains("rmsnorm already has another definition here"));
 }
 
 #[test]
 fn instructions_without_a_definition_are_errors() {
-    let e = unreadable(&[SORT], "argsort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^");
+    let e = unreadable(&[SORT], "argsort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^");
     assert_eq!(e, "t.system.moonlet:9:12: unknown instruction 'argsort'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)");
     // what a file defines is known only in that file
-    assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^").contains("unknown instruction 'sort';"));
+    assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^").contains("unknown instruction 'sort';"));
 }
 
 #[test]
 fn op_lines_that_are_errors() {
-    let line = "silu x[tok, hidden] → y : {tok:8, hidden:6} ^";
+    let line = "silu x[tok, hidden] → y : {tok:8, hidden:6} f64 ^";
     for (ops, why) in [
         (vec![SORT, SORT], "t.system.moonlet:6: sort is defined twice"),
         (vec!["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: silu already has another definition here"),
@@ -122,36 +122,36 @@ fn op_lines_that_are_errors() {
         assert!(e.contains(why), "{e}");
     }
     // the same as here is no contradiction
-    assert!(broken(&["op silu x{*} → {*}"], "{tok:8} ^", "silu x[tok] → y : {tok:8} ^").is_empty());
+    assert!(broken(&["op silu x{*} → {*}"], "{tok:8} f64 ^", "silu x[tok] → y : {tok:8} f64 ^").is_empty());
 }
 
 #[test]
 fn several_results() {
     let with = |x: &str, out: &str| broken(&[TOP_K], x, &format!("top_k x[{}] over=expert k=best:2 → {out}", if x.contains("/chip") { "tok/chip, expert" } else { "tok, expert" }));
-    assert!(with("{tok:8/chip, expert:6}", "y : {tok:8/chip, best:2}, i : {tok:8/chip, best:2}").is_empty());
-    assert!(with("{tok:8, expert:6} ^", "y : {tok:8, best:2} ^, i : {tok:8, best:2} ^").is_empty());
+    assert!(with("{tok:8/chip, expert:6} f64", "y : {tok:8/chip, best:2} f64, i : {tok:8/chip, best:2} f64").is_empty());
+    assert!(with("{tok:8, expert:6} f64 ^", "y : {tok:8, best:2} f64 ^, i : {tok:8, best:2} f64 ^").is_empty());
     // each result is checked
     assert_eq!(
-        with("{tok:8/chip, expert:6}", "y : {tok:8/chip, best:2}, i : {tok:8, best:2} ^"),
-        ["OP2  chip:s1 (line 9): the result i must be {tok:8/chip, best:2}, found {tok:8, best:2} ^"]
+        with("{tok:8/chip, expert:6} f64", "y : {tok:8/chip, best:2} f64, i : {tok:8, best:2} f64 ^"),
+        ["OP2  chip:s1 (line 9): the result i must be {tok:8/chip, best:2} f64, found {tok:8, best:2} f64 ^"]
     );
-    assert!(with("{tok:8, expert:6} ^", "y : {tok:8, best:2} ^, y : {tok:8, best:2} ^")[0].contains("must have different names"));
-    assert!(with("{tok:8, expert:1} ^", "y : {tok:8, best:2} ^, i : {tok:8, best:2} ^")[0].contains("best:2 must not be longer than expert:1"));
+    assert!(with("{tok:8, expert:6} f64 ^", "y : {tok:8, best:2} f64 ^, y : {tok:8, best:2} f64 ^")[0].contains("must have different names"));
+    assert!(with("{tok:8, expert:1} f64 ^", "y : {tok:8, best:2} f64 ^, i : {tok:8, best:2} f64 ^")[0].contains("best:2 must not be longer than expert:1"));
     // the number of results is that of the definition
-    assert!(unreadable(&[TOP_K], "top_k x[tok, hidden] over=hidden k=best:2 → y : {tok:8, best:2} ^").contains("expected ', '"));
+    assert!(unreadable(&[TOP_K], "top_k x[tok, hidden] over=hidden k=best:2 → y : {tok:8, best:2} f64 ^").contains("expected ', '"));
 }
 
 #[test]
 fn axes_that_are_summed_away_leave_partial_sums() {
     let total = "op total x{*, over} → {*} sum over";
-    assert!(broken(&[total], "{tok:8/chip, hidden:6}", "total x[tok/chip, hidden] over=hidden → y : {tok:8/chip}").is_empty());
-    let e = broken(&[total], "{tok:8, hidden:6/chip}", "total x[tok, hidden/chip] over=hidden → y : {tok:8} ^");
-    assert_eq!(e, ["OP2  chip:s1 (line 9): the output must be {tok:8} +chip, found {tok:8} ^"]);
+    assert!(broken(&[total], "{tok:8/chip, hidden:6} f64", "total x[tok/chip, hidden] over=hidden → y : {tok:8/chip} f64").is_empty());
+    let e = broken(&[total], "{tok:8, hidden:6/chip} f64", "total x[tok, hidden/chip] over=hidden → y : {tok:8} f64 ^");
+    assert_eq!(e, ["OP2  chip:s1 (line 9): the output must be {tok:8} f64 +chip, found {tok:8} f64 ^"]);
 }
 
 #[test]
 fn axes_without_a_rule_are_whole() {
-    let e = broken(&["op sort x{*, over} → {*, over}"], "{tok:8, hidden:6/chip}", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip}");
+    let e = broken(&["op sort x{*, over} → {*, over}"], "{tok:8, hidden:6/chip} f64", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip} f64");
     assert!(e[0].starts_with("OP1"), "{e:?}");
 }
 
@@ -161,7 +161,7 @@ fn a_definition_can_be_registered() {
     register(def.clone()).unwrap();
     register(def.clone()).unwrap();
     assert_eq!(find("twice").unwrap().definition(), Some(&def));
-    assert!(broken(&[], "{tok:8} ^", "twice x[tok] → y : {tok:8} ^").is_empty());
+    assert!(broken(&[], "{tok:8} f64 ^", "twice x[tok] → y : {tok:8} f64 ^").is_empty());
     assert!(register("twice x{*, a} → {*, a}".parse::<OpDef>().unwrap()).unwrap_err().contains("already has another definition"));
     assert!(register("silu x{*, a} → {*, a}".parse::<OpDef>().unwrap()).is_err());
 }

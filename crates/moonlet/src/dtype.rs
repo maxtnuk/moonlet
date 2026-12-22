@@ -21,8 +21,8 @@
 //! known.dtypes_mut().add(Grouped).unwrap();
 //! let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  \
 //!             chip:ld1: load W ← ext → W : {hidden:32/chip, ffn:8} grouped4(hidden)\n  return W\n";
-//! assert_eq!(System::parse_with("a.ir", text, &known).unwrap().to_string(), text);
-//! assert!(System::parse("a.ir", text).unwrap_err().reason.starts_with("unknown element type 'grouped4'"));
+//! assert_eq!(System::parse_with("a.system.moonlet", text, &known).unwrap().to_string(), text);
+//! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.starts_with("unknown element type 'grouped4'"));
 //! ```
 
 use crate::types::Name;

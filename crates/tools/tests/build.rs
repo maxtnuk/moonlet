@@ -40,12 +40,12 @@ topology
   level node = chip × 4  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:3, hidden:4/chip}
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:5}
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:3, ffn:5} +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip[{0 1}] op=sum → y.p1 : {tok:3, ffn:5} +chip  after(chip:m1)
-  nvswitch:ar2: all_reduce y.p1 group=chip[{2 3}] op=sum → y.p2 : {tok:3, ffn:5} +chip  after(nvswitch:ar1)
-  nvswitch:ar3: all_reduce y.p2 group=chip[{0 2}{1 3}] op=sum → y : {tok:3, ffn:5} ^  after(nvswitch:ar2)
+  chip:ld1: load x ← ext → x : {tok:3, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:5} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:3, ffn:5} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip[{0 1}] op=sum → y.p1 : {tok:3, ffn:5} f64 +chip  after(chip:m1)
+  nvswitch:ar2: all_reduce y.p1 group=chip[{2 3}] op=sum → y.p2 : {tok:3, ffn:5} f64 +chip  after(nvswitch:ar1)
+  nvswitch:ar3: all_reduce y.p2 group=chip[{0 2}{1 3}] op=sum → y : {tok:3, ffn:5} f64 ^  after(nvswitch:ar2)
   return y
 ";
 
@@ -56,11 +56,11 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load table ← ext → table : {row:5, h:4} ^
-  chip:pd1: pad table axis=row 5→6 value=0 → table.pd : {row:5▹6{0}/chip, h:4}  after(chip:ld1)
-  chip:ld2: load ids ← ext → ids : {z:3, t:4} ^
-  chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} +chip  after(chip:ld2, chip:pd1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} ^  after(chip:e1)
+  chip:ld1: load table ← ext → table : {row:5, h:4} f64 ^
+  chip:pd1: pad table axis=row 5→6 value=0 → table.pd : {row:5▹6{0}/chip, h:4} f64  after(chip:ld1)
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} f64 ^
+  chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} f64 +chip  after(chip:ld2, chip:pd1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} f64 ^  after(chip:e1)
   return y
 ";
 
@@ -71,14 +71,14 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load table ← ext → table : {h:4, row:5} ^
-  chip:ld2: load ids ← ext → ids : {z:3, t:4} ^
-  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4}  after(chip:ld2)
-  chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4{0}/chip, t:4, h:4}  after(chip:ld1, chip:pd1)
-  chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4{0}/chip, u:4, h:4}  after(chip:e1)
-  chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4{0}/chip, t:4, u:4}  after(chip:e1, chip:e2)
-  nvswitch:ag1: all_gather y.s group=chip axis=z order=[0 1] → y.g : {z:3▹4{0}, t:4, u:4} ^  after(chip:m1)
-  chip:tr1: trim y.g axis=z → y : {z:3, t:4, u:4} ^  after(nvswitch:ag1)
+  chip:ld1: load table ← ext → table : {h:4, row:5} f64 ^
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} f64 ^
+  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4} f64  after(chip:ld2)
+  chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4{0}/chip, t:4, h:4} f64  after(chip:ld1, chip:pd1)
+  chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4{0}/chip, u:4, h:4} f64  after(chip:e1)
+  chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4{0}/chip, t:4, u:4} f64  after(chip:e1, chip:e2)
+  nvswitch:ag1: all_gather y.s group=chip axis=z order=[0 1] → y.g : {z:3▹4{0}, t:4, u:4} f64 ^  after(chip:m1)
+  chip:tr1: trim y.g axis=z → y : {z:3, t:4, u:4} f64 ^  after(nvswitch:ag1)
   return y
 ";
 
@@ -89,12 +89,12 @@ topology
   level node = chip × 4  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {h:5} ^
-  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {h:5▹8{0}/chip}  after(chip:ld1)
-  chip:ld2: load b ← ext → b : {t:2, h:5} ^
-  chip:pd2: pad b axis=h 5→8 value=0 → b.pd : {t:2, h:5▹8{0}/chip}  after(chip:ld2)
-  chip:e1: add b.pd[t, h/chip], x.pd[h/chip] → a : {t:2, h:5▹8{0}/chip}  after(chip:pd1, chip:pd2)
-  chip:e2: softmax a[t, h/chip] over=t → y : {t:2, h:5▹8{0}/chip}  after(chip:e1)
+  chip:ld1: load x ← ext → x : {h:5} f64 ^
+  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {h:5▹8{0}/chip} f64  after(chip:ld1)
+  chip:ld2: load b ← ext → b : {t:2, h:5} f64 ^
+  chip:pd2: pad b axis=h 5→8 value=0 → b.pd : {t:2, h:5▹8{0}/chip} f64  after(chip:ld2)
+  chip:e1: add b.pd[t, h/chip], x.pd[h/chip] → a : {t:2, h:5▹8{0}/chip} f64  after(chip:pd1, chip:pd2)
+  chip:e2: softmax a[t, h/chip] over=t → y : {t:2, h:5▹8{0}/chip} f64  after(chip:e1)
   return y
 ";
 
@@ -425,6 +425,11 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let (code, _, e) = moonlet(&["build", parts, "-o", &out, "--moonlet", &c.path("nothing")]);
     assert!(code == 2 && e.contains("the source of Moonlet is not at") && e.contains("--moonlet <folder>"), "{e}");
     assert!(!Path::new(&out).exists());
+
+    let c = case("bf16", &system("hidden-chip").replace(" f64", " bf16"));
+    let (code, _, e) = moonlet(&["build", s(&c.parts), "-o", &c.path("built")]);
+    assert!(code == 1 && e.contains("4 instructions cannot be built:\n") && e.contains("chip:m1: matmul: y.p is bf16, but only f64 can be computed yet"), "{e}");
+    assert!(!c.dir.join("built").exists());
 
     let good = Case::new("hidden-chip");
     let (code, _, e) = output(Command::new(MOONLET).args(["build", s(&good.parts), "-o", &good.path("built")]).env("CARGO", "/nowhere/cargo"));

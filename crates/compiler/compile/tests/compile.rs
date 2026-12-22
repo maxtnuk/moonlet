@@ -133,9 +133,9 @@ topology
 op sort x{*, over} → {*, over} whole over
 
 program
-  chip:ld1: load x ← ext → x : {tok:8/chip, hidden:6}
-  chip:e1: sort x[tok/chip, hidden] over=hidden → f.s : {tok:8/chip, hidden:6}  after(chip:ld1)
-  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1 2 3] → f : {tok:8, hidden:6} ^  after(chip:e1)
+  chip:ld1: load x ← ext → x : {tok:8/chip, hidden:6} f64
+  chip:e1: sort x[tok/chip, hidden] over=hidden → f.s : {tok:8/chip, hidden:6} f64  after(chip:ld1)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1 2 3] → f : {tok:8, hidden:6} f64 ^  after(chip:e1)
   return f
 ";
     assert_eq!(system(with_sort("  chip: tok\n")).to_string(), want);
@@ -161,9 +161,9 @@ fn an_instruction_in_parts() {
         (cx, model)
     };
     let s = system(with(false, 8)).to_string();
-    let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} ^  after(chip:e1)
-  chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden n=8 → f.s : {tok:4, hidden:8/chip}  after(chip:ld1, nvswitch:ar1)
+    let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} f64 +chip  after(chip:ld1)
+  nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} f64 ^  after(chip:e1)
+  chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden n=8 → f.s : {tok:4, hidden:8/chip} f64  after(chip:ld1, nvswitch:ar1)
 ";
     assert!(s.contains(want), "{s}");
     assert!(system(with(true, 6)).to_string().contains("over=hidden n=6 →"));
@@ -205,9 +205,9 @@ fn rmsnorm_over_a_divided_axis() {
     cx.topology = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
     let s = system((cx, model)).to_string();
     for line in [
-        "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} ^node +chip @node:0",
-        "all_reduce a@0.ss.p group=chip op=sum → a@0.ss : {t:8} ^ @node:0",
-        "over=h → a@1.ss.p : {t:8} ^node +chip @node:1",
+        "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} f64 ^node +chip @node:0",
+        "all_reduce a@0.ss.p group=chip op=sum → a@0.ss : {t:8} f64 ^ @node:0",
+        "over=h → a@1.ss.p : {t:8} f64 ^node +chip @node:1",
     ] {
         assert!(s.contains(line), "{line}\n{s}");
     }
@@ -238,7 +238,7 @@ fn stops() {
     assert!(replaced.contains("communication over the 2 devices of node: its links, ib, are replaced"), "{replaced}");
     let cases = [
         // softmax needs all of t
-        ("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n".to_string(), "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4}, in 'y = softmax over t (x)'"),
+        ("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n".to_string(), "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f64, in 'y = softmax over t (x)'"),
         // two results
         (product.replace("return y", "return y, x"), "h", "not supported yet: f returns 2 values. The IR has one result"),
         // only its gathered form could be returned
@@ -247,7 +247,7 @@ fn stops() {
         (
             "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n".to_string(),
             "k",
-            "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} ^ and give {t:8, h:4/chip}",
+            "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} f64 ^ and give {t:8, h:4/chip} f64",
         ),
         // divided layers, but all of them are read at once
         ("layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n".to_string(), "n", "not supported yet: f: b is read as a whole, but the layers of n are divided"),
@@ -284,13 +284,13 @@ fn sums_over_padding() {
     let program = |model: &str| system(four_chips(model, "  chip: h\n")).to_string();
     // silu may write anything there, but w has zeros in these cells
     let s = program("f(x : {t:8, h:6}, w : {h, o:3}):\n  a = silu(x)\n  return a *[h] w\n");
-    assert!(s.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pd : {h:6▹8{0}/chip, o:3}  after(chip:ld2)"), "{s}");
+    assert!(s.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pd : {h:6▹8{0}/chip, o:3} f64  after(chip:ld2)"), "{s}");
     // both factors went through silu
     let why = refused(four_chips("f(x : {t:8, h:6}):\n  a = silu(x)\n  return a *[h] rename(a, t -> u)\n", "  chip: h\n"));
     assert!(why.contains("matmul would add up the cells that padding adds to h, and nothing says that they are still 0 in a"), "{why}");
     // x.h alone is divided, so w has to be padded before a piece of it can be read
     let one = system(four_chips("f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n", "  chip: x.h\n")).to_string();
-    assert!(one.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pad1 : {h:6▹8{0}/chip, o:3}"), "{one}");
+    assert!(one.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pad1 : {h:6▹8{0}/chip, o:3} f64"), "{one}");
     // the first layer gets zeros, and the others get what the one before made of them
     let layers = |last: &str| format!("layer(x : {{t:8, h:6}}, w : {{h}}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return {last}\n\nf(x : {{t:8, h:6}}, all : {{n:3, h}}):\n  return repeat layer over n (x ; all)\n");
     assert!(program(&layers("a")).contains("pad all@2"), "zeros stay zeros");
@@ -311,17 +311,17 @@ fn several_mistakes() {
 fn layers() {
     let model = "layer(x : {t:8, h:4}, w : {h}, all : {h}):\n  a = x * w\n  return a * all\n\nf(x : {t:8, h:4}, w : {n:2, h}, all : {h}):\n  first = x * all\n  y = repeat layer over n (first ; w, all)\n  z = y + first\n  return z\n";
     let s = system(four_chips(model, "  chip: t\n")).to_string();
-    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4}
-  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} ^
-  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} ^
-  chip:ld2: load all ← ext → all : {h:4} ^
-  chip:e1: mul x[t/chip, h], all[h] → first : {t:8/chip, h:4}  after(chip:ld1, chip:ld2)
-  chip:e1@0: mul first[t/chip, h], w@0[h] → a@0 : {t:8/chip, h:4}  after(chip:e1, chip:ld1@0)
-  chip:e2@0: mul a@0[t/chip, h], all[h] → layer@0 : {t:8/chip, h:4}  after(chip:e1@0, chip:ld2)
-  chip:e1@1: mul layer@0[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4}  after(chip:e2@0, chip:ld1@1)
-  chip:e2@1: mul a@1[t/chip, h], all[h] → layer@1 : {t:8/chip, h:4}  after(chip:e1@1, chip:ld2)
-  chip:e2: add layer@1[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4}  after(chip:e2@1, chip:e1)
-  nvswitch:ag1: all_gather f.s group=chip axis=t order=[0 1 2 3] → f : {t:8, h:4} ^  after(chip:e2)
+    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f64
+  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} f64 ^
+  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} f64 ^
+  chip:ld2: load all ← ext → all : {h:4} f64 ^
+  chip:e1: mul x[t/chip, h], all[h] → first : {t:8/chip, h:4} f64  after(chip:ld1, chip:ld2)
+  chip:e1@0: mul first[t/chip, h], w@0[h] → a@0 : {t:8/chip, h:4} f64  after(chip:e1, chip:ld1@0)
+  chip:e2@0: mul a@0[t/chip, h], all[h] → layer@0 : {t:8/chip, h:4} f64  after(chip:e1@0, chip:ld2)
+  chip:e1@1: mul layer@0[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} f64  after(chip:e2@0, chip:ld1@1)
+  chip:e2@1: mul a@1[t/chip, h], all[h] → layer@1 : {t:8/chip, h:4} f64  after(chip:e1@1, chip:ld2)
+  chip:e2: add layer@1[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4} f64  after(chip:e2@1, chip:e1)
+  nvswitch:ag1: all_gather f.s group=chip axis=t order=[0 1 2 3] → f : {t:8, h:4} f64 ^  after(chip:e2)
   return f
 ";
     assert_eq!(s.split("program\n").nth(1).unwrap(), want);
@@ -329,7 +329,7 @@ fn layers() {
     // the layers give back what they get
     let nothing = model.replace("return a * all", "return x");
     let s = system(four_chips(&nothing, "  chip: t\n")).to_string();
-    assert!(s.contains("chip:e2: add first[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4}  after(chip:e1)"), "{s}");
+    assert!(s.contains("chip:e2: add first[t/chip, h], first[t/chip, h] → f.s : {t:8/chip, h:4} f64  after(chip:e1)"), "{s}");
 
     // each layer has its own entry of w, so it cannot be read as a whole
     let both = model.replace("return z", "return softmax(w, over=n)");
@@ -347,20 +347,20 @@ fn divided_layers() {
         system((cx, model)).to_string().split("program\n").nth(1).unwrap().to_string()
     };
     let two = "level node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
-    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} ^node @node:0
-  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} ^ @node:0
-  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} ^ @node:1
-  chip:ld1@2: load w@2 ← ext → w@2 : {h:4} ^ @node:1
-  chip:ld2: load c ← ext → c : {h:4} ^
-  chip:ld3: load o ← ext → o : {h:4} ^ @node:1
+    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} f64 ^node @node:0
+  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} f64 ^ @node:0
+  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} f64 ^ @node:1
+  chip:ld1@2: load w@2 ← ext → w@2 : {h:4} f64 ^ @node:1
+  chip:ld2: load c ← ext → c : {h:4} f64 ^
+  chip:ld3: load o ← ext → o : {h:4} f64 ^ @node:1
 ";
     let s = program(model, two, "  node: n (1·2)\n  chip: t\n");
     assert!(s.starts_with(want), "{s}");
     let lines = |s: &str, what: &str| s.lines().filter(|l| l.contains(what)).map(|l| l.trim().to_string()).collect::<Vec<_>>();
     // all layers read s, so every device computes it
-    assert_eq!(lines(&s, ": silu c"), ["chip:e2: silu c[h] → s : {h:4} ^  after(chip:ld2)"]);
-    assert_eq!(lines(&s, ": send"), ["ib:sd1@0: send layer@0 group=node from=0 to=1 → layer@0.to1 : {t:8/chip, h:4} ^node @node:1  after(chip:e2@0)"]);
-    assert_eq!(lines(&s, "mul layer@0"), ["chip:e1@1: mul layer@0.to1[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} ^node @node:1  after(ib:sd1@0, chip:ld1@1)"]);
+    assert_eq!(lines(&s, ": silu c"), ["chip:e2: silu c[h] → s : {h:4} f64 ^  after(chip:ld2)"]);
+    assert_eq!(lines(&s, ": send"), ["ib:sd1@0: send layer@0 group=node from=0 to=1 → layer@0.to1 : {t:8/chip, h:4} f64 ^node @node:1  after(chip:e2@0)"]);
+    assert_eq!(lines(&s, "mul layer@0"), ["chip:e1@1: mul layer@0.to1[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} f64 ^node @node:1  after(ib:sd1@0, chip:ld1@1)"]);
     // only the last devices return something
     assert_eq!(lines(&s, "all_gather").len(), 1);
     assert!(lines(&s, "all_gather")[0].contains("^ @node:1"), "{s}");
@@ -372,7 +372,7 @@ fn divided_layers() {
 
     // the devices of one level divided among layers and an axis
     let s = program(&model.replace("n:3", "n:2"), "level node = chip × 6  nvswitch bw=900\n", "  chip: (n:2 · t:3)\n");
-    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9{0}/chip⟨3⟩, h:4} ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
+    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9{0}/chip⟨3⟩, h:4} f64 ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
 }
 
 /// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.
@@ -523,7 +523,7 @@ fn divided_text() {
     }
     let Ir::Divided(d) = done.ir else { unreachable!() };
     let y = d.values("product").unwrap().into_iter().find(|(n, _)| *n == "product").unwrap();
-    assert_eq!(y.1.to_string(), "{tok:8, ffn:16} ^");
+    assert_eq!(y.1.to_string(), "{tok:8, ffn:16} f64 ^");
 }
 
 #[test]

@@ -9,8 +9,8 @@ cargo install --locked --path crates/tools   # in the folder of the repository
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet | sed '$d'
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
-  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
+  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
 ```
 
 Without arguments, `moonlet` lists all commands and options.
