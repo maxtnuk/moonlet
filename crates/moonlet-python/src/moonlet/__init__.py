@@ -1,0 +1,15 @@
+"""Write a model as Python functions over named axes, and get a logical program.
+
+- `moonlet.ops`: the operations, such as `dot` and `softmax`
+- `moonlet.weights`: `Params` and `Stack`, for classes of weights
+- `moonlet.layers`: layers that are ready
+- `moonlet.model`: `build`, which writes the program
+- `moonlet.errors`: what `build` says about mistakes
+
+The functions of a model are never run. `build` reads their source and evaluates it, so functions, names and loops over
+layers are still there in the text that comes out.
+"""
+
+from . import errors, layers, model, ops, weights
+
+__all__ = ["errors", "layers", "model", "ops", "weights"]

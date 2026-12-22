@@ -1,6 +1,6 @@
 //! Errors and warnings, and how they are shown.
 
-use crate::syntax::Pos;
+use crate::syntax::{Ident, Pos};
 use std::fmt::Write;
 
 /// Reading and checking stop after this many problems.
@@ -17,6 +17,27 @@ pub struct Problem {
     pub help: Vec<String>,
     /// The calls that led here, innermost first: the function called, and where.
     pub calls: Vec<(String, Pos)>,
+}
+
+/// Where a [`Pos`] is in a text, for programs that show problems in their own way. All numbers count characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// From 1.
+    pub line: usize,
+    /// From 1.
+    pub column: usize,
+    /// Of the name or number that begins there. It is 1 for a sign, and 0 at the end of a line.
+    pub length: usize,
+}
+
+impl Pos {
+    /// `text` is what was read. `None` for [`Pos::NONE`].
+    pub fn place(self, text: &str) -> Option<Place> {
+        let (line, column, all) = place(text, self.byte()?);
+        let rest = || all.chars().skip(column - 1);
+        let length = rest().take_while(|c| Ident::allows(*c)).count().max(rest().take(1).count());
+        Some(Place { line, column, length })
+    }
 }
 
 /// The longest part of a source line that is shown, in characters.

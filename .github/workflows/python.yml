@@ -1,0 +1,41 @@
+name: Python
+
+# Runs once each time the label run-ci is put on a pull request, and by hand from the Actions page.
+# To run again after new commits, take the label off and put it on again.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # with the label, so that another label does not cancel a run
+  group: python-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    working-directory: crates/moonlet-python
+
+jobs:
+  test:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@v2
+      - run: pip install . --group dev
+      - run: ruff check
+      - run: ruff format --check
+      - run: ty check
+      - run: pytest

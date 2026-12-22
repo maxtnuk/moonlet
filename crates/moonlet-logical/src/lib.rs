@@ -48,7 +48,7 @@ pub mod syntax;
 
 pub use flat::Flat;
 pub use flatten::{flatten, Options};
-pub use problem::{Problem, MAX_PROBLEMS};
+pub use problem::{Place, Problem, MAX_PROBLEMS};
 pub use syntax::{File, Ident, Pos};
 
 /// Runs the Rust example of the README.

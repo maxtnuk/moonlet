@@ -1,0 +1,86 @@
+"""What a user is told about mistakes: the message, the place in the Python file with a mark under it, and help."""
+
+import ast
+import difflib
+import os
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+__all__ = ["ModelError", "Place", "Problem"]
+
+
+@dataclass(frozen=True)
+class Place:
+    """A part of a Python file."""
+
+    file: str
+    line: int
+    column: int
+    """From 1, in characters."""
+    end: int
+    """The column after the last one, in the same line."""
+    text: str
+    """The line."""
+
+    @staticmethod
+    def of(file: str, lines: list[str], node: ast.AST) -> Place:
+        first, start = getattr(node, "lineno", 1), getattr(node, "col_offset", 0)
+        last, stop = getattr(node, "end_lineno", None) or first, getattr(node, "end_col_offset", None) or start + 1
+        text = lines[first - 1].rstrip("\r\n") if first <= len(lines) else ""
+        # ast counts bytes
+        column = len(text.encode()[:start].decode(errors="ignore"))
+        end = len(text.encode()[:stop].decode(errors="ignore")) if last == first else len(text)
+        return Place(file, first, column + 1, max(end, column + 1) + 1, text)
+
+    def __str__(self) -> str:
+        return f"{shown(self.file)}:{self.line}:{self.column}"
+
+    def mark(self) -> str:
+        text = self.text.replace("\t", " ")
+        indent = len(text) - len(text.lstrip())
+        return f"  | {text[indent:]}\n  | {' ' * (self.column - 1 - indent)}{'^' * max(1, self.end - self.column)}\n"
+
+
+def shown(file: str) -> str:
+    """Files below the current folder have a short name."""
+    try:
+        short = os.path.relpath(file)
+    except ValueError:
+        return file
+    return file if short.startswith("..") else short
+
+
+@dataclass(frozen=True)
+class Problem:
+    """One mistake, or one thing that is probably a mistake."""
+
+    message: str
+    place: Place | None = None
+    help: tuple[str, ...] = ()
+    calls: tuple[tuple[str, Place | None], ...] = field(default=(), compare=False)
+    """The calls that led here, innermost first."""
+    warning: bool = False
+    """A warning does not stop anything."""
+
+    def __str__(self) -> str:
+        s = f"{self.place}: " if self.place else ""
+        s += f"{'warning: ' if self.warning else ''}{self.message}\n"
+        s += self.place.mark() if self.place else ""
+        s += "".join(f"  help: {h}\n" for h in self.help)
+        for name, at in self.calls:
+            s += f"  in {name}" + (f", called in {shown(at.file)}:{at.line}: {at.text.strip()}" if at else "") + "\n"
+        return s.rstrip("\n")
+
+
+class ModelError(Exception):
+    """The model cannot be read, or has mistakes. All that were found are in `problems`."""
+
+    def __init__(self, problems: Iterable[Problem]) -> None:
+        self.problems = tuple(problems)
+        super().__init__("\n" + "\n".join(map(str, self.problems)))
+
+
+def near(word: str, all: Iterable[str]) -> tuple[str, ...]:
+    """Help with a name that does not exist."""
+    found = difflib.get_close_matches(word, sorted(set(all)), 1, 0.7)
+    return (f"did you mean {found[0]}?",) if found else ()

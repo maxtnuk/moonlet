@@ -1,0 +1,4 @@
+# The module for Python is built for the stable ABI and never linked to Python, so building it needs no Python.
+[env]
+PYO3_NO_PYTHON = "1"
+PYO3_BUILD_EXTENSION_MODULE = "1"

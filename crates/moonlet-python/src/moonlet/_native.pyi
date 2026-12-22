@@ -1,0 +1,34 @@
+"""Written in Rust, in `src/lib.rs`."""
+
+from typing import final
+
+type Place = tuple[int, int, int]
+"""Line, column and length in characters. The first two count from 1."""
+
+@final
+class Problem:
+    @property
+    def warning(self) -> bool: ...
+    @property
+    def message(self) -> str: ...
+    @property
+    def place(self) -> Place | None: ...
+    @property
+    def help(self) -> list[str]: ...
+    @property
+    def calls(self) -> list[tuple[str, Place | None]]:
+        """The calls that led here, innermost first: the function called, and where."""
+
+def flatten(text: str) -> tuple[str | None, list[Problem]]:
+    """Checks a logical program. Gives it with one computation in each line, or `None` if there are mistakes; and all
+    mistakes or warnings."""
+
+def canonical(text: str) -> tuple[str | None, list[Problem]]:
+    """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
+
+def operations() -> list[tuple[str, str | None, str | None, int]]:
+    """The operations that a program can call by name: the name, the argument for the axis to work along, the one for
+    the axis that replaces it, and the number of results."""
+
+def names() -> tuple[list[str], int]:
+    """Words that cannot be names, and the length of the longest name."""

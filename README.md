@@ -422,6 +422,10 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 **These are times of the CPU and the loopback network of one computer.** On real hardware the proportions are different, so they do not tell which placement is better there. [SPEC 8.3 and 8.4](SPEC.md) define the tolerance, waiting, and the JSON.
 
+## Writing models in Python
+
+The package in [`crates/moonlet-python`](crates/moonlet-python/README.md) reads a model written as Python functions and writes the logical file that `moonlet logical` checks.
+
 ## Using the library
 
 ```toml

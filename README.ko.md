@@ -422,6 +422,10 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 **이 시간은 컴퓨터 한 대의 CPU 와 loopback 통신의 것이다.** 실제 장비에서는 비율이 다르므로, 거기서 어느 배치가 나은지는 알려 주지 않는다. 허용 오차, 기다림, JSON 의 뜻은 [SPEC 8.3, 8.4](SPEC.md) 에 있다.
 
+## Python 으로 모델 쓰기
+
+[`crates/moonlet-python`](crates/moonlet-python/README.md) 의 패키지는 Python 함수로 쓴 모델을 읽어, `moonlet logical` 이 검사하는 logical 글을 만든다. 안내는 영어다.
+
 ## 라이브러리 쓰기
 
 ```toml
