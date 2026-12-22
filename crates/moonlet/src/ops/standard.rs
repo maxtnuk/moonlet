@@ -26,7 +26,7 @@ pub(super) fn all() -> Vec<OpDef> {
         two(def("add a{*}, b{*} → {*}", (EW1, EW2), Muls::None), PartialInputs::Added),
         def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
         def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
-        def("rmsnorm x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
+        def("rmsnorm x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
         def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None),
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),

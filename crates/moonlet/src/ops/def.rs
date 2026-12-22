@@ -18,6 +18,7 @@ pub struct OpDef {
     pub(crate) code: Option<Code>,
     pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
     pub(crate) partial: PartialInputs,
+    pub(crate) parts: Option<InParts>,
     pub(crate) muls: Muls,
     /// The rules of SPEC to report: for the inputs, and for the results.
     pub(crate) broken: (Rule, Rule),
@@ -121,6 +122,11 @@ impl OpDef {
         OpDef { fate: Some(fate), ..self }
     }
 
+    /// Adds what to do if the axis that must be whole is split. The text of a definition cannot say it.
+    pub fn with_parts(self, parts: InParts) -> OpDef {
+        OpDef { parts: Some(parts), ..self }
+    }
+
     /// Says how many multiplications there are. Without this they are unknown.
     pub fn with_muls(self, muls: Muls) -> OpDef {
         OpDef { muls, ..self }
@@ -177,6 +183,7 @@ impl OpDef {
             clauses,
             code: None,
             fate: None,
+            parts: None,
             partial: PartialInputs::Refused,
             muls: Muls::Unknown,
             broken: (Rule::OP1, Rule::OP2),
@@ -259,6 +266,10 @@ impl Instruction for OpDef {
 
     fn output_rule(&self) -> Rule {
         self.broken.1
+    }
+
+    fn in_parts(&self) -> Option<InParts> {
+        self.parts
     }
 
     fn definition(&self) -> Option<&OpDef> {
