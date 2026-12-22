@@ -1,0 +1,5 @@
+use mlp.logical.moonlet
+use two-chips.topo.moonlet
+
+place mlp on G:
+  chip: hidden
