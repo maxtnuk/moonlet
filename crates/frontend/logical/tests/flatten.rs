@@ -1,7 +1,7 @@
 //! What flattening gives: names, layers, axes under another name, and files built without text.
 
 use moonlet_logical::syntax::*;
-use moonlet_logical::{flatten, Flat, Options};
+use moonlet_logical::{flat, flatten, Flat, Options};
 
 fn read(text: &str) -> File {
     File::parse(text).unwrap_or_else(|p| panic!("{}", p.iter().map(|p| p.show("x", text)).collect::<String>()))
@@ -137,6 +137,35 @@ fn layers_written_out() {
     assert_eq!(net.steps.len(), 2 * 3 * 4);
     assert_eq!(net.steps[4].layers, [("layer".to_string(), 1)]);
     assert!(f.to_string().contains("  # layer=1\n"), "{f}");
+}
+
+/// Every step says where it is written and what called it, but this is no part of the program or of its text.
+#[test]
+fn sites() {
+    for unroll in [false, true] {
+        let f = flat(LAYERS, unroll);
+        for g in &f.functions {
+            let line = |p: Pos| p.line(LAYERS).unwrap().1;
+            let end = if g.name == "net" { "return repeat block over layer (x, w, u)" } else { "return x + norm(x, w) * u" };
+            assert_eq!(line(g.site.pos), end);
+            for s in &g.steps {
+                let code = &LAYERS[s.site.pos.byte().unwrap()..];
+                let calls: Vec<&str> = s.site.calls.iter().map(|c| c.0.as_str()).collect();
+                let want: (&str, &[&str]) = match &s.compute {
+                    flat::Compute::Op { .. } => ("rmsnorm(x, over=h) * w", &["norm", "block"]),
+                    flat::Compute::Mul(_, b) if b.starts_with('w') => ("* w\n", &["norm", "block"]),
+                    flat::Compute::Mul(..) => ("* u\n", &["block"]),
+                    flat::Compute::Add(..) => ("+ norm", &["block"]),
+                    _ => ("repeat block over", &[]),
+                };
+                assert!(code.starts_with(want.0) && calls == want.1, "{s}: {calls:?} {code}");
+                assert!(s.site.calls.iter().all(|c| LAYERS[c.1.byte().unwrap()..].starts_with(&c.0)));
+            }
+        }
+        let mut other = f.clone();
+        other.functions.iter_mut().flat_map(|g| &mut g.steps).for_each(|s| s.site = flat::Site::default());
+        assert!(other == f && other.to_string() == f.to_string());
+    }
 }
 
 /// In a call, an axis of the function can be another axis outside, also in the types of its inputs.

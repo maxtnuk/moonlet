@@ -12,6 +12,7 @@ use crate::problem::{near, shape, some, Problem, MAX_PROBLEMS};
 use crate::syntax::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// Calls inside calls.
 const MAX_CALLS: usize = 48;
@@ -111,6 +112,7 @@ struct Draft {
     reads: Vec<usize>,
     make: Make,
     layers: Vec<(String, usize)>,
+    site: Site,
 }
 
 struct Weight {
@@ -149,12 +151,22 @@ struct Scope {
     axes: Rc<HashMap<String, String>>,
     /// The functions we are in, and where each was called. Outermost first.
     calls: Vec<(String, Pos)>,
+    /// The same as a [`Site`] has them.
+    led: Arc<[(String, Pos)]>,
     /// In a function that was called, not in the one being flattened.
     called: bool,
     layers: Vec<(String, usize)>,
 }
 
+/// Innermost first, and without the outermost function, which is not called from anywhere.
+fn led(calls: &[(String, Pos)]) -> impl Iterator<Item = (String, Pos)> {
+    calls.iter().skip(1).rev().cloned()
+}
+
 impl Scope {
+    fn site(&self, pos: Pos) -> Site {
+        Site { pos, calls: self.led.clone() }
+    }
     fn axis(&self, a: &Ident) -> String {
         self.axes.get(a.as_str()).cloned().unwrap_or_else(|| a.to_string())
     }
@@ -291,8 +303,7 @@ impl<'a> Checker<'a> {
         // without a position, every message counts
         if self.errors < MAX_PROBLEMS && (p.pos.byte().is_none() || self.places.insert(p.pos.byte())) {
             self.errors += 1;
-            // the outermost function is not called from anywhere
-            p.calls = calls.iter().skip(1).rev().cloned().collect();
+            p.calls = led(calls).collect();
             self.problems.push(p);
         }
         Reported
@@ -442,7 +453,7 @@ impl<'a> Checker<'a> {
     }
 
     fn scope(&self, function: &str) -> Scope {
-        Scope { vars: HashMap::new(), prefix: String::new(), line: String::new(), axes: Rc::default(), calls: vec![(function.to_string(), Pos::NONE)], called: false, layers: vec![] }
+        Scope { vars: HashMap::new(), prefix: String::new(), line: String::new(), axes: Rc::default(), calls: vec![(function.to_string(), Pos::NONE)], led: Arc::default(), called: false, layers: vec![] }
     }
 
     /// The value that a type describes. Its tensors have no index yet.
@@ -618,12 +629,13 @@ impl<'a> Checker<'a> {
             n += 1;
         }
         self.done.insert(key);
-        self.finish(name.clone(), b, &returned);
+        let end = g.body.iter().find_map(|s| if let StatementKind::Return { pos, .. } = s.kind { Some(pos) } else { None });
+        self.finish(name.clone(), b, &returned, sc.site(end.unwrap_or_default()));
         Ok((name, returned))
     }
 
     /// Gives out the names and adds the function to the result.
-    fn finish(&mut self, name: String, b: Body, returned: &[Tensor]) {
+    fn finish(&mut self, name: String, b: Body, returned: &[Tensor], site: Site) {
         let mut order: Vec<usize> = (0..b.values.len()).collect();
         order.sort_by_key(|&i| (b.values[i].wish.claim, i));
         let mut own: HashSet<String> = HashSet::new();
@@ -662,9 +674,9 @@ impl<'a> Checker<'a> {
         let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };
         let steps = b.steps.iter().map(|d| {
             let (outputs, reads) = (pick(&d.outputs), pick(&d.reads));
-            Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone() }
+            Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone() }
         });
-        let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect() };
+        let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect(), site };
         self.flat.functions.push(f);
     }
 
@@ -779,7 +791,7 @@ impl<'a> Checker<'a> {
         self.spend(outputs.iter().map(|a| a.len() / 4 + wish.name.len() / 64).sum(), sc, pos)?;
         let first = b.values.len();
         b.values.extend(outputs.iter().map(|axes| Slot { wish: wish.clone(), pos, axes: axes.clone(), used: false, named: false }));
-        b.steps.push(Draft { outputs: (first..b.values.len()).collect(), reads, make: Box::new(make), layers: sc.layers.clone() });
+        b.steps.push(Draft { outputs: (first..b.values.len()).collect(), reads, make: Box::new(make), layers: sc.layers.clone(), site: sc.site(pos) });
         Ok(outputs.into_iter().enumerate().map(|(n, axes)| Val::Tensor(Tensor { id: first + n, axes, weight: None, parts: vec![] })).collect())
     }
     /// Notes that a value is read as it is.
@@ -1187,7 +1199,8 @@ impl<'a> Checker<'a> {
     fn inside(&mut self, g: &Function, pos: Pos, args: Vec<Val>, axes: Rc<HashMap<String, String>>, prefix: String, sc: &Scope) -> Res<Scope> {
         let mut calls = sc.calls.clone();
         calls.push((g.name.to_string(), pos));
-        let mut inner = Scope { vars: HashMap::new(), prefix, line: String::new(), axes, calls, called: true, layers: sc.layers.clone() };
+        let led = led(&calls).collect();
+        let mut inner = Scope { vars: HashMap::new(), prefix, line: String::new(), axes, calls, led, called: true, layers: sc.layers.clone() };
         for (x, v) in g.inputs.iter().zip(args) {
             if let Some(t) = &x.ty {
                 let want = self.val(t, &inner, 0)?;
