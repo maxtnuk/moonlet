@@ -7,7 +7,7 @@ use moonlet::verify::{verify_system, Levels};
 use moonlet::ops::{Kind, Muls, Party};
 use moonlet::*;
 
-/// `elem_bytes` is the number of bytes per element. The IR does not say it, so it is an argument (the same for all values).
+/// `elem_bytes` is the number of bytes per element. It is an argument, the same for all values: the element types in the IR are not used yet.
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
 pub fn facts(s: &System, elem_bytes: u64) -> Result<Vec<Fact>, String> {

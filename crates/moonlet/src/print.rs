@@ -77,7 +77,7 @@ impl Display for Type {
     fn fmt(&self, f: &mut Formatter) -> Result {
         f.write_str("{")?;
         list(f, &self.axes, ", ")?;
-        f.write_str("}")?;
+        write!(f, "}} {}", self.elem)?;
         match &self.placement {
             Placement::Full => f.write_str(" ^")?,
             Placement::Marks(ms) => ms.iter().try_for_each(|m| write!(f, " {m}"))?,

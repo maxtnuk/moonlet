@@ -18,7 +18,7 @@
 //! `moonlet-cpu` and `moonlet-tcp`.
 //!
 //! # Open points
-//! - **Elements are `f64`.** The IR does not say what an element is, so the runtime has to choose one.
+//! - **Elements are `f64`.** A program with values of another element type is refused before it starts.
 //! - **Values are in the memory of the host** ([`Tensor`]). A device with memory of its own would have to copy every
 //!   value in and out, until the traits can speak about values that stay on the device.
 //! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.

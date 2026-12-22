@@ -539,9 +539,9 @@ topology
 op hop x{*} → {*}
 
 program
-  chip:ld1: load x ← ext → x : {tok:3} ^
-  chip:h1: hop x[tok] → y : {tok:3} ^  after(chip:ld1)
-  chip:h2: hop y[tok] → z : {tok:3} ^  after(chip:h1)
+  chip:ld1: load x ← ext → x : {tok:3} f64 ^
+  chip:h1: hop x[tok] → y : {tok:3} f64 ^  after(chip:ld1)
+  chip:h2: hop y[tok] → z : {tok:3} f64 ^  after(chip:h1)
   return z
 ";
         let e = sources(&split(text)).unwrap_err();

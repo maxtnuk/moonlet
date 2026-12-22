@@ -5,7 +5,7 @@ use crate::placement::plan::Plan;
 use crate::table::*;
 use moonlet::verify::State;
 use moonlet_logical::flat::Site;
-use moonlet::{Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
+use moonlet::{dtype, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
@@ -306,7 +306,8 @@ impl Plan {
             let marks = self.digits.ids().filter(|d| !split.contains(d));
             Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
         };
-        Type { axes: s.axes.iter().map(axis).collect(), placement, owner: vec![] }
+        // a model does not say an element type yet
+        Type { axes: s.axes.iter().map(axis).collect(), elem: dtype::f64(), placement, owner: vec![] }
     }
 
     /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. A type does not say what is in

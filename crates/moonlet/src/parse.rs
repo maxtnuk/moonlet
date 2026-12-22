@@ -1,6 +1,7 @@
 //! Reading IR text. Anything not in canonical form is an error; the crate documentation says why.
 
 use crate::decimal::Decimal;
+use crate::dtype::{self, DTypes, Elem};
 use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Op, OpDef, Pattern, Slot, Var, REST};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
@@ -60,7 +61,7 @@ impl std::str::FromStr for Op {
 impl std::str::FromStr for Type {
     type Err = String;
     fn from_str(text: &str) -> Result<Type, String> {
-        read(text, ty).map_err(|e| e.reason)
+        read(text, ty(ops::known().dtypes())).map_err(|e| e.reason)
     }
 }
 
@@ -270,14 +271,32 @@ fn axis(i: &mut &str) -> Res<Axis> {
     (axis_name, size, split).map(|(name, size, split)| Axis { name, size, split }).parse_next(i)
 }
 
-fn ty(i: &mut &str) -> Res<Type> {
+/// `bf16` or `nvfp4(hidden)`, with the space before it.
+fn elem(known: &DTypes, i: &mut &str) -> Res<Elem> {
+    let at = *i;
+    let Ok(word) = preceded(" ", take_while(1.., Name::allows)).parse_next(i).map_err(|_: ErrMode<Fail>| ()) else {
+        return not(at, Rule::DT1, "missing the element type after the axes; add it, for example '{tok:8} f32'".to_string());
+    };
+    let Some(dtype) = known.find(word) else { return not(&at[1..], Rule::DT1, dtype::unknown(word, known)) };
+    Ok(Elem { dtype, along: after("(", terminated(axis_name, text(")"))).parse_next(i)? })
+}
+
+fn ty<'a>(known: &DTypes) -> impl Parser<&'a str, Type, ErrMode<Fail>> {
+    move |i: &mut &'a str| {
+        let (_, axes) = (text("{"), list0("}", axis)).parse_next(i)?;
+        let elem = elem(known, i)?;
+        let (placement, owner) = tail(i)?;
+        Ok(Type { axes, elem, placement, owner })
+    }
+}
+
+fn tail(i: &mut &str) -> Res<(Placement, Vec<Coord>)> {
     // a single ` ^` or a list of marks; two spaces precede after, and `, ` another result, so they cannot be confused
     let full = terminated(" ^", peek(alt((eof, " ", ",")))).value(Placement::Full);
     let kind = alt((" ^".value(MarkKind::Replicated), " +".value(MarkKind::Partial)));
     let marks = repeat(0.., (kind, cut_err(digit)).map(|(kind, digit)| Mark { kind, digit })).map(Placement::Marks);
     let owner = repeat(0.., preceded(" @", cut_err(coord)));
-    let (_, axes, placement, owner) = (text("{"), list0("}", axis), alt((full, marks)), owner).parse_next(i)?;
-    Ok(Type { axes, placement, owner })
+    (alt((full, marks)), owner).parse_next(i)
 }
 
 fn operand(i: &mut &str) -> Res<Operand> {
@@ -305,6 +324,7 @@ fn instr<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, 
         let (id, _) = (instr_id, text(": ")).parse_next(i)?;
         let op = op(known, file).parse_next(i)?;
         " → ".context(Why::Arrow(op.mnemonic())).parse_next(i)?;
+        let value = |i: &mut &'a str| value(known.dtypes(), i);
         let out = value(i)?;
         let more = (1..op.results()).map(|_| preceded(text(", "), value).parse_next(i)).collect::<Res<_>>()?;
         let after = after("  after(", terminated(list(", ", instr_ref), text(")"))).parse_next(i)?.unwrap_or_default();
@@ -312,8 +332,8 @@ fn instr<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, 
     }
 }
 
-fn value(i: &mut &str) -> Res<Value> {
-    seq!(Value { name: value_name, _: text(" : "), ty: ty }).parse_next(i)
+fn value(known: &DTypes, i: &mut &str) -> Res<Value> {
+    seq!(Value { name: value_name, _: text(" : "), ty: ty(known) }).parse_next(i)
 }
 
 fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op, ErrMode<Fail>> {

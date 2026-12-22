@@ -1,7 +1,7 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
 use crate::table::*;
-use moonlet::{Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
+use moonlet::{dtype, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use std::fmt::{self, Display, Formatter};
 
 /// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
@@ -146,7 +146,7 @@ impl Plan {
         } else {
             Tail::Marks(self.names(&free).into_iter().map(|digit| Mark { kind: MarkKind::Replicated, digit }).collect())
         };
-        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), placement, owner: vec![] }
+        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: dtype::f64(), placement, owner: vec![] }
     }
 
     fn axis(&self, a: &AxisInfo, d: Option<&Division>) -> Axis {

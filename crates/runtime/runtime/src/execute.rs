@@ -2,7 +2,7 @@
 
 use crate::{block, npy, whole_shape, Backend, Block, Call, Compute, Meeting, Tensor, Transport, Watch};
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Type, ValueName};
+use moonlet::{dtype, InstrRef, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Step};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,9 +47,14 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Backend
             Kind::Collective(_) => backend.exchange(&i.op).and_then(|_| program.members(s, device)).map(|_| ()),
             Kind::Compute(_) => Compute::new(program, s, device).and_then(|c| backend.supports(&c)),
         };
-        why.err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
+        i.outs().try_for_each(computable).and(why).err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
     };
     program.steps.iter().filter_map(refused).collect()
+}
+
+/// Whether a value has the only element type that can be computed so far. Any other would silently get the values of `f64`.
+pub(crate) fn computable(v: &Value) -> Result<(), String> {
+    if v.ty.elem == dtype::f64() { Ok(()) } else { Err(format!("{} is {}, but only f64 can be computed yet; write f64 instead to run the file", v.name, v.ty.elem)) }
 }
 
 /// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.

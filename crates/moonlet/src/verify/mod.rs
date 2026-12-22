@@ -13,7 +13,7 @@ pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
 pub use line::Line;
 pub(crate) use state::{join, overlap, same_set};
-pub use state::{transfer, Expected, Remark, State, Transfer};
+pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::ops::{Attr, Fate, Kind};
 use crate::sections::SystemFile;
@@ -284,6 +284,37 @@ impl<'a> Checker<'a> {
         false
     }
 
+    /// DT2 · DT4.
+    fn stored(&mut self, i: usize, ty: &Type, s: &State) {
+        let (e, name) = (&ty.elem, ty.elem.dtype.name());
+        match (&e.along, e.dtype.block()) {
+            (Some(a), 1) => self.bad(i, Rule::DT2, format!("every cell of {name} is stored by itself, so it must be written without ({a}): {ty}")),
+            (None, n) if n > 1 => self.bad(i, Rule::DT2, format!("{n} cells of {name} share a scale, so the type must say along which axis, as in {name}(<axis>): {ty}")),
+            (Some(a), _) if s.axis(a).is_none() => self.bad(i, Rule::DT2, format!("{a}, along which cells of {name} share a scale, must be an axis of the value: {ty}")),
+            _ => {}
+        }
+        if !s.partial.is_empty() && !e.dtype.adds() {
+            self.bad(i, Rule::DT4, format!("values of {name} cannot be added, so none can be a partial sum: {ty}"));
+        }
+    }
+
+    /// DT5 · DT6: how a result is stored.
+    fn elem(&mut self, i: usize, want: &State, out: &Value) {
+        let (found, state) = (&out.ty.elem, State::of(&out.ty));
+        match &want.elem {
+            Stored::As(want) if want != found => self.bad(i, Rule::DT5, format!("the element type of {} must be {want}, found {found}; only convert changes it", out.name)),
+            Stored::Adds if !found.dtype.adds() => {
+                let detail = format!("what is computed must have an element type whose values can be added, but {} is {found}; write another one, and convert the result", out.name);
+                self.bad(i, Rule::DT5, detail);
+            }
+            Stored::Any if found.dtype.whole_scale() && state.split().next().is_some() => {
+                let detail = format!("all cells of {} share a scale, but devices that convert only a piece would each choose their own; convert the value before it is split: {}", found.dtype.name(), out.ty);
+                self.bad(i, Rule::DT6, detail);
+            }
+            _ => {}
+        }
+    }
+
     /// Marks on each value: N1 – N5.
     fn marks(&mut self) {
         let mut every: Vec<&Digit> = vec![];
@@ -302,6 +333,7 @@ impl<'a> Checker<'a> {
         let mut sizes: HashMap<&Name, (usize, usize)> = HashMap::new();
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {
             let s = State::of(&out.ty);
+            self.stored(i, &out.ty, &s);
             if let Some(d) = s.doubled() {
                 self.bad(i, Rule::N1, format!("digit {d} must appear in only one of /, + and @: {}", out.ty));
             }
@@ -402,12 +434,16 @@ impl<'a> Checker<'a> {
         self.pad_values(i, &made, &got);
         if let Some(want) = want {
             self.owner(i, &want, &got);
+            self.elem(i, &want, &ins.out);
         }
         // the results after the first; nothing is known if the inputs do not say what they must be
         for (k, o) in ins.more.iter().enumerate() {
             let other = State::of(&o.ty);
-            if let Some(want) = others.get(k) && !want.same_shape(&other) {
-                self.bad(i, rule, format!("the result {} must be {want}, found {}", o.name, o.ty));
+            if let Some(want) = others.get(k) {
+                if !want.same_shape(&other) {
+                    self.bad(i, rule, format!("the result {} must be {want}, found {}", o.name, o.ty));
+                }
+                self.elem(i, want, o);
             }
             self.pad_values(i, &made, &other);
             if !same_set(&got.owner, &other.owner) {

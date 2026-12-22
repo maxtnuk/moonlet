@@ -11,7 +11,7 @@ pub enum Rule {
     // 3.2 operands
     O1, O2, O3, O4,
     // 3.3 compute instructions
-    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, LK1, LK2,
+    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, CV1, LK1, LK2,
     SS1, SS2, RA1, RA2, RA3, PD1, PD2, PD3, PD4, PD5, TR1, TR2,
     // instructions of 1.5, which have no rules of their own
     OP1, OP2,
@@ -21,6 +21,8 @@ pub enum Rule {
     L1, L2, L3, L4, L5, L6, L7, L8, L9,
     // Not in the tables of section 3: labels for undecided points of section 6 (6.3, 6.2 and 6.2)
     LD3, RT1, RT2,
+    // 3.8 element types
+    DT1, DT2, DT3, DT4, DT5, DT6,
     // 3.6 split and return lines
     RT3, SP1,
     // 3.7 several programs in one file (provisional)

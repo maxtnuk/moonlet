@@ -1,5 +1,6 @@
 //! Types of the IR. The crate documentation explains why they are shaped this way.
 
+use crate::dtype::Elem;
 use crate::ops::Op;
 use std::fmt;
 
@@ -80,10 +81,11 @@ pub struct Value {
     pub ty: Type,
 }
 
-/// Type of a value: its axes, how it is distributed, and which devices hold it.
+/// Type of a value: its axes, how its cells are stored, how it is distributed, and which devices hold it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Type {
     pub axes: Vec<Axis>,
+    pub elem: Elem,
     pub placement: Placement,
     /// `@node:0`: only the devices at these coordinates hold the value. Empty means all devices.
     pub owner: Vec<Coord>,
@@ -135,7 +137,7 @@ pub struct Coord {
     pub index: usize,
 }
 
-/// Distribution state other than splits, written after the axes.
+/// Distribution state other than splits, written after the element type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Placement {
     /// `^`: whole on every digit.

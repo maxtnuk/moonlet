@@ -71,6 +71,9 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
             if !made.axes.iter().map(|a| (&a.name, a.size)).eq(got.axes.iter().map(|a| (&a.name, a.size))) {
                 bad(Rule::MV2, format!("a move changes only how a value is split, so axes, sizes and padding must be those of {made}, found {got}"));
             }
+            if made.elem != got.elem {
+                bad(Rule::DT5, format!("the element type of {} must be {}, found {}; only convert changes it", p.instr.out.name, made.elem, got.elem));
+            }
             if !State::of(made).partial.is_empty() || !State::of(got).partial.is_empty() {
                 bad(Rule::MV3, format!("a partial sum must be reduced before it is moved, and a move does not make one: {made} → {got}"));
             }

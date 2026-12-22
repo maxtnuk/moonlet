@@ -17,10 +17,10 @@
 //!   level node = chip × 2  nvswitch bw=900
 //!
 //! program
-//!   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip}
-//!   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16}
-//!   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} +chip  after(chip:ld1, chip:ld2)
-//!   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} ^  after(chip:m1)
+//!   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
+//!   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
+//!   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
+//!   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
 //!   return y
 //! ";
 //! let system = System::parse("example.system.moonlet", text).unwrap();
@@ -38,6 +38,8 @@
 //! - **Splits belong to axes; partial sums and replication belong to the tail, [`Placement`].** The text is divided
 //!   the same way, and only a split says which axis it concerns. `^` ([`Placement::Full`]) means "whole on every
 //!   digit", so it is a variant without a list. No tail at all is `Marks([])`.
+//! - **An element type is a trait too** ([`mod@dtype`]), and every [`Type`] has one ([`Elem`]). New formats keep coming, and most tools
+//!   need only a few answers about them.
 //! - **[`Size`] has three cases:** unknown (`{tok}`), known, and padded (`16▹18{0}`). Padding cannot exist without
 //!   the actual size.
 //! - **group, from and to of `send` are one list of [`Hop`]s,** so they cannot differ in length.
@@ -56,6 +58,7 @@
 
 
 mod decimal;
+pub mod dtype;
 pub mod ops;
 pub mod parse;
 pub mod print;
@@ -67,6 +70,7 @@ pub mod types;
 pub mod verify;
 
 pub use decimal::Decimal;
+pub use dtype::{DType, Elem};
 pub use ops::{Attr, Op, OpDef};
 pub use parse::ParseError;
 pub use sections::{Group, Head, Section, Span, SystemFile};

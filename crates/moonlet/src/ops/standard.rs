@@ -3,7 +3,7 @@
 use super::rules::append;
 use super::*;
 use crate::rule::Rule;
-use crate::verify::{Expected, State, Transfer};
+use crate::verify::{Expected, State, Stored, Transfer};
 
 /// `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
 fn def(text: &str, broken: (Rule, Rule), muls: Muls) -> OpDef {
@@ -19,6 +19,7 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 pub(super) fn all() -> Vec<OpDef> {
     use Rule::*;
     let two = |d: OpDef, partial| OpDef { partial, ..d };
+    let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     vec![
         two(def("matmul a{*, contract...}, b{*, contract...} → {*} sum contract", (MM1, MM2), Muls::PerCombination), PartialInputs::Multiplied),
@@ -31,10 +32,11 @@ pub(super) fn all() -> Vec<OpDef> {
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
-        and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed),
-        def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up),
-        bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad),
-        bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed),
+        elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written),
+        elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
+        elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
+        elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept),
     ]
 }
 
@@ -65,7 +67,7 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     match s.axis(over).map(|a| a.size) {
         None => t.bad(Rule::RA1, format!("over={over} is not an axis of the input: {s}")),
         Some(size) => {
-            let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), partial: vec![], owner: vec![] };
+            let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), elem: Stored::Any, partial: vec![], owner: vec![] };
             if !want.same_shape(&ss) {
                 t.bad(Rule::RA1, format!("the sum of squares must have the type of x without {over}, {want}, found {ss}"));
             }
@@ -113,7 +115,7 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let owner = t.owners(&table, &ids);
     // a device contributes 0 for rows that it does not hold
     let partial = table.axes.remove(i).split;
-    Some(Expected::Exact(State { axes: append(ids.axes, table.axes), partial, owner }))
+    Some(Expected::Exact(State { axes: append(ids.axes, table.axes), elem: Stored::Any, partial, owner }))
 }
 
 fn looked_up(c: &Op, operand: usize, axis: &Name) -> Fate {
