@@ -12,3 +12,6 @@ publish.workspace = true
 
 [dependencies]
 winnow = { version = "1.0.5", default-features = false, features = ["std", "parser"] }
+
+[dev-dependencies]
+test-case = "3.3"

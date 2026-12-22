@@ -229,3 +229,22 @@ def test_deep_text_in_a_thread_with_a_small_stack():
     t.join()
     assert out[0][1:] == ([], [], [])
     assert out[0][0].count(": silu ") == 210
+
+
+# ---------------- links without a switch ----------------
+
+RING = "level core device\nlevel board = core × 4  wire bw=100  ring\n"
+
+
+@pytest.mark.parametrize("shape", ["ring", "line", "full"])
+def test_links_without_a_switch(shape):
+    system = model_of(product).compile(RING.replace("ring", shape), "place product on G:\n  core: hidden\n")
+    assert f"  level board = core × 4  wire bw=100  {shape}\n" in system.text
+    assert "  wire:ar1: all_reduce product.p group=core op=sum" in system.text
+
+
+def test_an_edge_ring_with_the_kind_of_its_level():
+    edges = "".join(f"edge core[{k}] — core[{(k + 1) % 4}]  wire bw=100  replace board\n" for k in range(4))
+    text = said(product, RING.replace("  ring", "") + edges)
+    assert text.startswith("<topology>: edge core[0] — core[1]  wire bw=100  replace board joins devices with wire")
+    assert "as in 'level board = core × 4  wire bw=100  ring'" in text

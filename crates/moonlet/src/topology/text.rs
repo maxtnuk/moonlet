@@ -102,9 +102,15 @@ fn level(i: &mut &str) -> Res<Line> {
     let index = after("[", terminated(num, text("]"))).parse_next(i)?;
     let ((sub, count), _, link) = (members, text(" "), link).parse_next(i)?;
     Ok(match index {
-        None => Line::Level(LevelLine { name, sub, count, link }),
+        None => Line::Level(LevelLine { name, sub, count, link, shape: shape.parse_next(i)? }),
         Some(index) => Line::Override(OverrideLine { name, index, sub, count, link }),
     })
+}
+
+/// `  ring` after the link of a level line: how its members are joined. Nothing: by a switch.
+fn shape(i: &mut &str) -> Res<Shape> {
+    let word = alt((" ring".value(Shape::Ring), " line".value(Shape::Line), " full".value(Shape::Full)));
+    Ok(opt(word).parse_next(i)?.unwrap_or_default())
 }
 
 fn insert(i: &mut &str) -> Res<Line> {
@@ -190,7 +196,8 @@ impl Display for Link {
 
 impl Display for LevelLine {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        write!(f, "level {} = {} × {}  {}", self.name, self.sub, self.count, self.link)
+        write!(f, "level {} = {} × {}  {}", self.name, self.sub, self.count, self.link)?;
+        self.shape.word().map_or(Ok(()), |w| write!(f, "  {w}"))
     }
 }
 

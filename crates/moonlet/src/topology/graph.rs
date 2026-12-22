@@ -31,6 +31,15 @@ pub struct GraphLevel {
     pub link: Link,
     /// Attached directly to the switch of the next outer level, with no switch of its own (an `insert` written without a link).
     pub inherited: bool,
+    /// How the members are joined. Only a [`Shape::Switch`] has a switch element.
+    pub shape: Shape,
+}
+
+impl GraphLevel {
+    /// Whether the groups of this level have a switch element of their own.
+    fn switched(&self) -> bool {
+        !self.inherited && self.shape == Shape::Switch
+    }
 }
 
 /// One element: a name and its numbers, such as `chip[1,3]`.
@@ -134,7 +143,7 @@ impl Topology {
             .levels
             .iter()
             .rev()
-            .map(|l| GraphLevel { name: l.name.clone(), sub: l.sub.clone(), count: l.count, link: l.link.clone(), inherited: false })
+            .map(|l| GraphLevel { name: l.name.clone(), sub: l.sub.clone(), count: l.count, link: l.link.clone(), inherited: false, shape: l.shape })
             .collect();
         for (i, l) in levels.iter().enumerate() {
             let inner = levels.get(i + 1).map_or(&self.device, |x| &x.name);
@@ -151,6 +160,9 @@ impl Topology {
             }
             let at = levels.iter().position(|l| l.name == x.within).ok_or_else(|| format!("no level {}: {x}", x.within))?;
             let up = &mut levels[at];
+            if up.shape != Shape::Switch {
+                return Err(format!("{} is joined without a switch ({}), and a level cannot be inserted into it yet: {x}", x.within, up.shape.word().unwrap_or_default()));
+            }
             if up.sub != x.sub {
                 return Err(format!("directly below {} is {}: {x}", x.within, up.sub));
             }
@@ -160,7 +172,7 @@ impl Topology {
             up.count /= x.count;
             up.sub = x.name.clone();
             let link = x.link.clone().unwrap_or_else(|| up.link.clone());
-            let new = GraphLevel { name: x.name.clone(), sub: x.sub.clone(), count: x.count, link, inherited: x.link.is_none() };
+            let new = GraphLevel { name: x.name.clone(), sub: x.sub.clone(), count: x.count, link, inherited: x.link.is_none(), shape: Shape::Switch };
             levels.insert(at + 1, new);
         }
         for (i, o) in self.overrides.iter().enumerate() {
@@ -168,6 +180,9 @@ impl Topology {
             // if an inserted level and an overridden group overlap, it is not defined which count wins
             if self.inserts.iter().any(|x| x.within == o.name || x.name == o.name) {
                 return Err(format!("an inserted level cannot be overridden: {o}"));
+            }
+            if l.shape != Shape::Switch {
+                return Err(format!("{} is joined without a switch, and a group of it cannot be different yet: {o}", o.name));
             }
             if l.sub != o.sub {
                 return Err(format!("directly below {} is {}: {o}", o.name, l.sub));
@@ -185,21 +200,34 @@ impl Topology {
         let depth = tree.levels.len();
         g.elements = tree.addrs[depth].iter().map(|a| (tree.id(&self.device, depth, a), device_kind.clone())).collect();
         for (i, l) in tree.levels.iter().enumerate().filter(|(_, l)| !l.inherited) {
+            if l.shape != Shape::Switch {
+                self.joined(tree, i, g);
+                continue;
+            }
             for a in &tree.addrs[i] {
                 let link = tree.link(i, a);
                 let switch = tree.id(&self.device, i, a);
                 g.elements.push((switch.clone(), link.kind.clone()));
                 // skip levels without a switch of their own and link to what is below
-                let (mut below, mut j) = (vec![a.clone()], i);
-                loop {
-                    below = below.iter().flat_map(|b| tree.members(j, b)).collect();
-                    j += 1;
-                    if !tree.levels.get(j).is_some_and(|l| l.inherited) {
-                        break;
-                    }
-                }
+                let (below, j) = tree.below(i, vec![a.clone()]);
                 for b in below {
                     g.edges.push(GraphEdge { a: tree.id(&self.device, j, &b), b: switch.clone(), link: link.clone(), level: Some(l.name.clone()) });
+                }
+            }
+        }
+    }
+
+    /// The links of a level without a switch: between members, device by device.
+    fn joined(&self, tree: &Tree, i: usize, g: &mut Graph) {
+        let l = &tree.levels[i];
+        let depth = tree.levels.len();
+        for a in &tree.addrs[i] {
+            let members = tree.members(i, a);
+            // the devices of a member, in the order of their numbers
+            let devices: Vec<Vec<Addr>> = members.iter().map(|m| tree.devices(i + 1, m)).collect();
+            for (x, y) in l.shape.pairs(members.len()) {
+                for (p, q) in devices[x].iter().zip(&devices[y]) {
+                    g.edges.push(GraphEdge { a: tree.id(&self.device, depth, p), b: tree.id(&self.device, depth, q), link: l.link.clone(), level: Some(l.name.clone()) });
                 }
             }
         }
@@ -278,6 +306,22 @@ impl Topology {
             }
         }
         g.edges.extend(new);
+        self.not_even(tree, g)
+    }
+
+    /// Links between devices that take the place of the links of a level and have the same kind: the IR could not tell them from
+    /// links that join the level evenly, so a ring would be read as a switch.
+    fn not_even(&self, tree: &Tree, g: &Graph) -> Result<(), String> {
+        let device = binary(&self.device);
+        for e in self.edges.iter().filter(|e| e.a.base == device && e.b.base == device) {
+            let Some(l) = tree.levels.iter().find(|l| l.link.kind == e.link.kind && g.replaced.contains(&l.name)) else { continue };
+            let line = LevelLine { name: l.name.clone(), sub: l.sub.clone(), count: l.count, link: l.link.clone(), shape: Shape::Ring };
+            return Err(format!(
+                "{e} joins devices with {}, the links of level {} that are replaced, so it could not be told from links that join all of them evenly. \
+                 If the devices of a {} are joined in a ring, a line or all with all, write ring, line or full at the end of the level line, as in '{line}', and leave out these edge lines",
+                e.link.kind, l.name, l.name
+            ));
+        }
         Ok(())
     }
 }
@@ -336,6 +380,27 @@ impl<'a> Tree<'a> {
 
     fn link(&self, i: usize, a: &Addr) -> &'a Link {
         self.over(i, a).map_or(&self.levels[i].link, |o| &o.link)
+    }
+
+    /// The groups below `from` at depth `i` that have a switch, or the devices; and their depth.
+    fn below(&self, i: usize, from: Vec<Addr>) -> (Vec<Addr>, usize) {
+        let (mut below, mut j) = (from, i);
+        loop {
+            below = below.iter().flat_map(|b| self.members(j, b)).collect();
+            j += 1;
+            if !self.levels.get(j).is_some_and(|l| !l.switched()) {
+                return (below, j);
+            }
+        }
+    }
+
+    /// All devices in group `a` at depth `i`.
+    fn devices(&self, i: usize, a: &Addr) -> Vec<Addr> {
+        let mut all = vec![a.clone()];
+        for j in i..self.levels.len() {
+            all = all.iter().flat_map(|b| self.members(j, b)).collect();
+        }
+        all
     }
 
     /// What group `a` at depth `i` contains.

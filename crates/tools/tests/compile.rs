@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use std::path::Path;
+use test_case::test_case;
 use std::process::Command;
 
 const MODEL: &str = "f(x : {t:7, h:5}, w : {h, o:6}, v : {o, k:4}):
@@ -70,6 +71,21 @@ fn padding_of_the_result() {
 #[test]
 fn stages_of_a_sum() {
     check("stages", PAIRS, "  chip: h\n", &["nvlink:ar1: all_reduce u.p group=chip[{0 1}{2 3}]", "pcie:ar2: all_reduce u.p1 group=chip[{0 2}{1 3}]"]);
+}
+
+const RING: &str = "level core device\nlevel board = core × 4  wire bw=100  ring\n";
+const GRID: &str = "level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  line\n";
+
+/// Levels joined without a switch, alone and with others: a 4×4 grid is a ring in every row and a line through every column.
+#[test_case("ring", RING, "  core: h\n", &["wire:ar1: all_reduce u.p group=core op=sum"]; "ring")]
+#[test_case("ring-2", "level core device\nlevel pair = core × 2  wire  ring\n", "  core: k\n", &["wire:ag1: all_gather"]; "ring of 2")]
+#[test_case("line-1", "level core device\nlevel one = core × 1  wire  line\n", "  core: h\n", &["matmul x[t, h], w[h, o] contract=h → u : {t:7, o:6} f64 ^"]; "line of 1")]
+#[test_case("full", "level core device\nlevel board = core × 3  wire bw=100  full\n", "  core: h\n", &["h:5▹6{0}/core", "wire:ar1"]; "full")]
+#[test_case("grid", GRID, "  core: h\n  row: o\n", &["wire:ar1: all_reduce u.p group=core", "o:6▹8{0}/row"]; "grid")]
+#[test_case("grid-both", GRID, "  row,core: t\n", &["group=core axis=t", "group=row axis=t"]; "both directions of a grid")]
+#[test_case("mixed", "level core device\nlevel quad = core × 2  wire bw=100  full\nlevel box = quad × 2  bus bw=10\n", "  quad: o\n  core: k\n", &["bus:ar1: all_reduce", "wire:ag1"]; "with a switch above")]
+fn links_without_a_switch(name: &str, topology: &str, lines: &str, has: &[&str]) {
+    check(name, topology, lines, has);
 }
 
 /// The compiler divides `rmsnorm` into a sum of squares, reductions, and the rest.

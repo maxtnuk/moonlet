@@ -2,6 +2,7 @@
 
 mod common;
 
+use test_case::test_case;
 use common::{system, valid};
 use moonlet::verify::*;
 use moonlet::*;
@@ -229,6 +230,57 @@ fn graph_follows_overrides_and_inserts() {
     assert_eq!(thin.levels.iter().map(|l| (l.sub.as_str(), l.count)).collect::<Vec<_>>(), [("node", 2), ("pair", 2), ("chip", 2)]);
     let own = g("insert pair = chip × 2 in node  line bw=900\n");
     assert_eq!((own.elements.len(), own.edges.iter().filter(|e| e.level.as_ref().is_some_and(|l| l.as_str() == "node")).count()), (plain.elements.len() + 4, 4));
+}
+
+/// The links of a level without a switch.
+#[test_case("ring", 4, "0-1 1-2 2-3 3-0"; "ring of 4")]
+#[test_case("ring", 2, "0-1"; "ring of 2 has one link")]
+#[test_case("ring", 1, ""; "ring of 1")]
+#[test_case("line", 4, "0-1 1-2 2-3"; "line of 4")]
+#[test_case("line", 2, "0-1"; "line of 2")]
+#[test_case("line", 1, ""; "line of 1")]
+#[test_case("full", 4, "0-1 0-2 0-3 1-2 1-3 2-3"; "full of 4")]
+#[test_case("full", 2, "0-1"; "full of 2")]
+#[test_case("full", 1, ""; "full of 1")]
+fn members_joined_without_a_switch(shape: &str, n: usize, want: &str) {
+    let text = format!("level core device\nlevel board = core × {n}  wire bw=100  {shape}\n");
+    let t = Topology::parse("x", &text).unwrap();
+    assert_eq!(t.to_string(), text);
+    let g = t.graph().unwrap();
+    let number = |e: &topology::ElementId| e.index[0].to_string();
+    assert_eq!(g.edges.iter().map(|e| format!("{}-{}", number(&e.a), number(&e.b))).collect::<Vec<_>>().join(" "), want);
+    // no switch
+    assert_eq!(g.elements.len(), n);
+}
+
+/// A grid as a level for each direction, and levels with and without a switch together.
+#[test]
+fn graph_joins_members_without_a_switch() {
+    let g = |text: &str| Topology::parse("x", text).unwrap().graph().unwrap();
+    // 4×4: a ring through the cores at the same place of every row (the outer level comes first), and a ring in every row
+    let grid = "level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  ring\n";
+    let t = g(grid);
+    assert_eq!((t.elements.len(), t.edges.len()), (16, 32));
+    assert_eq!(format!("{}-{} {}-{}", t.edges[0].a, t.edges[0].b, t.edges[31].a, t.edges[31].b), "core[0,0]-core[1,0] core[3,3]-core[3,0]");
+    // a switch above a ring links to its devices
+    let quads = g("level core device\nlevel quad = core × 4  wire bw=30  full\nlevel server = quad × 2  pcie bw=32\n");
+    assert_eq!((quads.elements.len(), quads.edges.len()), (9, 20));
+    let t = Topology::parse("x", &format!("# torus\n{}", grid.replace("  ring", " ring"))).unwrap();
+    assert_eq!(t.to_string(), grid);
+    // a ring above a switch: the devices at the same place of each group are joined
+    let boards = g("level core device\nlevel board = core × 2  bus bw=10\nlevel rack = board × 3  wire bw=100  ring\n");
+    let wires: Vec<_> = boards.edges.iter().filter(|e| e.link.kind.as_str() == "wire").map(|e| format!("{}-{}", e.a, e.b)).collect();
+    assert_eq!(wires, ["core[0,0]-core[1,0]", "core[0,1]-core[1,1]", "core[1,0]-core[2,0]", "core[1,1]-core[2,1]", "core[2,0]-core[0,0]", "core[2,1]-core[0,1]"]);
+    assert_eq!(boards.elements.len(), 6 + 3);
+}
+
+#[test_case("insert h = chip × 2 in x\n", "x is joined without a switch (ring), and a level cannot be inserted into it yet"; "insert")]
+#[test_case("level x[1] = chip × 4  l bw=1\n", "x is joined without a switch, and a group of it cannot be different yet"; "override")]
+#[test_case("edge chip[0, 0] — chip[0, 1]  m bw=1  replace y\n", "joins devices with m, the links of level y that are replaced"; "edge of the same kind")]
+fn shapes_that_are_refused(more: &str, why: &str) {
+    let text = format!("level chip device\nlevel x = chip × 4  l bw=1  ring\nlevel y = x × 2  m\n{more}");
+    let e = Topology::parse("x", &text).unwrap_err();
+    assert!(e.reason.contains(why), "{e}");
 }
 
 #[test]

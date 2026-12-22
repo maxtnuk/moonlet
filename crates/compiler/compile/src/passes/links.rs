@@ -261,12 +261,26 @@ mod tests {
     }
 
     #[test]
+    fn links_without_a_switch() {
+        // links between devices with the kind of the level that they replace could be read as joining it evenly
+        let edge = Topology::parse("t", "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  pcie bw=64  replace node\n").unwrap_err();
+        assert!(edge.reason.contains("write ring, line or full at the end of the level line, as in 'level node = chip × 4  pcie bw=64  ring'"), "{edge}");
+        assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\n"), ["wire bw=100"]);
+        assert_eq!(links("level core device\nlevel row = core × 4  wire bw=100  ring\nlevel grid = row × 4  wire bw=100  line\n"), ["wire bw=100", "wire bw=100"]);
+        // a slower switch for all of them changes nothing
+        assert_eq!(links("level core device\nlevel board = core × 4  wire bw=100  ring\nelement s[0] pciesw\nedge core[c] — s[0]  pcie bw=20\n"), ["wire bw=100"]);
+        // faster pairs in a ring of 8: the second stage goes over the ring
+        let pairs: String = (0..4).map(|k| format!("edge core[{}] — core[{}]  fast bw=400\n", 2 * k, 2 * k + 1)).collect();
+        let ring = format!("level core device\nlevel board = core × 8  wire bw=100  ring\n{pairs}");
+        assert_eq!(links(&ring), ["wire bw=100; a sum over all of it in 2 stages: fast bw=400 {0 1}{2 3}{4 5}{6 7}, then wire bw=100 {0 2 4 6}{1 3 5 7}"]);
+    }
+
+    #[test]
     fn links_that_do_not_fit() {
         let four = "level chip device\nlevel node = chip × 4  pcie bw=64\n";
         let why = |more: &str| links(&format!("{four}{more}")).remove(0);
         assert!(why("edge chip[0] — chip[1]  nvlink bw=900\n").contains("parts of different sizes (2, 1, 1)"));
         assert!(why("edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  fiber bw=900\n").contains("several kinds of links have bw=900"));
-        assert!(why("edge chip[0] — chip[1]  pcie bw=64  replace node\n").contains("the links do not join all of them"));
         let ring = "edge chip[0] — chip[1]  ring bw=9  replace node\nedge chip[1] — chip[2]  ring bw=9\nedge chip[2] — chip[3]  ring bw=9\n";
         assert!(why(ring).contains("its links, pcie, are replaced"));
         let two = "level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n";

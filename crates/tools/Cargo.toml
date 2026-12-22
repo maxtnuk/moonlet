@@ -22,6 +22,7 @@ moonlet-compile.workspace = true
 
 [dev-dependencies]
 moonlet-tcp.workspace = true
+test-case = "3.3"
 
 [[bin]]
 name = "moonlet"
