@@ -144,20 +144,6 @@ fn a_norm_over_a_split_axis() {
     }
 }
 
-/// The commands of the README, with the files that come with it.
-#[test]
-fn the_example_of_the_readme_runs() {
-    let _g = alone();
-    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let dir = folder("run-readme");
-    let parts = split(&dir, &std::fs::read_to_string(examples.join("matmul-2-chips.ir")).unwrap());
-    let (inputs, out) = (examples.join("matmul-2-chips.inputs"), dir.join("out"));
-    let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&out)]);
-    assert_eq!((code, err.as_str()), (0, ""));
-    let matrices = [("x", [8, 4]), ("W", [4, 16])].map(|(n, shape)| (n.to_string(), npy::read(&inputs.join(format!("{n}.npy")), &shape).unwrap()));
-    compare(&npy::read(&out.join("y.npy"), &[8, 16]).unwrap(), &matrices, &["x", "W"]).unwrap();
-}
-
 /// Without the launcher: each device is started by hand with the address where they meet.
 #[test]
 fn devices_can_be_started_one_by_one() {

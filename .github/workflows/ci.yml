@@ -48,6 +48,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      # some commands of the documents look at results with it
+      - run: sudo apt-get update && sudo apt-get install -y python3-numpy
       - run: cargo nextest run --workspace --locked --profile ci
       # nextest does not run the examples in the documentation
       - run: cargo test --workspace --locked --doc

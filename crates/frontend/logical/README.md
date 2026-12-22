@@ -8,7 +8,8 @@ It does not place anything itself yet, and it executes nothing.
 
 A file has three kinds of things: sizes (`dim`), groups of weights (`params`), and functions. This is all of [`examples/mlp.logical.moonlet`](examples/mlp.logical.moonlet):
 
-```text
+```console
+$ cat examples/mlp.logical.moonlet
 dim tok:8, hidden:4, ffn:16
 
 params Mlp:
