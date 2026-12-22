@@ -58,7 +58,7 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, String> {
 /// Reads and verifies a system. An error if it cannot be split.
 pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), String> {
     let system = SystemFile::parse_with(SYSTEM, text, known).map_err(|e| e.to_string())?;
-    let report = verify_file(&system)?;
+    let report = verify_file(&system).map_err(|e| e.to_string())?;
     if let Some(v) = report.violations.first() {
         return Err(format!("{SYSTEM} has {} violations; the first is {v}", report.violations.len()));
     }

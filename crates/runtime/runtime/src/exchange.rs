@@ -55,14 +55,14 @@ impl Exchange for AllReduce {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(), // a device that a stage does not list keeps its value
-            _ => net.all_reduce(&m.call, m.op.reduce_op()?, inputs[0])?,
+            _ => net.all_reduce(&m.call, m.op.reduce_op().map_err(|e| e.to_string())?, inputs[0])?,
         }])
     }
 }
 
 impl Exchange for AllGather {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
-        let (axis, order) = (m.axis(m.op.axis("axis")?)?, m.op.order().ok_or("no order=")?);
+        let (axis, order) = (m.axis(m.op.axis("axis").map_err(|e| e.to_string())?)?, m.op.order().ok_or("no order=")?);
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(),
             _ => net.all_gather(&m.call, axis, order, inputs[0])?,

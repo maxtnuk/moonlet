@@ -87,7 +87,7 @@ impl DeviceProgram {
                 let mut line = c.next()?;
                 while !line.is_empty() {
                     if !defines(line, &mut ops, known)? {
-                        splits.push(line.parse()?);
+                        splits.push(line.parse().map_err(|e: ParseReason| e.to_string())?);
                     }
                     line = c.next()?;
                 }
@@ -98,7 +98,7 @@ impl DeviceProgram {
             while let Ok(line) = c.next() {
                 let line = line.strip_prefix("  ").ok_or("expected a line indented by two spaces")?;
                 match line.strip_prefix("return ") {
-                    Some(v) => returns = Some(v.parse()?),
+                    Some(v) => returns = Some(v.parse().map_err(|e: ParseReason| e.to_string())?),
                     None => steps.push(step(line, section.as_ref(), &ops, known)?),
                 }
             }
@@ -232,13 +232,13 @@ impl std::str::FromStr for Step {
 /// Whether a line is the definition of an instruction, which is then added to `ops`.
 fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Result<bool, String> {
     let Some(def) = line.strip_prefix("op ") else { return Ok(false) };
-    known.declare(ops, OpDef::read_with(def, known)?)?;
+    known.declare(ops, OpDef::read_with(def, known).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 fn own_step(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, String> {
     let receives = line.split_once(": ").is_some_and(|(_, op)| op.starts_with("recv "));
-    let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }?;
+    let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }.map_err(|e| e.to_string())?;
     Ok(Step { section: None, placed, receives })
 }
 
@@ -375,7 +375,7 @@ impl<'a> Cursor<'a> {
 
 /// Reads with `item`, which may be lenient about spacing, and then compares with the canonical text.
 fn read<T: Display>(file: &str, text: &str, item: impl FnOnce(&mut Cursor) -> Result<T, String>) -> Result<T, ParseError> {
-    let fail = |line, reason| ParseError { file: file.to_string(), line, column: 0, reason, rule: None };
+    let fail = |line, reason| ParseError { file: file.to_string(), line, column: 0, reason: ParseReason::Form(reason), rule: None };
     let mut c = Cursor { lines: text.lines(), at: 0 };
     let x = item(&mut c).map_err(|e| fail(c.at, e))?;
     let canonical = x.to_string();

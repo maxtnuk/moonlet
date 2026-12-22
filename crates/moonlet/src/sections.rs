@@ -4,13 +4,13 @@
 //! covers both: such a file is a [`SystemFile`] with one [`Section`] that has no [`Head`]. So code that knows only `System` keeps
 //! working, and refuses the new files with an error instead of misreading them.
 
+use crate::error::{GroupError, ParseError};
 use crate::ops::{self, Instructions, Kind, OpDef};
 use crate::print::list;
 use crate::system::{order, write_file, Part, Program, Reader, System};
 use crate::topology::{ElementId, Topology};
 use crate::types::*;
 use crate::verify::Levels;
-use crate::ParseError;
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
@@ -135,14 +135,14 @@ impl Section {
 
 impl Group {
     /// `Err` says why the topology does not have these devices, or that they are not supported yet (GR2).
-    pub fn devices(&self, t: &Topology) -> Result<Devices, String> {
+    pub fn devices(&self, t: &Topology) -> Result<Devices, GroupError> {
         let (all, graph) = (t.levels()?, t.graph()?);
         let first = self.kind == t.device;
         if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && (l.count != o.count || l.link.kind != o.link.kind))) {
-            return Err(format!("named programs are not supported yet if groups of one level differ in size or link: level {o}"));
+            return Err(GroupError::Uneven { line: o.to_string() });
         }
         if let Some(l) = graph.levels.iter().find(|l| l.inherited) {
-            return Err(format!("named programs are not supported yet if a level has no links of its own: {}", l.sub));
+            return Err(GroupError::Inherited { level: l.sub.clone() });
         }
         // the devices of the level lines come first, before all switches
         let have: HashSet<&ElementId> = match first {
@@ -150,11 +150,11 @@ impl Group {
             false => graph.elements.iter().filter(|(e, k)| e.base.as_str() == self.kind.as_str() && k.as_str() == "device").map(|(e, _)| e).collect(),
         };
         let Some(numbers) = have.iter().next().map(|e| e.index.len()) else {
-            return Err(format!("{} is not a kind of device; the topology says so with 'element {}[…] device'", self.kind, self.kind));
+            return Err(GroupError::NotDevices { kind: self.kind.clone() });
         };
         let depth = all.levels.len();
         if self.index.len() != numbers || numbers > depth {
-            return Err(format!("a {} has {numbers} numbers, at most {depth} are supported, found {}: {self}", self.kind, self.index.len()));
+            return Err(GroupError::Numbers { kind: self.kind.clone(), numbers, most: depth, found: self.index.len(), group: self.to_string() });
         }
         // The numbers have the names of the levels; the innermost one that of the kind. The links are those of the levels, which is
         // right only for the first kind. The verifier refuses communication within the others (MV5)
@@ -164,21 +164,21 @@ impl Group {
             l.name = self.kind.clone();
         }
         if levels.iter().enumerate().any(|(i, l)| levels[..i].iter().any(|k| k.name == l.name)) {
-            return Err(format!("the kind {} has the name of a level", self.kind));
+            return Err(GroupError::NameOfLevel { kind: self.kind.clone() });
         }
         let mut addresses = vec![vec![]];
         for (at, s) in self.index.iter().enumerate() {
             let (lo, hi) = s.ends();
             let last = have.iter().map(|e| e.index[at]).max().unwrap_or(0);
             if lo > hi || hi > last {
-                return Err(format!("{self} must be devices of the topology, where this number is at most {last}: {s}"));
+                return Err(GroupError::Outside { group: self.to_string(), last, numbers: s.to_string() });
             }
             addresses = addresses.into_iter().flat_map(|a: Vec<usize>| (lo..=hi).map(move |k| [&a[..], &[k]].concat())).collect();
         }
         let base = BinaryName::new(self.kind.as_str()).expect("a name is also a binary name");
         let elements: Vec<_> = addresses.into_iter().map(|index| ElementId { base: base.clone(), index }).collect();
         if let Some(e) = elements.iter().find(|e| !have.contains(e)) {
-            return Err(format!("{self} must be devices of the topology, which has no {e}"));
+            return Err(GroupError::NoElement { group: self.to_string(), element: e.clone() });
         }
         let coord = |(l, k): (&crate::verify::Level, &usize)| Coord { digit: Digit { level: l.name.clone(), part: None }, index: *k };
         let coords = elements.iter().map(|e| levels.iter().zip(&e.index).map(coord).collect()).collect();

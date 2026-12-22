@@ -205,7 +205,7 @@ impl Sealed for System {
     }
     /// The rules of the IR, and that its text can be read.
     fn verify(&self, cx: &Context) -> Result<(), String> {
-        let report = moonlet::verify::verify_system(self)?;
+        let report = moonlet::verify::verify_system(self).map_err(|e| e.to_string())?;
         if let Some(v) = report.violations.first() {
             let more = report.violations.len() - 1;
             return Err(format!("{v}{}", if more > 0 { format!(", and {more} more") } else { String::new() }));

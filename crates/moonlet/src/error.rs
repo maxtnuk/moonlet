@@ -1,0 +1,208 @@
+//! The errors of this crate. A variant stands for what a caller could do about it, and its text is for people.
+//!
+//! An error whose text already contains that of another one does not give it as its [`source`](std::error::Error::source), so a
+//! chain of errors never says anything twice.
+//!
+//! Broken rules are not errors but results: [`crate::verify::SystemFinding`].
+
+use crate::ops::{Attr, AttrKind};
+use crate::rule::Rule;
+use crate::system::Placed;
+use crate::topology::{ElementId, LevelLine};
+use crate::types::Name;
+use thiserror::Error;
+
+/// A read error: where, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{file}:{line}:{} {reason}", if *.column > 0 { format!("{}:", .column) } else { String::new() })]
+pub struct ParseError {
+    pub file: String,
+    /// From 1. 0 if no single line is to blame, for example when two lines of a topology do not fit together.
+    pub line: usize,
+    /// From 1, counted in characters. 0 if the error is about the whole line, or there is no line.
+    pub column: usize,
+    pub reason: ParseReason,
+    /// The rule of `SPEC.md` that is broken. `None` for text that no rule covers, such as device programs.
+    pub rule: Option<Rule>,
+}
+
+/// Why text cannot be read, without the place.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum ParseReason {
+    /// The text does not have the form that is expected at this place.
+    #[error("{0}")]
+    Form(String),
+    /// Another instruction comes first in canonical order. Printing the program puts them in order.
+    #[error("canonical order has {}:{} here (SPEC 1.2)", .want.binary, .want.instr.id)]
+    Order { want: Box<Placed> },
+    /// The line means the same as `want`, which is how it must be written.
+    #[error("the canonical form of this line is '{want}'")]
+    Spelling { want: String },
+    /// [`crate::System`] holds one unnamed program. [`crate::SystemFile`] can read this file.
+    #[error("the file has named programs; only a file with one unnamed program is supported here")]
+    NamedPrograms,
+    /// The text of an [`crate::OpDef`] that was read alone, and the column (from 1) of what is wrong.
+    #[error("'{text}' is not a definition: {reason} (column {column})")]
+    NotDefinition { text: String, column: usize, reason: Box<ParseReason> },
+    #[error(transparent)]
+    Decimal(#[from] DecimalError),
+    #[error(transparent)]
+    DType(#[from] DTypeError),
+    #[error(transparent)]
+    Op(#[from] OpError),
+    #[error(transparent)]
+    Definition(#[from] DefinitionError),
+    #[error(transparent)]
+    Topology(#[from] TopologyError),
+}
+
+/// Why text is not a [`crate::Decimal`]. `text` is shortened if it is long.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DecimalError {
+    #[error("expected a number that is at least 0, such as 1e-5 or 0.5, found '{text}'")]
+    Not { text: String },
+    #[error("number too small: {text} would be read as 0")]
+    TooSmall { text: String },
+    #[error("number too large: {text}")]
+    TooLarge { text: String },
+}
+
+/// Why an element type cannot be read, or put into a table.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum DTypeError {
+    /// The table does not have it. `known` are the names that it has.
+    #[error("unknown element type '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::dtype::register)")]
+    Unknown { name: String, known: String },
+    #[error("'{name}' cannot be the name of an element type")]
+    Name { name: String },
+    /// Its [`block`](crate::DType::block) is 0.
+    #[error("the groups of {name} have no cells")]
+    Empty { name: String },
+    /// It says that values can be added, but also that their cells share a scale.
+    #[error("cells of {name} share a scale, so two values cannot be added cell by cell")]
+    Adds { name: String },
+    /// The name is taken.
+    #[error("there is already another element type {name}")]
+    Other { name: String },
+}
+
+/// What is wrong with a line of an instruction, or with a question about its attributes.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum OpError {
+    /// The table of instructions does not have it.
+    #[error("unknown instruction '{name}'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)")]
+    Unknown { name: String },
+    #[error("operands or attributes do not fit the definition: {definition}")]
+    Misfit { definition: String },
+    #[error("{op} has no attribute '{key}'")]
+    NoAttribute { op: &'static str, key: String },
+    #[error("{op} has no op=")]
+    NoReduceOp { op: &'static str },
+    /// The instruction has no attribute with this name that can have this value.
+    #[error("{op} has no attribute '{key}' that can be {value}")]
+    CannotBe { op: &'static str, key: String, value: Box<Attr> },
+    /// The attribute is there, but it is not of the kind asked for.
+    #[error("{key}={value} is not {}", asked(*.want))]
+    Not { key: String, value: Box<Attr>, want: AttrKind },
+}
+
+fn asked(kind: AttrKind) -> &'static str {
+    match kind {
+        AttrKind::Axis => "one axis",
+        AttrKind::Axes => "a list of axes",
+        AttrKind::Number => "a number",
+        AttrKind::Decimal => "a decimal number",
+        AttrKind::NewAxis => "a new axis",
+        _ => "of the kind asked for",
+    }
+}
+
+/// Why an instruction cannot be defined, or put into a table.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum DefinitionError {
+    #[error("'{name}' cannot be the name of an instruction")]
+    Name { name: &'static str },
+    #[error("{name} must have operands and results")]
+    Empty { name: &'static str },
+    #[error("two attributes of {name} have the same name")]
+    SameAttributes { name: &'static str },
+    #[error("{name} cannot have an attribute of the kind {kind:?}, which only load, send and move have")]
+    Reserved { name: &'static str, kind: AttrKind },
+    /// The name is taken. `known` is what has it, and `code` whether that does more than its text says.
+    #[error("{name} already has another definition here: {known}{}", if *.code { ", with code" } else { "" })]
+    Other { name: &'static str, known: String, code: bool },
+    #[error("{name} is defined twice")]
+    Twice { name: &'static str },
+    #[error("{name} is not a compute instruction with a definition, so no file can define it")]
+    NotDefinable { name: &'static str },
+    /// The parts of the definition contradict each other. `key` is the axis, number or operand it is about; `*` for the other axes.
+    #[error("{reason}")]
+    Contradiction { key: String, reason: String },
+}
+
+/// Why the lines of a topology do not fit together, or do not have what is asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum TopologyError {
+    #[error("missing line 'level <name> device'")]
+    NoDevice,
+    #[error("no level groups the devices")]
+    NoLevels,
+    #[error("level {level} does not join the others in a single chain")]
+    NotChain { level: Name },
+    /// `left` is one of the level lines that remain.
+    #[error("no level groups {below}, but level lines remain: {left}")]
+    Ungrouped { below: Name, left: String },
+    #[error("two levels group {below}")]
+    GroupedTwice { below: Name },
+    /// `line` names a level that does not exist.
+    #[error("no level {level}: {line}")]
+    NoLevel { level: Name, line: String },
+    /// `line` does not fit the others.
+    #[error("{reason}: {line}")]
+    Line { reason: String, line: String },
+    #[error("element {element} appears twice")]
+    ElementTwice { element: ElementId },
+    #[error("link kind {kind} is also the name of an element")]
+    LinkIsElement { kind: String },
+    /// `edge` joins devices in the place of the links of a level, with the same kind. `line` is an example of how to write that
+    /// the devices of the level are joined evenly.
+    #[error(
+        "{edge} joins devices with {}, the links of level {} that are replaced, so it could not be told from links that join all of them evenly. \
+         If the devices of a {} are joined in a ring, a line or all with all, write ring, line or full at the end of the level line, as in '{line}', and leave out these edge lines",
+        .line.link.kind, .line.name, .line.name
+    )]
+    Uneven { edge: String, line: Box<LevelLine> },
+    /// No links connect the two elements.
+    #[error("no path from {from} to {to}")]
+    NoPath { from: String, to: String },
+}
+
+/// Why a [`crate::Group`] does not stand for devices of a topology.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum GroupError {
+    #[error(transparent)]
+    Topology(#[from] TopologyError),
+    /// Not supported yet.
+    #[error("named programs are not supported yet if groups of one level differ in size or link: level {line}")]
+    Uneven { line: String },
+    /// Not supported yet.
+    #[error("named programs are not supported yet if a level has no links of its own: {level}")]
+    Inherited { level: Name },
+    #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
+    NotDevices { kind: Name },
+    #[error("a {kind} has {numbers} numbers, at most {most} are supported, found {found}: {group}")]
+    Numbers { kind: Name, numbers: usize, most: usize, found: usize, group: String },
+    #[error("the kind {kind} has the name of a level")]
+    NameOfLevel { kind: Name },
+    /// `last` is the largest number that the topology has at the place of `numbers`.
+    #[error("{group} must be devices of the topology, where this number is at most {last}: {numbers}")]
+    Outside { group: String, last: usize, numbers: String },
+    #[error("{group} must be devices of the topology, which has no {element}")]
+    NoElement { group: String, element: ElementId },
+}

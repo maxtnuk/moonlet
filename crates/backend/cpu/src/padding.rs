@@ -5,14 +5,14 @@ use moonlet_runtime::{Compute, Tensor};
 use std::ops::Range;
 
 pub(crate) fn pad(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
-    let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), c.op.number("value")? as f64);
+    let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), c.op.number("value").map_err(|e| e.to_string())? as f64);
     let cells = inputs[0].block(&pad_cells(c, inputs[0].shape())?);
     y.put(&vec![0; cells.shape().len()], &cells);
     Ok(vec![y])
 }
 
 pub(crate) fn trim(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
-    Ok(vec![inputs[0].block(&trim_cells(c, c.op.axis("axis")?, inputs[0].shape()))])
+    Ok(vec![inputs[0].block(&trim_cells(c, c.op.axis("axis").map_err(|e| e.to_string())?, inputs[0].shape()))])
 }
 
 /// The cells of a local piece with the shape `local` that `pad` copies to the start of its result; the rest is filled.

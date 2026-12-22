@@ -2,6 +2,7 @@
 //!
 //! The text of this line is defined only in this file. To change it, change [`Split::starts`], [`Split::parse`] and `Display`.
 
+use crate::error::ParseReason;
 use crate::parse::{digit, list, name, not, read, text, Res};
 use crate::rule::Rule;
 use crate::types::*;
@@ -42,8 +43,8 @@ impl Split {
 }
 
 impl std::str::FromStr for Split {
-    type Err = String;
-    fn from_str(line: &str) -> Result<Split, String> {
+    type Err = ParseReason;
+    fn from_str(line: &str) -> Result<Split, ParseReason> {
         read(line, Split::parse).map_err(|e| e.reason)
     }
 }

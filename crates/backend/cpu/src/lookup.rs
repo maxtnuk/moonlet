@@ -24,7 +24,7 @@ pub struct Lookup {
 
 /// The loops of `lookup`.
 pub fn rows(c: &Compute) -> Result<Lookup, String> {
-    let axis = c.op.axis("axis")?;
+    let axis = c.op.axis("axis").map_err(|e| e.to_string())?;
     let (table, ids) = (reads(c, 0)?, reads(c, 1)?);
     let (Some(held), Some(size)) = (table.iter().find(|a| a.name == *axis), c.inputs[0].ty.axes.iter().find(|a| a.name == *axis).map(|a| a.size)) else {
         return Err(format!("the table has no axis {axis}"));

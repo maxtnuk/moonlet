@@ -32,7 +32,7 @@ impl Pass for Lower {
 
     fn run(&self, cx: &Context, ir: Divided) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
         let wrong = |e: String| vec![Problem::error(Pos::NONE, e).into()];
-        let levels = cx.topology.levels().map_err(wrong)?;
+        let levels = cx.topology.levels().map_err(|e| wrong(e.to_string()))?;
         let maker = Maker { cx, ir: &ir, levels: &levels };
         let ids: Vec<FunctionId> = ir.bodies.ids().collect();
         let mut templates = Table::new();
@@ -70,7 +70,7 @@ fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, Stri
             continue;
         }
         if let Some(d) = def.definition() {
-            known.declare(&mut all, d.clone())?;
+            known.declare(&mut all, d.clone()).map_err(|e| e.to_string())?;
         }
     }
     all.sort_by_key(|d| d.name());

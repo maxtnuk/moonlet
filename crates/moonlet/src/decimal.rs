@@ -1,5 +1,6 @@
 //! Numbers that need not be whole, such as that of `eps=1e-5`.
 
+use crate::error::DecimalError;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
@@ -47,17 +48,17 @@ impl fmt::Display for Decimal {
 
 /// Digits, `.` and more digits, and an exponent. The last two can be left out.
 impl FromStr for Decimal {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Decimal, String> {
+    type Err = DecimalError;
+    fn from_str(s: &str) -> Result<Decimal, DecimalError> {
         let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
         let (number, exponent) = s.split_once(['e', 'E']).map_or((s, None), |(n, e)| (n, Some(e)));
         let (whole, part) = number.split_once('.').map_or((number, None), |(w, p)| (w, Some(p)));
         let good = digits(whole) && part.is_none_or(digits) && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
         let shown = || if s.chars().count() > 40 { s.chars().take(40).chain(['…']).collect() } else { s.to_string() };
-        let n = s.parse::<f64>().ok().filter(|_| good).ok_or_else(|| format!("expected a number that is at least 0, such as 1e-5 or 0.5, found '{}'", shown()))?;
+        let n = s.parse::<f64>().ok().filter(|_| good).ok_or_else(|| DecimalError::Not { text: shown() })?;
         if n == 0.0 && number.bytes().any(|b| matches!(b, b'1'..=b'9')) {
-            return Err(format!("number too small: {} would be read as 0", shown()));
+            return Err(DecimalError::TooSmall { text: shown() });
         }
-        Decimal::new(n).ok_or_else(|| format!("number too large: {}", shown()))
+        Decimal::new(n).ok_or_else(|| DecimalError::TooLarge { text: shown() })
     }
 }

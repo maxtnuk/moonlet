@@ -295,14 +295,14 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
 
     pub(crate) fn all_reduce(&mut self, s: &Step) -> Result<(), String> {
         let (op, (id, y, shape)) = (&s.placed.instr.op, self.site(s)?);
-        let (x, ReduceOp::Sum) = (&op.operands()[0].value, op.reduce_op()?);
+        let (x, ReduceOp::Sum) = (&op.operands()[0].value, op.reduce_op().map_err(|e| e.to_string())?);
         fits(&id, &self.shape_of(x)?, &shape)?;
         self.collective(s, x, &y, |call, x| format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"))
     }
 
     pub(crate) fn all_gather(&mut self, s: &Step) -> Result<(), String> {
         let (op, (id, y, shape)) = (&s.placed.instr.op, self.site(s)?);
-        let (x, axis, order) = (&op.operands()[0].value, op.axis("axis")?, op.order().ok_or("no order=")?);
+        let (x, axis, order) = (&op.operands()[0].value, op.axis("axis").map_err(|e| e.to_string())?, op.order().ok_or("no order=")?);
         let k = s.placed.instr.out.ty.axes.iter().position(|a| a.name == *axis).ok_or_else(|| format!("no axis {axis}"))?;
         let mut made = self.shape_of(x)?;
         made[k] *= order.len();
@@ -433,14 +433,14 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         let (_, y, shape) = self.site(s)?;
         let (x, from) = (&c.operands()[0].value, self.shape_of(&c.operands()[0].value)?);
         let cells = self.cases(|d| pad_cells(&Compute::new(self.program, s, d)?, &from))?;
-        self.copy(x, &from, &y, &shape, &cells, &format!("{:?}", c.number("value")? as f64));
+        self.copy(x, &from, &y, &shape, &cells, &format!("{:?}", c.number("value").map_err(|e| e.to_string())? as f64));
         Ok(())
     }
 
     pub(crate) fn trim(&mut self, s: &Step) -> Result<(), String> {
         let Some(c) = s.placed.instr.op.computes("trim") else { return Err("not a trim".to_string()) };
         let (id, y, shape) = self.site(s)?;
-        let (x, axis, from) = (&c.operands()[0].value, c.axis("axis")?, self.shape_of(&c.operands()[0].value)?);
+        let (x, axis, from) = (&c.operands()[0].value, c.axis("axis").map_err(|e| e.to_string())?, self.shape_of(&c.operands()[0].value)?);
         let cells = self.cases(|d| Ok(trim_cells(&Compute::new(self.program, s, d)?, axis, &from)))?;
         cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;
         self.copy(x, &from, &y, &shape, &cells, "0.0");

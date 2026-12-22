@@ -87,7 +87,7 @@ fn types_are_read_and_written() {
 fn a_type_without_a_known_format_is_an_error() {
     let error = |ty: &str| {
         let e = System::parse_with("t", &format!("{TOP}program\n  chip:ld1: load x ← ext → x : {ty}\n  return x\n"), &known()).unwrap_err();
-        (e.rule.unwrap().to_string(), e.column, e.reason)
+        (e.rule.unwrap().to_string(), e.column, e.reason.to_string())
     };
     let missing = "missing the element type after the axes; add it, for example '{tok:8} f32'";
     for ty in ["{tok:8}", "{tok:8} ^", "{tok:8} +chip", "{tok:8} @node:0", "{tok:8}  after(chip:a)", "{tok:8}, y : {tok:8} f32"] {
@@ -230,11 +230,11 @@ fn definitions_of_a_file() {
 /// The format of a result in an `op` line is one of the table, and one that can be added.
 #[test]
 fn formats_in_a_definition() {
-    let e = |def: &str| moonlet::OpDef::read_with(def, &known()).unwrap_err();
+    let e = |def: &str| moonlet::OpDef::read_with(def, &known()).unwrap_err().to_string();
     assert!(e("double x{*} → {*} four").contains("must have an element type whose values can be added, but this result is four"));
     assert!(e("double x{*} → {*} five").contains("unknown element type 'five'; there are bf16, both, f16"));
     let mut table = known();
-    assert!(table.dtypes_mut().add(Shared { name: "whole", block: 4, whole: false }).unwrap_err().contains("cannot be the name"));
+    assert!(table.dtypes_mut().add(Shared { name: "whole", block: 4, whole: false }).unwrap_err().to_string().contains("cannot be the name"));
 }
 
 /// DT5 for a `move`, whose input is in another program.
@@ -259,10 +259,10 @@ fn tables() {
     let four = |block| Shared { name: "four", block, whole: false };
     all.add(four(4)).unwrap();
     all.add(four(4)).unwrap();
-    assert_eq!(all.add(four(8)).unwrap_err(), "there is already another element type four");
-    assert_eq!(all.add(Shared { name: "f32", block: 1, whole: true }).unwrap_err(), "there is already another element type f32");
-    assert!(all.add(Shared { name: "a b", block: 1, whole: true }).unwrap_err().contains("cannot be the name"));
-    assert!(all.add(four(0)).unwrap_err().contains("have no cells"));
+    assert_eq!(all.add(four(8)).unwrap_err().to_string(), "there is already another element type four");
+    assert_eq!(all.add(Shared { name: "f32", block: 1, whole: true }).unwrap_err().to_string(), "there is already another element type f32");
+    assert!(all.add(Shared { name: "a b", block: 1, whole: true }).unwrap_err().to_string().contains("cannot be the name"));
+    assert!(all.add(four(0)).unwrap_err().to_string().contains("have no cells"));
 
     /// Says that it can be added, but its cells share a scale.
     struct Adds;
@@ -283,10 +283,10 @@ fn tables() {
             Precision::Whole
         }
     }
-    assert_eq!(all.add(Adds).unwrap_err(), "cells of adds share a scale, so two values cannot be added cell by cell");
+    assert_eq!(all.add(Adds).unwrap_err().to_string(), "cells of adds share a scale, so two values cannot be added cell by cell");
 
     // the default table is the one of functions that take none
-    assert!("{h:4} registered(h)".parse::<Type>().unwrap_err().starts_with("unknown element type"));
+    assert!("{h:4} registered(h)".parse::<Type>().unwrap_err().to_string().starts_with("unknown element type"));
     dtype::register(Shared { name: "registered", block: 4, whole: false }).unwrap();
     assert_eq!("{h:4} registered(h)".parse::<Type>().unwrap().to_string(), "{h:4} registered(h)");
 }

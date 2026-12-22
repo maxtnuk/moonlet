@@ -224,7 +224,7 @@ impl Maker<'_> {
 
 pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, String> {
     let def = known.find(name).ok_or_else(|| format!("there is no instruction {name}"))?;
-    Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)
+    Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs).map_err(|e| e.to_string())
 }
 
 /// One axis that gets padding.

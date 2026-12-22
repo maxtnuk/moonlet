@@ -51,7 +51,7 @@ impl<'a> Emit<'a> {
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), String> {
         let op = &s.placed.instr.op;
-        let (n, eps) = (op.number("n")? as f64, op.decimal("eps")?);
+        let (n, eps) = (op.number("n").map_err(|e| e.to_string())? as f64, op.decimal("eps").map_err(|e| e.to_string())?);
         self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {eps:?}).sqrt();"))
     }
 
@@ -66,7 +66,7 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), String> {
-        let eps = s.placed.instr.op.decimal("eps")?;
+        let eps = s.placed.instr.op.decimal("eps").map_err(|e| e.to_string())?;
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is a number on all devices

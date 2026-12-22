@@ -59,6 +59,7 @@
 
 mod decimal;
 pub mod dtype;
+pub mod error;
 pub mod ops;
 pub mod parse;
 pub mod print;
@@ -72,7 +73,7 @@ pub mod verify;
 pub use decimal::Decimal;
 pub use dtype::{DType, Elem};
 pub use ops::{Attr, Op, OpDef};
-pub use parse::ParseError;
+pub use error::{ParseError, ParseReason};
 pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use system::{Placed, Program, Split, System};
 pub use topology::Topology;

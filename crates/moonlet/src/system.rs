@@ -8,8 +8,9 @@ mod split;
 
 pub use split::Split;
 
+use crate::error::{ParseError, ParseReason, TopologyError};
 use crate::ops::{self, Instructions, OpDef};
-use crate::parse::{head, op_def, placed, read, value_name, Fail, ParseError};
+use crate::parse::{head, op_def, placed, read, value_name, Fail};
 use crate::rule::Rule;
 use crate::sections::{Head, Section, SystemFile};
 use crate::topology::Topology;
@@ -57,7 +58,7 @@ impl System {
     }
 
     /// What the topology rules need: the levels of the topology plus the digits this program splits them into.
-    pub fn levels(&self) -> Result<Levels, String> {
+    pub fn levels(&self) -> Result<Levels, TopologyError> {
         self.program.levels(&self.topology)
     }
 
@@ -74,8 +75,7 @@ impl System {
         match <[Section; 1]>::try_from(f.sections) {
             Ok([Section { head: None, program, returns: Some(returns) }]) => Ok(System { topology, ops, program, returns }),
             _ => {
-                let reason = "the file has named programs; only a file with one unnamed program is supported here".to_string();
-                Err(ParseError { file: file.to_string(), line, column: 0, reason, rule: None })
+                Err(ParseError { file: file.to_string(), line, column: 0, reason: ParseReason::NamedPrograms, rule: None })
             }
         }
     }
@@ -101,7 +101,7 @@ impl<'a> Part<'a> {
 
 impl Program {
     /// The levels of an unnamed program: those of the topology, with the digits of the `split` lines.
-    pub(crate) fn levels(&self, topology: &Topology) -> Result<Levels, String> {
+    pub(crate) fn levels(&self, topology: &Topology) -> Result<Levels, TopologyError> {
         let mut levels = topology.levels()?;
         for l in &mut levels.levels {
             if let Some(s) = self.splits.iter().find(|s| s.level == l.name) {
@@ -233,20 +233,20 @@ impl fmt::Display for Placed {
 
 impl Placed {
     /// Reads one instruction line, without the indentation, that can also use the definitions of its file.
-    pub fn read(line: &str, ops: &[Arc<OpDef>]) -> Result<Placed, String> {
+    pub fn read(line: &str, ops: &[Arc<OpDef>]) -> Result<Placed, ParseReason> {
         Placed::read_with(line, ops, &ops::known())
     }
 
     /// Like [`Placed::read`], with another table than the default one.
-    pub fn read_with(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, String> {
+    pub fn read_with(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseReason> {
         read(line, placed(known, ops)).map_err(|e| e.reason)
     }
 }
 
 impl std::str::FromStr for Placed {
-    type Err = String;
+    type Err = ParseReason;
     /// Reads one instruction line, without the indentation.
-    fn from_str(line: &str) -> Result<Placed, String> {
+    fn from_str(line: &str) -> Result<Placed, ParseReason> {
         Placed::read(line, &[])
     }
 }
@@ -273,7 +273,11 @@ impl<'a> Reader<'a> {
 
     /// The next line is not in canonical form (F1).
     fn fail(&self, column: usize, reason: impl Into<String>) -> ParseError {
-        ParseError { file: self.file.to_string(), line: self.at + 1, column, reason: reason.into(), rule: Some(Rule::F1) }
+        self.refuse(column, ParseReason::Form(reason.into()))
+    }
+
+    fn refuse(&self, column: usize, reason: ParseReason) -> ParseError {
+        ParseError { file: self.file.to_string(), line: self.at + 1, column, reason, rule: Some(Rule::F1) }
     }
 
     /// The first column where the next line differs from `want`.
@@ -301,7 +305,7 @@ impl<'a> Reader<'a> {
         let x = read(rest, item).map_err(|e| {
             let line = self.lines[self.at];
             let before = line[..line.len() - rest.len()].chars().count();
-            ParseError { rule: Some(e.rule), ..self.fail(before + e.column, e.reason) }
+            ParseError { rule: Some(e.rule), ..self.refuse(before + e.column, e.reason) }
         })?;
         self.at += 1;
         Ok(x)
@@ -332,7 +336,7 @@ impl<'a> Reader<'a> {
             if let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) {
                 self.at = first + k;
                 let want = &file.sections[s].program.instrs[order[k]];
-                return Err(self.fail(0, format!("canonical order has {}:{} here (SPEC 1.2)", want.binary, want.instr.id)));
+                return Err(self.refuse(0, ParseReason::Order { want: want.clone().into() }));
             }
         }
         Ok(file)
@@ -344,7 +348,7 @@ impl<'a> Reader<'a> {
             let def = self.line(def, op_def(self.known.dtypes()))?;
             if let Err(e) = self.known.declare(&mut self.ops, def) {
                 self.at -= 1; // back to the line of the definition
-                return Err(ParseError { rule: Some(Rule::F2), ..self.fail(0, e) });
+                return Err(ParseError { rule: Some(Rule::F2), ..self.refuse(0, e.into()) });
             }
         }
         if self.ops.is_empty() { Ok(()) } else { self.exact("") }
@@ -409,7 +413,7 @@ impl<'a> Reader<'a> {
             if w != Some(l) {
                 self.at = first + k;
                 let w = w.unwrap_or("(nothing)");
-                return Err(self.fail(self.differs(&format!("  {w}")), format!("the canonical form of this line is '{w}'")));
+                return Err(self.refuse(self.differs(&format!("  {w}")), ParseReason::Spelling { want: w.to_string() }));
             }
         }
         Ok(t)

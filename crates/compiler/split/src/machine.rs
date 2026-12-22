@@ -45,7 +45,7 @@ impl Machine {
         if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && l.count != o.count)) {
             return Err(format!("groups of different sizes are not supported yet: level {o}"));
         }
-        let levels = system.levels()?.levels.into_iter().map(|l| (l.name, l.count)).collect();
+        let levels = system.levels().map_err(|e| e.to_string())?.levels.into_iter().map(|l| (l.name, l.count)).collect();
         Machine::new(levels, system.program.splits.clone())
     }
 

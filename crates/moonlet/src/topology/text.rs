@@ -1,7 +1,8 @@
 //! Reading and canonical output of topology text.
 
 use super::*;
-use crate::parse::{after, binary_name, list, name, not, num, read, text, Fail, ParseError, Res, Why};
+use crate::error::{ParseError, ParseReason};
+use crate::parse::{after, binary_name, list, name, not, num, read, text, Fail, Res, Why};
 use crate::rule::Rule;
 use std::fmt::{self, Display, Formatter};
 use winnow::combinator::{alt, cut_err, delimited, fail, opt, preceded, repeat, terminated};
@@ -33,7 +34,7 @@ impl Topology {
             match read(&words.join(" "), line).map_err(|e| fail(i + 1, column(raw, e.column), e.reason))? {
                 Line::Device(n) => {
                     if device.replace(n).is_some() {
-                        return Err(fail(i + 1, 0, "there are two device levels".to_string()));
+                        return Err(fail(i + 1, 0, ParseReason::Form("there are two device levels".to_string())));
                     }
                 }
                 Line::Level(l) => t.levels.push(l),
@@ -43,9 +44,9 @@ impl Topology {
                 Line::Edge(l) => t.edges.push(l),
             }
         }
-        t.device = device.ok_or_else(|| fail(0, 0, "missing line 'level <name> device'".to_string()))?;
-        t.levels = chain(&t).map_err(|e| fail(0, 0, e))?;
-        t.graph().map_err(|e| fail(0, 0, e))?;
+        t.device = device.ok_or_else(|| fail(0, 0, TopologyError::NoDevice.into()))?;
+        t.levels = chain(&t).map_err(|e| fail(0, 0, e.into()))?;
+        t.graph().map_err(|e| fail(0, 0, e.into()))?;
         Ok(t)
     }
 }
@@ -67,15 +68,15 @@ fn column(raw: &str, collapsed: usize) -> usize {
 }
 
 /// Chains the level lines starting from the device, innermost first.
-fn chain(t: &Topology) -> Result<Vec<LevelLine>, String> {
+fn chain(t: &Topology) -> Result<Vec<LevelLine>, TopologyError> {
     let mut rest = t.levels.clone();
     let mut out: Vec<LevelLine> = vec![];
     while !rest.is_empty() {
         let sub = out.last().map_or(&t.device, |l| &l.name).clone();
         let mut next = rest.iter().enumerate().filter(|(_, l)| l.sub == sub).map(|(i, _)| i);
-        let i = next.next().ok_or_else(|| format!("no level groups {sub}, but level lines remain: {}", rest[0]))?;
+        let i = next.next().ok_or_else(|| TopologyError::Ungrouped { below: sub.clone(), left: rest[0].to_string() })?;
         if next.next().is_some() {
-            return Err(format!("two levels group {sub}"));
+            return Err(TopologyError::GroupedTwice { below: sub });
         }
         out.push(rest.remove(i));
     }

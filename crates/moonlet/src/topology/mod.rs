@@ -9,6 +9,7 @@ mod text;
 
 pub use graph::{ElementId, Graph, GraphEdge, GraphLevel};
 
+use crate::error::TopologyError;
 use crate::types::*;
 use crate::verify::{Level, Levels};
 
@@ -161,7 +162,7 @@ impl Topology {
     /// Stages within a level are derived from bandwidth, which is not known here. So `stages` gets every link kind of this
     /// topology: that a stage is in some link binary is checked, that it is the right link for the stage is not.
     /// `parts` comes from the placement, so it is empty.
-    pub fn levels(&self) -> Result<Levels, String> {
+    pub fn levels(&self) -> Result<Levels, TopologyError> {
         let g = self.graph()?;
         let kinds: Vec<BinaryName> = g.link_kinds().into_iter().map(|k| binary(&k)).collect();
         let levels = g.levels.iter().map(|l| Level {

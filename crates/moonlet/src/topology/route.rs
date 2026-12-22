@@ -4,6 +4,7 @@
 //! Links without a bandwidth cannot be compared. They are used only if the others do not connect the two elements; the path is then the shortest over all links.
 
 use super::Graph;
+use crate::error::TopologyError;
 use std::collections::{BTreeSet, HashMap};
 
 /// The links of a topology, prepared for finding paths.
@@ -40,10 +41,10 @@ impl Net {
     }
 
     /// The path from one element to another. An error if there is none.
-    pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, String> {
+    pub fn path(&self, from: usize, to: usize) -> Result<Vec<Hop>, TopologyError> {
         let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
         fast.or_else(|| self.shortest(from, to, |_| true))
-            .ok_or_else(|| format!("no path from {} to {}", self.names[from], self.names[to]))
+            .ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
     }
 
     fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<u64>) -> bool) -> Option<Vec<Hop>> {

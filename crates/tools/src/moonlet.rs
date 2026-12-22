@@ -255,7 +255,7 @@ fn check() -> Result<bool, String> {
                 None => println!("{file}: prints back differently"),
             }
         }
-        let r = verify_file(&s)?;
+        let r = verify_file(&s).map_err(|e| e.to_string())?;
         let n = s.sections.iter().map(|s| s.program.instrs.len()).sum::<usize>();
         instrs += n;
         println!("{file}: {n} instructions, {} violations, {} notes", r.violations.len(), r.notes.len());
@@ -290,10 +290,10 @@ fn topo() -> Result<bool, String> {
                 println!("cannot be read: {e}");
             }
             Ok(t) => {
-                let g = t.graph()?;
+                let g = t.graph().map_err(|e| e.to_string())?;
                 // the levels of the graph are in the same order, and have the shape
                 let shapes = g.levels.iter().map(|l| l.shape.word().map_or(String::new(), |w| format!(" {w}")));
-                let levels: Vec<_> = t.levels()?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
+                let levels: Vec<_> = t.levels().map_err(|e| e.to_string())?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
                 let bins: Vec<_> = g.binaries().iter().map(|b| b.to_string()).collect();
                 println!("{file}: {} elements, {} links, levels: {}; binaries: {}", g.elements.len(), g.edges.len(), levels.join(", "), bins.join(" "));
                 print!("{t}");

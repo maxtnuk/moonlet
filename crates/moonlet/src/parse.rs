@@ -1,13 +1,13 @@
 //! Reading IR text. Anything not in canonical form is an error; the crate documentation says why.
 
 use crate::decimal::Decimal;
-use crate::dtype::{self, DTypes, Elem};
+use crate::dtype::{DTypes, Elem};
+use crate::error::{DTypeError, OpError, ParseReason};
 use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Op, OpDef, Pattern, Slot, Var, REST};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::system::Placed;
 use crate::types::*;
-use std::fmt;
 use std::sync::Arc;
 use winnow::combinator::{alt, cut_err, delimited, eof, opt, peek, preceded, repeat, separated, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};
@@ -16,58 +16,33 @@ use winnow::seq;
 use winnow::stream::Stream;
 use winnow::token::take_while;
 
-/// A read error: where, and why.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-    pub file: String,
-    /// From 1. 0 if no single line is to blame, for example when two lines of a topology do not fit together.
-    pub line: usize,
-    /// From 1, counted in characters. 0 if the error is about the whole line, or there is no line.
-    pub column: usize,
-    pub reason: String,
-    /// The rule of `SPEC.md` that is broken. `None` for text that no rule covers, such as device programs.
-    pub rule: Option<Rule>,
-}
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}:{}:", self.file, self.line)?;
-        if self.column > 0 {
-            write!(f, "{}:", self.column)?;
-        }
-        write!(f, " {}", self.reason)
-    }
-}
-
-impl std::error::Error for ParseError {}
-
 impl std::str::FromStr for Instr {
     /// The reason only. [`crate::System::parse`] adds the file, line and column.
-    type Err = String;
+    type Err = ParseReason;
     /// Reads an instruction without its binary. [`Placed`] reads a whole line. Knows the default table, [`ops::known`].
-    fn from_str(line: &str) -> Result<Instr, String> {
+    fn from_str(line: &str) -> Result<Instr, ParseReason> {
         read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)
     }
 }
 
 impl std::str::FromStr for Op {
-    type Err = String;
+    type Err = ParseReason;
     /// Reads an instruction without its name and result: `sort x[tok, hidden] over=hidden`.
-    fn from_str(text: &str) -> Result<Op, String> {
+    fn from_str(text: &str) -> Result<Op, ParseReason> {
         read(text, op(&ops::known(), &[])).map_err(|e| e.reason)
     }
 }
 
 impl std::str::FromStr for Type {
-    type Err = String;
-    fn from_str(text: &str) -> Result<Type, String> {
+    type Err = ParseReason;
+    fn from_str(text: &str) -> Result<Type, ParseReason> {
         read(text, ty(ops::known().dtypes())).map_err(|e| e.reason)
     }
 }
 
 impl std::str::FromStr for ValueName {
-    type Err = String;
-    fn from_str(s: &str) -> Result<ValueName, String> {
+    type Err = ParseReason;
+    fn from_str(s: &str) -> Result<ValueName, ParseReason> {
         read(s, value_name).map_err(|e| e.reason)
     }
 }
@@ -79,7 +54,7 @@ pub(crate) struct Broken {
     pub(crate) rule: Rule,
     /// From 1, in characters. 0 if the error is about the whole line.
     pub(crate) column: usize,
-    pub(crate) reason: String,
+    pub(crate) reason: ParseReason,
 }
 
 /// The error inside the parsers. Trying an alternative makes one and throws it away, so it holds no formatted text;
@@ -104,7 +79,7 @@ pub(crate) enum Why {
     /// The arrow after the fields of this instruction.
     Arrow(&'static str),
     /// Well formed, but not allowed.
-    Not(String),
+    Not(ParseReason),
 }
 
 pub(crate) type Res<T> = ModalResult<T, Fail>;
@@ -131,7 +106,12 @@ impl<'a> AddContext<&'a str, Why> for Fail {
 
 /// An error at `at`, the rest of the line from there.
 pub(crate) fn not<T>(at: &str, rule: Rule, reason: String) -> Res<T> {
-    Err(ErrMode::Cut(Fail { left: at.len(), rule, why: Why::Not(reason) }))
+    refuse(at, rule, ParseReason::Form(reason))
+}
+
+/// Like [`not`], for what is not only a matter of form.
+fn refuse<T>(at: &str, rule: Rule, reason: impl Into<ParseReason>) -> Res<T> {
+    Err(ErrMode::Cut(Fail { left: at.len(), rule, why: Why::Not(reason.into()) }))
 }
 
 fn under<'a, T>(rule: Option<Rule>, item: impl Parser<&'a str, T, ErrMode<Fail>>) -> impl Parser<&'a str, T, ErrMode<Fail>> {
@@ -143,21 +123,22 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
     terminated(item, eof.context(Why::Item("end of line"))).parse(line).map_err(|e| {
         let Fail { left, rule, why } = e.into_inner();
         let (before, rest) = line.split_at(line.len() - left);
+        let column = before.chars().count() + 1;
         let found = match rest.char_indices().nth(40) {
             _ if rest.is_empty() => "end of line".to_string(),
             Some((i, _)) => format!("'{}…'", rest[..i].escape_debug()),
             None => format!("'{}'", rest.escape_debug()),
         };
-        let reason = match why {
+        let form = match why {
             Why::Unnamed => format!("unexpected {found}"),
             Why::Text(t) => format!("expected '{t}', found {found}"),
             Why::Item(t) => format!("expected {t}, found {found}"),
             Why::Field(key) => format!("missing field {key} (before {found})"),
             Why::Decimal(key) => format!("missing field {key} (before {found}); add the number, for example {key}1e-5"),
             Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
-            Why::Not(reason) => reason,
+            Why::Not(reason) => return Broken { rule, column, reason },
         };
-        Broken { rule, column: before.chars().count() + 1, reason }
+        Broken { rule, column, reason: ParseReason::Form(form) }
     })
 }
 
@@ -204,7 +185,7 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
 fn decimal(i: &mut &str) -> Res<Decimal> {
     let at = *i;
     let s: &str = take_while(1.., |c: char| !c.is_whitespace()).context(Why::Item("a number such as 1e-5")).parse_next(i)?;
-    s.parse().or_else(|e| not(at, Rule::F1, e))
+    s.parse().or_else(|e| refuse(at, Rule::F1, e))
 }
 
 /// The value of the field that starts with `key` (` axis=`).
@@ -277,8 +258,12 @@ fn elem(known: &DTypes, i: &mut &str) -> Res<Elem> {
     let Ok(word) = preceded(" ", take_while(1.., Name::allows)).parse_next(i).map_err(|_: ErrMode<Fail>| ()) else {
         return not(at, Rule::DT1, "missing the element type after the axes; add it, for example '{tok:8} f32'".to_string());
     };
-    let Some(dtype) = known.find(word) else { return not(&at[1..], Rule::DT1, dtype::unknown(word, known)) };
+    let Some(dtype) = known.find(word) else { return refuse(&at[1..], Rule::DT1, unknown(word, known)) };
     Ok(Elem { dtype, along: after("(", terminated(axis_name, text(")"))).parse_next(i)? })
+}
+
+fn unknown(name: &str, known: &DTypes) -> DTypeError {
+    DTypeError::Unknown { name: name.to_string(), known: known.names().join(", ") }
 }
 
 fn ty<'a>(known: &DTypes) -> impl Parser<&'a str, Type, ErrMode<Fail>> {
@@ -343,7 +328,7 @@ fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op,
         let of_file = || file.iter().find(|d| d.name() == word.as_str()).map(|d| d.clone() as Arc<dyn Instruction>);
         match known.find(word.as_str()).or_else(of_file) {
             Some(def) => fields(def, i),
-            None => not(at, Rule::F2, ops::unknown(word.as_str())),
+            None => refuse(at, Rule::F2, OpError::Unknown { name: word.as_str().to_string() }),
         }
     }
 }
@@ -360,7 +345,7 @@ fn fields(def: Arc<dyn Instruction>, i: &mut &str) -> Res<Op> {
     }
     text(s.tail).parse_next(i)?;
     let attrs = s.attrs.iter().map(|a| under(a.rule, |i: &mut _| attr(a, i)).parse_next(i)).collect::<Res<_>>()?;
-    Op::of(def, operands, attrs).or_else(|e| not(at, Rule::F1, e))
+    Op::of(def, operands, attrs).or_else(|e| refuse(at, Rule::F1, e))
 }
 
 fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
@@ -411,7 +396,7 @@ fn definition(known: &DTypes, i: &mut &str) -> Res<OpDef> {
     text(" → ").parse_next(i)?;
     let results = list(", ", |i: &mut _| Ok((pattern(i)?, stored(known, i)?))).parse_next(i)?;
     let clauses = after(" ", list(", ", clause)).parse_next(i)?.unwrap_or_default();
-    OpDef::build(op, operands, numbers, results, clauses).or_else(|e| not(at, Rule::F2, e))
+    OpDef::build(op, operands, numbers, results, clauses).or_else(|e| refuse(at, Rule::F2, e))
 }
 
 fn pattern(i: &mut &str) -> Res<Pattern> {
@@ -436,7 +421,7 @@ fn stored(known: &DTypes, i: &mut &str) -> Res<Option<Elem>> {
     let Some(dtype) = known.find(word).filter(|_| !next.starts_with(" ≤")) else {
         // no rule is only one word
         let alone = next.is_empty() || next.starts_with(", {");
-        return if alone && !RULES.contains(&word) { not(rest, Rule::DT1, dtype::unknown(word, known)) } else { Ok(None) };
+        return if alone && !RULES.contains(&word) { refuse(rest, Rule::DT1, unknown(word, known)) } else { Ok(None) };
     };
     if !dtype.adds() {
         return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is {word}; write another one, and convert the result"));

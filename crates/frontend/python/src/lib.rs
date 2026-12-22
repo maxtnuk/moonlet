@@ -107,7 +107,7 @@ mod _native {
             }
             (n, column) => Some((n, column, word(column - 1))),
         };
-        Problem { warning: false, message: e.reason, place, help: vec![], calls: vec![], divided: vec![] }
+        Problem { warning: false, message: e.reason.to_string(), place, help: vec![], calls: vec![], divided: vec![] }
     }
 
     /// Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are

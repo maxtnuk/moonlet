@@ -10,7 +10,7 @@ use moonlet_runtime::Compute;
 pub fn regrouped(c: &Compute) -> Result<Plan<2>, String> {
     let (x, y) = (reads(c, 0)?, axes(c, c.out)?);
     let read = &c.inputs.first().ok_or("there is no operand")?.ty;
-    match c.op.attr("")? {
+    match c.op.attr("").map_err(|e| e.to_string())? {
         Attr::Unflatten { from, to } => {
             let several: Vec<&Name> = to.iter().map(|(n, _)| n).collect();
             Plan::new([replaced(x, from, &several, &y, c.out)?, y], &[])
