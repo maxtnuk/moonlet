@@ -7,7 +7,7 @@ IR 파일이 한 줄마다 무엇을 말하는지, 어떻게 검사하는지 적
 `y = x · W`, 축 `hidden` 을 따라 더하는 행렬 곱이다. `hidden` 을 chip 두 개로 나눴다.
 
 ```console
-$ cat examples/matmul-2-chips.ir
+$ cat examples/matmul-2-chips.system.moonlet
 topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -65,16 +65,16 @@ chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8
 `moonlet check` 는 파일을 읽고, 다시 출력해도 같은지 보고, 명세의 모든 규칙을 잰다.
 
 ```console
-$ moonlet check examples/matmul-2-chips.ir
-examples/matmul-2-chips.ir: 4 instructions, 0 violations, 0 notes
+$ moonlet check examples/matmul-2-chips.system.moonlet
+examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-[`matmul-2-chips-broken.ir`](../../examples/matmul-2-chips-broken.ir) 에서는 `matmul` 이 결과가 벌써 온전하다고 적었다 (`+chip` 대신 `^`).
+[`matmul-2-chips-broken.system.moonlet`](../../examples/matmul-2-chips-broken.system.moonlet) 에서는 `matmul` 이 결과가 벌써 온전하다고 적었다 (`+chip` 대신 `^`).
 
 ```console
-$ moonlet check examples/matmul-2-chips-broken.ir
-examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
+$ moonlet check examples/matmul-2-chips-broken.system.moonlet
+examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
   violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
 {"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}

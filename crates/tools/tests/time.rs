@@ -38,7 +38,7 @@ fn row(device: usize, instruction: &str) -> String {
 #[test]
 fn the_long_instruction_and_who_waits_for_it_are_named() {
     let dir = folder("time-long");
-    let file = dir.join("system.ir");
+    let file = dir.join("system.moonlet");
     for (sizes, long, waits) in [
         (["tok:200", "a:4", "b:200", "c:200"], (1, "chip:m2"), (0, "nvswitch:sd2")),
         (["tok:200", "a:200", "b:200", "c:6"], (0, "chip:m1"), (1, "nvswitch:sd1")),
@@ -59,7 +59,7 @@ fn the_long_instruction_and_who_waits_for_it_are_named() {
 #[test]
 fn a_lookup_has_a_time() {
     let dir = folder("time-lookup");
-    let file = dir.join("system.ir");
+    let file = dir.join("system.moonlet");
     std::fs::write(&file, VOCAB).unwrap();
     let json = time("lookup", &[s(&file), "--random", "1", "--repeat", "2"]);
     assert!(number(&json, &row(3, "chip:e1"), "time_us") > 0.0, "{json}");
@@ -69,7 +69,7 @@ fn a_lookup_has_a_time() {
 #[test]
 fn every_instruction_of_every_device_has_a_time() {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let (file, dir) = (examples.join("prep-2-chips.ir"), folder("time-prep"));
+    let (file, dir) = (examples.join("prep-2-chips.system.moonlet"), folder("time-prep"));
     let parts = split(&dir, &std::fs::read_to_string(&file).unwrap());
     for system in [&file, &parts] {
         let json = time("every", &[s(system), "--random", "1", "--repeat", "2"]);
@@ -92,8 +92,8 @@ fn every_instruction_of_every_device_has_a_time() {
     }
     // stages, padding and 18 devices
     for case in ["stage-2", "hidden-ffn-rack3"] {
-        std::fs::write(dir.join("case.ir"), system(case)).unwrap();
-        time("every", &[s(&dir.join("case.ir")), "--random", "1", "--repeat", "1"]);
+        std::fs::write(dir.join("case.system.moonlet"), system(case)).unwrap();
+        time("every", &[s(&dir.join("case.system.moonlet")), "--random", "1", "--repeat", "1"]);
     }
 }
 

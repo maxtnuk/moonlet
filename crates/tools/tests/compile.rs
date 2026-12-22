@@ -22,7 +22,7 @@ fn compile(place: &Path) -> String {
 
 #[track_caller]
 fn same(dir: &Path, whole: &str, divided: &str) {
-    let (a, b) = (dir.join("a.ir"), dir.join("b.ir"));
+    let (a, b) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"));
     std::fs::write(&a, whole).unwrap();
     std::fs::write(&b, divided).unwrap();
     let o = Command::new(MOONLET).args(["compare", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
@@ -131,6 +131,6 @@ fn the_products_of_the_compiler() {
     std::fs::write(&place, "use product.logical.moonlet\nuse one.topo.moonlet\nplace product on G:\n").unwrap();
     let whole = compile(&place);
     for name in ["digits", "digits-back", "padded", "stages", "product-ffn", "product-hidden"] {
-        same(&dir, &whole, &std::fs::read_to_string(from.join(format!("systems/{name}.ir"))).unwrap());
+        same(&dir, &whole, &std::fs::read_to_string(from.join(format!("systems/{name}.system.moonlet"))).unwrap());
     }
 }

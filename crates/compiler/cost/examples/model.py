@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Example of a cost model without Rust: reads only the JSON of `moonlet-cost --facts`. All times are estimates.
 
-  moonlet-cost --elem-bytes 2 --facts a.ir b.ir | python3 examples/model.py
+  moonlet-cost --elem-bytes 2 --facts a.system.moonlet b.system.moonlet | python3 examples/model.py
 """
 import json
 import sys

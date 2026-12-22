@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn values_are_dropped_after_their_last_use() {
-        let files = moonlet_split::split(include_str!("../../../../examples/matmul-2-chips.ir")).unwrap();
+        let files = moonlet_split::split(include_str!("../../../../examples/matmul-2-chips.system.moonlet")).unwrap();
         let p = DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
         let mut last: Vec<_> = last_uses(&p).into_iter().map(|(v, k)| (v.to_string(), k)).collect();
         last.sort();

@@ -551,7 +551,7 @@ program
 
     #[test]
     fn the_folder_is_checked() {
-        let mut files = split(include_str!("../../../../examples/matmul-2-chips.ir"));
+        let mut files = split(include_str!("../../../../examples/matmul-2-chips.system.moonlet"));
         files.remove("p0.prog");
         assert!(sources(&files).unwrap_err().contains("p0.prog, which is missing"));
     }

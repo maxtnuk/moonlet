@@ -14,6 +14,15 @@ split-hidden.place.moonlet
 two-chips.topo.moonlet
 ```
 
+이름의 끝이 파일에 무엇이 들었는지 말한다. 앞의 셋은 사람이 쓰고, 넷째는 컴파일러가 그 셋으로 만든다.
+
+| 끝 | 내용 |
+|---|---|
+| `.logical.moonlet` | [모델](#1-모델) |
+| `.topo.moonlet` | [토폴로지](#2-토폴로지), 곧 장비 |
+| `.place.moonlet` | 모델을 장비에 놓는 [배치](#3-배치) |
+| `.system.moonlet` | [시스템 IR](#4-컴파일): 모든 장치의 프로그램 |
+
 ## 1. 모델
 
 모델은 축에 이름이 있는 텐서의 함수다. 장치 이야기는 없다.
@@ -69,8 +78,8 @@ place mlp on G:
 ## 4. 컴파일
 
 ```console
-$ moonlet compile split-ffn.place.moonlet -o split-ffn.ir
-$ cat split-ffn.ir
+$ moonlet compile split-ffn.place.moonlet -o split-ffn.system.moonlet
+$ cat split-ffn.system.moonlet
 topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -100,8 +109,8 @@ program
 `moonlet split` 은 장치마다 프로그램을 하나씩 쓰고, `moonlet run` 은 장치마다 프로세스를 하나씩 띄운다.
 
 ```console
-$ moonlet split split-ffn.ir -o parts
-parts: p0.prog run.plan system.ir
+$ moonlet split split-ffn.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
 y : {tok:8, hidden:4} ^ → out/y.npy
@@ -131,10 +140,10 @@ $ diff split-ffn.place.moonlet split-hidden.place.moonlet
 <   chip: ffn
 ---
 >   chip: hidden
-$ moonlet compile split-hidden.place.moonlet -o split-hidden.ir
-$ grep '  nvswitch:' split-ffn.ir
+$ moonlet compile split-hidden.place.moonlet -o split-hidden.system.moonlet
+$ grep '  nvswitch:' split-ffn.system.moonlet
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
-$ grep '  nvswitch:' split-hidden.ir
+$ grep '  nvswitch:' split-hidden.system.moonlet
   nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} ^  after(chip:m1)
   nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y : {tok:8, hidden:4} ^  after(chip:m2)
 ```
@@ -151,7 +160,7 @@ $ grep '  nvswitch:' split-hidden.ir
 `moonlet compare` 는 두 파일을 같은 입력으로 돌린다.
 
 ```console
-$ moonlet compare split-ffn.ir split-hidden.ir --inputs inputs | sed '$d'
+$ moonlet compare split-ffn.system.moonlet split-hidden.system.moonlet --inputs inputs | sed '$d'
 same
   largest difference 4.440892098500626e-16 at y[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
 ```

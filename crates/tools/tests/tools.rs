@@ -27,7 +27,7 @@ fn run(args: &[&str]) -> (i32, String) {
 fn split_and_join_round_trip() {
     for row in text(&corpus().join("valid.tsv")).lines().skip(1) {
         let name = row.split('\t').next().unwrap();
-        let (file, parts) = (corpus().join(format!("valid/{name}.ir")), tmp().join(format!("{name}.parts")));
+        let (file, parts) = (corpus().join(format!("valid/{name}.system.moonlet")), tmp().join(format!("{name}.parts")));
         let (file_s, parts_s) = (file.to_str().unwrap(), parts.to_str().unwrap());
         let _ = std::fs::remove_dir_all(&parts);
         let (code, out) = run(&["split", file_s, "-o", parts_s]);
@@ -44,7 +44,7 @@ fn split_and_join_round_trip() {
 #[test]
 fn exit_codes_tell_mistakes_from_misuse() {
     let at = |f: &str| corpus().join(f).to_str().unwrap().to_string();
-    let (good, bad, unreadable) = (at("valid/ops-kv-g.ir"), at("invalid/mm2-tail-caret.ir"), at("invalid/f1-brace.ir"));
+    let (good, bad, unreadable) = (at("valid/ops-kv-g.system.moonlet"), at("invalid/mm2-tail-caret.system.moonlet"), at("invalid/f1-brace.system.moonlet"));
     let (code, out) = run(&["check", &good]);
     assert!(code == 0 && out.contains(" 0 violations"), "{out}");
     let (code, out) = run(&["check", &bad]);
@@ -59,7 +59,7 @@ fn exit_codes_tell_mistakes_from_misuse() {
 
 #[test]
 fn topo_prints_the_canonical_form() {
-    let canonical = System::parse("stage-2", &text(&corpus().join("valid/stage-2.ir"))).unwrap().topology.to_string();
+    let canonical = System::parse("stage-2", &text(&corpus().join("valid/stage-2.system.moonlet"))).unwrap().topology.to_string();
     let file = tmp().join("stage-2.topo");
     std::fs::write(&file, format!("# by hand\n\n{}", canonical.replace("  ", "    "))).unwrap();
     let (code, out) = run(&["topo", file.to_str().unwrap()]);

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 const DEVICES: usize = 4;
-const CHIP: &str = include_str!("../systems/chip-4.ir");
-const NODE_CHIP: &str = include_str!("../systems/node-chip.ir");
+const CHIP: &str = include_str!("../systems/chip-4.system.moonlet");
+const NODE_CHIP: &str = include_str!("../systems/node-chip.system.moonlet");
 
 /// Small whole numbers, so that sums are exact in any order.
 fn whole(shape: &[usize], seed: u64) -> Tensor {

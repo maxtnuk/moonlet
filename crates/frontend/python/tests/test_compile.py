@@ -47,7 +47,7 @@ def used(placement: Path, kind: str) -> Path:
 # ---------------- the same files ----------------
 
 # The tests of the compiler compare these files with what it makes.
-ALL = sorted(p.name.split(".")[0] for p in SYSTEMS.glob("*.ir"))
+ALL = sorted(p.name.split(".")[0] for p in SYSTEMS.glob("*.system.moonlet"))
 
 
 @pytest.mark.parametrize("name", ALL)
@@ -56,7 +56,7 @@ def test_the_systems_of_the_compiler(name):
     texts = [p.read_text(encoding="utf-8") for p in (used(place, "logical"), used(place, "topo"), place)]
     text, *problems = _native.compile(*texts)
     assert all(p.warning for found in problems for p in found)
-    assert text == (SYSTEMS / f"{name}.ir").read_text(encoding="utf-8")
+    assert text == (SYSTEMS / f"{name}.system.moonlet").read_text(encoding="utf-8")
 
 
 # one level; two levels and padding; stages
@@ -65,8 +65,8 @@ def test_the_same_from_python(name, tmp_path):
     place = SYSTEMS / f"{name}.place.moonlet"
     topology = used(place, "topo")
     system = model_of(product).compile(topology, place)
-    system.save(tmp_path / "a.ir")
-    assert (tmp_path / "a.ir").read_bytes() == (SYSTEMS / f"{name}.ir").read_bytes()
+    system.save(tmp_path / "a.system.moonlet")
+    assert (tmp_path / "a.system.moonlet").read_bytes() == (SYSTEMS / f"{name}.system.moonlet").read_bytes()
     texts = model_of(product).compile(topology.read_text(encoding="utf-8"), place.read_text(encoding="utf-8"))
     assert texts.text == system.text
     assert pickle.loads(pickle.dumps(system)) == system

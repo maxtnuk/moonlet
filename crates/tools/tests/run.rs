@@ -125,7 +125,7 @@ fn devices_with_different_programs_send_and_receive() {
 #[test]
 fn a_norm_over_a_split_axis() {
     let _g = alone();
-    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.system.moonlet")).unwrap();
     assert!(["sumsq", "rmsnorm_apply", "hidden:6▹8{0}/(node·chip)"].iter().all(|t| text.contains(t)));
     for (seed, eps) in [(7, "1e-5"), (42, "1e-5"), (8, "1e-6"), (9, "0.1")] {
         let c = case("norm", &text.replace("eps=1e-5", &format!("eps={eps}")), seed);
@@ -228,10 +228,24 @@ fn mistakes_are_found_before_anything_starts() {
     let ar1 = p.lines().find(|l| l.contains("ar1: ")).unwrap();
     std::fs::write(at("other.prog"), p.replace(&format!("{ar1}\n"), "").replace("  return", &format!("{ar1}\n  return"))).unwrap();
     std::fs::write(at("run.plan"), plan.replace("chip:1 runs p0", "chip:1 runs other")).unwrap();
-    refused(&c, &["other.prog: nvswitch:ar1 is not in the order of system.ir"]);
+    refused(&c, &["other.prog: nvswitch:ar1 is not in the order of system.moonlet"]);
     // a device started by itself checks the folder too
     let e = fails(c.device("1", "127.0.0.1:4000", "5"), Duration::from_secs(4));
     assert!(e.contains("nvswitch:ar1 is not in the order"), "{e}");
+}
+
+#[test]
+fn a_folder_with_the_old_name_of_the_system_has_to_be_split_again() {
+    let _g = alone();
+    let c = case("old-name", &system("hidden-chip"), 1);
+    let old_system = c.parts.join("system.ir");
+    std::fs::rename(c.parts.join("system.moonlet"), &old_system).unwrap();
+    let again = format!("Split it again: moonlet split {} -o <new folder>", old_system.display());
+    refused(&c, &["it has system.ir instead of system.moonlet", &again]); // OLD_SYSTEM
+    // what the message says works: a command reads a file with any name
+    let (code, _, err) = moonlet(&["split", s(&old_system), "-o", s(&c.dir.join("again"))]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    assert!(c.dir.join("again/system.moonlet").exists());
 }
 
 #[test]
@@ -336,8 +350,8 @@ fn output_that_nobody_reads_is_no_error() {
     let from = |p: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p).to_str().unwrap().to_string();
     let topology = from("compiler/compile/examples/one-node.topo.moonlet");
     let (place, model) = (from("compiler/compile/examples/one-node.place.moonlet"), from("compiler/compile/examples/mlp.logical.moonlet"));
-    let bad = from("moonlet/tests/corpus/invalid/mm2-tail-caret.ir");
-    let (whole, parts) = (c.parts.join("system.ir"), s(&c.parts));
+    let bad = from("moonlet/tests/corpus/invalid/mm2-tail-caret.system.moonlet");
+    let (whole, parts) = (c.parts.join("system.moonlet"), s(&c.parts));
     let new = |name: &str| s(&c.dir.join(name)).to_string();
     let (split, built, results) = (new("split"), new("built"), new("results"));
     let commands: [(&[&str], i32); 16] = [

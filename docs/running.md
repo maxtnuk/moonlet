@@ -7,8 +7,8 @@ How to run an IR file on this computer, with one process for each device. The ex
 `moonlet split` writes what each device has to do. Both chips of the example do the same, so there is one program. In a pipeline there are several. `run.plan` says which device runs which.
 
 ```console
-$ moonlet split examples/matmul-2-chips.ir -o parts
-parts: p0.prog run.plan system.ir
+$ moonlet split examples/matmul-2-chips.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
 $ cat parts/p0.prog
 moonlet device program (provisional)
 source fnv1a64:8fa22ec57f2fea4f
@@ -27,10 +27,10 @@ device 0 chip:0 runs p0
 device 1 chip:1 runs p0
 ```
 
-`moonlet join` is the way back. It does not trust the folder: it checks every file against `system.ir` and prints the text put together from the programs.
+`moonlet join` is the way back. It does not trust the folder: it checks every file against `system.moonlet` and prints the text put together from the programs.
 
 ```console
-$ moonlet join parts | cmp - examples/matmul-2-chips.ir && echo same
+$ moonlet join parts | cmp - examples/matmul-2-chips.system.moonlet && echo same
 same
 ```
 
@@ -110,7 +110,7 @@ device 1: y → alone-built/y.device1.npy
 
 ## Different kinds of devices
 
-**This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.ir`](../examples/prep-2-chips.ir) a CPU computes `x = raw · P`, and the two chips use it:
+**This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.system.moonlet`](../examples/prep-2-chips.system.moonlet) a CPU computes `x = raw · P`, and the two chips use it:
 
 ```
 program prep on cpu[0]
@@ -123,13 +123,13 @@ program train on chip[0..1]
 ```
 
 ```console
-$ moonlet check examples/prep-2-chips.ir
-examples/prep-2-chips.ir: 7 instructions, 0 violations, 0 notes
+$ moonlet check examples/prep-2-chips.system.moonlet
+examples/prep-2-chips.system.moonlet: 7 instructions, 0 violations, 0 notes
   program prep on cpu[0] sends x (by train/pcie:mv1)
   program train on chip[0..1] sends nothing
 {"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
-$ moonlet split examples/prep-2-chips.ir -o prep-parts
-prep-parts: p0.prog p1.prog run.plan system.ir
+$ moonlet split examples/prep-2-chips.system.moonlet -o prep-parts
+prep-parts: p0.prog p1.prog run.plan system.moonlet
 $ grep device prep-parts/run.plan
 device 0 chip chip:0 runs p0
 device 1 chip chip:1 runs p0

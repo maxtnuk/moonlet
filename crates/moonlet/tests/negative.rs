@@ -81,8 +81,8 @@ const BAD: &[(&str, &str)] = &[
 fn broken_lines_are_errors_with_place_and_reason() {
     for (bad, why) in BAD {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld9: load z ← ext → z : {{tok:8}} ^\n  chip:{bad}\n  return z\n");
-        let e = System::parse("out/system.ir", &text).expect_err(bad);
-        assert_eq!((e.file.as_str(), e.line), ("out/system.ir", 7), "{bad}");
+        let e = System::parse("out/system.moonlet", &text).expect_err(bad);
+        assert_eq!((e.file.as_str(), e.line), ("out/system.moonlet", 7), "{bad}");
         assert!(e.reason.contains(why), "{bad}\n  reason: {}\n  expected: {why}", e.reason);
     }
 }

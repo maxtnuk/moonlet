@@ -22,13 +22,13 @@ fn text(ops: &[&str], x: &str, line: &str) -> String {
 /// Reads and prints a system, and returns what is broken in it, as `RULE (line n): detail`.
 fn broken(ops: &[&str], x: &str, line: &str) -> Vec<String> {
     let text = text(ops, x, line);
-    let system = System::parse("t.ir", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let system = System::parse("t.system.moonlet", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(system.to_string(), text);
     verify_system(&system).unwrap().violations.iter().map(|v| v.to_string()).collect()
 }
 
 fn unreadable(ops: &[&str], line: &str) -> String {
-    System::parse("t.ir", &text(ops, "{tok:8, hidden:6} ^", line)).unwrap_err().to_string()
+    System::parse("t.system.moonlet", &text(ops, "{tok:8, hidden:6} ^", line)).unwrap_err().to_string()
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn a_file_defines_an_instruction_with_numbers() {
 #[test]
 fn instructions_without_a_definition_are_errors() {
     let e = unreadable(&[SORT], "argsort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^");
-    assert_eq!(e, "t.ir:9:12: unknown instruction 'argsort'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)");
+    assert_eq!(e, "t.system.moonlet:9:12: unknown instruction 'argsort'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)");
     // what a file defines is known only in that file
     assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} ^").contains("unknown instruction 'sort';"));
 }
@@ -111,12 +111,12 @@ fn instructions_without_a_definition_are_errors() {
 fn op_lines_that_are_errors() {
     let line = "silu x[tok, hidden] → y : {tok:8, hidden:6} ^";
     for (ops, why) in [
-        (vec![SORT, SORT], "t.ir:6: sort is defined twice"),
-        (vec!["op silu x{*, over} → {*, over}"], "t.ir:5: silu already has another definition here"),
+        (vec![SORT, SORT], "t.system.moonlet:6: sort is defined twice"),
+        (vec!["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: silu already has another definition here"),
         // the text cannot say what the code of a definition does
         (vec!["op lookup table{*, axis}, ids{*} → {*} sum axis"], "with code"),
         (vec!["op send x{*} → {*}"], "send is not a compute instruction"),
-        (vec!["op sort x{*} → {*} keep"], "t.ir:5:"),
+        (vec!["op sort x{*} → {*} keep"], "t.system.moonlet:5:"),
     ] {
         let e = unreadable(&ops, line);
         assert!(e.contains(why), "{e}");

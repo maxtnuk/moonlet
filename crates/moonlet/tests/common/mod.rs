@@ -20,7 +20,7 @@ pub fn rows(file: &str) -> Vec<HashMap<String, String>> {
 
 /// Reads `valid/<name>` or `invalid/<name>`. Text that can be read must print back unchanged.
 pub fn sample(name: &str) -> Result<System, ParseError> {
-    let t = text(&format!("{name}.ir"));
+    let t = text(&format!("{name}.system.moonlet"));
     let s = System::parse(name, &t)?;
     assert_eq!(s.to_string(), t, "{name}");
     Ok(s)

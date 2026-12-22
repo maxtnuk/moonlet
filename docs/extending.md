@@ -8,7 +8,7 @@ The parser, the verifier, `split`, `join`, the cost count and the runtime know i
 
 An instruction that is computed needs only a definition, which is one line: its operands, its attributes, and what happens to each axis if it is split.
 
-**1. Write the definition into the file.** `whole over` says that the sorted axis must be in one piece; all others, `*`, can be split. Here `hidden` is split, so an `all_gather` comes first ([`sort-split-hidden.ir`](../examples/sort-top-k/systems/sort-split-hidden.ir)):
+**1. Write the definition into the file.** `whole over` says that the sorted axis must be in one piece; all others, `*`, can be split. Here `hidden` is split, so an `all_gather` comes first ([`sort-split-hidden.system.moonlet`](../examples/sort-top-k/systems/sort-split-hidden.system.moonlet)):
 
 ```
 op sort x{*, over} → {*, over} whole over
@@ -47,8 +47,8 @@ fn main() -> std::process::ExitCode {
 **4. Run it:**
 
 ```console
-$ moonlet split examples/sort-top-k/systems/sort-split-hidden.ir -o sort-parts
-sort-parts: p0.prog run.plan system.ir
+$ moonlet split examples/sort-top-k/systems/sort-split-hidden.system.moonlet -o sort-parts
+sort-parts: p0.prog run.plan system.moonlet
 $ cargo build -q --manifest-path examples/sort-top-k/Cargo.toml --target-dir sort-target
 $ moonlet run sort-parts --inputs examples/sort-top-k/inputs --results sort-out --device-program chip=sort-target/debug/sort-top-k
 4 devices, one process each: 1708632 1708634 1708636 1708638
@@ -190,7 +190,7 @@ moonlet = { path = "<the repository>/crates/moonlet" }
 ```
 
 ```console
-$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.ir
+$ cargo run -q -p moonlet --example inspect -- examples/matmul-2-chips.system.moonlet
 chip: load makes x : {tok:8, hidden:4/chip}
 chip: load makes W : {hidden:4/chip, ffn:16}
 chip: matmul makes y.p : {tok:8, ffn:16} +chip

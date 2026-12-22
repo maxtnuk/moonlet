@@ -43,7 +43,7 @@ fn whole_systems() {
     let all = placements(&root().join("tests/systems"));
     assert_eq!(all.len(), 10);
     for p in all {
-        let want = text(Path::new(&p.to_str().unwrap().replace(".place.moonlet", ".ir")));
+        let want = text(Path::new(&p.to_str().unwrap().replace(".place.moonlet", ".system.moonlet")));
         assert!(system(read(&p)).to_string() == want, "{}", p.display());
     }
 }

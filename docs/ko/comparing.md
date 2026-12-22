@@ -7,7 +7,7 @@
 `moonlet compare` 는 기준 파일과 고친 파일을 같은 입력으로 돌려 결과를 맞댄다. 여기서는 `hidden` 대신 `ffn` 을 나눴다.
 
 ```console
-$ moonlet compare examples/matmul-2-chips.ir examples/matmul-2-chips-ffn.ir --random 1
+$ moonlet compare examples/matmul-2-chips.system.moonlet examples/matmul-2-chips-ffn.system.moonlet --random 1
 seed 1: same
   largest difference 2.220446049250313e-16 at y[tok 7, ffn 5]: reference -1.8010417515160855, changed -1.8010417515160853; allowed 1.8845053754115683e-10
 {"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
@@ -15,13 +15,13 @@ seed 1: same
 
 마지막 줄은 같은 내용의 JSON 이다. 결과가 같을 때만 종료 코드가 0 이다. 기준 결과에서 가장 큰 칸의 10⁻¹⁰ 까지는 달라도 된다. 반올림에는 넉넉한 폭이다 (`--tolerance` 로 다른 비율을 준다).
 
-[`two-products-wrong.ir`](../../examples/two-products-wrong.ir) 은 타입이 같은 두 값 가운데 틀린 쪽을 곱한다. 타입은 모두 맞아서 `check` 는 어김을 찾지 못한다. `compare` 는 찾아내고, 처음으로 달라진 값도 알려 준다.
+[`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) 은 타입이 같은 두 값 가운데 틀린 쪽을 곱한다. 타입은 모두 맞아서 `check` 는 어김을 찾지 못한다. `compare` 는 찾아내고, 처음으로 달라진 값도 알려 준다.
 
 ```console
-$ moonlet check examples/two-products-wrong.ir | sed '$d'
-examples/two-products-wrong.ir: 9 instructions, 0 violations, 1 notes
+$ moonlet check examples/two-products-wrong.system.moonlet | sed '$d'
+examples/two-products-wrong.system.moonlet: 9 instructions, 0 violations, 1 notes
   note RT1  nvswitch:ar1 (line 11): u is neither read nor returned (SPEC 6.2)
-$ moonlet compare examples/two-products.ir examples/two-products-wrong.ir --random 1 | sed '$d'
+$ moonlet compare examples/two-products.system.moonlet examples/two-products-wrong.system.moonlet --random 1 | sed '$d'
 seed 1: different
   largest difference 3.5984578321582275 at y[tok 7, c 3]: reference 2.371087853219664, changed -1.2273699789385633; allowed 2.371087853219664e-10
 first value of the same name that differs: y, made by chip:m3 in the reference and chip:m3 in the changed file
@@ -40,7 +40,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 `moonlet time` 은 시스템을 10 번 돌려 장치마다 명령마다 걸린 시간을 알려 준다. 마지막 줄은 같은 수와 더 자세한 수를 담은 JSON 인데 여기서는 뺐다.
 
 ```console
-$ moonlet time examples/matmul-2-chips.ir --random 1 | sed '$d'
+$ moonlet time examples/matmul-2-chips.system.moonlet --random 1 | sed '$d'
 These are times of this computer: its CPU and its loopback network. They are not the times of the hardware in the topology.
 2 devices, 10 runs after one to warm up; all times in µs; middle half: the runs without the fastest and the slowest quarter
 

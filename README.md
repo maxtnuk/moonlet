@@ -35,8 +35,8 @@ place mlp on G:
 The second file is the *topology*: which devices there are, and what joins them. The third is the *placement*: divide the axis `ffn` over the chips. The compiler works out the rest. These are the last steps of what it writes:
 
 ```console
-$ moonlet compile split-ffn.place.moonlet -o mlp.ir
-$ grep -E ':m2:|:ar1:' mlp.ir
+$ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
+$ grep -E ':m2:|:ar1:' mlp.system.moonlet
   chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → y.p : {tok:8, hidden:4} +chip  after(chip:e1, chip:ld3)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, hidden:4} ^  after(chip:m2)
 ```
@@ -48,8 +48,8 @@ $ grep -E ':m2:|:ar1:' mlp.ir
 Now run it, with one process for each chip, and compare with NumPy, which computes the model undivided:
 
 ```console
-$ moonlet split mlp.ir -o parts
-parts: p0.prog run.plan system.ir
+$ moonlet split mlp.system.moonlet -o parts
+parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
 y : {tok:8, hidden:4} ^ → out/y.npy

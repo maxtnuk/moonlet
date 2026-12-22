@@ -9,11 +9,11 @@ use std::collections::{HashMap, HashSet};
 
 /// Checks the files of a run folder and returns the system text, if the device programs together give it.
 ///
-/// Checked are: fingerprints and levels; that `run.plan` has every device once; that every line is a line of `system.ir`, in
+/// Checked are: fingerprints and levels; that `run.plan` has every device once; that every line is a line of `system.moonlet`, in
 /// the same order on every device; that every value is on exactly the devices that its type says, and is there before it is
-/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the lines put together say the same as `system.ir`.
+/// read; that all devices of a group, and both ends of a `send`, have the instruction; and that the lines put together say the same as `system.moonlet`.
 ///
-/// The topology comes from `system.ir`, and so does the order of two instructions that no device has both of: the parts do not contain them.
+/// The topology comes from `system.moonlet`, and so does the order of two instructions that no device has both of: the parts do not contain them.
 pub fn join(files: &Files) -> Result<String, String> {
     join_with(files, &ops::known())
 }

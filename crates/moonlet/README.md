@@ -15,7 +15,7 @@ program
   chip:e1: silu x[tok/chip] → y : {tok:8} ^  after(chip:ld1)
   return y
 ";
-let system = System::parse("example.ir", text).unwrap();
+let system = System::parse("example.system.moonlet", text).unwrap();
 let report = verify_system(&system).unwrap();
 // each chip has only a piece of y, but the line says that it has all of it
 assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip}"));

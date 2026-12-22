@@ -17,7 +17,7 @@ fn moonlet(args: &[&str]) -> String {
 }
 
 fn system(name: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("systems/{name}.ir"))).unwrap()
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("systems/{name}.system.moonlet"))).unwrap()
 }
 
 /// How many cells of the line are smaller, or equal and before cell `i`: its place in ascending order.
@@ -58,10 +58,10 @@ fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: 
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    std::fs::write(at("system.ir"), text).unwrap();
+    std::fs::write(at("system.moonlet"), text).unwrap();
     npy::write(&dir.join("inputs/x.npy"), x).unwrap();
-    moonlet(&["check", &at("system.ir")]);
-    moonlet(&["split", &at("system.ir"), "-o", &at("parts")]);
+    moonlet(&["check", &at("system.moonlet")]);
+    moonlet(&["split", &at("system.moonlet"), "-o", &at("parts")]);
     let device = format!("chip={}", env!("CARGO_BIN_EXE_sort-top-k"));
     let (parts, inputs, results) = (at("parts"), at("inputs"), at("results"));
     let mut args = vec!["run", &parts, "--inputs", &inputs, "--results", &results];

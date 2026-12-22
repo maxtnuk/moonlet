@@ -8,8 +8,8 @@ Moonlet 시스템 IR 파일을 읽어 명령마다의 **사실**을 뽑고, **�
 # crates/compiler/cost 에서
 cargo build
 T=../../../target/debug/moonlet-cost
-$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.ir tests/ir/ffn-chip-node.ir   # 파일마다 표, 둘 이상이면 비교표
-$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.ir | python3 examples/model.py                       # 사실만 JSON 으로
+$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # 파일마다 표, 둘 이상이면 비교표
+$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # 사실만 JSON 으로
 ```
 
 - `--elem-bytes` 는 원소 하나의 바이트 수다. IR 에 없어서 꼭 받는다. 모든 값에 같은 수를 쓴다.
@@ -84,8 +84,8 @@ Rust 를 쓰지 않으면 `--facts` 의 JSON 을 읽는다. 칸 이름은 아래
 
 식과 topology 는 같고 (`node 2 × chip 2`, nvswitch 900, ib 50) ffn 을 나누는 자릿수 차례만 다르다. 위 첫 명령이 낸 글의 끝부분이다.
 
-- (1) tests/ir/ffn-node-chip.ir
-- (2) tests/ir/ffn-chip-node.ir
+- (1) tests/ir/ffn-node-chip.system.moonlet
+- (2) tests/ir/ffn-chip-node.system.moonlet
 
 | binary | kind | (1) count | (2) count | (1) basic estimate (s) | (2) basic estimate (s) | (1) ring estimate (s) | (2) ring estimate (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- |

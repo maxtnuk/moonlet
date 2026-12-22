@@ -11,7 +11,7 @@
 //!   return x
 //! ";
 //! let files = moonlet_split::split(system).unwrap();
-//! assert_eq!(files.keys().collect::<Vec<_>>(), ["p0.prog", "run.plan", "system.ir"]);
+//! assert_eq!(files.keys().collect::<Vec<_>>(), ["p0.prog", "run.plan", "system.moonlet"]);
 //! assert_eq!(moonlet_split::join(&files).unwrap(), system);
 //! ```
 //!
@@ -62,7 +62,7 @@ use std::fmt;
 pub type Files = BTreeMap<String, String>;
 
 /// Name of the copy of the original.
-pub const SYSTEM: &str = "system.ir";
+pub const SYSTEM: &str = "system.moonlet";
 /// Name of the file that says which device runs which program.
 pub const PLAN: &str = "run.plan";
 /// Ending of the names of device programs.
