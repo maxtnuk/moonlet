@@ -126,6 +126,17 @@ struct Weight {
     whole: bool,
 }
 
+impl Weight {
+    /// The inputs of the flat function that this becomes: all of it (`None`), or single entries.
+    fn parts(&self) -> impl Iterator<Item = Option<(&String, usize)>> {
+        let all = self.whole || self.entries.is_empty();
+        all.then_some(None).into_iter().chain(self.entries.keys().map(|n| Some((self.axis.as_ref()?, *n))))
+    }
+}
+
+/// All of an input, or one entry of an axis of it.
+type Part = Option<(String, usize)>;
+
 /// A flat function in the making.
 #[derive(Default)]
 struct Body {
@@ -587,12 +598,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Adds `g` to the flat functions, for inputs `args`. Gives its name there, and the results.
-    fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, repeated: bool) -> Res<(String, Vec<Tensor>)> {
+    /// Adds `g` to the flat functions, for inputs `args`. Gives its name there, the results, and for each tensor in `args`
+    /// the inputs that it became.
+    fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, repeated: bool) -> Res<(String, Vec<Tensor>, Vec<Vec<Part>>)> {
         let mut key = format!("{} {:?}", g.name, sc.axes.iter().collect::<BTreeMap<_, _>>());
         args.iter().for_each(|a| leaves(a, "", &mut |n, t| key += &format!("{n}{:?}{:?}", t.axes, t.parts)));
         if !repeated && self.done.contains(&key) {
-            return Ok((String::new(), vec![]));
+            return Ok((String::new(), vec![], vec![]));
         }
         let mut b = Body { repeated, ..Body::default() };
         for (x, v) in g.inputs.iter().zip(args) {
@@ -604,7 +616,10 @@ impl<'a> Checker<'a> {
                 let id = b.values.len();
                 let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
                 b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), used: false, named: true });
-                b.input_of.insert(id, b.inputs.len());
+                // what goes from layer to layer is an input only in the first layer
+                if !repeated || id > 0 {
+                    b.input_of.insert(id, b.inputs.len());
+                }
                 b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), axis: None, whole: false });
                 Ok(Tensor { id, weight: group.then(|| path.rsplit('.').next().unwrap_or(path).to_string()), ..t.clone() })
             })?;
@@ -630,8 +645,9 @@ impl<'a> Checker<'a> {
         }
         self.done.insert(key);
         let end = g.body.iter().find_map(|s| if let StatementKind::Return { pos, .. } = s.kind { Some(pos) } else { None });
+        let parts = b.inputs.iter().map(|w| w.parts().map(|p| p.map(|(a, n)| (a.clone(), n))).collect()).collect();
         self.finish(name.clone(), b, &returned, sc.site(end.unwrap_or_default()));
-        Ok((name, returned))
+        Ok((name, returned, parts))
     }
 
     /// Gives out the names and adds the function to the result.
@@ -664,11 +680,9 @@ impl<'a> Checker<'a> {
         let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect() };
         let mut inputs = vec![];
         for w in &b.inputs {
-            if w.whole || w.entries.is_empty() {
-                inputs.push(FlatInput { value: value(w.id), path: w.path.clone(), entry: None });
-            }
-            for (n, id) in &w.entries {
-                inputs.push(FlatInput { value: value(*id), path: w.path.clone(), entry: w.axis.clone().map(|a| (a, *n)) });
+            for part in w.parts() {
+                let id = part.map_or(w.id, |(_, n)| w.entries[&n]);
+                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entry: part.map(|(a, n)| (a.clone(), n)) });
             }
         }
         let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };
@@ -809,12 +823,16 @@ impl<'a> Checker<'a> {
     /// One entry of an axis of an input, as an input of its own.
     fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
         let Some(&i) = b.input_of.get(&t.id) else {
+            if let Some(w) = b.inputs.iter().find(|w| w.entries.values().any(|id| *id == t.id)) {
+                let message = format!("{} is divided along two different axes, {} and {axis}", w.path, w.axis.as_deref().unwrap_or_default());
+                return Err(self.fail(sc, pos, message));
+            }
             return Err(self.fail(sc, pos, format!("a computed value with the axis {axis} cannot be divided among the layers yet. Only inputs can")));
         };
         let w = &mut b.inputs[i];
-        if w.axis.as_deref().is_some_and(|a| a != axis) {
-            let path = w.path.clone();
-            return Err(self.fail(sc, pos, format!("{path} is divided along two different axes")));
+        if let Some(a) = w.axis.as_ref().filter(|a| *a != axis) {
+            let message = format!("{} is divided along two different axes, {a} and {axis}", w.path);
+            return Err(self.fail(sc, pos, message));
         }
         w.axis = Some(axis.to_string());
         let mut e = t.clone();
@@ -1376,15 +1394,8 @@ impl<'a> Checker<'a> {
     fn keep(&mut self, pos: Pos, g: &'a Function, called: Pos, axis: &str, last: usize, first: &Val, others: &[Val], axes: Rc<HashMap<String, String>>, b: &mut Body, sc: &Scope, wish: Wish, stacked: bool) -> Res<Vec<Val>> {
         let Val::Tensor(first) = first else { return Err(Reported) };
         self.whole(sc, b, first, pos)?;
-        let mut reads = vec![first.id];
-        for v in others {
-            let mut all = vec![];
-            leaves(v, "", &mut |_, t| all.push(t.clone()));
-            for t in all {
-                self.whole(sc, b, &t, pos)?;
-                reads.push(t.id);
-            }
-        }
+        let mut given = vec![];
+        others.iter().for_each(|v| leaves(v, "", &mut |_, t| given.push(t.clone())));
         let one_layer = |v: &Val| map(v, "", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| *a != axis).cloned().collect(), ..t.clone() }));
         let mut args = vec![Val::Tensor(first.clone())];
         for v in others {
@@ -1393,7 +1404,20 @@ impl<'a> Checker<'a> {
         // checks the types of the inputs
         let mut inner = self.inside(g, called, args.clone(), axes, String::new(), sc)?;
         (inner.called, inner.vars) = (false, HashMap::new());
-        let (name, results) = self.function(g, args, inner, true)?;
+        let (name, results, parts) = self.function(g, args, inner, true)?;
+        // a repeat in `g` gives its layers single entries. These are inputs of their own, so they are given one by one
+        let mut reads = vec![first.id];
+        for (t, parts) in given.iter().zip(&parts[1..]) {
+            for part in parts {
+                reads.push(match part {
+                    None => {
+                        self.whole(sc, b, t, pos)?;
+                        t.id
+                    }
+                    Some((axis, n)) => self.entry(sc, b, t, axis, *n, pos)?.id,
+                });
+            }
+        }
         let result = Val::Tensor(results.into_iter().next().ok_or(Reported)?);
         self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what {} returns for the next layer", g.name), sc)?;
         let all_axes: Vec<String> = std::iter::once(axis.to_string()).chain(first.axes.iter().cloned()).collect();

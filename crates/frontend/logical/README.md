@@ -76,7 +76,7 @@ net(x : {tok, hidden}, p : Net):
 - `x, y = repeat f over layer (x, y ; p)`: two values go from layer to layer. Whatever `f` returns beyond that can be read with `[layer=…]`.
 - `mlp(x, p, ffn=wide)`: in this call, the axis `ffn` of `mlp` is `wide`. For its weights write `Mlp(ffn=wide)`.
 
-If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`.
+If the layers are all of an axis and one value goes through, they stay a function in the output. Otherwise they are written out one by one, and each line ends with its layer: `# layer=3`. A `repeat` in a function that is itself repeated is always written out.
 
 Complete examples: [Llama 3](examples/llama3-8b.logical.moonlet), [two kinds of layers](examples/mixed-layers.logical.moonlet), [the same function with another axis](examples/mlp-twice.logical.moonlet), [mixture of experts](examples/moe.logical.moonlet), [a cache](examples/decode.logical.moonlet).
 
@@ -115,7 +115,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Joining, cutting or reshaping axes.** One axis cannot become two.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
 - Operations not in the table above. The list is [`src/ops.rs`](src/ops.rs), and will later come from the IR.
-- A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can.
+- A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can. If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
 
 ## Files written by a program
 
