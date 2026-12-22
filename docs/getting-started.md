@@ -9,6 +9,8 @@ $ cp -r examples/small-mlp my-mlp && cd my-mlp
 $ ls
 inputs
 mlp.logical.moonlet
+rack.place.moonlet
+rack.topo.moonlet
 split-ffn.place.moonlet
 split-hidden.place.moonlet
 two-chips.topo.moonlet
@@ -59,6 +61,19 @@ level node = chip × 2  nvswitch bw=900
 ```
 
 A *level* is a kind of group in the machine. The first line says that the things that compute are called `chip`. The second says that a `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction.
+
+### The names are yours
+
+Moonlet knows no kind of device or link: `chip`, `node` and `nvswitch` are only names that this file gives. Another machine has others:
+
+```console
+$ cat rack.topo.moonlet
+level core device
+level board = core × 2  bus bw=100
+level rack = board × 2  cable bw=10
+```
+
+These are four cores on two boards. The same model runs there too, see [below](#7-is-the-result-the-same).
 
 ## 3. The placement
 
@@ -166,6 +181,22 @@ same
 ```
 
 The numbers were added in another order, so the last digit can differ. That is rounding and not a mistake. [Comparing](comparing.md) says what counts as the same.
+
+The four cores with [names of their own](#the-names-are-yours) give the same result. Each board takes half of `tok`, and each of its cores half of `ffn`:
+
+```console
+$ tail -n 3 rack.place.moonlet
+place mlp on G:
+  board: tok
+  core: ffn
+$ moonlet compile rack.place.moonlet -o rack.system.moonlet
+$ grep -E '  (bus|cable):' rack.system.moonlet
+  bus:ar1: all_reduce y.p group=core op=sum → y.s : {tok:8/board, hidden:4} ^core  after(core:m2)
+  cable:ag1: all_gather y.s group=board axis=tok order=[0 1] → y : {tok:8, hidden:4} ^  after(bus:ar1)
+$ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
+same
+  largest difference 0.0 at y[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+```
 
 ## 8. Mistakes
 

@@ -48,6 +48,39 @@ fn whole_systems() {
     }
 }
 
+/// The names of devices, levels and links mean nothing: with others, the compiler writes the same system with those names.
+#[test]
+fn names_of_the_machine_mean_nothing() {
+    // every word of a text that is one of the names
+    let renamed = |text: &str, names: &[(&str, &str)]| -> String {
+        let words = text.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_');
+        words.map(|w| {
+            let end = w.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_').len();
+            names.iter().find(|(old, _)| *old == &w[..end]).map_or(w.to_string(), |(_, new)| format!("{new}{}", &w[end..]))
+        }).collect()
+    };
+    let lines = |t: &str| t.lines().map(String::from).collect::<std::collections::BTreeSet<_>>();
+    let levels = [("chip", "core"), ("node", "board"), ("pod", "shelf"), ("rack", "hall")];
+    // The canonical order of lines goes by the names of the links (SPEC 1.2). So only names in the same alphabetical order
+    // promise the same bytes; with others, the lines are the same, but can stand in another order.
+    let same_order = [("ib", "bus"), ("nvlink", "cable"), ("nvswitch", "fabric"), ("pcie", "lane")];
+    let other_order = [("ib", "lane"), ("nvlink", "fabric"), ("nvswitch", "cable"), ("pcie", "bus")];
+    for file in placements(&root().join("tests/systems")) {
+        let (_, model) = read(&file);
+        let place = text(&file);
+        let at = Placement::parse(&place).unwrap().uses.unwrap().topology.file;
+        let machine = text(&file.parent().unwrap().join(&at));
+        let want = text(Path::new(&file.to_str().unwrap().replace(".place.moonlet", ".system.moonlet")));
+        for links in [same_order, other_order] {
+            let names = [levels, links].concat();
+            let cx = Context::new(renamed(&place, &names).parse().unwrap(), topology(&renamed(&machine, &names)));
+            let (got, want) = (system((cx, model.clone())).to_string(), renamed(&want, &names));
+            assert!(got.contains("core:ld1") && !got.contains("chip"), "{got}");
+            assert!(lines(&got) == lines(&want) && (links != same_order || got == want), "{}:\n{got}", file.display());
+        }
+    }
+}
+
 #[test]
 fn threads_change_nothing() {
     let dir = root().join("tests/systems");

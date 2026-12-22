@@ -1,0 +1,3 @@
+level core device
+level board = core × 2  bus bw=100
+level rack = board × 2  cable bw=10
