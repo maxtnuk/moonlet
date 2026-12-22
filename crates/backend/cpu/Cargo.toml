@@ -16,3 +16,4 @@ moonlet-runtime.workspace = true
 
 [dev-dependencies]
 moonlet-split.workspace = true
+test-case.workspace = true

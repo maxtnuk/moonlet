@@ -6,6 +6,7 @@ use common::{rows, system, valid};
 use moonlet::verify::*;
 use moonlet::*;
 use std::collections::BTreeSet;
+use test_case::test_case;
 
 fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
     f.iter().map(|f| f.rule.to_string()).collect()
@@ -38,47 +39,48 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
 }
 
 /// Rules without a case in `mistakes`: the output must equal the input.
-#[test]
-fn output_must_equal_input() {
-    for (rule, line) in [
-        ("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} f64 ^  after(chip:ld1)"),
-        ("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"),
-        ("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"),
-        ("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4} f64  after(chip:ld1)"),
-    ] {
-        assert_eq!(hits(&format!("ld1: load x ← ext → x : {{tok:4, hidden:4}} f64 ^\n{line}\n")).0, [rule], "{line}");
-    }
-    let two = "ld1: load x ← ext → x : {tok:4, h:4/chip} f64\nld2: load s ← ext → s : {tok:4} f64 ^\n";
-    assert_eq!(hits(&format!("{two}e1: rmsnorm_apply x[tok, h/chip], s[tok] over=h n=4 eps=1e-5 → y : {{tok:4, h:4}} f64 ^  after(chip:ld1, chip:ld2)\n")).0, ["RA2"]);
+#[test_case("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} f64 ^  after(chip:ld1)"; "rmsnorm loses an axis")]
+#[test_case("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"; "softmax splits an axis")]
+#[test_case("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"; "rotate_half changes the order of axes")]
+#[test_case("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4} f64  after(chip:ld1)"; "rename splits an axis")]
+#[test_case("RA2", "ld2: load s ← ext → s : {tok:4} f64 ^\ne1: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=4 eps=1e-5 → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)"; "rmsnorm_apply joins an axis")]
+fn output_must_equal_input(rule: &str, lines: &str) {
+    let x = if rule == "RA2" { "{tok:4, hidden:4/chip} f64" } else { "{tok:4, hidden:4} f64 ^" };
+    assert_eq!(hits(&format!("ld1: load x ← ext → x : {x}\n{lines}\n")).0, [rule]);
 }
 
 /// An odd size is PM3. Whether the axis can be used at all comes first.
+#[test_case("{tok:4, h:5} f64 ^", "h", &["PM3"]; "an odd size")]
+#[test_case("{tok:4, h:6} f64 ^", "h", &[]; "an even size")]
+#[test_case("{tok:4, h:5} f64 ^", "tok", &[]; "another axis is odd")]
+fn halves_need_an_even_size(ty: &str, axis: &str, rules: &[&str]) {
+    assert_eq!(hits(&format!("ld1: load x ← ext → x : {ty}\ne1: rotate_half x[tok, h] axis={axis} → y : {ty}  after(chip:ld1)\n")).0, rules);
+}
+
+/// The halves would be those of the padded axis.
 #[test]
-fn halves_need_an_even_size() {
-    let rotate = |size: &str, axis: &str| hits(&format!("ld1: load x ← ext → x : {{tok:4, h:{size}}} f64 ^\n{axis} → y : {{tok:4, h:{size}}} f64 ^  after(chip:ld1)\n")).0;
-    let none: Vec<String> = vec![];
-    assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=h"), ["PM3"]);
-    assert_eq!(rotate("6", "e1: rotate_half x[tok, h] axis=h"), none);
-    assert_eq!(rotate("5", "e1: rotate_half x[tok, h] axis=tok"), none);
-    // padding to an even size does not help: the halves would be those of the padded axis
+fn padding_to_an_even_size_does_not_help() {
     let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} f64 ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} f64 ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} f64 ^  after(chip:pd1)\n");
     assert_eq!(v, ["PM1"]);
 }
 
 /// SPEC 6.4: multiplying a partial sum, or adding two equal kinds, is not called a violation. What is arithmetically wrong is O3.
-#[test]
-fn partial_through_linear_ops_is_open() {
+/// `x` and `p` are partial sums, `w` is whole and `s` is split.
+#[test_case("mul x[tok], w[tok]", "+chip", &[], Some("O3"); "a partial sum times a whole value")]
+#[test_case("add x[tok], p[tok]", "+chip", &[], Some("O3"); "two partial sums added")]
+// under neither reading does it become whole
+#[test_case("mul x[tok], w[tok]", "^", &["EW2"], None; "a product that becomes whole")]
+#[test_case("add x[tok], w[tok]", "+chip", &["O3"], None; "a whole value added to a partial sum")]
+#[test_case("mul x[tok], p[tok]", "+chip", &["O3"], None; "two partial sums multiplied")]
+#[test_case("mul x[tok], s[tok/chip]", "+chip", &["EW1", "O3"], None; "a partial sum times a piece")]
+#[test_case("silu x[tok]", "+chip", &["O3", "AP1"], None; "a function that is not linear")]
+fn partial_through_linear_ops_is_open(op: &str, tail: &str, violations: &[&str], only_note: Option<&str>) {
     let head = "ld1: load x ← ext → x : {tok:4} f64 +chip\nld2: load w ← ext → w : {tok:4} f64 ^\nld3: load p ← ext → p : {tok:4} f64 +chip\nld4: load s ← ext → s : {tok:4/chip} f64\n";
-    let run = |op: &str, tail: &str| hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
-    let none: Vec<String> = vec![];
-    assert_eq!(run("mul x[tok], w[tok]", "+chip"), (none.clone(), vec!["O3".to_string()]));
-    assert_eq!(run("add x[tok], p[tok]", "+chip"), (none.clone(), vec!["O3".to_string()]));
-    // under neither reading does it become whole
-    assert_eq!(run("mul x[tok], w[tok]", "^").0, ["EW2"]);
-    assert_eq!(run("add x[tok], w[tok]", "+chip").0, ["O3"]);
-    assert_eq!(run("mul x[tok], p[tok]", "+chip").0, ["O3"]);
-    assert_eq!(run("mul x[tok], s[tok/chip]", "+chip").0, ["EW1", "O3"]);
-    assert_eq!(run("silu x[tok]", "+chip").0, ["O3", "AP1"]);
+    let (v, n) = hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
+    assert_eq!(v, violations);
+    if let Some(note) = only_note {
+        assert_eq!(n, [note]);
+    }
 }
 
 /// SPEC 6.5: the value of padding that is thrown away is undecided; if it is summed, it must be 0.

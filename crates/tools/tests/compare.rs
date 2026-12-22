@@ -7,6 +7,7 @@ use moonlet::{ops, System};
 use moonlet_runtime::{npy, whole_shape, Tensor};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use test_case::test_case;
 
 struct Answer {
     code: i32,
@@ -145,35 +146,41 @@ fn every_way_to_split_gives_the_same_values() {
 /// y = x · V · W with `a` split. V2 has the type of V; what is made of it is not used.
 const TWO: &str = include_str!("../../../examples/two-products.system.moonlet");
 
+/// `TWO` with these changes.
+fn two(changes: &[(&str, &str)]) -> String {
+    canonical(&changes.iter().fold(TWO.to_string(), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1))
+}
+
+/// The first product with `b` split instead of `a`.
+const SPLIT_OTHERWISE: [(&str, &str); 4] = [
+    ("V : {a:4/chip, b:6} f64", "V : {a:4, b:6/chip} f64"),
+    ("x : {tok:8, a:4/chip} f64", "x : {tok:8, a:4} f64 ^"),
+    ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip} f64"),
+    ("all_reduce u.p group=chip op=sum", "all_gather u.p group=chip axis=b order=[0 1]"),
+];
+const STALE: (&str, &str) = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar2)");
+
 /// All of these pass `moonlet check`, because the types are right.
+#[test_case(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld3)")], "u.p"; "another matrix of the same type")]
+#[test_case(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m2)")], "u"; "the sum of something else")]
+#[test_case(&[STALE], "y"; "another value of the same type")]
+#[test_case(&[&SPLIT_OTHERWISE[..], &[STALE]].concat(), "y"; "the same but split in another way")]
+fn wrong_programs_that_the_verifier_accepts_are_different(changes: &[(&str, &str)], first: &str) {
+    let changed = two(changes);
+    let file = folder(&this_test()).join("changed.system.moonlet");
+    // this also shows that the text is in canonical form
+    std::fs::write(&file, &changed).unwrap();
+    let check = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stdout));
+    let a = compare(&this_test(), TWO, &changed, &["--random", "1,2"]);
+    a.is(1, "different");
+    assert!(a.json().contains(&format!("\"first_different\": {{\"value\": \"{first}\"")), "{}", a.out);
+}
+
+/// Without the mistake, the other way to split is right.
 #[test]
-fn wrong_programs_that_the_verifier_accepts_are_different() {
-    let change = |from: &[(&str, &str)]| from.iter().fold(TWO.to_string(), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1);
-    let split_otherwise = [
-        ("V : {a:4/chip, b:6} f64", "V : {a:4, b:6/chip} f64"),
-        ("x : {tok:8, a:4/chip} f64", "x : {tok:8, a:4} f64 ^"),
-        ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip} f64"),
-        ("all_reduce u.p group=chip op=sum", "all_gather u.p group=chip axis=b order=[0 1]"),
-    ];
-    let stale = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar2)");
-    for (name, changed, first) in [
-        ("another matrix of the same type", change(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld3)")]), "u.p"),
-        ("the sum of something else", change(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m2)")]), "u"),
-        ("another value of the same type", change(&[stale]), "y"),
-        ("the same, split in another way", change(&[&split_otherwise[..], &[stale]].concat()), "y"),
-    ] {
-        let dir = folder("compare-check");
-        let file = dir.join("changed.system.moonlet");
-        // this also shows that the text is in canonical form
-        std::fs::write(&file, canonical(&changed)).unwrap();
-        let check = Command::new(MOONLET).args(["check", s(&file)]).output().unwrap();
-        assert!(check.status.success(), "{name}: {}", String::from_utf8_lossy(&check.stdout));
-        let a = compare("wrong", TWO, &canonical(&changed), &["--random", "1,2"]);
-        a.is(1, "different");
-        assert!(a.json().contains(&format!("\"first_different\": {{\"value\": \"{first}\"")), "{name}: {}", a.out);
-    }
-    // without the mistake, the other way to split is right
-    compare("right", TWO, &canonical(&change(&split_otherwise)), &["--random", "1,2"]).is(0, "same");
+fn another_way_to_split_is_the_same() {
+    compare("right", TWO, &two(&SPLIT_OTHERWISE), &["--random", "1,2"]).is(0, "same");
 }
 
 /// Puts the instruction lines in the order that the reader asks for.
@@ -198,25 +205,23 @@ fn a_wrong_move_between_programs_is_different() {
     assert!(a.json().contains("\"first_different\": {\"value\": \"train/x\", \"reference_by\": \"train/pcie:mv1\""), "{}", a.out);
 }
 
-#[test]
-fn systems_that_cannot_be_compared_are_not_run() {
-    let base = system("hidden-chip");
-    for (changed, why) in [
-        (base.replace("tok:8", "tok:4"), "the input x is {tok:8, hidden:4} in the reference and {tok:4, hidden:4} in the changed file; the result is y : {tok:8, ffn:16} in the reference and y : {tok:4, ffn:16}"),
-        (base.replace("ffn", "out"), "the input W is {hidden:4, ffn:16} in the reference and {hidden:4, out:16}"),
-        (base.replace("→ y :", "→ z :").replace("return y", "return z"), "the result is y : {tok:8, ffn:16} in the reference and z : {tok:8, ffn:16}"),
-        (base.replace("load x ← ext → x", "load X ← ext → X").replace("matmul x[", "matmul X["), "the input x : {tok:8, hidden:4} is only in the reference; the input X : {tok:8, hidden:4} is only in the changed file"),
-        (base.replace("return y", "return y.p"), "the result of the changed file is a partial sum"),
-        (base.replace(" ^  after(chip:m1)", " +chip  after(chip:m1)"), "violations"),
-        ("nonsense\n".to_string(), "b.system.moonlet: "),
-    ] {
-        let a = compare("stop", &base, &changed, &["--random", "1"]);
-        a.is(1, "not compared");
-        assert!(a.json().contains(why), "{}", a.out);
-    }
-    let a = compare("unknown", &base, &unknown_at_the_end(), &["--random", "1"]);
+/// `hidden-chip` with these changes.
+fn hidden_chip(changes: &[(&str, &str)]) -> String {
+    changes.iter().fold(system("hidden-chip"), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1)
+}
+
+#[test_case(&hidden_chip(&[("tok:8", "tok:4")]), "the input x is {tok:8, hidden:4} in the reference and {tok:4, hidden:4} in the changed file; the result is y : {tok:8, ffn:16} in the reference and y : {tok:4, ffn:16}"; "another size")]
+#[test_case(&hidden_chip(&[("ffn", "out")]), "the input W is {hidden:4, ffn:16} in the reference and {hidden:4, out:16}"; "another name of an axis")]
+#[test_case(&hidden_chip(&[("→ y :", "→ z :"), ("return y", "return z")]), "the result is y : {tok:8, ffn:16} in the reference and z : {tok:8, ffn:16}"; "another name of the result")]
+#[test_case(&hidden_chip(&[("load x ← ext → x", "load X ← ext → X"), ("matmul x[", "matmul X[")]), "the input x : {tok:8, hidden:4} is only in the reference; the input X : {tok:8, hidden:4} is only in the changed file"; "another name of an input")]
+#[test_case(&hidden_chip(&[("return y", "return y.p")]), "the result of the changed file is a partial sum"; "a partial sum is returned")]
+#[test_case(&hidden_chip(&[(" ^  after(chip:m1)", " +chip  after(chip:m1)")]), "violations"; "a system with a mistake")]
+#[test_case("nonsense\n", "b.system.moonlet: "; "text that cannot be read")]
+#[test_case(&unknown_at_the_end(), "the changed file did not run: device 0: 1 instructions cannot run"; "an instruction that no backend has")]
+fn systems_that_cannot_be_compared_are_not_run(changed: &str, why: &str) {
+    let a = compare(&this_test(), &system("hidden-chip"), changed, &["--random", "1"]);
     a.is(1, "not compared");
-    assert!(a.json().contains("the changed file did not run: device 0: 1 instructions cannot run"), "{}", a.out);
+    assert!(a.json().contains(why), "{}", a.out);
 }
 
 /// Inputs in a folder, every cell from `x` or `w`.
@@ -227,35 +232,46 @@ fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> Path
     dir
 }
 
+/// Two ways to split the same product, with these inputs.
+fn run(name: &str, dir: &Path) -> Answer {
+    compare(name, &system("hidden-chip"), &system("ffn-chip"), &["--inputs", s(dir)])
+}
+
+fn some(k: usize) -> f64 {
+    k as f64 - 7.0
+}
+
+#[test_case(|_| 0.0, some, "every cell of the result is 0"; "zeros")]
+#[test_case(|_| 1.0, |_| 1.0, "every cell of the result is 4"; "ones")]
+#[test_case(|k| if k == 5 { f64::NAN } else { some(k) }, some, "both results have NaN at the same place, [1, 0]"; "one cell is NaN")]
+#[test_case(|k| if k < 4 { 1e200 } else { 1e-200 }, |k| if k == 0 { 1e200 } else { 1.0 }, "both results have inf at the same place, [0, 0]"; "too large for the format")]
+fn inputs_that_prove_nothing_are_not_a_success(x: fn(usize) -> f64, w: fn(usize) -> f64, why: &str) {
+    let answer = run(&this_test(), &given(&this_test(), x, w));
+    answer.is(1, "nothing proven");
+    assert!(answer.json().contains(why), "{}", answer.out);
+}
+
 #[test]
-fn inputs_that_prove_nothing_are_not_a_success() {
-    let (a, b) = (system("hidden-chip"), system("ffn-chip"));
-    let number = |k: usize| k as f64 - 7.0;
-    let run = |name: &str, dir: &Path| compare(name, &a, &b, &["--inputs", s(dir)]);
-    run("numbers", &given("numbers", number, number)).is(0, "same");
-    for (name, dir, why) in [
-        ("zero", given("zero", |_| 0.0, number), "every cell of the result is 0"),
-        ("one", given("one", |_| 1.0, |_| 1.0), "every cell of the result is 4"),
-        ("nan", given("nan", |k| if k == 5 { f64::NAN } else { number(k) }, number), "both results have NaN at the same place, [1, 0]"),
-        ("huge", given("huge", |k| if k < 4 { 1e200 } else { 1e-200 }, |k| if k == 0 { 1e200 } else { 1.0 }), "both results have inf at the same place, [0, 0]"),
-    ] {
-        let answer = run(name, &dir);
-        answer.is(1, "nothing proven");
-        assert!(answer.json().contains(why), "{}", answer.out);
-    }
+fn inputs_from_a_folder() {
+    run("numbers", &given("numbers", some, some)).is(0, "same");
     // said, but no reason to refuse
-    let answer = run("constant", &given("constant", |_| 1.0, number));
+    let answer = run("constant", &given("constant", |_| 1.0, some));
     answer.is(0, "same");
     assert!(answer.json().contains("\"notes\": [\"every cell of the input x is 1, so cells taken from the wrong place would not show\"]"), "{}", answer.out);
-    let answer = compare("itself", &a, &a, &["--random", "1"]);
-    answer.is(0, "same");
-    assert!(answer.json().contains("\"same_bits\": true") && answer.json().contains("the two files are the same text"), "{}", answer.out);
     // an input is missing
-    let dir = given("missing", number, number);
+    let dir = given("missing", some, some);
     std::fs::remove_file(dir.join("W.npy")).unwrap();
     let answer = run("missing", &dir);
     answer.is(1, "not compared");
     assert!(answer.json().contains("W.npy: No such file"), "{}", answer.out);
+}
+
+#[test]
+fn a_file_compared_with_itself() {
+    let a = system("hidden-chip");
+    let answer = compare("itself", &a, &a, &["--random", "1"]);
+    answer.is(0, "same");
+    assert!(answer.json().contains("\"same_bits\": true") && answer.json().contains("the two files are the same text"), "{}", answer.out);
 }
 
 #[test]
@@ -265,15 +281,27 @@ fn the_tolerance_can_be_chosen() {
     let answer = compare("strict", &a, &b, &["--random", "1", "--tolerance", "0"]);
     answer.is(1, "different");
     assert!(answer.json().contains("\"allowed\": 0.0"), "{}", answer.out);
-    for wrong in [&["--random", "1", "--tolerance", "1"][..], &["--random", "1", "--tolerance", "-1"], &["--random", "x"], &["--random", "1,1"], &[], &["--random", "1", "--inputs", "x"]] {
-        let answer = compare("usage", &a, &b, wrong);
-        assert!(answer.code == 2 && answer.out.is_empty() && !answer.err.is_empty(), "{wrong:?}: {}{}", answer.out, answer.err);
-    }
+}
+
+#[test_case(&["--random", "1", "--tolerance", "1"]; "a tolerance of 1")]
+#[test_case(&["--random", "1", "--tolerance", "-1"]; "a negative tolerance")]
+#[test_case(&["--random", "x"]; "a seed that is not a number")]
+#[test_case(&["--random", "1,1"]; "the same seed twice")]
+#[test_case(&[]; "no inputs")]
+#[test_case(&["--random", "1", "--inputs", "x"]; "two kinds of inputs")]
+fn wrong_use_is_an_error(args: &[&str]) {
+    let answer = compare(&this_test(), &system("hidden-chip"), &system("ffn-chip"), args);
+    assert!(answer.code == 2 && answer.out.is_empty() && !answer.err.is_empty(), "{}{}", answer.out, answer.err);
 }
 
 /// The number that a norm adds is a part of what it computes, whether it is divided or not.
-#[test]
-fn another_eps_is_different() {
+#[test_case("1e-5", "1e-5", "same"; "1e-5 in both")]
+#[test_case("1e-6", "1e-6", "same"; "1e-6 in both")]
+#[test_case("0.1", "0.1", "same"; "a tenth in both")]
+#[test_case("1e-5", "0.00001", "same"; "one number in two forms")]
+#[test_case("1e-5", "1e-6", "different"; "small numbers")]
+#[test_case("1e-6", "0.1", "different"; "numbers far apart")]
+fn another_eps_is_different(a: &str, b: &str, result: &str) {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems");
     let divided = std::fs::read_to_string(dir.join("norm.system.moonlet")).unwrap();
     let whole = "topology
@@ -288,11 +316,9 @@ program
   return norm
 ";
     let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;
-    for (a, b, result) in [("1e-5", "1e-5", "same"), ("1e-6", "1e-6", "same"), ("0.1", "0.1", "same"), ("1e-5", "0.00001", "same"), ("1e-5", "1e-6", "different"), ("1e-6", "0.1", "different")] {
-        let name = format!("eps-{a}-{b}");
-        compare(&name, &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "same") as i32, result);
-        compare(&name, &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "same") as i32, result);
-    }
+    let name = |k: usize| format!("{}-{k}", this_test());
+    compare(&name(1), &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "same") as i32, result);
+    compare(&name(2), &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "same") as i32, result);
 }
 
 /// `check` reads another form of a number, and says how the line should be.
@@ -313,9 +339,13 @@ fn check_shows_the_canonical_form_of_a_number() {
 }
 
 /// What the compiler makes from every way to divide two products computes the same as the undivided program.
-#[test]
-fn compiled_systems_compute_the_same() {
-    let dir = folder("compare-compiled");
+#[test_case(4, "h"; "the first sum")]
+#[test_case(4, "k"; "the second sum")]
+#[test_case(4, "o"; "an axis of the result")]
+#[test_case(4, "x.t"; "one input")]
+#[test_case(8, "(k:2 · o)"; "a reduction over one part of the chips and a gather over the other one")]
+fn compiled_systems_compute_the_same(chips: usize, lines: &str) {
+    let dir = folder(&format!("compiled-{}", this_test()));
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("f.logical.moonlet", "f(x : {t:8, h:4}, a : {h, k:8}, b : {k, o:16}):\n  y = x *[h] a *[k] b\n  return y\n");
     let compile = |chips: usize, lines: &str| {
@@ -327,11 +357,8 @@ fn compiled_systems_compute_the_same() {
     };
     let whole = compile(4, "");
     assert!(!whole.contains("nvswitch:"));
-    // the last one: a reduction over one part of the chips, and a gather over the other one
-    for (k, (chips, lines)) in [(4, "h"), (4, "k"), (4, "o"), (4, "x.t"), (8, "(k:2 · o)")].into_iter().enumerate() {
-        let system = compile(chips, &format!("  chip: {lines}\n"));
-        assert!(system.contains("nvswitch:"), "{system}");
-        compare(&format!("compiled-{k}"), &whole, &system, &["--random", "1,2"]).is(0, "same");
-    }
+    let system = compile(chips, &format!("  chip: {lines}\n"));
+    assert!(system.contains("nvswitch:"), "{system}");
+    compare(&this_test(), &whole, &system, &["--random", "1,2"]).is(0, "same");
     std::fs::remove_dir_all(&dir).unwrap();
 }

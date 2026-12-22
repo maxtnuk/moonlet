@@ -191,9 +191,14 @@ fn compare_two_placements() {
 fn constants_file() {
     let example = Constants::parse(include_str!("../example.constants")).unwrap();
     assert_eq!(example.latency["ib"], 5e-6);
-    for bad in ["muls_per_s 1", "muls_per_s 1\nmemory_bytes_per_s 0", "muls_per_s 1\nmemory_bytes_per_s 1\nlatncy.ib 1", "muls_per_s x"] {
-        assert!(Constants::parse(bad).is_err(), "{bad}");
-    }
+}
+
+#[test_case("muls_per_s 1"; "a constant is missing")]
+#[test_case("muls_per_s 1\nmemory_bytes_per_s 0"; "zero")]
+#[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nlatncy.ib 1"; "an unknown name")]
+#[test_case("muls_per_s x"; "not a number")]
+fn constants_that_cannot_be_used(text: &str) {
+    assert!(Constants::parse(text).is_err());
 }
 
 /// In a 4×4 grid of rings, the groups of a row use only the links of their row, and no link is shared.

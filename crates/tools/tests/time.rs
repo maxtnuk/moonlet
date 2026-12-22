@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use std::path::Path;
 use std::process::Command;
+use test_case::test_case;
 
 /// The last line, which is JSON.
 fn time(test: &str, args: &[&str]) -> String {
@@ -97,11 +98,12 @@ fn every_instruction_of_every_device_has_a_time() {
     }
 }
 
-#[test]
-fn wrong_use_is_an_error() {
-    let run = |args: &[&str]| Command::new(MOONLET).args(args).output().unwrap().status.code().unwrap();
-    for wrong in [&["time"][..], &["time", "x"], &["time", "x", "--random", "1,2"], &["time", "x", "--random", "1", "--repeat", "0"], &["run", "x", "--inputs", "i", "--results", "o", "--values", "v"]] {
-        assert_eq!(run(wrong), 2, "{wrong:?}");
-    }
-    assert_eq!(run(&["time", "/no/such/file", "--random", "1"]), 1);
+#[test_case(&["time"], 2; "nothing else")]
+#[test_case(&["time", "x"], 2; "no inputs")]
+#[test_case(&["time", "x", "--random", "1,2"], 2; "two seeds")]
+#[test_case(&["time", "x", "--random", "1", "--repeat", "0"], 2; "no repeats")]
+#[test_case(&["run", "x", "--inputs", "i", "--results", "o", "--values", "v"], 2; "values of a run")]
+#[test_case(&["time", "/no/such/file", "--random", "1"], 1; "a file that is not there")]
+fn wrong_use_is_an_error(args: &[&str], code: i32) {
+    assert_eq!(Command::new(MOONLET).args(args).output().unwrap().status.code(), Some(code));
 }

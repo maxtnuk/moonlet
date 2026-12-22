@@ -2,11 +2,11 @@
 
 mod common;
 
-use test_case::test_case;
 use common::{system, valid};
 use moonlet::verify::*;
 use moonlet::*;
 use std::collections::BTreeSet;
+use test_case::test_case;
 
 fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
     f.iter().map(|f| f.rule.to_string()).collect()
@@ -92,38 +92,32 @@ fn printing_sorts_hand_built_programs() {
 
 // ---------------- strict reading ----------------
 
-fn broken(from: &str, to: &str) -> (usize, String) {
+// the topology
+#[test_case("topology\n", "# comment\ntopology\n", 1, "expected 'topology'"; "a comment before the file")]
+#[test_case("  level chip", "    level chip", 2, "this line is 'level chip device'"; "four spaces in the topology")]
+#[test_case("× 2  nvswitch", "× 2 nvswitch", 3, "this line is 'level node = chip × 2  nvswitch bw=900'"; "one space before a link")]
+#[test_case("bw=900", "bw=900 # fast", 3, "comments (#)"; "a comment in the topology")]
+#[test_case("bw=900", "speed=900", 3, "expected end of line"; "an unknown field of a link")]
+#[test_case("chip × 2", "gpu × 2", 1, "no level groups chip"; "a group of something else")]
+// around the program
+#[test_case("bw=900\n\n", "bw=900\n", 4, "a blank line"; "no blank line before the program")]
+#[test_case("program\n", "\nprogram\n", 5, "expected 'program'"; "two blank lines before the program")]
+#[test_case("  return y\n", "", 10, "return"; "no return")]
+#[test_case("  return y\n", "  return y\n\n", 11, "must be the last line"; "a blank line at the end")]
+#[test_case("  return y\n", "  return y", 10, "newline"; "no newline at the end")]
+#[test_case("  return y\n", "  return y, x\n", 10, "expected end of line"; "return of two values")]
+#[test_case("  return y\n", "  return \n", 10, "expected value name"; "return of nothing")]
+// instructions
+#[test_case("  chip:ld1", "chip:ld1", 6, "indented by two spaces"; "no spaces before an instruction")]
+#[test_case("  chip:ld1", "  ld1", 6, "expected instruction name"; "an instruction without a binary")]
+#[test_case("  chip:ld1", "\n  chip:ld1", 6, "indented by two spaces"; "a blank line in the program")]
+#[test_case("  chip:ld1", "  # comment\n  chip:ld1", 6, "expected a binary name"; "a comment in the program")]
+fn reading_is_strict(from: &str, to: &str, line: usize, why: &str) {
     let t = HIDDEN_CHIP.replacen(from, to, 1);
-    assert_ne!(t, HIDDEN_CHIP, "{from}");
+    assert_ne!(t, HIDDEN_CHIP);
     let e = System::parse("x", &t).unwrap_err();
-    assert_eq!(e.file, "x");
-    (e.line, e.reason)
-}
-
-#[test]
-fn reading_is_strict() {
-    for (from, to, line, why) in [
-        ("topology\n", "# comment\ntopology\n", 1, "expected 'topology'"),
-        ("  level chip", "    level chip", 2, "this line is 'level chip device'"),
-        ("× 2  nvswitch", "× 2 nvswitch", 3, "this line is 'level node = chip × 2  nvswitch bw=900'"),
-        ("bw=900", "bw=900 # fast", 3, "comments (#)"),
-        ("bw=900", "speed=900", 3, "expected end of line"),
-        ("chip × 2", "gpu × 2", 1, "no level groups chip"),
-        ("bw=900\n\n", "bw=900\n", 4, "a blank line"),
-        ("program\n", "\nprogram\n", 5, "expected 'program'"),
-        ("  chip:ld1", "chip:ld1", 6, "indented by two spaces"),
-        ("  chip:ld1", "  ld1", 6, "expected instruction name"),
-        ("  chip:ld1", "\n  chip:ld1", 6, "indented by two spaces"),
-        ("  chip:ld1", "  # comment\n  chip:ld1", 6, "expected a binary name"),
-        ("  return y\n", "", 10, "return"),
-        ("  return y\n", "  return y\n\n", 11, "must be the last line"),
-        ("  return y\n", "  return y", 10, "newline"),
-        ("  return y\n", "  return y, x\n", 10, "expected end of line"),
-        ("  return y\n", "  return \n", 10, "expected value name"),
-    ] {
-        let (l, r) = broken(from, to);
-        assert!(l == line && r.contains(why), "{from:?} → {to:?}: {l}: {r}");
-    }
+    assert_eq!((e.file.as_str(), e.line), ("x", line), "{e}");
+    assert!(e.reason.contains(why), "{e}");
 }
 
 #[test]
@@ -136,30 +130,34 @@ fn reading_wants_the_canonical_order() {
 
 // ---------------- split · return ----------------
 
+/// What the verifier says about `ops-kv-digits` with another line `split`, or without one.
+fn with_split(line: &str) -> Result<SystemReport, ParseError> {
+    let s = valid("ops-kv-digits").to_string();
+    let old = s.lines().skip_while(|l| *l != "program").nth(1).unwrap();
+    assert!(old.starts_with("  split chip = chip⟨"), "{old}");
+    let new = if line.is_empty() { String::new() } else { format!("  {line}\n") };
+    System::parse("x", &s.replacen(&format!("{old}\n"), &new, 1)).map(|s| verify_system(&s).unwrap())
+}
+
 #[test]
-fn split_lines_name_the_digits() {
-    let s = valid("ops-kv-digits");
-    let t = s.to_string();
-    let line = t.lines().skip_while(|l| *l != "program").nth(1).unwrap();
-    assert!(line.starts_with("  split chip = chip⟨"), "{line}");
-    let run = |new: &str| {
-        let new = if new.is_empty() { String::new() } else { format!("  {new}\n") };
-        System::parse("x", &t.replacen(&format!("{line}\n"), &new, 1)).map(|s| verify_system(&s).unwrap())
-    };
-    // without the line, chip⟨n⟩ has no meaning
-    assert!(rules(&run("").unwrap().violations).contains("L1"));
-    for (new, why) in [
-        ("split chip = chip⟨2⟩ × chip⟨3⟩", "product of the digits"),
-        ("split gpu = gpu⟨2⟩ × gpu⟨2⟩", "a level of the topology"),
-        ("split chip = chip⟨2⟩ × chip⟨2⟩", "two digits have the same name"),
-    ] {
-        let r = run(new).unwrap();
-        assert!(r.violations.iter().any(|f| f.rule == Rule::SP1 && f.at.is_none() && f.detail.contains(why)), "{new}: {:?}", r.violations);
-    }
-    for (new, why) in [("split chip = chip⟨4⟩", "two or more"), ("split chip = node⟨2⟩ × chip⟨2⟩", "expected chip⟨n⟩"), ("split chip = chip⟨4⟩ × chip⟨2⟩ ", "expected end of line")] {
-        let e = run(new).unwrap_err();
-        assert!(e.reason.contains(why), "{new}: {e}");
-    }
+fn without_a_split_line_digits_have_no_meaning() {
+    assert!(rules(&with_split("").unwrap().violations).contains("L1"));
+}
+
+#[test_case("split chip = chip⟨2⟩ × chip⟨3⟩", "product of the digits"; "another product")]
+#[test_case("split gpu = gpu⟨2⟩ × gpu⟨2⟩", "a level of the topology"; "no such level")]
+#[test_case("split chip = chip⟨2⟩ × chip⟨2⟩", "two digits have the same name"; "the same digit twice")]
+fn split_lines_that_break_sp1(line: &str, why: &str) {
+    let found = with_split(line).unwrap().violations;
+    assert!(found.iter().any(|f| f.rule == Rule::SP1 && f.at.is_none() && f.detail.contains(why)), "{found:?}");
+}
+
+#[test_case("split chip = chip⟨4⟩", "two or more"; "one digit")]
+#[test_case("split chip = node⟨2⟩ × chip⟨2⟩", "expected chip⟨n⟩"; "a digit of another level")]
+#[test_case("split chip = chip⟨4⟩ × chip⟨2⟩ ", "expected end of line"; "a space at the end")]
+fn split_lines_that_cannot_be_read(line: &str, why: &str) {
+    let e = with_split(line).unwrap_err();
+    assert!(e.reason.contains(why), "{e}");
 }
 
 #[test]
@@ -283,25 +281,26 @@ fn shapes_that_are_refused(more: &str, why: &str) {
     assert!(e.reason.contains(why), "{e}");
 }
 
-#[test]
-fn broken_topology_says_why() {
-    let two = "level chip device\nlevel node = chip × 4  nvswitch\n";
-    for (text, line, why) in [
-        ("level node = chip × 4  nvswitch\n".to_string(), 0, "device'"),
-        ("level chip device\n".to_string(), 0, "no level groups the devices"),
-        ("level chip device\nlevel gpu device\n".to_string(), 2, "two device levels"),
-        ("level chip device\nlevel node = chip × 0  nvswitch\n".to_string(), 2, "1 or more"),
-        (format!("{two}level pod = chip × 4  ib\n"), 0, "two levels group chip"),
-        (format!("{two}level chip = node × 4  ib\n"), 0, "single chain"),
-        (format!("{two}link a b\n"), 3, "level, insert, element or edge"),
-        (format!("{two}element nic[c] nic\nedge chip[c] — gpu[c] pcie\n"), 0, "connects no elements"),
-        (format!("{two}element nic[c] nic\nedge chip[c] — nic[c] pcie replace pod\n"), 0, "no level pod"),
-        (format!("{two}element nic[c] nic\nelement nic[0..1] nic\n"), 0, "element nic[0] appears twice"),
-        (format!("{two}element nvswitch[c] x\n"), 0, "also the name of an element"),
-        (format!("{two}insert pair = chip × 3 in node\n"), 0, "does not divide"),
-        (format!("{two}level node[1] = chip × 2  nvswitch\n"), 0, "no node[1]"),
-    ] {
-        let e = Topology::parse("x", &text).unwrap_err();
-        assert!(e.line == line && e.reason.contains(why), "{text}{e}");
-    }
+// the whole topology
+#[test_case("level node = chip × 4  nvswitch\n", 0, "device'"; "no devices")]
+#[test_case("level chip device\n", 0, "no level groups the devices"; "only devices")]
+#[test_case("level chip device\nlevel gpu device\n", 2, "two device levels"; "two kinds of devices")]
+#[test_case("level chip device\nlevel node = chip × 0  nvswitch\n", 2, "1 or more"; "a group of nothing")]
+// a line after two levels that are right
+#[test_case(&after_two("level pod = chip × 4  ib"), 0, "two levels group chip"; "two groups of the same")]
+#[test_case(&after_two("level chip = node × 4  ib"), 0, "single chain"; "levels in a circle")]
+#[test_case(&after_two("link a b"), 3, "level, insert, element or edge"; "an unknown line")]
+#[test_case(&after_two("element nic[c] nic\nedge chip[c] — gpu[c] pcie"), 0, "connects no elements"; "an edge to nothing")]
+#[test_case(&after_two("element nic[c] nic\nedge chip[c] — nic[c] pcie replace pod"), 0, "no level pod"; "replace of an unknown level")]
+#[test_case(&after_two("element nic[c] nic\nelement nic[0..1] nic"), 0, "element nic[0] appears twice"; "an element twice")]
+#[test_case(&after_two("element nvswitch[c] x"), 0, "also the name of an element"; "an element with the name of a link")]
+#[test_case(&after_two("insert pair = chip × 3 in node"), 0, "does not divide"; "an insert that does not divide its level")]
+#[test_case(&after_two("level node[1] = chip × 2  nvswitch"), 0, "no node[1]"; "another size for a group that is not there")]
+fn broken_topology_says_why(text: &str, line: usize, why: &str) {
+    let e = Topology::parse("x", text).unwrap_err();
+    assert!(e.line == line && e.reason.contains(why), "{e}");
+}
+
+fn after_two(lines: &str) -> String {
+    format!("level chip device\nlevel node = chip × 4  nvswitch\n{lines}\n")
 }

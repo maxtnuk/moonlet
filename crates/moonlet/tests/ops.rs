@@ -3,6 +3,7 @@
 use moonlet::ops::{find, register};
 use moonlet::verify::verify_system;
 use moonlet::*;
+use test_case::test_case;
 
 const HEAD: &str = "\
 topology
@@ -31,54 +32,46 @@ fn unreadable(ops: &[&str], line: &str) -> String {
     System::parse("t.system.moonlet", &text(ops, "{tok:8, hidden:6} f64 ^", line)).unwrap_err().to_string()
 }
 
-#[test]
-fn definitions_print_back_unchanged() {
-    for def in [
-        "sort x{*, over} → {*, over} whole over",
-        "top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over",
-        "top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over",
-        "nearest x{*, over} → {*} i64, {*} whole over",
-        "less a{*}, b{*} → {*} i32",
-        "f32_axis x{*, over} → {*, f32} whole over, f32 ≤ over",
-        "product a{*, contract...}, b{*, contract...} → {*} sum contract",
-        "nothing_split x{*} → {*} whole *",
-        "clip x{*} low=number high=number → {*}",
-        "leak x{*, over} times=number slope=decimal → {*, over} whole over",
-        "transpose x{a, b} → {b, a} keep a, keep b",
-        "total x{} → {}",
-    ] {
-        assert_eq!(def.parse::<OpDef>().unwrap().to_string(), def);
-    }
+#[test_case("sort x{*, over} → {*, over} whole over"; "an axis that is not split")]
+#[test_case("top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over"; "two results and a new axis")]
+#[test_case("top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over"; "the element type of the second result")]
+#[test_case("nearest x{*, over} → {*} i64, {*} whole over"; "the element type of the first result")]
+#[test_case("less a{*}, b{*} → {*} i32"; "an element type and no rules")]
+#[test_case("f32_axis x{*, over} → {*, f32} whole over, f32 ≤ over"; "an axis with the name of an element type")]
+#[test_case("product a{*, contract...}, b{*, contract...} → {*} sum contract"; "several axes under one name")]
+#[test_case("nothing_split x{*} → {*} whole *"; "no axis is split")]
+#[test_case("clip x{*} low=number high=number → {*}"; "whole numbers")]
+#[test_case("leak x{*, over} times=number slope=decimal → {*, over} whole over"; "numbers of both kinds")]
+#[test_case("transpose x{a, b} → {b, a} keep a, keep b"; "axes in another order")]
+#[test_case("total x{} → {}"; "no axes")]
+fn definitions_print_back_unchanged(def: &str) {
+    assert_eq!(def.parse::<OpDef>().unwrap().to_string(), def);
 }
 
-#[test]
-fn definitions_that_make_no_sense_are_errors() {
-    for (def, why) in [
-        ("sort", "expected ' '"),
-        ("sort x → {*}", "expected '{'"),
-        ("sort x{*,over} → {*}", "expected ', '"),
-        ("sort x{*, over} → {*, over} split over", "expected keep, sum or whole"),
-        ("sort x{*, over} → {*, over} i23", "unknown element type 'i23'; there are "),
-        ("sort x{*, over} → {*, over} i23, {*} whole over", "unknown element type 'i23'; there are "),
-        ("sort x{*, over} → {*, over} i23 whole over", "or the element type of the result, found 'i23'"),
-        ("sort x{*, over} → {*, over} f32(over) whole over", "found '(over) whole over'"),
-        ("sort x{*, over} → {*, over} whole over, keep over", "over has two rules"),
-        ("sort x{*, over} → {*, over} whole axis", "no operand has the axis axis"),
-        ("sort x{*, over} → {*, k} whole over", "no operand has the axis k"),
-        ("sort x{*, over} → {*, k} keep over, k ≤ over", "and whole"),
-        ("sort x{*, over} → {*} keep over", "over is kept, so every result must have it"),
-        ("sort x{*, over} → {*, over} sum over", "over is summed away"),
-        ("sort x{over} → {*, over}", "a result has *"),
-        ("sort x{*, over, over} → {*}", "over appears twice"),
-        ("sort x{*, a...}, y{*, a} → {*}", "everywhere or nowhere"),
-        ("sort x{*}, x{*} → {*}", "the name of two operands"),
-        ("sort x{*, n} n=number → {*, n}", "the name of two attributes"),
-        ("sort x{*} n=number n=decimal → {*}", "the name of two attributes"),
-        ("sort x{*} n=text → {*}", "expected number or decimal"),
-    ] {
-        let e = def.parse::<OpDef>().unwrap_err();
-        assert!(e.contains(why), "{def}: {e}");
-    }
+#[test_case("sort", "expected ' '"; "only a name")]
+#[test_case("sort x → {*}", "expected '{'"; "an operand without axes")]
+#[test_case("sort x{*,over} → {*}", "expected ', '"; "no space after a comma")]
+#[test_case("sort x{*, over} → {*, over} split over", "expected keep, sum or whole"; "an unknown rule")]
+#[test_case("sort x{*, over} → {*, over} i23", "unknown element type 'i23'; there are "; "an unknown element type at the end")]
+#[test_case("sort x{*, over} → {*, over} i23, {*} whole over", "unknown element type 'i23'; there are "; "an unknown element type before another result")]
+#[test_case("sort x{*, over} → {*, over} i23 whole over", "or the element type of the result, found 'i23'"; "an unknown element type before a rule")]
+#[test_case("sort x{*, over} → {*, over} f32(over) whole over", "found '(over) whole over'"; "an element type with an axis")]
+#[test_case("sort x{*, over} → {*, over} whole over, keep over", "over has two rules"; "two rules for an axis")]
+#[test_case("sort x{*, over} → {*, over} whole axis", "no operand has the axis axis"; "a rule for an unknown axis")]
+#[test_case("sort x{*, over} → {*, k} whole over", "no operand has the axis k"; "a result with an unknown axis")]
+#[test_case("sort x{*, over} → {*, k} keep over, k ≤ over", "and whole"; "a shorter axis may not be split")]
+#[test_case("sort x{*, over} → {*} keep over", "over is kept, so every result must have it"; "a kept axis is not in the result")]
+#[test_case("sort x{*, over} → {*, over} sum over", "over is summed away"; "a summed axis is in the result")]
+#[test_case("sort x{over} → {*, over}", "a result has *"; "other axes only in the result")]
+#[test_case("sort x{*, over, over} → {*}", "over appears twice"; "an axis twice")]
+#[test_case("sort x{*, a...}, y{*, a} → {*}", "everywhere or nowhere"; "one axis here and several there")]
+#[test_case("sort x{*}, x{*} → {*}", "the name of two operands"; "two operands with one name")]
+#[test_case("sort x{*, n} n=number → {*, n}", "the name of two attributes"; "an axis and a number with one name")]
+#[test_case("sort x{*} n=number n=decimal → {*}", "the name of two attributes"; "two numbers with one name")]
+#[test_case("sort x{*} n=text → {*}", "expected number or decimal"; "an unknown kind of attribute")]
+fn definitions_that_make_no_sense_are_errors(def: &str, why: &str) {
+    let e = def.parse::<OpDef>().unwrap_err();
+    assert!(e.contains(why), "{e}");
 }
 
 #[test]
@@ -115,21 +108,19 @@ fn instructions_without_a_definition_are_errors() {
     assert!(unreadable(&[], "sort x[tok, hidden] over=hidden → y : {tok:8, hidden:6} f64 ^").contains("unknown instruction 'sort';"));
 }
 
+#[test_case(&[SORT, SORT], "t.system.moonlet:6: sort is defined twice"; "one definition twice")]
+#[test_case(&["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: silu already has another definition here"; "another definition of a known instruction")]
+// the text cannot say what the code of a definition does
+#[test_case(&["op lookup table{*, axis}, ids{*} → {*} sum axis"], "with code"; "an instruction with code")]
+#[test_case(&["op send x{*} → {*}"], "send is not a compute instruction"; "communication")]
+#[test_case(&["op sort x{*} → {*} keep"], "t.system.moonlet:5:"; "a definition that cannot be read")]
+fn op_lines_that_are_errors(ops: &[&str], why: &str) {
+    let e = unreadable(ops, "silu x[tok, hidden] → y : {tok:8, hidden:6} f64 ^");
+    assert!(e.contains(why), "{e}");
+}
+
 #[test]
-fn op_lines_that_are_errors() {
-    let line = "silu x[tok, hidden] → y : {tok:8, hidden:6} f64 ^";
-    for (ops, why) in [
-        (vec![SORT, SORT], "t.system.moonlet:6: sort is defined twice"),
-        (vec!["op silu x{*, over} → {*, over}"], "t.system.moonlet:5: silu already has another definition here"),
-        // the text cannot say what the code of a definition does
-        (vec!["op lookup table{*, axis}, ids{*} → {*} sum axis"], "with code"),
-        (vec!["op send x{*} → {*}"], "send is not a compute instruction"),
-        (vec!["op sort x{*} → {*} keep"], "t.system.moonlet:5:"),
-    ] {
-        let e = unreadable(&ops, line);
-        assert!(e.contains(why), "{e}");
-    }
-    // the same as here is no contradiction
+fn an_op_line_may_repeat_what_is_known() {
     assert!(broken(&["op silu x{*} → {*}"], "{tok:8} f64 ^", "silu x[tok] → y : {tok:8} f64 ^").is_empty());
 }
 
