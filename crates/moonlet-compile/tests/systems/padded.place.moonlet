@@ -1,0 +1,5 @@
+use ../logical/product.logical.moonlet
+use ../topology/pods-3x2x3.topo.moonlet
+place product on G:
+  node,chip: hidden
+  pod: ffn

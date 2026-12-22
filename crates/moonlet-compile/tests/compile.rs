@@ -37,11 +37,11 @@ fn refused((cx, model): (Context, Flat)) -> String {
     }
 }
 
-/// The files were written by another compiler, whose results have been compared with the undivided computation.
+/// The products are also run, one process per device, and compared with the undivided one: `moonlet-tools/tests/compile.rs`.
 #[test]
 fn whole_systems() {
     let all = placements(&root().join("tests/systems"));
-    assert_eq!(all.len(), 4);
+    assert_eq!(all.len(), 8);
     for p in all {
         let want = text(Path::new(&p.to_str().unwrap().replace(".place.moonlet", ".ir")));
         assert!(system(read(&p)).to_string() == want, "{}", p.display());
@@ -59,7 +59,12 @@ fn threads_change_nothing() {
         let (mut cx, model) = read(&dir.join("layers-ffn.place.moonlet"));
         let lines: String = (0..1 + r.below(3)).map(|_| format!("  chip: {}\n", axes[r.below(axes.len())])).collect();
         cx.placement = format!("place model on G:\n{lines}").parse().unwrap();
-        cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\n", [2, 4, 8, 16][r.below(4)]));
+        cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\n", [2, 3, 4, 8, 16][r.below(5)]));
+        if r.below(2) == 0 {
+            let both = ["node,chip: ffn\n  ffn → (chip·node)", "node,chip: ffn", "node: ffn\n  chip: kv", "node: kv\n  chip: ffn"][r.below(4)];
+            cx.placement = format!("place model on G:\n  {both}\n").parse().unwrap();
+            cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\nlevel pod = node × {}  ib\n", 2 + r.below(3), 2 + r.below(2)));
+        }
         let mut run = |threads| {
             cx.threads = threads;
             match Pipeline::standard().run(&cx, model.clone(), None) {
@@ -112,16 +117,20 @@ program
 #[test]
 fn stops() {
     let product = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
-    let two = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=100\n";
-    let several = {
-        let (mut cx, model) = four_chips(product, "  chip: h\n");
-        cx.topology = topology(two);
+    let two = "level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n";
+    let on = |more: &str, lines: &str| {
+        let (mut cx, model) = four_chips(product, lines);
+        cx.topology = topology(&format!("{two}{more}"));
         refused((cx, model))
     };
-    assert!(several.starts_with("not supported yet: a topology with several levels (node, chip)"), "{several}");
+    // also if no line of the placement uses the level that differs
+    let uneven = on("level node[1] = chip × 3  pcie bw=64\n", "  node: h\n");
+    assert!(uneven.starts_with("not supported yet: a topology where not every node has the same number of chip. node[1] has 3"), "{uneven}");
+    let parts = on("edge chip[n, 0] — chip[n, 1]  nvlink bw=900\n", "  chip: h\n");
+    assert!(parts.contains("communication over the 4 devices of chip: links with bw=64 join parts of different sizes (2, 1, 1)"), "{parts}");
+    let kinds = on("level node[1] = chip × 4  nvlink bw=64\n", "  chip: t\n");
+    assert!(kinds.contains("node[1] has nvlink links and the others have pcie"), "{kinds}");
     let cases = [
-        // padding
-        (product.replace("h:4", "h:6"), "h", "not supported yet: padding. h has 6 entries, which would have to become 8"),
         // softmax needs all of t
         ("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n".to_string(), "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4}, in 'y = softmax over t (x)'"),
         // two results
@@ -141,6 +150,26 @@ fn stops() {
         let why = refused(four_chips(&model, &format!("  chip: {axis}\n")));
         assert!(why.contains(want), "{why}\ninstead of {want}");
     }
+}
+
+/// If an axis has padding, the cells that it adds must not change a sum.
+#[test]
+fn sums_over_padding() {
+    let program = |model: &str| system(four_chips(model, "  chip: h\n")).to_string();
+    // silu may write anything there, but w has zeros in these cells
+    let s = program("f(x : {t:8, h:6}, w : {h, o:3}):\n  a = silu(x)\n  return a *[h] w\n");
+    assert!(s.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pd : {h:6▹8{0}/chip, o:3}  after(chip:ld2)"), "{s}");
+    // both factors went through silu
+    let why = refused(four_chips("f(x : {t:8, h:6}):\n  a = silu(x)\n  return a *[h] rename(a, t -> u)\n", "  chip: h\n"));
+    assert!(why.contains("matmul would add up the cells that padding adds to h, and nothing says that they are still 0 in a"), "{why}");
+    // x.h alone is divided, so w has to be padded before a piece of it can be read
+    let one = system(four_chips("f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n", "  chip: x.h\n")).to_string();
+    assert!(one.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pad1 : {h:6▹8{0}/chip, o:3}"), "{one}");
+    // the first layer gets zeros, and the others get what the one before made of them
+    let layers = |last: &str| format!("layer(x : {{t:8, h:6}}, w : {{h}}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return {last}\n\nf(x : {{t:8, h:6}}, all : {{n:3, h}}):\n  return repeat layer over n (x ; all)\n");
+    assert!(program(&layers("a")).contains("pad all@2"), "zeros stay zeros");
+    let why = refused(four_chips(&layers("silu(a)"), "  chip: h\n"));
+    assert!(why.contains("nothing says that they are still 0"), "{why}");
 }
 
 /// One mistake does not hide another one, and what depends on it is not reported.
@@ -254,6 +283,12 @@ fn divided_text() {
     let (cx, model) = read(&root().join("tests/systems/product-hidden.place.moonlet"));
     let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
     assert_eq!(done.ir.to_string(), text(&root().join("tests/systems/product-hidden.divided")));
+    // with the reasons for the order of the communication, for its stages and for the padding
+    for name in ["padded", "stages"] {
+        let (cx, model) = read(&root().join(format!("tests/systems/{name}.place.moonlet")));
+        let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
+        assert_eq!(done.ir.to_string(), text(&root().join(format!("tests/systems/{name}.divided"))));
+    }
     let Ir::Divided(d) = done.ir else { unreachable!() };
     let y = d.values("product").unwrap().into_iter().find(|(n, _)| *n == "y").unwrap();
     assert_eq!(y.1.to_string(), "{tok:8, ffn:16} ^");

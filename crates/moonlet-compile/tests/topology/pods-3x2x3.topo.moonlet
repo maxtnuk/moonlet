@@ -1,0 +1,4 @@
+level chip device
+level node = chip × 3  nvswitch bw=900
+level pod = node × 2  ib bw=50
+level rack = pod × 3  ib bw=25

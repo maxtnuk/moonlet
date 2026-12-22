@@ -16,6 +16,13 @@ place model on G:
   ffn → (chip·pod)
 # ^ ffn is divided over node, chip, so the order has to name each of these once
 
+--- a level twice in an order
+place model on G:
+  chip: (kv:4 · g)
+  node,chip: ffn
+  ffn → (chip·chip·node)
+#             ^ the level chip is there twice
+
 --- two orders for one axis
 place model on G:
   node,chip: ffn

@@ -7,10 +7,11 @@
 use crate::divided::*;
 use crate::jobs::in_order;
 use crate::pass::{Context, Pass};
+use crate::plan::Plan;
 use crate::table::*;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
-use moonlet::{Attr, BinaryName, Instr, InstrId, InstrRef, Name, Op, Operand, OpDef, Placed, Program, ReduceGroup, ReduceOp, System, Type, Value, ValueName};
+use moonlet::{Attr, BinaryName, Instr, InstrId, InstrRef, Name, Op, Operand, OpDef, Placed, Program, ReduceGroup, ReduceOp, Size, System, Type, Value, ValueName};
 use moonlet_logical::{Pos, Problem};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,7 +45,7 @@ impl Pass for Lower {
         if !problems.is_empty() {
             return Err(problems);
         }
-        let l = Linker::new(&ir, templates, &levels.leaf);
+        let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
         let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
         let returns = l.outer(l.templates[TOP].returned).0;
         let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
@@ -91,6 +92,8 @@ enum Series {
     Other,
     Reduce,
     Gather,
+    Pad,
+    Trim,
 }
 
 impl Series {
@@ -101,6 +104,8 @@ impl Series {
             Series::Other => "e",
             Series::Reduce => "ar",
             Series::Gather => "ag",
+            Series::Pad => "pd",
+            Series::Trim => "tr",
         };
         Name::new(&format!("{s}{number}")).expect("letters and digits")
     }
@@ -148,50 +153,95 @@ impl Maker<'_> {
         for s in &b.steps {
             let (op, reads, makes) = match s {
                 Step::Compute { op, reads, makes } => (op, reads, makes),
+                Step::Pad { from: v, makes } => {
+                    let suffix = b.values[*makes].suffix.as_ref().map_or(String::new(), |s| s.to_string());
+                    let mut x = from[v];
+                    for p in paddings(plan, &b.values[*v].shape, &b.values[*makes].shape, &suffix) {
+                        let makes = (named(&b.values[*v].name, Some(&p.suffix)), p.ty);
+                        // the linker gives the name of the operand
+                        let line = self.alone("pad", local(&b.values[*v].name), x, p.attrs, count(Series::Pad), makes)?;
+                        x = Source::Line(t.lines.len(), 0);
+                        t.lines.push(line);
+                    }
+                    from.insert(*makes, x);
+                    continue;
+                }
                 Step::Repeat { function, makes, .. } => {
                     t.calls.push((t.lines.len(), *function));
                     from.insert(*makes, Source::Last(*function));
                     continue;
                 }
             };
-            let gathered = |v: ValueId| v == b.returned && !b.gathered.is_empty();
+            let gathered = |v: ValueId| v == b.returned && !(b.gathered.is_empty() && b.trimmed.is_empty());
             let series = if op.mnemonic() == "matmul" { Series::Product } else { Series::Other };
             let line = t.lines.len();
-            let named = makes.iter().map(|(v, partial)| {
+            let made = makes.iter().map(|(v, partial)| {
                 let value = &b.values[*v];
                 let suffix = if !partial.is_empty() { Some("p") } else if gathered(*v) { Some("s") } else { None };
                 (named(&value.name, suffix), plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
             });
-            t.lines.push(Line { binary: self.levels.leaf.clone(), id: count(series), op: op.clone(), reads: reads.iter().map(|v| from[v]).collect(), makes: named.collect() });
+            t.lines.push(Line { binary: self.levels.leaf.clone(), id: count(series), op: op.clone(), reads: reads.iter().map(|v| from[v]).collect(), makes: made.collect() });
             for (k, (v, partial)) in makes.iter().enumerate() {
                 from.insert(*v, Source::Line(line, k));
-                let Some(digit) = partial.first() else { continue };
-                // the topology has one level, so all digits belong to it
-                let level = plan.levels[plan.digits[*digit].level].name.clone();
-                let x = t.lines[line].makes[k].0.clone();
                 let value = &b.values[*v];
-                let makes = (named_as(&value.name, gathered(*v)), plan.shape_type(&value.shape));
-                let l = self.exchange("all_reduce", x, from[v], vec![Attr::Group(ReduceGroup::Level(level)), Attr::ReduceOp(ReduceOp::Sum)], count(Series::Reduce), makes)?;
-                from.insert(*v, Source::Line(t.lines.len(), 0));
-                t.lines.push(l);
+                let mut shape = Shape { partial: partial.clone(), ..value.shape.clone() };
+                let order = self.ir.links.reduction(plan, partial)?;
+                let mut between = 0;
+                for (i, (l, stages)) in order.iter().enumerate() {
+                    let level = plan.levels[*l].name.clone();
+                    let mut groups: Vec<(Option<&Name>, ReduceGroup)> = stages.iter().map(|s| (Some(&s.link), ReduceGroup::Stage { level: level.clone(), sets: s.groups.clone() })).collect();
+                    if groups.is_empty() {
+                        groups.push((None, ReduceGroup::Level(level)));
+                    }
+                    let steps = groups.len();
+                    let mut first = 0;
+                    for (n, (link, group)) in groups.into_iter().enumerate() {
+                        let id = count(Series::Reduce);
+                        if n == 0 {
+                            first = id.1;
+                        }
+                        let name = if n + 1 < steps {
+                            between += 1;
+                            named(&value.name, Some(&format!("p{between}")))
+                        } else {
+                            shape.partial.retain(|d| plan.digits[*d].level != *l);
+                            if i + 1 < order.len() { named(&value.name, Some(&format!("c{first}"))) } else { named_as(&value.name, gathered(*v)) }
+                        };
+                        let Source::Line(at, k) = from[v] else { unreachable!("a line has just made it") };
+                        let x = t.lines[at].makes[k].0.clone();
+                        let l = self.exchange("all_reduce", x, from[v], vec![Attr::Group(group), Attr::ReduceOp(ReduceOp::Sum)], link, id, (name, plan.shape_type(&shape)))?;
+                        from.insert(*v, Source::Line(t.lines.len(), 0));
+                        t.lines.push(l);
+                    }
+                }
             }
         }
         // the value that is returned has to be whole
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
-        for (k, a) in b.gathered.iter().enumerate() {
-            let digits = shape.axes.iter_mut().find(|(x, _)| x == a).map(|(_, d)| std::mem::take(d)).unwrap_or_default();
-            let level = plan.levels[plan.digits[*digits.first().ok_or("nothing to gather")?].level].name.clone();
-            let devices = digits.iter().map(|d| plan.digits[*d].count).product();
-            let x = match from[&b.returned] {
-                Source::Line(l, k) => t.lines[l].makes[k].0.clone(),
-                // the linker gives the name
-                Source::Input(_) | Source::Last(_) => local(&value.name),
-            };
+        // the linker gives the name of what is not made here
+        let made = |t: &Template, s: Source| if let Source::Line(l, k) = s { t.lines[l].makes[k].0.clone() } else { local(&value.name) };
+        for (k, (level, a)) in b.gathered.iter().enumerate() {
+            let mut devices = 1;
+            for x in shape.axes.iter_mut().filter(|x| x.axis == *a) {
+                let here = |d: &DigitId| plan.digits[*d].level == *level;
+                devices = x.digits.iter().filter(|d| here(d)).map(|d| plan.digits[*d].count).product();
+                x.digits.retain(|d| !here(d));
+            }
+            let level = plan.levels[*level].name.clone();
+            let x = made(&t, from[&b.returned]);
             let id = count(Series::Gather);
-            let name = if k + 1 == b.gathered.len() { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
+            let name = if k + 1 == b.gathered.len() && b.trimmed.is_empty() { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
             let attrs = vec![Attr::Group(ReduceGroup::Level(level)), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
-            let l = self.exchange("all_gather", x, from[&b.returned], attrs, id, (name, plan.shape_type(&shape)))?;
+            let l = self.exchange("all_gather", x, from[&b.returned], attrs, None, id, (name, plan.shape_type(&shape)))?;
+            from.insert(b.returned, Source::Line(t.lines.len(), 0));
+            t.lines.push(l);
+        }
+        for (k, a) in b.trimmed.iter().enumerate() {
+            shape.axes.iter_mut().filter(|x| x.axis == *a).for_each(|x| x.padded = None);
+            let name = if k + 1 == b.trimmed.len() { local(&value.name) } else { named(&value.name, Some(&format!("t{}", k + 1))) };
+            let x = made(&t, from[&b.returned]);
+            let l = self.alone("trim", x, from[&b.returned], vec![Attr::Axis(plan.axes[*a].name.clone())], count(Series::Trim), (name, plan.shape_type(&shape)))?;
             from.insert(b.returned, Source::Line(t.lines.len(), 0));
             t.lines.push(l);
         }
@@ -200,18 +250,55 @@ impl Maker<'_> {
         Ok(t)
     }
 
-    /// A line for communication. The instruction says which link executes it.
-    fn exchange(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, String> {
-        let def = self.cx.instructions.find(name).ok_or_else(|| format!("there is no instruction {name}"))?;
-        let op = Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?;
+    /// A line that every device does alone, and that names its operand without axes.
+    fn alone(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, String> {
+        let op = bare(&self.cx.instructions, name, x, attrs)?;
+        Ok(Line { binary: self.levels.leaf.clone(), id, op, reads: vec![from], makes: vec![makes] })
+    }
+
+    /// A line for communication. The instruction says which links can execute it; `link` is one of them, if there is a choice.
+    #[allow(clippy::too_many_arguments)]
+    fn exchange(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, link: Option<&Name>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, String> {
+        let op = bare(&self.cx.instructions, name, x, attrs)?;
         let binary = match op.kind() {
-            Kind::Collective(c) => c.binaries(&op, self.levels).first().map(|b| (*b).clone()),
+            Kind::Collective(c) => c.binaries(&op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
             _ => None,
         };
         let binary = binary.ok_or_else(|| format!("no link of the topology can execute {op}"))?;
         Ok(Line { binary, id, op, reads: vec![from], makes: vec![makes] })
     }
 }
+
+fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, String> {
+    let def = known.find(name).ok_or_else(|| format!("there is no instruction {name}"))?;
+    Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)
+}
+
+/// One axis that gets padding.
+struct Padding {
+    attrs: Vec<Attr>,
+    /// Of the name of the result.
+    suffix: String,
+    ty: Type,
+}
+
+/// What leads from a value to its padded copy, which has the name `<value>.<suffix>`: one instruction for each axis.
+fn paddings(plan: &Plan, from: &Shape, to: &Shape, suffix: &str) -> Vec<Padding> {
+    let steps = from.paddings(to);
+    let last = steps.len();
+    let one = |(k, (a, shape)): (usize, (AxisId, Shape))| {
+        let ty = plan.shape_type(&shape);
+        let sizes = ty.axes.iter().find(|x| x.name == plan.axes[a].name).map(|x| x.size);
+        let Some(Size::Padded { actual, to, value }) = sizes else { unreachable!("the axis is padded now") };
+        let attrs = vec![Attr::Axis(plan.axes[a].name.clone()), Attr::Resize { from: actual, to }, Attr::Number(value)];
+        let between = if suffix == PADDED { format!("{suffix}{}", k + 1) } else { format!("{suffix}_{}", k + 1) };
+        Padding { attrs, suffix: if k + 1 == last { suffix.to_string() } else { between }, ty }
+    };
+    steps.into_iter().enumerate().map(one).collect()
+}
+
+/// `W.pd` is the input W with the padding that the placement needs.
+const PADDED: &str = "pd";
 
 fn named(name: &Name, suffix: Option<&str>) -> ValueName {
     let suffix = suffix.map(|s| Name::new(s).expect("letters and digits"));
@@ -250,12 +337,15 @@ struct Linker<'a> {
     calls: HashMap<FunctionId, Call<'a>>,
     /// For every input that is loaded: its number, and how many layers have an entry of their own.
     loads: HashMap<ValueId, (usize, Option<usize>)>,
-    /// How many instructions of a series other repeated functions before this one have.
+    /// For those that are padded: the number of the first instruction for it, and how many there are.
+    pads: HashMap<ValueId, (usize, usize)>,
+    known: &'a Instructions,
+    /// How many instructions of a series come before those of this function: in other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
 }
 
 impl<'a> Linker<'a> {
-    fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName) -> Linker<'a> {
+    fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions) -> Linker<'a> {
         let mut calls = HashMap::new();
         let mut entries: HashMap<ValueId, usize> = HashMap::new();
         for s in &ir.bodies[TOP].steps {
@@ -265,6 +355,16 @@ impl<'a> Linker<'a> {
         }
         // values with and without a layer are counted by themselves
         let mut numbers = [0, 0];
+        let mut padded = [0, 0];
+        let mut pads = HashMap::new();
+        for (v, x) in ir.plan.functions[TOP].values.ids().map(|v| (v, &ir.bodies[TOP].values[v])) {
+            let n = &mut padded[entries.contains_key(&v) as usize];
+            let axes = x.shape.axes.iter().filter(|x| x.padded.is_some()).count();
+            if axes > 0 {
+                pads.insert(v, (*n + 1, axes));
+            }
+            *n += axes;
+        }
         let loads = ir.plan.functions[TOP].values.ids().map(|v| {
             let layers = entries.get(&v).copied();
             let n = &mut numbers[layers.is_some() as usize];
@@ -272,14 +372,15 @@ impl<'a> Linker<'a> {
             (v, (*n, layers))
         });
         let loads = loads.collect();
-        let (mut before, mut sum) = (HashMap::new(), HashMap::<Series, usize>::new());
+        let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
+        let mut sum = HashMap::from([(Series::Pad, padded[1])]);
         for (_, f) in &templates[TOP].calls {
             for l in &templates[*f].lines {
                 let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
                 sum.insert(l.id.0, start + l.id.1);
             }
         }
-        Linker { ir, templates, leaf, calls, loads, before }
+        Linker { ir, templates, leaf, known, calls, loads, pads, before }
     }
 
     /// All that is to be written, in the order of the text.
@@ -309,20 +410,37 @@ impl<'a> Linker<'a> {
             let mut shape = self.ir.bodies[TOP].values[v].shape.clone();
             let layers = self.loads[&v].1;
             if let Some(Step::Repeat { axis, .. }) = self.ir.bodies[TOP].steps.iter().find(|s| matches!(s, Step::Repeat { others, .. } if others.contains(&Argument::Entry(v)))) {
-                shape.axes.retain(|(a, _)| a != axis);
+                shape.axes.retain(|x| x.axis != *axis);
             }
-            let ty = self.ir.plan.shape_type(&shape);
+            let whole = shape.unpadded();
+            let ty = self.ir.plan.shape_type(&whole);
             for layer in layers.map_or(vec![None], |n| (0..n).map(Some).collect()) {
-                let (name, at) = self.input(v, layer);
+                let (name, mut at) = self.loaded(v, layer);
                 let op = Op::new("load", vec![Operand { value: name.clone(), axes: vec![] }], vec![Attr::Coords(vec![])]).expect("load is always there");
-                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id, op, out: Value { name, ty: ty.clone() }, more: vec![], after: vec![] } });
+                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: ty.clone() }, more: vec![], after: vec![] } });
+                let mut x = name.clone();
+                for (k, p) in paddings(&self.ir.plan, &whole, &shape, PADDED).into_iter().enumerate() {
+                    let id = InstrId { name: Series::Pad.id(self.pads[&v].0 + k), layer };
+                    let op = bare(self.known, "pad", x, p.attrs).expect("pad is always there");
+                    x = ValueName { suffix: named(&self.ir.bodies[TOP].values[v].name, Some(&p.suffix)).suffix, ..name.clone() };
+                    let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
+                    all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: p.ty }, more: vec![], after } });
+                }
             }
         }
         all
     }
 
-    /// An input of the function that is placed.
+    /// An input of the function that is placed, as the model reads it.
     fn input(&self, v: ValueId, layer: Option<usize>) -> Made {
+        let (name, at) = self.loaded(v, layer);
+        let Some((first, n)) = self.pads.get(&v) else { return (name, at) };
+        let suffix = named(&self.ir.bodies[TOP].values[v].name, Some(PADDED)).suffix;
+        (ValueName { suffix, ..name }, InstrRef { id: InstrId { name: Series::Pad.id(first + n - 1), layer }, ..at })
+    }
+
+    /// What `load` gives.
+    fn loaded(&self, v: ValueId, layer: Option<usize>) -> Made {
         let id = InstrId { name: Series::Load.id(self.loads[&v].0), layer };
         let name = ValueName { layer, ..local(&self.ir.bodies[TOP].values[v].name) };
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })

@@ -19,7 +19,7 @@
 //! check: tests that the text prints back unchanged, and applies the rules of `SPEC.md`. The last line is JSON.
 //! topo: prints the canonical form, the levels and the binaries of each `.topo` file.
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
-//! compile: makes a system file from a placement and the logical file and topology that it names. For topologies with one level so far.
+//! compile: makes a system file from a placement and the logical file and topology that it names.
 //! With `--check`, it only prints how every axis is divided. `--print-after` shows the program on the way, on standard error;
 //! `--stop-after` gives it as the result.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.

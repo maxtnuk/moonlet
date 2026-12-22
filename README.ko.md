@@ -82,7 +82,7 @@ examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
 | `moonlet check` | 시스템 IR 파일을 검증한다 |
 | `moonlet topo` | topology 파일을 정식 꼴로 내고 level 과 바이너리를 알려 준다 |
 | `moonlet logical` | 장치에 놓기 전의, 함수로 쓴 모델을 검사하고 한 줄에 계산 하나로 풀어 낸다 ([README](crates/moonlet-logical/README.md)) |
-| `moonlet compile` | 모델 · 토폴로지 · 배치에서 시스템 파일을 만든다 ([README](crates/moonlet-compile/README.md)). 아직은 level 하나인 토폴로지만 되고, 배치를 검사만 하는 `--check` 는 모두 된다 |
+| `moonlet compile` | 모델 · 토폴로지 · 배치에서 시스템 파일을 만든다 ([README](crates/moonlet-compile/README.md)). layer 를 나누는 배치는 아직 `--check` 로 검사만 된다 |
 | `moonlet split`, `moonlet join` | 장치마다의 프로그램을 쓰고, 그것을 합치면 시스템 파일로 돌아오는지 검사한다 |
 | `moonlet build` | 그 프로그램마다 실행 파일을 만든다 |
 | `moonlet run` | 그 프로그램들을 장치마다 프로세스 하나로 돌리거나, 장치 하나만 혼자 돌린다 |
@@ -500,7 +500,7 @@ moonlet           타입, 읽기, 출력, topology, 검증기; winnow 를 씀
                moonlet-compile   모델을 장치에 나누는 법. moonlet 와 moonlet-logical 도 씀
 ```
 
-화살표는 의존하는 쪽에서 의존받는 쪽으로 간다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet` 와 `moonlet-logical` 은 서로도, 다른 crate 도 모른다. 둘을 잇는 것은 `moonlet-compile` 이고, 아직은 level 하나인 토폴로지의 IR 만 낸다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
+화살표는 의존하는 쪽에서 의존받는 쪽으로 간다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet` 와 `moonlet-logical` 은 서로도, 다른 crate 도 모른다. 둘을 잇는 것은 `moonlet-compile` 이고, 모델의 layer 는 아직 나누지 못한다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
 
 crate 를 더하는 법:
 

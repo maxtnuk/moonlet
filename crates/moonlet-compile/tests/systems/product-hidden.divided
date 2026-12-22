@@ -11,5 +11,8 @@ product
       hidden is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
   return y
 
+links (stages: devices that are joined by faster links make their sums first)
+  chip: nvswitch bw=900
+
 rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
   matmul a{*, contract...}, b{*, contract...} → {*} sum contract
