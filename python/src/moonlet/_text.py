@@ -140,12 +140,12 @@ class Page:
         self.lines.append("".join(line))
         self.marks.append(marks)
 
-    def place(self, line: int, column: int | None = None) -> Place | None:
-        """The Python code that wrote a place in the text. Without a column: that wrote the line."""
+    def place(self, line: int, column: int | None = None, length: int = 1) -> Place | None:
+        """The Python code that wrote a part of the text. Without a column: that wrote the line."""
         if not 1 <= line <= len(self.marks):
             return None
         marks = self.marks[line - 1]
         if column is None:
             return marks[-1][2] if marks else None
-        here = [m for m in marks if m[0] < column <= m[1]]
+        here = [m for m in marks if m[0] < column and column + max(length, 1) - 1 <= m[1]]
         return min(here, key=lambda m: m[1] - m[0])[2] if here else marks[-1][2] if marks else None

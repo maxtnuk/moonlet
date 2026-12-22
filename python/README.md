@@ -4,7 +4,7 @@ Write a model as Python functions over named axes, and get a [logical program](.
 
 Your functions are never run. The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
 
-It needs Python 3.14 or newer, and nothing else.
+It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.85 or newer.
 
 ## Five minutes
 
@@ -48,7 +48,7 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
   return h *[ffn] p.down
 ```
 
-`build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which has the text checked by the program `moonlet`. Build that with cargo, and put it on the `PATH` or in the variable `MOONLET`. Without it, `check()` is an error. `flat()` gives the program with one computation in each line.
+`build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
 
 ### Computations
 
@@ -145,7 +145,8 @@ What is left works, as tried with pyright and mypy: misspelled axes, weights tha
 ## Tests
 
 ```console
-$ MOONLET=<path of moonlet> PYTHONPATH=src python -m unittest discover -s tests
+$ pip install .
+$ python -m unittest discover -s tests
 ```
 
-Without `MOONLET`, the tests that need the program are skipped.
+What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../crates/moonlet-logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

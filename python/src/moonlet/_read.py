@@ -7,12 +7,13 @@ from dataclasses import dataclass, field
 from types import FunctionType
 from typing import Any
 
+from . import _native
 from ._problem import near
 from ._source import File, Sources
 from .weights import Params, Stack
 
-RESERVED = {"and", "dim", "over", "params", "rename", "repeat", "return", "same", "shift", "where"}
-"""Words of the grammar of a logical program."""
+RESERVED, MAX_NAME = _native.names()
+"""Words of the grammar of a logical program, and the length of its longest name."""
 
 type Report = Callable[..., None]
 """Called with a file, a node, a message, and help."""
@@ -226,8 +227,8 @@ class Reader:
         """Can this be a name in the text?"""
         if name in RESERVED:
             self.report(file, node, f"'{name}' cannot be a name, because it is a word of the logical program", "choose another name")
-        elif len(name) > 128:
-            self.report(file, node, "this name is longer than 128 characters", "choose another name")
+        elif len(name) > MAX_NAME:
+            self.report(file, node, f"this name is longer than {MAX_NAME} characters", "choose another name")
         else:
             return True
         return False

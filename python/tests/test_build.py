@@ -1,27 +1,25 @@
 import dataclasses
 import enum
 import importlib.util
+import inspect
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import types
 import unittest
-import unittest.mock
 from pathlib import Path
 
 import parts
 from show_bad import BAD, said
 
-import moonlet
-from moonlet import ModelError, Params, Stack, build, dot, layers, ops, put, rename, silu, softmax, take, top_k
+from moonlet import ModelError, Params, Stack, _native, build, dot, layers, ops, put, rename, silu, softmax, take, top_k
 
 HERE = Path(__file__).parent
 EXAMPLES = HERE.parent / "examples"
 CRATE = HERE.parents[1] / "crates" / "moonlet-logical" / "examples"
-PROGRAM = os.environ.get("MOONLET")
-needs_program = unittest.skipUnless(PROGRAM, "MOONLET is not set to the path of the moonlet program")
 
 
 def load(path: Path, name: str):
@@ -292,7 +290,7 @@ class Text(unittest.TestCase):
     def test_layers_are_not_called_like_operations(self):
         here = {n for n, v in vars(layers).items() if isinstance(v, types.FunctionType) and v.__module__ == layers.__name__}
         self.assertEqual(here, {n for n in layers.__all__ if n.islower()})
-        self.assertEqual(here & {*ops.NAMES, *ops.ALL.values()}, set())
+        self.assertEqual(here & {*ops.ALL.values()}, set())
         llama = load(EXAMPLES / "llama.py", "llama")
         written = set(re.findall(r"^(\w+)\(", build(llama.model, llama.SIZES).text, re.M))
         self.assertEqual(written, here | {"model"})  # so check() below sees all of them
@@ -402,9 +400,7 @@ class Mistakes(unittest.TestCase):
         names = sorted(p.stem for p in BAD.glob("*.py"))
         self.assertGreater(len(names), 15)
         for name in names:
-            if name.startswith("checked_") and not PROGRAM:
-                continue
-            with self.subTest(name), unittest.mock.patch.object(moonlet.Model, "check", lambda self: ()) if not PROGRAM else self.subTest():
+            with self.subTest(name):
                 self.assertEqual(said(name), (BAD / f"{name}.txt").read_text())
 
     def test_the_layer_and_the_value_have_one_name(self):
@@ -418,9 +414,16 @@ class Mistakes(unittest.TestCase):
             with self.assertRaises(ModelError):
                 build(load(p, "long").f, {"tok": 2})
 
-    def test_program_not_found(self):
-        with self.assertRaisesRegex(FileNotFoundError, "nothing was checked"):
-            build(mlp, THF).check("no-such-program")
+    def test_names_of_several_bytes(self):
+        def größer[é, 숨은, ffn](x: {é, 숨은}, 가중치: Lin[숨은, ffn]):
+            ü: {é, 숨은} = silu(x) + x; ñ: {é, 숨은} = dot(silu(x), 가중치.w, over=숨은)
+            return ü
+
+        with self.assertRaises(ModelError) as e:
+            build(größer, {"é": 2, "숨은": 3, "ffn": 4}).check()
+        (p,) = e.exception.problems
+        self.assertEqual(p.message, "ñ should be {é, 숨은}, but is {é, ffn}")
+        self.assertEqual((p.place.text[p.place.column - 1 : p.place.end - 1], p.place.text[: p.place.column - 1][-2:]), ("ñ", "; "))
 
 
 class Places(unittest.TestCase):
@@ -446,13 +449,32 @@ class Readme(unittest.TestCase):
         self.assertEqual(len(shown), 2)
         for b in shown:
             command, out = b.split("\n", 1)
-            path = os.pathsep.join([str(HERE.parent / "src"), os.environ.get("PYTHONPATH", "")])
-            r = subprocess.run([sys.executable, *command.split()[2:]], cwd=HERE.parent, env=os.environ | {"PYTHONPATH": path}, capture_output=True, encoding="utf-8")
+            r = subprocess.run([sys.executable, *command.split()[2:]], cwd=HERE.parent, capture_output=True, encoding="utf-8")
             self.assertEqual(r.stdout, out)
 
 
+class Operations(unittest.TestCase):
+    """The functions in `ops` are for editors. The list that counts is the one in Rust."""
+
+    GRAMMAR = {"dot", "rename", "take", "put"}
+
+    def test_same_names(self):
+        self.assertEqual({*ops.ALL.values()} - self.GRAMMAR, {name for name, *_ in _native.operations()})
+        self.assertEqual({f.__name__ for f in ops.ALL}, {n for n, f in vars(ops).items() if isinstance(f, types.FunctionType) and f.__module__ == ops.__name__})
+
+    def test_same_arguments_and_results(self):
+        for name, axis, new_axis, results in _native.operations():
+            with self.subTest(name):
+                s = inspect.signature(getattr(ops, name))
+                # Python has the size of a new axis and its name in two arguments
+                want = ["x", *([axis] if axis else []), *([new_axis, "to"] if new_axis else [])]
+                self.assertEqual(list(s.parameters), want)
+                out = s.return_annotation
+                self.assertEqual(1 if out is ops.Tensor else len(out.__args__), results)
+
+
 class Checked(unittest.TestCase):
-    """With the moonlet program."""
+    """With the checker, which is written in Rust."""
 
     MODELS = [
         (mlp, THF, {}),
@@ -466,23 +488,18 @@ class Checked(unittest.TestCase):
         (two_files, THF, {}),
     ]
 
-    @needs_program
     def test_no_mistakes(self):
         for f, sizes, settings in self.MODELS:
             with self.subTest(f.__name__):
                 warnings = {w.message.split(" p_")[0] for w in build(f, sizes, **settings).check()}
                 self.assertEqual(warnings, {"nothing reads"} if f is one_layer_twice else set())
 
-    @needs_program
     def test_canonical_form(self):
         for f, sizes, settings in self.MODELS:
-            with self.subTest(f.__name__), tempfile.TemporaryDirectory() as d:
-                m = build(f, sizes, **settings)
-                m.save(Path(d, "m"))
-                r = subprocess.run([PROGRAM, "logical", "--format", str(Path(d, "m"))], capture_output=True, encoding="utf-8", check=True)
-                self.assertEqual(r.stdout, m.text)
+            with self.subTest(f.__name__):
+                text = build(f, sizes, **settings).text
+                self.assertEqual(_native.canonical(text), (text, []))
 
-    @needs_program
     def test_warning(self):
         def f[tok, hidden](x: {tok, hidden}, y: {tok}):
             return x
@@ -491,17 +508,38 @@ class Checked(unittest.TestCase):
         self.assertTrue(w.warning)
         self.assertEqual((w.message, w.place.text[w.place.column - 1 : w.place.end - 1]), ("nothing reads y", "y: {tok}"))
 
-    @needs_program
+    def test_problems_are_values(self):
+        text = "dim é:4\nf(x : {é}):\n  y = g(x)\n  return y\n\ng(x):\n  return x * größe\n"
+        flat, (p,) = _native.flatten(text)
+        self.assertIsNone(flat)
+        self.assertEqual((p.warning, p.message, p.place), (False, "there is no value größe", (7, 14, 5)))
+        self.assertEqual(p.calls, [("g", (3, 7, 1))])
+        self.assertEqual(_native.canonical("f(\n")[0], None)
+
+    def test_deep_text_in_a_thread_with_a_small_stack(self):
+        deep = "silu(" * 30 + "{}" + ")" * 30 + " + x" * 60
+        calls = "".join(f"f{k}(x):\n  return {deep.format(f'f{k + 1}(x)')}\n" for k in range(40))
+        said = []
+        before = threading.stack_size(256 * 1024)
+        try:
+            t = threading.Thread(target=lambda: said.append(_native.flatten(f"dim t:8\nf(x : {{t}}):\n  return f0(x)\n{calls}f40(x):\n  return x\n")))
+            t.start()
+        finally:
+            threading.stack_size(before)
+        t.join()
+        self.assertIn("nested more than 250 deep", said[0][1][0].message)
+
     def test_llama_is_the_one_of_the_crate(self):
         llama = load(EXAMPLES / "llama.py", "llama")
-        r = subprocess.run([PROGRAM, "logical", str(CRATE / "llama3-8b.logical.moonlet")], capture_output=True, encoding="utf-8", check=True)
-        # the program warns of functions that are called like one of its operations
+        there, problems = _native.flatten((CRATE / "llama3-8b.logical.moonlet").read_text(encoding="utf-8"))
+        self.assertEqual(problems, [])
+        # there would be a warning for functions that are called like an operation
         self.assertEqual(build(llama.model, llama.SIZES).check(), ())
-        want = meaning(r.stdout)
+        want = meaning(there)
         self.assertEqual(meaning(build(llama.model, llama.SIZES, causal=False).flat()), want)
         self.assertNotEqual(meaning(build(llama.model, llama.SIZES, causal=True).flat()), want)
         # the comparison sees two weights of the same shape that are swapped
-        swapped = r.stdout.replace("p_mlp_up", "?").replace("p_mlp_gate", "p_mlp_up").replace("?", "p_mlp_gate")
+        swapped = there.replace("p_mlp_up", "?").replace("p_mlp_gate", "p_mlp_up").replace("?", "p_mlp_gate")
         self.assertNotEqual(meaning(swapped.replace("p_layers_mlp_up", "?").replace("p_layers_mlp_gate", "p_layers_mlp_up").replace("?", "p_layers_mlp_gate")), want)
 
 

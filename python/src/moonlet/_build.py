@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from types import FunctionType, ModuleType
 from typing import Any
 
-from . import ops
+from . import _native, ops
 from ._check import Model
 from ._problem import ModelError, Place, Problem, near
 from ._read import Class, Def, Group, Layers, Param, Reader, Reported, Shape, Type, is_text, names_of
@@ -20,6 +20,8 @@ from .weights import Params
 
 MAX_CALLS = 48
 MAX_LINES = 200_000
+OPERATIONS = frozenset(name for name, *_ in _native.operations())
+"""What is called by name in the text. No function can have such a name there."""
 
 # ---------------- values ----------------
 
@@ -191,7 +193,7 @@ class Builder:
 
     def unique(self, name: str) -> str:
         # an operation is still called by its own name
-        base = name + "_" if name in ops.NAMES else name
+        base = name + "_" if name in OPERATIONS else name
         name, n = base, 2
         while name in self.taken:
             name, n = f"{base}_{n}", n + 1

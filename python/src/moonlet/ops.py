@@ -68,5 +68,3 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 ALL = {f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, take, put)}
 """Every operation, by function."""
-NAMES = ("rmsnorm", "rotate_half", "silu", "softmax", "sort", "top_k")
-"""The operations that are called by name in the text. No function can have such a name there."""
