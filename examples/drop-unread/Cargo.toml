@@ -9,10 +9,10 @@ publish = false
 
 [dependencies]
 moonlet = { path = "../../crates/moonlet" }
-moonlet-compile = { path = "../../crates/moonlet-compile" }
+moonlet-compile = { path = "../../crates/compiler/compile" }
 
 [dev-dependencies]
-moonlet-logical = { path = "../../crates/moonlet-logical" }
+moonlet-logical = { path = "../../crates/frontend/logical" }
 
 # not a part of the workspace around it, like a crate somewhere else
 [workspace]

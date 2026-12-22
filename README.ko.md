@@ -52,7 +52,7 @@ Rust 1.85 이상이 필요하다. 쓰는 라이브러리는 parser `winnow` 하�
 ```bash
 cargo build --workspace
 cargo nextest run --workspace  # https://nexte.st; or: cargo test --workspace
-cargo install --path crates/moonlet-tools     # 선택: moonlet 을 PATH 에 넣는다
+cargo install --path crates/tools     # 선택: moonlet 을 PATH 에 넣는다
 ```
 
 ## 도구 쓰기
@@ -81,14 +81,14 @@ examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
 |---|---|
 | `moonlet check` | 시스템 IR 파일을 검증한다 |
 | `moonlet topo` | topology 파일을 정식 꼴로 내고 level 과 바이너리를 알려 준다 |
-| `moonlet logical` | 장치에 놓기 전의, 함수로 쓴 모델을 검사하고 한 줄에 계산 하나로 풀어 낸다 ([README](crates/moonlet-logical/README.md)) |
-| `moonlet compile` | 모델 · 토폴로지 · 배치에서 시스템 파일을 만든다 ([README](crates/moonlet-compile/README.md)) |
+| `moonlet logical` | 장치에 놓기 전의, 함수로 쓴 모델을 검사하고 한 줄에 계산 하나로 풀어 낸다 ([README](crates/frontend/logical/README.md)) |
+| `moonlet compile` | 모델 · 토폴로지 · 배치에서 시스템 파일을 만든다 ([README](crates/compiler/compile/README.md)) |
 | `moonlet split`, `moonlet join` | 장치마다의 프로그램을 쓰고, 그것을 합치면 시스템 파일로 돌아오는지 검사한다 |
 | `moonlet build` | 그 프로그램마다 실행 파일을 만든다 |
 | `moonlet run` | 그 프로그램들을 장치마다 프로세스 하나로 돌리거나, 장치 하나만 혼자 돌린다 |
 | `moonlet compare` | 고친 시스템과 기준을 돌려 결과를 맞댄다 |
 | `moonlet time` | 이 컴퓨터에서 명령마다 걸린 시간을 잰다 |
-| `moonlet-cost` | 명령마다 바이트, 곱셈, 지나는 연결을 세고, 직접 넣은 모델로 시간을 어림한다 ([README](crates/moonlet-cost/README.ko.md)) |
+| `moonlet-cost` | 명령마다 바이트, 곱셈, 지나는 연결을 세고, 직접 넣은 모델로 시간을 어림한다 ([README](crates/compiler/cost/README.ko.md)) |
 
 ### 장치마다의 프로그램
 
@@ -425,7 +425,7 @@ not in it: 3214.1 µs to start the processes, to check the programs, and to conn
 
 ## Python 으로 모델 쓰기
 
-[`crates/moonlet-python`](crates/moonlet-python/README.md) 의 패키지는 Python 함수로 쓴 모델을 읽어, `moonlet logical` 이 검사하는 logical 글을 만든다. 안내는 영어다.
+[`crates/frontend/python`](crates/frontend/python/README.md) 의 패키지는 Python 함수로 쓴 모델을 읽어, `moonlet logical` 이 검사하는 logical 글을 만든다. 안내는 영어다.
 
 ## 라이브러리 쓰기
 
@@ -480,31 +480,32 @@ IR 을 만들어 내려면 타입을 채워 출력한다. `System::new` 가 명�
 ## Crate 들
 
 ```
-moonlet           타입, 읽기, 출력, topology, 검증기; winnow 를 씀
-   ▲       ▲
-   │       ├── moonlet-cost      명령마다의 사실, 예상 시간
-   │       └── moonlet-split     장치 프로그램; 장치의 조각과 묶음
-   │              ▲
-   │              └── moonlet-runtime     장치 프로그램 하나를 실행; 인터페이스 Backend 와 Transport
-   │                     ▲
-   │                     ├── moonlet-cpu     backend: matmul, pad, trim
-   │                     │      ▲
-   │                     │      └── moonlet-codegen     장치 프로그램에서 Rust 소스와 실행 파일을 만듦
-   │                     └── moonlet-tcp     transport: 컴퓨터 한 대 안의 TCP
-   │                            ▲
-   │                            └── moonlet-device     장치 하나의 프로세스: 옵션, 만남, 결과
-   └────────── moonlet-tools     명령 줄 도구; moonlet-cost 말고는 모두 쓴다
-                  │
-                  ▼
-               moonlet-logical   장치에 놓기 전의 모델: 읽기, 검사, 풀기; winnow 를 씀
-               moonlet-compile   모델을 장치에 나누는 법. moonlet 와 moonlet-logical 도 씀
+crates/
+  moonlet/    IR: 타입, 읽기, 쓰기, 토폴로지, 검증기
+  frontend/   모델을 쓰고 읽기
+    logical/  logical 파일을 읽고 검사하고 풀어 낸다
+    python/   logical 파일을 쓰는 Python 패키지
+  compiler/   장치의 프로그램 만들기
+    compile/  모델, 토폴로지, 배치 → 시스템
+    split/    시스템 → 장치마다 프로그램 하나
+    cost/     명령마다의 사실, 어림한 시간
+  runtime/    장치 하나의 프로세스
+    runtime/  장치 프로그램 하나를 돌린다. 인터페이스 Backend 와 Transport
+    device/   프로그램을 둘러싼 것: 옵션, 만남, 결과
+    tcp/      transport 하나: 컴퓨터 한 대 안의 TCP
+  backend/    장치 한 종류에서 계산하기
+    cpu/      backend 하나: matmul, pad, trim
+    codegen/  장치 프로그램 → Rust 소스와 실행 파일
+  tools/      명령 줄 도구
 ```
 
-화살표는 의존하는 쪽에서 의존받는 쪽으로 간다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet` 와 `moonlet-logical` 은 서로도, 다른 crate 도 모른다. 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
+`crates/backend/cpu` 의 패키지 이름은 `moonlet-cpu` 이고 나머지도 같다. `crates/tools` 는 `moonlet-tools` 다. 이들을 둘러싼 폴더는 crate 가 아니라, 무엇이 함께 있는지만 말한다.
+
+`moonlet` 와 `moonlet-logical` 은 서로도, 다른 crate 도 모른다. 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
 
 crate 를 더하는 법:
 
-1. `crates/<이름>/` 을 만든다. `crates/` 안의 것은 모두 workspace 에 든다.
+1. `crates/<묶음>/<이름>/` 을 만들고 패키지 이름을 `moonlet-<이름>` 으로 한다. 네 묶음 안의 것은 모두 workspace 에 든다.
 2. 그 `Cargo.toml` 에서 공통 칸을 물려받고 (`version.workspace = true`, `edition`, `rust-version`, `license`, `publish` 도 같게), `moonlet.workspace = true` 로 core 에 의존한다.
 3. `LICENSE` 를 복사해 넣는다. 그래야 포장한 crate 에 들어간다.
 

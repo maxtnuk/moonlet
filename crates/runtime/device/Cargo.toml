@@ -1,0 +1,17 @@
+[package]
+name = "moonlet-device"
+description = "The process of one Moonlet device: options, meeting, recording and results, around any program"
+readme = "../../../README.md"
+keywords = ["ir", "compiler", "tensor", "distributed", "runtime"]
+categories = ["science"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+moonlet.workspace = true
+moonlet-split.workspace = true
+moonlet-runtime.workspace = true
+moonlet-tcp.workspace = true

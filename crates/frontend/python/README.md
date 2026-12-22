@@ -1,0 +1,219 @@
+# moonlet for Python
+
+Write a model as Python functions over named axes, and get a [logical program](../logical/README.md): one text file with the whole model, before anyone thinks about devices.
+
+Your functions are never run. The package reads their source and evaluates it. Nothing is traced, so functions, names and loops over layers are still there in the text.
+
+It needs Python 3.14 or newer. The checker inside is written in Rust, so installing from source also needs [Rust](https://rustup.rs) 1.85 or newer.
+
+## Five minutes
+
+Install it from this folder with `pip install .`. This is all of [`examples/mlp.py`](examples/mlp.py):
+
+```python
+from moonlet.model import build
+from moonlet.ops import dot, silu
+from moonlet.weights import Params
+
+
+class Mlp[hidden, ffn](Params):
+    gate: {hidden, ffn}
+    up: {hidden, ffn}
+    down: {ffn, hidden}
+
+
+def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden}:
+    h = silu(dot(x, p.gate, over=hidden)) * dot(x, p.up, over=hidden)
+    return dot(h, p.down, over=ffn)
+
+
+if __name__ == "__main__":
+    print(build(mlp, {"tok": 8, "hidden": 4, "ffn": 16}).text, end="")
+```
+
+- **Axes** are type parameters, in the brackets after a name. They have no sizes here.
+- **Shapes** are sets of axes: `{tok, hidden}`. The order has no meaning. `{hidden, ...}` takes any other axes as well.
+- **Weights** are a class based on `Params`.
+- **`build`** gets the function, the size of each of its axes, and its settings.
+
+```console
+$ python examples/mlp.py
+dim tok:8, hidden:4, ffn:16
+
+params Mlp:
+  gate : {hidden, ffn}
+  up   : {hidden, ffn}
+  down : {ffn, hidden}
+
+mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
+  h = silu(x *[hidden] p.gate) * (x *[hidden] p.up)
+  return h *[ffn] p.down
+```
+
+`build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
+
+### Computations
+
+| Python | Meaning |
+|---|---|
+| `dot(a, b, over=hidden)` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`. The matrix product. |
+| `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
+| `silu(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. |
+| `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
+| `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
+| `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. |
+| `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
+
+A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
+
+### Functions and layers
+
+Functions call each other as usual, also from other files. A function can be called with other axes than it was written with: the axes of the weights and shapes decide, and if they leave a choice, equal names do.
+
+```python
+class Net[hidden, ffn, layer](Params):
+    layers: Stack[layer, Mlp[hidden, ffn]]
+
+
+def net[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer], cfg: Config):
+    for q in p.layers:
+        x = block(x, q, cfg.causal)
+    return x
+```
+
+`Stack` is one group of weights for each entry of an axis. The loop above stays a loop in the text: `x = repeat block over layer (x, p.layers)`. Its body has to be one call, with what goes from layer to layer first. `p.layers[:4]` are the first four layers.
+
+### Settings
+
+Every input without a shape or weights is a setting, such as `cfg` above. An `if`, a `for` and arithmetic with settings are done by `build`, so only their result is in the text. This also writes out layers one by one: `for i in range(len(p.layers)): x = block(x, p.layers[i])`.
+
+A weight of the type `… | None` is only in the model if the model reads it. In [`examples/mixed.py`](examples/mixed.py), one setting decides whether there are layers with experts.
+
+### Layers that are ready
+
+`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
+
+### Mistakes
+
+They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](examples/mistakes.py):
+
+```python
+from moonlet.errors import ModelError
+from moonlet.model import build
+from moonlet.ops import dot, silu, softmax
+from moonlet.weights import Params
+
+
+class Mlp[hidden, ffn](Params):
+    gate: {hidden, ffn}
+    down: {ffn, hidden}
+
+
+def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    return dot(silu(x * p.gate), p.down, over=ffn)
+
+
+def model[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
+    y = mlp(x)
+    z = softmax(x, over=hiden)
+    return x + mlp(x, p)
+
+
+try:
+    build(model, {"tok": 8, "hidden": 4, "ffn": 16})
+except ModelError as e:
+    print(str(e).strip())
+```
+
+```console
+$ python examples/mistakes.py
+examples/mistakes.py:17:9: mlp needs more: p
+  | y = mlp(x)
+  |     ^^^^^^
+  help: it is called as mlp(x, p)
+examples/mistakes.py:18:25: there is no axis hiden in model
+  | z = softmax(x, over=hiden)
+  |                     ^^^^^
+  help: did you mean hidden?
+examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+  | return dot(silu(x * p.gate), p.down, over=ffn)
+  |                 ^^^^^^^^^^
+  help: to multiply matrices, write dot(x, p.gate, over=hidden)
+  in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
+```
+
+What `check()` finds is shown in the same way. The files in [`tests`](tests) have many more, each with what is said under the line.
+
+## What it cannot do
+
+- **Run anything.** There are no values, so no breakpoints and no `print` in a model function. Look at the text instead.
+- **Conditions on tensors.** `if x > 0` is an error, and so is a loop whose length depends on a tensor.
+- **Training.** There are no gradients, losses or optimizers.
+- **Constants, subtraction and division**, because a logical program has none yet. So `attention` has no factor `1/sqrt(hd)`, and the Llama example is not yet the published model.
+- **Most of Python.** A model function has assignments to names, calls, `+` and `*`, `return`, `if`, and `for`. Everything else is refused, also in a branch that is not taken: `while`, `+=`, `with`, lambdas, methods, comprehensions, and calls of other Python functions.
+
+## What to know
+
+- **Source is needed.** Functions typed into the Python prompt, made with `exec`, or written as a lambda are refused. If a file has changed since it was imported, that is an error too.
+- **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused.
+- **From outside of a function**, only what cannot change may be used: numbers, texts, tuples, enums, frozen dataclasses, functions and modules. The same goes for defaults. Pass everything else as an argument.
+- **Imports are statements at the top of a file.** What comes from `importlib.import_module`, `__import__` or a module made by a program is refused in a model, so that the file always says what the model is made of.
+- **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
+- **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
+- **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
+- **Some names are taken:** `and`, `dim`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `where`. The function `rename` can still be called.
+
+### Editors and type checkers
+
+Python accepts a set as an annotation, but type checkers do not know it as a type. These two lines at the top of a file turn that message off, and so does `invalid-type-form = "ignore"` under `[tool.ty.rules]` in `pyproject.toml`:
+
+```python
+# pyright: reportGeneralTypeIssues=false
+# mypy: disable-error-code="valid-type, misc"
+```
+
+What is left works, as tried with pyright, mypy and ty: misspelled axes, weights that do not exist, and missing arguments such as `over=` are found while you type. Shapes are only checked by `build`. For a weight of the type `… | None`, checkers ask for a test against `None`, which a model function cannot have; add `# type: ignore` there.
+
+### How text is written
+
+`_eval/` never writes lines. It makes a tree of components, and `_text/render.py` writes them when `Model.text` is first read. Only that file knows about indents and widths.
+
+| Component | What it does |
+|---|---|
+| `concat(a, b)` | one after the other |
+| `join(", ", parts)` | the same with something in between |
+| `Section(head, body)` | a line, and lines that are indented below it |
+| `Rows(" : ", rows)` | lines whose columns begin at the same place |
+| `Hanging(start, parts, end)` | one line, or one for each part if that is too long |
+| `Document(sections)` | an empty line between sections |
+
+`Mark` remembers the Python code behind a text. `Axis` and `Call` are names that are known only at the end.
+
+## Tests
+
+```console
+$ pip install . --group dev
+$ pytest
+$ ruff check
+$ ruff format --check
+$ ty check
+```
+
+Each file in `tests` is about one subject, with models that are right and models that are not. For the second kind, comments under the lines have what is said, and the test compares them. After a change of the words, `pytest --write` writes them again.
+
+Inside of `src/moonlet`, each part only imports those above it:
+
+| Part | What it does |
+|---|---|
+| `errors.py` | what a user is told about a mistake, with the place in the Python file |
+| `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
+| `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
+| `_text/` | text as components, writing it at the end, which Python code wrote each part, and checking it |
+| `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
+| `model.py` | `build`, which puts them together |
+
+Users import from the modules without `_`: `from moonlet.ops import dot`. The package itself shows only these modules.
+
+`py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
+
+What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crate [`moonlet-logical`](../logical). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

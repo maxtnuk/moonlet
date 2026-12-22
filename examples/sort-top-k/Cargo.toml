@@ -9,13 +9,13 @@ publish = false
 
 [dependencies]
 moonlet = { path = "../../crates/moonlet" }
-moonlet-runtime = { path = "../../crates/moonlet-runtime" }
-moonlet-cpu = { path = "../../crates/moonlet-cpu" }
-moonlet-device = { path = "../../crates/moonlet-device" }
-moonlet-codegen = { path = "../../crates/moonlet-codegen" }
+moonlet-runtime = { path = "../../crates/runtime/runtime" }
+moonlet-cpu = { path = "../../crates/backend/cpu" }
+moonlet-device = { path = "../../crates/runtime/device" }
+moonlet-codegen = { path = "../../crates/backend/codegen" }
 
 [dev-dependencies]
-moonlet-split = { path = "../../crates/moonlet-split" }
+moonlet-split = { path = "../../crates/compiler/split" }
 
 # not a part of the workspace around it, like a crate somewhere else
 [workspace]

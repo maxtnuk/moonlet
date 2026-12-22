@@ -1,0 +1,218 @@
+# moonlet-compile
+
+From a model and a **placement**, which says how the model is divided over the devices, to a system IR file.
+
+It does what the placement says and looks for no better one. Finding a good placement is up to you or to another program; `moonlet-cost` and `moonlet time` help to compare two of them.
+
+If something cannot be compiled yet, it says what, and stops. For example, every group of a level must have the same number of devices.
+
+## Five minutes
+
+A placement names the two files that it belongs to, and the function to place. This is all of [`examples/one-node.place.moonlet`](examples/one-node.place.moonlet):
+
+```text
+use mlp.logical.moonlet
+use one-node.topo.moonlet
+
+place mlp on G:
+  chip: ffn
+```
+
+The [model](examples/mlp.logical.moonlet) is written for one device ([README](../../frontend/logical/README.md)), and the [topology](examples/one-node.topo.moonlet) says which devices there are. The line reads: *divide this axis over these devices*. The rest follows from it:
+
+```console
+$ moonlet compile examples/one-node.place.moonlet
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} ^
+  chip:ld2: load p_up ← ext → p_up : {hidden:6, ffn:16/chip}
+  chip:ld3: load p_down ← ext → p_down : {ffn:16/chip, hidden:6}
+  chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip}  after(chip:ld1, chip:ld2)
+  chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip}  after(chip:m1)
+  chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce down.p group=chip op=sum → down : {tok:8, hidden:6} ^  after(chip:m2)
+  chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} ^  after(chip:ld1, nvswitch:ar1)
+  return mlp
+```
+
+`-o <file>` writes it to a new file. To see why there is an `all_reduce`, look at the program one step earlier. For every value it says what a device has of it, and which rule says so:
+
+```console
+$ moonlet compile --stop-after divide examples/one-node.place.moonlet
+levels: chip 2
+divided: ffn:16/chip
+
+mlp
+  x : {tok:8, hidden:6} ^
+      input: the placement divides none of its axes
+  p_up : {hidden:6, ffn:16/chip}
+      input: the placement divides ffn over chip
+  p_down : {ffn:16/chip, hidden:6}
+      input: the placement divides ffn over chip
+  up : {tok:8, ffn:16/chip}
+      matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden
+      ffn stays divided over chip, as in p_up
+  silu : {tok:8, ffn:16/chip}
+      silu up[tok, ffn/chip]
+      ffn stays divided over chip, as in up
+  down : {tok:8, hidden:6} ^
+      matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn
+      ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+  mlp : {tok:8, hidden:6} ^
+      add x[tok, hidden], down[tok, hidden]
+      nothing that it reads is divided
+  return mlp
+
+links (stages: devices that are joined by faster links make their sums first)
+  chip: nvswitch bw=900
+
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
+  add a{*}, b{*} → {*}
+  matmul a{*, contract...}, b{*, contract...} → {*} sum contract
+  silu x{*} → {*}
+```
+
+### How communication is chosen
+
+Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../README.md#adding-an-instruction) works the same way: add its definition to `Context::instructions` ([in Rust](#in-rust); the command knows only the standard ones).
+
+- If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
+- A partial sum is added up directly where it is made: `all_reduce`.
+- The returned value has to be whole: `all_gather`, at the end.
+- `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`). An instruction that you define can have such parts too, with `OpDef::with_parts`.
+- If any other instruction, such as `softmax`, needs an axis whole that is divided, the compiler stops and says which. The placement does not ask for a gather there.
+
+### Several levels and links
+
+The order and the stages come from the topology. They are not estimated or searched. `--stop-after divide` gives the reason for each: under the values, and in the lines after `links`.
+
+- **Sums go from the inside out**: over the chips of a node first, then over the nodes.
+- **Stages.** If `edge` lines join some devices of a level with faster links, these make their sums first, and the slower links add up the results. With `nvlink` between the chips 0 and 1 and between 2 and 3, a sum over 4 chips is `group=chip[{0 1}{2 3}]` on `nvlink`, and then `group=chip[{0 2}{1 3}]`. This needs a `bw` on the links. The IR has stages only for all devices of a level, so a sum over a part of it is one step over the link of the level.
+- **An axis over several levels** is gathered with the digit that counts least first, so that each step joins neighbouring pieces. If there is a choice between axes, the inner level comes first.
+- If the faster links join parts of different sizes, or not in the same way in every node, the compiler stops.
+
+### Layers
+
+`node: layer` gives every node a block of layers. What a layer computes, and the weights that only it reads, are then only on the devices of its node: `@node:0` in the type. The placement says nothing about the rest, so it follows from who reads what:
+
+- What is computed from the result of a layer is where that layer is. So the last node returns the value.
+- What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs.
+- If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ. Each device sends its piece to the device with the same place in the other node.
+
+`--stop-after divide` says for every value where it is and why, and what is sent. This also works for layers that were written out one by one.
+
+The compiler stops if a step outside of the layers needs results of two nodes, because the placement does not say which of them computes it; if something reads the weights of all layers at once; and if the axes of two repeats are to be divided.
+
+### Passes
+
+```console
+$ moonlet compile --list-passes
+flatten: logical file → logical IR
+divide: logical IR → divided IR
+lower: divided IR → system IR
+```
+
+`--print-after <pass>` or `--print-after all` shows the program on the way, on standard error. `--stop-after <pass>` gives it as the result. `--times` says how long each pass takes. `--threads <n>` never changes the result, not a byte.
+
+## Placements
+
+This is [another placement](examples/two-nodes.place.moonlet) of the same model, for [two levels](examples/two-nodes.topo.moonlet):
+
+```text
+use mlp.logical.moonlet
+use two-nodes.topo.moonlet
+
+place model on G:
+  node: layer  # the first node computes layers 0 to 2
+  chip: (hidden:2 · ffn)
+```
+
+`--check` only reads it, compares it with the model and the topology, and says how every input is divided:
+
+```console
+$ moonlet compile --check examples/two-nodes.place.moonlet
+levels: node 2, chip 8
+split chip = chip⟨2⟩ × chip⟨4⟩
+divided: hidden:6/chip⟨2⟩
+divided: ffn:16/chip⟨4⟩
+layers: layer over node, 3·2 each
+
+model
+  x : {tok:8, hidden:6/chip⟨2⟩} ^node ^chip⟨4⟩
+  layers_up : {layer:5, hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} ^node
+  layers_down : {layer:5, ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} ^node
+
+mlp
+  x : {tok:8, hidden:6/chip⟨2⟩} ^node ^chip⟨4⟩
+  p_up : {hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} ^node
+  p_down : {ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} ^node
+```
+
+### Lines
+
+| Line | Meaning |
+|---|---|
+| `chip: ffn` | Every chip of a node has a piece of `ffn`, in all values that have this axis. |
+| `node,chip: ffn` | One piece for each chip of all nodes. The outer level comes first, and counts most: node 0 has the first half. |
+| `chip: (kv · g)` | The chips are divided among two axes. `kv` gets the outer part, and as many pieces as it has entries; `g` gets the devices that are left. |
+| `chip: (hidden:2 · ffn)` | The same, with a number of pieces. |
+| `chip: layers.up.ffn, head.vocab` | Only these inputs are divided. |
+| `node: layer` | `layer` is an axis of `repeat`: each node computes a block of layers. The blocks differ by at most one layer. |
+| `node: layer (12·10·10)` | The same, with the sizes of the blocks. |
+| `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
+
+What no line names is not divided. `#` starts a comment.
+
+### Sizes that do not divide
+
+`ffn:32` over 3 chips is padded with zeros to 33, so that every piece has the same size: `ffn:32▹33{0}/chip`. If a piece has only padding, there is a warning. Layers are never padded.
+
+Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.
+
+A sum over a padded axis is right only if the added cells are 0 in one of the factors. The compiler follows this from the inputs on: a product keeps zeros, but nothing is known of what other instructions, such as `silu`, write there. If no factor is known to have zeros, it stops. This takes for granted that the other factor is a finite number, because 0 times infinity is not 0.
+
+### Mistakes
+
+An axis or level that does not exist, an axis divided twice, two axes of one value over the same devices, numbers that do not fit: all of them are errors with their line, and all that can be found are reported at once.
+
+```console
+$ moonlet compile --check examples/mistakes.place.moonlet
+examples/mistakes.place.moonlet:5:9: there is no axis fnn in model
+  | chip: fnn
+  |       ^
+  help: did you mean ffn?
+examples/mistakes.place.moonlet:6:3: the topology has no level chipp to divide something over. It has node (2), chip (8)
+  | chipp: hidden
+  | ^
+  help: did you mean chip?
+examples/mistakes.place.moonlet:7:9: there are 3 sizes, but 2 times node to give layers to
+  | node: layer (1·2·2)
+  |       ^
+examples/mistakes.place.moonlet:9:9: tok is divided twice
+  | chip: tok
+  |       ^
+  help: to divide it over several levels, write them in one line: node,chip: tok
+```
+
+## In Rust
+
+A `Context` has everything that does not change: placement, topology, instructions, number of threads. A `Pipeline` has the passes.
+
+```rust
+use moonlet_compile::{Context, Ir, Pipeline};
+
+let model = moonlet_logical::File::parse("f(x : {t:8}):\n  return silu(x)\n").unwrap();
+let (flat, _) = moonlet_logical::flatten(&model, Default::default()).unwrap();
+let topology = moonlet::Topology::parse("g.topo.moonlet", "level chip device\nlevel node = chip × 4  nvswitch bw=900\n").unwrap();
+let cx = Context::new("place f on G:\n  chip: t\n".parse().unwrap(), topology);
+let done = Pipeline::standard().run(&cx, flat, None).unwrap();
+let Ir::System(system) = done.ir else { unreachable!() };
+assert!(system.to_string().contains("all_gather"));
+```
+
+There are three kinds of IR: `Flat` (the model), `Divided` (what every device has) and `moonlet::System` (the file). A pass goes from one kind to the same or another one. You can add your own, before or after one with a given name; if the kinds do not fit, this is an error. After every pass the result is checked, so a mistake in a pass is found where it happens. [`examples/drop-unread`](../../../examples/drop-unread) is a crate with such a pass.
+
+`bind` gives only the `Plan`, how a placement divides the inputs. Nothing is global, inputs are never changed, and all types can go to other threads.
