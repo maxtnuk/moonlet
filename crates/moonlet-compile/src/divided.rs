@@ -29,6 +29,44 @@ pub(crate) struct Body {
     pub(crate) gathered: Vec<(LevelId, AxisId)>,
     /// Axes of the returned value whose padding is removed after that.
     pub(crate) trimmed: Vec<AxisId>,
+    /// What one group of devices gives to another one. Only in the function that is placed.
+    pub(crate) sends: Vec<Send>,
+}
+
+/// A value, and two groups of devices that have different layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Send {
+    pub(crate) value: ValueId,
+    /// The value is a repeat, and this is the result of one of its layers. `None` for the last one.
+    pub(crate) layer: Option<usize>,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+}
+
+/// The devices that have a value, if layers are divided. In a repeated function it says nothing: there they are those of the layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Place {
+    /// Those with these layers. `None`: all devices.
+    pub(crate) group: Option<usize>,
+    pub(crate) why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Why {
+    /// No layers are divided.
+    #[default]
+    Undivided,
+    /// It is part of this layer.
+    Layer(usize),
+    /// It is computed from this value, which only they have.
+    Reads(ValueId),
+    /// Only they read it.
+    Readers,
+    /// Several groups read it, or all devices do.
+    Several,
+    Unread,
+    /// It is returned, and does not depend on any layer.
+    Returned,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -38,6 +76,7 @@ pub(crate) struct Value {
     pub(crate) suffix: Option<Name>,
     /// After partial sums are added up. If the placement pads an input, this is what a device has after that.
     pub(crate) shape: Shape,
+    pub(crate) place: Place,
 }
 
 /// What a device has of a value.
@@ -64,6 +103,24 @@ pub(crate) struct Padded {
     /// Whether the added cells are known to be 0. The type of the IR says `{0}` also after instructions that may write
     /// something else there.
     pub(crate) zero: bool,
+}
+
+impl Body {
+    /// Which of the first `inputs` values are read, by their number, in the order in which that happens.
+    pub(crate) fn uses(&self, inputs: usize) -> Vec<usize> {
+        let mut all: Vec<usize> = vec![];
+        let read = self.steps.iter().flat_map(|s| match s {
+            Step::Pad { from, .. } => vec![*from],
+            Step::Compute { reads, .. } => reads.clone(),
+            Step::Repeat { .. } => vec![],
+        });
+        for v in read.chain([self.returned]).map(|v| v.index()) {
+            if v < inputs && !all.contains(&v) {
+                all.push(v);
+            }
+        }
+        all
+    }
 }
 
 impl Shape {
@@ -118,7 +175,9 @@ pub(crate) enum Step {
         makes: Vec<(ValueId, Vec<DigitId>)>,
     },
     /// Every layer of `axis` calls the function with the result of the one before.
-    Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>, makes: ValueId },
+    Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>,
+        /// The inputs that a layer reads, by their number, in this order.
+        uses: Vec<usize>, makes: ValueId },
 }
 
 /// What the layers read beyond the value that they pass on.
@@ -139,10 +198,38 @@ impl Divided {
         &self.plan
     }
 
-    /// The values of a function, inputs first, and what a device has of each. Names in it are those of the logical IR.
+    /// The values of a function, inputs first, and what a device has of each. Names in it are those of the logical IR. If layers
+    /// are divided, the types of the function that is placed say which devices have a value. An input with an entry for each layer is
+    /// where they are, and the values of a repeated function are where the layer is; the types do not say that.
     pub fn values(&self, function: &str) -> Option<Vec<(&str, Type)>> {
         let f = self.plan.functions.ids().find(|f| self.plan.functions[*f].name == function)?;
-        Some(self.bodies[f].values.iter().map(|v| (v.name.as_str(), self.plan.shape_type(&v.shape))).collect())
+        Some(self.bodies[f].values.iter().map(|v| (v.name.as_str(), self.type_of(v))).collect())
+    }
+
+    fn type_of(&self, v: &Value) -> Type {
+        Type { owner: self.plan.owner(v.place.group), ..self.plan.shape_type(&v.shape) }
+    }
+
+    /// The axis of layers, if they are divided and `v` has an entry for each.
+    fn divided_entry(&self, s: &Step, v: ValueId) -> Option<&Name> {
+        let Step::Repeat { axis, others, .. } = s else { return None };
+        (self.plan.divides_layers(*axis) && others.contains(&Argument::Entry(v))).then(|| &self.plan.axes[*axis].name)
+    }
+
+    /// Which devices have a value, and why.
+    fn place(&self, b: &Body, v: ValueId, f: &mut Formatter) -> fmt::Result {
+        let p = b.values[v].place;
+        let on = p.group.map_or("on all devices".to_string(), |g| format!("on {}", self.plan.group_name(g)));
+        let why = match p.why {
+            Why::Undivided => return Ok(()),
+            Why::Layer(l) => format!("where layer {l} is"),
+            Why::Reads(x) => format!("where {} is", b.values[x].name),
+            Why::Readers => "only these read it".to_string(),
+            Why::Several => "it is read in several places".to_string(),
+            Why::Unread => "nothing reads it".to_string(),
+            Why::Returned => "it is returned and no layer is needed for it".to_string(),
+        };
+        writeln!(f, "      {on}: {why}")
     }
 
     /// Whether every number points to an entry, and all steps follow the rules.
@@ -156,8 +243,13 @@ impl Divided {
                 let axes = v.shape.axes.iter().all(|x| self.plan.axes.has(x.axis) && x.digits.iter().all(|d| self.plan.digits.has(*d)));
                 good(axes, &format!("{name}: an axis or digit of {}", v.name))?;
                 good(v.shape.partial.is_empty(), &format!("{name}: {} stays a partial sum", v.name))?;
+                good(v.place.group.is_none_or(|g| self.plan.layers.as_ref().is_some_and(|l| g < l.blocks.len())), &format!("{name}: the devices of {}", v.name))?;
             }
             good(b.values.has(b.returned) && b.gathered.iter().map(|(_, a)| a).chain(&b.trimmed).all(|a| b.values[b.returned].shape.axis(*a).is_some()), &format!("{name}: the returned value"))?;
+            let groups = self.plan.layers.as_ref().map_or(0, |l| l.blocks.len());
+            for s in &b.sends {
+                good(f.index() == 0 && b.values.has(s.value) && s.from != s.to && s.from < groups && s.to < groups, &format!("{name}: what is sent"))?;
+            }
             for s in &b.steps {
                 match s {
                     Step::Pad { from, makes } => {
@@ -174,7 +266,8 @@ impl Divided {
                             return Err(format!("{name}: {op}: {}", r.detail));
                         }
                     }
-                    Step::Repeat { function, axis, first, others, makes, .. } => {
+                    Step::Repeat { function, axis, first, others, uses, makes, .. } => {
+                        good(uses.iter().all(|k| *k <= others.len()), &format!("{name}: what a layer reads"))?;
                         let args = others.iter().map(|a| match a {
                             Argument::Shared(v) | Argument::Entry(v) => *v,
                         });
@@ -263,9 +356,12 @@ impl Display for Divided {
         for id in self.bodies.ids() {
             let (b, function) = (&self.bodies[id], &self.plan.functions[id]);
             writeln!(f, "\n{}", function.name)?;
-            let ty = |v: ValueId| self.plan.shape_type(&b.values[v].shape);
+            let ty = |v: ValueId| self.type_of(&b.values[v]);
             let name = |v: ValueId| b.values[v].suffix.as_ref().map_or(b.values[v].name.to_string(), |s| format!("{}.{s}", b.values[v].name));
             let repeated = id.index() > 0;
+            let place = |v: ValueId, f: &mut Formatter| self.place(b, v, f);
+            // each is told where it is first needed
+            let sent = |v: ValueId, layer: Option<usize>| b.sends.iter().filter(move |s| (s.value, s.layer) == (v, layer));
             for v in function.values.ids() {
                 let of = divisions(&ty(v));
                 let said: Vec<String> = of.iter().map(|(a, d)| format!("{a} over {d}")).collect();
@@ -275,6 +371,10 @@ impl Display for Divided {
                     (false, false) => format!("input: the placement divides {}", said.join(", ")),
                 };
                 writeln!(f, "  {} : {}\n      {why}", name(v), ty(v))?;
+                match b.steps.iter().find_map(|s| self.divided_entry(s, v)) {
+                    Some(axis) if !repeated => writeln!(f, "      each device loads the entries for its own layers of {axis}")?,
+                    _ => place(v, f)?,
+                }
                 for a in ty(v).axes.iter().filter(|_| !repeated) {
                     let Size::Padded { actual, to, .. } = a.size else { continue };
                     let mine = b.values[v].shape.axes.iter().filter(|x| self.plan.axes[x.axis].name == a.name);
@@ -291,11 +391,26 @@ impl Display for Divided {
                         writeln!(f, "  {} : {}", name(*makes), ty(*makes))?;
                         writeln!(f, "      {} is whole on every device, but {} is divided with padding where it is used next:", name(*from), axes.join(", "))?;
                         writeln!(f, "      every device adds the same zeros and keeps its piece")?;
+                        place(*makes, f)?;
                         continue;
                     }
                     Step::Repeat { function, axis, layers, first, makes, .. } => {
                         let (g, a) = (&self.plan.functions[*function].name, &self.plan.axes[*axis].name);
                         writeln!(f, "  {} : {}\n      {g}, {layers} times over {a}, from {}; every layer gives what it gets", name(*makes), ty(*makes), name(*first))?;
+                        if self.plan.divides_layers(*axis) {
+                            let mut start = 0;
+                            for (k, n) in self.plan.layers.iter().flat_map(|l| l.blocks.iter().enumerate()).filter(|(_, n)| **n > 0) {
+                                let which = if *n == 1 { format!("layer {start}") } else { format!("layers {start} to {}", start + n - 1) };
+                                writeln!(f, "      {which}: on {}", self.plan.group_name(k))?;
+                                start += n;
+                            }
+                            for l in 0..layers - 1 {
+                                for s in sent(*makes, Some(l)) {
+                                    writeln!(f, "      layer {} reads the result of layer {l}: send from {} to {}", l + 1, self.plan.group_name(s.from), self.plan.group_name(s.to))?;
+                                }
+                            }
+                        }
+                        place(*makes, f)?;
                         continue;
                     }
                 };
@@ -343,7 +458,12 @@ impl Display for Divided {
                 if quiet {
                     writeln!(f, "      nothing that it reads is divided")?;
                 }
+                place(makes[0].0, f)?;
             }
+            for s in b.sends.iter().filter(|s| s.layer.is_none()) {
+                writeln!(f, "  {} is on {}, and {} reads it too: send", name(s.value), self.plan.group_name(s.from), self.plan.group_name(s.to))?;
+            }
+            used.extend(b.sends.iter().map(|s| self.plan.digits[self.plan.hops(s.from, s.to)[0].0].level));
             if !b.gathered.is_empty() {
                 used.extend(b.gathered.iter().map(|(l, _)| *l));
                 let steps: Vec<String> = b.gathered.iter().map(|(l, a)| format!("{} over {}", self.plan.axes[*a].name, self.plan.levels[*l].name)).collect();

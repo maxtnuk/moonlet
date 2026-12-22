@@ -11,7 +11,7 @@ use crate::plan::Plan;
 use crate::table::*;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
-use moonlet::{Attr, BinaryName, Instr, InstrId, InstrRef, Name, Op, Operand, OpDef, Placed, Program, ReduceGroup, ReduceOp, Size, System, Type, Value, ValueName};
+use moonlet::{Attr, BinaryName, Hop, Instr, InstrId, InstrRef, Name, Op, Operand, OpDef, Placed, Program, ReduceGroup, ReduceOp, Size, System, Type, Value, ValueName};
 use moonlet_logical::{Pos, Problem};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -94,6 +94,7 @@ enum Series {
     Gather,
     Pad,
     Trim,
+    Send,
 }
 
 impl Series {
@@ -106,6 +107,7 @@ impl Series {
             Series::Gather => "ag",
             Series::Pad => "pd",
             Series::Trim => "tr",
+            Series::Send => "sd",
         };
         Name::new(&format!("{s}{number}")).expect("letters and digits")
     }
@@ -129,6 +131,8 @@ struct Template {
     /// Repeated functions, and the number of lines before each.
     calls: Vec<(usize, FunctionId)>,
     returned: Source,
+    /// The group of devices for each line. Only of the function that is placed.
+    groups: Vec<Option<usize>>,
     /// Where every value comes from, for those that call this function.
     from: HashMap<ValueId, Source>,
 }
@@ -142,7 +146,7 @@ struct Maker<'a> {
 impl Maker<'_> {
     fn template(&self, f: FunctionId) -> Result<Template, String> {
         let (b, plan) = (&self.ir.bodies[f], &self.ir.plan);
-        let mut t = Template { lines: vec![], calls: vec![], returned: Source::Input(b.returned), from: HashMap::new() };
+        let mut t = Template { lines: vec![], groups: vec![], calls: vec![], returned: Source::Input(b.returned), from: HashMap::new() };
         let mut from: HashMap<ValueId, Source> = plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
         let mut counts: HashMap<Series, usize> = HashMap::new();
         let mut count = |s: Series| {
@@ -150,7 +154,15 @@ impl Maker<'_> {
             *n += 1;
             (s, *n)
         };
+        let mut group = None;
         for s in &b.steps {
+            let made = match s {
+                Step::Compute { makes, .. } => makes[0].0,
+                Step::Pad { makes, .. } | Step::Repeat { makes, .. } => *makes,
+            };
+            // the lines of the step before
+            t.groups.resize(t.lines.len(), group);
+            group = b.values[made].place.group;
             let (op, reads, makes) = match s {
                 Step::Compute { op, reads, makes } => (op, reads, makes),
                 Step::Pad { from: v, makes } => {
@@ -216,6 +228,9 @@ impl Maker<'_> {
                 }
             }
         }
+        t.groups.resize(t.lines.len(), group);
+        // whoever reads the returned value too does not wait until it is whole
+        t.from = from.clone();
         // the value that is returned has to be whole
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
@@ -245,8 +260,8 @@ impl Maker<'_> {
             from.insert(b.returned, Source::Line(t.lines.len(), 0));
             t.lines.push(l);
         }
+        t.groups.resize(t.lines.len(), b.values[b.returned].place.group);
         t.returned = from[&b.returned];
-        t.from = from;
         Ok(t)
     }
 
@@ -317,6 +332,7 @@ type Made = (ValueName, InstrRef);
 #[derive(Debug, Clone, Copy)]
 enum Job {
     Loads,
+    Sends,
     /// Lines of the function that is placed.
     Lines(usize, usize),
     Layer(FunctionId, usize),
@@ -327,6 +343,8 @@ struct Call<'a> {
     first: ValueId,
     others: &'a [Argument],
     layers: usize,
+    /// The group of devices for each layer.
+    groups: Vec<Option<usize>>,
 }
 
 /// Puts templates together.
@@ -342,6 +360,8 @@ struct Linker<'a> {
     known: &'a Instructions,
     /// How many instructions of a series come before those of this function: in other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
+    /// What a group reads in place of a value that it does not have.
+    sent: HashMap<(ValueName, usize), Made>,
 }
 
 impl<'a> Linker<'a> {
@@ -349,8 +369,9 @@ impl<'a> Linker<'a> {
         let mut calls = HashMap::new();
         let mut entries: HashMap<ValueId, usize> = HashMap::new();
         for s in &ir.bodies[TOP].steps {
-            let Step::Repeat { function, layers, first, others, .. } = s else { continue };
-            calls.insert(*function, Call { first: *first, others, layers: *layers });
+            let Step::Repeat { function, axis, layers, first, others, makes, .. } = s else { continue };
+            let group = |l| if ir.plan.divides_layers(*axis) { ir.plan.group(l) } else { ir.bodies[TOP].values[*makes].place.group };
+            calls.insert(*function, Call { first: *first, others, layers: *layers, groups: (0..*layers).map(group).collect() });
             others.iter().for_each(|a| if let Argument::Entry(v) = a { entries.insert(*v, *layers); });
         }
         // values with and without a layer are counted by themselves
@@ -380,12 +401,22 @@ impl<'a> Linker<'a> {
                 sum.insert(l.id.0, start + l.id.1);
             }
         }
-        Linker { ir, templates, leaf, known, calls, loads, pads, before }
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new() };
+        for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
+            let (name, _) = l.source(s);
+            let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer };
+            let level = ir.plan.digits[ir.plan.hops(s.from, s.to)[0].0].level;
+            let binary = BinaryName::new(ir.links.joint(level).link.kind.as_str()).expect("the kind of a link is a name");
+            let mut to = name.clone();
+            to.suffix.push(Name::new(&format!("to{}", s.to)).expect("letters and digits"));
+            l.sent.insert((name, s.to), (to, InstrRef { section: None, binary, id }));
+        }
+        l
     }
 
     /// All that is to be written, in the order of the text.
     fn jobs(&self) -> Vec<Job> {
-        let mut all = vec![Job::Loads];
+        let mut all = vec![Job::Loads, Job::Sends];
         let mut at = 0;
         for (line, f) in &self.templates[TOP].calls {
             all.push(Job::Lines(at, *line));
@@ -399,9 +430,47 @@ impl<'a> Linker<'a> {
     fn copy(&self, job: Job) -> Vec<Placed> {
         match job {
             Job::Loads => self.load(),
-            Job::Lines(a, b) => self.templates[TOP].lines[a..b].iter().map(|l| self.line(l, TOP, None)).collect(),
-            Job::Layer(f, layer) => self.templates[f].lines.iter().map(|l| self.line(l, f, Some(layer))).collect(),
+            Job::Sends => self.ir.bodies[TOP].sends.iter().map(|s| self.send(s)).collect(),
+            Job::Lines(a, b) => {
+                let t = &self.templates[TOP];
+                t.lines[a..b].iter().zip(&t.groups[a..b]).map(|(l, g)| self.line(l, TOP, None, *g)).collect()
+            }
+            Job::Layer(f, layer) => self.templates[f].lines.iter().map(|l| self.line(l, f, Some(layer), self.calls[&f].groups[layer])).collect(),
         }
+    }
+
+    /// The value that is sent.
+    fn source(&self, s: &Send) -> Made {
+        let made = self.templates[TOP].from[&s.value];
+        match (made, s.layer) {
+            (Source::Last(f), Some(l)) => self.passed(f, l + 1),
+            _ => self.outer(made),
+        }
+    }
+
+    fn send(&self, s: &Send) -> Placed {
+        let plan = &self.ir.plan;
+        let (x, at) = self.source(s);
+        let mut ty = match self.templates[TOP].from[&s.value] {
+            Source::Input(v) => plan.shape_type(&self.ir.bodies[TOP].values[v].shape),
+            Source::Line(l, k) => self.templates[TOP].lines[l].makes[k].1.clone(),
+            Source::Last(f) => {
+                let Source::Line(l, k) = self.templates[f].returned else { unreachable!("divide stops at layers that compute nothing") };
+                self.templates[f].lines[l].makes[k].1.clone()
+            }
+        };
+        ty.owner = plan.owner(Some(s.to));
+        let hops = plan.hops(s.from, s.to).into_iter().map(|(d, from, to)| Hop { digit: plan.names(&[d]).remove(0), from, to }).collect();
+        let op = Op::new("send", vec![Operand { value: x.clone(), axes: vec![] }], vec![Attr::Hops(hops)]).expect("send is always there");
+        let (name, this) = self.sent[&(x, s.to)].clone();
+        Placed { binary: this.binary, instr: Instr { id: this.id, op, out: Value { name, ty }, more: vec![], after: vec![at] } }
+    }
+
+    /// What a group reads: the value, or what it was sent.
+    fn read(&self, made: Made, group: Option<usize>) -> Made {
+        let Some(g) = group.filter(|_| !self.sent.is_empty()) else { return made };
+        let key = (made.0, g);
+        self.sent.get(&key).cloned().unwrap_or((key.0, made.1))
     }
 
     fn load(&self) -> Vec<Placed> {
@@ -409,22 +478,27 @@ impl<'a> Linker<'a> {
         for v in self.ir.plan.functions[TOP].values.ids() {
             let mut shape = self.ir.bodies[TOP].values[v].shape.clone();
             let layers = self.loads[&v].1;
+            let mut divided = false;
             if let Some(Step::Repeat { axis, .. }) = self.ir.bodies[TOP].steps.iter().find(|s| matches!(s, Step::Repeat { others, .. } if others.contains(&Argument::Entry(v)))) {
                 shape.axes.retain(|x| x.axis != *axis);
+                divided = self.ir.plan.divides_layers(*axis);
             }
             let whole = shape.unpadded();
             let ty = self.ir.plan.shape_type(&whole);
             for layer in layers.map_or(vec![None], |n| (0..n).map(Some).collect()) {
+                // the entry for a layer is where the layer is
+                let group = layer.filter(|_| divided).map_or(self.ir.bodies[TOP].values[v].place.group, |l| self.ir.plan.group(l));
+                let owner = self.ir.plan.owner(group);
                 let (name, mut at) = self.loaded(v, layer);
                 let op = Op::new("load", vec![Operand { value: name.clone(), axes: vec![] }], vec![Attr::Coords(vec![])]).expect("load is always there");
-                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: ty.clone() }, more: vec![], after: vec![] } });
+                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty.clone() } }, more: vec![], after: vec![] } });
                 let mut x = name.clone();
                 for (k, p) in paddings(&self.ir.plan, &whole, &shape, PADDED).into_iter().enumerate() {
                     let id = InstrId { name: Series::Pad.id(self.pads[&v].0 + k), layer };
                     let op = bare(self.known, "pad", x, p.attrs).expect("pad is always there");
                     x = ValueName { suffix: named(&self.ir.bodies[TOP].values[v].name, Some(&p.suffix)).suffix, ..name.clone() };
                     let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
-                    all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: p.ty }, more: vec![], after } });
+                    all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: Type { owner: owner.clone(), ..p.ty } }, more: vec![], after } });
                 }
             }
         }
@@ -446,17 +520,18 @@ impl<'a> Linker<'a> {
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })
     }
 
-    fn line(&self, l: &Line, f: FunctionId, layer: Option<usize>) -> Placed {
+    fn line(&self, l: &Line, f: FunctionId, layer: Option<usize>, group: Option<usize>) -> Placed {
         let mut op = l.op.clone();
         let mut after: Vec<InstrRef> = vec![];
         for (x, s) in op.operands_mut().iter_mut().zip(&l.reads) {
-            let (name, at) = layer.map_or_else(|| self.outer(*s), |n| self.inner(*s, f, n));
+            let (name, at) = self.read(layer.map_or_else(|| self.outer(*s), |n| self.inner(*s, f, n)), group);
             x.value = name;
             if !after.contains(&at) {
                 after.push(at);
             }
         }
-        let mut outs = l.makes.iter().map(|(n, ty)| Value { name: ValueName { layer, ..n.clone() }, ty: ty.clone() });
+        let owner = self.ir.plan.owner(group);
+        let mut outs = l.makes.iter().map(|(n, ty)| Value { name: ValueName { layer, ..n.clone() }, ty: Type { owner: owner.clone(), ..ty.clone() } });
         let out = outs.next().expect("every instruction has a result");
         Placed { binary: l.binary.clone(), instr: Instr { id: self.id(l, f, layer), op, out, more: outs.collect(), after } }
     }
