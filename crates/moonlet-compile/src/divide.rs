@@ -5,9 +5,11 @@
 //! which one stands for a symbol of the logical file.
 
 use crate::divided::*;
+use crate::links::Links;
 use crate::pass::{Context, Pass};
 use crate::plan::*;
 use crate::table::*;
+use moonlet::ops::{Fate, Kind};
 use moonlet::verify::{transfer, Expected};
 use moonlet::{Attr, Name, Op, Type};
 use moonlet_logical::flat::{self, Compute, Flat, FlatFunction};
@@ -29,7 +31,8 @@ impl Pass for Divide {
         let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology)?;
         computed_axes(&mut plan, &ir).map_err(|p| vec![p])?;
         limits(&plan, cx).map_err(|p| vec![p])?;
-        let mut d = Divider { cx, plan: &plan, flat: &ir, bodies: vec![], problems: vec![] };
+        let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e)])?;
+        let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![] };
         d.function(FunctionId::FIRST, None);
         if !d.problems.is_empty() {
             d.problems.truncate(MAX_PROBLEMS);
@@ -41,7 +44,7 @@ impl Pass for Divide {
         d.bodies.into_iter().for_each(|(_, b)| {
             let _: FunctionId = bodies.add(b);
         });
-        Ok((Divided { plan, bodies }, warnings))
+        Ok((Divided { plan, links, bodies }, warnings))
     }
 }
 
@@ -67,21 +70,13 @@ fn computed_axes(plan: &mut Plan, flat: &Flat) -> Result<(), Problem> {
 /// What the compiler cannot do yet.
 fn limits(plan: &Plan, cx: &Context) -> Result<(), Problem> {
     let no = |what: String| Err(problem(format!("not supported yet: {what}")));
-    if plan.levels.iter().len() != 1 {
-        let all: Vec<String> = plan.levels.iter().map(|l| l.name.to_string()).collect();
-        return no(format!("a topology with several levels ({}). Which level is reduced first is the next step of the compiler", all.join(", ")));
-    }
-    if !cx.topology.edges.is_empty() {
-        return no("a topology with edge lines. A reduction may need several stages there, which is the next step of the compiler".to_string());
+    // the pieces are counted with the same number of devices in every group, also if this level divides nothing
+    let differs = |o: &&moonlet::topology::OverrideLine| plan.levels.iter().any(|l| l.name == o.sub && l.count != o.count);
+    if let Some(o) = cx.topology.overrides.iter().find(differs) {
+        return no(format!("a topology where not every {} has the same number of {}. {}[{}] has {}", o.name, o.sub, o.name, o.index, o.count));
     }
     if let Some(l) = &plan.layers {
         return no(format!("dividing the layers of {}. It needs send between the devices", plan.axes[l.axis].name));
-    }
-    let own = plan.functions.iter().flat_map(|f| f.values.iter()).flat_map(|v| v.own.iter().map(|(a, d)| (*a, d)));
-    let all = plan.axes.ids().filter_map(|a| Some((a, plan.axes[a].division.as_ref()?))).chain(own);
-    if let Some((a, to)) = all.into_iter().find_map(|(a, d)| Some((a, d.padded?))) {
-        let a = &plan.axes[a];
-        return no(format!("padding. {} has {} entries, which would have to become {to}", a.name, a.size.unwrap_or_default()));
     }
     Ok(())
 }
@@ -94,6 +89,7 @@ type Res<T> = Result<T, Reported>;
 struct Divider<'a> {
     cx: &'a Context,
     plan: &'a Plan,
+    links: &'a Links,
     flat: &'a Flat,
     /// In the order in which they are done.
     bodies: Vec<(FunctionId, Body)>,
@@ -111,6 +107,21 @@ struct Work<'a> {
     /// How inputs are used: with all their entries, and one entry for each layer.
     whole: Vec<ValueId>,
     entries: Vec<ValueId>,
+    /// Copies with padding that were made already.
+    copies: Vec<(ValueId, ValueId)>,
+}
+
+/// What is known of the cells that padding adds, from what the logical language says that a computation does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Meaning {
+    /// 0 if one of the factors is 0.
+    Product,
+    /// 0 if both are 0.
+    Sum,
+    /// The cells of the first operand, in another place.
+    Moved,
+    /// An instruction can write anything there.
+    Any,
 }
 
 impl<'a> Divider<'a> {
@@ -125,8 +136,8 @@ impl<'a> Divider<'a> {
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
-        let body = Body { values: Table::new(), steps: vec![], returned: ValueId::new(0), gathered: vec![] };
-        let mut w = Work { function: f, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![] };
+        let body = Body { values: Table::new(), steps: vec![], returned: ValueId::new(0), gathered: vec![], trimmed: vec![] };
+        let mut w = Work { function: f, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], copies: vec![] };
         for (k, (v, i)) in info.values.iter().zip(&f.inputs).enumerate() {
             let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
             let _ = self.add(&mut w, &i.value.name, shape);
@@ -150,7 +161,7 @@ impl<'a> Divider<'a> {
 
     fn add(&mut self, w: &mut Work<'a>, name: &'a str, shape: Shape) -> Res<ValueId> {
         let Some(n) = Name::new(name) else { return self.fail(format!("{name} cannot be the name of a value in the IR"), "") };
-        let id = w.body.values.add(Value { name: n, shape });
+        let id = w.body.values.add(Value { name: n, suffix: None, shape });
         w.known.insert(name, Some(id));
         Ok(id)
     }
@@ -176,19 +187,30 @@ impl<'a> Divider<'a> {
         if repeated {
             return Ok(shape);
         }
-        let mut axes: Vec<AxisId> = shape.axes.iter().filter(|(_, d)| !d.is_empty()).map(|(a, _)| *a).collect();
+        let axes: Vec<(AxisId, Vec<DigitId>)> = shape.axes.iter().filter(|x| !x.digits.is_empty()).map(|x| (x.axis, x.digits.clone())).collect();
         if !axes.is_empty() && id.index() < f.inputs.len() {
             return self.fail(format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
+        w.body.gathered = match self.links.gathering(self.plan, &axes) {
+            Ok(all) => all,
+            Err(why) => return self.fail(why, ""),
+        };
+        let mut padded: Vec<AxisId> = shape.axes.iter().filter(|x| x.padded.is_some()).map(|x| x.axis).collect();
         // any order gives the same values
-        axes.sort_by(|a, b| self.plan.axes[*a].name.as_str().cmp(self.plan.axes[*b].name.as_str()));
-        w.body.gathered = axes;
+        padded.sort_by(|a, b| self.plan.axes[*a].name.as_str().cmp(self.plan.axes[*b].name.as_str()));
+        w.body.trimmed = padded;
         Ok(shape)
     }
 
     fn step(&mut self, w: &mut Work<'a>, s: &'a flat::Step, repeated: bool) -> Res<()> {
         let no = |what: &str| format!("not supported yet: {}: {what}, in '{s}'", w.function.name);
         let axis = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
+        let meaning = match &s.compute {
+            Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
+            Compute::Add(..) => Meaning::Sum,
+            Compute::Rename { .. } | Compute::Lookup { .. } => Meaning::Moved,
+            _ => Meaning::Any,
+        };
         let (name, reads, attrs): (&str, Vec<&str>, Vec<Attr>) = match &s.compute {
             Compute::Contract { left, right, over } => ("matmul", vec![left, right], vec![Attr::Axes(over.iter().filter_map(|a| Name::new(a)).collect())]),
             Compute::Mul(a, b) => ("mul", vec![a, b], vec![]),
@@ -212,21 +234,21 @@ impl<'a> Divider<'a> {
         };
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
-        self.compute(w, s, name, reads, attrs)
+        self.compute(w, s, name, reads, attrs, meaning)
     }
 
-    fn compute(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, reads: Vec<ValueId>, attrs: Vec<Attr>) -> Res<()> {
+    fn compute(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, mut reads: Vec<ValueId>, attrs: Vec<Attr>, meaning: Meaning) -> Res<()> {
         let at = |what: String| format!("{}: {what}, in '{s}'", w.function.name);
         let Some(def) = self.cx.instructions.find(name) else {
             return self.fail(at(format!("there is no instruction {name}")), "add its definition to the instructions of the compiler");
         };
-        let shapes = cut(reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
-        let operands = reads.iter().zip(&shapes).map(|(v, s)| self.plan.operand(&w.body.values[*v].name, s)).collect();
+        let made: Vec<Shape> = pad(reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
+        let operands = reads.iter().zip(cut(made.clone())).map(|(v, s)| self.plan.operand(&w.body.values[*v].name, &s)).collect();
         let op = match Op::of(def, operands, attrs) {
             Ok(op) => op,
             Err(e) => return self.fail(at(e), ""),
         };
-        let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&w.body.values[*v].shape)).collect();
+        let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
         let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());
         if !done.broken.is_empty() {
             let needs = done.broken.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
@@ -243,19 +265,79 @@ impl<'a> Divider<'a> {
         if results.len() != s.outputs.len() {
             return self.fail(at(format!("{name} has {} results", results.len())), "");
         }
+        if let Some((a, k)) = self.not_zero(&op, &made, meaning) {
+            let (a, from) = (self.plan.axes[a].name.clone(), w.body.values[reads[k]].name.clone());
+            let message = format!("{name} would add up the cells that padding adds to {a}, and nothing says that they are still 0 in {from}");
+            return self.fail(at(message), &format!("divide {a} into pieces of equal size, or divide another axis"));
+        }
+        for (v, to) in reads.iter_mut().zip(&made) {
+            *v = self.padded(w, *v, to);
+        }
         let mut makes = vec![];
         for (o, shape) in s.outputs.iter().zip(results) {
-            let names = |s: &Shape| s.axes.iter().map(|(a, _)| self.plan.axes[*a].name.to_string()).collect::<Vec<_>>();
+            let names = |s: &Shape| s.axes.iter().map(|x| self.plan.axes[x.axis].name.to_string()).collect::<Vec<_>>();
             let shape = shape.filter(|s| names(s).iter().eq(o.axes.iter().map(|(a, _)| a)));
             let Some(mut shape) = shape else {
                 return self.fail(at(format!("{name} gives another shape than {o}")), "");
             };
+            for x in &mut shape.axes {
+                let zero = self.zero(&op, &made, meaning, x.axis);
+                x.padded.iter_mut().for_each(|p| p.zero = zero);
+            }
             // a partial sum is added up where it is made
             let partial = std::mem::take(&mut shape.partial);
+            if let Err(why) = self.links.reduction(self.plan, &partial) {
+                return self.fail(at(why), "");
+            }
             makes.push((self.add(w, &o.name, shape)?, partial));
         }
         w.body.steps.push(Step::Compute { op, reads, makes });
         Ok(())
+    }
+
+    /// What becomes of an axis of an operand.
+    fn fate(&self, op: &Op, operand: usize, axis: AxisId) -> Option<Fate> {
+        if let Kind::Compute(c) = op.kind() { Some(c.fate(op, operand, &self.plan.axes[axis].name)) } else { None }
+    }
+
+    /// A padded axis that is summed away although its added cells may not be 0, and an operand in which that is so.
+    fn not_zero(&self, op: &Op, made: &[Shape], meaning: Meaning) -> Option<(AxisId, usize)> {
+        let summed = |k: usize, a: AxisId| self.fate(op, k, a) == Some(Fate::Summed);
+        let padded = |k: usize| made[k].axes.iter().filter_map(move |x| Some((x.axis, k, x.padded?.zero)));
+        let all: Vec<(AxisId, usize, bool)> = (0..made.len()).flat_map(padded).filter(|(a, k, _)| summed(*k, *a)).collect();
+        let saved = |a: AxisId| meaning == Meaning::Product && all.iter().any(|(b, _, zero)| a == *b && *zero);
+        all.iter().find(|(a, _, zero)| !zero && !saved(*a)).map(|(a, k, _)| (*a, *k))
+    }
+
+    /// Whether the cells that padding adds to an axis of the result are known to be 0.
+    fn zero(&self, op: &Op, made: &[Shape], meaning: Meaning, axis: AxisId) -> bool {
+        let name = &self.plan.axes[axis].name;
+        let of = |k: usize| {
+            let x = made[k].axes.iter().find(|x| matches!(self.fate(op, k, x.axis), Some(Fate::Stays(to)) if to == *name))?;
+            Some(x.padded.is_some_and(|p| p.zero))
+        };
+        match meaning {
+            Meaning::Product => (0..made.len()).any(|k| of(k) == Some(true)),
+            Meaning::Sum => (0..made.len()).all(|k| of(k) == Some(true)),
+            Meaning::Moved => of(0) == Some(true),
+            Meaning::Any => false,
+        }
+    }
+
+    /// The value with the padding of `to`: itself if it has that already.
+    fn padded(&mut self, w: &mut Work<'a>, v: ValueId, to: &Shape) -> ValueId {
+        if w.body.values[v].shape == *to {
+            return v;
+        }
+        let copies: Vec<ValueId> = w.copies.iter().filter(|(x, _)| *x == v).map(|(_, y)| *y).collect();
+        if let Some(y) = copies.iter().find(|y| w.body.values[**y].shape == *to) {
+            return *y;
+        }
+        let suffix = Name::new(&format!("pad{}", copies.len() + 1));
+        let makes = w.body.values.add(Value { name: w.body.values[v].name.clone(), suffix, shape: to.clone() });
+        w.copies.push((v, makes));
+        w.body.steps.push(Step::Pad { from: v, makes });
+        makes
     }
 
     /// One entry: only of the results of layers, and only the last one.
@@ -284,11 +366,11 @@ impl<'a> Divider<'a> {
         for a in args {
             let known = w.known.get(a.as_str()).copied().flatten().ok_or(Reported)?;
             let mut shape = w.body.values[known].shape.clone();
-            if shape.axes.iter().any(|(x, _)| *x == layer) {
+            if shape.axis(layer).is_some() {
                 if known.index() >= w.function.inputs.len() {
                     return self.fail(format!("not supported yet: {}: the layers read entries of {a}, which is computed, in '{s}'", w.function.name), "");
                 }
-                shape.axes.retain(|(x, _)| *x != layer);
+                shape.axes.retain(|x| x.axis != layer);
                 w.entries.push(known);
                 others.push(Argument::Entry(known));
             } else {
@@ -296,8 +378,20 @@ impl<'a> Divider<'a> {
             }
             given.push(shape);
         }
+        let done = self.bodies.len();
+        let after = loop {
+            let after = self.function(id, Some(given.clone())).ok_or(Reported)?;
+            match after.common(&given[0]) {
+                Some(both) if both == given[0] => break both,
+                // less is known of the padding after a layer than before it, so the next one has to do with less
+                Some(both) => {
+                    given[0] = both;
+                    self.bodies.truncate(done);
+                }
+                None => break after,
+            }
+        };
         let before = given[0].clone();
-        let after = self.function(id, Some(given)).ok_or(Reported)?;
         if after != before {
             let (x, y) = (self.plan.shape_type(&before), self.plan.shape_type(&after));
             let message = format!("the layers of {function} have to give what they get, because each reads the result of the one before. They get {x} and give {y}");
@@ -312,10 +406,21 @@ impl<'a> Divider<'a> {
 
 /// If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read.
 fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
-    let divided: Vec<(AxisId, Vec<DigitId>)> = all.iter().flat_map(|s| &s.axes).filter(|(_, d)| !d.is_empty()).cloned().collect();
-    for (a, d) in all.iter_mut().flat_map(|s| &mut s.axes).filter(|(_, d)| d.is_empty()) {
-        if let Some((_, how)) = divided.iter().find(|(x, _)| x == a) {
-            *d = how.clone();
+    let divided: Vec<Extent> = all.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty()).cloned().collect();
+    for x in all.iter_mut().flat_map(|s| &mut s.axes).filter(|x| x.digits.is_empty()) {
+        if let Some(how) = divided.iter().find(|y| y.axis == x.axis) {
+            x.digits = how.digits.clone();
+        }
+    }
+    all
+}
+
+/// If the pieces have padding, the one that has all of the axis needs the same padding first.
+fn pad(mut all: Vec<Shape>) -> Vec<Shape> {
+    let padded: Vec<Extent> = all.iter().flat_map(|s| &s.axes).filter(|x| x.padded.is_some()).cloned().collect();
+    for x in all.iter_mut().flat_map(|s| &mut s.axes).filter(|x| x.digits.is_empty() && x.padded.is_none()) {
+        if let Some(how) = padded.iter().find(|y| y.axis == x.axis) {
+            *x = Extent { padded: how.padded.map(|p| Padded { zero: true, ..p }), ..how.clone() };
         }
     }
     all
@@ -324,8 +429,11 @@ fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
 impl Plan {
     /// What the placement says about an input.
     fn input(&self, v: &ValueInfo) -> Shape {
-        let axes = v.axes.iter().map(|a| (*a, self.division(v, *a)).to_owned()).map(|(a, d)| (a, d.map_or(vec![], |d| d.digits.clone())));
-        Shape { axes: axes.collect(), partial: vec![] }
+        let axis = |a: &AxisId| match self.division(v, *a) {
+            Some(d) => Extent { axis: *a, digits: d.digits.clone(), padded: d.padded.map(|to| Padded { to, zero: true }) },
+            None => Extent { axis: *a, digits: vec![], padded: None },
+        };
+        Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![] }
     }
 }
 

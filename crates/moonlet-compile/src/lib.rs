@@ -1,8 +1,8 @@
 //! From a logical program, a topology and a placement to a system IR file.
 //!
-//! A [`Pipeline`] of passes makes a [`moonlet::System`] from a [`Flat`] program and a [`Context`]; see [`pass`]. So far this works for
-//! topologies with one level. [`bind`] works for all: it checks a [`Placement`] and gives a [`Plan`], which says for every axis
-//! over which parts of the topology it is divided, and with how much padding.
+//! A [`Pipeline`] of passes makes a [`moonlet::System`] from a [`Flat`] program and a [`Context`]; see [`pass`]. [`bind`]
+//! only checks a [`Placement`] and gives a [`Plan`], which says for every axis over which parts of the topology it is divided, and
+//! with how much padding. That also works for placements that divide the layers, for which there is no IR yet.
 //!
 //! The compiler does what the placement says. It looks for no better one.
 //!
@@ -35,6 +35,7 @@ mod bind;
 mod divide;
 mod divided;
 mod jobs;
+mod links;
 mod lower;
 mod parse;
 pub mod pass;
