@@ -1,4 +1,0 @@
-head-twice.place.moonlet:5:1: there are two place lines
-  | place block on G:
-  | ^
-  help: write a file for each placement

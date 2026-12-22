@@ -1,3 +1,0 @@
-order-layers.place.moonlet:5:3: blocks of layers are always numbered from the outer level to the inner one
-  | layer → (node·pod)
-  | ^

@@ -6,14 +6,14 @@ use moonlet::{Digit, Size};
 use moonlet_compile::{bind, Placement, Plan};
 use std::collections::HashMap;
 
-const LLAMA: &str = include_str!("models/llama.logical.moonlet");
-const THREE: &str = include_str!("models/three.topo.moonlet");
+const LLAMA: &str = include_str!("logical/llama.logical.moonlet");
+const PODS: &str = include_str!("topology/pods-2x3x8.topo.moonlet");
 
 fn plan(function: &str, lines: &str) -> Plan {
     let text = format!("place {function} on G:\n{lines}");
     let p = Placement::parse(&text).unwrap_or_else(|p| panic!("{}", shown(&p, &text)));
     assert_eq!(p.to_string(), text);
-    bind(&p, &flat(LLAMA), &topology(THREE)).unwrap_or_else(|p| panic!("{}", shown(&p, &text))).0
+    bind(&p, &flat(LLAMA), &topology(PODS)).unwrap_or_else(|p| panic!("{}", shown(&p, &text))).0
 }
 
 fn axes(p: &Plan) -> Vec<String> {

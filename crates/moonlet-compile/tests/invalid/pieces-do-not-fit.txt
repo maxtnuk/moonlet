@@ -1,3 +1,0 @@
-pieces-do-not-fit.place.moonlet:4:10: 3 pieces do not fit the 8 devices of chip
-  | chip: (kv:3 · g)
-  |        ^

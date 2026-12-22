@@ -1,3 +1,0 @@
-warn-left-over.place.moonlet:5:9: warning: g has only 4 entries for the devices of chip. 2 devices each get the same ones
-  | chip: g
-  |       ^

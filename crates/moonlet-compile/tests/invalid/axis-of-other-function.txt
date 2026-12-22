@@ -1,3 +1,0 @@
-axis-of-other-function.place.moonlet:4:9: there is no axis vocab in block
-  | chip: vocab
-  |       ^

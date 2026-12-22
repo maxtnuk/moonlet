@@ -1,0 +1,33 @@
+# Lines for single inputs.
+
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+
+--- an input that is not there
+place model on G:
+  chip: laers.up.ffn
+#       ^ model has no input laers.up
+#       help: did you mean layers.up?
+
+--- an axis that the input does not have
+place model on G:
+  chip: head.ffn
+#            ^ head has no axis ffn. It has hidden, vocab
+
+--- a value that is computed
+place model on G:
+  chip: h.hidden
+#       ^ h is computed. Only inputs can be divided one by one
+#       help: computed values are divided like the inputs they are made of
+
+--- an axis and an input in one list
+place model on G:
+  chip: ffn, head.vocab
+#          ^ only the axes of single inputs, such as x.ffn, can stand in a list
+#          help: write a line for each axis
+
+--- the layers of one input
+place model on G:
+  chip: layers.up.layer
+#                 ^ layers cannot be divided for one input only
+#                 help: write a line that divides layer everywhere

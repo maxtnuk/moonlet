@@ -1,3 +1,0 @@
-use-late.place.moonlet:3:1: the use lines come before all others
-  | use ../models/three.topo.moonlet
-  | ^

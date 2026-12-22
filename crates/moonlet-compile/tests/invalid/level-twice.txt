@@ -1,3 +1,0 @@
-level-twice.place.moonlet:4:8: the level chip is there twice
-  | chip,chip: kv
-  |      ^

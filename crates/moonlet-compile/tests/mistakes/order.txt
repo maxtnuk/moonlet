@@ -1,0 +1,30 @@
+# Lines that say how pieces are numbered.
+
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+
+--- an axis that is not divided
+place model on G:
+  chip: ffn
+  kv → (chip·node)
+# ^ no line divides kv
+# help: add a line such as node,chip: kv
+
+--- levels that do not divide the axis
+place model on G:
+  node,chip: ffn
+  ffn → (chip·pod)
+# ^ ffn is divided over node, chip, so the order has to name each of these once
+
+--- two orders for one axis
+place model on G:
+  node,chip: ffn
+  ffn → (chip·node)
+  ffn → (node·chip)
+# ^ the order for ffn is there twice
+
+--- an order for layers
+place model on G:
+  pod,node: layer
+  layer → (node·pod)
+# ^ blocks of layers are always numbered from the outer level to the inner one

@@ -1,5 +1,5 @@
-use layers.logical.moonlet
-use chips-16.topo.moonlet
+use ../logical/layers.logical.moonlet
+use ../topology/chips-16.topo.moonlet
 
 place model on G:
   chip: (kv · g)

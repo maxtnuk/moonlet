@@ -1,3 +1,0 @@
-head-missing.place.moonlet:3:3: before this there has to be a line 'place <function> on <topology>:'
-  | chip: kv
-  | ^

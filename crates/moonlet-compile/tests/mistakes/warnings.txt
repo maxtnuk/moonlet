@@ -1,0 +1,20 @@
+# Not wrong, but probably not what was meant.
+
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+
+--- more devices than entries
+place model on G:
+  node: layer
+  chip: g
+#       ^ g has only 4 entries for the devices of chip. 2 devices each get the same ones
+
+--- no devices for the last axis
+place model on G:
+  chip: (kv · g)
+#             ^ no devices are left for g, so it is not divided
+
+--- pieces that are only padding
+place model on G:
+  node,chip: hidden
+#            ^ hidden has 16 entries. 8 of the 24 pieces have only padding

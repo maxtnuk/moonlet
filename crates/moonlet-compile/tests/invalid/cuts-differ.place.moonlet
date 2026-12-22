@@ -1,5 +1,0 @@
-use ../models/llama.logical.moonlet
-use ../models/twelve.topo.moonlet
-place model on G:
-  chip: (kv:3 · hd:4)
-  chip: (ffn:4 · vocab:3)

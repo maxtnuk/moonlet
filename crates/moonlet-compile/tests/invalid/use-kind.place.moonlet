@@ -1,5 +1,0 @@
-use ../models/llama.logical.moonlet
-use ../models/three.topo.moonlet
-use ../models/three.txt
-place model on G:
-  chip: kv

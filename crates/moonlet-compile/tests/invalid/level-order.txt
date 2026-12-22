@@ -1,4 +1,0 @@
-level-order.place.moonlet:4:8: node is outside of chip, so it has to come first
-  | chip,node: kv
-  |      ^
-  help: to number the pieces in another order, add a line such as kv → (chip·node)

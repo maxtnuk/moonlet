@@ -1,3 +1,0 @@
-use-kind.place.moonlet:3:5: use needs a file whose name ends in .logical.moonlet or .topo.moonlet
-  | use ../models/three.txt
-  |     ^

@@ -33,9 +33,37 @@ pub fn check(dir: &Path, text_of: &str) -> Result<(Plan, Vec<Problem>), Vec<Prob
     bind(&p, &flat(&text(&dir.join(&uses.logical.file))), &topology(&text(&dir.join(&uses.topology.file))))
 }
 
+/// A placement in a file of `tests/mistakes`.
+pub struct Case {
+    pub title: String,
+    /// The use lines of the file, if the case has none.
+    pub uses: String,
+    pub lines: String,
+}
+
+/// The beginning of such a file, and its cases. What `mistakes.rs` has written into it is left out.
+pub fn cases(file: &str) -> (String, Vec<Case>) {
+    let said = |l: &str| l.strip_prefix('#').is_some_and(|l| ["^", "help: "].iter().any(|s| l.trim_start().starts_with(s)));
+    let rest: String = file.lines().filter(|l| !said(l)).map(|l| format!("{l}\n")).collect();
+    let mut parts = rest.split("\n--- ");
+    let top = parts.next().unwrap().to_string();
+    let uses: String = top.lines().filter(|l| l.starts_with("use ")).map(|l| format!("{l}\n")).collect();
+    let case = |part: &str| {
+        let (title, lines) = part.split_once('\n').unwrap();
+        let uses = if lines.starts_with("use ") { String::new() } else { uses.clone() };
+        Case { title: title.to_string(), uses, lines: format!("{}\n", lines.trim_end()) }
+    };
+    let all = parts.map(case).collect();
+    (top, all)
+}
+
 /// The placements in a folder, sorted.
 pub fn placements(dir: &Path) -> Vec<PathBuf> {
-    let mut all: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(".place.moonlet")).collect();
+    files(dir, ".place.moonlet")
+}
+
+pub fn files(dir: &Path, end: &str) -> Vec<PathBuf> {
+    let mut all: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(end)).collect();
     all.sort();
     all
 }

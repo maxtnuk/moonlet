@@ -96,7 +96,7 @@ fn placement_files() {
         let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
         (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
     };
-    let (path, place) = (root.join("README.md"), "examples/mlp.place.moonlet");
+    let (path, place) = (root.join("README.md"), "examples/two-nodes.place.moonlet");
     let mut readme = text(&path);
     let one = "examples/one-node.place.moonlet";
     let shown: [(&[&str], i32); 5] = [
@@ -104,7 +104,7 @@ fn placement_files() {
         (&["--stop-after", "divide", one], 0),
         (&["--list-passes"], 0),
         (&["--check", place], 0),
-        (&["--check", "tests/invalid/many.place.moonlet"], 1),
+        (&["--check", "examples/mistakes.place.moonlet"], 1),
     ];
     for (args, code) in shown {
         let head = format!("```console\n$ moonlet compile {}\n", args.join(" "));

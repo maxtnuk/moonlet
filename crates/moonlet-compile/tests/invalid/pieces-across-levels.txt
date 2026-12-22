@@ -1,6 +1,0 @@
-pieces-across-levels.place.moonlet:4:15: 2 pieces of kv do not fit node,chip: the 3 node would have to be cut where they cannot be
-  | node,chip: (kv:2 · ffn:12)
-  |             ^
-pieces-across-levels.place.moonlet:4:22: 12 pieces of ffn do not fit node,chip: the 3 node would have to be cut where they cannot be
-  | node,chip: (kv:2 · ffn:12)
-  |                    ^

@@ -1,5 +1,5 @@
-use product.logical.moonlet
-use chips-2.topo.moonlet
+use ../logical/product.logical.moonlet
+use ../topology/chips-2.topo.moonlet
 
 place product on G:
   chip: ffn

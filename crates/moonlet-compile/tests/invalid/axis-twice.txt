@@ -1,4 +1,0 @@
-axis-twice.place.moonlet:5:9: kv is divided twice
-  | node: kv
-  |       ^
-  help: to divide it over several levels, write them in one line: node,chip: kv

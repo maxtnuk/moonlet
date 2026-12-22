@@ -1,6 +1,0 @@
-cuts-differ.place.moonlet:5:10: this divides chip 12 as 4 × 3, but a line above as 3 × 4. These have no common parts
-  | chip: (ffn:4 · vocab:3)
-  |        ^
-cuts-differ.place.moonlet:5:18: this divides chip 12 as 4 × 3, but a line above as 3 × 4. These have no common parts
-  | chip: (ffn:4 · vocab:3)
-  |                ^

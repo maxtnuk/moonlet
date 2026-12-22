@@ -41,14 +41,25 @@ fn all(text: &str, models: &[Flat], topologies: &[Topology]) -> usize {
 }
 
 fn models() -> (Vec<Flat>, Vec<Topology>) {
-    let read = |dir: &str, end: &str| -> Vec<String> {
-        let mut all: Vec<_> = std::fs::read_dir(root().join(dir)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(end)).collect();
-        all.sort();
-        all.iter().map(|p| text(p)).collect()
-    };
-    let both = |end: &str| [read("tests/models", end), read("examples", end)].concat();
-    (both(".logical.moonlet").iter().map(|t| flat(t)).collect(), both(".topo.moonlet").iter().map(|t| topology(t)).collect())
+    let read = |file: &str| text(&root().join(file));
+    let models = ["tests/logical/llama", "examples/mlp"].map(|f| flat(&read(&format!("{f}.logical.moonlet"))));
+    let topologies = ["tests/topology/chips-4", "tests/topology/chips-12", "tests/topology/pods-2x3x8", "tests/topology/uneven", "examples/one-node", "examples/two-nodes"];
+    (models.into(), topologies.map(|f| topology(&read(&format!("{f}.topo.moonlet")))).into())
 }
+
+/// Every kind of line, and a comment everywhere.
+const ALL_LINES: &str = "# every kind of line
+use llama.logical.moonlet  # the model
+use pods.topo.moonlet
+# before the head
+place model on G:  # after the head
+  # before a line
+  pod: layer (4·2)
+  chip: (kv:4 · g)
+  node,chip: layers.up.ffn, layers.down.ffn
+  chip: vocab  # an order
+# at the end
+";
 
 #[test]
 fn long_texts() {
@@ -118,7 +129,9 @@ fn change(text: &str, r: &mut Random) -> String {
 /// `CHANGES=50000 cargo test --release -p moonlet-compile --test robust changed` tries more, in each of four threads.
 #[test]
 fn changed_files() {
-    let mut samples: Vec<String> = ["examples", "tests/valid", "tests/invalid"].iter().flat_map(|d| placements(&root().join(d))).map(|p| text(&p)).collect();
+    let mut samples: Vec<String> = placements(&root().join("examples")).iter().map(|p| text(p)).collect();
+    samples.extend(files(&root().join("tests/mistakes"), ".txt").iter().flat_map(|f| cases(&text(f)).1).map(|c| c.uses + &c.lines));
+    samples.push(ALL_LINES.to_string());
     samples.push("place model on G:\n  pod,node: layer\n  chip: (kv:4 · g)\n  chip: ffn\n  chip: vocab # shared\n".to_string());
     let number = |name: &str, default: usize| std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(default);
     let (n, first) = (number("CHANGES", 3000), number("SEED", 1));

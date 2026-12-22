@@ -1,3 +1,0 @@
-warn-padding.place.moonlet:4:14: warning: hidden has 16 entries. 8 of the 24 pieces have only padding
-  | node,chip: hidden
-  |            ^

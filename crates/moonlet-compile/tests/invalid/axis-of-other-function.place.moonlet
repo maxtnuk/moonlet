@@ -1,4 +1,0 @@
-use ../models/llama.logical.moonlet
-use ../models/three.topo.moonlet
-place block on G:
-  chip: vocab

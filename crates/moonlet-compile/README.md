@@ -94,7 +94,7 @@ lower: divided IR → system IR
 
 ## Placements
 
-This is [another placement](examples/mlp.place.moonlet) of the same model, for [two levels](examples/two-nodes.topo.moonlet):
+This is [another placement](examples/two-nodes.place.moonlet) of the same model, for [two levels](examples/two-nodes.topo.moonlet):
 
 ```text
 use mlp.logical.moonlet
@@ -108,7 +108,7 @@ place model on G:
 `--check` only reads it, compares it with the model and the topology, and says how every input is divided. This works for all topologies:
 
 ```console
-$ moonlet compile --check examples/mlp.place.moonlet
+$ moonlet compile --check examples/two-nodes.place.moonlet
 levels: node 2, chip 8
 split chip = chip⟨2⟩ × chip⟨4⟩
 divided: hidden:6/chip⟨2⟩
@@ -150,25 +150,22 @@ What no line names is not divided. `#` starts a comment.
 An axis or level that does not exist, an axis divided twice, two axes of one value over the same devices, numbers that do not fit: all of them are errors with their line, and all that can be found are reported at once.
 
 ```console
-$ moonlet compile --check tests/invalid/many.place.moonlet
-tests/invalid/many.place.moonlet:4:9: there is no axis fnn in model
+$ moonlet compile --check examples/mistakes.place.moonlet
+examples/mistakes.place.moonlet:5:9: there is no axis fnn in model
   | chip: fnn
   |       ^
   help: did you mean ffn?
-tests/invalid/many.place.moonlet:5:3: the topology has no level chipp to divide something over. It has pod (2), node (3), chip (8)
-  | chipp: kv
+examples/mistakes.place.moonlet:6:3: the topology has no level chipp to divide something over. It has node (2), chip (8)
+  | chipp: hidden
   | ^
   help: did you mean chip?
-tests/invalid/many.place.moonlet:6:9: there are 2 sizes, but 3 times node to give layers to
-  | node: layer (1·2)
+examples/mistakes.place.moonlet:7:9: there are 3 sizes, but 2 times node to give layers to
+  | node: layer (1·2·2)
   |       ^
-tests/invalid/many.place.moonlet:6:9: these are 3 layers, but layer has 6
-  | node: layer (1·2)
+examples/mistakes.place.moonlet:9:9: tok is divided twice
+  | chip: tok
   |       ^
-tests/invalid/many.place.moonlet:8:8: hidden is divided twice
-  | pod: hidden
-  |      ^
-  help: to divide it over several levels, write them in one line: node,chip: hidden
+  help: to divide it over several levels, write them in one line: node,chip: tok
 ```
 
 ## In Rust

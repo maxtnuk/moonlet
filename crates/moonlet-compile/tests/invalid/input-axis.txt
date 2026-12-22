@@ -1,3 +1,0 @@
-input-axis.place.moonlet:4:14: head has no axis ffn. It has hidden, vocab
-  | chip: head.ffn
-  |            ^

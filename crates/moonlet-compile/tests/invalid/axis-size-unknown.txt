@@ -1,4 +1,0 @@
-axis-size-unknown.place.moonlet:4:9: the size of free is not known, so it cannot be divided
-  | chip: free
-  |       ^
-  help: write dim free:<number> in the logical file

@@ -1,4 +1,0 @@
-input-layers.place.moonlet:4:19: layers cannot be divided for one input only
-  | chip: layers.up.layer
-  |                 ^
-  help: write a line that divides layer everywhere
