@@ -1,7 +1,7 @@
 [package]
 name = "moonlet-split"
 description = "Splits a Moonlet system IR into one program per device, and checks that the parts join back to the original"
-readme = "../../../README.md"
+readme = "README.md"
 keywords = ["ir", "compiler", "tensor", "distributed", "spmd"]
 categories = ["compilers"]
 version.workspace = true

@@ -43,6 +43,7 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     let docs = files(&root.join("docs"), &[".md"]).into_iter().filter(|p| !p.starts_with(root.join("docs/ko")));
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
     all.extend(["crates/frontend/logical", "crates/compiler/compile"].map(|c| (root.join(c).join("README.md"), root.join(c))));
+    all.push((root.join("crates/tools/README.md"), root));
     all
 }
 
@@ -136,7 +137,7 @@ fn quotes_are_in_the_examples_and_in_both_languages() {
     let root = root();
     let sources: String = [root.join("examples"), root.join("crates/moonlet/examples")].iter().flat_map(|d| files(d, &[".rs", ".ir"])).map(|p| read(&p)).collect();
     let mut wrong = vec![];
-    for (path, _) in pages().into_iter().filter(|(_, start)| *start == root) {
+    for (path, _) in pages().into_iter().filter(|(p, _)| !p.starts_with(root.join("crates"))) {
         let text = read(&path);
         let lines = quotes(&text).into_iter().flat_map(str::lines).map(str::trim).filter(|l| *l != "…");
         wrong.extend(lines.filter(|l| !sources.contains(l)).map(|l| format!("{}: in no example: {l}", path.display())));

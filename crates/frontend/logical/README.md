@@ -2,7 +2,7 @@
 
 The model, before anyone thinks about devices: functions of tensors whose axes have names. This crate reads such a file, checks names and axes, and writes it out with one computation per line, for a compiler that places the computations on devices.
 
-It does not place anything itself yet, and it executes nothing.
+It places nothing on devices and executes nothing. [moonlet-compile](../../compiler/compile/README.md) does the first, and [`moonlet run`](../../../docs/running.md) the second.
 
 ## Five minutes
 

@@ -15,6 +15,11 @@ mod plan;
 
 pub use padding::{pad_cells, trim_cells};
 
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 /// The loops of every instruction on one device, or why it is not possible. `moonlet-codegen` writes its source from them, so that both add in
 /// the same order.
 pub mod loops {

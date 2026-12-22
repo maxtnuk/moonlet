@@ -47,3 +47,8 @@ pub use rules::{check_rules, random, Outcome, Tried};
 pub use tensor::Tensor;
 pub use transport::{Call, Transport};
 pub use watch::Watch;
+
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

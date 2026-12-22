@@ -50,6 +50,11 @@ pub use machine::Machine;
 pub use program::{DeviceProgram, PlanLine, RunPlan, Step};
 pub use split::{split, split_with};
 
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 use std::collections::BTreeMap;
 use std::fmt;
 

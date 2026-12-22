@@ -73,3 +73,8 @@ pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use system::{Placed, Program, Split, System};
 pub use topology::Topology;
 pub use types::*;
+
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

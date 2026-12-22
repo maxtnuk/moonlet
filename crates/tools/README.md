@@ -1,0 +1,20 @@
+# moonlet-tools
+
+The command `moonlet`. It checks IR files, makes them from a model, and runs them on this computer.
+
+```bash
+cargo install --locked --path crates/tools   # in the folder of the repository
+```
+
+```console
+$ moonlet check examples/matmul-2-chips-broken.ir | sed '$d'
+examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
+  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} +chip, found {tok:8, ffn:16} ^
+  violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16}
+```
+
+Without arguments, `moonlet` lists all commands and options.
+
+- From a model to a result, and a table of all commands: [Getting started](../../docs/getting-started.md).
+- The files and exact behaviour: [Tools reference](../../docs/tools-reference.md).
+- To do the same from Rust, use the other [crates](../../docs/extending.md#the-crates). Nothing should depend on this one.

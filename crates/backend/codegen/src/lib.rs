@@ -29,6 +29,11 @@ pub use build::{build, compile, write, Library};
 pub use emit::{sources, sources_from, sources_with};
 pub use emitters::{Emitter, Emitters, Site};
 
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 use std::collections::BTreeMap;
 
 /// The Rust source of every program, by the name of the program.
