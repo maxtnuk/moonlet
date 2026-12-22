@@ -1,11 +1,11 @@
-//! The verifier: every sample of `corpus` gets the verdict of its class, plus rules and corner cases the samples do not cover.
+//! The verifier: programs without mistakes, and rules and corner cases that the ones in `mistakes` do not cover.
 
 mod common;
 
-use common::{rows, sample, system, valid};
+use common::{rows, system, valid};
 use moonlet::verify::*;
 use moonlet::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
     f.iter().map(|f| f.rule.to_string()).collect()
@@ -14,51 +14,13 @@ fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
 #[test]
 fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
-    assert_eq!(rows.len(), 20);
+    assert_eq!(rows.len(), 19);
     for r in &rows {
         let got = verify_system(&valid(&r["name"])).unwrap();
         assert_eq!(got.violations, [], "{}", r["name"]);
-        // the second stage of a ring of 4 joins devices that are not next to each other
-        let through: Vec<_> = got.notes.iter().filter(|n| n.rule == Rule::L10).map(|n| n.detail.as_str()).collect();
-        let want: &[&str] = if r["name"] == "stage-ring" { &["wire links do not join the group {0 2} of chip among themselves: what it sends goes through other devices"] } else { &[] };
-        assert_eq!(through, want, "{}", r["name"]);
+        // all stages stay among the devices of their groups
+        assert!(got.notes.iter().all(|n| n.rule != Rule::L10), "{}", r["name"]);
     }
-}
-
-/// T and L: the rule is reported as broken. V: nothing is. U: nothing is, but there is a note that the base does not have.
-#[test]
-fn invalid_falls_in_its_class() {
-    let (mut wrong, mut seen, mut unreadable) = (vec![], BTreeMap::new(), vec![]);
-    for r in rows("invalid.tsv") {
-        let (name, rule, class) = (&r["name"], &r["rule"], &r["class"]);
-        *seen.entry(class.clone()).or_insert(0) += 1;
-        // the rules of SPEC 3.5 are those that need the topology
-        assert_eq!(class == "L", rule.starts_with('L') && rule[1..].parse::<u8>().is_ok(), "{name}");
-        let (v, notes) = match sample(&format!("invalid/{name}")) {
-            Ok(s) => {
-                let got = verify_system(&s).unwrap();
-                let base = verify_system(&valid(&r["base"])).unwrap().notes;
-                let new: Vec<_> = got.notes.into_iter().filter(|n| base.iter().all(|b| (b.rule, &b.at) != (n.rule, &n.at))).collect();
-                (rules(&got.violations), rules(&new))
-            }
-            Err(e) => {
-                unreadable.push(name.clone());
-                (BTreeSet::from([e.rule.unwrap().to_string()]), BTreeSet::new())
-            }
-        };
-        let ok = match class.as_str() {
-            "T" | "L" => v.contains(rule),
-            "V" => v.is_empty(),
-            "U" => v.is_empty() && notes.contains(rule),
-            _ => panic!("{class}"),
-        };
-        if !ok {
-            wrong.push(format!("{name} ({class} {rule}): {v:?}, notes {notes:?}"));
-        }
-    }
-    assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(seen, BTreeMap::from([("T".into(), 70), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
-    assert_eq!(unreadable, ["f1-brace", "f1-wait-tail", "f2-op", "ag4-no-order", "ar3-op"]);
 }
 
 /// Instructions of `chip` on a node of two chips. The value of the last line is returned.
@@ -75,7 +37,7 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
     (code(&r.violations), code(&r.notes))
 }
 
-/// Rules without a sample in the corpus: the output must equal the input.
+/// Rules without a case in `mistakes`: the output must equal the input.
 #[test]
 fn output_must_equal_input() {
     for (rule, line) in [
@@ -149,26 +111,6 @@ fn forms_outside_spec_are_only_noted() {
     assert_eq!((r.violations, r.notes.iter().filter(|n| n.rule == Rule::Outside).count()), (vec![], 2));
     let (v, n) = hits("ld1: load k ← ext → k : {tok, h:4} f64 ^\ne1: rename k[tok, h] {tok → t:tok ≤ tok} → y : {t, h:4} f64 ^  after(chip:ld1)\n");
     assert_eq!((v, n.iter().all(|r| r == "outside")), (vec![], true));
-}
-
-/// The result does not depend on the order in which a program lists its instructions.
-#[test]
-fn order_of_instructions_does_not_matter() {
-    let key = |s: &System| {
-        let r = verify_system(s).unwrap();
-        let k = |f: &[SystemFinding]| f.iter().map(|f| (f.rule, f.at.clone())).collect::<BTreeSet<_>>();
-        (k(&r.violations), k(&r.notes))
-    };
-    for r in rows("invalid.tsv") {
-        // skip rules whose place is by definition the 'second' line, or one point of a cycle
-        if ["F3", "F4", "F6", "N2"].contains(&r["rule"].as_str()) {
-            continue;
-        }
-        let Ok(mut s) = sample(&format!("invalid/{}", r["name"])) else { continue };
-        let before = key(&s);
-        s.program.instrs.reverse();
-        assert_eq!(before, key(&s), "{}", r["name"]);
-    }
 }
 
 /// Eight chips as 4 · 2 devices, and a partial sum over the digits `partial`. The groups of each stage are given.

@@ -353,13 +353,14 @@ fn output_that_nobody_reads_is_no_error() {
     let from = |p: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(p).to_str().unwrap().to_string();
     let topology = from("compiler/compile/examples/one-node.topo.moonlet");
     let (place, model) = (from("compiler/compile/examples/one-node.place.moonlet"), from("compiler/compile/examples/mlp.logical.moonlet"));
-    let bad = from("moonlet/tests/corpus/invalid/mm2-tail-caret.system.moonlet");
+    let bad = c.dir.join("bad.system.moonlet");
+    std::fs::write(&bad, system("hidden-chip").replace("+chip", "^")).unwrap();
     let (whole, parts) = (c.parts.join("system.moonlet"), s(&c.parts));
     let new = |name: &str| s(&c.dir.join(name)).to_string();
     let (split, built, results) = (new("split"), new("built"), new("results"));
     let commands: [(&[&str], i32); 16] = [
         (&["check", s(&whole)], 0),
-        (&["check", &bad], 1),
+        (&["check", s(&bad)], 1),
         (&["topo", &topology], 0),
         (&["logical", &model], 0),
         (&["compile", &place], 0),

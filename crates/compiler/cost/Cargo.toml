@@ -18,4 +18,4 @@ name = "moonlet-cost"
 path = "src/main.rs"
 
 [dev-dependencies]
-test-case = "3.3"
+test-case.workspace = true

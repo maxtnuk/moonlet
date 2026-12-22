@@ -44,7 +44,16 @@ fn split_and_join_round_trip() {
 #[test]
 fn exit_codes_tell_mistakes_from_misuse() {
     let at = |f: &str| corpus().join(f).to_str().unwrap().to_string();
-    let (good, bad, unreadable) = (at("valid/ops-kv-g.system.moonlet"), at("invalid/mm2-tail-caret.system.moonlet"), at("invalid/f1-brace.system.moonlet"));
+    let good = at("valid/ops-kv-g.system.moonlet");
+    let changed = |name: &str, new: &str| {
+        let (whole, old) = (text(&corpus().join("valid/hidden-chip.system.moonlet")), "{tok:8, ffn:16} f64 +chip");
+        assert!(whole.contains(old), "{whole}");
+        let file = tmp().join(name);
+        std::fs::write(&file, whole.replace(old, new)).unwrap();
+        file.to_str().unwrap().to_string()
+    };
+    // a partial sum that is marked as whole, and a type without its closing brace
+    let (bad, unreadable) = (changed("bad.system.moonlet", "{tok:8, ffn:16} f64 ^"), changed("unreadable.system.moonlet", "{tok:8, ffn:16 f64 +chip"));
     let (code, out) = run(&["check", &good]);
     assert!(code == 0 && out.contains(" 0 violations"), "{out}");
     let (code, out) = run(&["check", &bad]);
@@ -66,10 +75,9 @@ fn topo_prints_the_canonical_form() {
     assert!(code == 0 && out.contains("levels: chip 4 pcie; binaries: chip nvlink nvsw pcie sw.node"), "{out}");
     assert!(out.ends_with(&canonical), "{out}");
     // a level joined without a switch says how
-    let ring = System::parse("stage-ring", &text(&corpus().join("valid/stage-ring.system.moonlet"))).unwrap().topology.to_string();
-    std::fs::write(&file, &ring).unwrap();
+    std::fs::write(&file, canonical.replace("pcie bw=64", "pcie bw=64  ring")).unwrap();
     let (code, out) = run(&["topo", file.to_str().unwrap()]);
-    assert!(code == 0 && out.contains("4 elements, 6 links, levels: chip 4 wire ring; binaries: bridge chip wire"), "{out}");
+    assert!(code == 0 && out.contains("6 elements, 8 links, levels: chip 4 pcie ring; binaries: chip nvlink nvsw pcie"), "{out}");
 }
 
 /// `moonlet logical`: `--format` and the exit codes. What it prints is in the README of the crate, see `docs.rs`.
