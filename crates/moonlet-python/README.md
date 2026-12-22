@@ -96,22 +96,22 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 They are shown at the Python code, all that can be found at once:
 
 ```console
-$ python tests/show_bad.py called
-bad.py:21:9: mlp needs more: p
+$ python tests/bad.py called
+tests/bad.py:28:9: mlp needs more: p
   | y = mlp(x)
   |     ^^^^^^
   help: it is called as mlp(x, p)
-bad.py:22:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
+tests/bad.py:31:9: the input x of mlp should be {tok, hidden}, but is {tok, ffn}
   | z = mlp(dot(x, p.gate, over=hidden), p)
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-bad.py:17:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+tests/bad.py:21:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
   help: to multiply matrices, write dot(x, p.gate, over=hidden)
-  in mlp, called in bad.py:23: return x + mlp(x, p)
+  in mlp, called in tests/bad.py:33: return x + mlp(x, p)
 ```
 
-What `check()` finds is shown in the same way. More examples are in [`tests/bad.py`](tests/bad.py), with what is said about them in [`tests/bad.txt`](tests/bad.txt).
+What `check()` finds is shown in the same way. More examples are in [`tests/bad.py`](tests/bad.py), with what is said under each line.
 
 ## What it cannot do
 

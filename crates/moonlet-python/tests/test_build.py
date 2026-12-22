@@ -11,9 +11,9 @@ import threading
 import types
 from pathlib import Path
 
+import bad
 import parts
 import pytest
-from show_bad import MODELS, expected, said
 
 from moonlet import ModelError, Params, Stack, _native, build, dot, layers, ops, put, rename, silu, softmax, top_k
 
@@ -420,13 +420,9 @@ def test_operations_cannot_be_run():
 # ---------------- mistakes ----------------
 
 
-@pytest.mark.parametrize("name", MODELS)
-def test_bad(name):
-    assert said(name) == expected()[name] + "\n"
-
-
-def test_all_bad_models_are_tried():
-    assert list(MODELS) == list(expected())
+def test_bad_models():
+    text = Path(bad.__file__).read_text(encoding="utf-8")
+    assert bad.with_comments(text) == text
 
 
 def test_the_layer_and_the_value_have_one_name():
