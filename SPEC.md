@@ -465,7 +465,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 |---|---|
 | `corpus/valid/`, `corpus/valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
 | `mistakes/` | 90 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
-| `corpus/sections/`, `corpus/sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
+| `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
+| `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 
 These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add.
 
