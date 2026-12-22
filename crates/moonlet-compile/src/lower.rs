@@ -164,7 +164,7 @@ impl Maker<'_> {
             t.groups.resize(t.lines.len(), group);
             group = b.values[made].place.group;
             let (op, reads, makes) = match s {
-                Step::Compute { op, reads, makes } => (op, reads, makes),
+                Step::Compute { op, reads, makes, .. } => (op, reads, makes),
                 Step::Pad { from: v, makes } => {
                     let suffix = b.values[*makes].suffix.as_ref().map_or(String::new(), |s| s.to_string());
                     let mut x = from[v];
@@ -190,7 +190,7 @@ impl Maker<'_> {
             let made = makes.iter().map(|(v, partial)| {
                 let value = &b.values[*v];
                 let suffix = if !partial.is_empty() { Some("p") } else if gathered(*v) { Some("s") } else { None };
-                (named(&value.name, suffix), plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
+                (named_as(value, suffix), plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
             });
             t.lines.push(Line { binary: self.levels.leaf.clone(), id: count(series), op: op.clone(), reads: reads.iter().map(|v| from[v]).collect(), makes: made.collect() });
             for (k, (v, partial)) in makes.iter().enumerate() {
@@ -214,10 +214,10 @@ impl Maker<'_> {
                         }
                         let name = if n + 1 < steps {
                             between += 1;
-                            named(&value.name, Some(&format!("p{between}")))
+                            named_as(value, Some(&format!("p{between}")))
                         } else {
                             shape.partial.retain(|d| plan.digits[*d].level != *l);
-                            if i + 1 < order.len() { named(&value.name, Some(&format!("c{first}"))) } else { named_as(&value.name, gathered(*v)) }
+                            named_as(value, if i + 1 < order.len() { Some(format!("c{first}")) } else { gathered(*v).then(|| "s".to_string()) }.as_deref())
                         };
                         let Source::Line(at, k) = from[v] else { unreachable!("a line has just made it") };
                         let x = t.lines[at].makes[k].0.clone();
@@ -320,9 +320,11 @@ fn named(name: &Name, suffix: Option<&str>) -> ValueName {
     ValueName { suffix: suffix.into_iter().collect(), ..local(name) }
 }
 
-/// `y.s` is a value that is gathered later.
-fn named_as(name: &Name, gathered: bool) -> ValueName {
-    named(name, gathered.then_some("s"))
+/// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
+fn named_as(value: &crate::divided::Value, suffix: Option<&str>) -> ValueName {
+    let mut name = named(&value.name, suffix);
+    name.suffix.splice(0..0, value.suffix.clone());
+    name
 }
 
 /// Something to write: a value and the instruction that makes it.
