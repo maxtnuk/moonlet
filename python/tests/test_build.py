@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -14,7 +15,7 @@ import parts
 from show_bad import BAD, said
 
 import moonlet
-from moonlet import ModelError, Params, Stack, build, dot, layers, put, rename, silu, softmax, take, top_k
+from moonlet import ModelError, Params, Stack, build, dot, layers, ops, put, rename, silu, softmax, take, top_k
 
 HERE = Path(__file__).parent
 EXAMPLES = HERE.parent / "examples"
@@ -281,11 +282,20 @@ class Text(unittest.TestCase):
         self.assertIn("params Mlp_2:\n  w    : {hidden, ffn}", t)
 
     def test_an_operation_keeps_its_name(self):
-        def f[tok, hidden](x: {tok, hidden}, w: {hidden}):
-            return layers.rmsnorm(x, w)
+        def f[tok, hidden](x: {tok, hidden}):
+            return softmax(parts.softmax(x), over=hidden)
 
         t = build(f, TH).text
-        self.assertIn("rmsnorm_(x, w):\n  return rmsnorm(x, over=hidden) * w", t)
+        self.assertIn("softmax_(x):\n  return softmax(x, over=hidden)", t)
+        self.assertIn("return softmax(softmax_(x), over=hidden)", t)
+
+    def test_layers_are_not_called_like_operations(self):
+        here = {n for n, v in vars(layers).items() if isinstance(v, types.FunctionType) and v.__module__ == layers.__name__}
+        self.assertEqual(here, {n for n in layers.__all__ if n.islower()})
+        self.assertEqual(here & {*ops.NAMES, *ops.ALL.values()}, set())
+        llama = load(EXAMPLES / "llama.py", "llama")
+        written = set(re.findall(r"^(\w+)\(", build(llama.model, llama.SIZES).text, re.M))
+        self.assertEqual(written, here | {"model"})  # so check() below sees all of them
 
     def test_always_the_same_text(self):
         code = (
@@ -485,6 +495,8 @@ class Checked(unittest.TestCase):
     def test_llama_is_the_one_of_the_crate(self):
         llama = load(EXAMPLES / "llama.py", "llama")
         r = subprocess.run([PROGRAM, "logical", str(CRATE / "llama3-8b.logical.moonlet")], capture_output=True, encoding="utf-8", check=True)
+        # the program warns of functions that are called like one of its operations
+        self.assertEqual(build(llama.model, llama.SIZES).check(), ())
         want = meaning(r.stdout)
         self.assertEqual(meaning(build(llama.model, llama.SIZES, causal=False).flat()), want)
         self.assertNotEqual(meaning(build(llama.model, llama.SIZES, causal=True).flat()), want)

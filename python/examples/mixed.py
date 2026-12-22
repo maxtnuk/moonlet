@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from moonlet import Params, Stack, build, dot, softmax, take, top_k
-from moonlet.layers import Mlp, mlp, rmsnorm
+from moonlet.layers import Mlp, mlp, norm
 
 
 @dataclass(frozen=True)
@@ -29,11 +29,11 @@ class Net[hidden, ffn, expert, layer, moe_layer](Params):
 
 
 def dense[tok, hidden, ffn](x: {tok, hidden}, p: Dense[hidden, ffn]) -> {tok, hidden}:
-    return x + mlp(rmsnorm(x, p.norm), p.mlp)
+    return x + mlp(norm(x, p.norm), p.mlp)
 
 
 def moe[tok, hidden, ffn, expert, best](x: {tok, hidden}, p: Moe[hidden, ffn, expert], chosen: int) -> {tok, hidden}:
-    h = rmsnorm(x, p.norm)
+    h = norm(x, p.norm)
     score, which = top_k(dot(h, p.router, over=hidden), over=expert, k=chosen, to=best)
     y = mlp(h, take(p.experts, which, over=expert))
     return x + dot(softmax(score, over=best), y, over=best)

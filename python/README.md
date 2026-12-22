@@ -89,7 +89,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ### Layers that are ready
 
-`moonlet.layers` has `rmsnorm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
+`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
 
 ### Mistakes
 
@@ -127,7 +127,7 @@ What `check()` finds is shown in the same way. More examples are in [`tests/bad`
 - **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused.
 - **From outside of a function**, only what cannot change may be used: numbers, texts, tuples, enums, frozen dataclasses, functions and modules. The same goes for defaults. Pass everything else as an argument.
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
-- **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: `rmsnorm_`.
+- **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
 - **Some names are taken:** `and`, `dim`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `where`. The function `rename` can still be called.
 

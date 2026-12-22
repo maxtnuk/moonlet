@@ -1,7 +1,7 @@
 """Llama 3 8B with small sizes, from the layers that come with the package."""
 
 from moonlet import Params, Stack, build, dot, take
-from moonlet.layers import Block, block, rmsnorm
+from moonlet.layers import Block, block, norm
 
 SIZES = {"tok": 4, "hidden": 16, "kv": 8, "g": 4, "hd": 4, "ffn": 32, "vocab": 32, "layer": 32}
 
@@ -19,7 +19,7 @@ def model[tok, hidden, kv, g, hd, ffn, vocab, layer](
     x = take(p.embed, ids, over=vocab)
     for layer_p in p.layers:
         x = block(x, layer_p, cos, sin, causal=causal)
-    return dot(rmsnorm(x, p.norm), p.lm_head, over=hidden)
+    return dot(norm(x, p.norm), p.lm_head, over=hidden)
 
 
 if __name__ == "__main__":

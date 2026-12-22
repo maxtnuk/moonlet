@@ -2,7 +2,7 @@
 
 import functools
 
-from moonlet import Params, dot, silu
+from moonlet import Params, dot, ops, silu
 
 
 class Mlp[hidden, wide](Params):
@@ -46,5 +46,5 @@ def scaled(rounds, label="a"):
     return inner
 
 
-def silu_[tok](x: {tok}):
-    return silu(x)
+def softmax[tok, hidden](x: {tok, hidden}):
+    return ops.softmax(x, over=hidden)

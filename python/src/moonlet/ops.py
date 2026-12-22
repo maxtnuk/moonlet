@@ -24,7 +24,7 @@ def softmax(x: Tensor, *, over: Any) -> Tensor:
 
 
 def rmsnorm(x: Tensor, *, over: Any) -> Tensor:
-    """Divides by the root of the mean square along the axis `over`. `moonlet.layers.rmsnorm` also has the weight."""
+    """Divides by the root of the mean square along the axis `over`. `moonlet.layers.norm` also has the weight."""
     not_run("rmsnorm")
 
 

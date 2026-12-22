@@ -331,8 +331,7 @@ class Builder:
                 values = [self.setting(f, n, "a value in a tuple or list") for n in all]
                 return Expr(Setting(tuple(values) if isinstance(node, ast.Tuple) else values))
             case ast.UnaryOp(op=op, operand=x):
-                v = self.eval(f, x).value
-                if isinstance(op, ast.USub) and isinstance(v, Tensor):
+                if isinstance(op, ast.USub) and isinstance(self.eval(f, x).value, Tensor):
                     return self.wrong(f, node, "there is no subtraction yet")
                 return self.compute(f, node, UNARY[type(op)], self.setting(f, x, "a condition" if isinstance(op, ast.Not) else "a number"))
             case ast.BoolOp(op=op, values=all):
@@ -734,8 +733,9 @@ class Builder:
                     axes[rest[0]], changed = left[0], True
                 elif by_name:
                     for n in rest:
-                        if (a := f.axes.get(n)) in left and a:
-                            axes[n], changed = a, True
+                        same = f.axes.get(n)
+                        if same and same in left:
+                            axes[n], changed = same, True
         for p, t, v in shapes:
             if missing := [n for n in t.names if not axes[n]]:
                 free = [a.name for a in v.axes if a not in axes.values()]

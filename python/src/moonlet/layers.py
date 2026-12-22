@@ -1,11 +1,12 @@
+# pyright: reportGeneralTypeIssues=false
+# mypy: disable-error-code="valid-type, misc"
 """Layers to use as they are, or to copy and change. Give them your own axes; the names here do not matter.
 
 `attention` has no factor `1/sqrt(hd)`, because a logical program cannot have constants yet. So a model made of these
 layers is not yet the published Llama.
 """
 
-from . import ops
-from .ops import dot, rename, rotate_half, silu, softmax
+from .ops import dot, rename, rmsnorm, rotate_half, silu, softmax
 from .weights import Params
 
 
@@ -31,8 +32,9 @@ class Block[hidden, kv, g, hd, ffn](Params):
     mlp: Mlp[hidden, ffn]
 
 
-def rmsnorm[hidden](x: {hidden, ...}, w: {hidden}) -> {hidden, ...}:
-    return ops.rmsnorm(x, over=hidden) * w
+def norm[hidden](x: {hidden, ...}, w: {hidden}) -> {hidden, ...}:
+    """Root mean square normalization with a weight."""
+    return rmsnorm(x, over=hidden) * w
 
 
 def rope[tok, hd](x: {tok, hd, ...}, cos: {tok, hd}, sin: {tok, hd}) -> {tok, hd, ...}:
@@ -59,8 +61,8 @@ def mlp[hidden, ffn](x: {hidden, ...}, p: Mlp[hidden, ffn]) -> {hidden, ...}:
 def block[tok, hidden, kv, g, hd, ffn](
     x: {tok, hidden}, p: Block[hidden, kv, g, hd, ffn], cos: {tok, hd}, sin: {tok, hd}, *, causal: bool
 ) -> {tok, hidden}:
-    x = x + attention(rmsnorm(x, p.norm1), p.attn, cos, sin, causal=causal)
-    return x + mlp(rmsnorm(x, p.norm2), p.mlp)
+    x = x + attention(norm(x, p.norm1), p.attn, cos, sin, causal=causal)
+    return x + mlp(norm(x, p.norm2), p.mlp)
 
 
-__all__ = ["Attention", "Block", "Mlp", "attention", "block", "mlp", "rmsnorm", "rope"]
+__all__ = ["Attention", "Block", "Mlp", "attention", "block", "mlp", "norm", "rope"]
