@@ -281,7 +281,7 @@ type Known = (TypeId, Arc<dyn Instruction>);
 ///     s.spawn(|| System::parse_with("b.ir", text, &known).unwrap());
 /// });
 /// ```
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct Instructions(BTreeMap<&'static str, Known>);
 
 /// The standard ones.

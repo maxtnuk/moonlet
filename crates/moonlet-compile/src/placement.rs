@@ -1,0 +1,153 @@
+//! A placement file as types. The parser makes them, and so can a program; [`std::fmt::Display`] writes the canonical form.
+
+use moonlet::Name;
+use moonlet_logical::syntax::Comments;
+use moonlet_logical::{Ident, Pos};
+use std::fmt::{self, Display, Formatter};
+
+/// A whole file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    /// The files that it belongs to. Older placements do not say it.
+    pub uses: Option<Uses>,
+    pub comments: Comments,
+    /// The function that is placed, with all that it calls.
+    pub function: Ident,
+    /// A name for the topology. It has no meaning.
+    pub on: Ident,
+    pub lines: Vec<Line>,
+    /// Comments after the last line.
+    pub end: Vec<String>,
+}
+
+/// The two `use` lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Uses {
+    pub logical: Use,
+    pub topology: Use,
+}
+
+/// `use llama3.logical.moonlet`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Use {
+    pub comments: Comments,
+    pub pos: Pos,
+    /// A path that starts at the folder of the placement. It ends in `.logical.moonlet` or `.topo.moonlet`.
+    pub file: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub comments: Comments,
+    pub kind: LineKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineKind {
+    /// `node,chip: (kv · g)`: divides something over all devices of these levels. Outer levels first.
+    Divide { levels: Vec<LevelRef>, what: What },
+    /// `kv → (chip·node)`: which level counts most when the pieces of an axis are numbered. Without this it is the outer one.
+    Order { axis: Ident, levels: Vec<LevelRef> },
+}
+
+/// A level of the topology, by the name of what it consists of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelRef {
+    pub name: Name,
+    pub pos: Pos,
+}
+
+/// What a line divides. Lists are never empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum What {
+    /// `ffn`: this axis in all values.
+    Axis(Ident),
+    /// `(kv · g)`: the devices are divided among several axes. The first one gets the outer part.
+    Axes(Vec<Part>),
+    /// `W.ffn, V.ffn`: the axis of these inputs only.
+    Inputs(Vec<InputAxis>),
+    /// `layer (8·6·6)`: layers in blocks of these sizes.
+    Blocks(Ident, Vec<usize>),
+}
+
+/// `kv` or `kv:4`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    pub axis: Ident,
+    /// The number of pieces. By default as many as there are entries, or devices left.
+    pub pieces: Option<usize>,
+}
+
+/// `p.down.ffn`: the axis `ffn` of the input `p.down`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputAxis {
+    pub input: Vec<Ident>,
+    pub axis: Ident,
+}
+
+fn join<T: Display>(all: &[T], by: &str) -> String {
+    all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(by)
+}
+
+fn above(f: &mut Formatter, comments: &[String], indent: &str) -> fmt::Result {
+    // a comment with several lines can only come from a program
+    comments.iter().flat_map(|c| c.split('\n')).try_for_each(|c| writeln!(f, "{indent}#{}", c.trim_end()))
+}
+
+/// The lines of `text` with the comments around it.
+fn around(f: &mut Formatter, c: &Comments, indent: &str, text: &str) -> fmt::Result {
+    above(f, &c.above, indent)?;
+    write!(f, "{indent}{text}")?;
+    c.after.iter().try_for_each(|c| write!(f, "  #{}", c.replace('\n', " ").trim_end()))?;
+    writeln!(f)
+}
+
+impl Display for Placement {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        for u in self.uses.iter().flat_map(|u| [&u.logical, &u.topology]) {
+            around(f, &u.comments, "", &format!("use {}", u.file))?;
+        }
+        around(f, &self.comments, "", &format!("place {} on {}:", self.function, self.on))?;
+        self.lines.iter().try_for_each(|l| around(f, &l.comments, "  ", &l.kind.to_string()))?;
+        above(f, &self.end, "")
+    }
+}
+
+impl Display for LineKind {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            LineKind::Divide { levels, what } => write!(f, "{}: {what}", join(levels, ",")),
+            LineKind::Order { axis, levels } => write!(f, "{axis} → ({})", join(levels, "·")),
+        }
+    }
+}
+
+impl Display for LevelRef {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        self.name.fmt(f)
+    }
+}
+
+impl Display for What {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            What::Axis(a) => a.fmt(f),
+            What::Axes(all) => write!(f, "({})", join(all, " · ")),
+            What::Inputs(all) => f.write_str(&join(all, ", ")),
+            What::Blocks(a, sizes) => write!(f, "{a} ({})", join(sizes, "·")),
+        }
+    }
+}
+
+impl Display for Part {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        self.axis.fmt(f)?;
+        self.pieces.map_or(Ok(()), |n| write!(f, ":{n}"))
+    }
+}
+
+impl Display for InputAxis {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}.{}", join(&self.input, "."), self.axis)
+    }
+}

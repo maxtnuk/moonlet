@@ -1,0 +1,63 @@
+block(x : {tok:4, hidden:16},
+      w1 : {hidden},
+      w2 : {hidden},
+      Wq : {hidden, kv:8, g:4, hd:4},
+      Wk : {hidden, kv, hd},
+      Wv : {hidden, kv, hd},
+      Wo : {kv, g, hd, hidden},
+      Wg : {hidden, ffn:32},
+      Wu : {hidden, ffn},
+      Wd : {ffn, hidden},
+      cos : {tok, hd},
+      sin : {tok, hd}):
+  xn = rmsnorm(x, over=hidden)
+  input_layernorm = xn * w1
+  q_proj = input_layernorm *[hidden] Wq
+  k_proj = input_layernorm *[hidden] Wk
+  v_proj = input_layernorm *[hidden] Wv
+  q_rot = rotate_half(q_proj, axis=hd)
+  q_c = q_proj * cos
+  q_s = q_rot * sin
+  q_rope = q_c + q_s
+  k_rot = rotate_half(k_proj, axis=hd)
+  k_c = k_proj * cos
+  k_s = k_rot * sin
+  k_rope = k_c + k_s
+  k = rename(k_rope, tok -> t)
+  v = rename(v_proj, tok -> t)
+  scores = q_rope *[hd] k
+  probs = softmax(scores, over=t)
+  attn = probs *[t] v
+  o_proj = attn *[kv, g, hd] Wo
+  residual1 = x + o_proj
+  xn2 = rmsnorm(residual1, over=hidden)
+  post_attention_layernorm = xn2 * w2
+  gate_proj = post_attention_layernorm *[hidden] Wg
+  up_proj = post_attention_layernorm *[hidden] Wu
+  act = silu(gate_proj)
+  mlp = act * up_proj
+  down_proj = mlp *[ffn] Wd
+  residual2 = residual1 + down_proj
+  return residual2
+
+model(ids : {tok},
+      E : {vocab:32, hidden},
+      w1 : {layer:3, hidden},
+      w2 : {layer, hidden},
+      Wq : {layer, hidden, kv, g, hd},
+      Wk : {layer, hidden, kv, hd},
+      Wv : {layer, hidden, kv, hd},
+      Wo : {layer, kv, g, hd, hidden},
+      Wg : {layer, hidden, ffn},
+      Wu : {layer, hidden, ffn},
+      Wd : {layer, ffn, hidden},
+      cos : {tok, hd},
+      sin : {tok, hd},
+      wn : {hidden},
+      W_lm : {hidden, vocab}):
+  embed = E[vocab=ids]
+  last = repeat block over layer (embed ; w1, w2, Wq, Wk, Wv, Wo, Wg, Wu, Wd, cos, sin)
+  xn = rmsnorm(last, over=hidden)
+  norm = xn * wn
+  lm_head = norm *[hidden] W_lm
+  return lm_head

@@ -1,0 +1,41 @@
+# Axes that cannot be divided.
+
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+
+--- an axis that is not there
+place model on G:
+  chip: fnn
+#       ^ there is no axis fnn in model
+#       help: did you mean ffn?
+
+--- an axis of another function
+place block on G:
+  chip: vocab
+#       ^ there is no axis vocab in block
+
+--- an axis that only computed values have
+place model on G:
+  chip: t
+#       ^ no input of model has the axis t
+#       help: computed values are divided like the inputs they are made of
+
+--- an axis without a size
+place model on G:
+  chip: free
+#       ^ the size of free is not known, so it cannot be divided
+#       help: write dim free:<number> in the logical file
+
+--- an axis in two lines
+place model on G:
+  chip: kv
+  node: kv
+#       ^ kv is divided twice
+#       help: to divide it over several levels, write them in one line: node,chip: kv
+
+--- two axes of one value over the same devices
+place model on G:
+  chip: hidden
+  chip: ffn
+#       ^ layers.up has the axes hidden and ffn, and both are divided over the same devices
+#       help: divide the devices among them, as in chip: (hidden · ffn)

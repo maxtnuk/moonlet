@@ -87,3 +87,52 @@ fn logical_files() {
     assert_eq!(run(&["tests/invalid/unused.moonlet"]).0, 0);
     assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
 }
+
+/// The README of `moonlet-compile` shows what the command says.
+#[test]
+fn placement_files() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet-compile");
+    let run = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
+    };
+    let (path, place) = (root.join("README.md"), "examples/two-nodes.place.moonlet");
+    let mut readme = text(&path);
+    let one = "examples/one-node.place.moonlet";
+    let shown: [(&[&str], i32); 5] = [
+        (&[one], 0),
+        (&["--stop-after", "divide", one], 0),
+        (&["--list-passes"], 0),
+        (&["--check", place], 0),
+        (&["--check", "examples/mistakes.place.moonlet"], 1),
+    ];
+    for (args, code) in shown {
+        let head = format!("```console\n$ moonlet compile {}\n", args.join(" "));
+        let start = readme.find(&head).unwrap() + head.len();
+        let end = start + readme[start..].find("```").unwrap();
+        let (status, said) = run(args);
+        assert_eq!(status, code);
+        if std::env::var_os("BLESS").is_some() {
+            readme.replace_range(start..end, &said);
+            std::fs::write(&path, &readme).unwrap();
+        } else {
+            assert_eq!(readme[start..end], said);
+        }
+    }
+    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(one)))));
+    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(place)))));
+    for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
+        assert_eq!(run(wrong).0, 2, "{wrong:?}");
+    }
+    // two levels: said, with exit code 1
+    let (code, said) = run(&[place]);
+    assert!(code == 1 && said.contains("not supported yet: a topology with several levels"), "{said}");
+
+    // what is printed on the way does not change the result
+    let (code, all) = run(&["--print-after", "all", "--times", "--threads", "4", one]);
+    let system = run(&[one]).1;
+    assert!(code == 0 && all.starts_with(&system), "{all}");
+    let heads: Vec<&str> = all.lines().filter(|l| l.starts_with("# after ")).collect();
+    assert_eq!(heads, ["# after flatten", "# after divide", "# after lower"]);
+    assert!(all.contains("\nlower: "), "{all}");
+}

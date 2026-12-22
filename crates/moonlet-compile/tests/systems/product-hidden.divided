@@ -1,0 +1,15 @@
+levels: chip 2
+divided: hidden:4/chip
+
+product
+  x : {tok:8, hidden:4/chip}
+      input: the placement divides hidden over chip
+  W : {hidden:4/chip, ffn:16}
+      input: the placement divides hidden over chip
+  y : {tok:8, ffn:16} ^
+      matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden
+      hidden is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+  return y
+
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
+  matmul a{*, contract...}, b{*, contract...} → {*} sum contract

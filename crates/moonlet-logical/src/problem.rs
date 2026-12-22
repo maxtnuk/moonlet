@@ -69,10 +69,12 @@ fn window(line: &str, column: usize) -> (String, usize) {
 }
 
 impl Problem {
-    pub(crate) fn error(pos: Pos, message: impl Into<String>) -> Problem {
+    /// Other crates that check a file make their problems with this too, so that all look the same.
+    pub fn error(pos: Pos, message: impl Into<String>) -> Problem {
         Problem { warning: false, pos, message: message.into(), help: vec![], calls: vec![] }
     }
-    pub(crate) fn help(mut self, help: impl Into<String>) -> Problem {
+    /// Adds a line that says how to repair it.
+    pub fn help(mut self, help: impl Into<String>) -> Problem {
         self.help.push(help.into());
         self
     }
@@ -114,7 +116,7 @@ pub(crate) fn some<'a>(all: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// The name that was probably meant: one that differs in at most two places.
-pub(crate) fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let n = word.chars().count();
     all.filter_map(|x| distance(word, x).map(|d| (d, x))).filter(|(d, _)| *d <= 2 && *d < n).min().map(|x| x.1)
 }

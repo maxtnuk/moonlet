@@ -1,0 +1,3 @@
+level chip device
+level node = chip × 8  nvswitch bw=900
+level cluster = node × 2  ib bw=50

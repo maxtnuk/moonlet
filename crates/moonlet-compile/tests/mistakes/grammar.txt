@@ -1,0 +1,86 @@
+# Lines that cannot be read, or are at the wrong place.
+
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+
+--- words and signs
+place model on G:
+  chip kv
+#      ^ expected ':', found 'kv'
+  chip:
+#      ^ expected an axis, found the end of the line
+  chip: (kv, g)
+#          ^ expected ')', found ', g)'
+#          help: parts in parentheses have · between them
+  chip: (kv * g)
+#           ^ expected ')', found '* g)'
+#           help: the sign between the parts is ·
+  chip: kv:4
+#         ^ expected the end of the line, found ':4'
+  chip: (kv:0)
+#           ^ a size has to be at least 1
+  chip: (kv:99999999999999999999999)
+#           ^ this number is too large
+  kv -> (chip·node)
+#    ^ expected ':', found '-> (chip·node)'
+#    help: the arrow is written →
+  chip: return
+#       ^ nothing in a logical file can have this name
+#       help: it is a word of the grammar, or too long
+  node chip: ffn
+#      ^ expected ':', found 'chip: ffn'
+  chip: (kv:x)
+#           ^ expected a number, found 'x)'
+
+--- no place line
+  chip: kv
+# ^ before this there has to be a line 'place <function> on <topology>:'
+
+--- a place line without on
+place model G:
+#           ^ expected 'on', found 'G:'
+  chip: kv
+
+--- two place lines
+place model on G:
+  chip: kv
+place block on G:
+#^ there are two place lines
+#help: write a file for each placement
+
+--- a function that is not there
+place modle on G:
+#     ^ there is no function modle to place. There is block, model
+#     help: did you mean model?
+#     help: a function that is only called by others is a part of them, and cannot be placed alone
+  chip: kv
+
+--- a use line with another kind of file
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+use ../topology/pods-2x3x8.txt
+#   ^ use needs a file whose name ends in .logical.moonlet or .topo.moonlet
+place model on G:
+  chip: kv
+
+--- a use line after the place line
+use ../logical/llama.logical.moonlet
+place model on G:
+use ../topology/pods-2x3x8.topo.moonlet
+#^ the use lines come before all others
+  chip: kv
+
+--- only one use line
+use ../logical/llama.logical.moonlet
+#^ there is no line 'use <name>.topo.moonlet'
+#help: write both use lines, or none
+place model on G:
+  chip: kv
+
+--- two topologies
+use ../logical/llama.logical.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+use ../topology/pods-2x3x8.topo.moonlet
+#   ^ there are two use lines with a topology
+place model on G:
+  chip: kv

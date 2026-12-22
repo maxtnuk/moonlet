@@ -42,6 +42,7 @@ pub fn flatten(file: &File, options: Options) -> Result<(Flat, Vec<Problem>), Ve
     c.all();
     let (warnings, mut errors): (Vec<_>, Vec<_>) = c.problems.into_iter().partition(|p| p.warning);
     if errors.is_empty() {
+        c.flat.sizes = c.sizes.into_iter().collect();
         return Ok((c.flat, warnings));
     }
     errors.sort_by_key(|p| p.pos.byte());

@@ -8,6 +8,8 @@ use std::fmt::{self, Display, Formatter};
 pub struct Flat {
     /// Axes whose size is not a number, and the text that describes it.
     pub symbolic: Vec<(String, String)>,
+    /// All sizes that are known, sorted by name. Also of axes that no value has, such as that of layers that were written out.
+    pub sizes: Vec<(String, usize)>,
     /// A function that is repeated stands before the one that repeats it.
     pub functions: Vec<FlatFunction>,
 }

@@ -1,0 +1,11 @@
+dim tok:8, hidden:6, ffn:16, layer:5
+
+params Mlp:
+  up   : {hidden, ffn}
+  down : {ffn, hidden}
+
+mlp(x : {tok, hidden}, p : Mlp):
+  return x + silu(x *[hidden] p.up) *[ffn] p.down
+
+model(x : {tok, hidden}, layers : Mlp over layer):
+  return repeat mlp over layer (x ; layers)
