@@ -95,7 +95,8 @@ impl Links {
         }
     }
 
-    fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), String> {
+    /// Whether devices of a level can send to each other over its link.
+    pub(crate) fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), String> {
         self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(cannot(plan, l, why)))
     }
 }

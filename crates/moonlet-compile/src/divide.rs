@@ -5,6 +5,7 @@
 //! which one stands for a symbol of the logical file.
 
 use crate::divided::*;
+use crate::groups::{settle, Origin};
 use crate::links::Links;
 use crate::pass::{Context, Pass};
 use crate::plan::*;
@@ -75,9 +76,6 @@ fn limits(plan: &Plan, cx: &Context) -> Result<(), Problem> {
     if let Some(o) = cx.topology.overrides.iter().find(differs) {
         return no(format!("a topology where not every {} has the same number of {}. {}[{}] has {}", o.name, o.sub, o.name, o.index, o.count));
     }
-    if let Some(l) = &plan.layers {
-        return no(format!("dividing the layers of {}. It needs send between the devices", plan.axes[l.axis].name));
-    }
     Ok(())
 }
 
@@ -109,6 +107,8 @@ struct Work<'a> {
     entries: Vec<ValueId>,
     /// Copies with padding that were made already.
     copies: Vec<(ValueId, ValueId)>,
+    /// For every step of the body.
+    origins: Vec<Origin<'a>>,
 }
 
 /// What is known of the cells that padding adds, from what the logical language says that a computation does.
@@ -136,8 +136,8 @@ impl<'a> Divider<'a> {
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
-        let body = Body { values: Table::new(), steps: vec![], returned: ValueId::new(0), gathered: vec![], trimmed: vec![] };
-        let mut w = Work { function: f, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], copies: vec![] };
+        let body = Body { values: Table::new(), steps: vec![], returned: ValueId::new(0), gathered: vec![], trimmed: vec![], sends: vec![] };
+        let mut w = Work { function: f, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], copies: vec![], origins: vec![] };
         for (k, (v, i)) in info.values.iter().zip(&f.inputs).enumerate() {
             let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
             let _ = self.add(&mut w, &i.value.name, shape);
@@ -149,19 +149,35 @@ impl<'a> Divider<'a> {
             if self.step(&mut w, s, given.is_some()).is_err() {
                 w.known.extend(s.outputs.iter().map(|o| (o.name.as_str(), None)));
             }
+            // padding that a step needs comes before it, and others can read it too
+            let layer = self.layer(s);
+            while w.origins.len() < w.body.steps.len() {
+                let last = w.origins.len() + 1 == w.body.steps.len();
+                w.origins.push(Origin { step: s, layer: layer.filter(|_| last) });
+            }
         }
         let shape = self.returned(&mut w, given.is_some()).ok()?;
         if let Some(v) = w.entries.iter().find(|v| w.whole.contains(v)) {
             let name = w.body.values[*v].name.clone();
             return self.fail(format!("not supported yet: {}: {name} is read by the layers one by one, and also as a whole", f.name), "").ok();
         }
+        // a step with a mistake is missing, so nothing can be said about who reads what
+        if given.is_none() && self.problems.is_empty() {
+            self.problems.extend(settle(self.plan, self.links, info, &mut w.body, &w.origins));
+        }
         self.bodies.push((id, w.body));
         Some(shape)
     }
 
+    /// The layer that a step was written out for, if the layers of this axis are divided.
+    fn layer(&self, s: &flat::Step) -> Option<usize> {
+        let axis = &self.plan.axes[self.plan.layers.as_ref()?.axis].name;
+        s.layers.iter().find(|(a, _)| a == axis.as_str()).map(|(_, l)| *l)
+    }
+
     fn add(&mut self, w: &mut Work<'a>, name: &'a str, shape: Shape) -> Res<ValueId> {
         let Some(n) = Name::new(name) else { return self.fail(format!("{name} cannot be the name of a value in the IR"), "") };
-        let id = w.body.values.add(Value { name: n, suffix: None, shape });
+        let id = w.body.values.add(Value { name: n, suffix: None, shape, place: Place::default() });
         w.known.insert(name, Some(id));
         Ok(id)
     }
@@ -172,6 +188,10 @@ impl<'a> Divider<'a> {
             return self.fail(format!("not supported yet: {}: the results of all layers of {name}. Only the last one can be read", w.function.name), "");
         }
         let id = w.known.get(name).copied().flatten().ok_or(Reported)?;
+        if let Some(l) = self.plan.layers.as_ref().filter(|l| w.body.values[id].shape.axis(l.axis).is_some()) {
+            let message = format!("not supported yet: {}: {name} is read as a whole, but the layers of {} are divided", w.function.name, self.plan.axes[l.axis].name);
+            return self.fail(message, "only a repeat can read it, one entry for each layer");
+        }
         w.whole.push(id);
         Ok(id)
     }
@@ -204,6 +224,9 @@ impl<'a> Divider<'a> {
 
     fn step(&mut self, w: &mut Work<'a>, s: &'a flat::Step, repeated: bool) -> Res<()> {
         let no = |what: &str| format!("not supported yet: {}: {what}, in '{s}'", w.function.name);
+        if repeated && self.layer(s).is_some() {
+            return self.fail(no("divided layers inside of other layers"), "");
+        }
         let axis = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
         let meaning = match &s.compute {
             Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
@@ -334,7 +357,7 @@ impl<'a> Divider<'a> {
             return *y;
         }
         let suffix = Name::new(&format!("pad{}", copies.len() + 1));
-        let makes = w.body.values.add(Value { name: w.body.values[v].name.clone(), suffix, shape: to.clone() });
+        let makes = w.body.values.add(Value { name: w.body.values[v].name.clone(), suffix, shape: to.clone(), place: Place::default() });
         w.copies.push((v, makes));
         w.body.steps.push(Step::Pad { from: v, makes });
         makes
@@ -397,9 +420,14 @@ impl<'a> Divider<'a> {
             let message = format!("the layers of {function} have to give what they get, because each reads the result of the one before. They get {x} and give {y}");
             return self.fail(message, "");
         }
+        let body = &self.bodies.iter().find(|(f, _)| *f == id).expect("it was looked at above").1;
+        let uses = body.uses(args.len() + 1);
+        if self.plan.layers.is_some() && body.returned.index() <= args.len() {
+            return self.fail(format!("not supported yet: the layers of {function} give back one of their inputs, so no layer computes the result"), "");
+        }
         let makes = self.add(w, &s.outputs[0].name, after)?;
         w.stacks.insert(&s.outputs[0].name, (makes, layers));
-        w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, makes });
+        w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, uses, makes });
         Ok(())
     }
 }

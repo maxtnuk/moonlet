@@ -41,7 +41,7 @@ fn refused((cx, model): (Context, Flat)) -> String {
 #[test]
 fn whole_systems() {
     let all = placements(&root().join("tests/systems"));
-    assert_eq!(all.len(), 8);
+    assert_eq!(all.len(), 9);
     for p in all {
         let want = text(Path::new(&p.to_str().unwrap().replace(".place.moonlet", ".ir")));
         assert!(system(read(&p)).to_string() == want, "{}", p.display());
@@ -61,7 +61,7 @@ fn threads_change_nothing() {
         cx.placement = format!("place model on G:\n{lines}").parse().unwrap();
         cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\n", [2, 3, 4, 8, 16][r.below(5)]));
         if r.below(2) == 0 {
-            let both = ["node,chip: ffn\n  ffn → (chip·node)", "node,chip: ffn", "node: ffn\n  chip: kv", "node: kv\n  chip: ffn"][r.below(4)];
+            let both = ["node,chip: ffn\n  ffn → (chip·node)", "node,chip: ffn", "node: ffn\n  chip: kv", "node: kv\n  chip: ffn", "node: layer\n  chip: ffn", "chip: layer\n  node: hd"][r.below(6)];
             cx.placement = format!("place model on G:\n  {both}\n").parse().unwrap();
             cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\nlevel pod = node × {}  ib\n", 2 + r.below(3), 2 + r.below(2)));
         }
@@ -130,6 +130,10 @@ fn stops() {
     assert!(parts.contains("communication over the 4 devices of chip: links with bw=64 join parts of different sizes (2, 1, 1)"), "{parts}");
     let kinds = on("level node[1] = chip × 4  nvlink bw=64\n", "  chip: t\n");
     assert!(kinds.contains("node[1] has nvlink links and the others have pcie"), "{kinds}");
+    let (mut cx, model) = four_chips("g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n", "  node: layer\n");
+    cx.topology = topology(&format!("{two}edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod\n"));
+    let replaced = refused((cx, model));
+    assert!(replaced.contains("communication over the 2 devices of node: its links, ib, are replaced"), "{replaced}");
     let cases = [
         // softmax needs all of t
         ("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n".to_string(), "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4}, in 'y = softmax over t (x)'"),
@@ -143,8 +147,15 @@ fn stops() {
             "k",
             "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} ^ and give {t:8, h:4/chip}",
         ),
-        // the layers themselves
-        ("layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n".to_string(), "n", "not supported yet: dividing the layers of n"),
+        // divided layers, but all of them are read at once
+        ("layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n".to_string(), "n", "not supported yet: f: b is read as a whole, but the layers of n are divided"),
+        ("layer(x : {t:8, h:4}, w : {h}):\n  return x\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n".to_string(), "n", "the layers of layer give back one of their inputs"),
+        // the result of two groups of devices, and no layer to say where it is computed
+        (
+            "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n".to_string(),
+            "n",
+            "f: the placement does not say which devices compute",
+        ),
     ];
     for (model, axis, want) in cases {
         let why = refused(four_chips(&model, &format!("  chip: {axis}\n")));
@@ -209,6 +220,67 @@ fn layers() {
     let both = model.replace("return z", "return softmax(w, over=n)");
     let why = refused(four_chips(&both, "  chip: t\n"));
     assert!(why.contains("w is read by the layers one by one, and also as a whole"), "{why}");
+}
+
+/// Layers on different devices: what comes before, between and after them, and what several of them read.
+#[test]
+fn divided_layers() {
+    let model = "layer(x : {t:8, h:4}, w : {h}, s : {h}):\n  a = x * w\n  return a * s\n\nf(x : {t:8, h:4}, w : {n:3, h}, c : {h}, o : {h}):\n  first = silu(x)\n  s = silu(c)\n  y = repeat layer over n (first ; w, s)\n  return y * o\n";
+    let program = |model: &str, levels: &str, lines: &str| {
+        let (mut cx, model) = four_chips(model, lines);
+        cx.topology = topology(&format!("level chip device\n{levels}"));
+        system((cx, model)).to_string().split("program\n").nth(1).unwrap().to_string()
+    };
+    let two = "level node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+    let want = "  chip:ld1: load x ← ext → x : {t:8/chip, h:4} ^node @node:0
+  chip:ld1@0: load w@0 ← ext → w@0 : {h:4} ^ @node:0
+  chip:ld1@1: load w@1 ← ext → w@1 : {h:4} ^ @node:1
+  chip:ld1@2: load w@2 ← ext → w@2 : {h:4} ^ @node:1
+  chip:ld2: load c ← ext → c : {h:4} ^
+  chip:ld3: load o ← ext → o : {h:4} ^ @node:1
+";
+    let s = program(model, two, "  node: n (1·2)\n  chip: t\n");
+    assert!(s.starts_with(want), "{s}");
+    let lines = |s: &str, what: &str| s.lines().filter(|l| l.contains(what)).map(|l| l.trim().to_string()).collect::<Vec<_>>();
+    // all layers read s, so every device computes it
+    assert_eq!(lines(&s, ": silu c"), ["chip:e2: silu c[h] → s : {h:4} ^  after(chip:ld2)"]);
+    assert_eq!(lines(&s, ": send"), ["ib:sd1@0: send layer@0 group=node from=0 to=1 → layer@0.to1 : {t:8/chip, h:4} ^node @node:1  after(chip:e2@0)"]);
+    assert_eq!(lines(&s, "mul layer@0"), ["chip:e1@1: mul layer@0.to1[t/chip, h], w@1[h] → a@1 : {t:8/chip, h:4} ^node @node:1  after(ib:sd1@0, chip:ld1@1)"]);
+    // only the last devices return something
+    assert_eq!(lines(&s, "all_gather").len(), 1);
+    assert!(lines(&s, "all_gather")[0].contains("^ @node:1"), "{s}");
+
+    // over two levels: the link is that of the outermost level that changes
+    let s = program(&model.replace("n:3", "n:5"), two, "  node,chip: n (2·1·1·1)\n");
+    let sends: Vec<String> = lines(&s, ": send").iter().map(|l| l.split(" →").next().unwrap().to_string()).collect();
+    assert_eq!(sends, ["nvswitch:sd1@1: send layer@1 group=chip from=0 to=1", "ib:sd2@2: send layer@2 group=node·chip from=0·1 to=1·0", "nvswitch:sd3@3: send layer@3 group=chip from=0 to=1"]);
+
+    // the devices of one level divided among layers and an axis
+    let s = program(&model.replace("n:3", "n:2"), "level node = chip × 6  nvswitch bw=900\n", "  chip: (n:2 · t:3)\n");
+    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9{0}/chip⟨3⟩, h:4} ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
+}
+
+/// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.
+#[test]
+fn divided_layers_that_are_written_out() {
+    let model = "layer(x : {t:8, h:4}, z : {t, h}, w : {h}):\n  y = x * w\n  return y, z + y\n\nf(x : {t:8, h:4}, w : {n:4, h}):\n  y, z = repeat layer over n (x, x ; w)\n  return y + z\n";
+    let s = system(four_chips(model, "  chip: n (1·1·1·1)\n")).to_string();
+    for k in 1..4 {
+        assert_eq!(s.lines().filter(|l| l.contains(": send") && l.contains(&format!("from={} to={k}", k - 1))).count(), 2, "{s}");
+        assert!(s.lines().any(|l| l.contains(&format!("load w_l{k} ")) && l.ends_with(&format!("@chip:{k}"))), "{s}");
+    }
+}
+
+/// Another axis with layers, which is not divided: each repeat is where its layers of the divided axis need it.
+#[test]
+fn layers_of_two_axes() {
+    let functions = ["enc", "layer", "dec"].map(|n| format!("{n}(x : {{t:8, h:4}}, w : {{h}}):\n  return x * w\n\n")).concat();
+    let model = functions + "f(x : {t:8, h:4}, a : {m:3, h}, b : {n:4, h}, c : {m, h}):\n  y = repeat enc over m (x ; a)\n  z = repeat layer over n (y ; b)\n  return repeat dec over m (z ; c)\n";
+    let s = system(four_chips(&model, "  chip: n\n")).to_string();
+    for (name, k) in [("a@0", 0), ("a@2", 0), ("b@0", 0), ("b@3", 3), ("c@0", 3), ("c@2", 3)] {
+        assert!(s.lines().any(|l| l.contains(&format!("load {name} ")) && l.ends_with(&format!("@chip:{k}"))), "{name}: {s}");
+    }
+    assert_eq!(s.matches(": send").count(), 3, "{s}");
 }
 
 /// A pass of another crate: returns another value.
@@ -284,7 +356,7 @@ fn divided_text() {
     let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
     assert_eq!(done.ir.to_string(), text(&root().join("tests/systems/product-hidden.divided")));
     // with the reasons for the order of the communication, for its stages and for the padding
-    for name in ["padded", "stages"] {
+    for name in ["pipeline", "padded", "stages"] {
         let (cx, model) = read(&root().join(format!("tests/systems/{name}.place.moonlet")));
         let done = Pipeline::standard().run(&cx, model, Some("divide")).unwrap();
         assert_eq!(done.ir.to_string(), text(&root().join(format!("tests/systems/{name}.divided"))));

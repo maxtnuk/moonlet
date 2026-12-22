@@ -122,20 +122,7 @@ impl Plan {
     /// The group of devices that computes a layer, as one number for each digit of [`Blocks::over`]. `None` if layers are not divided or
     /// there is no such layer.
     pub fn group_of_layer(&self, layer: usize) -> Option<Vec<usize>> {
-        let l = self.layers.as_ref()?;
-        let mut end = 0;
-        let mut group = l.blocks.iter().position(|n| {
-            end += n;
-            layer < end
-        })?;
-        let mut numbers: Vec<usize> = l.digits.iter().rev().map(|d| {
-            let n = self.digits[*d].count;
-            let k = group % n;
-            group /= n;
-            k
-        }).collect();
-        numbers.reverse();
-        Some(numbers)
+        Some(self.numbers(self.group(layer)?).into_iter().map(|(_, k)| k).collect())
     }
 
     /// The inputs of a function and what every device needs of them. The layers are not in the types: an input with an entry for each

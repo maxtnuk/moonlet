@@ -2,7 +2,7 @@
 //!
 //! A [`Pipeline`] of passes makes a [`moonlet::System`] from a [`Flat`] program and a [`Context`]; see [`pass`]. [`bind`]
 //! only checks a [`Placement`] and gives a [`Plan`], which says for every axis over which parts of the topology it is divided, and
-//! with how much padding. That also works for placements that divide the layers, for which there is no IR yet.
+//! with how much padding, and which devices compute which layers.
 //!
 //! The compiler does what the placement says. It looks for no better one.
 //!
@@ -34,6 +34,7 @@
 mod bind;
 mod divide;
 mod divided;
+mod groups;
 mod jobs;
 mod links;
 mod lower;

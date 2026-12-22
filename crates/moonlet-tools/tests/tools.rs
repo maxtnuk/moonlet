@@ -124,9 +124,18 @@ fn placement_files() {
     for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
         assert_eq!(run(wrong).0, 2, "{wrong:?}");
     }
-    // divided layers: said, with exit code 1
+    // divided layers
     let (code, said) = run(&[place]);
-    assert!(code == 1 && said.contains("not supported yet: dividing the layers of layer"), "{said}");
+    assert!(code == 0 && said.contains("  ib:sd1@2: send mlp@2 group=node from=0 to=1 → mlp@2.to1 : "), "{said}");
+    // what cannot be compiled: said, with exit code 1
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compile-stops");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  return softmax(x, over=t)\n").unwrap();
+    std::fs::write(dir.join("f.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    let stops = dir.join("f.place.moonlet");
+    std::fs::write(&stops, "use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
+    let (code, said) = run(&[stops.to_str().unwrap()]);
+    assert!(code == 1 && said.contains("the placement does not fit softmax"), "{said}");
 
     // what is printed on the way does not change the result
     let (code, all) = run(&["--print-after", "all", "--times", "--threads", "4", one]);
