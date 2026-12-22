@@ -292,7 +292,9 @@ fn topo() -> Result<bool, String> {
             }
             Ok(t) => {
                 let g = t.graph()?;
-                let levels: Vec<_> = t.levels()?.levels.iter().map(|l| format!("{} {} {}", l.name, l.count, l.link)).collect();
+                // the levels of the graph are in the same order, and have the shape
+                let shapes = g.levels.iter().map(|l| l.shape.word().map_or(String::new(), |w| format!(" {w}")));
+                let levels: Vec<_> = t.levels()?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
                 let bins: Vec<_> = g.binaries().iter().map(|b| b.to_string()).collect();
                 println!("{file}: {} elements, {} links, levels: {}; binaries: {}", g.elements.len(), g.edges.len(), levels.join(", "), bins.join(" "));
                 print!("{t}");
