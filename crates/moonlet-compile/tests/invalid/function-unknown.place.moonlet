@@ -1,0 +1,4 @@
+use ../models/llama.logical.moonlet
+use ../models/three.topo.moonlet
+place modle on G:
+  chip: kv

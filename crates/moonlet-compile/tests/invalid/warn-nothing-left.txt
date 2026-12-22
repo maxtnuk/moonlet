@@ -1,0 +1,3 @@
+warn-nothing-left.place.moonlet:4:15: warning: no devices are left for g, so it is not divided
+  | chip: (kv · g)
+  |             ^

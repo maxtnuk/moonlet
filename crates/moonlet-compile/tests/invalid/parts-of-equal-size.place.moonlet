@@ -1,0 +1,4 @@
+use ../models/llama.logical.moonlet
+use ../models/four.topo.moonlet
+place model on G:
+  chip: (kv:2 · g:2)

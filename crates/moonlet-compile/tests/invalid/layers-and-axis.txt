@@ -1,0 +1,4 @@
+layers-and-axis.place.moonlet:5:9: ffn is divided over the same devices as the layers of layer
+  | node: ffn
+  |       ^
+  help: every layer is only on some of these devices, so they cannot hold pieces of the same value

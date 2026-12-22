@@ -1,0 +1,4 @@
+one-value-two-axes.place.moonlet:5:9: layers.up has the axes hidden and ffn, and both are divided over the same devices
+  | chip: ffn
+  |       ^
+  help: divide the devices among them, as in chip: (hidden · ffn)

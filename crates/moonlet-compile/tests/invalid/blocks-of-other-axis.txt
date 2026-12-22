@@ -1,0 +1,4 @@
+blocks-of-other-axis.place.moonlet:4:9: ffn is not an axis of layers, so its pieces have to be equal
+  | node: ffn (16·8·8)
+  |       ^
+  help: write node: ffn

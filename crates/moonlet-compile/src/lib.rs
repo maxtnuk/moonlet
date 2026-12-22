@@ -1,0 +1,48 @@
+//! From a logical program, a topology and a placement to a system IR file.
+//!
+//! **It does not write IR yet.** So far it reads placements ([`Placement`]) and fits them to a program and a topology:
+//! [`bind`] checks everything and gives a [`Plan`], which says for every axis over which parts of the topology it is divided,
+//! and with how much padding.
+//!
+//! The compiler does what the placement says. It looks for no better one.
+//!
+//! ```
+//! use moonlet_compile::{bind, Placement};
+//!
+//! let logical = "f(x : {tok:8, hidden:4}, w : {hidden, ffn:15}):\n  return x *[hidden] w\n";
+//! let topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
+//! let place = "place f on G:\n  chip: ffn\n";
+//!
+//! let logical = moonlet_logical::File::parse(logical).unwrap();
+//! let (flat, _) = moonlet_logical::flatten(&logical, Default::default()).unwrap();
+//! let topology = moonlet::Topology::parse("node.topo.moonlet", topology).unwrap();
+//! let placement = Placement::parse(place).unwrap();
+//! assert_eq!(placement.to_string(), place);
+//!
+//! let (plan, warnings) = bind(&placement, &flat, &topology).unwrap();
+//! assert!(warnings.is_empty());
+//! assert_eq!(plan.axes()[0].to_string(), "ffn:15▹16{0}/chip");
+//! assert_eq!(plan.inputs("f").unwrap()[1].1.to_string(), "{hidden:4, ffn:15▹16{0}/chip}");
+//! ```
+//!
+//! # Rules of this crate
+//! - Things are pointed to by number, and one table owns each kind. Entries are only added. The numbers stay inside of this
+//!   crate; its types have no lifetimes and give names.
+//! - Inputs are not changed, there is no global state, and all public types are `Send` and `Sync`.
+//! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too.
+
+mod bind;
+mod parse;
+pub mod placement;
+mod plan;
+mod table;
+
+pub use bind::bind;
+pub use moonlet_logical::{Problem, MAX_PROBLEMS};
+pub use placement::Placement;
+pub use plan::{Blocks, Plan};
+
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

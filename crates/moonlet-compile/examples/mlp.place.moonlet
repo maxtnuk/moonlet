@@ -1,0 +1,6 @@
+use mlp.logical.moonlet
+use two-nodes.topo.moonlet
+
+place model on G:
+  node: layer  # the first node computes layers 0 to 2
+  chip: (hidden:2 · ffn)

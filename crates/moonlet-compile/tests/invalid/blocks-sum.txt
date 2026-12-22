@@ -1,0 +1,3 @@
+blocks-sum.place.moonlet:4:9: these are 7 layers, but layer has 6
+  | node: layer (3·2·2)
+  |       ^

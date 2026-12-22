@@ -1,0 +1,4 @@
+input-computed.place.moonlet:4:9: h is computed. Only inputs can be divided one by one
+  | chip: h.hidden
+  |       ^
+  help: computed values are divided like the inputs they are made of

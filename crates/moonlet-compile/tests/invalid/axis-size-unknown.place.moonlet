@@ -1,0 +1,4 @@
+use ../models/llama.logical.moonlet
+use ../models/three.topo.moonlet
+place model on G:
+  chip: free

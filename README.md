@@ -82,6 +82,7 @@ examples/matmul-2-chips-broken.ir: 4 instructions, 2 violations, 0 notes
 | `moonlet check` | check system IR files |
 | `moonlet topo` | print a topology file in canonical form, with its levels and binaries |
 | `moonlet logical` | check a model written as functions, before it is placed on devices, and print it with one computation per line ([README](crates/moonlet-logical/README.md)) |
+| `moonlet compile --check` | check how a model is divided over devices ([README](crates/moonlet-compile/README.md)); writing the system file is not possible yet |
 | `moonlet split`, `moonlet join` | write one program per device, and check that such programs join back to the system file |
 | `moonlet build` | make an executable from each such program |
 | `moonlet run` | run such programs, one process per device, or one device alone |
@@ -496,9 +497,10 @@ moonlet           types, parser, printer, topology, verifier; uses winnow
                   │
                   ▼
                moonlet-logical   the model before it is placed: reads, checks and flattens it; uses winnow
+               moonlet-compile   how it is divided over devices; also uses moonlet and moonlet-logical
 ```
 
-Arrows point to the crate that is depended on. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. `moonlet` and `moonlet-logical` know nothing about the others or each other: the program that places a logical file on devices and gives the IR is not part of this repository yet. Nothing should depend on `moonlet-tools`.
+Arrows point to the crate that is depended on. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. `moonlet` and `moonlet-logical` know nothing about the others or each other: `moonlet-compile` joins them. It checks a placement, but cannot write IR yet. Nothing should depend on `moonlet-tools`.
 
 To add a crate:
 

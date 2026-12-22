@@ -18,4 +18,5 @@ moonlet-cpu = { path = "crates/moonlet-cpu", version = "0.1.0" }
 moonlet-tcp = { path = "crates/moonlet-tcp", version = "0.1.0" }
 moonlet-device = { path = "crates/moonlet-device", version = "0.1.0" }
 moonlet-logical = { path = "crates/moonlet-logical", version = "0.1.0" }
+moonlet-compile = { path = "crates/moonlet-compile", version = "0.1.0" }
 moonlet-codegen = { path = "crates/moonlet-codegen", version = "0.1.0" }

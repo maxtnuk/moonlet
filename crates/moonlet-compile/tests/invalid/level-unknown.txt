@@ -1,0 +1,7 @@
+level-unknown.place.moonlet:4:3: the topology has no level chips to divide something over. It has pod (2), node (3), chip (8)
+  | chips: kv
+  | ^
+  help: did you mean chip?
+level-unknown.place.moonlet:5:3: the topology has no level rack to divide something over. It has pod (2), node (3), chip (8)
+  | rack: ffn
+  | ^

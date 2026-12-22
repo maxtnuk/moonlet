@@ -1,0 +1,3 @@
+pieces-too-many.place.moonlet:4:10: g has only 4 entries, which is less than 8
+  | chip: (g:8 · kv)
+  |        ^

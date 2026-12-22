@@ -1,0 +1,4 @@
+use-one.place.moonlet:1:1: there is no line 'use <name>.topo.moonlet'
+  | use ../models/llama.logical.moonlet
+  | ^
+  help: write both use lines, or none

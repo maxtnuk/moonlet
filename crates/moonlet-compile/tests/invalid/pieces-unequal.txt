@@ -1,0 +1,9 @@
+pieces-unequal.place.moonlet:4:15: 2 pieces of kv do not fit node,chip: the 3 node would have to be cut where they cannot be
+  | node,chip: (kv:2 · g · ffn)
+  |             ^
+pieces-unequal.place.moonlet:4:22: 4 pieces of g do not fit node,chip: the 8 chip would have to be cut where they cannot be
+  | node,chip: (kv:2 · g · ffn)
+  |                    ^
+pieces-unequal.place.moonlet:4:26: 3 pieces of ffn do not fit node,chip: the 8 chip would have to be cut where they cannot be
+  | node,chip: (kv:2 · g · ffn)
+  |                        ^

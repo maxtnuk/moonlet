@@ -87,3 +87,30 @@ fn logical_files() {
     assert_eq!(run(&["tests/invalid/unused.moonlet"]).0, 0);
     assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
 }
+
+/// The README of `moonlet-compile` shows what the command says.
+#[test]
+fn placement_files() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet-compile");
+    let run = |args: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
+    };
+    let (path, place) = (root.join("README.md"), "examples/mlp.place.moonlet");
+    let mut readme = text(&path);
+    for (file, code) in [(place, 0), ("tests/invalid/many.place.moonlet", 1)] {
+        let head = format!("```console\n$ moonlet compile --check {file}\n");
+        let start = readme.find(&head).unwrap() + head.len();
+        let end = start + readme[start..].find("```").unwrap();
+        let (status, said) = run(&["--check", file]);
+        assert_eq!(status, code);
+        if std::env::var_os("BLESS").is_some() {
+            readme.replace_range(start..end, &said);
+            std::fs::write(&path, &readme).unwrap();
+        } else {
+            assert_eq!(readme[start..end], said);
+        }
+    }
+    assert!(readme.contains(&format!("```text\n{}```", text(&root.join(place)))));
+    assert_eq!((run(&[]).0, run(&["--chek", place]).0, run(&["--check", "missing"]).0), (2, 2, 2));
+}

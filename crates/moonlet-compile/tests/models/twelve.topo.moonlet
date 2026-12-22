@@ -1,0 +1,2 @@
+level chip device
+level node = chip × 12  nvswitch bw=900

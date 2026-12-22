@@ -1,0 +1,4 @@
+input-list.place.moonlet:4:12: only the axes of single inputs, such as x.ffn, can stand in a list
+  | chip: ffn, head.vocab
+  |          ^
+  help: write a line for each axis

@@ -1,0 +1,37 @@
+syntax.place.moonlet:4:8: expected ':', found 'kv'
+  | chip kv
+  |      ^
+syntax.place.moonlet:5:8: expected an axis, found the end of the line
+  | chip:
+  |      ^
+syntax.place.moonlet:6:12: expected ')', found ', g)'
+  | chip: (kv, g)
+  |          ^
+  help: parts in parentheses have · between them
+syntax.place.moonlet:7:13: expected ')', found '* g)'
+  | chip: (kv * g)
+  |           ^
+  help: the sign between the parts is ·
+syntax.place.moonlet:8:11: expected the end of the line, found ':4'
+  | chip: kv:4
+  |         ^
+syntax.place.moonlet:9:13: a size has to be at least 1
+  | chip: (kv:0)
+  |           ^
+syntax.place.moonlet:10:13: this number is too large
+  | chip: (kv:99999999999999999999999)
+  |           ^
+syntax.place.moonlet:11:6: expected ':', found '-> (chip·node)'
+  | kv -> (chip·node)
+  |    ^
+  help: the arrow is written →
+syntax.place.moonlet:12:9: nothing in a logical file can have this name
+  | chip: return
+  |       ^
+  help: it is a word of the grammar, or too long
+syntax.place.moonlet:13:8: expected ':', found 'chip: ffn'
+  | node chip: ffn
+  |      ^
+syntax.place.moonlet:14:13: expected a number, found 'x)'
+  | chip: (kv:x)
+  |           ^

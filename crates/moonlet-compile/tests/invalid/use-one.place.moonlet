@@ -1,0 +1,3 @@
+use ../models/llama.logical.moonlet
+place model on G:
+  chip: kv

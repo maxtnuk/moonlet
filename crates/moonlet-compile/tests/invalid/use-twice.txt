@@ -1,0 +1,3 @@
+use-twice.place.moonlet:3:5: there are two use lines with a topology
+  | use ../models/three.topo.moonlet
+  |     ^

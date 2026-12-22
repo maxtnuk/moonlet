@@ -1,0 +1,20 @@
+dim tok:8, hidden:16, kv:8, g:4, hd:4, ffn:32, vocab:32, layer:6, free:n
+
+params Block:
+  q     : {hidden, kv, g, hd}
+  k, v  : {hidden, kv, hd}
+  o     : {kv, g, hd, hidden}
+  up    : {hidden, ffn}
+  down  : {ffn, hidden}
+
+block(x : {tok, hidden}, p : Block):
+  q = x *[hidden] p.q
+  k = rename(x *[hidden] p.k, tok -> t)
+  v = rename(x *[hidden] p.v, tok -> t)
+  scores = softmax(q *[hd] k, over=t)
+  x = x + (scores *[t] v) *[kv, g, hd] p.o
+  return x + silu(x *[hidden] p.up) *[ffn] p.down
+
+model(ids : {tok}, embed : {vocab, hidden}, layers : Block over layer, head : {hidden, vocab}, bias : {free, tok}):
+  h = repeat block over layer (embed[vocab=ids] ; layers)
+  return h *[hidden] head, bias

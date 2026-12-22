@@ -1,0 +1,3 @@
+head-wrong.place.moonlet:3:13: expected 'on', found 'G:'
+  | place model G:
+  |             ^

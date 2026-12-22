@@ -4,6 +4,7 @@
 //! moonlet check <system file> …
 //! moonlet topo <.topo file> …
 //! moonlet logical [--format] <logical file>
+//! moonlet compile --check <placement>
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -16,6 +17,7 @@
 //! check: tests that the text prints back unchanged, and applies the rules of `SPEC.md`. The last line is JSON.
 //! topo: prints the canonical form, the levels and the binaries of each `.topo` file.
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
+//! compile: with `--check`, reads a placement and the logical file and topology that it names, and prints how every axis is divided. It cannot write a system file yet.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -28,6 +30,7 @@
 //! Exit code 1 if a rule is broken or a text cannot be read; 2 for wrong usage or file errors.
 
 mod compare;
+mod compile;
 mod given;
 mod logical;
 mod run;
@@ -44,6 +47,7 @@ const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet topo <.topo file> …
   moonlet logical [--format] <logical file>
+  moonlet compile --check <placement>
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -285,6 +289,7 @@ fn topo() -> Result<bool, String> {
 
 fn main() {
     let r = match std::env::args().nth(1).as_deref() {
+        Some("compile") => compile::run(),
         Some("split") => split(),
         Some("join") => join(),
         Some("build") => build(),

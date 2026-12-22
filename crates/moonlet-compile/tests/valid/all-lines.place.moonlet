@@ -1,0 +1,11 @@
+# every kind of line
+use ../models/llama.logical.moonlet  # the model
+use ../models/three.topo.moonlet
+# before the head
+place model on G:  # after the head
+  # before a line
+  pod: layer (4·2)
+  chip: (kv:4 · g)
+  node,chip: layers.up.ffn, layers.down.ffn
+  chip: vocab  # an order
+# at the end
