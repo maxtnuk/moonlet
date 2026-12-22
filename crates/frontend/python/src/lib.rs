@@ -27,6 +27,8 @@ mod _native {
     use super::{Operation, Place};
     #[pymodule_export]
     use super::Problem;
+    use moonlet::{ParseError, Topology};
+    use moonlet_compile::{Context, Failure, Pipeline, Placement};
     use moonlet_logical::syntax::{MAX_NAME, RESERVED};
     use moonlet_logical::{Decimal, File, Options, Pos, ops};
     use pyo3::exceptions::PyRuntimeError;
@@ -75,6 +77,56 @@ mod _native {
             Ok(file) => (Some(file.to_string()), vec![]),
             Err(errors) => (None, values(errors, text)),
         })
+    }
+
+    /// A mistake in a topology, with the place that it names: a word, a whole line, or none.
+    fn in_topology(e: ParseError, text: &str) -> Problem {
+        let line = e.line.checked_sub(1).and_then(|n| text.lines().nth(n)).unwrap_or("");
+        let code = line.split('#').next().unwrap_or("").trim_end();
+        let word = |from: usize| line.chars().skip(from).take_while(|c| c.is_alphanumeric() || *c == '_').count().max(1);
+        let place = match (e.line, e.column) {
+            (0, _) => None,
+            (n, 0) => {
+                let indent = code.chars().take_while(|c| c.is_whitespace()).count();
+                Some((n, indent + 1, (code.chars().count() - indent).max(1)))
+            }
+            (n, column) => Some((n, column, word(column - 1))),
+        };
+        Problem { warning: false, message: e.reason, place, help: vec![], calls: vec![] }
+    }
+
+    /// Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
+    /// mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of
+    /// them stand with the placement.
+    ///
+    /// The `use` lines of the placement are not followed.
+    #[pyfunction]
+    #[allow(clippy::type_complexity)]
+    fn compile(py: Python, model: &str, topology: &str, placement: &str) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>)> {
+        let done = work(py, || {
+            let (mut in_model, mut on_devices, mut in_placement) = (vec![], vec![], vec![]);
+            // all three are read before the first mistake stops anything
+            let flat = File::parse(model).and_then(|f| moonlet_logical::flatten(&f, Options::default())).map_err(|e| in_model = values(e, model));
+            let devices = Topology::parse("", topology).map_err(|e| on_devices.push(in_topology(e, topology)));
+            let placed = Placement::parse(placement).map_err(|e| in_placement = values(e, placement));
+            let (Ok((flat, warnings)), Ok(devices), Ok(placed)) = (flat, devices, placed) else {
+                return Ok((None, in_model, on_devices, in_placement));
+            };
+            in_model = values(warnings, model);
+            let system = match Pipeline::standard().run(&Context::new(placed, devices), flat, None) {
+                Ok(done) => {
+                    in_placement = values(done.warnings, placement);
+                    Some(done.ir.to_string())
+                }
+                Err(Failure::Problems { problems, .. }) => {
+                    in_placement = values(problems, placement);
+                    None
+                }
+                Err(other) => return Err(other.to_string()),
+            };
+            Ok((system, in_model, on_devices, in_placement))
+        })?;
+        done.map_err(PyRuntimeError::new_err)
     }
 
     /// The operations that a program can call by name: the name, the argument for the axis to work along, the one for
