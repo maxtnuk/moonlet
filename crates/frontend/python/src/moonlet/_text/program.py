@@ -1,4 +1,4 @@
-"""A finished model: its text, and checking it."""
+"""A finished model: its text, checking it, and compiling it."""
 
 import os
 import re
@@ -11,6 +11,7 @@ from ..errors import ModelError, Place, Problem
 from .components import Document
 from .page import Page
 from .render import render
+from .system import Given, System
 
 
 @dataclass(frozen=True, eq=False)
@@ -53,6 +54,21 @@ class Model:
     def flat(self) -> str:
         """The program with one computation in each line."""
         return self._flatten()[0]
+
+    def compile(self, topology: str | os.PathLike[str], placement: str | os.PathLike[str] | None = None) -> System:
+        """Makes a program for all devices of the topology, divided as the placement says.
+
+        A `Path` is a file, a `str` is the text itself. Without a placement, nothing is divided: every device computes
+        everything. The `use` lines of a placement are not followed, because its model and topology are given here.
+        Mistakes raise `ModelError`, those in the topology and the placement with their own lines."""
+        devices = Given.of(topology, "topology")
+        placed = Given(None, f"place {self.name} on G:\n") if placement is None else Given.of(placement, "placement")
+        text, *found = _native.compile(self.text, devices.text, placed.text)
+        in_model, on_devices, in_placement = found
+        problems = (*map(self._problem, in_model), *map(devices.problem, on_devices), *map(placed.problem, in_placement))
+        if text is None:
+            raise ModelError(p for p in problems if not p.warning)
+        return System(text, problems)
 
     def _flatten(self) -> tuple[str, tuple[Problem, ...]]:
         flat, found = _native.flatten(self.text)

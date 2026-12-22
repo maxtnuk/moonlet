@@ -115,6 +115,8 @@ dependencies = [
 name = "moonlet-python"
 version = "0.1.0"
 dependencies = [
+ "moonlet",
+ "moonlet-compile",
  "moonlet-logical",
  "pyo3",
 ]

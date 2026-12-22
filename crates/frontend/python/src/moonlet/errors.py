@@ -1,4 +1,4 @@
-"""What a user is told about mistakes: the message, the place in the Python file with a mark under it, and help."""
+"""What a user is told about mistakes: the message, the place in the file with a mark under it, and help."""
 
 import ast
 import difflib
@@ -11,7 +11,7 @@ __all__ = ["ModelError", "Place", "Problem"]
 
 @dataclass(frozen=True)
 class Place:
-    """A part of a Python file."""
+    """A part of a Python file, a topology or a placement."""
 
     file: str
     line: int
@@ -73,7 +73,7 @@ class Problem:
 
 
 class ModelError(Exception):
-    """The model cannot be read, or has mistakes. All that were found are in `problems`."""
+    """The model, or what it is compiled with, cannot be read or has mistakes. All that were found are in `problems`."""
 
     def __init__(self, problems: Iterable[Problem]) -> None:
         self.problems = tuple(problems)

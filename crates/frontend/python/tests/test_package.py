@@ -15,7 +15,7 @@ ROOT = Path(__file__).parents[1]
 def test_readme():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.DOTALL)
-    for name, kind in [("mlp", 0), ("mistakes", None)]:
+    for name, kind in [("mlp", 0), ("two_chips", None), ("mistakes", None)]:
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
         assert ("python", code) in blocks if kind is None else blocks[kind] == ("python", code)
     shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
