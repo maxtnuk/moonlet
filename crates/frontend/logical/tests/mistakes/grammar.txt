@@ -27,13 +27,34 @@ g(x):
 
 --- another file, with use
 use layers.moonlet
-#   ^ expected '(', found 'layers.moonlet'
-#   help: a model is one file, so there is no way to import another one
+#^ there are no use lines: a model is one file
+#help: write the functions and params of the other file here
 
 --- another file, with import
 import layers
-#      ^ expected '(', found 'layers'
-#      help: a model is one file, so there is no way to import another one
+#^ there are no import lines: a model is one file
+#help: write the functions and params of the other file here
+
+--- another file, in quotes
+include "layers.moonlet"
+#^ there are no include lines: a model is one file
+#help: write the functions and params of the other file here
+f(x : {tok}):
+  return x
+
+--- a function that is called use, with another mistake
+use (x : {tok} y : {tok}):
+#              ^ expected ')', found 'y : {tok}):'
+  return x - y
+#          ^ expected the end of the line, found '- y'
+#          help: there is no subtraction, division or constant yet
+
+--- a value that is called from, with another mistake
+f(x : {tok}):
+  from = x / x
+#          ^ expected the end of the line, found '/ x'
+#          help: there is no subtraction, division or constant yet
+  return from
 
 --- a function that begins with def
 def net(x):
@@ -51,9 +72,58 @@ g(over : {tok}):
 
 --- a name that begins with a digit
 h(x : {tok}, 2nd : {tok}):
-#            ^ expected the name of an input, found '2nd : {tok}):'
-#            help: there are no constants yet; a name cannot start with a digit
+#            ^ '2nd' cannot be a name, because it begins with a digit
+#            help: a name begins with a letter or _
   return x
+
+--- names that begin with a digit, everywhere
+params 2P:
+#      ^ '2P' cannot be a name, because it begins with a digit
+#      help: a name begins with a letter or _
+  2w : {2t:8}
+# ^ '2w' cannot be a name, because it begins with a digit
+# help: a name begins with a letter or _
+2f(x : {tok}, p : P):
+#^ '2f' cannot be a name, because it begins with a digit
+#help: a name begins with a letter or _
+  2y = x
+# ^ '2y' cannot be a name, because it begins with a digit
+# help: a name begins with a letter or _
+  y = x + 2x
+#         ^ '2x' cannot be a name, because it begins with a digit
+#         help: a name begins with a letter or _
+  y = softmax(x, over=2t)
+#                     ^ '2t' is not a number, and it cannot be a name, because it begins with a digit
+#                     help: a name begins with a letter or _
+  y = rename(x, tok -> 2t)
+#                      ^ '2t' cannot be a name, because it begins with a digit
+#                      help: a name begins with a letter or _
+  y = x[tok=2nd]
+#           ^ '2nd' cannot be a name, because it begins with a digit
+#           help: a name begins with a letter or _
+  return p.2w
+#          ^ '2w' cannot be a name, because it begins with a digit
+#          help: a name begins with a letter or _
+
+--- a number as a value
+f(x : {tok}):
+  y = x * 2
+#         ^ expected a value to multiply by, found '2'
+#         help: a number cannot stand here, because there are no constants yet
+  y = 0.5 * x
+#     ^ expected a value, found '0.5 * x'
+#     help: a number cannot stand here, because there are no constants yet
+  return x + 1
+#            ^ expected a value to add, found '1'
+#            help: a number cannot stand here, because there are no constants yet
+
+--- a number as a name
+f(x : {2:8}):
+#      ^ expected an axis, found '2:8}):'
+#      help: a number cannot stand here, because there are no constants yet
+  return rmsnorm(x, over=tok, eps=1e-5x)
+#                                 ^ expected a number that is at least 0, such as 1e-5 or 0.5, found '1e-5x'
+#                                 help: a number is written like 1e-5 or 0.5
 
 --- a line that is indented, but below nothing
   dim tok:8
@@ -89,3 +159,21 @@ f(x):
 f(x):
   return rename(x, tok -> t where same doc(tok, hidden))
 #                                 ^ this condition can only be written same doc(tok, t), and only once
+
+--- a number before what is selected
+f(x : {tok, hidden}, ids : {ffn:3}):
+  a = x[2ids]
+#       ^ '2ids' cannot be a name, because it begins with a digit
+#       help: a name begins with a letter or _
+  b = x[2 ids]
+#       ^ expected what to select, as [axis=number] or [axis=value], found '2 ids]'
+#       help: a number cannot stand here, because there are no constants yet
+  c = x[2]
+#       ^ expected what to select, as [axis=number] or [axis=value], found '2]'
+#       help: a number cannot stand here, because there are no constants yet
+  d = x[tok=2ids]
+#           ^ '2ids' cannot be a name, because it begins with a digit
+#           help: a name begins with a letter or _
+  e = x[tok=2 ids]
+#             ^ expected ']', found 'ids]'
+  return x[ids]

@@ -97,6 +97,12 @@ pub fn separated<'a, T>(i: &mut In<'a>, by: &'static str, mut item: impl FnMut(&
     Ok(all)
 }
 
+/// The beginning of a text, for a message.
+pub fn short(text: &str) -> String {
+    let s: String = text.chars().take_while(|c| *c != '\n').take(24).collect();
+    if s.len() < text.len() { s + "…" } else { s }
+}
+
 // ---------------- lines ----------------
 
 /// Reads all of `text[start..end]` with `item`. If a mistake has no help of its own, `guess` gives it from the text where
@@ -108,8 +114,7 @@ pub fn read<'a, T>(text: &'a str, start: usize, end: usize, mut item: impl FnMut
     done.map_err(|e| {
         let Ok(Fail { at, why }) = e.into_inner() else { unreachable!("input is never incomplete") };
         let rest = &text[at..end];
-        let found: String = rest.chars().take_while(|c| *c != '\n').take(24).collect();
-        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{found}{}'", if found.len() < rest.len() { "…" } else { "" }) };
+        let found = if rest.is_empty() { "the end of the line".to_string() } else { format!("'{}'", short(rest)) };
         let (message, help) = match why {
             Why::Unnamed => (format!("unexpected {found}"), ""),
             // what has to be written like this is quoted, and a description is not
