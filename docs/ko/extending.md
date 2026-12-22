@@ -230,7 +230,7 @@ crate 를 더하는 법:
 
 1. `crates/<묶음>/<이름>/` 을 만들고 패키지 이름을 `moonlet-<이름>` 으로 한다. 네 묶음 안의 것은 모두 workspace 에 든다.
 2. 그 `Cargo.toml` 에서 공통 칸을 물려받고 (`version.workspace = true`, `edition`, `rust-version`, `license`, `publish` 도 같게), `moonlet.workspace = true` 로 core 에 의존한다.
-3. `LICENSE` 를 복사해 넣는다. 그래야 포장한 crate 에 들어간다.
+3. `LICENSE` 를 복사해 넣는다. 그래야 포장한 crate 에 들어간다. 짧은 `README.md` 도 하나 준다.
 
 바깥 라이브러리는 parser 의 `winnow`, 컴파일러의 스레드에 쓰는 `rayon`, Python 패키지의 `pyo3` 다.
 

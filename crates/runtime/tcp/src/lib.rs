@@ -34,6 +34,11 @@ mod meet;
 
 pub use meet::{join, Host, Run};
 
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 use frame::{Fault, Head, Kind};
 use moonlet::InstrRef;
 use moonlet_runtime::npy::{from_bytes, to_bytes};

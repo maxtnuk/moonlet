@@ -1,7 +1,7 @@
 [package]
 name = "moonlet-runtime"
 description = "Runs one device program of Moonlet: the executor, and the interfaces for device kinds and transports"
-readme = "../../../README.md"
+readme = "README.md"
 keywords = ["ir", "compiler", "tensor", "distributed", "runtime"]
 categories = ["science"]
 version.workspace = true

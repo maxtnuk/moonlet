@@ -23,3 +23,8 @@ pub use moonlet_runtime::{row, Call, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, Device, Program};
 pub use run::{piece, run, Folders, Others, Part, LISTENS, STOP_ON_EOF};
+
+/// Runs the Rust example of the README.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
