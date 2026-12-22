@@ -219,7 +219,7 @@ device 1: y → alone-built/y.device1.npy
 - **With `--device-program`**, the devices of that kind are the program named there, and all others are executables.
 - **An executable knows its system.** If it was built from another one, or for other devices, it stops with an error.
 - **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
-- **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled. The programs of all kinds are built, also those of a kind that `--device-program` replaces later, so an instruction that only another backend knows cannot be in the system ([more](#adding-an-instruction)).
+- **Fewer instructions than the interpreter knows** can be built so far: `matmul` of two matrices, `pad`, `trim`, and the communication. Others are listed before anything is compiled. The programs of all kinds are built, also those of a kind that `--device-program` replaces later, so an instruction that only another backend knows cannot be in the system ([more](#adding-an-instruction)).
 
 ## Adding an instruction
 
@@ -494,7 +494,7 @@ crates/
     device/   everything around the program: options, meeting, results
     tcp/      a transport: TCP on one computer
   backend/    computing on one kind of device
-    cpu/      a backend: matmul, pad, trim
+    cpu/      a backend: all compute instructions, as plain loops
     codegen/  device programs → Rust source and executables
   tools/      the command-line tools
 ```
@@ -518,8 +518,8 @@ Possible future crates are more backends and transports, or a bridge to MLIR. No
 This is an early version.
 
 - **The format may change** in any release. In particular, the line `split chip = chip⟨4⟩ × chip⟨2⟩`, for using one level as several digits, is a provisional proposal ([SPEC 1.3](SPEC.md)), several programs in one file ([SPEC 1.4](SPEC.md)) and `op` lines ([SPEC 1.5](SPEC.md)) are provisional first steps, and 13 questions are open ([SPEC 6](SPEC.md)).
-- **Running is a first step.** `moonlet run` and `moonlet build` work on one computer, on the CPU, with three compute instructions (`matmul` of two matrices, `pad`, `trim`) and `all_reduce`, `all_gather`, `send` and `move`. That is enough for `y = x · W` split in different ways, and for small pipelines; it is not enough for a transformer. Such small programs, on up to 18 devices, are all that has been run.
-- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. Executables were not faster than the interpreter in the only comparison so far: for two devices that multiply 1024 × 1024 matrices, five runs of each took 166–192 ms interpreted and 160–326 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
+- **Running is a first step.** `moonlet run` and `moonlet build` work on one computer, on the CPU. `moonlet run` knows all compute instructions ([what they compute](SPEC.md#33-compute-instructions-input-state--output-state)), but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`. `moonlet build` knows only three compute instructions: `matmul` of two matrices, `pad` and `trim`. Only small programs have been run, such as products, pipelines and a normalisation, on up to 18 devices; a transformer has not.
+- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 588–694 ms interpreted and 138–197 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **There is no backend for real hardware**, and executables are for the CPU too. Elements are always `f64`, because the IR does not say what an element is.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
 - **The program that generates this IR is not included**, so for now IR is written by hand or by your own code.

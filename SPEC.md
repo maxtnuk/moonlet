@@ -257,6 +257,25 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 
 A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`.
 
+**What they compute.** Axes are matched by name. An operand that does not have an axis has the same value everywhere along it.
+
+| Instruction | A cell of the result |
+|---|---|
+| matmul | the sum of a · b over the contract axes |
+| mul, add | a · b, a + b |
+| silu | x / (1 + exp(−x)) |
+| softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
+| rmsnorm over=a | x / √(mean of x² along a + 10⁻⁵) |
+| sumsq over=a | Σ x² along a |
+| rmsnorm_apply over=a n= | x / √(ss / n + 10⁻⁵) |
+| rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
+| rename, pad, trim | x; what `pad` adds is its `value` |
+| lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
+
+- **10⁻⁵ is provisional.** It keeps a line of zeros from being divided by 0. The text of a program does not show it, so a program that needs another number cannot say so yet.
+- **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
+- **Padded cells** of a result are 0, as its type says, also where the formula gives something else for 0, as `add` and `softmax` can. `moonlet-cpu` leaves padded cells out of the computation. The verifier does not check whether another backend does the same (1.5).
+
 PD4 asks for 0 because padded cells either enter a sum or are thrown away. Whether cells that are thrown away (`trim`, table lookup) must be 0 too is undecided (6.5).
 
 ### 3.4 Communication instructions

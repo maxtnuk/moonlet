@@ -155,8 +155,7 @@ fn systems_that_cannot_be_compared_are_not_run() {
         a.is(1, "not compared");
         assert!(a.json().contains(why), "{}", a.out);
     }
-    let silu = base.replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
-    let a = compare("silu", &base, &silu, &["--random", "1"]);
+    let a = compare("unknown", &base, &unknown_at_the_end(), &["--random", "1"]);
     a.is(1, "not compared");
     assert!(a.json().contains("the changed file did not run: device 0: 1 instructions cannot run"), "{}", a.out);
 }

@@ -121,6 +121,29 @@ fn devices_with_different_programs_send_and_receive() {
     }
 }
 
+/// y = rmsnorm(x) · w, where the 6 cells of `hidden` are padded to 8 and split over two levels, as the compiler writes it.
+#[test]
+fn a_norm_over_a_split_axis() {
+    let _g = alone();
+    let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.ir")).unwrap();
+    assert!(["sumsq", "rmsnorm_apply", "hidden:6▹8{0}/(node·chip)"].iter().all(|t| text.contains(t)));
+    for seed in [7, 42] {
+        let c = case("norm", &text, seed);
+        let (code, _, err) = moonlet(&c.args(&c.dir.join("out")));
+        assert_eq!((code, err.as_str()), (0, ""));
+        let y = npy::read(&c.dir.join("out/y.npy"), &[8, 6]).unwrap();
+        let [x, w] = ["x", "w"].map(|n| c.matrices.iter().find(|m| m.0 == n).unwrap().1.data());
+        for (tok, row) in x.chunks(6).enumerate() {
+            let mean = row.iter().map(|x| x * x).sum::<f64>() / 6.0;
+            for h in 0..6 {
+                let (got, want) = (y.data()[tok * 6 + h], row[h] * w[h] / (mean + 1e-5).sqrt());
+                assert!((got - want).abs() <= 1e-14, "seed {seed}, cell [{tok}, {h}]: {got} instead of {want}");
+            }
+        }
+        std::fs::remove_dir_all(&c.dir).unwrap();
+    }
+}
+
 /// The commands of the README, with the files that come with it.
 #[test]
 fn the_example_of_the_readme_runs() {
@@ -210,8 +233,7 @@ fn mistakes_are_found_before_anything_starts() {
     refused(&c, &["2 inputs cannot be used", "x.npy: the shape is [4, 8], the program needs [8, 4]", "W.npy: No such file"]);
 
     // the IR is right, but this backend cannot run it
-    let silu = text.replace("→ y : {tok:8, ffn:16} ^  after(chip:m1)\n", "→ y.a : {tok:8, ffn:16} ^  after(chip:m1)\n  chip:s1: silu y.a[tok, ffn] → y : {tok:8, ffn:16} ^  after(nvswitch:ar1)\n");
-    refused(&case("silu", &silu, 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:s1: silu: not implemented"]);
+    refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
 
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);
