@@ -52,7 +52,7 @@ fn invalid_falls_in_its_class() {
         }
     }
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!(seen, BTreeMap::from([("T".into(), 65), ("L".into(), 9), ("V".into(), 5), ("U".into(), 5)]));
+    assert_eq!(seen, BTreeMap::from([("T".into(), 68), ("L".into(), 10), ("V".into(), 5), ("U".into(), 5)]));
     assert_eq!(unreadable, ["f1-brace", "f1-wait-tail", "f2-op", "ag4-no-order", "ar3-op"]);
 }
 
@@ -151,6 +151,88 @@ fn order_of_instructions_does_not_matter() {
         s.program.instrs.reverse();
         assert_eq!(before, key(&s), "{}", r["name"]);
     }
+}
+
+/// Eight chips as 4 · 2 devices, and a partial sum over the digits `partial`. The groups of each stage are given.
+fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> BTreeSet<String> {
+    let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
+    let split = partial.replace(" +", "·").replace('+', "");
+    let split = if split.contains('·') { format!("({split})") } else { split };
+    let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}}{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} {partial}{rest}  after(chip:ld1)\n");
+    for (k, sets) in stages.iter().enumerate() {
+        let groups: String = sets.iter().map(|s| format!("{{{}}}", s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))).collect();
+        let tail = if k + 1 == stages.len() { "^".to_string() } else { format!("{partial}{rest}") };
+        let after = if k == 0 { "chip:m1".to_string() } else { format!("pcie:ar{k}") };
+        text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum → y{} : {{t:3}} {tail}  after({after})\n", k + 1, k + 1);
+    }
+    let s = System::parse("staged", &format!("{text}  return y{}\n", stages.len())).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    rules(&verify_system(&s).unwrap().violations)
+}
+
+/// Stages are accepted exactly if every device has the whole sum at the end, which is computed here with numbers.
+#[test]
+fn stages_are_right_if_the_sum_is() {
+    // at the start, device d has part d / per % parts of the sum
+    let cases = [("+chip⟨4⟩", " ^chip⟨2⟩", 2, 4), ("+chip⟨2⟩", " ^chip⟨4⟩", 1, 2), ("+chip⟨4⟩ +chip⟨2⟩", "", 1, 8)];
+    let mut seed = 7u64;
+    let mut below = |n: usize| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    for (partial, rest, per, parts) in cases {
+        let (mut good, mut bad) = (0, 0);
+        for _ in 0..600 {
+            let stages: Vec<Vec<Vec<usize>>> = (0..1 + below(3))
+                .map(|_| {
+                    let mut all: Vec<usize> = (0..8).collect();
+                    // half of the time any order, otherwise neighbours in one of the binary digits
+                    let step = [1, 2, 4][below(3)];
+                    if below(2) == 0 { (1..8).rev().for_each(|i| all.swap(i, below(i + 1))) } else { all.sort_by_key(|d| (d & !step, d & step)) }
+                    all.chunks([2, 2, 4, 8][below(4)]).map(<[_]>::to_vec).collect()
+                })
+                .collect();
+            // a number in which every part has a place of its own
+            let one = |k: usize| 1000u128.pow(k as u32);
+            let mut have: Vec<u128> = (0..8).map(|d| one(d / per % parts)).collect();
+            for sets in &stages {
+                let old = have.clone();
+                sets.iter().for_each(|s| s.iter().for_each(|d| have[*d] = s.iter().map(|e| old[*e]).sum()));
+            }
+            let right = have.iter().all(|h| *h == (0..parts).map(one).sum());
+            let found = staged(partial, rest, &stages);
+            let rule = if rest.is_empty() { "AR5" } else { "L9" };
+            assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from([rule.to_string()]) }, "{partial}: {stages:?}");
+            *if right { &mut good } else { &mut bad } += 1;
+        }
+        assert!(good > 5 && bad > 300, "{partial}: {good} right, {bad} wrong");
+    }
+}
+
+/// Devices that do not hold a value have no part of it.
+#[test]
+fn stages_with_an_owner() {
+    let own = " @chip⟨2⟩:0";
+    let end = |groups: &str| {
+        let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}}{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum → y : {{t:3}} ^{own}  after(chip:m1)\n  return y\n");
+        rules(&verify_system(&System::parse("owner", &text).unwrap()).unwrap().violations)
+    };
+    assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
+    assert_eq!(end("{0 3 4 7}{1 2 5 6}"), BTreeSet::from(["L9".to_string()]));
+}
+
+/// SPEC 6.6: with digits in another order, device k of the group does not hold piece k. This is noted whatever `order` says.
+#[test]
+fn gathering_digits_in_another_order_is_open() {
+    let run = |digits: &str, order: &str| {
+        let t = "topology\n  level chip device\n  level node = chip × 6  pcie bw=64\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨2⟩\n";
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{h:6/({digits})}}\n  pcie:ag1: all_gather x group=chip axis=h order=[{order}] → y : {{h:6}} ^  after(chip:ld1)\n  return y\n");
+        let r = verify_system(&System::parse("digits", &text).unwrap()).unwrap();
+        (rules(&r.violations), rules(&r.notes).contains("AG5"))
+    };
+    assert_eq!(run("chip⟨3⟩·chip⟨2⟩", "0 1 2 3 4 5"), (BTreeSet::new(), false));
+    assert_eq!(run("chip⟨2⟩·chip⟨3⟩", "0 1 2 3 4 5"), (BTreeSet::new(), true));
+    assert_eq!(run("chip⟨2⟩·chip⟨3⟩", "0 2 4 1 3 5"), (BTreeSet::new(), true));
 }
 
 /// For generators: the types of the inputs alone give the output state.

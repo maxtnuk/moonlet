@@ -73,10 +73,10 @@ impl State {
         self.axes.iter().flat_map(|a| &a.split)
     }
 
-    /// Digits that appear in two of split, partial sum and owner (N1).
+    /// Digits that appear in two of split, partial sum and owner (N1). `chip` contains `chip⟨4⟩`, so these two are not different.
     pub(crate) fn doubled(&self) -> Option<&Digit> {
         let all: Vec<_> = self.split().chain(&self.partial).chain(self.owner.iter().map(|c| &c.digit)).collect();
-        all.iter().enumerate().find(|(i, d)| all[..*i].contains(d)).map(|(_, d)| *d)
+        all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| overlap(e, d))).map(|(_, d)| *d)
     }
 
     /// Whether axis names, order, sizes, splits and partial sums are equal. Padding values and owners are compared elsewhere.
@@ -93,6 +93,11 @@ impl fmt::Display for State {
         let marks = self.partial.iter().map(|d| Mark { kind: MarkKind::Partial, digit: d.clone() }).collect();
         Type { axes: self.axes.clone(), placement: Placement::Marks(marks), owner: self.owner.clone() }.fmt(f)
     }
+}
+
+/// Whether the digits are the same, or one is the whole level of the other.
+pub(crate) fn overlap(a: &Digit, b: &Digit) -> bool {
+    a.level == b.level && (a.part == b.part || a.part.is_none() || b.part.is_none())
 }
 
 pub(crate) fn same_set<T: PartialEq>(a: &[T], b: &[T]) -> bool {

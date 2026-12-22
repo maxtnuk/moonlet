@@ -218,7 +218,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F6 | `after` forms no cycle | T |
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
-| N1 | In one value, a digit appears in only one of `/`, `+` and `@` | T |
+| N1 | In one value, a digit appears in only one of `/`, `+` and `@`. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
 | N2 | Axes of the same name have the same actual size everywhere | T |
 | N3 | The padded size is larger than the actual size | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
@@ -266,7 +266,7 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
 | all_reduce, switch_reduce group=L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
-| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage. After all stages, every device listed has contributed exactly once | AR4 AR5 | T |
+| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; if only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
 | all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
 | all_gather order | contains each of 0 … n−1 once. For a single digit, number order is the one that matches the type | — | AG4 AG5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
@@ -287,6 +287,9 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L6 | The length of order is the number of devices in the group | level counts |
 | L7 | The groups of a stage contain all devices of the level | level counts |
 | L8 | `+` of inner levels is reduced first | nesting of levels |
+| L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once | level counts, `split` line |
+
+For L9, take 8 chips as `chip⟨4⟩ × chip⟨2⟩` and a value with `+chip⟨4⟩ ^chip⟨2⟩`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
 
 One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary is some link kind of the topology. Which link belongs to which stage depends on bandwidths and is decided by whatever generated the program; the text does not say. If groups differ in size (`level node[1] = …`), the count is the one of the `level` line that is not overridden.
 
@@ -327,8 +330,8 @@ The samples in `corpus/invalid` each contain one mistake:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 65 | the program section alone |
-| L | 9 | the program and the topology |
+| T | 68 | the program section alone |
+| L | 10 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
 
@@ -355,7 +358,7 @@ These points are **undecided**: there is no rule, or there are several readings,
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3). Sample: `u-load-whole`.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
 5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. Sample: `pd3-value-trimmed`.
-6. **The meaning of order when an all_gather covers several digits of one level** whose order in the split was changed. AG5 looks only at single digits.
+6. **The meaning of order when an all_gather covers several digits of one level** whose order in the split was changed. AG5 looks only at single digits; the verifier notes every such gather, whether `order` is in number order or not.
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **The exact meaning of `rotate_half`.** The intended meaning is to cut the axis into halves (a, b) and produce (−b, a). No rule forbids an odd size.
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
@@ -372,7 +375,7 @@ The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
 | What | Content |
 |---|---|
 | `valid/`, `valid.tsv` | 17 programs without mistakes; they cover all 18 core instructions |
-| `invalid/`, `invalid.tsv` | 84 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
+| `invalid/`, `invalid.tsv` | 88 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
 | `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 | `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
 
