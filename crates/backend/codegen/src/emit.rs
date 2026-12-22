@@ -3,7 +3,7 @@
 use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::Sources;
 use moonlet::ops::{self, Instructions, Kind};
-use moonlet::{InstrRef, ReduceOp, Size, SystemFile, Type, ValueName};
+use moonlet::{dtype, ReduceOp, Size, SystemFile, Type, Value, ValueName};
 use moonlet_cpu::{pad_cells, trim_cells};
 use moonlet_runtime::{block, fill_value, input_name, last_uses, moved, unsupported, whole_shape, Compute};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, PLAN, PROGRAM};
@@ -14,7 +14,7 @@ use std::ops::Range;
 /// Names that a value cannot have in the source: what the source uses itself, and the keywords of Rust. Inside the block of an
 /// instruction there are more names, but there all values are read before the first of them is defined.
 const TAKEN: &str = "at block d device drop group id main lines \
-    row Call Device Err None Ok Option PROGRAM Program ReduceOp Result Some String Tensor Transport \
+    round row Call Device Err Format None Ok Option PROGRAM Program ReduceOp Result Some String Tensor Transport \
     Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
     match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use \
     virtual where while yield";
@@ -35,7 +35,8 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
     let text = moonlet_split::join_with(files, known)?;
     let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known).map_err(|e| e.to_string())?;
     // one program returns a value (RT3)
-    let returns = system.sections.iter().find_map(|s| s.returns.as_ref()).ok_or("nothing is returned")?.to_string();
+    let made = |s: &moonlet::Section| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| Some(&v.name) == s.returns.as_ref()).cloned();
+    let returns = system.sections.iter().find_map(made).ok_or("nothing is returned")?;
     let plan = RunPlan::parse(PLAN, &files[PLAN]).map_err(|e| e.to_string())?;
     let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
     for line in &plan.devices {
@@ -87,7 +88,7 @@ impl<'a> Emit<'a> {
         Emit { program, emitters, runs, names: names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name)), text: String::new(), numbered: false }
     }
 
-    fn file(mut self, name: &str, devices: usize, returns: &str) -> Result<String, String> {
+    fn file(mut self, name: &str, devices: usize, returns: &Value) -> Result<String, String> {
         let p = self.program;
         let last = last_uses(p);
         for (k, s) in p.steps.iter().enumerate() {
@@ -113,12 +114,13 @@ impl<'a> Emit<'a> {
             }
         }
         let has = |what: &str| self.text.contains(what);
-        let uses: Vec<_> = [("Call", has("&Call {")), ("Device", true), ("Program", true), ("ReduceOp", has("ReduceOp::")), ("Tensor", true), ("Transport", has("dyn Transport"))]
+        let uses: Vec<_> = [("Call", has("&Call {")), ("Device", true), ("Format", has("Format::")), ("Program", true), ("ReduceOp", has("ReduceOp::")), ("Tensor", true), ("Transport", has("dyn Transport"))]
             .into_iter()
             .filter(|u| u.1)
             .map(|u| u.0)
             .chain(has("map_err(at(").then_some("at"))
             .chain(has("id: &id(").then_some("id"))
+            .chain(has(" = round(").then_some("round"))
             .chain(has("= row(").then_some("row"))
             .collect();
         let number = if self.numbered { "    let device = d.number;\n\n" } else { "" };
@@ -140,7 +142,8 @@ static PROGRAM: Program = Program {{
     devices: {devices},
     runs: &{:?},
     loads: &[{}],
-    returns: {returns:?},
+    returns: \"{}\",
+    stored: \"{}\",
 }};
 
 fn main() -> std::process::ExitCode {{
@@ -155,6 +158,8 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
             p.source,
             self.runs,
             loads.join(", "),
+            returns.name,
+            returns.ty.elem,
             self.text,
         ))
     }
@@ -215,21 +220,27 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
                     fits(&lens(b))?;
                 }
                 self.choose(1, "block", &strings(cases, |b| format!("{b:?}")));
-                self.line(1, &format!("let {y} = d.load({:?}, &{:?}, &block).map_err(at(\"{id}\"))?;", input_name(self.program, source), whole_shape(&out.ty)?));
+                self.line(1, &format!("let {y} = d.load({:?}, &{:?}, &block, \"{}\").map_err(at(\"{id}\"))?;", input_name(self.program, source), whole_shape(&out.ty)?, out.ty.elem));
             }
-            Kind::Compute(_) => match self.emitters.computed(op)? {
-                Writer::Own(_, write) => write(self, s)?,
-                Writer::Given(e) => self.given(s, &**e)?,
-            },
+            Kind::Compute(_) => {
+                match self.emitters.computed(op)? {
+                    Writer::Own(_, write) => write(self, s)?,
+                    Writer::Given(e) => self.given(s, &**e)?,
+                }
+                self.round(s);
+            }
             Kind::Collective(_) => match self.emitters.collective(op)? {
-                Writer::Own(_, write) => write(self, s)?,
-                Writer::Given(e) => self.given(s, &**e)?,
+                Writer::Own(_, write) => write(self, s)?, // the transport rounds sums
+                Writer::Given(e) => {
+                    self.given(s, &**e)?;
+                    self.round(s);
+                }
             },
             Kind::Send { x, .. } | Kind::Move { x, .. } => {
                 let ends = self.groups(s)?;
                 fits(&if s.receives { shape.clone() } else { self.shape_of(x)? })?;
                 self.choose(1, "group", &strings(ends, |g| format!("{g:?}")));
-                let call = self.call(&id);
+                let call = self.call(s);
                 match s.receives {
                     true => self.line(1, &format!("let {y} = d.net.recv({call}, &{shape:?}).map_err(at(\"{id}\"))?;")),
                     false => self.line(1, &format!("d.net.send({call}, &{}).map_err(at(\"{id}\"))?;", self.names[x])),
@@ -237,6 +248,21 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
             }
         }
         Ok(())
+    }
+
+    /// Rounds the results to their element types, as the interpreter does.
+    fn round(&mut self, s: &Step) {
+        for o in s.placed.instr.outs().filter(|o| o.ty.elem != dtype::f64()) {
+            let y = self.names[&o.name].clone();
+            self.line(1, &format!("let {y} = round({y}, \"{}\").map_err(at(\"{}\"))?;", o.ty.elem, s.id()));
+        }
+    }
+
+    /// The type of what a line sends.
+    fn sent(&self, s: &'a Step) -> &'a Type {
+        let i = &s.placed.instr;
+        // a line of another program sends what it makes
+        i.op.inputs().first().filter(|_| matches!(i.op.kind(), Kind::Collective(_))).and_then(|v| self.program.type_of(v)).unwrap_or(&i.out.ty)
     }
 
     /// The sending side of a `move`: every receiver gets its block of the whole value.
@@ -248,7 +274,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
                 return Err(format!("{id}: {block:?} is not inside {x}, which has the shape {held:?}"));
             }
             self.numbered = true;
-            let call = format!("&Call {{ id: &id(\"{id}\"), group: &[device, {to}], device }}");
+            let call = format!("&Call {{ id: &id(\"{id}\"), group: &[device, {to}], device, format: {} }}", form(&s.placed.instr.out.ty));
             self.line(1, &format!("d.net.send({call}, &{}.block(&{block:?})).map_err(at(\"{id}\"))?;", self.names[x]));
         }
         Ok(())
@@ -262,9 +288,9 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         })
     }
 
-    fn call(&mut self, id: &InstrRef) -> String {
+    fn call(&mut self, s: &Step) -> String {
         self.numbered = true;
-        format!("&Call {{ id: &id(\"{id}\"), group: &group, device }}")
+        format!("&Call {{ id: &id(\"{}\"), group: &group, device, format: {} }}", s.id(), form(self.sent(s)))
     }
 
     pub(crate) fn all_reduce(&mut self, s: &Step) -> Result<(), String> {
@@ -295,7 +321,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         // arrays of different lengths have different types
         let same = groups.iter().all(|g| g.1.len() == groups[0].1.len());
         self.choose(1, "group", &strings(groups, |g| if same { format!("{g:?}") } else { format!("vec!{g:?}") }));
-        let call = format!("{}.map_err(at(\"{id}\"))?", call(&self.call(&id), &x));
+        let call = format!("{}.map_err(at(\"{id}\"))?", call(&self.call(s), &x));
         self.line(1, &match alone {
             true => format!("let {y} = if group.len() == 1 {{ {x}.clone() }} else {{ {call} }};"),
             false => format!("let {y} = {call};"),
@@ -370,7 +396,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
             self.line(2, "Ok({");
             text.lines().for_each(|l| self.line(3, l));
             self.line(2, "})");
-            let call = self.call(&id);
+            let call = self.call(s);
             self.line(1, &format!("}})(&mut *d.net, {call}).map_err(at(\"{id}\"))?;"));
         } else {
             text.lines().for_each(|l| self.line(2, l));
@@ -459,6 +485,11 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         let of = |d: usize| cases.iter().find(|c| c.0.contains(&d)).map(|c| part(&c.1)).ok_or_else(String::new);
         self.cases(of).expect("every device has a case")
     }
+}
+
+/// The format of a type in the source.
+fn form(ty: &Type) -> String {
+    format!("Format::standard(\"{}\")", ty.elem)
 }
 
 /// A mistake here would give wrong numbers instead of an error.

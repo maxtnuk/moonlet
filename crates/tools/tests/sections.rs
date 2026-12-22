@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use moonlet_runtime::npy;
+use moonlet_runtime::{npy, Format};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use test_case::test_case;
@@ -46,7 +46,7 @@ fn a_cpu_prepares_what_two_chips_use() {
         let (code, out, err) = c.run(&["--record", s(&recording)]);
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(out.starts_with("3 devices, one process each: "), "{out}");
-        compare(&npy::read(&c.dir.join("out/y.npy"), &[8, 16]).unwrap(), &c.matrices, &["raw", "P", "W"]).unwrap();
+        compare(&npy::read(&c.dir.join("out/y.npy"), &[8, 16], &Format::f64()).unwrap(), &c.matrices, &["raw", "P", "W"]).unwrap();
 
         // every device alone; the CPU, the only device of its program, receives nothing
         for device in ["0", "1"] {
@@ -69,7 +69,7 @@ fn two_programs_that_send_to_each_other_end() {
     let c = case("there-and-back", THERE_AND_BACK, 3);
     let (code, out, err) = c.run(&["--timeout", "5"]);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
-    compare(&npy::read(&c.dir.join("out/z.npy"), &[8, 6]).unwrap(), &c.matrices, &["p", "A", "B", "C"]).unwrap();
+    compare(&npy::read(&c.dir.join("out/z.npy"), &[8, 6], &Format::f64()).unwrap(), &c.matrices, &["p", "A", "B", "C"]).unwrap();
 }
 
 #[test]

@@ -24,9 +24,9 @@ mod run;
 
 pub use interpret::{interpret, interpret_with, read_folder, Parts, Planned};
 pub use moonlet::ReduceOp;
-pub use moonlet_runtime::{row, Call, Tensor, Transport};
+pub use moonlet_runtime::{row, Call, Format, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
-pub use program::{at, id, main, Device, Program};
+pub use program::{at, id, main, round, Device, Program};
 pub use run::{piece, run, Folders, Others, Part, LISTENS, STOP_ON_EOF};
 
 /// Runs the Rust example of the README.

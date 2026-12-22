@@ -13,7 +13,7 @@ seed 1: same
 {"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-The last line has the same as JSON. The exit code is 0 only if the result is the same. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part).
+The last line has the same as JSON. The exit code is 0 only if the result is the same. A difference may be at most 10⁻¹⁰ of the largest cell of the reference, which leaves room for rounding (`--tolerance` sets another part). It is more if something is computed in a type with fewer digits, such as `bf16`.
 
 [`two-products-wrong.system.moonlet`](../examples/two-products-wrong.system.moonlet) multiplies the wrong one of two values with the same type. All its types are right, so `check` finds no violation. `compare` does find it, and names the first value that differs:
 

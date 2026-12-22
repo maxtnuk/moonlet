@@ -100,7 +100,9 @@ impl DType for Grouped4 {
 
 After `moonlet::dtype::register(Grouped4)`, `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` can be read, and a split that cuts a group, or a partial sum in this type, is a violation. `register` adds it for the whole program; `Instructions::dtypes_mut` adds it to one table, for the functions that end in `_with`.
 
-It cannot be computed yet: the runtime has only `f64` and refuses all others before it starts. The `moonlet` command knows only the standard ones.
+To compute with it, a device program also has to know how the cells become bytes and come back. That is the trait `moonlet_runtime::Codec`, with `encode`, which rounds, and `decode`; `along` is the position of the axis with the groups. `Kernels::add_codec(Grouped4, Grouped4)` adds it to a backend. Nothing else changes: a backend computes in `f64`, and the executor rounds the results. A complete codec with a shared scale is in the [tests of the runtime](../crates/runtime/runtime/tests/codec.rs).
+
+The `moonlet` command and the executables of `moonlet build` know only the standard types.
 
 ## A communication instruction
 
@@ -156,6 +158,7 @@ impl Exchange for ReduceScatter {
             for y in others {
                 sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
             }
+            let sum = m.call.format.round(sum.clone())?;
             for k in 0..m.call.group.len() {
                 let mut cells: Vec<_> = shape.iter().map(|n| 0..*n).collect();
                 cells[axis] = k * shape[axis]..(k + 1) * shape[axis];
@@ -173,7 +176,7 @@ fn definition() -> ReduceScatter {
 
 - **Put it into a table**: `let mut known = Instructions::standard(); known.add(definition())?;`. Pass the table to whatever reads a system, such as `System::parse_with(file, text, &known)` and `moonlet_split::split_with(text, &known)`. It is a plain value that threads can share. `moonlet::ops::register` adds to a default table instead, which functions without `_with` use.
 - **Add it to a backend**: `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`, where `all` is `moonlet_cpu::kernels()`. The `main` function is `moonlet_device::interpret_with(&all, &known)`.
-- **Communication** goes through `Transport`: `send`, `recv`, `gather`, `scatter`, `all_reduce` and `all_gather`. A transport has to implement only the first two (and `stop`); it can override the others if it has something faster.
+- **Communication** goes through `Transport`: `send`, `recv`, `gather`, `scatter`, `all_reduce` and `all_gather`. A transport has to implement only the first two (and `stop`); it can override the others if it has something faster. What is sent must be a number of the element type, so a sum is rounded first, with `m.call.format.round(sum)`.
 - **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. So the tests of the example split the system and start the devices themselves ([`tests/values.rs`](../examples/reduce-scatter/tests/values.rs)). They compare four processes with the undivided product, and with `all_reduce` followed by cutting:
 
 ```bash

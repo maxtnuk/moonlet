@@ -6,6 +6,7 @@
 //! - [`Backend`] is a kind of device: it executes instructions on local values. [`Kernels`] is one made of one [`Kernel`] for every
 //!   compute instruction and one [`Exchange`] for every collective one.
 //! - [`check_rules`] compares a function with the axis rules of its definition, by computing small values split and undivided.
+//! - [`Codec`] is how the cells of an element type are stored. [`Kernels::add_codec`] adds one.
 //! - [`Transport`] is a way to communicate, at the level of whole values: `send` and `recv`, and what is made of them, such as
 //!   `gather` and `all_reduce`, for which a library can have something faster.
 //! - [`prepare`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
@@ -18,12 +19,14 @@
 //! `moonlet-cpu` and `moonlet-tcp`.
 //!
 //! # Open points
-//! - **Elements are `f64`.** A program with values of another element type is refused before it starts.
+//! - **Numbers are computed as `f64`**, and each result is rounded once to its element type ([`Codec`]). A device that computes in
+//!   another type gives other last digits.
 //! - **Values are in the memory of the host** ([`Tensor`]). A device with memory of its own would have to copy every
 //!   value in and out, until the traits can speak about values that stay on the device.
 //! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.
 
 mod backend;
+mod codec;
 mod exchange;
 mod execute;
 mod kernels;
@@ -37,6 +40,7 @@ mod transport;
 mod watch;
 
 pub use backend::{Backend, Compute};
+pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
 pub use exchange::{standard_exchange, Exchange, Meeting};
 pub use execute::{check_inputs, input, input_name, last_uses, loads, moved, prepare, unsupported, Ready};
 pub use kernels::{Kernel, Kernels, OpTable};

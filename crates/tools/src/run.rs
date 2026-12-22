@@ -1,5 +1,6 @@
 //! `moonlet run` for all devices of a folder on this computer.
 
+use crate::given::format;
 use moonlet::*;
 use moonlet_cpu::Cpu;
 use moonlet_device::{piece, Folders, Parts, Planned, Tensor, LISTENS, SOURCE, STOP_ON_EOF};
@@ -75,7 +76,7 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     let whole = processes(dir, parts, folders, &starts, &[], true).and_then(|_| {
         let whole = result(parts, &folders.results)?;
         let file = folders.results.join(format!("{}.npy", parts.returns.name));
-        npy::write(&file, &whole)?;
+        npy::write(&file, &whole, &format(&parts.returns.ty)?)?;
         println!("{} : {} → {}", parts.returns.name, parts.returns.ty, file.display());
         Ok(())
     });
@@ -102,7 +103,7 @@ fn result(parts: &Parts, results: &Path) -> Result<Tensor, String> {
     let mut pieces: Vec<(usize, Tensor)> = vec![];
     for (device, Planned { program: p, .. }) in returning() {
         let shape = p.machine.local_shape(&parts.returns.ty)?;
-        pieces.push((p.local(device)?, npy::read(&piece(results, &parts.returns.name, device), &shape)?));
+        pieces.push((p.local(device)?, npy::read(&piece(results, &parts.returns.name, device), &shape, &format(&parts.returns.ty)?)?));
     }
     let whole = assemble(&first.machine, &parts.returns.ty, &pieces);
     whole.map_err(|e| first.section.as_ref().map_or(e.clone(), |name| format!("{e} (devices counted within {name})")))

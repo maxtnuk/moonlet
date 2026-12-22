@@ -1,7 +1,7 @@
 //! Reading and writing `.npy` files.
 
 use moonlet_runtime::npy::{check, read, read_block, write};
-use moonlet_runtime::Tensor;
+use moonlet_runtime::{Format, Tensor};
 use std::path::{Path, PathBuf};
 
 fn file(name: &str) -> PathBuf {
@@ -22,18 +22,18 @@ fn by_numpy() -> Vec<u8> {
 #[test]
 fn writes_what_numpy_writes_and_reads_blocks() {
     let (a, b) = (file("a.npy"), file("b.npy"));
-    write(&a, &Tensor::new(vec![1, 2], vec![1.0, 2.5])).unwrap();
+    write(&a, &Tensor::new(vec![1, 2], vec![1.0, 2.5]), &Format::f64()).unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), by_numpy());
-    assert!(write(&a, &Tensor::full(vec![1], 0.0)).unwrap_err().contains("exists"));
+    assert!(write(&a, &Tensor::full(vec![1], 0.0), &Format::f64()).unwrap_err().contains("exists"));
     let x = Tensor::new(vec![4, 6], (0..24).map(|x| x as f64).collect());
-    write(&b, &x).unwrap();
+    write(&b, &x, &Format::f64()).unwrap();
     let block = [1..3, 2..4];
-    assert!(read_block(&b, &[4, 6], &block).unwrap().same_bits(&x.block(&block)));
-    assert!(read(&b, &[4, 6]).unwrap().same_bits(&x));
+    assert!(read_block(&b, &[4, 6], &block, &Format::f64()).unwrap().same_bits(&x.block(&block)));
+    assert!(read(&b, &[4, 6], &Format::f64()).unwrap().same_bits(&x));
     for shape in [vec![], vec![5], vec![2, 0]] {
         let f = file(&format!("{}.npy", shape.len() + 10));
-        write(&f, &Tensor::full(shape.clone(), 1.0)).unwrap();
-        assert_eq!(read(&f, &shape).unwrap().shape(), shape);
+        write(&f, &Tensor::full(shape.clone(), 1.0), &Format::f64()).unwrap();
+        assert_eq!(read(&f, &shape, &Format::f64()).unwrap().shape(), shape);
     }
 }
 
@@ -52,7 +52,8 @@ fn other_files_are_errors() {
     };
     refused(vec![], "not a .npy file");
     refused(b"hello, this is text".to_vec(), "not a .npy file");
-    refused(changed("<f8", "<f4"), "'<f4'");
+    refused(changed("<f8", ">f8"), "the elements are '>f8'; there are '<f2', '<f4', '<f8', '<i4', '<i8'");
+    refused(changed("<f8", "<f4"), "has 144 bytes, its shape needs 136");
     refused(changed("False", "True "), "Fortran");
     refused(changed("(1, 2)", "(2, 1)"), "the shape is [2, 1], the program needs [1, 2]");
     refused(by_numpy()[..140].to_vec(), "has 140 bytes");

@@ -1,9 +1,10 @@
 //! What `moonlet compare` and `moonlet time` share: systems from files, inputs from a seed, a folder to work in, and JSON.
 
 use moonlet::ops::Kind;
+use moonlet::dtype::Precision;
 use moonlet::{Name, Size, Type, ValueName};
 use moonlet_device::{Folders, Parts};
-use moonlet_runtime::{input_name, loads, npy, whole_shape, Tensor};
+use moonlet_runtime::{input_name, loads, npy, standard_codec, whole_shape, Format, Tensor};
 use moonlet_split::{split, DeviceProgram, Files};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -86,35 +87,47 @@ impl Given {
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
         for (_, input, ty) in parts.devices.iter().flat_map(|d| loads(&d.program)) {
             let first = inputs.entry(input.clone()).or_insert_with(|| ty.clone());
-            if shape(first)? != shape(ty)? {
-                return Err(format!("{name}: the input {input} is loaded as {} and as {}", shape(first)?, shape(ty)?));
+            if whole(first)? != whole(ty)? {
+                return Err(format!("{name}: the input {input} is loaded as {} and as {}", whole(first)?, whole(ty)?));
             }
         }
         let ids = ids(parts.devices.iter().map(|d| &d.program));
         Ok(Given { ids, parts, dir: dir.to_str().ok_or("the name of the folder is not Unicode")?.to_string(), inputs })
     }
 
-    /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1, or numbers of rows for the inputs in
-    /// `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
+    /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1 and then rounded to the element type, whole
+    /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
     /// what is in `ids` changes no other input.
     pub fn random(&self, seed: u64, ids: &BTreeMap<String, usize>, to: &Path) -> Result<(), String> {
         let mut random = Random(seed);
         for (name, ty) in &self.inputs {
             let shape = whole_shape(ty)?;
             let rows = ids.get(name).map(|n| *n as f64);
+            let integer = ty.elem.dtype.precision() == Precision::Whole;
             let mut cell = || {
                 let x = random.number();
                 // the largest number below 1 can be rounded up to the number of rows
-                rows.map_or(x, |n| ((x + 1.0) / 2.0 * n).floor().min(n - 1.0))
+                rows.map_or(if integer { (x * 128.0).floor() } else { x }, |n| ((x + 1.0) / 2.0 * n).floor().min(n - 1.0))
             };
-            let x = Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect());
+            let format = format(ty)?;
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect()))?;
             let file = moonlet_runtime::input(to, name);
             let folder = file.parent().unwrap_or(to);
             std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            npy::write(&file, &x)?;
+            npy::write(&file, &x, &format)?;
         }
         Ok(())
     }
+}
+
+/// How the values of a type are stored.
+pub fn format(ty: &Type) -> Result<Format<'_>, String> {
+    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
+}
+
+/// The type of the whole value: `{tok:8, hidden:4} bf16`.
+pub fn whole(ty: &Type) -> Result<String, String> {
+    Ok(format!("{} {}", shape(ty)?, ty.elem))
 }
 
 /// Names and whole sizes of the axes: `{tok:8, hidden:4}`.
@@ -247,7 +260,7 @@ mod tests {
 ";
         let (work, g) = given("only", &format!("{TOP}{lines}"));
         g.random(7, &g.ids, &work.path("inputs")).unwrap();
-        let read = |name: &str, shape: &[usize]| npy::read(&moonlet_runtime::input(&work.path("inputs"), name), shape).unwrap();
+        let read = |name: &str, shape: &[usize]| npy::read(&moonlet_runtime::input(&work.path("inputs"), name), shape, &Format::f64()).unwrap();
         let old = moonlet_runtime::random(&[28 + 500 + 4], 7);
         assert_eq!(read("A", &[7, 4]).data(), &old.data()[..28]);
         assert_eq!(read("w", &[4]).data(), &old.data()[528..]);

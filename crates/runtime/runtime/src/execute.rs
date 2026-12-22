@@ -1,8 +1,9 @@
 //! Executes a device program, one line after the other.
 
-use crate::{block, npy, whole_shape, Backend, Block, Call, Compute, Meeting, Tensor, Transport, Watch};
+use crate::backend::format;
+use crate::{block, fill_value, npy, whole_shape, Backend, Block, Call, Compute, Format, Meeting, Tensor, Transport, Watch};
 use moonlet::ops::Kind;
-use moonlet::{dtype, InstrRef, Type, Value, ValueName};
+use moonlet::{InstrRef, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Step};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,14 +48,18 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Backend
             Kind::Collective(_) => backend.exchange(&i.op).and_then(|_| program.members(s, device)).map(|_| ()),
             Kind::Compute(_) => Compute::new(program, s, device).and_then(|c| backend.supports(&c)),
         };
-        i.outs().try_for_each(computable).and(why).err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
+        i.outs().try_for_each(|v| storable(v, backend)).and(why).err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
     };
     program.steps.iter().filter_map(refused).collect()
 }
 
-/// Whether a value has the only element type that can be computed so far. Any other would silently get the values of `f64`.
-pub(crate) fn computable(v: &Value) -> Result<(), String> {
-    if v.ty.elem == dtype::f64() { Ok(()) } else { Err(format!("{} is {}, but only f64 can be computed yet; write f64 instead to run the file", v.name, v.ty.elem)) }
+/// Whether the backend knows the element type of a value, and that has the number in the padded cells.
+fn storable(v: &Value, backend: &dyn Backend) -> Result<(), String> {
+    let format = format(backend, &v.ty)?;
+    if let Some(fill) = fill_value(&v.ty).ok().filter(|f| *f != 0.0) {
+        format.check(&Tensor::full(vec![1; v.ty.axes.len()], fill)).map_err(|_| format!("{} is padded with {fill}, which {} cannot hold", v.name, v.ty.elem))?;
+    }
+    Ok(())
 }
 
 /// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.
@@ -116,21 +121,26 @@ impl<'a> Ready<'a> {
     }
 
     /// The values that a line makes on this device. None for the sending side of a `send`.
-    fn step(&self, s: &Step, values: &HashMap<&ValueName, Tensor>, transport: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
+    fn step(&self, s: &'a Step, values: &HashMap<&ValueName, Tensor>, transport: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
         let (op, out) = (&s.placed.instr.op, &s.placed.instr.out);
         let value = |v: &ValueName| values.get(v).ok_or_else(|| format!("{v} is not on this device"));
         let machine = &self.program.machine;
-        let results = |made: Vec<Tensor>| {
+        let form = |ty: &'a Type| -> Result<Format<'a>, String> { Ok(format(self.backend, ty)?) };
+        let results = |made: Vec<Tensor>| -> Result<Vec<Tensor>, String> {
             let want = op.results();
-            if made.len() == want { Ok(made) } else { Err(format!("the backend made {} results instead of {want}", made.len())) }
+            if made.len() != want {
+                return Err(format!("the backend made {} results instead of {want}", made.len()));
+            }
+            // the only place where computed numbers are rounded
+            s.placed.instr.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect()
         };
         let group = self.program.members(s, self.device)?.unwrap_or_default();
         let id = s.id();
-        let call = Call { id: &id, group: &group, device: self.device };
+        let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
         match op.kind() {
             Kind::Load { source, .. } => {
                 let block = block(machine, &out.ty, self.program.local(self.device)?)?;
-                npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block)
+                npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)
             }
             Kind::Compute(_) => {
                 let c = Compute::new(self.program, s, self.device)?;
@@ -138,7 +148,7 @@ impl<'a> Ready<'a> {
                 return results(self.backend.run_all(&c, &inputs)?);
             }
             Kind::Collective(_) => {
-                let m = Meeting::new(self.program, &s.placed.instr, &id, &group, self.device)?;
+                let m = Meeting::new(self.program, &s.placed.instr, &id, &group, self.device, self.backend)?;
                 let inputs = op.inputs().into_iter().map(value).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs, transport)?);
             }

@@ -192,9 +192,8 @@ fn inputs(named: &BTreeMap<String, String>) -> Result<compare::Inputs, String> {
 fn compare() -> Result<bool, String> {
     let a = args(&["--inputs", "--random", "--tolerance"])?;
     let [reference, changed] = &a.rest[..] else { return Err(USAGE.to_string()) };
-    let tolerance = a.named.get("--tolerance").map_or(Ok(compare::TOLERANCE), |t| {
-        t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| format!("--tolerance needs a number from 0 to less than 1: {t}"))
-    })?;
+    let read = |t: &String| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| format!("--tolerance needs a number from 0 to less than 1: {t}"));
+    let tolerance = a.named.get("--tolerance").map(read).transpose()?;
     compare::run([reference, changed], &inputs(&a.named)?, tolerance)
 }
 

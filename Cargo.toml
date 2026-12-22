@@ -18,6 +18,7 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+thiserror = "2.0.21"
 moonlet = { path = "crates/moonlet", version = "0.1.0" }
 moonlet-split = { path = "crates/compiler/split", version = "0.1.0" }
 moonlet-runtime = { path = "crates/runtime/runtime", version = "0.1.0" }

@@ -59,7 +59,7 @@ impl<T: Transport> Record<T> {
     }
 
     fn keep(&mut self, call: &Call, x: Tensor) -> Result<Tensor, String> {
-        npy::write(&self.received.file(&self.folder, call), &x)?;
+        npy::write(&self.received.file(&self.folder, call), &x, &call.format)?;
         Ok(x)
     }
 }
@@ -110,7 +110,7 @@ impl Replay {
     }
 
     fn next(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
-        npy::read(&self.received.file(&self.folder, call), shape)
+        npy::read(&self.received.file(&self.folder, call), shape, &call.format)
     }
 }
 

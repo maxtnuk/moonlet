@@ -68,6 +68,7 @@ impl Exchange for ReduceScatter {
             for y in others {
                 sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
             }
+            let sum = m.call.format.round(sum.clone())?;
             for k in 0..m.call.group.len() {
                 let mut cells: Vec<_> = shape.iter().map(|n| 0..*n).collect();
                 cells[axis] = k * shape[axis]..(k + 1) * shape[axis];
@@ -115,6 +116,7 @@ if let Some((sum, others)) = net.gather(call, in0)?.split_first_mut() {{
     for y in others {{
         sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
     }}
+    let sum = call.format.round(sum.clone())?;
     for k in 0..{} {{
         pieces.push(sum.block(&[{}]));
     }}

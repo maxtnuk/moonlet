@@ -1,6 +1,6 @@
 //! The interface for communication.
 
-use crate::Tensor;
+use crate::{Format, Tensor};
 use moonlet::{InstrRef, ReduceOp};
 
 /// A way for devices to communicate. The methods are those of libraries such as NCCL or MPI, so that one can stand behind each of them.
@@ -13,6 +13,10 @@ use moonlet::{InstrRef, ReduceOp};
 /// All devices of a group call the same instructions in the same order; [`moonlet_split`] makes the programs so. A method may
 /// wait until all devices of the group have called it. A call must not wait for ever if another device is gone, and must not
 /// return a value that belongs to another instruction.
+///
+/// **Element types.** Every value that is sent has the element type of the call ([`Call::format`]), and the receiver must get the same
+/// numbers. A transport can send the bytes of that type ([`Format::encode`]), which is an error for a number that the type does
+/// not have. So a sum has to be rounded before it is sent ([`Format::round`]).
 pub trait Transport {
     /// Gives `x` to `call.group[1]`. This device is `call.group[0]`.
     fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String>;
@@ -47,7 +51,8 @@ pub trait Transport {
 
     /// Combines the values of all devices of the group. Every device gets the same bits.
     ///
-    /// Without another implementation the order is `((x₀ + x₁) + x₂) + …`, by the place in the group. The first device keeps
+    /// Without another implementation the order is `((x₀ + x₁) + x₂) + …`, by the place in the group. It is added up in `f64`,
+    /// and the whole sum is rounded once to the element type of the call. The first device keeps
     /// only the sum in memory, not all values.
     fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, String> {
         let (first, rest) = call.group.split_first().ok_or("empty group")?;
@@ -61,6 +66,7 @@ pub trait Transport {
             let y = self.recv(&call.between(&[*d, *first]), x.shape())?;
             sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
         }
+        let sum = call.format.round(sum)?;
         rest.iter().try_for_each(|d| self.send(&call.between(&[*first, *d]), &sum))?;
         Ok(sum)
     }
@@ -103,6 +109,8 @@ pub struct Call<'a> {
     pub group: &'a [usize],
     /// The number of this device.
     pub device: usize,
+    /// How the values that are sent are stored.
+    pub format: Format<'a>,
 }
 
 impl<'a> Call<'a> {

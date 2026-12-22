@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use moonlet::{ops, System};
-use moonlet_runtime::{npy, whole_shape, Tensor};
+use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use test_case::test_case;
@@ -210,10 +210,11 @@ fn hidden_chip(changes: &[(&str, &str)]) -> String {
     changes.iter().fold(system("hidden-chip"), |t, (a, b)| (assert!(t.contains(a), "{a}"), t.replace(a, b)).1)
 }
 
-#[test_case(&hidden_chip(&[("tok:8", "tok:4")]), "the input x is {tok:8, hidden:4} in the reference and {tok:4, hidden:4} in the changed file; the result is y : {tok:8, ffn:16} in the reference and y : {tok:4, ffn:16}"; "another size")]
-#[test_case(&hidden_chip(&[("ffn", "out")]), "the input W is {hidden:4, ffn:16} in the reference and {hidden:4, out:16}"; "another name of an axis")]
-#[test_case(&hidden_chip(&[("→ y :", "→ z :"), ("return y", "return z")]), "the result is y : {tok:8, ffn:16} in the reference and z : {tok:8, ffn:16}"; "another name of the result")]
-#[test_case(&hidden_chip(&[("load x ← ext → x", "load X ← ext → X"), ("matmul x[", "matmul X[")]), "the input x : {tok:8, hidden:4} is only in the reference; the input X : {tok:8, hidden:4} is only in the changed file"; "another name of an input")]
+#[test_case(&hidden_chip(&[("tok:8", "tok:4")]), "the input x is {tok:8, hidden:4} f64 in the reference and {tok:4, hidden:4} f64 in the changed file; the result is y : {tok:8, ffn:16} f64 in the reference and y : {tok:4, ffn:16} f64"; "another size")]
+#[test_case(&hidden_chip(&[("ffn", "out")]), "the input W is {hidden:4, ffn:16} f64 in the reference and {hidden:4, out:16} f64"; "another name of an axis")]
+#[test_case(&hidden_chip(&[("→ y :", "→ z :"), ("return y", "return z")]), "the result is y : {tok:8, ffn:16} f64 in the reference and z : {tok:8, ffn:16} f64"; "another name of the result")]
+#[test_case(&hidden_chip(&[("load x ← ext → x", "load X ← ext → X"), ("matmul x[", "matmul X[")]), "the input x : {tok:8, hidden:4} f64 is only in the reference; the input X : {tok:8, hidden:4} f64 is only in the changed file"; "another name of an input")]
+#[test_case(&hidden_chip(&[(" f64", " f32")]), "the input W is {hidden:4, ffn:16} f64 in the reference and {hidden:4, ffn:16} f32"; "another element type")]
 #[test_case(&hidden_chip(&[("return y", "return y.p")]), "the result of the changed file is a partial sum"; "a partial sum is returned")]
 #[test_case(&hidden_chip(&[(" ^  after(chip:m1)", " +chip  after(chip:m1)")]), "violations"; "a system with a mistake")]
 #[test_case("nonsense\n", "b.system.moonlet: "; "text that cannot be read")]
@@ -227,8 +228,8 @@ fn systems_that_cannot_be_compared_are_not_run(changed: &str, why: &str) {
 /// Inputs in a folder, every cell from `x` or `w`.
 fn given(name: &str, x: impl Fn(usize) -> f64, w: impl Fn(usize) -> f64) -> PathBuf {
     let dir = folder(&format!("compare-inputs-{name}"));
-    npy::write(&dir.join("x.npy"), &Tensor::new(vec![8, 4], (0..32).map(x).collect())).unwrap();
-    npy::write(&dir.join("W.npy"), &Tensor::new(vec![4, 16], (0..64).map(w).collect())).unwrap();
+    npy::write(&dir.join("x.npy"), &Tensor::new(vec![8, 4], (0..32).map(x).collect()), &Format::f64()).unwrap();
+    npy::write(&dir.join("W.npy"), &Tensor::new(vec![4, 16], (0..64).map(w).collect()), &Format::f64()).unwrap();
     dir
 }
 

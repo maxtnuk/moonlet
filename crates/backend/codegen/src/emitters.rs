@@ -2,9 +2,9 @@
 
 use crate::emit::Emit;
 use moonlet::ops::{self, Instruction};
-use moonlet::{Op, Type};
+use moonlet::{DType, Op, Type};
 use moonlet_cpu::loops::{applied, contracted, halves, one, over, renamed, rows, summed, two};
-use moonlet_runtime::{Backend, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
+use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
 use moonlet_split::Step;
 use std::sync::Arc;
 
@@ -69,6 +69,7 @@ impl Emitters {
         add(&mut computed, "mul", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} * {b};")));
         add(&mut computed, "add", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} + {b};")));
         add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
+        add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a};")));
         add(&mut computed, "rename", Writer::Own(|c| renamed(c).map(drop), |e, s| e.cells(s, renamed, "{y} = {a};")));
         add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));
         add(&mut computed, "rmsnorm_apply", Writer::Own(|c| applied(c).map(drop), |e, s| e.rmsnorm_apply(s)));
@@ -135,6 +136,11 @@ impl Backend for Emitters {
             Err(e) if self.collective.has(op.mnemonic()) => Err(e),
             Err(_) => Err("the runtime has no such communication; whoever builds can add it (moonlet_codegen::Emitters::add_exchange)".to_string()),
         }
+    }
+
+    /// A codec that somebody adds to a backend is not a part of the executables.
+    fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
+        standard_codec(dtype).map(|c| c as &dyn Codec).map_err(|_| CodecError::NotBuilt { dtype: dtype.name().to_string() })
     }
 
     fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, String> {

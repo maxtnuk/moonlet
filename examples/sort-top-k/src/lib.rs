@@ -7,8 +7,8 @@
 //! - [`emitters`] does the same for building executables: it writes the loops as Rust source.
 //!
 //! Names and meaning follow `sort` of StableHLO and `top_k` of its companion dialect CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
-//! and where they were, and of equal values the one with the lower index first. The definition says no element type for the
-//! indices, so it is that of the operand.
+//! and where they were, and of equal values the one with the lower index first. The definition says that the indices are `i32`, whatever
+//! the operand is.
 
 use moonlet::OpDef;
 use moonlet_codegen::{Emitters, Site};
@@ -17,7 +17,7 @@ use moonlet_runtime::{Compute, Kernels, Tensor};
 /// Every line along `over` needs all its cells, so `over` is whole. All other axes can be split.
 pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
 /// The results have the new axis `k`, not longer than `over`, in the place of `over`.
-pub const TOP_K: &str = "top_k x{*, over} → {*, k}, {*, k} whole over, k ≤ over";
+pub const TOP_K: &str = "top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over";
 
 fn def(text: &str) -> OpDef {
     text.parse().expect("the constant is a definition")
