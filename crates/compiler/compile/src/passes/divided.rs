@@ -1,7 +1,7 @@
 //! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
 
-use crate::links::{Links, Stage};
-use crate::plan::Plan;
+use crate::passes::links::{Links, Stage};
+use crate::placement::plan::Plan;
 use crate::table::*;
 use moonlet::verify::State;
 use moonlet::{Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};

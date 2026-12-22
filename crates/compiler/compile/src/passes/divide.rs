@@ -4,11 +4,11 @@
 //! [`moonlet::verify::transfer`], the function that the verifier uses. No instruction is known here by what it computes, only
 //! which one stands for a symbol of the logical file.
 
-use crate::divided::*;
-use crate::groups::{settle, Origin};
-use crate::links::Links;
+use crate::passes::divided::*;
+use crate::passes::groups::{settle, Origin};
+use crate::passes::links::Links;
 use crate::pass::{Context, Pass};
-use crate::plan::*;
+use crate::placement::plan::*;
 use crate::table::*;
 use moonlet::ops::{Fate, InParts, Kind};
 use moonlet::verify::{transfer, Expected};

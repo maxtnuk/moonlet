@@ -1,7 +1,7 @@
 //! Fits a placement to a program and a topology.
 
 use crate::placement::*;
-use crate::plan::*;
+use crate::placement::plan::*;
 use crate::table::*;
 use moonlet::{Name, Topology};
 use moonlet_logical::flat::{Compute, FlatFunction};

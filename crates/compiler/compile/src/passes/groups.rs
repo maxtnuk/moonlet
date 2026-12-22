@@ -5,9 +5,9 @@
 //! - what is computed from such values is where they are;
 //! - what comes before them is where it is read, or on all devices if several groups read it.
 
-use crate::divided::*;
-use crate::links::Links;
-use crate::plan::*;
+use crate::passes::divided::*;
+use crate::passes::links::Links;
+use crate::placement::plan::*;
 use crate::table::*;
 use moonlet::Coord;
 use moonlet_logical::{flat, Pos, Problem};
