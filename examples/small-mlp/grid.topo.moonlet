@@ -1,0 +1,3 @@
+level core device
+level row = core × 4  wire bw=100  ring
+level grid = row × 2  wire bw=100  line

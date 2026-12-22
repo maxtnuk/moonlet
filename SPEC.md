@@ -88,17 +88,27 @@ split line   = see 1.3
 
 topology line (in this order; levels from the inside out):
   "level " name " device"
-  "level " name " = " name " × " number "  " link                  a group
+  "level " name " = " name " × " number "  " link ["  " shape]     a group
   "level " name "[" number "] = " name " × " number "  " link      only the group with this number is different
   "insert " name " = " name " × " number " in " name ["  " link]   a level between two others
   "element " binary "[" range (", " range)* "] " kind
   "edge " end " — " end "  " link ["  replace " level]
 link         = kind [" bw=" number]                                bandwidth in GB/s, one direction
+shape        = "ring" | "line" | "full"                            how the members are joined, without a switch
 range        = number | number ".." number | variable
 end          = binary "[" index (", " index)* "]"                  index = (number | variable) ("/" number)*
 ```
 
 - **Meaning of topology lines.** `level node = chip × 8  nvswitch bw=900` says that one `node` groups 8 `chip`, joined by `nvswitch` links to a switch element `sw.node`. `element` and `edge` add elements and links beyond that. In an `element` or `edge` line, the variable `n` is the number of the group just above the device and `c` the device number inside it; another variable takes the range of the `element` at that position. `c/2` divides rounding down. `replace <level>` removes the links that the `level` line made. An `insert` without a link shares the links of the level around it and adds no switch.
+- **Levels without a switch.** With a shape at the end, the level line makes no switch, and joins the members of each group directly: `ring` member k with k+1 and the last with the first, `line` only k with k+1, `full` every member with every other one. A ring of two members has one link. If the members are groups of an inner level, each device is joined with the device at the same place in the other member. So a grid has a level for each direction: in
+
+  ```
+  level core device
+  level row = core × 4  wire bw=100  ring
+  level grid = row × 4  wire bw=100  ring
+  ```
+
+  the cores of a row make a ring, and so do the cores at the same place of the four rows. `group=core` is then the communication within a row and `group=row` that within a column. A level with a shape cannot have an `insert` in it or a group that is different. An `edge` line between two devices whose kind is that of a level it replaces is an error: the IR could not tell such links from links that join the level evenly, and the shape says it instead.
 - A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order and `#` comments are free. Inside a system file the canonical text above is required, without comments.
 - Binaries without instructions are not written. The topology says which binaries exist: the element names, and the link kinds that remain after `replace`.
 - `return` names one value. There is no form for returning several.
@@ -324,6 +334,7 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L7 | The groups of a stage contain all devices of the level | level counts |
 | L8 | `+` of inner levels is reduced first | nesting of levels |
 | L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once | level counts, `split` line |
+| L10 | **A note, not a violation.** The links of the binary of a stage join the devices of each of its groups without going through another device. If not, what the group sends passes other devices, which must forward it | the links |
 
 For L9, take 8 chips as `chip⟨4⟩ × chip⟨2⟩` and a value with `+chip⟨4⟩ ^chip⟨2⟩`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
 
@@ -449,7 +460,7 @@ The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
 
 | What | Content |
 |---|---|
-| `valid/`, `valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
+| `valid/`, `valid.tsv` | 20 programs without mistakes; they cover all 19 core instructions. One has a note (L10) |
 | `invalid/`, `invalid.tsv` | 90 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
 | `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 | `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
