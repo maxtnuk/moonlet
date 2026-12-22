@@ -15,6 +15,7 @@ This is an early version. What does not work is listed here, by part.
 - **It looks for no better placement.** It does what the placement says, or says why it cannot.
 - **It does not gather in the middle of a program.** If an instruction such as `softmax` needs an axis whole that is divided, it stops.
 - **Every group of a level must have the same number of devices.**
+- **It takes the devices of a group to be joined evenly**, all with all. Faster links that join equal parts of it are used too, first. A ring or a grid, where only neighbours are joined, can be written with `edge` lines that replace the links of the level. If these links have another name than those of the level, `moonlet compile` stops where the devices must communicate. If they have the same name, it does not notice, and writes the same instructions as for an even level.
 - **It reads more than it can compile.** A model with several results, or with `top_k`, can be written and checked, but `moonlet compile` stops at it. It says so.
 - The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations. It has not been run.
 

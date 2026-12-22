@@ -37,7 +37,7 @@ chip   :  m1  :  matmul x[…], W[…] contract=hidden  →  y.p  :  {tok:8, ffn
 binary    id     instruction                           name    type: sizes, and state  what it waits for
 ```
 
-- **Binary**: the part of the machine that does it. This is the device that computes (`chip`) or a kind of link (`nvswitch`, `ib`).
+- **Binary**: the part of the machine that does it. This is the device that computes (`chip`) or a kind of link (`nvswitch`, `ib`). The names come from the topology and [can be any](getting-started.md#the-names-are-yours).
 - **Instruction**: what is done, with the names of its operands and with settings such as `contract=hidden`. A setting can be a number: `rmsnorm x[tok, hidden] over=hidden eps=1e-5` adds 10⁻⁵ to the mean, so that a line of zeros is not divided by 0.
 - **Sizes** are those of the whole value, not of the piece on one device.
 - **`after`** is the only thing that orders the program. The order of the lines has no meaning. A line that reads a value must wait, directly or through others, for the line that makes it.

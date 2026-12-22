@@ -9,6 +9,8 @@ $ cp -r examples/small-mlp my-mlp && cd my-mlp
 $ ls
 inputs
 mlp.logical.moonlet
+rack.place.moonlet
+rack.topo.moonlet
 split-ffn.place.moonlet
 split-hidden.place.moonlet
 two-chips.topo.moonlet
@@ -59,6 +61,19 @@ level node = chip × 2  nvswitch bw=900
 ```
 
 *level* 은 기계 안의 묶음 한 종류다. 첫 줄은 계산하는 것의 이름이 `chip` 이라는 말이다. 둘째 줄은 `node` 하나가 chip 둘이고, 한 방향 900 GB/s 인 `nvswitch` 연결로 이어진다는 말이다.
+
+### 이름은 당신 것
+
+Moonlet 은 장치나 연결의 종류를 모른다. `chip`, `node`, `nvswitch` 는 이 파일이 지은 이름일 뿐이다. 다른 기계에서는 다른 이름을 쓴다.
+
+```console
+$ cat rack.topo.moonlet
+level core device
+level board = core × 2  bus bw=100
+level rack = board × 2  cable bw=10
+```
+
+보드 두 장에 코어가 넷이다. 같은 모델이 여기서도 돈다 ([아래](#7-결과가-같은가)).
 
 ## 3. 배치
 
@@ -166,6 +181,22 @@ same
 ```
 
 더한 차례가 달라서 마지막 자리가 다를 수 있다. 잘못이 아니라 반올림이다. 무엇을 같다고 하는지는 [견주기](comparing.md) 에 있다.
+
+[제 이름을 쓰는](#이름은-당신-것) 코어 넷도 결과가 같다. 보드마다 `tok` 의 절반을, 그 안의 코어마다 `ffn` 의 절반을 맡는다.
+
+```console
+$ tail -n 3 rack.place.moonlet
+place mlp on G:
+  board: tok
+  core: ffn
+$ moonlet compile rack.place.moonlet -o rack.system.moonlet
+$ grep -E '  (bus|cable):' rack.system.moonlet
+  bus:ar1: all_reduce y.p group=core op=sum → y.s : {tok:8/board, hidden:4} ^core  after(core:m2)
+  cable:ag1: all_gather y.s group=board axis=tok order=[0 1] → y : {tok:8, hidden:4} ^  after(bus:ar1)
+$ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
+same
+  largest difference 0.0 at y[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+```
 
 ## 8. 틀린 배치
 

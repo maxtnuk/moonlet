@@ -1,0 +1,6 @@
+use mlp.logical.moonlet
+use rack.topo.moonlet
+
+place mlp on G:
+  board: tok
+  core: ffn
