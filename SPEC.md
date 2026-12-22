@@ -424,7 +424,7 @@ The tools:
 moonlet logical <logical file>                # check a model, and print it with one computation per line
 moonlet compile <placement> -o <new system file>   # model, topology and placement → system file
 moonlet check <system file> …                 # read, print back, apply all rules
-moonlet topo <.topo file> …                   # canonical form, levels, binaries
+moonlet topo <.topo.moonlet file> …                   # canonical form, levels, binaries
 moonlet split <system file> -o <new folder>   # system file → device programs
 moonlet join <folder>                         # check them, and print the system text they make
 moonlet build <folder> -o <new folder>        # device programs → executables
