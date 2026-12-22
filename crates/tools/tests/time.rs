@@ -55,6 +55,16 @@ fn the_long_instruction_and_who_waits_for_it_are_named() {
     }
 }
 
+/// The ids are numbers of rows, or the run would stop.
+#[test]
+fn a_lookup_has_a_time() {
+    let dir = folder("time-lookup");
+    let file = dir.join("system.ir");
+    std::fs::write(&file, VOCAB).unwrap();
+    let json = time("lookup", &[s(&file), "--random", "1", "--repeat", "2"]);
+    assert!(number(&json, &row(3, "chip:e1"), "time_us") > 0.0, "{json}");
+}
+
 /// A folder of `moonlet split` and the system file give the same lines, also with named programs.
 #[test]
 fn every_instruction_of_every_device_has_a_time() {

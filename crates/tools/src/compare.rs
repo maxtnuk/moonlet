@@ -188,9 +188,14 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, tolerance: f64) 
             vec![(None, f.clone())]
         }
         Inputs::Seeds(seeds) => {
+            // a row number that both systems can read, also if only one of them uses the input as ids
+            let mut ids = reference.ids.clone();
+            for (name, rows) in &changed.ids {
+                ids.entry(name.clone()).and_modify(|n| *n = *rows.min(n)).or_insert(*rows);
+            }
             let set = |s: &u64| {
                 let folder = work.path(&format!("inputs-{s}"));
-                reference.random(*s, &folder).map(|_| (Some(*s), folder))
+                reference.random(*s, &ids, &folder).map(|_| (Some(*s), folder))
             };
             seeds.iter().map(set).collect::<Result<_, _>>()?
         }

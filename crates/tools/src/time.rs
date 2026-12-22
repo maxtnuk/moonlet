@@ -358,7 +358,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), String> {
     let folder = match inputs {
         Inputs::Folder(f) => f.clone(),
         Inputs::Seeds(s) => {
-            given.random(s[0], &work.path("inputs"))?;
+            given.random(s[0], &given.ids, &work.path("inputs"))?;
             work.path("inputs")
         }
     };

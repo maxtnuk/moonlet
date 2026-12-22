@@ -387,7 +387,7 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 {"result": "different", "why": null, "value": "y", "largest_difference": 3.5984578321582275, "at": {"seed": 1, "cell": {"tok": 7, "c": 3}, "reference": 2.371087853219664, "changed": -1.2273699789385633}, "allowed": 2.371087853219664e-10, "same_bits": false, "hidden_cells": 0, "first_different": {"value": "y", "reference_by": "chip:m3", "changed_by": "chip:m3", "cell": {"tok": 7, "c": 3}, "reference": 2.371087853219664, "changed": -1.2273699789385633}, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`.
+- **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows.
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
 - **It is a test and not a proof.** It says something about these inputs only.
 
