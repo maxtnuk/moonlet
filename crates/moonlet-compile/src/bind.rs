@@ -17,8 +17,11 @@ pub fn bind(placement: &Placement, flat: &Flat, topology: &Topology) -> Result<(
     b.divide_all();
     if b.errors.is_empty() {
         b.make_digits();
-        b.order_all();
-        b.clashes();
+        // without digits, nothing is divided yet and there is nothing to order
+        if b.errors.is_empty() {
+            b.order_all();
+            b.clashes();
+        }
     }
     if !b.errors.is_empty() {
         b.errors.sort_by_key(|p| p.pos.byte());
@@ -519,15 +522,15 @@ impl<'a> Binder<'a> {
         if self.layer_axes.contains(&a) {
             return self.fail(axis.pos, "blocks of layers are always numbered from the outer level to the inner one", "");
         }
+        if let Some(k) = (1..want.len()).find(|k| want[..*k].contains(&want[*k])) {
+            return self.fail(levels[k].pos, format!("the level {} is there twice", levels[k].name), "");
+        }
         let level = |plan: &Plan, d: DigitId| plan.digits[d].level;
-        let sorted = |mut v: Vec<LevelId>| {
-            v.sort();
-            v
-        };
         let first = FunctionId::FIRST;
         let mut have: Vec<Vec<DigitId>> = self.plan.axes[a].division.iter().map(|d| d.digits.clone()).collect();
         have.extend(self.plan.functions[first].values.iter().flat_map(|v| &v.own).filter(|(x, _)| *x == a).map(|(_, d)| d.digits.clone()));
-        let fits = |plan: &Plan, digits: &[DigitId]| sorted(digits.iter().map(|d| level(plan, *d)).collect()) == sorted(want.clone());
+        let of = |plan: &Plan, digits: &[DigitId]| digits.iter().map(|d| level(plan, *d)).collect::<BTreeSet<LevelId>>();
+        let fits = |plan: &Plan, digits: &[DigitId]| of(plan, digits) == want.iter().copied().collect();
         if have.is_empty() {
             return self.fail(axis.pos, format!("no line divides {axis}"), &{
                 let mut outer_first: Vec<_> = want.iter().zip(levels).collect();
@@ -536,11 +539,12 @@ impl<'a> Binder<'a> {
             });
         }
         if !have.iter().any(|d| fits(&self.plan, d)) {
-            let is: Vec<&str> = have[0].iter().map(|d| self.plan.levels[level(&self.plan, *d)].name.as_str()).collect();
+            let is: Vec<&str> = of(&self.plan, &have[0]).into_iter().map(|l| self.plan.levels[l].name.as_str()).collect();
             let message = format!("{axis} is divided over {}, so the order has to name each of these once", if is.is_empty() { "nothing".to_string() } else { is.join(", ") });
             return self.fail(axis.pos, message, "");
         }
-        let turn = |plan: &Plan, digits: &[DigitId]| -> Vec<DigitId> { want.iter().filter_map(|l| digits.iter().copied().find(|d| level(plan, *d) == *l)).collect() };
+        // if an axis has several parts of a level, they stay together, the outer one first
+        let turn = |plan: &Plan, digits: &[DigitId]| -> Vec<DigitId> { want.iter().flat_map(|l| digits.iter().copied().filter(|d| level(plan, *d) == *l)).collect() };
         if let Some(d) = self.plan.axes[a].division.clone().filter(|d| fits(&self.plan, &d.digits)) {
             self.plan.axes[a].division = Some(Division { digits: turn(&self.plan, &d.digits), ..d });
         }
