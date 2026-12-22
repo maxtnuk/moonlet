@@ -12,6 +12,7 @@ ops-kv-digits	the same with digit order (chip⟨4⟩·node)
 ops-pad-kv	a padded axis passes through elementwise instructions
 ops-innet	switch_reduce
 stage-2	stages within one level: group=chip[{…}]
+stage-ring	stages over a ring, whose second stage goes through other devices (note L10)
 norm-pad	sumsq and rmsnorm_apply; nested padding
 pp-node2	layers @l, owners @node:k, send
 pp-podnode4	owners over two digits, send with group=pod·node

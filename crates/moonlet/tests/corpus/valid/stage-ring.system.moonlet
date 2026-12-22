@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 4  wire bw=64  ring
+  edge chip[0] — chip[1]  bridge bw=900
+  edge chip[2] — chip[3]  bridge bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:4} f64
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} f64 +chip  after(chip:ld1, chip:ld2)
+  bridge:ar1: all_reduce y.p group=chip[{0 1}{2 3}] op=sum → y.p1 : {tok:4, ffn:4} f64 +chip  after(chip:m1)
+  wire:ar2: all_reduce y.p1 group=chip[{0 2}{1 3}] op=sum → y : {tok:4, ffn:4} f64 ^  after(bridge:ar1)
+  return y

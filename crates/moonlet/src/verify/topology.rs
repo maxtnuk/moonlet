@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::dtype::Elem;
+use std::collections::HashSet;
 
 impl<'a> Checker<'a> {
     pub(super) fn topology(&mut self, i: usize) {
@@ -146,5 +147,61 @@ impl<'a> Checker<'a> {
             let want = if want.is_empty() { "has no binary in the topology to execute it, but".to_string() } else { format!("must be in {}, but", join(want)) };
             self.bad(i, rule, format!("{} {want} is in {bin}", op.mnemonic()));
         }
+    }
+}
+
+/// The links between the elements of a topology, by kind: whether a group can do its work without other devices.
+pub(super) struct Joins {
+    /// The first elements are the devices, by their numbers.
+    devices: usize,
+    /// Per element: (neighbour, kind of the link).
+    near: Vec<Vec<(usize, BinaryName)>>,
+}
+
+impl Joins {
+    /// `None` if the topology does not expand.
+    pub(super) fn of(t: &Topology) -> Option<Joins> {
+        let g = t.graph().ok()?;
+        let at: HashMap<_, _> = g.elements.iter().enumerate().map(|(i, (e, _))| (e, i)).collect();
+        let mut near = vec![vec![]; g.elements.len()];
+        for e in &g.edges {
+            let (a, b, kind) = (at[&e.a], at[&e.b], BinaryName::new(e.link.kind.as_str())?);
+            near[a].push((b, kind.clone()));
+            near[b].push((a, kind));
+        }
+        Some(Joins { devices: g.elements.iter().filter(|(e, _)| e.base.as_str() == t.device.as_str()).count(), near })
+    }
+
+    /// Whether links of `kind` join these devices, through other elements but through no other device.
+    fn among(&self, set: &[usize], kind: &BinaryName) -> bool {
+        let Some(&first) = set.first() else { return true };
+        let (mut seen, mut queue) = (HashSet::from([first]), vec![first]);
+        while let Some(x) = queue.pop() {
+            for (y, k) in &self.near[x] {
+                if k == kind && (*y >= self.devices || set.contains(y)) && seen.insert(*y) {
+                    queue.push(*y);
+                }
+            }
+        }
+        set.iter().all(|d| seen.contains(d))
+    }
+}
+
+impl Line<'_> {
+    /// L10: the first group of a stage over `level` whose devices links of the binary of this line do not join among themselves, with
+    /// the device numbers of one place where it is so. `None` if there is none, or if it cannot be said.
+    pub fn stage_through(&self, level: &Name, sets: &[Vec<usize>]) -> Option<(usize, Vec<usize>)> {
+        let joins = self.checker.joins.as_ref()?;
+        let l = self.levels();
+        let at = l.levels.iter().position(|x| x.name == *level)?;
+        let step: usize = l.levels[at + 1..].iter().map(|x| x.count).product();
+        let n = l.levels[at].count;
+        if l.levels.iter().map(|x| x.count).product::<usize>() != joins.devices || sets.iter().flatten().any(|k| *k >= n) {
+            return None; // groups of different sizes, or L7
+        }
+        let binary = &self.checker.all[self.at].binary;
+        let firsts = (0..joins.devices).filter(|d| (d / step).is_multiple_of(n));
+        firsts.flat_map(|f| sets.iter().enumerate().map(move |(k, s)| (k, s.iter().map(|m| f + m * step).collect::<Vec<_>>())))
+            .find(|(_, devices)| !joins.among(devices, binary))
     }
 }
