@@ -7,6 +7,7 @@
 mod linker;
 mod template;
 
+use crate::mistake::Mistake;
 use crate::pass::{Context, Pass};
 use crate::passes::divided::*;
 use crate::passes::jobs::in_order;
@@ -29,8 +30,8 @@ impl Pass for Lower {
         "lower"
     }
 
-    fn run(&self, cx: &Context, ir: Divided) -> Result<(System, Vec<Problem>), Vec<Problem>> {
-        let wrong = |e: String| vec![Problem::error(Pos::NONE, e)];
+    fn run(&self, cx: &Context, ir: Divided) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
+        let wrong = |e: String| vec![Problem::error(Pos::NONE, e).into()];
         let levels = cx.topology.levels().map_err(wrong)?;
         let maker = Maker { cx, ir: &ir, levels: &levels };
         let ids: Vec<FunctionId> = ir.bodies.ids().collect();
@@ -41,7 +42,7 @@ impl Pass for Lower {
                 Ok(t) => {
                     let _: FunctionId = templates.add(t);
                 }
-                Err(e) => problems.push(Problem::error(Pos::NONE, e)),
+                Err(e) => problems.push(*e),
             }
         }
         if !problems.is_empty() {
@@ -74,4 +75,27 @@ fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, Stri
     }
     all.sort_by_key(|d| d.name());
     Ok(all)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Within;
+    use moonlet::Topology;
+
+    /// The placed program always fits its topology, so this gives it another one.
+    #[test]
+    fn mistakes_are_in_the_model() {
+        let text = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
+        let model = moonlet_logical::flatten(&text.parse().unwrap(), Default::default()).unwrap().0;
+        let topology = |level: &str| Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 4  nvswitch bw=900\n")).unwrap();
+        for (axis, line) in [("h", 2), ("t", 3)] {
+            let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology("chip"));
+            let (divided, _) = crate::passes::divide::Divide.run(&cx, model.clone()).unwrap();
+            let all = Lower.run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
+            assert_eq!(all.len(), 1);
+            assert!(all[0].within == Within::Model && all[0].problem.message.contains("no link of the topology"), "{all:?}");
+            assert_eq!(all[0].problem.pos.place(text).unwrap().line, line);
+        }
+    }
 }

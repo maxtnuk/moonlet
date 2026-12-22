@@ -4,6 +4,7 @@ use crate::passes::links::{Links, Stage};
 use crate::placement::plan::Plan;
 use crate::table::*;
 use moonlet::verify::State;
+use moonlet_logical::flat::Site;
 use moonlet::{Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
@@ -24,6 +25,9 @@ pub struct Divided {
 pub(crate) struct Body {
     pub(crate) values: Table<ValueId, Value>,
     pub(crate) steps: Vec<Step>,
+    /// Where the model has each step, and the `return`.
+    pub(crate) sites: Vec<Site>,
+    pub(crate) end: Site,
     pub(crate) returned: ValueId,
     /// The levels over which axes of the returned value are gathered at the end, in this order.
     pub(crate) gathered: Vec<(LevelId, AxisId)>,

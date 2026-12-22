@@ -1,6 +1,6 @@
 //! `moonlet compile`.
 
-use crate::logical::show;
+use crate::logical::{show, show_all};
 use crate::{or_print, read, USAGE};
 use moonlet::Topology;
 use moonlet_compile::{bind, Context, Failure, Ir, Pipeline, Placement};
@@ -103,7 +103,7 @@ pub fn run() -> Result<bool, String> {
         let cx = Context { threads: asked.threads.unwrap_or(1), ..Context::new(placement, topology) };
         let done = pipeline.watch(&cx, flat, asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
-            Failure::Problems { problems, .. } => show(&problems, file, &text),
+            Failure::Problems { problems, .. } => show_all(&problems, |m| m.show((file, &text), (&logical, &logical_text))),
             other => format!("{file}: {other}"),
         });
         let Some(done) = or_print(done) else { return Ok(false) };

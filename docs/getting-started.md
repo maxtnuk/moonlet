@@ -186,8 +186,11 @@ A placement that the model does not allow. `softmax` over `ffn` needs all of `ff
 $ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
 $ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
 $ moonlet compile softmax.place.moonlet
-softmax.place.moonlet: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip}, in 'wide = softmax over ffn (wide_dot)'
+softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip}, in 'wide = softmax over ffn (wide_dot)'
+  | wide = softmax(x *[hidden] up, over=ffn)
+  |        ^
   help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+  divided in softmax.place.moonlet:5: chip: ffn
 ```
 
 The compiler does not repair a placement. It says what is wrong and stops.

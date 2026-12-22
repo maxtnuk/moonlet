@@ -2,7 +2,7 @@
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 
@@ -60,12 +60,14 @@ class Model:
 
         A `Path` is a file, a `str` is the text itself. Without a placement, nothing is divided: every device computes
         everything. The `use` lines of a placement are not followed, because its model and topology are given here.
-        Mistakes raise `ModelError`, those in the topology and the placement with their own lines."""
+        Mistakes raise `ModelError`: what cannot be computed like this at the Python code, with the lines of the placement
+        that divide it, and mistakes in the topology and the placement at their own lines."""
         devices = Given.of(topology, "topology")
         placed = Given(None, f"place {self.name} on G:\n") if placement is None else Given.of(placement, "placement")
         text, *found = _native.compile(self.text, devices.text, placed.text)
         in_model, on_devices, in_placement = found
-        problems = (*map(self._problem, in_model), *map(devices.problem, on_devices), *map(placed.problem, in_placement))
+        at_code = [replace(self._problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
+        problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
         if text is None:
             raise ModelError(p for p in problems if not p.warning)
         return System(text, problems)
@@ -84,4 +86,4 @@ class Model:
             return self._page.place(*at) if at else None
 
         help = tuple(re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", h) for h in p.help)
-        return Problem(p.message, place(p.place), help, tuple((name, place(at)) for name, at in p.calls), p.warning)
+        return Problem(p.message, place(p.place), help, tuple((name, place(at)) for name, at in p.calls), warning=p.warning)

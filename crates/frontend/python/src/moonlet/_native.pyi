@@ -18,6 +18,9 @@ class Problem:
     @property
     def calls(self) -> list[tuple[str, Place | None]]:
         """The calls that led here, innermost first: the function called, and where."""
+    @property
+    def divided(self) -> list[Place]:
+        """If the mistake is in the model: the lines of the placement that divide what is computed there."""
 
 def flatten(text: str) -> tuple[str | None, list[Problem]]:
     """Checks a logical program. Gives it with one computation in each line, or `None` if there are mistakes; and all
@@ -29,7 +32,7 @@ def canonical(text: str) -> tuple[str | None, list[Problem]]:
 def compile(model: str, topology: str, placement: str) -> tuple[str | None, list[Problem], list[Problem], list[Problem]]:
     """Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
-    stand with the placement. The `use` lines of the placement are not followed."""
+    stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for

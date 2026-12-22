@@ -9,7 +9,11 @@ const SHOWN: usize = 20;
 
 /// What to print for them.
 pub fn show(all: &[Problem], file: &str, text: &str) -> String {
-    let mut s: String = all.iter().take(SHOWN).map(|p| p.show(file, text)).collect();
+    show_all(all, |p| p.show(file, text))
+}
+
+pub fn show_all<T>(all: &[T], one: impl Fn(&T) -> String) -> String {
+    let mut s: String = all.iter().take(SHOWN).map(one).collect();
     if all.len() > SHOWN {
         s += &format!("{} more are not shown\n", all.len() - SHOWN);
     }

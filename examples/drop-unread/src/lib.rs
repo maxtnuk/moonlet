@@ -6,7 +6,7 @@
 //! ```
 
 use moonlet::{Placed, System, ValueName};
-use moonlet_compile::{Context, Pass, Problem};
+use moonlet_compile::{Context, Mistake, Pass, Problem};
 use std::collections::HashSet;
 
 /// Removes instructions whose results nobody reads, and then those that only they read.
@@ -20,7 +20,7 @@ impl Pass for DropUnread {
         "drop-unread"
     }
 
-    fn run(&self, _: &Context, mut system: System) -> Result<(System, Vec<Problem>), Vec<Problem>> {
+    fn run(&self, _: &Context, mut system: System) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
         loop {
             let instrs = &system.program.instrs;
             // the operand of load is the input itself, which has the same name as the result
