@@ -181,3 +181,78 @@ fn reads(plan: &Plan, step: &Step, group: Option<usize>) -> Vec<Read> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, divided, value};
+    use test_case::test_case;
+
+    /// Two nodes with a layer each, or `layers` of them. `c` is read by every layer.
+    fn model(before: &str, after: &str, layers: usize) -> String {
+        format!("g(x, w, c):\n  return x * w * c\n\nf(x : {{t:8}}, c : {{t}}, w : {{layer:{layers}, t}}):\n  a = {before}\n  y = repeat g over layer (a ; w, c)\n  return {after}\n")
+    }
+
+    fn located(model: &str) -> Divided {
+        crate::testing::located(&context(2, 2, "  node: layer"), model)
+    }
+
+    #[test_case("a", Some(0), Why::Readers; "before the layers, only the first one reads it")]
+    #[test_case("c", None, Why::Several; "every layer reads it")]
+    #[test_case("x", Some(0), Why::Readers; "it is read where the value is that is made of it")]
+    #[test_case("y", Some(1), Why::Layer(1); "the last layer")]
+    #[test_case("unread", None, Why::Unread; "nothing reads it")]
+    fn places(name: &str, group: Option<usize>, why: Why) {
+        let ir = located(&model("silu(x)", "silu(y)", 2).replace("  a = ", "  unread = x + c\n  a = ").replace("unread = x + c", "unread = silu(c)"));
+        assert_eq!(ir.bodies[TOP].values[value(&ir, name)].place, Place { group, why });
+    }
+
+    #[test]
+    fn what_is_computed_from_a_layer_is_where_it_is() {
+        let ir = located(&model("silu(x)", "silu(y)", 2));
+        let y = value(&ir, "y");
+        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned].place, Place { group: Some(1), why: Why::Reads(y) });
+    }
+
+    /// What a group has already is not sent, and what it reads twice is sent once.
+    #[test]
+    fn values_that_are_sent() {
+        let sends = |m: &str| located(m).bodies[TOP].sends.iter().map(|s| (s.layer, s.from, s.to)).collect::<Vec<_>>();
+        assert_eq!(sends(&model("silu(x)", "silu(y)", 2)), [(Some(0), 0, 1)]);
+        assert_eq!(sends(&model("silu(x)", "silu(y)", 6)), [(Some(2), 0, 1)]);
+    }
+
+    #[test]
+    fn one_group_has_all_layers() {
+        let cx = context(1, 2, "  node: layer");
+        let ir = crate::testing::located(&cx, &model("silu(x)", "silu(y)", 2));
+        assert_eq!(ir.bodies[TOP].sends, []);
+        assert_eq!(ir.bodies[TOP].values[value(&ir, "a")].place, Place { group: Some(0), why: Why::Readers });
+    }
+
+    #[test]
+    fn a_result_that_no_layer_is_needed_for() {
+        let ir = located(&model("silu(x)", "silu(a)", 2));
+        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned].place, Place { group: None, why: Why::Returned });
+    }
+
+    /// Without layers of its own, nothing is said of a group.
+    #[test]
+    fn layers_that_are_not_divided() {
+        let cx = context(2, 2, "  chip: t");
+        let before = divided(&cx, &model("silu(x)", "silu(y)", 2));
+        assert_eq!(run(&cx, before.clone()).unwrap().0, before);
+    }
+
+    #[test]
+    fn the_first_value_of_every_group_is_named() {
+        let ir = divided(&context(2, 2, "  node: layer"), &model("silu(x)", "a + y", 2));
+        let (a, y) = (value(&ir, "a"), value(&ir, "y"));
+        let last = ir.bodies[TOP].steps.last().unwrap();
+        let places = BTreeMap::from([(a, at_layer(&ir.plan, 0)), (y, at_layer(&ir.plan, 1))]);
+        let found = groups_read(&ir.plan, last, &places);
+        assert_eq!(found, BTreeMap::from([(0, a), (1, y)]));
+        let m = several(&ir, ir.bodies[TOP].steps.len() - 1, &found);
+        assert!(m.problem.message.contains("a is on node:0, y is on node:1"), "{m:?}");
+    }
+}

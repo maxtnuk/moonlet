@@ -76,11 +76,10 @@ mod tests {
     #[test]
     fn mistakes_are_in_the_model() {
         let text = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
-        let model = moonlet_logical::flatten(&text.parse().unwrap(), Default::default()).unwrap().0;
         let topology = |level: &str| Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 4  nvswitch bw=900\n")).unwrap();
         for (axis, line) in [("h", 2), ("t", 3)] {
             let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology("chip"));
-            let (divided, _) = crate::passes::divide::run(&cx, model.clone()).unwrap();
+            let divided = crate::testing::divided(&cx, text);
             let all = run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
             assert_eq!(all.len(), 1);
             assert!(all[0].within == Within::Model && all[0].problem.message.contains("no link of the topology"), "{all:?}");

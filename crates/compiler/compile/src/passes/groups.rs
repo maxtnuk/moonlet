@@ -67,3 +67,58 @@ impl Layers {
         Extent { axis: self.axis, digits: self.digits.clone(), padded: None }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, flat, plan};
+    use test_case::test_case;
+
+    fn layers(lines: &str) -> Plan {
+        plan(&context(2, 3, lines), "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:7, t}):\n  return repeat g over layer (x ; w)\n")
+    }
+
+    #[test_case("  node: layer (1·6)", &[0, 1, 1, 1, 1, 1, 1]; "blocks of the placement")]
+    #[test_case("  node,chip: layer", &[0, 1, 2, 3, 4, 4, 5]; "two levels")]
+    fn the_group_of_a_layer(lines: &str, want: &[usize]) {
+        let p = layers(lines);
+        assert_eq!((0..7).map(|l| p.group(l).unwrap()).collect::<Vec<_>>(), want);
+        assert_eq!(p.group(7), None);
+        let divided: Vec<&str> = p.axes.ids().filter(|a| p.divides_layers(*a)).map(|a| p.axes[a].name.as_str()).collect();
+        assert_eq!(divided, ["layer"]);
+    }
+
+    #[test]
+    fn groups_over_two_levels() {
+        let p = layers("  node,chip: layer");
+        let numbers = |g: usize| p.numbers(g).into_iter().map(|(_, k)| k).collect::<Vec<_>>();
+        assert_eq!((numbers(0), numbers(2), numbers(3)), (vec![0, 0], vec![0, 2], vec![1, 0]));
+        assert_eq!(p.group_name(5), "@node:1 @chip:2".replace('@', ""));
+        // from chip to chip, and from node to node where the chip differs too
+        let hops = |a: usize, b: usize| p.hops(a, b).into_iter().map(|(_, x, y)| (x, y)).collect::<Vec<_>>();
+        assert_eq!((hops(0, 1), hops(2, 3), hops(4, 4)), (vec![(0, 1)], vec![(0, 1), (2, 0)], vec![]));
+        let crosses = |a: usize, b: usize| p.levels[p.crosses(a, b)].name.to_string();
+        assert_eq!((crosses(0, 1), crosses(2, 3)), ("chip".to_string(), "node".to_string()));
+    }
+
+    #[test]
+    fn layers_that_are_not_divided() {
+        let p = layers("  chip: t");
+        assert_eq!((p.group(0), p.owner(None), p.group_name(0)), (None, vec![], "all devices".to_string()));
+        assert!(p.axes.ids().all(|a| !p.divides_layers(a)));
+    }
+
+    /// Only the axis that the placement divides says where a step is.
+    #[test]
+    fn steps_of_a_layer() {
+        let text = "g(x, y, w):\n  return x * w, y + w\n\nf(x : {t:8}, w : {layer:7, t}):\n  a, b = repeat g over layer (x, x ; w)\n  return a + b\n";
+        let model = flat(text);
+        let all: Vec<_> = model.functions.last().unwrap().steps.iter().map(|s| s.layers.first().map(|(_, l)| *l)).collect();
+        assert!(all.contains(&Some(6)) && all.contains(&None), "{all:?}");
+        for (lines, divided) in [("  node: layer", true), ("  chip: t", false)] {
+            let p = plan(&context(2, 3, lines), text);
+            let found: Vec<_> = model.functions.last().unwrap().steps.iter().map(|s| p.layer(s)).collect();
+            assert_eq!(found, if divided { all.clone() } else { vec![None; all.len()] });
+        }
+    }
+}

@@ -38,6 +38,8 @@ mod passes;
 pub mod placement;
 mod sizes;
 mod table;
+#[cfg(test)]
+mod testing;
 
 pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
 pub use error::{Failure, IrError, PipelineError};

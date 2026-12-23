@@ -97,3 +97,35 @@ impl<'a> Divider<'a> {
         Err(self.mistake(w.site, message, "", &axes))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::passes::divided::Divided;
+    use crate::table::ValueId;
+    use crate::testing::{context, divided};
+
+    fn divide(chips: usize, lines: &str, model: &str) -> Divided {
+        divided(&context(1, chips, lines), model)
+    }
+
+    /// `t` has padding that is 0 in `x`, but not after a layer. So no layer can rely on it, and the function is looked at again.
+    #[test]
+    fn what_is_true_before_every_layer() {
+        let model = |body: &str| format!("g(x, w):\n  return {body}\n\nf(x : {{t:7}}, w : {{layer:3, t}}):\n  return repeat g over layer (x ; w)\n");
+        let zero = |d: &Divided, v: usize| d.bodies[FunctionId::new(1)].values[ValueId::new(v)].shape.axes[0].padded.unwrap().zero;
+        let d = divide(4, "  chip: t", &model("silu(x * w)"));
+        assert_eq!((d.bodies.ids().count(), zero(&d, 0), zero(&d, 1)), (2, false, true));
+        let d = divide(4, "  chip: t", &model("x * w"));
+        assert_eq!((d.bodies.ids().count(), zero(&d, 0), zero(&d, 1)), (2, true, true));
+    }
+
+    /// An argument with the axis of the layers gives each its own entry.
+    #[test]
+    fn what_a_layer_gets() {
+        let d = divide(2, "  chip: h", "g(x, w, c):\n  return x * w * c\n\nf(x : {h:4}, c : {h}, w : {layer:1, h}):\n  return repeat g over layer (x ; w, c)\n");
+        let [Step::Repeat { layers, others, uses, .. }] = &d.bodies[FunctionId::FIRST].steps[..] else { panic!("one repeat") };
+        assert_eq!((*layers, &others[..], &uses[..]), (1, &[Argument::Entry(ValueId::new(2)), Argument::Shared(ValueId::new(1))][..], &[0, 1, 2][..]));
+        assert_eq!(d.bodies[FunctionId::new(1)].values[ValueId::new(1)].shape.axes.len(), 1);
+    }
+}

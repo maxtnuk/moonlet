@@ -260,3 +260,45 @@ fn round(ir: &Divided) -> Name {
     let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);
     Name::new(&name.expect("there are more names than levels")).expect("letters and digits")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, looped};
+    use moonlet::{Attr, Op, Operand, Topology};
+
+    fn line(id: (Series, usize)) -> Line {
+        let op = Op::new("load", vec![Operand { value: local(&Name::new("x").unwrap()), axes: vec![] }], vec![Attr::Coords(vec![])]).unwrap();
+        Line { binary: BinaryName::new("chip").unwrap(), id, op, reads: vec![], makes: vec![] }
+    }
+
+    fn template(lines: Vec<Line>, calls: Vec<(usize, FunctionId)>) -> Template {
+        Template { lines, calls, returned: Source::Input(ValueId::FIRST), groups: vec![], from: HashMap::new() }
+    }
+
+    /// The second repeated function counts on from the first, each series by itself.
+    #[test]
+    fn names_are_counted_through_the_program() {
+        let (g, h) = (FunctionId::new(1), FunctionId::new(2));
+        let mut all = Table::new();
+        let _: FunctionId = all.add(template(vec![line((Series::Product, 1))], vec![(0, g), (0, h)]));
+        let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Product, 2)), line((Series::Pad, 1))], vec![]));
+        let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Pad, 1)), line((Series::Other, 1))], vec![]));
+        let b = before(&all, [3, 5]);
+        assert_eq!((b[&(g, Series::Product)], b[&(h, Series::Product)], b[&(h, Series::Other)]), (0, 2, 0));
+        // after the padding of the inputs: those without a layer, and those with one
+        assert_eq!((b[&(TOP, Series::Pad)], b[&(g, Series::Pad)], b[&(h, Series::Pad)]), (3, 5, 6));
+        // lines of the function that is placed have names without a layer, so they do not count here
+        assert_eq!(b.get(&(TOP, Series::Product)), None);
+    }
+
+    #[test]
+    fn the_name_for_the_round() {
+        let of = |level: &str| {
+            let mut cx = context(1, 2, "");
+            cx.topology = Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 2  nvswitch bw=900\n")).unwrap();
+            round(&looped(&cx, "f(x : {t:8}):\n  return silu(x)\n")).to_string()
+        };
+        assert_eq!((of("chip"), of("l")), ("l".to_string(), "l_2".to_string()));
+    }
+}
