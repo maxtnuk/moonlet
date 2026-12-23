@@ -282,6 +282,8 @@ The executor decides what is where. A place is a [`View`](../crates/runtime/runt
 - **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
 - **communication**: values that go to another device are read, sent, and written there.
 
+Before a run starts, `Device::supports` is asked about every instruction. If the answer depends on sizes, `Compute::shapes` gives those that `run` will get. Where the cells will be, and how far apart, is known only in `run`.
+
 [`f32-memory`](../examples/f32-memory) is such a device. Its memory is a `Vec<f32>` for each value, so it runs on every computer. Here is its `add`; along an axis that an operand does not have, `over` uses the same cell again:
 
 ```rust
