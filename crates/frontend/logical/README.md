@@ -49,8 +49,8 @@ The names of the values come from the text around them, so they stay when you ad
 | `outer(a, b)` | Each cell of `a` with each of `b`, which have no axis in common: `{tok}` and `{j}` give `{tok, j}`. |
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
-| `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
-| `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
+| `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
+| `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 | `rename(k, tok -> t)` | The same values, with another name for an axis. |
