@@ -3,17 +3,20 @@
 use crate::dtype::Elem;
 use crate::ops::{Kind, Op};
 use crate::system::Placed;
+use smol_str::SmolStr;
 use std::collections::HashSet;
 use std::fmt;
 
 /// One name (axis, level, instruction name, or one part of a value name): Unicode letters, digits and `_` only, never empty.
+///
+/// A name of up to 23 bytes, as almost all are, needs no memory of its own, so it is cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Name(String);
+pub struct Name(SmolStr);
 
 impl Name {
     /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<Name> {
-        (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.to_string()))
+        (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.into()))
     }
     pub(crate) fn allows(c: char) -> bool {
         c.is_alphanumeric() || c == '_'
@@ -26,12 +29,12 @@ impl Name {
 
 /// Name of a binary: [`Name`]s joined with dots (`chip`, `sw.node`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct BinaryName(String);
+pub struct BinaryName(SmolStr);
 
 impl BinaryName {
     /// `None` if `s` is not a valid name.
     pub fn new(s: &str) -> Option<BinaryName> {
-        s.split('.').all(|p| Name::new(p).is_some()).then(|| BinaryName(s.to_string()))
+        s.split('.').all(|p| Name::new(p).is_some()).then(|| BinaryName(s.into()))
     }
     /// The name as text.
     pub fn as_str(&self) -> &str {

@@ -311,7 +311,7 @@ To add a crate:
 2. In its `Cargo.toml`, take the shared fields (`version.workspace = true`, and the same for `edition`, `rust-version`, `license` and `publish`) and depend on the core with `moonlet.workspace = true`.
 3. Copy `LICENSE` into it, so that a packaged crate contains it. Give it a short `README.md` of its own.
 
-The libraries from outside are `winnow` for the parsers, `rayon` for the threads of the compiler, and `pyo3` for the Python package.
+The libraries from outside are `winnow` for the parsers, `smol_str` for short names, `rayon` for the threads of the compiler, and `pyo3` for the Python package.
 
 Before a change goes in, all tests have to pass:
 
