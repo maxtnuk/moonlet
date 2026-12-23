@@ -219,6 +219,92 @@ fn the_largest_of_a_line(ty: &str, op: &str) {
     assert_eq!(device.allocated(), 0, "memory is left");
 }
 
+/// Both results of `topk`, next to the CPU. Lines of `n` cells, some of which are the same: along the axis, and from one line to the next one.
+/// 512 cells are the most that stay in registers.
+#[test_case("{t:12, n:NN}", "a[t, n]", "{t:12, k:KK}"; "the last axis")]
+#[test_case("{n:NN, t:12}", "a[n, t]", "{k:KK, t:12}"; "the first axis")]
+#[test_case("{t:3, n:NN, u:4}", "a[t, n, u]", "{t:3, k:KK, u:4}"; "in the middle")]
+#[test_case("{n:NN}", "a[n]", "{k:KK}"; "one line")]
+#[test_case("{t:2, u:2, n:NN, v:3}", "a[t, u, n, v]", "{t:2, u:2, k:KK, v:3}"; "between others")]
+fn the_largest_cells_and_their_numbers(ty: &str, x: &str, y: &str) {
+    let Some(device) = device() else { return };
+    for (n, k) in [(1, 1), (8, 2), (8, 8), (64, 4), (250, 8), (512, 5), (513, 3), (1040, 40), (600, 600)] {
+        for dtype in ["bf16", "f16", "f32", "i32", "i64"] {
+            let ty = format!("{} {dtype}", ty.replace("NN", &n.to_string()));
+            let whole = dtype.starts_with('i');
+            let small = match dtype { "bf16" => 2f64.powi(-133), "f16" => 2f64.powi(-24), _ => 2f64.powi(-149) };
+            // numbers that an `f32` does not have, or those that are no usual ones
+            let odd = match dtype {
+                "i32" => [2147483647.0, -2147483648.0, 16777217.0, 16777216.0, -16777217.0, 0.0, 1.0],
+                "i64" => [9007199254740991.0, -9007199254740991.0, 4294967296.0, 4294967297.0, -4294967296.0, 0.0, 1.0],
+                _ => [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.0, small, -small],
+            };
+            let sizes = shape(&ty);
+            let behind: usize = sizes[ty.split(',').position(|a| a.contains("n:")).unwrap() + 1..].iter().product();
+            let cells = |kind: usize| (0..sizes.iter().product()).map(|i: usize| match kind {
+                0 => odd[i * 5 % 11 % 7],
+                1 if i % 97 == 3 => odd[i / 97 % 7],
+                1 => ((i * 7919 % 251) as f64 - 125.0) / if whole { 1.0 } else { 8.0 },
+                2 => odd[1], // all the same, so only the numbers say which is which
+                _ => if i / behind % n == n - 1 { 5.0 } else { (i % 4) as f64 }, // the last one is the largest
+            }).collect();
+            let made = y.replace("KK", &k.to_string());
+            for kind in 0..4 {
+                let own = [("a", Tensor::new(sizes.clone(), cells(kind)))];
+                let run = |d: &dyn Device, on: &str, line: &str| with(d, &format!("topk {x} {n} {k} {dtype} {kind} {on}").replace(['[', ']', ','], " "), &[&ty], line, &own).unwrap();
+                for (a, b, on) in [("y", "z", "cells"), ("z", "y", "numbers")] {
+                    let line = format!("  chip:e1: topk {x} over=n k=k:{k} → {a} : {made} {dtype} ^, {b} : {made} i32 ^  after(chip:la)\n");
+                    let gpu = run(&device, &format!("{on} gpu"), &line);
+                    same_bits(&gpu, &run(&moonlet_cpu::kernels(), &format!("{on} cpu"), &line));
+                }
+            }
+        }
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// The two results have different steps: `y` is written into the whole value that the loop makes, and `n` is not.
+#[test]
+fn results_that_lie_apart() {
+    let Some(device) = device() else { return };
+    let line = "  chip:lp: loop i:2 → y : {k:3, t:6} f32 ^, w : {k:3, t:6} i32 ^  after(chip:la)
+    chip:e1: topk a[n, t/i] over=n k=k:3 → p : {k:3, t:6/i} f32 ^chip, n : {k:3, t:6/i} i32 ^chip
+    chip:e2: clamp_max n[k, t/i] by=1e3 → q : {k:3, t:6/i} i32 ^chip  after(chip:e1)
+    yield p, q\n";
+    for lines in [line.to_string(), line.replace("→ y :", "→ v :").replace(", w :", ", y :")] {
+        let (gpu, cpu) = both(&device, "topk apart", &["{n:40, t:6} f32"], &lines).unwrap();
+        same_bits(&gpu, &cpu);
+    }
+}
+
+/// All NaN are the same, whatever their bits are: a negated one has another sign.
+#[test]
+fn every_nan_is_the_largest() {
+    let Some(device) = device() else { return };
+    let a = Tensor::new(vec![6], vec![f64::NAN, 1.0, f64::INFINITY, 2.0, f64::NAN, 3.0]);
+    for dtype in ["bf16", "f16", "f32"] {
+        // −2, NaN, −3, NaN, 1, ∞
+        let line = format!("  chip:e1: rotate_half a[n] axis=n → r : {{n:6}} {dtype} ^  after(chip:la)\n  chip:e2: topk r[n] over=n k=k:5 → v : {{k:5}} {dtype} ^, y : {{k:5}} i32 ^  after(chip:e1)\n");
+        assert_eq!(with(&device, &format!("nan {dtype}"), &[&format!("{{n:6}} {dtype}")], &line, &[("a", a.clone())]).unwrap().data(), [1.0, 3.0, 5.0, 4.0, 0.0]);
+    }
+}
+
+/// The first of them is what `amax` gives.
+#[test]
+fn the_largest_one_is_that_of_amax() {
+    let Some(device) = device() else { return };
+    let odd = [f64::NAN, -0.0, 0.0, -1.0, f64::NEG_INFINITY, 3.0];
+    let a = Tensor::new(vec![6, 700], (0..4200).map(|i| odd[(i / 700 + (i % 700).min(5)).min(5)]).collect());
+    for dtype in ["bf16", "f16", "f32"] {
+        let run = |op: &str, more: &str| {
+            let line = format!("  chip:e1: {op} → y : {{t:6{}}} {dtype} ^{more}  after(chip:la)\n", if more.is_empty() { "" } else { ", k:1" });
+            with(&device, &format!("amax and topk {dtype} {}", more.len()), &[&format!("{{t:6, n:700}} {dtype}")], &line, &[("a", a.clone())]).unwrap()
+        };
+        let [first, top] = [run("topk a[t, n] over=n k=k:1", ", z : {t:6, k:1} i32 ^"), run("amax a[t, n] over=n", "")];
+        same_bits(&first.reshaped(vec![6]), &top);
+    }
+}
+
 /// −∞ stands for no cells, and whole numbers do not have it. The least one is a cell like others.
 #[test]
 fn the_largest_of_nothing() {
@@ -665,6 +751,7 @@ fn a_size_that_was_a_constant() {
 #[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sumsq")]
 #[test_case("sum a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sum")]
 #[test_case("amax a[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2}"]; "amax")]
+#[test_case("topk a[tok, hidden, z] over=hidden k=best:3", &["{tok:4, hidden:6, z:2}"]; "topk")]
 #[test_case("maximum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "maximum")]
 #[test_case("minimum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "minimum")]
 #[test_case("clamp_min a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "clamp_min above 0")]

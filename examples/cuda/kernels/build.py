@@ -31,9 +31,10 @@ OPERANDS = {
     "k": "x1",
     "v": "x2",
     "o": "y",
+    "e": "y1",
 }
 NUMBERS = {"eps": "attr eps", "by": "attr by"}  # f32, or whole numbers like the result
-LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}  # in the names of the steps
+LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y", "e": "y1"}  # in the names of the steps
 
 
 def value(arg: str, transposed: bool, table: str) -> str:
@@ -193,6 +194,13 @@ def main() -> None:
                 loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
                 how = {"BN": 512, **({"SQUARES": op == "sumsq"} if kernel is kernels.sum_kernel else {})}
                 add(f"{op} {t}{name}", kernel, op, t, how, 4, loops, grid, needs, aligned, over=over)
+    loops, own = {"n": "attr over", "k": "in y y1", "m": "rest", "g": "rest"}, {"e": "i32"}
+    needs = {"step x0 n": 1, "step x0 k": 0, "step y n": 0, "step y1 n": 0}
+    # the bits of infinity, which whole numbers do not have
+    for t, inf in (("bf16", 0x7F80), ("f16", 0x7C00), ("f32", 0x7F800000), ("i32", 0), ("i64", 0)):
+        how = {"INF": inf, "LEAST": -(2 ** (63 if t == "i64" else 31)), "BN": 512}
+        for name, aligned in ((" lines", ("a", "N", "sag", "sam")), ("", False)):
+            add(f"topk {t}{name}", kernels.topk_kernel, "topk", t, how, 4, loops, [("m", 1), ("g", 1)], needs, aligned, own=own)
     for t in WHOLE:
         for op in ("maximum", "minimum"):
             long = {"OP": op, "NAN": nan, "BN": 1024}

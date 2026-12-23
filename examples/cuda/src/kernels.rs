@@ -3,6 +3,7 @@
 use crate::loops::{At, Axes, Loop, Loops, Shape};
 use moonlet::error::OpError;
 use moonlet::Op;
+use moonlet_runtime::View;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ pub struct Kernel {
     pub entry: String,
     pub arch: u32,
     pub instruction: String,
-    /// The element types of `x0`, `x1`, … and `y`.
+    /// The element types of `x0`, `x1`, …, of `y`, and of `y1`, … if there are more results.
     pub types: BTreeMap<String, String>,
     /// The loops, and the axes that they go over.
     pub loops: BTreeMap<At, Over>,
@@ -167,31 +168,47 @@ pub enum Value {
     Null,
 }
 
-/// An operand, or the result.
+/// An operand, or a result: `y` is the first, and `y1` the one after it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(try_from = "String")]
 pub enum Of {
     X(usize),
-    Y,
+    Y(usize),
 }
 
 impl std::fmt::Debug for Of {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Of::X(k) => write!(f, "x{k}"),
-            Of::Y => write!(f, "y"),
+            Of::Y(0) => write!(f, "y"),
+            Of::Y(k) => write!(f, "y{k}"),
         }
     }
 }
 
 impl Of {
     fn parse(text: &str) -> Option<Of> {
-        if text == "y" { Some(Of::Y) } else { text.strip_prefix('x')?.parse().ok().map(Of::X) }
+        if text == "y" {
+            return Some(Of::Y(0));
+        }
+        let another = |n: &usize| *n > 0; // `y0` would be a second name for `y`
+        text.strip_prefix('x').and_then(|n| n.parse().ok()).map(Of::X).or_else(|| text.strip_prefix('y')?.parse().ok().filter(another).map(Of::Y))
     }
 
-    /// Its place in [`crate::loops::Loop::steps`], where the result is the last.
+    /// Its place in [`crate::loops::Loop::steps`], where the results come after the operands.
     pub fn index(self, inputs: usize) -> usize {
-        if let Of::X(k) = self { k } else { inputs }
+        match self {
+            Of::X(k) => k,
+            Of::Y(k) => inputs + k,
+        }
+    }
+
+    /// Its view.
+    pub fn among<'a>(self, x: &'a [View], y: &'a [View]) -> &'a View {
+        match self {
+            Of::X(k) => &x[k],
+            Of::Y(k) => &y[k],
+        }
     }
 }
 
@@ -246,14 +263,14 @@ impl Kernel {
     }
 
     fn check(&self) -> Result<(), KernelError> {
-        let inputs = self.types.keys().filter(|k| *k != "y").count();
-        if !self.types.contains_key("y") || (0..inputs).any(|k| !self.types.contains_key(&format!("x{k}"))) {
-            return Err(self.error("`types` needs x0, x1, … without a gap, and y"));
+        let inputs = self.inputs();
+        if !self.types.contains_key("y") || self.all().any(|of| !self.types.contains_key(&format!("{of:?}"))) {
+            return Err(self.error("`types` needs x0, x1, … without a gap, and y, and then y1, … if there are more results"));
         }
-        let known = |of: &Of| matches!(of, Of::Y) || matches!(of, Of::X(k) if *k < inputs);
+        let known = |of: &Of| self.all().any(|o| o == *of);
         for value in self.args.iter().map(|a| &a.value).chain(self.needs.keys()) {
             if let Value::Cells(of) | Value::Step(of, _) | Value::First(of, _) | Value::Count(of, _) = value && !known(of) {
-                return Err(self.error(format!("there is no operand {of:?}")));
+                return Err(self.error(format!("there is no operand or result {of:?}")));
             }
         }
         for a in &self.args {
@@ -295,9 +312,9 @@ impl Kernel {
         }
         for (at, over) in &self.loops {
             if let Over::In(these) = over && (these.iter().any(|of| !known(of)) || self.loops.values().filter(|o| *o == over).count() > 1) {
-                return Err(self.error(format!("the axes of the loop {at:?} are those of an operand that there is not, or also those of another loop")));
+                return Err(self.error(format!("the axes of the loop {at:?} are those of an operand or a result that there is not, or also those of another loop")));
             }
-            for of in (0..inputs).map(Of::X).chain([Of::Y]) {
+            for of in self.all() {
                 // the others do not have the axes
                 let has = !self.is_kept(of) && if let Over::In(these) = over { these.contains(&of) } else { true };
                 let step = Value::Step(of, *at);
@@ -310,7 +327,7 @@ impl Kernel {
             }
         }
         if let Some(at) = self.zeros {
-            let lines = matches!(self.loops.get(&at), Some(Over::In(these)) if !these.contains(&Of::Y) && these.iter().all(|of| self.inner(*of) == Some(at)));
+            let lines = matches!(self.loops.get(&at), Some(Over::In(these)) if these.iter().all(|of| matches!(of, Of::X(_))) && these.iter().all(|of| self.inner(*of) == Some(at)));
             if !lines {
                 return Err(self.error("`zeros` needs a loop 'in' operands but not y, whose cells are lines in all of them"));
             }
@@ -321,12 +338,17 @@ impl Kernel {
         Ok(())
     }
 
-    /// Whether it computes this instruction with operands and a result of these element types.
-    pub fn computes(&self, instruction: &str, inputs: &[&str], y: &str) -> bool {
+    /// Whether it computes this instruction with operands and results of these element types.
+    pub fn computes(&self, instruction: &str, inputs: &[&str], results: &[&str]) -> bool {
+        let of = (0..inputs.len()).map(Of::X).chain((0..results.len()).map(Of::Y));
         self.instruction == instruction
-            && self.types.len() == inputs.len() + 1
-            && self.types.get("y").is_some_and(|t| t == y)
-            && inputs.iter().enumerate().all(|(k, t)| self.types.get(&format!("x{k}")).is_some_and(|u| u == t))
+            && self.types.len() == inputs.len() + results.len()
+            && of.zip(inputs.iter().chain(results)).all(|(of, t)| self.types.get(&format!("{of:?}")).is_some_and(|u| u == t))
+    }
+
+    /// How many operands it has.
+    fn inputs(&self) -> usize {
+        self.types.keys().filter(|k| k.starts_with('x')).count()
     }
 
     fn is_kept(&self, of: Of) -> bool {
@@ -335,12 +357,13 @@ impl Kernel {
 
     /// The operand itself, or the result if that has its cells.
     fn place_of(&self, of: Of) -> Of {
-        if self.is_kept(of) { Of::Y } else { of }
+        if self.is_kept(of) { Of::Y(0) } else { of }
     }
 
-    /// The operands and the result.
+    /// The operands and the results.
     pub fn all(&self) -> impl Iterator<Item = Of> + use<> {
-        (0..self.types.len() - 1).map(Of::X).chain([Of::Y])
+        let inputs = self.inputs();
+        (0..inputs).map(Of::X).chain((0..self.types.len() - inputs).map(Of::Y))
     }
 
     /// The loops for an instruction.
@@ -348,11 +371,11 @@ impl Kernel {
         let axes = |over: &Over| {
             Ok(match over {
                 Over::Attr(key) => Axes::Named(op.axes(key)?.to_vec()),
-                Over::In(these) => Axes::In(these.iter().map(|of| of.index(self.types.len() - 1)).collect::<BTreeSet<_>>().into_iter().collect()),
+                Over::In(these) => Axes::In(these.iter().map(|of| of.index(self.inputs())).collect::<BTreeSet<_>>().into_iter().collect()),
                 Over::Rest => Axes::Rest,
             })
         };
-        let line = |at: At| self.needs.get(&Value::Step(Of::Y, at)) == Some(&1);
+        let line = |at: At| self.needs.get(&Value::Step(Of::Y(0), at)) == Some(&1);
         Ok(Shape { loops: self.loops.iter().map(|(at, over)| Ok((*at, (axes(over)?, line(*at))))).collect::<Result<_, OpError>>()? })
     }
 
@@ -438,10 +461,14 @@ mod tests {
 
     #[test_case(|k| k["loops"]["g"] = json!("rest") => "the kernel 'p': neither `args` nor `needs` has 'step x0 g', so the kernel may expect something that is not said"; "a loop that no argument mentions")]
     #[test_case(|k| drop(k["loops"].as_object_mut().unwrap().remove("n")) => "the kernel 'p': `loops` does not say which axes the loop n goes over"; "a loop without axes")]
-    #[test_case(|k| k["loops"]["n"] = json!("in x0 y") => "the kernel 'p': the axes of the loop m are those of an operand that there is not, or also those of another loop"; "two loops for the same axes")]
+    #[test_case(|k| k["loops"]["n"] = json!("in x0 y") => "the kernel 'p': the axes of the loop m are those of an operand or a result that there is not, or also those of another loop"; "two loops for the same axes")]
     #[test_case(|k| k["zeros"] = json!("n") => "the kernel 'p': `zeros` needs a loop 'in' operands but not y, whose cells are lines in all of them"; "zeros in the result")]
-    #[test_case(|k| k["types"]["x3"] = json!("f32") => "the kernel 'p': `types` needs x0, x1, … without a gap, and y"; "a gap in the operands")]
-    #[test_case(|k| k["args"][0]["value"] = json!("x7") => "the kernel 'p': there is no operand x7"; "no such operand")]
+    #[test_case(|k| k["types"]["x3"] = json!("f32") => "the kernel 'p': `types` needs x0, x1, … without a gap, and y, and then y1, … if there are more results"; "a gap in the operands")]
+    #[test_case(|k| k["types"]["y2"] = json!("i32") => "the kernel 'p': `types` needs x0, x1, … without a gap, and y, and then y1, … if there are more results"; "a gap in the results")]
+    #[test_case(|k| (k["types"]["y1"], k["loops"]["m"]) = (json!("i32"), json!("in x0 y y1")) => "the kernel 'p': neither `args` nor `needs` has 'step y1 m', so the kernel may expect something that is not said"; "a second result that nobody mentions")]
+    #[test_case(|k| k["args"][2]["value"] = json!("y1") => "the kernel 'p': there is no operand or result y1"; "no such result")]
+    #[test_case(|k| k["args"][2]["value"] = json!("y0") => "'y0' is not the value of an argument"; "a second name for the first result")]
+    #[test_case(|k| k["args"][0]["value"] = json!("x7") => "the kernel 'p': there is no operand or result x7"; "no such operand")]
     #[test_case(|k| k["args"][0]["value"] = json!("sise m") => "'sise m' is not the value of an argument"; "a value that nobody knows")]
     #[test_case(|k| k["args"][0]["type"] = json!("i32") => "the kernel 'p': the type or `multiple` of 'a' does not fit its value"; "an address in 32 bits")]
     #[test_case(|k| (k["args"][0]["type"], k["args"][0]["value"]) = (json!("i32"), json!("wrong")) => "the kernel 'p': the type or `multiple` of 'a' does not fit its value"; "what is wrong is said at an address")]
@@ -454,8 +481,8 @@ mod tests {
     #[test_case(|k| k["rows"] = json!({ "operand": 5, "of": "y", "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "numbers in nothing")]
     #[test_case(|k| k["rows"] = json!({ "operand": 1, "of": "x2", "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "rows of nothing")]
     #[test_case(|k| k["rows"] = json!({ "operand": 1, "of": "z", "axis": "axis" }) => "'z' is not an operand, such as x0, and not y"; "rows of a word")]
-    #[test_case(|k| k["args"][6]["value"] = json!("first x2 axis") => "the kernel 'p': there is no operand x2"; "the first cell of nothing")]
-    #[test_case(|k| k["args"][6]["value"] = json!("count x2 over") => "the kernel 'p': there is no operand x2"; "the size of nothing")]
+    #[test_case(|k| k["args"][6]["value"] = json!("first x2 axis") => "the kernel 'p': there is no operand or result x2"; "the first cell of nothing")]
+    #[test_case(|k| k["args"][6]["value"] = json!("count x2 over") => "the kernel 'p': there is no operand or result x2"; "the size of nothing")]
     #[test_case(|k| k["keeps"] = json!(0) => "the kernel 'p': the result has the cells that it `keeps` already, so 'Cells(x0)' says nothing"; "a kept operand that is read")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][5]["value"]) = (json!("attr axis"), json!(0), json!("first y axis")) => "the kernel 'p': the type or `multiple` of 'size k' does not fit its value"; "a first cell with a multiple")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][6]["value"], k["args"][6]["multiple"]) = (json!("attr axis"), json!(0), json!("first y axis"), json!(1)) => "the kernel 'p': the loop of a `first` can only be the first of the `grid`"; "a first cell that would move")]
@@ -477,7 +504,7 @@ mod tests {
         let good = loops(32, [32, 0, 7], [0, 32, 1]);
         assert!(fits(Of::X(0), &good, 8) && !fits(Of::X(0), &good, 4), "an address that is no multiple of 16 bytes");
         assert!(!fits(Of::X(0), &loops(32, [40, 0, 7], [0, 32, 1]), 0), "a step that is no multiple of 16 cells");
-        assert!(fits(Of::Y, &good, 0) && !fits(Of::Y, &loops(32, [32, 0, 1], [0, 32, 5]), 0), "the cells of y are not in lines");
+        assert!(fits(Of::Y(0), &good, 0) && !fits(Of::Y(0), &loops(32, [32, 0, 1], [0, 32, 5]), 0), "the cells of y are not in lines");
         // it starts again at another cell, which has to fit as well
         let more = |step| Loops { more: vec![Loop { size: 2, steps: vec![step, 0, 0] }], ..loops(32, [32, 0, 7], [0, 32, 1]) };
         assert!(fits(Of::X(0), &more(8), 0) && !fits(Of::X(0), &more(4), 0));
@@ -503,7 +530,7 @@ mod tests {
         assert_eq!((size(33), size(32), size(0)), (48, 32, 0));
         // a loop of one cell is not there
         assert_eq!(k.with_zeros(Loops::default()).unwrap().of[&At('k')], Loop { size: 16, steps: vec![1, 1, 0] });
-        assert_eq!((k.multiple(Of::X(0)), k.multiple(Of::Y)), (16, 1));
+        assert_eq!((k.multiple(Of::X(0)), k.multiple(Of::Y(0))), (16, 1));
         assert!(kernel(|k| k["zeros"] = json!(null)).unwrap().with_zeros(Loops::default()).is_none());
     }
 
@@ -519,7 +546,7 @@ mod tests {
             "grid": [{ "loop": "n", "by": 1024 }, { "loop": "i", "by": 1 }], "block": [128, 1, 1], "warps": 4, "keeps": 0
         })).unwrap();
         k.check().unwrap();
-        for of in [Of::X(0), Of::Y] {
+        for of in [Of::X(0), Of::Y(0)] {
             assert_eq!((k.inner(of), k.multiple(of)), (Some(At('n')), 16));
         }
         assert_eq!((k.inner(Of::X(2)), k.multiple(Of::X(2)), k.inner(Of::X(1))), (Some(At('n')), 1, None));

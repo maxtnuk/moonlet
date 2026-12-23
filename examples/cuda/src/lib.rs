@@ -80,7 +80,8 @@ impl Cuda {
     /// The places of the kernels for an instruction.
     fn fitting(&self, c: &Compute) -> Vec<usize> {
         let inputs: Vec<&str> = c.inputs.iter().map(|v| v.ty.elem.dtype.name()).collect();
-        let fits = |k: &Kernel| c.more.is_empty() && k.computes(c.op.mnemonic(), &inputs, c.out.elem.dtype.name());
+        let results: Vec<&str> = made(c).map(|ty| ty.elem.dtype.name()).collect();
+        let fits = |k: &Kernel| k.computes(c.op.mnemonic(), &inputs, &results);
         (0..self.kernels.len()).filter(|k| fits(&self.kernels[*k])).collect()
     }
 
@@ -122,11 +123,17 @@ fn whole<T: TryFrom<i64>>(c: &Compute, key: &str) -> Result<T, Reason> {
     Ok(found.ok_or_else(|| CudaError::Whole { instruction: c.op.to_string(), key: key.to_string(), value, ty: c.out.elem.dtype.name().to_string() })?)
 }
 
-/// The type of an operand or of the result, and the place of an axis in it.
+/// The types of the results.
+fn made<'a>(c: &Compute<'a>) -> impl Iterator<Item = &'a moonlet::Type> {
+    std::iter::once(c.out).chain(c.more.iter().copied())
+}
+
+/// The type of an operand or of a result, and the place of an axis in it.
 fn along<'a>(c: &Compute<'a>, of: Of, axis: &Name) -> Result<(&'a moonlet::Type, usize), CudaError> {
     let (what, ty) = match of {
         Of::X(k) => (format!("operand {k}"), &c.inputs[k].ty),
-        Of::Y => ("result".to_string(), c.out),
+        Of::Y(0) => ("result".to_string(), c.out),
+        Of::Y(k) => (format!("result {k}"), c.more[k - 1]),
     };
     let none = || CudaError::NoAxis { instruction: c.op.to_string(), what, axis: axis.clone() };
     ty.axes.iter().position(|a| a.name == *axis).map(|at| (ty, at)).ok_or_else(none)
@@ -136,7 +143,7 @@ fn along<'a>(c: &Compute<'a>, of: Of, axis: &Name) -> Result<(&'a moonlet::Type,
 fn starts(c: &Compute, of: Of) -> Result<Vec<usize>, Reason> {
     Ok(match of {
         Of::X(k) => c.block(&c.inputs[k].ty)?.iter().zip(c.reads(&c.op.operands()[k])?).map(|(held, read)| held.start + read.start).collect(),
-        Of::Y => c.block(c.out)?.iter().map(|r| r.start).collect(),
+        Of::Y(k) => c.block(if k == 0 { c.out } else { c.more[k - 1] })?.iter().map(|r| r.start).collect(),
     })
 }
 
@@ -170,7 +177,7 @@ impl Numbers {
         let (table, _) = along(c, rows.of, c.op.axis(&rows.axis)?)?;
         let value = c.inputs[rows.operand];
         let both = |a: &moonlet::Axis| table.axes.iter().any(|b| b.name == a.name);
-        let once = (rows.of == Of::Y).then(|| value.ty.axes.iter().enumerate().filter(|(_, a)| both(a)).map(|(i, _)| i).collect());
+        let once = matches!(rows.of, Of::Y(_)).then(|| value.ty.axes.iter().enumerate().filter(|(_, a)| both(a)).map(|(i, _)| i).collect());
         Ok(Numbers { value: value.name.to_string(), starts: starts(c, Of::X(rows.operand))?, count: count(c, rows.of, &rows.axis)?, once })
     }
 
@@ -193,17 +200,16 @@ impl Numbers {
 }
 
 /// Views of the sizes that an instruction gets, as if every value was in a place of its own. The steps are not those of the run.
-fn views(c: &Compute) -> Result<(Vec<View>, View), Reason> {
+fn views(c: &Compute) -> Result<(Vec<View>, Vec<View>), Reason> {
     let Shapes { inputs, results, .. } = c.shapes()?;
     let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));
-    Ok((c.inputs.iter().zip(&inputs).map(|(v, sizes)| own(&v.ty, sizes)).collect(), own(c.out, &results[0])))
+    Ok((c.inputs.iter().zip(&inputs).map(|(v, sizes)| own(&v.ty, sizes)).collect(), made(c).zip(&results).map(|(ty, sizes)| own(ty, sizes)).collect()))
 }
 
 /// Whether a kernel takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.
-fn takes(kernel: &Kernel, shape: &Shape, x: &[View], y: &View) -> Option<bool> {
-    let near = |k: usize, of: Of| shape.near(x, y, k, kernel.inner(of), kernel.multiple(of)).0;
-    let copies: Vec<View> = (0..x.len()).map(|k| near(k, Of::X(k))).collect();
-    let loops = || shape.loops(&copies, &near(x.len(), Of::Y)).ok();
+fn takes(kernel: &Kernel, shape: &Shape, x: &[View], y: &[View]) -> Option<bool> {
+    let copies: Vec<View> = kernel.all().map(|of| shape.near(x, y, of.index(x.len()), kernel.inner(of), kernel.multiple(of)).0).collect();
+    let loops = || shape.loops(&copies[..x.len()], &copies[x.len()..]).ok();
     if kernel.sizes_fit(&loops()?) {
         return Some(false);
     }
@@ -219,12 +225,12 @@ impl Device for Cuda {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         let fitting = self.fitting(c);
         if fitting.is_empty() {
-            let types = c.inputs.iter().map(|v| &v.ty).chain([c.out]).map(|t| t.elem.dtype.name()).collect::<Vec<_>>().join(", ");
+            let types = c.inputs.iter().map(|v| &v.ty).chain(made(c)).map(|t| t.elem.dtype.name()).collect::<Vec<_>>().join(", ");
             let known = self.kernels.iter().map(|k| &*k.name).collect::<Vec<_>>().join(", ");
             return Err(CudaError::NoKernel { instruction: c.op.mnemonic().to_string(), types, known }.into());
         }
         let (x, y) = views(c)?;
-        let mut taken = y.cells() == 0;
+        let mut taken = y.iter().all(|y| y.cells() == 0);
         for k in fitting {
             taken |= takes(&self.kernels[k], &self.kernels[k].shape(c.op)?, &x, &y).is_some();
             for a in &self.kernels[k].args {
@@ -356,15 +362,15 @@ impl Memory<'_> {
     }
 
     /// Starts a kernel whose loops these are.
-    fn launch(&self, c: &Compute, k: usize, x: &[View], y: &View, loops: &Loops) -> Result<(), Reason> {
+    fn launch(&self, c: &Compute, k: usize, x: &[View], y: &[View], loops: &Loops) -> Result<(), Reason> {
         let kernel = &self.cuda.kernels[k];
         let long = kernel.grid.iter().skip(1).find(|g| loops.of.get(&g.at).is_some_and(|l| l.size.div_ceil(g.by) > GRID));
         if let Some(g) = long {
             for (first, piece) in loops.pieces(g.at, GRID * g.by) {
                 let steps = &loops.of[&g.at].steps;
                 let moved = |(v, step): (&View, &usize)| View { start: v.start + first * step, ..v.clone() };
-                let x: Vec<View> = x.iter().zip(steps).map(moved).collect();
-                self.launch(c, k, &x, &moved((y, &steps[x.len()])), &piece)?;
+                let all: Vec<View> = x.iter().chain(y).zip(steps).map(moved).collect();
+                self.launch(c, k, &all[..x.len()], &all[x.len()..], &piece)?;
             }
             return Ok(());
         }
@@ -373,10 +379,9 @@ impl Memory<'_> {
         let step = |of: Of, at: At| loops.of.get(&at).map_or(0, |l| l.steps[index(of)]);
         let small = |what: &dyn std::fmt::Debug, value: usize| i32::try_from(value).map_err(|_| CudaError::Large { kernel: kernel.name.clone(), what: format!("{what:?}"), value });
         // kernels add up steps in 32 bits
-        for i in 0..=x.len() {
+        for i in 0..x.len() + y.len() {
             small(&"last cell", loops.of.values().map(|l| l.size.saturating_sub(1) * l.steps[i]).sum())?;
         }
-        let view = |of: Of| x.get(index(of)).unwrap_or(y);
         let mut args = vec![];
         for a in &kernel.args {
             args.push(match (&a.value, a.ty) {
@@ -387,8 +392,9 @@ impl Memory<'_> {
                     Arg::At(&self.place(buffer)?.block, 0)
                 }
                 (Value::Cells(of), _) => {
-                    let place = self.place(view(*of).buffer)?;
-                    Arg::At(&place.block, view(*of).start * place.cell)
+                    let view = of.among(x, y);
+                    let place = self.place(view.buffer)?;
+                    Arg::At(&place.block, view.start * place.cell)
                 }
                 (Value::Size(at), Type::I64) => Arg::I64(size(*at) as i64),
                 (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
@@ -413,7 +419,7 @@ impl Memory<'_> {
         let loaded = self.cuda.loaded.borrow();
         let function = loaded.get(&k).ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
         // one start for every cell of the loops that the kernel does not have
-        let starts = loops.more.iter().fold(vec![vec![0; x.len() + 1]], |all, l| {
+        let starts = loops.more.iter().fold(vec![vec![0; x.len() + y.len()]], |all, l| {
             let next = |from: &Vec<usize>, i: usize| from.iter().zip(&l.steps).map(|(a, s)| a + i * s).collect::<Vec<_>>();
             all.iter().flat_map(|from| (0..l.size).map(move |i| next(from, i))).collect()
         });
@@ -421,7 +427,7 @@ impl Memory<'_> {
             let mut args = args.clone();
             for (arg, a) in args.iter_mut().zip(&kernel.args) {
                 if let (Arg::At(_, at), Value::Cells(of)) = (arg, &a.value) {
-                    *at += from[index(*of)] * self.place(view(*of).buffer)?.cell;
+                    *at += from[index(*of)] * self.place(of.among(x, y).buffer)?.cell;
                 }
             }
             self.cuda.gpu.launch(function, grid, kernel.block, &args)?;
@@ -429,22 +435,22 @@ impl Memory<'_> {
         Ok(())
     }
 
-    /// Whether the cells of an operand, or of the result, are where the kernel can use them.
-    fn fits(&self, kernel: &Kernel, of: Of, x: &[View], y: &View, loops: &Loops) -> Result<bool, Reason> {
-        let v = x.get(of.index(x.len())).unwrap_or(y);
+    /// Whether the cells of an operand, or of a result, are where the kernel can use them.
+    fn fits(&self, kernel: &Kernel, of: Of, x: &[View], y: &[View], loops: &Loops) -> Result<bool, Reason> {
+        let v = of.among(x, y);
         let place = self.place(v.buffer)?;
         Ok(kernel.place_fits(of, loops, x.len(), |more| (v.start + more.iter().sum::<usize>()) * place.cell))
     }
 
-    /// A copy of the cells of operand `k` in an order that the kernel can use, or room for the result if there is no such operand.
-    fn moved(&mut self, kernel: &Kernel, shape: &Shape, x: &[View], y: &View, of: Of) -> Result<View, Reason> {
-        let from = x.get(of.index(x.len())).unwrap_or(y);
+    /// Room for the cells of an operand or of a result, in an order that the kernel can use.
+    fn moved(&mut self, kernel: &Kernel, shape: &Shape, x: &[View], y: &[View], of: Of) -> Result<View, Reason> {
+        let from = of.among(x, y);
         let (near, cells) = shape.near(x, y, of.index(x.len()), kernel.inner(of), kernel.multiple(of));
         let elem = self.place(from.buffer)?.elem.clone();
         Ok(View { buffer: self.put(cells, &elem)?, ..near })
     }
 
-    fn compute(&mut self, c: &Compute, x: &[View], y: &View, lent: &mut Vec<Buffer>) -> Result<(), Reason> {
+    fn compute(&mut self, c: &Compute, x: &[View], y: &[View], lent: &mut Vec<Buffer>) -> Result<(), Reason> {
         let cuda = self.cuda;
         let fitting = cuda.fitting(c);
         if let Some(rows) = fitting.iter().find_map(|k| cuda.kernels[*k].rows.as_ref()) {
@@ -466,10 +472,10 @@ impl Memory<'_> {
         let mut x = x.to_vec();
         if let Some(k) = fitting.iter().find_map(|k| cuda.kernels[*k].keeps) {
             // there is nothing to copy if the result has the place of the operand
-            if x[k] != *y {
-                self.copy(&x[k].over(&y.axes)?, y)?;
+            if x[k] != y[0] {
+                self.copy(&x[k].over(&y[0].axes)?, &y[0])?;
             }
-            x[k] = y.clone();
+            x[k] = y[0].clone();
         }
         let x = &x[..];
         // the kernel for which the fewest cells have to be copied
@@ -481,7 +487,7 @@ impl Memory<'_> {
             let mut cells = 0;
             for of in kernel.all() {
                 if !self.fits(kernel, of, x, y, &loops)? {
-                    cells += x.get(of.index(x.len())).unwrap_or(y).cells();
+                    cells += of.among(x, y).cells();
                 }
             }
             if cells == 0 {
@@ -506,10 +512,10 @@ impl Memory<'_> {
 
     /// Copies what does not fit a kernel, and runs it. With `all`, that is every operand, and it says whether zeros follow the cells.
     /// Returns whether it was possible.
-    fn with_copies(&mut self, c: &Compute, (k, shape): (usize, &Shape), x: &[View], y: &View, all: Option<bool>, lent: &mut Vec<Buffer>) -> Result<bool, Reason> {
+    fn with_copies(&mut self, c: &Compute, (k, shape): (usize, &Shape), x: &[View], y: &[View], all: Option<bool>, lent: &mut Vec<Buffer>) -> Result<bool, Reason> {
         let kernel = &self.cuda.kernels[k];
         let zeros = all == Some(true);
-        let (mut near, mut to) = (x.to_vec(), y.clone());
+        let (mut near, mut to) = (x.to_vec(), y.to_vec());
         let mut moved: Vec<Of> = vec![];
         loop {
             let loops = shape.loops(&near, &to).ok();
@@ -519,15 +525,15 @@ impl Memory<'_> {
             let mut wrong = vec![];
             for of in kernel.all() {
                 let kept = matches!(of, Of::X(i) if kernel.keeps == Some(i));
-                let first = moved.is_empty() && all.is_some() && of != Of::Y && !kept;
+                let first = moved.is_empty() && all.is_some() && matches!(of, Of::X(_)) && !kept;
                 if first || !self.fits(kernel, of, &near, &to, &loops)? {
                     wrong.push(of);
                 }
             }
             if wrong.is_empty() {
                 self.launch(c, k, &near, &to, &loops)?;
-                if to != *y {
-                    self.copy(&to, y)?;
+                for (to, y) in to.iter().zip(y).filter(|(to, y)| to != y) {
+                    self.copy(to, y)?;
                 }
                 return Ok(true);
             }
@@ -538,13 +544,16 @@ impl Memory<'_> {
                 let v = self.moved(kernel, shape, x, y, of)?;
                 lent.push(v.buffer);
                 moved.push(of);
-                let Of::X(i) = of else {
-                    if let Some(i) = kernel.keeps {
-                        self.copy(y, &v)?;
-                        near[i] = v.clone();
+                let i = match of {
+                    Of::X(i) => i,
+                    Of::Y(n) => {
+                        if let Some(i) = kernel.keeps.filter(|_| n == 0) {
+                            self.copy(&y[n], &v)?;
+                            near[i] = v.clone();
+                        }
+                        to[n] = v;
+                        continue;
                     }
-                    to = v;
-                    continue;
                 };
                 if zeros {
                     // all of it, also what is between the lines
@@ -669,7 +678,7 @@ impl Store for Memory<'_> {
 
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
         let mut lent = vec![];
-        let done = self.compute(c, x, &y[0], &mut lent);
+        let done = self.compute(c, x, y, &mut lent);
         lent.into_iter().for_each(|b| self.free(b));
         done
     }

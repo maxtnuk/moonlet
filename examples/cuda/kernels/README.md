@@ -58,7 +58,7 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 
 | Text | Value |
 |---|---|
-| `x0`, `x1`, `y` | the address of the first cell of an operand, or of the result |
+| `x0`, `x1`, `y` | the address of the first cell of an operand, or of the result. If there are more results, `y1` is the second one |
 | `size m` | how many cells the loop `m` has |
 | `step x0 m` | how many cells further the next one along `m` is. 0 if the operand does not have the axis |
 | `attr eps` | a number of the instruction. If the argument is an `i32` or an `i64`, a number that is not whole or too large is refused before the run |
@@ -72,8 +72,10 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 | Text | Axes |
 |---|---|
 | `attr over` | those that the instruction names in the attribute `over=` |
-| `in x0 y` | those that exactly these have, and no other operand |
+| `in x0 y` | those that exactly these have, and no other operand or result |
 | `rest` | any of those that belong to no other loop |
+
+An instruction can have several results. `topk` has `y` for the cells and `y1` for their numbers, and `"k": "in y y1"` is the axis that only the results have. All results need all axes of the loops with `rest`.
 
 So `matmul` has `"m": "in x0 y"`, `"n": "in x1 y"`, `"k": "in x0 x1"` and `"g": "rest"`. The device knows no instruction by its name: one that a program defines with an `op` line, with any number of operands, needs only an entry here. Two such kernels are in `build.py`, both with three operands: `turn` turns vectors by an angle, and `causal_attention` computes scores, mask, softmax and sum at once:
 
