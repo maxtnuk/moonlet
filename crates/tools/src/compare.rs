@@ -5,7 +5,7 @@ use crate::given::{folders, format, whole, Given, Work};
 use crate::json::{list, number, or_null, text};
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
-use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, Size, SystemFile, Type, ValueName};
+use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, ReduceOrder, Size, SystemFile, Type, ValueName};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Parts, Start, Tensor};
 use moonlet_runtime::{assemble, npy, Reason, Watch};
@@ -271,6 +271,9 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
         let [a, b] = results(k, inputs, false)?;
         each.push((*seed, compare(&a, &b, rounding)));
     }
+    if each.iter().any(|e| !e.1.same_bits) {
+        notes.extend(orders([(files[0], &texts[0]), (files[1], &texts[1])])?);
+    }
     let returns = reference.parts.returns.clone();
     let mut found = Found { each, returns: returns.ty, name: returns.name, suspect: None, shared: 0, notes, tolerance: rounding.tolerance };
     if let Some(k) = found.each.iter().position(|e| e.1.verdict == Verdict::Different) {
@@ -279,6 +282,27 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
         (found.suspect, found.shared) = suspect(&work, texts, sides, rounding)?;
     }
     Ok(found)
+}
+
+/// The sums that have the same name in both files and add in another order. That explains last digits.
+fn orders(files: [(&str, &str); 2]) -> Result<Vec<String>, Error> {
+    let of = |(name, text): (&str, &str)| -> Result<BTreeMap<String, ReduceOrder>, Error> {
+        let file = SystemFile::parse(name, text)?;
+        let mut all = BTreeMap::new();
+        for s in &file.sections {
+            for p in s.program.every() {
+                if let Some(o) = p.instr.op.reduce_order() {
+                    all.insert(InstrRef { section: s.name().cloned(), binary: p.binary.clone(), id: p.instr.id.clone() }.to_string(), o.clone());
+                }
+            }
+        }
+        Ok(all)
+    };
+    let (reference, changed) = (of(files[0])?, of(files[1])?);
+    let both = reference.iter().filter_map(|(at, a)| Some((at, a, changed.get(at)?)));
+    // two devices add in only one way
+    let other = both.filter(|(_, a, b)| a != b && [a, b].iter().any(|o| o.list().is_some() && o.places().is_some_and(|p| p.len() > 2)));
+    Ok(other.map(|(at, a, b)| format!("{at} has order={a} in the reference and order={b} in the changed file, so the last digits can differ")).collect())
 }
 
 /// An error if the systems do not have the same inputs and the same kind of result.
@@ -478,6 +502,16 @@ mod tests {
     fn verdict(a: &[f64], b: &[f64]) -> (Verdict, Option<String>) {
         let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), F64);
         (c.verdict, c.why)
+    }
+
+    /// Whether two orders of the same line are something to say.
+    #[test_case("[0 1 2]", "[2 1 0]" => 1; "another order")]
+    #[test_case("[0 1 2]", "any" => 1; "one that is not promised")]
+    #[test_case("[0 1 2]", "[0 1 2]" => 0; "the same")]
+    #[test_case("[0 1]", "any" => 0; "two add in only one way")]
+    fn orders_that_are_different(a: &str, b: &str) -> usize {
+        let text = |order: &str| format!("topology\n  level chip device\n  level node = chip × 3  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} f64\n  chip:m1: matmul x[h/chip], x[h/chip] contract=h → p : {{}} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce p group=chip op=sum order={order} → y : {{}} f64 ^  after(chip:m1)\n  return y\n");
+        orders([("a", &text(a)), ("b", &text(b))]).unwrap().len()
     }
 
     /// `x` has the type `bf16` here. The rest is computed in `f64`.

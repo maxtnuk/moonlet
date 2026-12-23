@@ -126,7 +126,8 @@ impl<'a> Run<'a> {
             }
         }
         self.end();
-        let notes = self.orders();
+        let mut notes = self.orders();
+        notes.extend(self.sums());
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
         // what is sure comes first
         self.found.sort_by_key(|f| !f.sure);
@@ -544,6 +545,14 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// What a log cannot show about the sums.
+    fn sums(&self) -> Option<String> {
+        let lines: Vec<String> = self.program.exchanges.iter().filter(|x| x.ordered).map(|x| x.line.to_string()).collect();
+        let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
+        let named = lines.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+        (!lines.is_empty()).then(|| format!("a log does not say in which order a library adds, so the order= of {named}{more} is not checked; the last digits can differ"))
+    }
+
     /// All devices of a system communicate in one order. Ranks that begin two exchanges in different orders can wait for each other for ever,
     /// even if this run did not. If all ranks have the same other order, that is only good to know.
     fn orders(&mut self) -> Vec<String> {
@@ -567,6 +576,9 @@ impl<'a> Run<'a> {
         notes
     }
 }
+
+/// So many lines are named in a note.
+const NAMED: usize = 5;
 
 fn because(e: &Lost, place: &str) -> String {
     if e.place.is_empty() || e.place == place { e.why.clone() } else { format!("{} ({})", e.why, e.place) }
@@ -686,6 +698,17 @@ program
     #[test_case([START, END].concat(), "waited 3\n" => "error: the log of rank 1 waits for work 3, which it did not begin"; "work that is not there")]
     fn two_ranks(a: impl Into<String>, b: impl Into<String>) -> String {
         said([a.into(), b.into()])
+    }
+
+    /// `y` is the sum of the parts of all chips.
+    #[test_case(3, "f32", "[0 1 2]" => Some("a log does not say in which order a library adds, so the order= of nvswitch:ar1 is not checked; the last digits can differ".to_string()); "a promised order")]
+    #[test_case(3, "f32", "any" => None; "no promise")]
+    #[test_case(3, "i32", "[0 1 2]" => None; "whole numbers")]
+    #[test_case(2, "f32", "[0 1]" => None; "two add in only one way")]
+    fn the_order_of_a_sum(chips: usize, ty: &str, order: &str) -> Option<String> {
+        let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:6/chip, o:2}} {ty}\n  chip:m1: matmul x[h/chip], w[h/chip, o] contract=h → y.p : {{o:2}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{o:2}} {ty} ^  after(chip:m1)\n  return y\n");
+        let program = super::Program::of(&moonlet::System::parse("f", &text).unwrap(), &moonlet::ops::known()).unwrap();
+        super::Run::new(&program, vec![]).sums()
     }
 
     #[test]

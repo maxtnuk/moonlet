@@ -211,7 +211,7 @@ impl Lines<'_> {
         let values = row.values.iter().map(|v| value(&v.value.name, round)).collect::<Vec<_>>().join(", ");
         let bytes = if row.message() || row.gives == row.gets { vec![size(row.gives.max(row.gets))] } else { vec![format!("gives {}", size(row.gives)), format!("gets {}", size(row.gets))] };
         let shapes = row.values.iter().map(|v| v.shape.clone());
-        self.lines(id, name, vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), partners(&different, row.message())]);
+        self.lines(id, name, vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), [partners(&different, row.message()), row.order().into_iter().collect()].concat()]);
     }
 
     /// The lines of the loop `p`, if it is one. `around` is what is around it: `None` for the program.

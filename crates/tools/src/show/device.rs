@@ -250,6 +250,7 @@ fn under(row: &Row, device: usize) -> Vec<String> {
         (false, _) => format!("with {}", ranges(&others)),
     };
     text += &format!(", over {link}");
+    text += &row.order().map_or(String::new(), |o| format!(", {o}"));
     if row.makes && row.gives > 0 && row.gives != row.gets {
         text += &format!(", gives {} and gets {}", size(row.gives), size(row.gets));
     }

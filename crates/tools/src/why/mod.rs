@@ -19,6 +19,8 @@ use trace::{held, undone, At, End, Held, Lines, Made, Needed, Other, Start, Way}
 
 /// So many lines are named in one place.
 const NAMED: usize = 5;
+/// The sum of more devices is not written out.
+const SHOWN: usize = 4;
 /// What stands before the text of an answer.
 const LABEL: usize = 13;
 
@@ -256,6 +258,7 @@ impl<'a> Asked<'a> {
         let rounds = inputs.first().map_or(vec![], |(_, ty)| self.of_rounds(ty, &states));
         states.extend(rounds);
         lines.extend(self.part("state", states));
+        lines.extend(self.part("adds", self.adds().into_iter().collect()));
         lines.extend(self.part("made by", self.each(&made, Asked::made)));
         lines.extend(self.part("needed by", self.each(&needed, Asked::needed)));
         if let Some(o) = &self.origin {
@@ -264,6 +267,29 @@ impl<'a> Asked<'a> {
             lines.extend(self.part("begins at", self.each(&begins, |_, _, texts| texts.clone())));
         }
         lines
+    }
+
+    /// In which order the line adds, if there are enough devices for more than one.
+    fn adds(&self) -> Option<String> {
+        let op = &self.placed().instr.op;
+        let order = op.reduce_order()?;
+        let devices = match op.stage() {
+            Some((_, sets)) => sets.iter().map(Vec::len).max()?,
+            None => State::of(self.inputs().first()?.1).partial_over(op.level()?).iter().try_fold(1usize, |n, d| n.checked_mul(self.lines.count(self.at, d)?))?,
+        };
+        if devices < 3 {
+            return None;
+        }
+        // what is added up so far is in brackets
+        let sum = order.fold(&mut |k| (k.to_string(), true), &mut |a, b| {
+            let one = |(text, alone): (String, bool)| if alone { text } else { format!("({text})") };
+            (format!("{} + {}", one(a), one(b)), false)
+        });
+        Some(match sum {
+            None => "in any order (order=any): the last digits are not promised".to_string(),
+            Some(_) if devices > SHOWN => format!("order={order}"),
+            Some((sum, _)) => format!("{sum}, by the place in the group"),
+        })
     }
 
     /// The texts about every group of digits. They start with the digits if there are several groups.
