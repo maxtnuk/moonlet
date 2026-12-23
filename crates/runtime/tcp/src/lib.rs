@@ -78,7 +78,7 @@ impl Tcp {
         if to.is_empty() {
             return Ok(());
         }
-        let message = frame::frame(Kind::Data, &id.to_string(), format.encode(x)?.into_iter());
+        let message = frame::filled(Kind::Data, &id.to_string(), format.size(x.shape()), |out| format.encode_into(x, out))?;
         to.iter().try_for_each(|d| self.hand(*d, id, &message))
     }
 
@@ -158,7 +158,7 @@ impl Transport for Tcp {
 /// Says that the run is over. Nothing can be done if that fails.
 fn refuse(stream: &TcpStream, why: &str, deadline: Instant) {
     let late = || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) };
-    let _ = frame::write(stream, &frame::frame(Kind::Stop, "", why.bytes()), late);
+    let _ = frame::write(stream, &frame::frame(Kind::Stop, "", why.as_bytes()), late);
     let _ = stream.shutdown(Shutdown::Write);
 }
 
