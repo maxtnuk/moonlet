@@ -1,6 +1,6 @@
 //! What generated source needs.
 
-use crate::options::named;
+use crate::options::{exit, named, Ended};
 use crate::sizes::{sized, Found};
 use crate::{options, run, Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
@@ -87,13 +87,7 @@ pub fn main(program: &Program, lines: Lines) -> ExitCode {
 pub fn main_sized(program: &Program, bounds: &Bounds, lines: Lines) -> ExitCode {
     let mut args = std::env::args();
     let me = args.next().unwrap_or_default();
-    let (n, fault) = match read(args, &usage(&me)).and_then(|(o, source)| start(program, bounds, lines, o, source)) {
-        Err(wrong_usage) => (2, wrong_usage.to_string()),
-        Ok(Err(e)) => (1, e),
-        Ok(Ok(())) => return ExitCode::SUCCESS,
-    };
-    eprintln!("{fault}");
-    ExitCode::from(n)
+    exit(read(args, &usage(&me)).and_then(|(o, source)| start(program, bounds, lines, o, source)))
 }
 
 fn usage(me: &str) -> String {
@@ -110,8 +104,7 @@ fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Opt
     Ok((options(&named, usage)?, source))
 }
 
-/// The outer error is wrong usage.
-fn start(program: &Program, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Result<Result<(), String>, OptionsError> {
+fn start(program: &Program, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Ended {
     let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
     let source: Fingerprint = program.source.parse()?;
     let checked = || -> Result<(), Error> {

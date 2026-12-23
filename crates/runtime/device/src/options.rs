@@ -3,6 +3,7 @@
 use crate::{Folders, OptionsError, Others};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Duration;
 
 /// The options that `moonlet run` and generated executables share.
@@ -20,6 +21,24 @@ pub(crate) fn named(mut args: impl Iterator<Item = String>, allowed: &[&str], us
         named.insert(k, args.next().ok_or_else(|| OptionsError::Usage(usage.to_string()))?);
     }
     Ok(named)
+}
+
+/// How the process of a device ended. The outer error is wrong usage, the inner one a run that failed.
+pub(crate) type Ended = Result<Result<(), String>, OptionsError>;
+
+/// The end of every `main` function: says what is wrong. The exit code is 1 if the run failed and 2 for wrong usage.
+pub(crate) fn exit(ended: Ended) -> ExitCode {
+    let Some((code, fault)) = fault(ended) else { return ExitCode::SUCCESS };
+    eprintln!("{fault}");
+    ExitCode::from(code)
+}
+
+fn fault(ended: Ended) -> Option<(u8, String)> {
+    match ended {
+        Err(wrong_usage) => Some((2, wrong_usage.to_string())),
+        Ok(Err(e)) => Some((1, e)),
+        Ok(Ok(())) => None,
+    }
 }
 
 /// What the options say.
@@ -48,4 +67,16 @@ pub fn options(named: &BTreeMap<String, String>, usage: &str) -> Result<Options,
         _ => return Err(OptionsError::Usage(usage.to_string())),
     };
     Ok(Options { folders, device })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wrong_usage_is_not_a_run_that_failed() {
+        assert_eq!(fault(Err(OptionsError::Usage("usage: …".to_string()))), Some((2, "usage: …".to_string())));
+        assert_eq!(fault(Ok(Err("device 1: …".to_string()))), Some((1, "device 1: …".to_string())));
+        assert_eq!(fault(Ok(Ok(()))), None);
+    }
 }

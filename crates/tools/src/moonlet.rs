@@ -42,6 +42,7 @@ mod compare;
 mod compile;
 mod error;
 mod given;
+mod json;
 mod logical;
 mod run;
 mod time;

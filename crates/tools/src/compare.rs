@@ -1,7 +1,8 @@
 //! `moonlet compare`: whether a changed system still computes the values of a reference.
 
 use crate::error::Error;
-use crate::given::{folders, format, list, number, text, whole, Given, Work};
+use crate::given::{folders, format, whole, Given, Work};
+use crate::json::{list, number, or_null, text};
 use crate::run::quietly;
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
@@ -211,7 +212,7 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
         Inputs::Seeds(s) => s.clone(),
         Inputs::Folder(_) => vec![],
     };
-    let head = |tolerance: Option<f64>| format!("\"tolerance\": {}, \"seeds\": {}", tolerance.map_or("null".to_string(), number), list(seeds.iter().map(|s| s.to_string())));
+    let head = |tolerance: Option<f64>| format!("\"tolerance\": {}, \"seeds\": {}", or_null(tolerance.map(number)), list(seeds.iter().map(|s| s.to_string())));
     match both(files, &texts, inputs, tolerance) {
         Err(why) => {
             println!("not compared: {why}");
@@ -461,15 +462,13 @@ fn report(f: &Found, head: &str) -> bool {
         println!("  compared by name: {} values besides the result; the same name is taken to mean the same value", f.shared);
     }
     f.notes.iter().for_each(|n| println!("note: {n}"));
-    let at = c.worst.as_ref().map_or("null".to_string(), |w| {
-        format!("{{\"seed\": {}, {}}}", seed.map_or("null".to_string(), |s| s.to_string()), cell_json(ty, w))
-    });
+    let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), cell_json(ty, w))));
     println!(
         "{{\"result\": \"{}\", \"why\": {}, \"value\": {}, \"largest_difference\": {}, \"at\": {at}, \"allowed\": {}, \"same_bits\": {}, \"hidden_cells\": {}, \"first_different\": {first}, \"notes\": {}, {head}}}",
         c.verdict.name(),
-        c.why.as_ref().map_or("null".to_string(), |w| text(w)),
+        or_null(c.why.as_ref().map(|w| text(w))),
         text(&f.name.to_string()),
-        c.worst.as_ref().map_or("null".to_string(), |w| number(w.difference())),
+        or_null(c.worst.as_ref().map(|w| number(w.difference()))),
         number(c.allowed),
         f.each.iter().all(|e| e.1.same_bits),
         f.each.iter().map(|e| e.1.hidden).sum::<usize>(),

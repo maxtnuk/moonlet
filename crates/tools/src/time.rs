@@ -5,7 +5,8 @@
 
 use crate::compare::Inputs;
 use crate::error::Error;
-use crate::given::{folders, list, text, Given, Work};
+use crate::given::{folders, Given, Work};
+use crate::json::{list, or_null, text};
 use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
 use moonlet_device::{read_folder, Tensor};
@@ -420,7 +421,6 @@ fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usiz
         let parts = [all.median, files, compute, waiting, moving, rest].map(|x| micros(x, 1));
         let [a, b, c, d, e, f] = parts;
         table.push([device.to_string(), a, b, c, d, e, f, peak, format!("{} at {at}", size(bytes as u64))]);
-        let or_null = |b: Option<u64>| b.map_or("null".to_string(), |b| b.to_string());
         let us = |x| micros(x, 3);
         per_device.push(format!(
             "{{\"device\": {device}, \"all_us\": {}, \"files_us\": {}, \"compute_us\": {}, \"waiting_us\": {}, \"moving_us\": {}, \"rest_us\": {}, \"process_bytes_before\": {}, \"process_bytes_peak\": {}, \"value_bytes_peak\": {bytes}, \"value_bytes_peak_at\": {}}}",
@@ -445,13 +445,13 @@ fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usiz
     let row = |r: &Row| {
         format!(
             "{{\"device\": {}, \"instruction\": {}, \"op\": \"{}\", \"does\": \"{}\", \"time_us\": {}, \"waiting_us\": {}, \"own_us\": {}, \"waits_for\": {}}}",
-            r.device, text(&r.line.id), r.line.op, r.line.does.name(), r.time.json(), r.wait.json(), r.own.json(), r.waits_for.map_or("null".to_string(), |d| d.to_string())
+            r.device, text(&r.line.id), r.line.op, r.line.does.name(), r.time.json(), r.wait.json(), r.own.json(), or_null(r.waits_for)
         )
     };
     println!(
         "{{\"warning\": {}, \"runs\": {repeat}, \"whole_us\": {}, \"whole_without_clocks_us\": {}, \"clock_reading_us\": {}, \"start_us\": {}, \"longest\": {}, \"devices\": {}, \"instructions\": {}}}",
         text(WARNING), watched.json(), plain.json(), micros(reads, 3), micros(met, 3),
-        longest.map_or("null".to_string(), |r| format!("{{\"device\": {}, \"instruction\": {}, \"own_us\": {}}}", r.device, text(&r.line.id), micros(r.own.median, 3))),
+        or_null(longest.map(|r| format!("{{\"device\": {}, \"instruction\": {}, \"own_us\": {}}}", r.device, text(&r.line.id), micros(r.own.median, 3)))),
         list(per_device), list(rows.iter().map(row))
     );
     Ok(())

@@ -1,4 +1,4 @@
-//! What `moonlet compare` and `moonlet time` share: systems from files, inputs from a seed, a folder to work in, and JSON.
+//! What `moonlet compare` and `moonlet time` share: systems from files, inputs from a seed, and a folder to work in.
 
 use crate::error::Error;
 use moonlet::ops::Kind;
@@ -173,28 +173,6 @@ impl Drop for Work {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-/// A JSON string.
-pub fn text(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => out.extend(['\\', c]),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out + "\""
-}
-
-/// A JSON number, or a string for `NaN` and infinity, which JSON does not have.
-pub fn number(x: f64) -> String {
-    if x.is_finite() { format!("{x:?}") } else { format!("\"{x}\"") }
-}
-
-pub fn list(items: impl IntoIterator<Item = String>) -> String {
-    format!("[{}]", items.into_iter().collect::<Vec<_>>().join(", "))
 }
 
 #[cfg(test)]
