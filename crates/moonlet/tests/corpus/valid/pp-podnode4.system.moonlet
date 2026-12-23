@@ -5,7 +5,7 @@ topology
   level rack = pod × 2  eth bw=25
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^ @pod:0 @node:0
+  chip:ld1: load ids ← ext → ids : {tok:4} i32 ^ @pod:0 @node:0
   chip:ld2: load E ← ext → E : {vocab:8/chip, hidden:4} f64 ^pod ^node @pod:0 @node:0
   chip:ld1@0: load w@0 ← ext → w@0 : {hidden:4} f64 ^ @pod:0 @node:0
   chip:ld1@1: load w@1 ← ext → w@1 : {hidden:4} f64 ^ @pod:0 @node:1

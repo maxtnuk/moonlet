@@ -2,7 +2,7 @@
 
 #![allow(dead_code, reason = "not every test file uses everything")]
 
-use moonlet::{ops, Size, SystemFile};
+use moonlet::{dtype::Precision, ops, Size, SystemFile};
 use moonlet_runtime::{npy, Format, Tensor};
 use std::path::{Path, PathBuf};
 
@@ -123,7 +123,9 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
             let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
             let shape: Vec<_> = p.instr.out.ty.axes.iter().map(|a| size(&a.size)).collect();
             let format = Format::standard(p.instr.out.ty.elem.dtype.name());
-            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| random.number()).collect())).unwrap();
+            let whole = p.instr.out.ty.elem.dtype.precision() == Precision::Whole;
+            let mut cell = || if whole { (random.number() * 128.0).floor() } else { random.number() };
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
             npy::write(&folder.join(format!("{source}.npy")), &x, &format).unwrap();
             made.push((source.to_string(), x));
         }

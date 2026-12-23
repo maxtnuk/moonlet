@@ -1,7 +1,7 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
 use crate::table::*;
-use moonlet::{dtype, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
+use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use std::fmt::{self, Display, Formatter};
 
 /// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
@@ -77,6 +77,7 @@ pub(crate) struct ValueInfo {
     /// The layer that it belongs to, if layers were written out one by one.
     pub(crate) entry: Option<(AxisId, usize)>,
     pub(crate) axes: Vec<AxisId>,
+    pub(crate) elem: Elem,
     /// Axes that are divided differently here than in other values.
     pub(crate) own: Vec<(AxisId, Division)>,
 }
@@ -146,7 +147,7 @@ impl Plan {
         } else {
             Tail::Marks(self.names(&free).into_iter().map(|digit| Mark { kind: MarkKind::Replicated, digit }).collect())
         };
-        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: dtype::f64(), placement, owner: vec![] }
+        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: v.elem.clone(), placement, owner: vec![] }
     }
 
     fn axis(&self, a: &AxisInfo, d: Option<&Division>) -> Axis {

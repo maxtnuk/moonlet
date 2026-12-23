@@ -27,7 +27,7 @@ pub struct Given {
 /// The inputs that are the `ids` of a `lookup`, and the number of rows of the table, without padding. If there are several
 /// tables, that of the smallest one: a smaller number is a row of all of them.
 ///
-/// An input can be padded, renamed, gathered and sent on the way. If anything else is computed from it, the numbers that arrive
+/// An input can be padded, renamed, converted, gathered and sent on the way. If anything else is computed from it, the numbers that arrive
 /// at the `lookup` are not those of the input, and nothing is known about them here.
 fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, usize> {
     type Key<'a> = (Option<&'a Name>, &'a ValueName);
@@ -44,7 +44,7 @@ fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMa
             Kind::Load { source, .. } => From::Input(input_name(p, source)),
             Kind::Send { x, .. } => From::Value((section, x)),
             Kind::Move { x, from } => From::Value((Some(from), x)),
-            _ if matches!(i.op.mnemonic(), "pad" | "trim" | "rename" | "all_gather") => From::Value((section, &i.op.operands()[0].value)),
+            _ if matches!(i.op.mnemonic(), "pad" | "trim" | "rename" | "convert" | "all_gather") => From::Value((section, &i.op.operands()[0].value)),
             _ => continue,
         };
         from.insert((section, &i.out.name), source);
@@ -215,13 +215,14 @@ mod tests {
     #[test]
     fn ids_are_found_through_padding_renaming_and_gathering() {
         let lines = "  chip:ld1: load E ← ext → E : {row:5, h:4} f64 ^
-  chip:ld2: load i ← ext → i : {t:3} f64 ^
+  chip:ld2: load i ← ext → i : {t:3} i64 ^
   chip:pd1: pad E axis=row 5→6 value=0 → E.pd : {row:5▹6{0}/chip, h:4} f64  after(chip:ld1)
-  chip:pd2: pad i axis=t 3→4 value=0 → i.pd : {t:3▹4{0}/chip} f64  after(chip:ld2)
-  chip:e1: rename i.pd[t/chip] t→q → r : {q:3▹4{0}/chip} f64  after(chip:pd2)
-  nvswitch:ag1: all_gather r group=chip axis=q order=[0 1] → r.g : {q:3▹4{0}} f64 ^  after(chip:e1)
-  chip:tr1: trim r.g axis=q → r.t : {q:3} f64 ^  after(nvswitch:ag1)
-  chip:e2: lookup E.pd[row/chip, h], r.t[q] axis=row → y.p : {q:3, h:4} f64 +chip  after(chip:pd1, chip:tr1)
+  chip:pd2: pad i axis=t 3→4 value=0 → i.pd : {t:3▹4{0}/chip} i64  after(chip:ld2)
+  chip:e1: rename i.pd[t/chip] t→q → r : {q:3▹4{0}/chip} i64  after(chip:pd2)
+  nvswitch:ag1: all_gather r group=chip axis=q order=[0 1] → r.g : {q:3▹4{0}} i64 ^  after(chip:e1)
+  chip:tr1: trim r.g axis=q → r.t : {q:3} i64 ^  after(nvswitch:ag1)
+  chip:c1: convert r.t[q] → n : {q:3} i32 ^  after(chip:tr1)
+  chip:e2: lookup E.pd[row/chip, h], n[q] axis=row → y.p : {q:3, h:4} f64 +chip  after(chip:pd1, chip:c1)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {q:3, h:4} f64 ^  after(chip:e2)
   return y
 ";
@@ -231,16 +232,17 @@ mod tests {
 
     #[test]
     fn ids_of_two_tables_and_of_a_computation() {
-        let head = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^\n  chip:ld2: load B ← ext → B : {line:3, h:4} f64 ^\n  chip:ld3: load i ← ext → i : {t:5} f64 ^\n";
+        let head = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^\n  chip:ld2: load B ← ext → B : {line:3, h:4} f64 ^\n  chip:ld3: load i ← ext → i : {t:5} i32 ^\n";
         let two = "  chip:e1: lookup A[row, h], i[t] axis=row → a : {t:5, h:4} f64 ^  after(chip:ld1, chip:ld3)
   chip:e2: lookup B[line, h], i[t] axis=line → b : {t:5, h:4} f64 ^  after(chip:ld2, chip:ld3)
   chip:e3: add a[t, h], b[t, h] → c : {t:5, h:4} f64 ^  after(chip:e1, chip:e2)
-  chip:e4: mul c[t, h], i[t] → y : {t:5, h:4} f64 ^  after(chip:e3, chip:ld3)
+  chip:e4: convert i[t] → n : {t:5} f64 ^  after(chip:ld3)
+  chip:e5: mul c[t, h], n[t] → y : {t:5, h:4} f64 ^  after(chip:e3, chip:e4)
   return y
 ";
         assert_eq!(found("two", &format!("{head}{two}")), [("i".to_string(), 3)]);
         // the sums are not the numbers of the input
-        let sum = "  chip:e1: add i[t], i[t] → j : {t:5} f64 ^  after(chip:ld3)
+        let sum = "  chip:e1: add i[t], i[t] → j : {t:5} i32 ^  after(chip:ld3)
   chip:e2: lookup A[row, h], j[t] axis=row → a : {t:5, h:4} f64 ^  after(chip:ld1, chip:e1)
   chip:e3: mul a[t, h], B[line, h] → y : {t:5, h:4, line:3} f64 ^  after(chip:e2, chip:ld2)
   return y
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn only_ids_change() {
         let lines = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^
-  chip:ld2: load i ← ext → i : {t:500} f64 ^
+  chip:ld2: load i ← ext → i : {t:500} i32 ^
   chip:ld3: load w ← ext → w : {h:4} f64 ^
   chip:e1: lookup A[row, h], i[t] axis=row → a : {t:500, h:4} f64 ^  after(chip:ld1, chip:ld2)
   chip:e2: mul a[t, h], w[h] → y : {t:500, h:4} f64 ^  after(chip:e1, chip:ld3)

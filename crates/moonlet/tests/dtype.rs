@@ -186,6 +186,8 @@ fn the_format_of_a_lookup_is_that_of_the_table() {
     let lookup = |table: &str, ids: &str, y: &str| format!("  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^\n  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^\n  chip:e1: lookup E[row, h], i[t] axis=row → y : {{t:3, h:8}} {y} ^  after(chip:ld1, chip:ld2)\n");
     rule(&lookup("bf16", "i32", "bf16"), &lookup("bf16", "i32", "i32"), "DT5", "must be bf16, found i32");
     assert_eq!(broken("", &lookup("four(h)", "i32", "f32")), [""; 0]);
+    // LK3: any whole numbers will do
+    rule(&lookup("bf16", "i64", "bf16"), &lookup("bf16", "f64", "bf16"), "LK3", "must be one of whole numbers, such as i32, but i is f64");
 }
 
 /// DT6.

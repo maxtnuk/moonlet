@@ -4,7 +4,7 @@ divided: ffn:32/chip
 layers: layer over node, 1·2 each
 
 model
-  ids : {tok:4} f64 ^ @node:0
+  ids : {tok:4} i32 ^ @node:0
       input: the placement divides none of its axes
       on node:0: only these read it
   E : {vocab:32/chip, hidden:16} f64 ^node @node:0

@@ -626,7 +626,7 @@ impl Plan {
             Some(d) => Extent { axis: *a, digits: d.digits.clone(), padded: d.padded.map(|to| Padded { to, zero: true }) },
             None => Extent { axis: *a, digits: vec![], padded: None },
         };
-        Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![] }
+        Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![], elem: v.elem.clone() }
     }
 }
 

@@ -30,6 +30,7 @@ use test_case::test_case;
 #[test_case("ops-kv-g", "RN1", &[change("chip:e8", "tok→t", "tok→hd")]; "rename to an axis that exists")]
 #[test_case("vocab-digits-n2c2", "LK1", &[change("chip:e1", "axis=vocab", "axis=tok")]; "lookup along an axis that the table does not have")]
 #[test_case("vocab-digits-n2c2", "LK2", &[change("chip:e1", "+node +chip", "^node +chip")]; "lookup in a split table gives no partial sum")]
+#[test_case("vocab-digits-n2c2", "LK3", &[change("chip:ld1", "i32", "f64")]; "ids that are not whole numbers")]
 #[test_case("norm-pad", "SS1", &[change("chip:e1", "over=hidden", "over=tok")]; "sumsq over an axis that is not split")]
 #[test_case("norm-pad", "SS2", &[change("chip:e1", "+node", "^node")]; "sumsq over a split axis gives no partial sum")]
 #[test_case("norm-pad", "RA1", &[

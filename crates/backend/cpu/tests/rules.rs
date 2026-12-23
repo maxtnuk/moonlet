@@ -61,7 +61,7 @@ fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
 fn lookup() {
     let op: Op = "lookup table[z, row, hidden], ids[tok, q] axis=row".parse().unwrap();
     let ids = Tensor::new(vec![2, 3], vec![5.0, 0.0, 2.0, 2.0, 3.0, 1.0]);
-    let inputs = [("{z:2, row:6, hidden:4} f64".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3} f64".parse().unwrap(), ids)];
+    let inputs = [("{z:2, row:6, hidden:4} f64".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3} i32".parse().unwrap(), ids)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.len() == 17 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
 }

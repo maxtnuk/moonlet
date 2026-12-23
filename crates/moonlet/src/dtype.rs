@@ -145,9 +145,16 @@ impl DType for Number {
 
 static F64: LazyLock<Arc<dyn DType>> = LazyLock::new(|| Arc::new(Number { name: "f64", bytes: 8, precision: Precision::Digits(53) }));
 
+static I32: LazyLock<Arc<dyn DType>> = LazyLock::new(|| Arc::new(Number { name: "i32", bytes: 4, precision: Precision::Whole }));
+
 /// The element type `f64`.
 pub fn f64() -> Elem {
     Elem { dtype: F64.clone(), along: None }
+}
+
+/// The element type `i32`.
+pub fn i32() -> Elem {
+    Elem { dtype: I32.clone(), along: None }
 }
 
 /// The Rust type of a format, and the format.
@@ -173,10 +180,9 @@ impl DTypes {
             number("bf16", 2, Precision::Digits(8)),
             number("f16", 2, Precision::Digits(11)),
             number("f32", 4, Precision::Digits(24)),
-            number("i32", 4, Precision::Whole),
             number("i64", 8, Precision::Whole),
         ];
-        DTypes(others.into_iter().chain([F64.clone()]).map(|d| (d.name().to_string(), (TypeId::of::<Number>(), d))).collect())
+        DTypes(others.into_iter().chain([F64.clone(), I32.clone()]).map(|d| (d.name().to_string(), (TypeId::of::<Number>(), d))).collect())
     }
 
     /// The element type with this name.

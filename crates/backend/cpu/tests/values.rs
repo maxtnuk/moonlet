@@ -162,7 +162,7 @@ fn rename() {
 
 fn look(ids: &[f64]) -> Result<Vec<f64>, String> {
     let table = ("table", "{row:3, h:2} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
-    alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2} f64", ids)], "{z:2, t:2, h:2} f64")
+    alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2} i32", ids)], "{z:2, t:2, h:2} f64")
 }
 
 #[test]
@@ -170,6 +170,7 @@ fn lookup() {
     assert_eq!(look(&[2.0, 0.0, 0.0, 1.0]).unwrap(), [5.0, 6.0, 1.0, 2.0, 1.0, 2.0, 3.0, 4.0]);
 }
 
+// the first two cannot come from a file or a result, but from another program that uses this backend
 #[test_case(0.5, "0.5, which is not an integer"; "a fraction")]
 #[test_case(f64::NAN, "NaN, which is not an integer"; "not a number")]
 #[test_case(3.0, "3, which is not a row of the table, which has 3 of them, counted from 0"; "after the last row")]
@@ -184,7 +185,7 @@ fn ids_that_are_no_rows(id: f64, why: &str) {
 fn a_table_that_is_split() {
     let lines = "  chip:ld1: load table ← ext → table : {row:3} f64 ^
   chip:pd1: pad table axis=row 3→4 value=0 → table.pd : {row:3▹4{0}/chip} f64  after(chip:ld1)
-  chip:ld2: load ids ← ext → ids : {t:4} f64 ^
+  chip:ld2: load ids ← ext → ids : {t:4} i32 ^
   chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
   return y
 ";
@@ -203,7 +204,7 @@ fn operands_that_are_cut_when_they_are_read() {
     let (x, b) = (Tensor::new(vec![4], vec![1.0, 2.0, 3.0, 4.0]), Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 9.0]));
     let y = run(2, &lines("add x[t/chip], b[t/chip]"), &[("x", &x), ("b", &b)]).unwrap();
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 3.0][..], &[5.0, 13.0][..]));
-    let table = "  chip:ld1: load x ← ext → x : {row:4} f64 ^\n  chip:ld2: load b ← ext → b : {t:4/chip} f64\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)\n  return y\n";
+    let table = "  chip:ld1: load x ← ext → x : {row:4} f64 ^\n  chip:ld2: load b ← ext → b : {t:4/chip} i32\n  chip:e1: lookup x[row], b[t/chip] axis=row → y : {t:4/chip} f64  after(chip:ld1, chip:ld2)\n  return y\n";
     let e = run(2, table, &[("x", &x), ("b", &b)]).unwrap_err();
     assert!(e.starts_with("the cell [3] of b is 9, which is not a row"), "{e}");
 }
@@ -239,11 +240,11 @@ fn padded_cells_stay_0(op: &str) {
     };
     let ids = Tensor::new(vec![2, 5], vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
     let x = if op.starts_with("lookup") { ids } else { random(&[2, 5], 1) };
-    let z = if op.starts_with("lookup") { "z" } else { "t" };
+    let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };
     let lines = |devices: &str, op: &str, pad: bool| {
-        let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} f64 ^\n");
+        let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} {f} ^\n");
         let (h, last) = if pad { ("h:5▹8{0}/chip", "pd1") } else { ("h:5", "ld2") };
-        let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} f64  after(chip:ld2)\n") } else { String::new() };
+        let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} {f}  after(chip:ld2)\n") } else { String::new() };
         format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
     };
     let inputs = [("x", &x), ("b", &b)];

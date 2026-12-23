@@ -274,7 +274,7 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | rmsnorm over=a eps=, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
 | rotate_half axis=a | a is neither split nor padded, and has an even size | same as the input | PM1 PM2 PM3 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
-| lookup axis=a | a is an axis of the table | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 | T |
+| lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
 | pad axis=a n→m | a has size n and is neither split nor padded; no `+` | a becomes `n▹m{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
@@ -414,7 +414,7 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 **Rounding.** An instruction that is divided can round once more than the undivided one: every partial sum has an element type, so it is rounded, and `all_reduce` adds the rounded sums in `f64` and rounds the whole. The two results can differ in their last digits, with `f64` as with `bf16`.
 
-**What is executed today.** `moonlet compile` writes `f64` for every value. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`). That ids are whole numbers is checked by their values and not by their element type.
+**What is executed today.** `moonlet compile` writes `i32` for the ids of a lookup and `f64` for every other value. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`).
 
 ## 4. What can be judged, and by what
 
@@ -422,7 +422,7 @@ The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 70 | the program section alone |
+| T | 71 | the program section alone |
 | L | 10 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
@@ -467,7 +467,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | What | Content |
 |---|---|
 | `corpus/valid/`, `corpus/valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
-| `mistakes/` | 90 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `mistakes/` | 91 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 

@@ -4,7 +4,7 @@ topology
   level pod = node × 2  ib bw=50
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld1: load ids ← ext → ids : {tok:4} i32 ^
   chip:ld2: load E ← ext → E : {vocab:16/(chip·node), hidden:4} f64
   chip:ld3: load W_lm ← ext → W_lm : {hidden:4, vocab:16/(chip·node)} f64
   chip:e1: lookup E[vocab/(chip·node), hidden], ids[tok] axis=vocab → embed.p : {tok:4, hidden:4} f64 +node +chip  after(chip:ld2, chip:ld1)
