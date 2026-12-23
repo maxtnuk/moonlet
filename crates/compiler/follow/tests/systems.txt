@@ -134,3 +134,37 @@ program
   chip:m2: matmul p[tok/chip, kv, g, t], v[t, kv, hd] contract=t → f.s : {tok:8/chip, kv:2, g:2, hd:3} f32  after(chip:e1, chip:ld3)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:8, kv:2, g:2, hd:3} f32 ^  after(chip:m2)
   return f
+=== scaled
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load q ← ext → q : {tok:8/chip, hd:3} f32
+  chip:ld2: load k ← ext → k : {t:4, hd:3} f32 ^
+  chip:ld3: load v ← ext → v : {t:4, hd:3} f32 ^
+  chip:m1: matmul q[tok/chip, hd], k[t, hd] contract=hd → p_dot : {tok:8/chip, t:4} f32  after(chip:ld1, chip:ld2)
+  chip:e1: scale p_dot[tok/chip, t] by=0.5773502691896258 → p_div : {tok:8/chip, t:4} f32  after(chip:m1)
+  chip:e2: softmax p_div[tok/chip, t] over=t → p : {tok:8/chip, t:4} f32  after(chip:e1)
+  chip:m2: matmul p[tok/chip, t], v[t, hd] contract=t → f.s : {tok:8/chip, hd:3} f32  after(chip:e2, chip:ld3)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:8, hd:3} f32 ^  after(chip:m2)
+  return f
+=== numbers
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, hidden:6} f32
+  chip:ld2: load w ← ext → w : {hidden:6} f32 ^
+  chip:e1: cos x[tok/chip, hidden] → y_cos : {tok:4/chip, hidden:6} f32  after(chip:ld1)
+  chip:e2: exp w[hidden] → y_exp : {hidden:6} f32 ^  after(chip:ld2)
+  chip:e3: mul y_cos[tok/chip, hidden], y_exp[hidden] → y_mul : {tok:4/chip, hidden:6} f32  after(chip:e1, chip:e2)
+  chip:e4: sin x[tok/chip, hidden] → y_sin : {tok:4/chip, hidden:6} f32  after(chip:ld1)
+  chip:e5: scale y_sin[tok/chip, hidden] by=0.3333333333333333 → y_div : {tok:4/chip, hidden:6} f32  after(chip:e4)
+  chip:e6: sub y_mul[tok/chip, hidden], y_div[tok/chip, hidden] → y : {tok:4/chip, hidden:6} f32  after(chip:e3, chip:e5)
+  chip:e7: offset y[tok/chip, hidden] by=0.5 → add : {tok:4/chip, hidden:6} f32  after(chip:e6)
+  chip:e8: scale add[tok/chip, hidden] by=-1 → neg : {tok:4/chip, hidden:6} f32  after(chip:e7)
+  chip:e9: offset neg[tok/chip, hidden] by=1 → f.s : {tok:4/chip, hidden:6} f32  after(chip:e8)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e9)
+  return f

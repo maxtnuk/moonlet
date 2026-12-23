@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 14] = ["input", "matmul", "mul", "add", "div", "silu", "softmax", "top_k", "rmsnorm", "lookup", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 20] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "lookup", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;

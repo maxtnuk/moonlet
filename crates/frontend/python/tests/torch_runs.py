@@ -8,6 +8,7 @@ whether the values of the run were right, which moonlet-follow does not get to k
 
 import datetime
 import functools
+import math
 import os
 import sys
 import tempfile
@@ -491,6 +492,106 @@ for how in [
     "summed over the repeats",
 ]:
     case(f"attention/{how}", "attention", attention, how=how)
+
+
+# a factor in attention, which a program can write in several ways
+
+
+def scaled(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    q, k, v = rand(1, 8, 3), rand(2, 4, 3), rand(3, 4, 3)
+    right = (q @ k.T / math.sqrt(3)).softmax(-1) @ v
+    mine, start = piece(q, 0, rank, 2)
+    log.input("q", mine, start)
+    log.input("k", k, [0, 0])
+    log.input("v", v, [0, 0])
+    match how:
+        case "power":
+            y = (mine @ k.T * 3**-0.5).softmax(-1) @ v
+        case "sdpa":
+            y = F.scaled_dot_product_attention(mine[None, None], k[None, None], v[None, None])[0, 0]
+        case "sdpa of matrices":
+            # PyTorch does this one in steps, and scales both q and k
+            y = F.scaled_dot_product_attention(mine, k, v)
+        case "before the product":
+            y = (mine / math.sqrt(3) @ k.T).softmax(-1) @ v
+        case "by the square root of t":
+            y = (mine @ k.T / math.sqrt(4)).softmax(-1) @ v
+        case "multiplied":
+            y = (mine @ k.T * math.sqrt(3)).softmax(-1) @ v
+        case "by the size":
+            y = (mine @ k.T / 3).softmax(-1) @ v
+        case "twice":
+            y = F.scaled_dot_product_attention(mine[None, None] / math.sqrt(3), k[None, None], v[None, None])[0, 0]
+        case "after the softmax":
+            y = (mine @ k.T).softmax(-1) / math.sqrt(3) @ v
+        case "sdpa without it":
+            y = F.scaled_dot_product_attention(mine[None, None], k[None, None], v[None, None], scale=1.0)[0, 0]
+        case "none":
+            y = (mine @ k.T).softmax(-1) @ v
+        case "added":
+            y = (mine @ k.T + 1 / math.sqrt(3)).softmax(-1) @ v
+        case _:
+            y = (mine @ k.T / math.sqrt(3)).softmax(-1) @ v
+    y = gather(y, 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "power",
+    "sdpa",
+    "sdpa of matrices",
+    "before the product",
+    "by the square root of t",
+    "multiplied",
+    "by the size",
+    "twice",
+]:
+    case(f"scaled/{how}", "scaled", scaled, how=how)
+for how in ["after the softmax", "sdpa without it", "none", "added"]:
+    case(f"scaled/{how}", "scaled", scaled, how=how)
+
+
+def numbers(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6)
+    right = 0.5 - (x.cos() * w.exp() - x.sin() / 3)
+    a, start = piece(x, 0, k, 2)
+    log.input("x", a, start)
+    log.input("w", w, [0])
+    match how:
+        case "the other way round":
+            y = 1 - (a.sin() / 3 - a.cos() * w.exp() + 0.5)
+        case "without the minus":
+            y = 1 + (a.cos() * w.exp() - a.sin() / 3 + 0.5)
+        case "minus for plus":
+            y = 1 - (a.cos() * w.exp() - a.sin() / 3 - 0.5)
+        case "sine and cosine":
+            y = 1 - (a.sin() * w.exp() - a.cos() / 3 + 0.5)
+        case "twice as much taken away":
+            y = 1 - (torch.sub(a.cos() * w.exp(), a.sin() / 3, alpha=2) + 0.5)
+        case "minus one":
+            y = a.cos() * w.exp() - a.sin() / 3 + 0.5 - 1
+        case "in place":
+            y = a.cos().mul_(w.exp()).sub_(a.sin().div_(3)).add_(0.5).neg_().add_(1)
+        case _:
+            y = 1 - (a.cos() * w.exp() - a.sin() / 3 + 0.5)
+    y = gather(y, 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "in place",
+    "the other way round",
+    "without the minus",
+    "minus for plus",
+    "sine and cosine",
+    "twice as much taken away",
+    "minus one",
+]:
+    case(f"numbers/{how}", "numbers", numbers, how=how)
 
 
 # the examples in examples/reported-bugs. The system is always the right one

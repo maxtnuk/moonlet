@@ -8,6 +8,7 @@
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
 use crate::norm::{self, Step};
+use crate::number::{compared, Compared};
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use moonlet_same::Expr;
 
@@ -146,6 +147,15 @@ impl Computer<'_> {
                 vec![self.unary("convert", outs[0], None).map_err(|e| Lost { sure: false, ..e })]
             }
             "_to_copy" => vec![self.unary("convert", outs[0], None)],
+            "mul" | "div" | "add" | "sub" | "rsub" if let Some(steps) = self.with_number(plain) => {
+                let mut known = self.read("self")?;
+                for (name, by) in steps {
+                    known = self.program.alike(self.numbered(name, by, &known, outs[0])?);
+                }
+                vec![Ok(known)]
+            }
+            "neg" => vec![self.numbered("scale", -1.0, &self.read("self")?, outs[0]).map_err(|e| Lost { sure: false, ..e })],
+            "sub" if *self.call.arg("alpha") == one => vec![self.elementwise("sub", self.read("self")?, self.read("other")?, outs[0])],
             "mm" => vec![self.binary("matmul", ("self", "mat2"), ["ik", "kj", "ij"], outs[0])],
             "bmm" => vec![self.binary("matmul", ("self", "mat2"), ["bik", "bkj", "bij"], outs[0])],
             "mv" => vec![self.binary("matmul", ("self", "vec"), ["ik", "k", "i"], outs[0])],
@@ -157,7 +167,7 @@ impl Computer<'_> {
             "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.read("self")?, self.read("other")?, outs[0])],
             "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
             "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
-            "silu" => vec![self.unary("silu", outs[0], None)],
+            "silu" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.top_k(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
@@ -281,7 +291,52 @@ impl Computer<'_> {
         }
     }
 
-    /// `softmax(query · key) · value`, which PyTorch does at once, in an operation for each kind of device. With a scale or a mask it is
+    /// What the system does if the other operand is a number: `x / 2` is `scale x by=0.5`, and `1 - x` is that by −1, and then `offset`.
+    fn with_number(&self, op: &str) -> Option<Vec<(&'static str, f64)>> {
+        let Arg::Number(n) = *self.call.arg("other") else { return None };
+        let plain = *self.call.arg("alpha") == Arg::Number(1.0);
+        Some(match op {
+            "mul" => vec![("scale", n)],
+            "div" if *self.call.arg("rounding_mode") == Arg::None => vec![("scale", 1.0 / n)],
+            "add" if plain => vec![("offset", n)],
+            "sub" if plain => vec![("offset", -n)],
+            "rsub" if plain => vec![("scale", -1.0), ("offset", n)],
+            _ => return None,
+        })
+    }
+
+    /// `scale` or `offset` with a number that is the same in the type of the cells.
+    fn numbered(&self, name: &str, by: f64, all: &[Piece], out: &Tensor) -> Known {
+        // a part of a sum can have a factor, and nothing that is added
+        if name != "scale" {
+            self.whole_sums(name, all)?;
+        }
+        let elem = elem(&out.dtype);
+        let (mut found, mut others) = (vec![], vec![]);
+        for p in all {
+            for (of, e) in self.program.whole.all().iter().enumerate().filter(|(_, e)| e.op == name && e.reads == [p.of] && e.elem == elem) {
+                let Some(n) = e.attrs.first().and_then(|a| a.strip_prefix("by=")?.parse::<f64>().ok()) else { continue };
+                match compared(elem, by, n) {
+                    Compared::Same => found.push(Piece { of, ..p.clone() }),
+                    c => others.push((n, c)),
+                }
+            }
+        }
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        let Some((n, _)) = others.first() else {
+            let mut e = self.not_there(name, &[&all[0]], out, 0);
+            e.why = format!("{name} by={by:?} of {}, which the system does not compute", self.program.name(&all[0]));
+            // the system can load the number, or have one in another place: (a · c) · b is (a · b) · c
+            e.sure &= !self.program.has_numbers && self.program.whole.all().iter().all(|e| e.op != name);
+            return Err(e);
+        };
+        let sure = self.program.understood && others.iter().all(|(_, c)| *c == Compared::Different);
+        Err(self.lost(sure, format!("{name} of {} by={by:?}, and by={n:?} in the system", self.program.name(&all[0]))))
+    }
+
+    /// `softmax(query · key · scale) · value`, which PyTorch does at once, in an operation for each kind of device. With a mask it is
     /// something that a system cannot say yet.
     fn attention(&self, out: &Tensor) -> Known {
         for (name, value) in &self.call.args {
@@ -290,16 +345,16 @@ impl Computer<'_> {
                 "dropout_p" => *value == Arg::Number(0.0),
                 "is_causal" => *value == Arg::Bool(false),
                 "attn_mask" | "attn_bias" | "dropout_mask" => *value == Arg::None,
-                "scale" => *value == Arg::Number(1.0),
+                "scale" => matches!(value, Arg::Number(_) | Arg::None),
                 _ => false,
             };
             if !plain {
-                let what = if name == "scale" && *value == Arg::None { " with its own scale 1/√d".into() } else { format!(" with this {name}") };
-                return Err(self.unknown(&what));
+                return Err(self.unknown(&format!(" with this {name}")));
             }
         }
-        if *self.call.arg("scale") == Arg::None {
-            return Err(self.unknown(" without a scale"));
+        // it rounds once to a smaller type, and a system after each of the steps
+        if !matches!(elem(&out.dtype), "f32" | "f64") {
+            return Err(self.unknown(&format!(" in {}", elem(&out.dtype))));
         }
         let (q, k, v) = (self.read("query")?, self.read("key")?, self.read("value")?);
         let batch: String = ('a'..='h').take(q[0].dims.len().saturating_sub(2)).collect();
@@ -310,8 +365,13 @@ impl Computer<'_> {
             return Err(self.unknown(" of these shapes"));
         }
         let weights = Tensor { shape, ..out.clone() };
-        let scores = self.pairs("matmul", &q, &k, [&part("qd"), &part("kd"), &part("qk")], &weights)?;
-        let weights = self.unary_of("softmax", &self.program.alike(scores), &weights, Some(-1))?;
+        let mut scores = self.program.alike(self.pairs("matmul", &q, &k, [&part("qd"), &part("kd"), &part("qk")], &weights)?);
+        let scale = if let Arg::Number(n) = self.call.arg("scale") { *n } else { 1.0 / (last(q[0].shape()) as f64).sqrt() };
+        if scale != 1.0 {
+            let known = self.numbered("scale", scale, &scores, &weights)?;
+            scores = self.program.alike(known);
+        }
+        let weights = self.unary_of("softmax", &scores, &weights, Some(-1))?;
         self.pairs("matmul", &self.program.alike(weights), &v, [&part("qk"), &part("kd"), &part("qd")], out)
     }
 
@@ -410,7 +470,7 @@ impl Computer<'_> {
         let (a, b) = (&all_a[0], &all_b[0]);
         // the names of the axes do not matter for this
         let sums_fit = match name {
-            "add" => a.sums.is_empty() == b.sums.is_empty(),
+            "add" | "sub" => a.sums.is_empty() == b.sums.is_empty(),
             "div" => b.sums.is_empty(),
             _ => a.sums.is_empty() || b.sums.is_empty(),
         };
@@ -448,10 +508,13 @@ impl Computer<'_> {
         let near = |e: &&Expr| e.op == name && e.result == result && sorted(e.reads.clone()) == sorted(reads.iter().map(|p| p.of).collect());
         let why = match self.program.whole.all().iter().find(near) {
             Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the system", elem(&out.dtype), e.elem),
+            Some(e) if matches!(name, "sub" | "div") && e.reads.iter().ne(reads.iter().map(|p| &p.of)) => "but the system has them the other way round".into(),
             Some(_) => "but the system does this along other axes".into(),
             None => "which the system does not compute".into(),
         };
-        let sure = self.program.understood && !norm::can_begin(self, name, reads);
+        // a softmax can be written with exp, and a rotation in many ways
+        let part = matches!(name, "exp" | "cos" | "sin") || norm::can_begin(self, name, reads);
+        let sure = self.program.understood && !part;
         self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }
 }
@@ -611,5 +674,37 @@ mod tests {
     fn a_dimension_with_other_axes_is_not_summed() {
         // the sizes are the same
         assert!(over(&piece(&[&["t"], &["h"]], &[]), &piece(&[&["f"], &["h"]], &[]), &["h"]).is_empty());
+    }
+
+    const SUM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load a ← ext → a : {t:6, k:4/chip} f32
+  chip:ld2: load b ← ext → b : {k:4/chip} f32
+  chip:m1: matmul a[t, k/chip], b[k/chip] contract=k → c.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)
+  chip:e1: scale c.p[t] by=0.5 → d.p : {t:6} f32 +chip  after(chip:m1)
+  nvswitch:ar1: all_reduce d.p group=chip op=sum order=[0 1] → d : {t:6} f32 ^  after(chip:e1)
+  return d
+";
+
+    /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
+    #[test_case("mul" => "matches"; "a factor")]
+    #[test_case("add" => "different: rank 0 1, f.py:3: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
+    fn a_number_and_a_part_of_a_sum(op: &str) -> String {
+        let log = |r: usize| {
+            let text = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
+aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\naten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\nfinished\n", 2 * r);
+            (format!("rank{r}.log"), text)
+        };
+        let system = moonlet::System::parse("s", SUM).unwrap();
+        match crate::follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches".into(),
+            crate::Answer::Different(f) => format!("different: {}", f[0]),
+            crate::Answer::Unclear(f) => format!("unclear: {}", f[0]),
+        }
     }
 }

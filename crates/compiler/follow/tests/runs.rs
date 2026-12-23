@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (105, 36));
+    assert_eq!((RUNS.len(), matching(true).count()), (126, 41));
 }
 
 /// The system is the one of the run, or the one given.
@@ -104,7 +104,10 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("norm in bf16/all in bf16", "unclear: rank 0 1, torch_runs.py:"; "rounded at every step")]
 #[test_case("embedding/one table twice", " and y_lookup, which the system does not compute"; "the wrong table")]
 #[test_case("attention/repeat", "matmul of q and k, but the system does this along other axes"; "repeated in another order")]
-#[test_case("attention/sdpa with its own scale", "with its own scale 1/√d, which is not understood here"; "a scale that the system does not have")]
+#[test_case("attention/sdpa with its own scale", "scale by=0.5773502691896258 of p_dot, which the system does not compute"; "a scale that the system does not have")]
+#[test_case("scaled/by the square root of t", "scale of p_dot by=0.5, and by=0.5773502691896258 in the system"; "another number")]
+#[test_case("scaled/before the product", "unclear: rank 0 1, torch_runs.py:"; "a factor in another place")]
+#[test_case("numbers/the other way round", "sub of y_div and y_mul, but the system has them the other way round"; "a difference the other way round")]
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]

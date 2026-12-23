@@ -15,6 +15,7 @@
 
 use crate::compute::{elem, Computer, Known};
 use crate::log::{Arg, Tensor};
+use crate::number::{compared, Compared};
 use crate::piece::Piece;
 use moonlet_same::{Expr, Id};
 
@@ -44,7 +45,7 @@ fn read_by_norm(computer: &Computer, of: Id) -> bool {
 
 /// Whether this can be the beginning of an rmsnorm that is written in a way that is not known here, such as `x @ x`.
 pub(crate) fn can_begin(computer: &Computer, name: &str, reads: &[&Piece]) -> bool {
-    matches!(name, "mul" | "matmul" | "add" | "div" | "convert") && reads.iter().all(|p| p.of == reads[0].of) && read_by_norm(computer, reads[0].of)
+    matches!(name, "mul" | "matmul" | "add" | "div" | "scale" | "convert") && reads.iter().all(|p| p.of == reads[0].of) && read_by_norm(computer, reads[0].of)
 }
 
 /// The step that this operation makes, if it is one.
@@ -115,7 +116,6 @@ pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
     let same: Vec<&(Piece, String)> = step.x.iter().filter(|(p, _)| mine.contains(p)).collect();
     let (first, axis) = same.first()?;
     let eps = step.eps.unwrap_or(0.0);
-    let rounded = |e: f64| if elem(&out.dtype) == "f32" { f64::from(e as f32) } else { e };
     let all = computer.program.whole.all();
     let norms = |p: &Piece, axis: &str| {
         let over = format!("over={axis}");
@@ -125,7 +125,7 @@ pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
     let eps_of = |e: &Expr| e.attrs.iter().find_map(|a| a.strip_prefix("eps=")).and_then(|n| n.parse::<f64>().ok());
     let mut found = vec![];
     for (p, axis) in &same {
-        for e in norms(p, axis).filter(|e| eps_of(e).is_some_and(|n| rounded(n) == rounded(eps))) {
+        for e in norms(p, axis).filter(|e| eps_of(e).is_some_and(|n| compared(elem(&out.dtype), n, eps) == Compared::Same)) {
             found.extend(computer.program.whole.find(e.clone()).map(|of| Piece { of, ..p.clone() }));
         }
     }
@@ -135,7 +135,8 @@ pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
     let near = same.iter().find_map(|(p, axis)| norms(p, axis).find_map(eps_of));
     let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has eps={n:?}"));
     let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", computer.program.name(first));
-    Some(Err(computer.lost(computer.program.understood, text)))
+    let sure = computer.program.understood && near.is_none_or(|n| compared(elem(&out.dtype), n, eps) == Compared::Different);
+    Some(Err(computer.lost(sure, text)))
 }
 
 #[cfg(test)]

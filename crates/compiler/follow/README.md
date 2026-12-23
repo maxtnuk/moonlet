@@ -48,13 +48,14 @@ What is understood, of the operations that PyTorch does:
 
 | In the system | In the run |
 |---|---|
-| `matmul`, `add`, `mul`, `div`, `silu`, `softmax`, `top_k`, `convert` | the same, also `addmm`, and views and `cat` in between |
+| `matmul`, `add`, `sub`, `mul`, `div`, `silu`, `exp`, `cos`, `sin`, `softmax`, `top_k`, `convert` | the same, also `addmm`, and views and `cat` in between |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
+| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32` |
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
-| `matmul`, `softmax`, `matmul` | `F.scaled_dot_product_attention` with `scale=1.0`, and no mask or dropout. Seen on a CPU only |
+| `matmul`, `scale`, `softmax`, `matmul` | `F.scaled_dot_product_attention` in `f32` or `f64`, without a mask or dropout. Seen on a CPU only |
 
-A step of an `rmsnorm` that is used for something else, attention with a scale or a mask, and a number in the text of the program where the system loads one are `unclear`.
+A step of an `rmsnorm` that is used for something else, attention with a mask, a factor in another place than in the system, and a number in the text of the program where the system loads one are `unclear`.
 
 Not seen: cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
 

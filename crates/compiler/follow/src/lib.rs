@@ -13,6 +13,7 @@ mod inputs;
 mod ir;
 mod log;
 mod norm;
+mod number;
 mod piece;
 mod run;
 
