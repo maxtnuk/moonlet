@@ -54,6 +54,9 @@ pub enum Error {
     Io { path: PathBuf, error: io::Error },
     #[error("{} already exists", .file.display())]
     Exists { file: PathBuf },
+    /// Something has the name of what should be new.
+    #[error("{} already exists, not written", .path.display())]
+    NotWritten { path: PathBuf },
 
     /// The files of a folder do not fit together. `dir` is the name that was given for errors.
     #[error("{dir}: {error}")]

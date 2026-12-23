@@ -25,7 +25,7 @@ mod run;
 mod sizes;
 
 pub use error::{Error, OptionsError};
-pub use interpret::{interpret, interpret_with, read_folder, Parts, Planned};
+pub use interpret::{interpret, interpret_with, read_folder, write_folder, Parts, Planned};
 pub use moonlet::ReduceOp;
 pub use moonlet_runtime::{row, Call, Format, Reason, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};

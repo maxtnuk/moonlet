@@ -37,8 +37,6 @@ pub enum Error {
     Pass { name: String, known: Vec<String> },
     #[error("{file} does not say what it belongs to. It needs two lines at the top: use <name>.logical.moonlet and use <name>.topo.moonlet")]
     NoUse { file: String },
-    #[error("{} already exists, not written", .path.display())]
-    Exists { path: PathBuf },
 
     #[error("{path}: {error}", path = .path.display())]
     Io { path: PathBuf, error: io::Error },

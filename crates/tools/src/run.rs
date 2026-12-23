@@ -80,7 +80,7 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     let starts = starts(parts, built, others)?;
     let new: Vec<_> = [Some(&folders.results), folders.record.as_ref()].into_iter().flatten().collect();
     if let Some(p) = new.iter().find(|p| p.exists()) {
-        return Err(Error::Exists { path: p.to_path_buf() });
+        return Err(moonlet_device::Error::NotWritten { path: p.to_path_buf() }.into());
     }
     let whole = processes(dir, system, folders, &starts, &[], true).and_then(|_| {
         let whole = result(parts, &folders.results)?;

@@ -34,6 +34,31 @@ pub fn read_folder(dir: &str) -> Result<Files, Error> {
     Ok(files)
 }
 
+/// Writes the files of `moonlet split` to a new folder, which [`read_folder`] reads. An error if there is something with this name.
+///
+/// ```
+/// let text = "topology\n  level chip device\n  level node = chip × 1  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2} f64 ^\n  return x\n";
+/// let files = moonlet_split::split(text)?;
+/// # let dir = std::env::temp_dir().join(format!("moonlet-write-folder-{}", std::process::id()));
+/// # let dir = dir.to_str().unwrap();
+/// moonlet_device::write_folder(dir, &files)?;
+/// assert_eq!(moonlet_device::read_folder(dir)?, files);
+/// # std::fs::remove_dir_all(dir)?;
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub fn write_folder(dir: impl AsRef<Path>, files: &Files) -> Result<(), Error> {
+    let dir = dir.as_ref();
+    if dir.exists() {
+        return Err(Error::NotWritten { path: dir.to_path_buf() });
+    }
+    std::fs::create_dir_all(dir).map_err(|error| Error::Io { path: dir.to_path_buf(), error })?;
+    for (name, text) in files {
+        let path = dir.join(name);
+        std::fs::write(&path, text).map_err(|error| Error::Io { path, error })?;
+    }
+    Ok(())
+}
+
 /// All devices of a system, from the files of `moonlet split`.
 pub struct Parts {
     pub source: Fingerprint,
@@ -146,4 +171,23 @@ fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &I
     let (device, from) = o.device.ok_or_else(|| OptionsError::Usage(USAGE.to_string()))?;
     let done = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known)).and_then(|p| p.run(device, &from, &o.folders, backend));
     Ok(done.map_err(|e| format!("device {device}: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_exists_is_left_as_it_is() {
+        let top = std::env::temp_dir().join(format!("moonlet-new-folder-{}", std::process::id()));
+        let files = Files::from([(SYSTEM.to_string(), "new".to_string())]);
+        // the folders above it are made too
+        let dir = top.join("a/b");
+        write_folder(&dir, &files).unwrap();
+        std::fs::write(dir.join(SYSTEM), "old").unwrap();
+        let again = write_folder(&dir, &files).map_err(|e| e.to_string());
+        let kept = std::fs::read_to_string(dir.join(SYSTEM)).unwrap();
+        std::fs::remove_dir_all(&top).unwrap();
+        assert_eq!((again, kept.as_str()), (Err(format!("{} already exists, not written", dir.display())), "old"));
+    }
 }
