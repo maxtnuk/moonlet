@@ -143,9 +143,9 @@ impl Linear {
     }
 }
 
-/// a − b, and 0 if only the last digits are left.
+/// a − b, and 0 if only the last digits are left. Of infinity they never are.
 fn rest(a: f64, b: f64) -> f64 {
-    if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) { 0.0 } else { a - b }
+    if (a - b).is_finite() && (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) { 0.0 } else { a - b }
 }
 
 /// Whether a number can be taken out of an operation in this type without another result. In `f16` a product can be too large without it.
@@ -321,6 +321,14 @@ mod tests {
     use test_case::test_case;
 
     const X: Linear = Linear::X;
+
+    #[test_case(0.3, 0.1 + 0.2 => 0.0; "the last digit")]
+    #[test_case(0.3, 0.2999 => 0.3 - 0.2999; "more than that")]
+    #[test_case(f64::NEG_INFINITY, 0.0 => f64::NEG_INFINITY; "infinity less 0")]
+    #[test_case(1.0, f64::INFINITY => f64::NEG_INFINITY; "less infinity")]
+    fn what_is_left(a: f64, b: f64) -> f64 {
+        rest(a, b)
+    }
 
     #[test_case("f32", X.scaled(0.25).scaled(-1.0), X.scaled(-0.25) => Compared::Same; "a sign that comes later")]
     #[test_case("f32", X.scaled(0.1).scaled(3.0), X.scaled(0.3) => Compared::Same; "two factors")]
