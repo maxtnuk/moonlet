@@ -7,7 +7,7 @@ mod lines;
 
 use self::lines::{lines, one_line, Line};
 use crate::problem::{Problem, MAX_PROBLEMS};
-use crate::reading::{letters, need, not, read, separated, short, space, t, yes, Fail, In, Res, Why};
+use crate::reading::{arrow, letters, need, not, read, separated, short, space, t, yes, Fail, In, Res, Why};
 use crate::syntax::{
     AxisSize, Bound, Comments, Condition, Dim, DimSize, Elem, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Layers,
     Named, NamedValue, Params, Pos, Statement, StatementKind, Type, MAX_NAME, RESERVED,
@@ -96,8 +96,8 @@ fn size(i: &mut In) -> Res<usize> {
     }
 }
 
-fn arrow(i: &mut In) -> Res<()> {
-    cut_err(alt((t("->"), t("→")))).context(Why::Want("->")).parse_next(i)
+fn need_arrow(i: &mut In) -> Res<()> {
+    cut_err(arrow).context(Why::Want("->")).parse_next(i)
 }
 
 /// Items with commas between them, up to `close`. A comma after the last one is allowed.
@@ -318,7 +318,7 @@ fn rename(i: &mut In, at: usize) -> Res<Expr> {
         let value = Box::new(value("a value").parse_next(i)?);
         need(",").parse_next(i)?;
         let from = name("an axis").parse_next(i)?;
-        arrow(i)?;
+        need_arrow(i)?;
         let to = name("the new name of the axis").parse_next(i)?;
         let only = if opt(word("where")).parse_next(i)?.is_some() { conditions(i, &from, &to)? } else { Condition::default() };
         need(")").parse_next(i)?;
@@ -329,7 +329,7 @@ fn rename(i: &mut In, at: usize) -> Res<Expr> {
     let value = Box::new(Expr { pos: x.pos, kind: ExprKind::Path(vec![x]) });
     need("{").parse_next(i)?;
     let from = name("an axis").parse_next(i)?;
-    arrow(i)?;
+    need_arrow(i)?;
     let to = name("the new name of the axis").parse_next(i)?;
     let mut only = Condition::default();
     if yes(i, ":")? {
@@ -364,7 +364,7 @@ fn unflatten(i: &mut In, at: usize) -> Res<Expr> {
     word("unflatten").parse_next(i)?;
     let (value, end) = regrouped(i)?;
     let from = name("an axis").parse_next(i)?;
-    arrow(i)?;
+    need_arrow(i)?;
     let mut to = vec![];
     loop {
         let axis = name("the name of a new axis").parse_next(i)?;
@@ -385,7 +385,7 @@ fn flatten(i: &mut In, at: usize) -> Res<Expr> {
     while yes(i, ",")? {
         from.push(name("an axis").parse_next(i)?);
     }
-    arrow(i)?;
+    need_arrow(i)?;
     let to = name("the name of the new axis").parse_next(i)?;
     need(end).parse_next(i)?;
     Ok(node(at, ExprKind::Flatten { value, from, to }))
@@ -545,7 +545,7 @@ fn head(i: &mut In) -> Res<ItemKind> {
     let name = name("dim, params, or the head of a function").parse_next(i)?;
     need("(").parse_next(i)?;
     let inputs = list(i, ")", |i| Ok(Input { name: self::name("the name of an input").parse_next(i)?, ty: if yes(i, ":")? { Some(ty(i)?) } else { None } }))?;
-    let returns = if opt(alt((t("->"), t("→")))).parse_next(i)?.is_some() { separated(i, ",", ty)? } else { vec![] };
+    let returns = if opt(arrow).parse_next(i)?.is_some() { separated(i, ",", ty)? } else { vec![] };
     need(":").parse_next(i)?;
     Ok(ItemKind::Function(Function { name, inputs, returns, body: vec![] }))
 }

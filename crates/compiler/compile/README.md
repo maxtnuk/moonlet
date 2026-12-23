@@ -237,7 +237,7 @@ mlp
 | `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
 | `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
-What no line names is not divided. `#` starts a comment.
+What no line names is not divided. `#` starts a comment. You can type `->` for `→`.
 
 ### Sizes that do not divide
 

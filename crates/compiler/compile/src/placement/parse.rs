@@ -2,7 +2,7 @@
 
 use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, Use, Uses, ValueRef, What};
 use moonlet::Name;
-use moonlet_logical::reading::{blank, letters, need, not, read, separated, space, yes, Fail, In, Res, Why};
+use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, space, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
 use winnow::combinator::{alt, cut_err, opt, peek, repeat};
@@ -65,14 +65,14 @@ fn head(i: &mut In) -> Res<(Ident, Ident)> {
 }
 
 fn line(i: &mut In) -> Res<LineKind> {
-    let order = peek(opt((letters, literal("→"), space, literal("(")))).parse_next(i)?.is_some();
-    let change = peek(opt((repeat::<_, _, (), _, _>(1.., (alt((letters.void(), literal(",").void(), literal(".").void())), space)), literal("→")))).parse_next(i)?.is_some();
+    let order = peek(opt((letters, arrow, literal("(")))).parse_next(i)?.is_some();
+    let change = peek(opt((repeat::<_, _, (), _, _>(1.., (alt((letters.void(), literal(",").void(), literal(".").void())), space)), arrow))).parse_next(i)?.is_some();
     if change && !order {
         return self::change(i);
     }
     if order {
         let axis = name("an axis").parse_next(i)?;
-        need("→").parse_next(i)?;
+        arrow(i)?;
         need("(").parse_next(i)?;
         let levels = separated(i, "·", level)?;
         need(")").parse_next(i)?;
@@ -86,7 +86,7 @@ fn line(i: &mut In) -> Res<LineKind> {
 /// `k, attention.v → whole`
 fn change(i: &mut In) -> Res<LineKind> {
     let values = separated(i, ",", |i| Ok(ValueRef(separated(i, ".", |i| name("a value").parse_next(i))?)))?;
-    need("→").parse_next(i)?;
+    arrow(i)?;
     let at = i.current_token_start();
     if yes(i, "(")? {
         return not(at, "an order of levels is for one axis, and this names values", "write → whole, or the levels and an axis: → chip: hidden");
@@ -144,7 +144,6 @@ fn what(i: &mut In) -> Res<What> {
 /// What someone probably wanted who wrote `rest` where it cannot be read.
 fn guess(rest: &str) -> &'static str {
     match rest {
-        r if r.starts_with("->") => "the arrow is written →",
         r if r.starts_with('*') || r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·",
         r if r.starts_with(',') => "parts in parentheses have · between them",
         _ => "",
@@ -155,7 +154,7 @@ fn guess(rest: &str) -> &'static str {
 fn after<'a>(body: &'a str, word: &str) -> Option<&'a str> {
     let rest = body.strip_prefix(word)?;
     let next = rest.trim_start_matches(blank);
-    let own = next.starts_with([':', ',', '→']) || (next.len() == rest.len() && !rest.is_empty());
+    let own = next.starts_with([':', ',', '→']) || next.starts_with("->") || (next.len() == rest.len() && !rest.is_empty());
     (!own).then_some(next)
 }
 
@@ -247,5 +246,22 @@ impl std::str::FromStr for Placement {
     type Err = Vec<Problem>;
     fn from_str(text: &str) -> Result<Placement, Vec<Problem>> {
         Placement::parse(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// `->` can be typed everywhere, and `→` is printed.
+    #[test_case("ffn -> (chip·node)", "ffn → (chip·node)"; "an order")]
+    #[test_case("k,g.v->whole", "k, g.v → whole"; "whole")]
+    #[test_case("a -> chip: h", "a → chip: h"; "along another axis")]
+    #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]
+    #[test_case("place->chip: h", "place → chip: h"; "a word without a space")]
+    fn an_arrow_can_be_typed(typed: &str, printed: &str) {
+        let text = |line| format!("place f on G:\n  {line}\n");
+        assert_eq!(Placement::parse(&text(typed)).unwrap().to_string(), text(printed));
     }
 }
