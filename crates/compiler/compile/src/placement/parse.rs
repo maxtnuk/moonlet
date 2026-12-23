@@ -108,9 +108,10 @@ fn change(i: &mut In) -> Res<LineKind> {
         levels.push(level(i)?);
     }
     if !yes(i, ":")? {
-        return not(at, format!("after → comes {WHOLE}, or a level and an axis"), "as in k → whole, or k → chip: hidden");
+        return not(at, format!("after → comes {WHOLE}, or a level and what is divided over it"), "as in k → whole, k → chip: hidden, or k → chip: whole");
     }
-    Ok(LineKind::Change { values, to: Target::Over { levels, axis: name("an axis").parse_next(i)? } })
+    let axis = Some(name("an axis, or whole").parse_next(i)?).filter(|a| a.as_str() != WHOLE);
+    Ok(LineKind::Change { values, to: Target::Over { levels, axis } })
 }
 
 fn what(i: &mut In) -> Res<What> {
@@ -267,6 +268,7 @@ mod tests {
     #[test_case("ffn -> (chip*node)", "ffn → (chip·node)"; "an order with a star")]
     #[test_case("chip: (kv * g:2)", "chip: (kv · g:2)"; "parts")]
     #[test_case("node: n (12*10 * 10)", "node: n (12·10·10)"; "blocks")]
+    #[test_case("k -> node,chip:whole", "k → node,chip: whole"; "whole over some levels")]
     #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]
     #[test_case("place->chip: h", "place → chip: h"; "a word without a space")]
     fn signs_that_can_be_typed(typed: &str, printed: &str) {

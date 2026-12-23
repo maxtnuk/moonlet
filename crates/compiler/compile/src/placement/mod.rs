@@ -66,8 +66,8 @@ pub struct ValueRef(pub Vec<Ident>);
 pub enum Target {
     /// Every device has all of it.
     Whole,
-    /// Over these levels, only this axis is divided. Other levels stay as they are. Outer levels first.
-    Over { levels: Vec<LevelRef>, axis: Ident },
+    /// Over these levels, only this axis is divided, or none: `chip: whole`. Other levels stay as they are. Outer levels first.
+    Over { levels: Vec<LevelRef>, axis: Option<Ident> },
 }
 
 /// A level of the topology, by the name of what it consists of.
@@ -153,7 +153,7 @@ impl Display for Target {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
             Target::Whole => f.write_str("whole"),
-            Target::Over { levels, axis } => write!(f, "{}: {axis}", join(levels, ",")),
+            Target::Over { levels, axis } => write!(f, "{}: {}", join(levels, ","), axis.as_ref().map_or("whole", |a| a.as_str())),
         }
     }
 }

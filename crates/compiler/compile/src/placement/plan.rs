@@ -25,7 +25,7 @@ pub struct Plan {
     pub(crate) changes: Vec<Change>,
 }
 
-/// `k → whole` or `a → chip: h`, of one of the values that the line names.
+/// `k → whole`, `k → chip: whole` or `a → chip: h`, of one of the values that the line names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Change {
     /// The value as the placement calls it: `attention.k`.
@@ -292,8 +292,14 @@ impl Plan {
 impl Plan {
     /// `a → chip: h`
     pub(crate) fn change(&self, c: &Change) -> String {
-        let levels: Vec<&str> = c.levels.iter().flatten().map(|l| self.levels[*l].name.as_str()).collect();
-        c.to.as_ref().map_or(format!("{} → whole", c.of), |(a, _)| format!("{} → {}: {}", c.of, levels.join(","), self.axes[*a].name))
+        let to = c.to.as_ref().map_or("whole", |(a, _)| self.axes[*a].name.as_str());
+        self.over(&c.of, c.levels.as_deref(), to)
+    }
+
+    /// `k → chip: whole`, or `k → whole` without levels.
+    pub(crate) fn over(&self, value: &str, levels: Option<&[LevelId]>, to: &str) -> String {
+        let levels = levels.map(|all| all.iter().map(|l| self.levels[*l].name.as_str()).collect::<Vec<_>>().join(",") + ": ");
+        format!("{value} → {}{to}", levels.unwrap_or_default())
     }
 
     /// The levels, and what is divided over them.
