@@ -86,4 +86,5 @@ class Model:
             return self._page.place(*at) if at else None
 
         help = tuple(re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", h) for h in p.help)
+        help = tuple(re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", h) for h in help)
         return Problem(p.message, place(p.place), help, tuple((name, place(at)) for name, at in p.calls), warning=p.warning)

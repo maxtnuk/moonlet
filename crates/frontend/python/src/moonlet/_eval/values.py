@@ -29,6 +29,8 @@ class Weights:
     """Axes that every tensor in it has besides, after a take with a tensor."""
     path: str
     """Where it is in the inputs of the model."""
+    stored: tuple[str, Axis | None] | None = None
+    """The element type of those that do not say their own, if one was written for all: its name and the axis with a shared scale."""
 
 
 @dataclass(frozen=True)

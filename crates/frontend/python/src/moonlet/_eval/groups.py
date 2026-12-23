@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from .._source import Class, Def, Group, Layers, Reported, Shape, Type
+from .._source import Class, Def, Group, Layers, Reported, Shape, Stored, Type
 from .._text import Axis, Mark, Rows, Section, Text, concat, join
 from .part import Part
 from .values import Stacked, Tensor, Weights
@@ -32,8 +32,10 @@ class Groups(Part):
         self.places: dict[str, Class] = {}
         """The class of every group in the inputs, by path."""
 
-    def make(self, t: Type, axes: Mapping[str, Axis | None], more: tuple[Axis, ...], path: str) -> Tensor | Weights | Stacked:
-        """The value that a type describes."""
+    def make(
+        self, t: Type, axes: Mapping[str, Axis | None], more: tuple[Axis, ...], path: str, above: tuple[str, Axis | None] | None = None
+    ) -> Tensor | Weights | Stacked:
+        """The value that a type describes. `above` is the element type of the group around it."""
 
         def get(names: tuple[str, ...]) -> tuple[Axis, ...]:
             return tuple(a for n in names if (a := axes[n]))
@@ -42,14 +44,24 @@ class Groups(Part):
             case Shape():
                 return Tensor(tuple(dict.fromkeys((*get(t.names), *more))))
             case Group():
-                return Weights(t.cls, get(t.names), more, path)
+                return Weights(t.cls, get(t.names), more, path, self.stored(t.stored, axes) or above)
             case Layers():
-                return Stacked(get((t.axis,))[0], Weights(t.group.cls, get(t.group.names), more, path))
+                g = t.group
+                return Stacked(get((t.axis,))[0], Weights(g.cls, get(g.names), more, path, self.stored(g.stored, axes) or above))
+
+    def stored(self, s: Stored | None, axes: Mapping[str, Axis | None]) -> tuple[str, Axis | None] | None:
+        return (s.name, axes[s.along] if s.along else None) if s else None
+
+    def write_stored(self, s: Stored | None, axes: Mapping[str, Axis | None]) -> Text:
+        """With a space before it."""
+        if s is None:
+            return ""
+        return concat(" ", s.name, "(", axes[s.along] or s.along, ")") if s.along else f" {s.name}"
 
     def write_type(self, t: Type, axes: Mapping[str, Axis | None]) -> Text:
         match t:
             case Shape():
-                return concat("{", join(", ", [a for n in t.names if (a := axes[n])]), "}")
+                return concat("{", join(", ", [a for n in t.names if (a := axes[n])]), "}", self.write_stored(t.stored, axes))
             case Layers():
                 return concat(self.write_type(t.group, axes), " over ", axes[t.axis] or t.axis)
         here = {n: a for n, m in zip(t.cls.axes, t.names, strict=True) if (a := axes[m])}
@@ -62,7 +74,14 @@ class Groups(Part):
             self.groups[c] = Written(name, here, rows, Section(Mark(c.file, c.node, f"params {name}:"), (Rows(" : ", rows),)))
         g = self.groups[t.cls]
         other = [concat(g.axes[n], "=", a) for n, a in here.items() if g.axes[n] is not a]
-        return concat(g.name, "(", join(", ", other), ")") if other else g.name
+        name = concat(g.name, "(", join(", ", other), ")") if other else g.name
+        return concat(name, self.write_stored(t.stored, axes)) if t.stored else name
+
+    def write_value(self, t: Shape, v: Tensor, axes: Mapping[str, Axis | None]) -> Text:
+        """The shape that a value has here, with all axes, and the element type that is written."""
+        # an axis that the model made has no size in the dim line
+        size = lambda a: "" if a.size is None or self.b.names.given.get(a.name) is a else f":{a.size}"
+        return concat("{", join(", ", [concat(a, size(a)) for a in v.axes]), "}", self.write_stored(t.stored, axes))
 
     def optional(self, d: Def) -> None:
         """Finds every group in the inputs, and checks that all of one class have the same weights."""

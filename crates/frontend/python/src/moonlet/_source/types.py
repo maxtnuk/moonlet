@@ -10,12 +10,32 @@ from .files import File
 
 
 @dataclass(frozen=True)
+class Stored:
+    """`bf16`, or `nvfp4(hidden)` if cells along an axis share a scale."""
+
+    name: str
+    along: str | None
+    node: ast.expr
+
+
+@dataclass(frozen=True)
 class Shape:
     """`{tok, hidden}`, or `{hidden, ...}` with any other axes."""
 
     names: tuple[str, ...]
     open: bool
     node: ast.expr
+    """With the element type."""
+    stored: Stored | None = None
+
+    @property
+    def axes(self) -> list[ast.Name]:
+        """Where the axes are named."""
+        node = self.node
+        while isinstance(node, ast.BinOp):
+            node = node.left
+        along = self.stored.node.args if self.stored and isinstance(self.stored.node, ast.Call) else []
+        return [n for n in [*(node.elts if isinstance(node, ast.Set) else []), *along] if isinstance(n, ast.Name)]
 
 
 @dataclass(frozen=True)
@@ -25,6 +45,8 @@ class Group:
     cls: Class
     names: tuple[str, ...]
     node: ast.expr
+    stored: Stored | None = None
+    """Of the weights that do not say their own."""
 
 
 @dataclass(frozen=True)
@@ -81,6 +103,10 @@ class Def:
     names: dict[str, Any]
     """What the function uses from the functions around it."""
     good: bool
+
+    def find(self, name: str) -> Any:
+        """What a name in the head stands for."""
+        return self.names.get(name, self.fn.__globals__.get(name))
 
     @property
     def locals(self) -> set[str]:

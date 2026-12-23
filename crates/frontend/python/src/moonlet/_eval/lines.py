@@ -62,13 +62,12 @@ class Lines(Part):
         v = e.value
         ty: Text = ""
         if note:
-            t = self.b.reader.read_type(f.d.file, note, f.d.axes, lambda n: None, f.d.node.name)
+            t = self.b.reader.read_type(f.d.file, note, f.d.axes, f.d.find, f.d.node.name)
             if not isinstance(t, Shape) or t.open or not isinstance(v, (Tensor, Unknown)):
                 self.wrong(f, note, "only a tensor can have a type here, and it is a shape like {tok, hidden}")
                 raise Reported
-            for n in ast.walk(note):
-                if isinstance(n, ast.Name):
-                    self.b.names.axis(f, n)
+            for n in t.axes:
+                self.b.names.axis(f, n)
             ty = concat(" : ", Mark(f.d.file, note, self.b.groups.write_type(t, f.axes)))
         if v is UNKNOWN:
             raise Reported

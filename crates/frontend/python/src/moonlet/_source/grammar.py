@@ -30,7 +30,10 @@ EXPRESSIONS = (
 
 
 WORDS: dict[type[ast.AST], tuple[str, ...]] = {
-    ast.AugAssign: ("+= and the like cannot be used", "write x = x + y"),
+    ast.AugAssign: (
+        "+= and the like cannot be used, because a value never changes",
+        "write x = x + y: that makes a new value and calls it x",
+    ),
     ast.While: ("while cannot be used", "write a for loop over range(…) or over the layers"),
     ast.Break: ("break cannot be used", "give the loop the right range"),
     ast.Continue: ("continue cannot be used", "put the rest of the loop in an if"),

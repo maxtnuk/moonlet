@@ -162,6 +162,12 @@ mod _native {
         Decimal::new(n).map(|d| d.to_string())
     }
 
+    /// The names of the element types, and the one of an input that says none.
+    #[pyfunction]
+    fn dtypes() -> (Vec<String>, String) {
+        (moonlet::dtype::DTypes::standard().names().into_iter().map(String::from).collect(), moonlet_logical::usual().to_string())
+    }
+
     /// Words that cannot be names, and the length of the longest name.
     #[pyfunction]
     fn names() -> (Vec<&'static str>, usize) {

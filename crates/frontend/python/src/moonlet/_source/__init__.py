@@ -4,7 +4,7 @@ from .files import File
 from .grammar import is_text, names_of
 from .imports import ADVICE, importer, made
 from .reader import Reader, Reported
-from .types import Class, Def, Group, Layers, Param, Shape, Type
+from .types import Class, Def, Group, Layers, Param, Shape, Stored, Type
 
 __all__ = [
     "ADVICE",
@@ -17,6 +17,7 @@ __all__ = [
     "Reader",
     "Reported",
     "Shape",
+    "Stored",
     "Type",
     "importer",
     "is_text",

@@ -63,11 +63,33 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
-| `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. |
+| `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
 | `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
+| `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
+
+A value never changes, so there is no `x += y`. `x = x + y` makes a new value and calls it `x`.
+
+### Element types
+
+How the cells of a tensor are stored stands after its shape, with an `@`:
+
+```python
+from moonlet.dtypes import bf16, f32, i32
+
+
+def net[tok, vocab, hidden](ids: {tok} @ i32, p: Net[vocab, hidden] @ bf16) -> {tok, hidden} @ bf16:
+    x = take(p.embed, ids, over=vocab)
+    y = rmsnorm(convert(x, to=f32), over=hidden)
+    return convert(y, to=bf16)
+```
+
+- `Net[…] @ bf16` is for all weights in the group that do not say their own.
+- An input or weight that says nothing is `f64`. A function that is called takes what it is given; if it says an element type, it must be given that one.
+- Nothing is converted by itself: `a * b` needs the same type on both sides.
+- `DType("nvfp4")` is one that another program adds. If cells along an axis share a scale, write `nvfp4(hidden)`. `check` and `compile` in this package know only the types in `moonlet.dtypes`.
 
 ### Functions and layers
 
@@ -192,7 +214,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
 - **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
-- **Some names are taken:** `and`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `unflatten`, `flatten` and `rename` can still be called.
+- **Some names are taken:** `and`, `convert`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `convert`, `unflatten`, `flatten` and `rename` can still be called.
 
 ### Editors and type checkers
 

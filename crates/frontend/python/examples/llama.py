@@ -1,5 +1,6 @@
 """Llama 3 8B with small sizes, from the layers that come with the package."""
 
+from moonlet.dtypes import i32
 from moonlet.layers import Block, block, norm
 from moonlet.model import build
 from moonlet.ops import dot, take
@@ -16,7 +17,7 @@ class Llama[vocab, hidden, kv, g, hd, ffn, layer](Params):
 
 
 def model[tok, hidden, kv, g, hd, ffn, vocab, layer](
-    ids: {tok}, p: Llama[vocab, hidden, kv, g, hd, ffn, layer], cos: {tok, hd}, sin: {tok, hd}, *, causal: bool = True
+    ids: {tok} @ i32, p: Llama[vocab, hidden, kv, g, hd, ffn, layer], cos: {tok, hd}, sin: {tok, hd}, *, causal: bool = True
 ) -> {tok, vocab}:
     x = take(p.embed, ids, over=vocab)
     for layer_p in p.layers:

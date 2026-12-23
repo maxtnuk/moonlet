@@ -10,12 +10,13 @@ from helpers import fails, text_of
 from models import Mlp
 
 from moonlet import _native, ops
+from moonlet.dtypes import i32
 from moonlet.ops import dot, flatten, put, rename, rmsnorm, silu, softmax, top_k, unflatten
 
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"dot", "flatten", "unflatten", "rename", "take", "put"}
+GRAMMAR = {"convert", "dot", "flatten", "unflatten", "rename", "take", "put"}
 
 
 def test_same_names():
@@ -43,7 +44,7 @@ def test_they_cannot_be_run():
 # ---------------- how they are written ----------------
 
 
-def cache[tok, ctx, h, t](q: {tok, h}, k: {tok, h}, kc: {ctx, h}, slot: {tok}):
+def cache[tok, ctx, h, t](q: {tok, h}, k: {tok, h}, kc: {ctx, h}, slot: {tok} @ i32):
     kc = put(kc, slot, k, over=ctx)
     s = dot(q, rename(kc, ctx, to=t, until=slot[tok]), over=h)
     return softmax(s, over=t), kc

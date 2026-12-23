@@ -35,7 +35,7 @@ def test_the_package_shows_only_modules():
 
 
 # From below to above. Each may import what stands before it.
-PARTS = ["_native", "errors", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__"]
+PARTS = ["_native", "errors", "dtypes", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__"]
 
 
 def test_parts_import_only_what_is_below():

@@ -1,18 +1,20 @@
 """Reading functions and classes: the types in their heads, and whether their bodies can be read."""
 
 import ast
+import dataclasses
 import sys
 from collections.abc import Callable, Mapping
 from types import FunctionType
 from typing import Any
 
 from .. import _native
+from ..dtypes import DType
 from ..errors import near
 from ..weights import Params, Stack
 from .files import File, Sources
 from .grammar import is_text, scan
 from .imports import ADVICE
-from .types import Class, Def, Group, Layers, Param, Shape, Type, Weight
+from .types import Class, Def, Group, Layers, Param, Shape, Stored, Type, Weight
 
 RESERVED, MAX_NAME = _native.names()
 """Words of the grammar of a logical program, and the length of its longest name."""
@@ -89,6 +91,20 @@ class Reader:
             return None
 
         match node:
+            case ast.BinOp(left=left, op=ast.MatMult(), right=right):
+                ty = self.read_type(file, left, axes, find, of)
+                stored = self.read_dtype(file, right, axis, find)
+                match ty:
+                    case Layers(group=group):
+                        inner, whole = group, lambda s: dataclasses.replace(ty, group=dataclasses.replace(group, stored=s), node=node)
+                    case Shape() | Group():
+                        inner, whole = ty, lambda s: dataclasses.replace(ty, stored=s, node=node)
+                    case None:
+                        return None
+                if inner.stored:
+                    self.report(file, right, "this has two element types", "write one")
+                    raise Reported
+                return whole(stored)
             case ast.Set(elts=elts):
                 rest = [n for n in elts if not (isinstance(n, ast.Constant) and n.value is ...)]
                 names = [axis(n) for n in rest]
@@ -151,6 +167,27 @@ class Reader:
             self.report(file, node, f"{c.name} has the axes [{', '.join(c.axes)}], but {len(names)} are given")
             raise Reported
         return Group(c, tuple(n for n in names if n), node)
+
+    def read_dtype(self, file: File, node: ast.expr, axis: Callable[[ast.expr], str | None], find: Callable[[str], Any]) -> Stored:
+        """What stands after the @."""
+        head, args = (node.func, node.args) if isinstance(node, ast.Call) and not node.keywords else (node, [])
+        v: Any = None
+        name = ""
+        match head:
+            case ast.Name(id=name):
+                v = find(name)
+            case ast.Attribute(value=ast.Name(id=name), attr=attr):
+                v = getattr(find(name), attr, None)
+        if not isinstance(v, DType) or len(args) > 1:
+            self.report(file, node, f"after the @ comes an element type, not {ast.unparse(node)}", "from moonlet.dtypes import bf16")
+            raise Reported
+        if not file.imports.allows(name, find(name)):
+            self.report(file, head, f"{name} comes from an import that a program did", ADVICE)
+            raise Reported
+        along = axis(args[0]) if args else None
+        if args and along is None:
+            raise Reported
+        return Stored(v.name, along, node)
 
     def cls(self, cls: type) -> Class:
         if cls in self.classes:

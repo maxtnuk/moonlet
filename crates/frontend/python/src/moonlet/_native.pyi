@@ -41,5 +41,8 @@ def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
 def decimal(n: float) -> str | None:
     """How a number is written, or `None` if it is negative or not finite."""
 
+def dtypes() -> tuple[list[str], str]:
+    """The names of the element types, and the one of an input that says none."""
+
 def names() -> tuple[list[str], int]:
     """Words that cannot be names, and the length of the longest name."""

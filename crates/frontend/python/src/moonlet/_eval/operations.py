@@ -9,6 +9,7 @@ from typing import Any
 from .. import _native, ops
 from .._source import Param, Reported
 from .._text import Axis, Mark, Text, concat, join
+from ..dtypes import DType
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
 
@@ -61,6 +62,18 @@ class Operations(Part):
             return self.wrong(f, over, "dot needs at least one axis to sum over", "for a product of matching entries write *")
         v = Tensor(tuple(z for z in dict.fromkeys(x.axes + y.axes) if z not in gone))
         return Expr(v, concat(a.inside("*["), " *[", join(", ", axes), "] ", b.inside()), "*[")
+
+    def op_convert(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        to = self.b.expressions.choose(f, args["to"])
+        head, along = (to.func, to.args) if isinstance(to, ast.Call) and not to.keywords else (to, [])
+        v = self.b.expressions.eval(f, head).value
+        if v is UNKNOWN:
+            return NOTHING
+        if not (isinstance(v, Setting) and isinstance(v.value, DType)) or len(along) > 1:
+            return self.wrong(f, to, f"to has to be an element type, not {ast.unparse(to)}", "from moonlet.dtypes import bf16")
+        axis = [concat("(", self.b.expressions.has(f, a, t, "the value"), ")") for a in along]
+        return Expr(t, concat("convert(", x.text, ", to=", Mark(f.d.file, to, concat(v.value.name, *axis)), ")"))
 
     def op_top_k(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])

@@ -1,0 +1,205 @@
+"""Element types: how they are written, and what does not fit.
+
+PYTEST_DONT_REWRITE: pytest would load another `assert` than the file has.
+"""
+
+import pytest
+from helpers import body, text_of
+
+from moonlet import _native, dtypes
+from moonlet.dtypes import DType, bf16, f16, f32, i32
+from moonlet.layers import norm
+from moonlet.model import build
+from moonlet.ops import convert, dot, flatten, rename, rmsnorm, silu, take, unflatten
+from moonlet.weights import Params, Stack
+
+# fmt: off
+
+
+class Mlp[hidden, ffn](Params):
+    up: {hidden, ffn}
+    down: {ffn, hidden} @ f16
+
+
+class Net[tok, hidden, ffn, layer](Params):
+    embed: {tok, hidden}
+    one: Mlp[hidden, ffn] @ f32
+    some: Mlp[hidden, ffn] @ f32 | None
+    layers: Stack[layer, Mlp[hidden, ffn]] @ bf16
+
+
+def mlp[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, hidden}:
+    y = silu(dot(x, p.up, over=hidden))
+    return convert(dot(convert(y, to=f16), p.down, over=ffn), to=bf16)
+
+
+def net[tok, hidden, ffn, layer](x: {tok, hidden} @ bf16, p: Net[tok, hidden, ffn, layer] @ bf16) -> {tok, hidden} @ bf16:
+    y: {tok, hidden} @ bf16 = x + p.embed
+    for q in p.layers:
+        y = mlp(y, q)
+    return y
+
+
+def test_groups():
+    t = text_of(net, warnings=["nothing reads"])
+    assert "  down : {ffn, hidden} f16\n" in t
+    assert "  one    : Mlp f32\n" in t
+    assert "  layers : Mlp bf16 over layer\n" in t
+    assert "\nnet(x : {tok, hidden} bf16, p : Net bf16) -> {tok, hidden} bf16:\n" in t
+    assert "  y : {tok, hidden} bf16 = x + p.embed\n" in t
+
+
+# ---------------- functions that are called ----------------
+
+
+def exact[tok, hidden](x: {tok, hidden, ...} @ f32) -> {tok, hidden, ...} @ f32:
+    return rmsnorm(x, over=hidden)
+
+
+def moved[t, hidden](x: {t, hidden} @ f32) -> {t, hidden} @ f32:
+    return silu(x)
+
+
+def in_f32[tok, hidden, ffn, t](x: {tok, hidden} @ bf16, w: {tok, ffn, hidden} @ f32, v: {hidden} @ bf16) -> {t, hidden} @ bf16:
+    y = exact(convert(x, to=f32)) * dot(exact(w), w, over=(tok, ffn))
+    return norm(convert(moved(rename(y, tok, to=t)), to=bf16), v)
+
+
+def test_types_of_inputs_stay_where_they_are_written():
+    t = text_of(in_f32, {"tok": 8, "hidden": 4, "ffn": 16})
+    assert "\nexact(x : {tok, hidden} f32) -> {tok, hidden} f32:\n" in t
+    # the shape is open, so another shape is another function
+    assert "\nexact_2(x : {tok, ffn, hidden} f32) -> {tok, ffn, hidden} f32:\n" in t
+    # an axis that the model made has its size there
+    assert "\nmoved(x : {t:8, hidden} f32) -> {t" in t
+    # one that says nothing takes what it is given
+    assert "\nnorm(x, w)" in t
+
+
+def halves[tok, head, hd](x: {tok, head, hd} @ bf16) -> {tok, head, hd} @ bf16:
+    return silu(x)
+
+
+def apart[tok, hidden, head, hd](x: {tok, hidden} @ bf16) -> {tok, hidden} @ bf16:
+    return flatten(halves(unflatten(x, hidden, to=(head, hd), sizes=(2, ...))), (head, hd), to=hidden)
+
+
+def test_axes_that_are_taken_apart():
+    t = text_of(apart, {"tok": 8, "hidden": 4})
+    assert "\nhalves(x : {tok, head:2, hd:2} bf16) -> {tok, head, hd} bf16:\n" in t
+
+
+# ---------------- convert ----------------
+
+
+def by_setting[tok](x: {tok} @ bf16, to: DType):
+    return silu(convert(x, to=to))
+
+
+def one_of_two[tok](x: {tok} @ bf16, wide: bool):
+    return convert(x, to=dtypes.f64 if wide else f32)
+
+
+@pytest.mark.parametrize(
+    "model, settings, line",
+    [
+        (by_setting, {"to": f32}, "return silu(convert(x, to=f32))"),
+        (one_of_two, {"wide": True}, "return convert(x, to=f64)"),
+        (one_of_two, {"wide": False}, "return convert(x, to=f32)"),
+    ],
+    ids=["a setting", "the one", "the other"],
+)
+def test_convert(model, settings, line):
+    assert body(text_of(model, **settings), model.__name__) == [line]
+
+
+nvfp4 = DType("nvfp4")
+
+
+def outside[tok, hidden](x: {tok, hidden} @ nvfp4(hidden)):
+    return convert(x, to=nvfp4(tok))
+
+
+def test_an_element_type_of_another_program():
+    # the checker of this package does not know it, but another program can
+    t = build(outside, {"tok": 8, "hidden": 4}).text
+    assert "outside(x : {tok, hidden} nvfp4(hidden)):\n  return convert(x, to=nvfp4(tok))\n" in t
+
+
+def test_the_names():
+    names, usual = _native.dtypes()
+    assert sorted(names) == sorted(v.name for v in vars(dtypes).values() if isinstance(v, DType))
+    assert all(getattr(dtypes, n) == DType(n) for n in [*names, usual])
+
+
+def test_annotations_can_be_evaluated():
+    tok, hidden = outside.__type_params__
+    assert outside.__annotations__ == {"x": ({tok, hidden}, nvfp4)}
+
+
+# ---------------- mistakes ----------------
+
+
+def not_a_type[tok, hidden](x: {tok, hidden} @ silu, y: {tok} @ f32 @ f16, z: {tok} @ nvfp4(ffn)):
+#                                              ^^^^ after the @ comes an element type, not silu
+#                                              help: from moonlet.dtypes import bf16
+#                                                                     ^^^ this has two element types
+#                                                                     help: write one
+#                                                                                           ^^^ ffn is not an axis of not_a_type
+#                                                                                           help: axes stand in brackets after the name: not_a_type[tok, hidden, ffn]
+    return x
+
+
+def weights_of_another[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn] @ bf16):
+    return in_f16(x, p)
+#                    ^ the input p of in_f16 should be weights of f16, but they are bf16
+#                    help: write the element type where the weights come into the model, or leave it out here
+
+
+def in_f16[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn] @ f16):
+    return dot(x, p.up, over=hidden)
+
+
+def two_types[tok, hidden](x: {tok, hidden} @ bf16, w: {hidden} @ f32):
+    return x * w
+#          ^^^^^ the left side is bf16 and the right side is f32
+#          help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f32)
+
+
+def another_result[tok, hidden](x: {tok, hidden} @ bf16) -> {tok, hidden} @ f32:
+    return silu(x)
+#          ^^^^^^^ the result of another_result should be f32, but is bf16
+#          help: nothing is converted by itself; write convert(…, to=f32)
+
+
+def another_input[tok, hidden](x: {tok, hidden} @ bf16):
+    return exact(x)
+#          ^^^^^^^^ the input x of exact should be f32, but is bf16
+#          help: nothing is converted by itself; write convert(…, to=f32)
+
+
+def not_whole[tok, hidden](ids: {tok}, w: {hidden, tok}):
+    return take(w, ids, over=tok)
+#          ^^^^^^^^^^^^^^^^^^^^^^ these are numbers of entries of tok, so they have to be whole numbers, but are f64
+#          help: write the element type where they come in, as in ids: {tok} @ i32
+
+
+def whole[tok, ctx, hidden](ids: {tok} @ i32, w: {ctx, hidden}):
+    return take(w, ids, over=ctx)
+
+
+def unknown[tok](x: {tok}):
+    return convert(x, to=silu)
+#                        ^^^^ to has to be an element type, not silu
+#                        help: from moonlet.dtypes import bf16
+
+
+# fmt: on
+
+
+def test_whole_numbers():
+    assert "w[ctx=ids]" in text_of(whole, {"tok": 8, "ctx": 9, "hidden": 4})
+
+
+def test_mistakes(mistakes):
+    mistakes({f: {} for f in [not_a_type, weights_of_another, two_types, another_result, another_input, not_whole, unknown]})
