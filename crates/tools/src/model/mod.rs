@@ -1,12 +1,15 @@
-//! A placement and the model that it names.
+//! A placement and the model that it names, read from their files. The commands that need a model begin here.
 
-use crate::error::Error;
-use crate::logical::{mistakes, show_all};
 use crate::{or_print, read};
+use crate::error::Error;
 use moonlet::Topology;
 use moonlet_compile::{bind, check_sizes, Mistake, Placement, Plan};
 use moonlet_logical::{flatten, File, Flat, Options, Problem};
 use std::path::Path;
+
+mod mistakes;
+
+pub use mistakes::{mistakes, show, show_all};
 
 /// The files as they were read, for messages that show a line of them.
 pub struct Sources {

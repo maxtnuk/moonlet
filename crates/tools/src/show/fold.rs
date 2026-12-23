@@ -13,7 +13,7 @@
 //! as many rounds before, and if they come in the same order. Two things may differ, because every loop has them: what the first round
 //! reads, and the names of what the last round makes. [`Part::first`] and [`Part::last`] say where they do.
 
-use super::text::{at, named, value};
+use crate::text::{at, named, value};
 use moonlet::{BinaryName, Instr, InstrId, Layer, Name, ValueName};
 use moonlet_split::{DeviceProgram, Step};
 use std::collections::HashMap;

@@ -7,7 +7,6 @@ mod all;
 mod device;
 mod fold;
 mod row;
-pub mod text;
 
 use crate::error::Error;
 use moonlet::verify::{Filled, FilledLoop, Use};
@@ -16,7 +15,7 @@ use moonlet_device::read_folder;
 use moonlet_split::{DeviceProgram, PlanLine, RunPlan, PLAN, PROGRAM, SYSTEM};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use text::{at, listed, named, size, spans, wrap};
+use crate::text::{at, listed, named, size, spans, wrap};
 
 /// How wide the tables are if nothing else is asked for.
 pub const WIDTH: usize = 80;

@@ -1,8 +1,9 @@
 //! `moonlet same`.
 
 use crate::error::Error;
-use crate::sources::Sources;
-use crate::{args, or_print, read};
+use crate::model::Sources;
+use super::args;
+use crate::{or_print, read};
 use moonlet::verify::verify_system;
 use moonlet::System;
 use moonlet_same::{same, Answer, Trusted, Unclear};

@@ -1,18 +1,15 @@
-//! What `moonlet compare` and `moonlet time` share: systems from files, inputs from a seed, and a folder to work in.
+//! A system that is to be run, and random inputs for it.
 
 use crate::error::Error;
-use moonlet::ops::Kind;
+use super::{format, whole};
+use super::ids::{ids, numbers, Ids};
+use moonlet::Type;
 use moonlet::dtype::Precision;
-use moonlet::{Instr, InstrId, Layer, Name, Rounds, Type, ValueName};
-use moonlet_device::{write_folder, Folders, Parts};
-use moonlet_runtime::{input_name, loads, npy, standard_codec, whole_shape, Format, Tensor};
-use moonlet_split::{split, DeviceProgram, Files};
+use moonlet_device::{write_folder, Parts};
+use moonlet_runtime::{loads, npy, whole_shape, Tensor};
+use moonlet_split::{split, Files};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-/// How long the devices may take to meet.
-const LIMIT: Duration = Duration::from_secs(30);
+use std::path::Path;
 
 /// A system, split into a folder of its own.
 pub struct Given {
@@ -23,123 +20,6 @@ pub struct Given {
     pub inputs: BTreeMap<String, Type>,
     /// See [`ids`].
     pub ids: BTreeMap<String, Ids>,
-}
-
-/// What the numbers in an input can be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Ids {
-    /// The number of rows of the table, without padding.
-    pub rows: usize,
-    /// No number is there twice, because `update` writes the rows.
-    pub once: bool,
-}
-
-impl Ids {
-    /// Those that are right for two tables: a smaller number is a row of both.
-    pub fn and(self, other: Ids) -> Ids {
-        Ids { rows: self.rows.min(other.rows), once: self.once || other.once }
-    }
-}
-
-/// The inputs that are the `ids` of a `lookup` or an `update`, and what they can be for all tables that they are used for.
-///
-/// An input can be padded, renamed, converted, gathered and sent on the way
-/// ([`cells_of`](moonlet::ops::ForTools::cells_of)). If anything else is computed from it, the numbers that arrive
-/// at the instruction are not those of the input, and nothing is known about them here.
-fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, Ids> {
-    // the same line is in the programs of several devices, and says the same in all of them
-    let mut origins = Origins::default();
-    for (p, s) in programs.clone().flat_map(|p| p.steps.iter().map(move |s| (p, s))) {
-        origins.add(p, s.section.as_ref(), &mut vec![], &s.placed.instr);
-    }
-    let mut all: BTreeMap<String, Ids> = BTreeMap::new();
-    for (table, ids, axis, once) in &origins.tables {
-        let size = origins.types.get(&origins.find(table)).and_then(|t| t.axes.iter().find(|a| a.name == **axis)).and_then(|a| a.size.actual());
-        for (rows, name) in size.into_iter().flat_map(|n| origins.inputs(ids).iter().map(move |name| (n, name))) {
-            let one = Ids { rows, once: *once };
-            all.entry(name.clone()).and_modify(|n| *n = n.and(one)).or_insert(one);
-        }
-    }
-    all
-}
-
-/// A value: its program, the lines of the loops that it is in, and its name. Two loops can use the same names.
-type Key<'a> = (Option<&'a Name>, Vec<&'a InstrId>, &'a ValueName);
-
-/// Where the cells of values come from.
-#[derive(Default)]
-struct Origins<'a> {
-    from: BTreeMap<Key<'a>, Origin<'a>>,
-    types: BTreeMap<Key<'a>, &'a Type>,
-    /// The table, the numbers, and the axis of every `lookup` and `update`, and whether it is an `update`.
-    tables: Vec<(Key<'a>, Key<'a>, &'a Name, bool)>,
-}
-
-enum Origin<'a> {
-    /// Several if every round of a loop loads another one.
-    Inputs(Vec<String>),
-    Value(Key<'a>),
-}
-
-impl<'a> Origins<'a> {
-    fn add(&mut self, p: &DeviceProgram, section: Option<&'a Name>, loops: &mut Vec<(&'a InstrId, &'a Rounds)>, i: &'a Instr) {
-        let path = |loops: &[(&'a InstrId, &'a Rounds)]| loops.iter().map(|l| l.0).collect::<Vec<_>>();
-        let here = |v: &'a ValueName| (section, path(loops), v);
-        self.types.extend(i.outs().map(|o| (here(&o.name), &o.ty)));
-        for (name, once) in [("lookup", false), ("update", true)] {
-            if let Some(op) = i.op.computes(name) && let (Ok(axis), [table, ids, ..]) = (op.axis("axis"), op.operands()) {
-                self.tables.push((here(&table.value), here(&ids.value), axis, once));
-            }
-        }
-        let source = match i.op.kind() {
-            // the sender of a move has lines of other programs, but no loads of them
-            Kind::Load { source, .. } => {
-                let of = loops.iter().find(|l| matches!(&source.layer, Some(Layer::Loop(n)) if *n == l.1.name)).map(|l| l.1);
-                let each = of.map(|r| (r.first..r.first + r.count).map(|n| ValueName { layer: Some(n.into()), ..source.clone() }).collect());
-                Origin::Inputs(each.unwrap_or_else(|| vec![source.clone()]).iter().map(|v| input_name(p, v)).collect())
-            }
-            Kind::Send { x, .. } => Origin::Value(here(x)),
-            Kind::Move { x, from } => Origin::Value((Some(from), vec![], x)),
-            Kind::Loop { rounds, carry } => {
-                let Some(body) = i.bodies.first() else { return };
-                let firsts: Vec<_> = carry.iter().map(|c| (&c.name, here(&c.first))).collect();
-                let results: Vec<_> = i.outs().map(|o| here(&o.name)).collect();
-                loops.push((&i.id, rounds));
-                self.from.extend(firsts.into_iter().map(|(v, first)| ((section, path(loops), v), Origin::Value(first))));
-                self.types.extend(carry.iter().zip(i.outs()).map(|(c, o)| ((section, path(loops), &c.name), &o.ty)));
-                body.lines.iter().for_each(|l| self.add(p, section, loops, &l.instr));
-                self.from.extend(results.into_iter().zip(&body.yields).map(|(r, v)| (r, Origin::Value((section, path(loops), v)))));
-                loops.pop();
-                return;
-            }
-            _ => match i.op.def().for_tools().cells_of.and_then(|k| i.op.operands().get(k)) {
-                Some(x) => Origin::Value(here(&x.value)),
-                None => return,
-            },
-        };
-        self.from.insert(here(&i.out.name), source);
-    }
-
-    /// The value that a line reads: it can be from outside of the loop that the line is in.
-    fn find(&self, v: &Key<'a>) -> Key<'a> {
-        let mut key = v.clone();
-        while !self.types.contains_key(&key) && key.1.pop().is_some() {}
-        key
-    }
-
-    /// The inputs whose cells a value has. None if anything was computed from them.
-    fn inputs(&self, v: &Key<'a>) -> &[String] {
-        let mut key = self.find(v);
-        // a longer way would be a circle
-        for _ in 0..=self.from.len() {
-            match self.from.get(&key) {
-                Some(Origin::Inputs(names)) => return names,
-                Some(Origin::Value(k)) => key = self.find(k),
-                None => return &[],
-            }
-        }
-        &[]
-    }
 }
 
 impl Given {
@@ -188,48 +68,11 @@ impl Given {
     }
 }
 
-/// A number of a row for every number between −1 and 1. If they must differ but there are more of them than rows, they begin again.
-fn numbers(drawn: &[f64], ids: Ids) -> Vec<f64> {
-    // the largest number below 1 can be rounded up to n
-    let below = |x: f64, n: usize| ((x + 1.0) / 2.0 * n as f64).floor().min(n as f64 - 1.0) as usize;
-    if !ids.once {
-        return drawn.iter().map(|x| below(*x, ids.rows) as f64).collect();
-    }
-    let mut left: Vec<usize> = vec![];
-    let one = |x: &f64| {
-        if left.is_empty() {
-            left.extend(0..ids.rows);
-        }
-        left.swap_remove(below(*x, left.len())) as f64
-    };
-    drawn.iter().map(one).collect()
-}
-
-/// How the values of a type are stored.
-pub fn format(ty: &Type) -> Result<Format<'_>, Error> {
-    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
-}
-
-/// The type of the whole value: `{tok:8, hidden:4} bf16`.
-pub fn whole(ty: &Type) -> Result<String, Error> {
-    Ok(format!("{} {}", shape(ty)?, ty.elem))
-}
-
-/// Names and whole sizes of the axes: `{tok:8, hidden:4}`.
-pub fn shape(ty: &Type) -> Result<String, Error> {
-    let axes: Vec<_> = ty.axes.iter().zip(whole_shape(ty)?).map(|(a, n)| format!("{}:{n}", a.name)).collect();
-    Ok(format!("{{{}}}", axes.join(", ")))
-}
-
-pub fn folders(inputs: &Path, results: PathBuf) -> Folders {
-    Folders { inputs: inputs.to_path_buf(), results, record: None, limit: LIMIT }
-}
-
 /// Pseudo-random numbers (splitmix64).
 struct Random(u64);
 
 impl Random {
-    fn number(&mut self) -> f64 {
+    pub fn number(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -238,30 +81,12 @@ impl Random {
     }
 }
 
-/// A new folder in that of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
-pub struct Work(PathBuf);
-
-impl Work {
-    pub fn new(name: &str) -> Result<Work, Error> {
-        let path = std::env::temp_dir().join(format!("moonlet-{name}-{}", std::process::id()));
-        std::fs::create_dir(&path).map_err(Error::io(&path))?;
-        Ok(Work(path))
-    }
-
-    pub fn path(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::trial::Work;
+    use moonlet_runtime::Format;
+    use std::collections::BTreeMap;
 
     const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n";
 

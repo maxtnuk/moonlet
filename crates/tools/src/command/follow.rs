@@ -1,8 +1,9 @@
 //! `moonlet follow`.
 
 use crate::error::Error;
-use crate::given::format;
-use crate::{args, or_print, read};
+use crate::trial::format;
+use super::args;
+use crate::{or_print, read};
 use moonlet::verify::verify_system;
 use moonlet::System;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};

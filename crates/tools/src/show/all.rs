@@ -2,7 +2,7 @@
 
 use super::fold::Fold;
 use super::row::{rounds, Device, Inside, Row};
-use super::text::{at, listed, ranges, size, value, width, wrap};
+use crate::text::{at, listed, ranges, size, value, width, wrap};
 use super::{moment, name, Plan};
 use crate::error::Error;
 use moonlet::ops::Kind;

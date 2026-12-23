@@ -10,10 +10,11 @@
 //! ([`Plan::divided_by`]). Everything else is said to have no line, and there is a warning if any input is divided in
 //! another way.
 
-use super::{every, Asked, Written};
+use super::written::{every, Written};
+use super::Asked;
 use crate::error::Error;
-use crate::show::text::{listed, some};
-use crate::sources::Sources;
+use crate::text::{listed, some};
+use crate::model::Sources;
 use crate::why::trace::{Made, Start};
 use crate::why::NAMED;
 use moonlet::ops::Kind;

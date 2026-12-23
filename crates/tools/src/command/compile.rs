@@ -1,9 +1,9 @@
 //! `moonlet compile`.
 
 use crate::error::Error;
-use crate::logical::{show, show_all};
+use crate::model::{show, show_all};
 use crate::or_print;
-use crate::sources::Sources;
+use crate::model::Sources;
 use moonlet::System;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_logical::Flat;
