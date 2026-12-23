@@ -1,8 +1,10 @@
 //! What is started for a device, and the processes that were.
 
-use crate::{Error, Planned};
+use crate::one::STOP_ON_EOF;
+use crate::{Error, Planned, SOURCE};
+use moonlet_split::Fingerprint;
 use std::path::PathBuf;
-use std::process::{Child, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// How long the other devices may take to stop by themselves after one has failed, so that they can say what they saw.
@@ -24,31 +26,80 @@ pub enum Start {
     Built(PathBuf),
 }
 
-/// A file to start.
-pub(crate) enum Process {
-    Interpreter { file: PathBuf, before: Vec<String>, more: Vec<String> },
-    Executable { file: PathBuf },
+/// A file to start, and what it is told besides the options that every device gets.
+pub(crate) struct Process {
+    file: PathBuf,
+    before: Vec<String>,
+    after: Vec<String>,
 }
 
-pub(crate) fn process(d: &Planned, start: Start) -> Result<Process, Error> {
-    Ok(match start {
-        Start::Myself(more) => Process::Interpreter { file: std::env::current_exe().map_err(|error| Error::Myself { error })?, before: vec![], more },
-        Start::Through { file, before } => Process::Interpreter { file, before, more: vec![] },
-        Start::Program(file) => Process::Interpreter { file, before: vec![], more: vec![] },
-        Start::Built(folder) => {
-            // the folder is made absolute, so that a name without a slash is not searched for elsewhere
-            let folder = folder.canonicalize().map_err(|error| Error::Io { path: folder, error })?;
-            let file = folder.join(format!("{}{}", d.name, std::env::consts::EXE_SUFFIX));
-            if !file.is_file() {
-                return Err(Error::NotBuilt { file });
+impl Planned {
+    /// What to start for this device. `dir` is the folder of the parts, and `system` the fingerprint that executables were built with.
+    pub(crate) fn process(&self, start: Start, dir: &str, system: Fingerprint) -> Result<Process, Error> {
+        let interpreter = |file, mut before: Vec<String>, after| {
+            before.extend(["run".to_string(), dir.to_string()]);
+            Process { file, before, after }
+        };
+        Ok(match start {
+            Start::Myself(more) => interpreter(std::env::current_exe().map_err(|error| Error::Myself { error })?, vec![], more),
+            Start::Through { file, before } => interpreter(file, before, vec![]),
+            Start::Program(file) => interpreter(file, vec![], vec![]),
+            Start::Built(folder) => {
+                // the folder is made absolute, so that a name without a slash is not searched for elsewhere
+                let folder = folder.canonicalize().map_err(|error| Error::Io { path: folder, error })?;
+                let file = folder.join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX));
+                if !file.is_file() {
+                    return Err(Error::NotBuilt { file });
+                }
+                Process { file, before: vec![SOURCE.to_string(), system.to_string()], after: vec![] }
             }
-            Process::Executable { file }
-        }
-    })
+        })
+    }
+}
+
+impl Process {
+    /// Starts it as this device. It ends when its standard input does, which stays open here.
+    pub fn start(&self, device: usize, options: impl FnOnce(&mut Command), out: Stdio) -> Result<Child, Error> {
+        let mut c = Command::new(&self.file);
+        c.args(&self.before).args(["--device", &device.to_string()]);
+        options(&mut c);
+        // errors go straight to the standard error of this process; every device puts its number in front
+        let child = c.args(&self.after).env(STOP_ON_EOF, "1").stdin(Stdio::piped()).stdout(out).spawn();
+        child.map_err(|error| Error::Start { device, file: self.file.clone(), error })
+    }
 }
 
 /// The processes that were started. Dropping this ends them.
 pub(crate) struct Started(pub Vec<(usize, Child)>);
+
+impl Started {
+    /// The numbers of the processes, in the order of the devices.
+    pub fn ids(&self) -> Vec<u32> {
+        self.0.iter().map(|(_, c)| c.id()).collect()
+    }
+
+    /// Waits until all have ended, or until [`GRACE`] after the first failure. Returns the failures, first one first.
+    pub(super) fn wait(&mut self) -> Result<Vec<(usize, ExitStatus)>, Error> {
+        let (mut failed, mut since) = (vec![], None);
+        while !self.0.is_empty() && since.is_none_or(|t: Instant| t.elapsed() < GRACE) {
+            let mut k = 0;
+            while k < self.0.len() {
+                let (device, child) = &mut self.0[k];
+                let Some(status) = child.try_wait().map_err(|error| Error::Wait { device: *device, error })? else {
+                    k += 1;
+                    continue;
+                };
+                if !status.success() {
+                    failed.push((*device, status));
+                    since.get_or_insert_with(Instant::now);
+                }
+                self.0.remove(k);
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Ok(failed)
+    }
+}
 
 impl Drop for Started {
     fn drop(&mut self) {
@@ -57,28 +108,6 @@ impl Drop for Started {
             let _ = c.wait();
         }
     }
-}
-
-/// Waits until all have ended, or until [`GRACE`] after the first failure. Returns the failures, first one first.
-pub(super) fn wait(started: &mut Started) -> Result<Vec<(usize, ExitStatus)>, Error> {
-    let (mut failed, mut since) = (vec![], None);
-    while !started.0.is_empty() && since.is_none_or(|t: Instant| t.elapsed() < GRACE) {
-        let mut k = 0;
-        while k < started.0.len() {
-            let (device, child) = &mut started.0[k];
-            let Some(status) = child.try_wait().map_err(|error| Error::Wait { device: *device, error })? else {
-                k += 1;
-                continue;
-            };
-            if !status.success() {
-                failed.push((*device, status));
-                since.get_or_insert_with(Instant::now);
-            }
-            started.0.remove(k);
-        }
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    Ok(failed)
 }
 
 #[cfg(test)]
@@ -91,6 +120,10 @@ mod tests {
     fn planned() -> Planned {
         let files: Files = split("topology\n  level chip device\n  level node = chip × 1  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2} f64 ^\n  return x\n").unwrap();
         Parts::read("test", &files).unwrap().devices.remove(0)
+    }
+
+    fn process(d: &Planned, start: Start) -> Result<Process, Error> {
+        d.process(start, "parts", Fingerprint::of("system"))
     }
 
     #[test]
@@ -108,14 +141,16 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
         assert!(matches!(nowhere, Err(Error::Io { path, .. }) if path == folder));
         assert!(matches!(missing, Err(Error::NotBuilt { file }) if file.is_absolute()));
-        assert!(matches!(found, Ok(Process::Executable { file }) if file.is_absolute()));
+        assert!(matches!(found, Ok(Process { file, before, .. }) if file.is_absolute() && before == ["--source", &Fingerprint::of("system").to_string()]));
     }
 
     #[test]
     fn a_program_is_named_as_it_was_given() {
         // so one without a slash is looked up in PATH
-        assert!(matches!(process(&planned(), Start::Program("mine".into())), Ok(Process::Interpreter { file, more, .. }) if file == Path::new("mine") && more.is_empty()));
+        assert!(matches!(process(&planned(), Start::Program("mine".into())), Ok(Process { file, before, after }) if file == Path::new("mine") && before == ["run", "parts"] && after.is_empty()));
+        let through = Start::Through { file: "python".into(), before: vec!["-c".into()] };
+        assert!(matches!(process(&planned(), through), Ok(Process { before, .. }) if before == ["-c", "run", "parts"]));
         let me = std::env::current_exe().unwrap();
-        assert!(matches!(process(&planned(), Start::Myself(vec!["--x".into()])), Ok(Process::Interpreter { file, more, .. }) if file == me && more == ["--x"]));
+        assert!(matches!(process(&planned(), Start::Myself(vec!["--x".into()])), Ok(Process { file, after, .. }) if file == me && after == ["--x"]));
     }
 }

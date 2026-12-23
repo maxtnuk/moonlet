@@ -7,7 +7,7 @@ use moonlet_tcp::{Host, Run, Tcp};
 use std::fmt::Display;
 use std::io::Read;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// If this variable is set, a device ends when its standard input ends. `moonlet run` sets it for the devices it starts, so
@@ -22,6 +22,18 @@ pub struct Folders {
     pub results: PathBuf,
     pub record: Option<PathBuf>,
     pub limit: Duration,
+}
+
+impl Folders {
+    /// The file for one device's piece of a value that is returned.
+    pub fn piece(&self, value: impl Display, device: usize) -> PathBuf {
+        self.results.join(format!("{value}.device{device}.npy"))
+    }
+
+    /// The file for the whole value.
+    pub fn whole(&self, value: impl Display) -> PathBuf {
+        self.results.join(format!("{value}.npy"))
+    }
 }
 
 /// Where a device gets the values of other devices from.
@@ -39,67 +51,58 @@ pub struct Part<'a> {
     pub devices: usize,
     pub device: usize,
     /// The values that this device returns, in the order in which its program gives them.
-    pub returns: Vec<Returned<'a>>,
+    /// Each has its name, and how it is stored.
+    pub returns: Vec<(String, Format<'a>)>,
 }
 
-/// A value that a device returns.
-pub struct Returned<'a> {
-    pub value: String,
-    /// How it is stored.
-    pub format: Format<'a>,
-}
-
-/// The file for one device's piece of a value that is returned.
-pub fn piece(results: &Path, value: impl Display, device: usize) -> PathBuf {
-    results.join(format!("{value}.device{device}.npy"))
-}
-
-/// Is one device: connects it, calls `program`, and writes its pieces of the results. If `program` fails, it has to tell the
-/// others itself ([`Transport::stop`]).
-pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Vec<Tensor>, Reason>) -> Result<(), Error> {
-    let device = part.device;
-    if std::env::var_os(STOP_ON_EOF).is_some() {
-        stop_on_eof(device);
-    }
-    let files: Vec<_> = part.returns.iter().map(|r| piece(&folders.results, &r.value, device)).collect();
-    if let Some(file) = files.iter().find(|f| f.exists()) {
-        return Err(Error::Exists { file: file.clone() });
-    }
-    let results = match from {
-        Others::Replay(recording) => program(&mut Replay::open(recording, part.source, device)?).map_err(Error::Program)?,
-        Others::Join(at) => {
-            let run = Run { source: part.source, devices: part.devices };
-            let mut net = if device == 0 {
-                let host = Host::bind(*at)?;
-                println!("{LISTENS}{}", host.address()?);
-                host.meet(run, folders.limit)?
-            } else {
-                Tcp::join(*at, run, device, folders.limit)?
-            };
-            match &folders.record {
-                None => program(&mut net).map_err(Error::Program)?,
-                Some(recording) => {
-                    let mut net = Record::new(net, recording, part.source, device)?;
-                    let results = program(&mut net).map_err(Error::Program)?;
-                    net.finish()?;
-                    results
+impl Part<'_> {
+    /// Is one device: connects it, calls `program`, and writes its pieces of the results. If `program` fails, it has to tell the
+    /// others itself ([`Transport::stop`]).
+    pub fn run(&self, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Vec<Tensor>, Reason>) -> Result<(), Error> {
+        let device = self.device;
+        if std::env::var_os(STOP_ON_EOF).is_some() {
+            stop_on_eof(device);
+        }
+        let files: Vec<_> = self.returns.iter().map(|(value, _)| folders.piece(value, device)).collect();
+        if let Some(file) = files.iter().find(|f| f.exists()) {
+            return Err(Error::Exists { file: file.clone() });
+        }
+        let results = match from {
+            Others::Replay(recording) => program(&mut Replay::open(recording, self.source, device)?).map_err(Error::Program)?,
+            Others::Join(at) => {
+                let run = Run { source: self.source, devices: self.devices };
+                let mut net = if device == 0 {
+                    let host = Host::bind(*at)?;
+                    println!("{LISTENS}{}", host.address()?);
+                    host.meet(run, folders.limit)?
+                } else {
+                    Tcp::join(*at, run, device, folders.limit)?
+                };
+                match &folders.record {
+                    None => program(&mut net).map_err(Error::Program)?,
+                    Some(recording) => {
+                        let mut net = Record::new(net, recording, self.source, device)?;
+                        let results = program(&mut net).map_err(Error::Program)?;
+                        net.finish()?;
+                        results
+                    }
                 }
             }
+        };
+        if results.len() != self.returns.len() {
+            return Err(Error::Results { found: results.len(), expected: self.returns.len() });
         }
-    };
-    if results.len() != part.returns.len() {
-        return Err(Error::Results { found: results.len(), expected: part.returns.len() });
+        if results.is_empty() {
+            println!("device {device} returns nothing");
+            return Ok(());
+        }
+        std::fs::create_dir_all(&folders.results).map_err(|error| Error::Io { path: folders.results.clone(), error })?;
+        for (((value, format), x), file) in self.returns.iter().zip(&results).zip(&files) {
+            npy::write(file, x, format)?;
+            println!("device {device}: {value} → {}", file.display());
+        }
+        Ok(())
     }
-    if results.is_empty() {
-        println!("device {device} returns nothing");
-        return Ok(());
-    }
-    std::fs::create_dir_all(&folders.results).map_err(|error| Error::Io { path: folders.results.clone(), error })?;
-    for ((r, x), file) in part.returns.iter().zip(&results).zip(&files) {
-        npy::write(file, x, &r.format)?;
-        println!("device {device}: {} → {}", r.value, file.display());
-    }
-    Ok(())
 }
 
 /// Ends this process when the standard input ends. The only thread of a device.

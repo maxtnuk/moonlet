@@ -1,34 +1,37 @@
 //! What `moonlet run` prints.
 
-use super::all::whole_file;
 use crate::{Error, Folders, Parts, Planned, Start};
 use moonlet::Name;
 use moonlet_runtime::Device;
 use std::collections::BTreeSet;
 
-/// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the results are.
-pub fn run_all(parts: &Parts, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
-    parts.run_all_with(dir, folders, backend, start, |ids| {
-        crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
-    })?;
-    let sizes = parts.sizes(&folders.inputs)?;
-    for v in &parts.returns {
-        crate::println!("{} : {} → {}", v.name, sizes.ty(&v.ty)?, whole_file(folders, v).display());
-    }
-    Ok(())
-}
-
-/// Says once, on the standard error, which memories are only imitated. Nothing if no value is in one.
-pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
-    if let Some(line) = imitated(&memories(devices)) {
-        crate::eprintln!("{line}");
+impl Parts {
+    /// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the results are.
+    pub fn run_all_and_print(&self, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
+        self.run_all_with(dir, folders, backend, start, |ids| {
+            crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
+        })?;
+        let sizes = self.sizes(&folders.inputs)?;
+        for v in &self.returns {
+            crate::println!("{} : {} → {}", v.name, sizes.ty(&v.ty)?, folders.whole(&v.name).display());
+        }
+        Ok(())
     }
 }
 
-/// The memories that values of these devices are in, without the default one.
-fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
-    let values = devices.into_iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs());
-    values.filter_map(|v| v.ty.memory.as_ref()).collect()
+impl Planned {
+    /// Says once, on the standard error, which memories are only imitated. Nothing if no value is in one.
+    pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
+        if let Some(line) = imitated(&Planned::memories(devices)) {
+            crate::eprintln!("{line}");
+        }
+    }
+
+    /// The memories that values of these devices are in, without the default one.
+    fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
+        let values = devices.into_iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs());
+        values.filter_map(|v| v.ty.memory.as_ref()).collect()
+    }
 }
 
 fn imitated(names: &BTreeSet<&Name>) -> Option<String> {

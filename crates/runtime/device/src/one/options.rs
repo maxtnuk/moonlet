@@ -56,25 +56,27 @@ pub struct Options {
     pub device: Option<(usize, Others)>,
 }
 
-/// Reads options, given as name and value. If they do not fit together, the error is `usage`.
-pub fn options(named: &BTreeMap<String, String>, usage: &str) -> Result<Options, OptionsError> {
-    let get = |k: &str| named.get(k);
-    let (Some(inputs), Some(results)) = (get("--inputs"), get("--results")) else { return Err(OptionsError::Usage(usage.to_string())) };
-    let timeout = get("--timeout").map_or("30", |t| t);
-    let seconds = timeout.parse().ok().filter(|t| *t > 0).ok_or_else(|| OptionsError::Timeout { text: timeout.to_string() })?;
-    let folders = Folders { inputs: inputs.into(), results: results.into(), record: get("--record").map(PathBuf::from), limit: Duration::from_secs(seconds) };
-    let from = match (get("--join"), get("--replay")) {
-        (None, None) => None,
-        (Some(at), None) => Some(Others::Join(at.parse().map_err(|_| OptionsError::Address { text: at.clone() })?)),
-        (None, Some(recording)) if get("--record").or(get("--timeout")).is_none() => Some(Others::Replay(recording.into())),
-        _ => return Err(OptionsError::Usage(usage.to_string())),
-    };
-    let device = match (get("--device"), from) {
-        (None, None) => None,
-        (Some(d), Some(from)) => Some((d.parse().map_err(|_| OptionsError::Device { text: d.clone() })?, from)),
-        _ => return Err(OptionsError::Usage(usage.to_string())),
-    };
-    Ok(Options { folders, device })
+impl Options {
+    /// Reads options, given as name and value. If they do not fit together, the error is `usage`.
+    pub fn read(named: &BTreeMap<String, String>, usage: &str) -> Result<Options, OptionsError> {
+        let get = |k: &str| named.get(k);
+        let (Some(inputs), Some(results)) = (get("--inputs"), get("--results")) else { return Err(OptionsError::Usage(usage.to_string())) };
+        let timeout = get("--timeout").map_or("30", |t| t);
+        let seconds = timeout.parse().ok().filter(|t| *t > 0).ok_or_else(|| OptionsError::Timeout { text: timeout.to_string() })?;
+        let folders = Folders { inputs: inputs.into(), results: results.into(), record: get("--record").map(PathBuf::from), limit: Duration::from_secs(seconds) };
+        let from = match (get("--join"), get("--replay")) {
+            (None, None) => None,
+            (Some(at), None) => Some(Others::Join(at.parse().map_err(|_| OptionsError::Address { text: at.clone() })?)),
+            (None, Some(recording)) if get("--record").or(get("--timeout")).is_none() => Some(Others::Replay(recording.into())),
+            _ => return Err(OptionsError::Usage(usage.to_string())),
+        };
+        let device = match (get("--device"), from) {
+            (None, None) => None,
+            (Some(d), Some(from)) => Some((d.parse().map_err(|_| OptionsError::Device { text: d.clone() })?, from)),
+            _ => return Err(OptionsError::Usage(usage.to_string())),
+        };
+        Ok(Options { folders, device })
+    }
 }
 
 #[cfg(test)]

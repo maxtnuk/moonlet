@@ -8,6 +8,5 @@ mod all;
 mod report;
 mod start;
 
-pub use report::{run_all, say_imitated};
 pub use start::Start;
-pub(crate) use start::{process, Process, Started, GRACE};
+pub(crate) use start::{Process, Started, GRACE};

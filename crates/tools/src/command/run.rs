@@ -6,7 +6,7 @@ use crate::trial::{compare, time};
 use super::Args;
 use moonlet::Name;
 use moonlet_cpu::Cpu;
-use moonlet_device::{output, read_folder, Folders, Others, Parts, Planned, Start};
+use moonlet_device::{read_folder, Folders, Others, Parts, Planned, Start};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -21,12 +21,12 @@ pub fn run() -> Result<bool, Error> {
             return Err(Error::KindTwice { given: p.clone() });
         }
     }
-    let o = moonlet_device::options(&a.named, USAGE)?;
+    let o = moonlet_device::Options::read(&a.named, USAGE)?;
     let parts = || -> Result<Parts, Error> { Ok(Parts::read(dir, &read_folder(dir)?)?) };
     let done = match (o.device, a.named.get("--built")) {
         (None, built) if !watched => parts().and_then(|p| {
             // what the other programs do with memories is for them to say
-            moonlet_device::output::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
+            moonlet_device::Planned::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
             all(dir, &p, &o.folders, built.map(Path::new), &others)
         }),
         (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
@@ -69,5 +69,5 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     if let Some(b) = built.filter(|_| parts.devices.iter().all(|d| others.contains_key(&d.kind))) {
         b.canonicalize().map_err(Error::io(b))?;
     }
-    Ok(output::run_all(parts, dir, folders, &Cpu, start)?)
+    Ok(parts.run_all_and_print(dir, folders, &Cpu, start)?)
 }

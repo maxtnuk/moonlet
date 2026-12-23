@@ -1,8 +1,8 @@
 //! A device that interprets its program, with any backend.
 
-use super::options::{code, exit, named, options, Ended, CALLER, DEVICE};
-use super::run::{run, Folders, Others, Part, Returned};
-use crate::{launch, read_folder, stay, Error, OptionsError, Parts, Planned, Start};
+use super::options::{code, exit, named, Ended, Options, CALLER, DEVICE};
+use super::run::{Folders, Others, Part};
+use crate::{read_folder, stay, Error, OptionsError, Parts, Planned, Start};
 use moonlet::ops::{self, Instructions};
 use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
 use std::process::ExitCode;
@@ -44,9 +44,9 @@ impl Parts {
         let mine = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
         let ready = prepare(&mine.program, device, backend, &folders.inputs)?;
         let here = self.returns.iter().filter(|v| mine.program.returns.contains(&v.name));
-        let returns = here.map(|v| Ok(Returned { value: v.name.to_string(), format: Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?) })).collect::<Result<_, Error>>()?;
+        let returns = here.map(|v| Ok((v.name.to_string(), Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?)))).collect::<Result<_, Error>>()?;
         let part = Part { source: self.source, devices: self.devices.len(), device, returns };
-        run(&part, from, folders, |net| how(&ready, net))
+        part.run(from, folders, |net| how(&ready, net))
     }
 }
 
@@ -89,21 +89,21 @@ fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &I
     if let Some(caller) = named.remove(CALLER) {
         return stay::start(&dir, &caller, &named, backend, known);
     }
-    let o = options(&named, USAGE)?;
+    let o = Options::read(&named, USAGE)?;
     let parts = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known));
     let imitates = backend.backend().is_some_and(|b| b.imitates_memories());
     Ok(match o.device {
         None => parts.and_then(|p| {
             if imitates {
-                launch::say_imitated(&p.devices);
+                Planned::say_imitated(&p.devices);
             }
-            launch::run_all(&p, &dir, &o.folders, backend, |_| Start::Myself(vec![]))
+            p.run_all_and_print(&dir, &o.folders, backend, |_| Start::Myself(vec![]))
         }).map_err(|e| e.to_string()),
         Some((device, from)) => parts.and_then(|p| {
             // whoever started this process does not know it; the first device of the kind says it for all of them
             let alike = |d: &&Planned| p.devices.get(device).is_some_and(|own| own.kind == d.kind);
             if imitates && p.devices.iter().position(|d| alike(&d)) == Some(device) {
-                launch::say_imitated(p.devices.iter().filter(alike));
+                Planned::say_imitated(p.devices.iter().filter(alike));
             }
             p.run(device, &from, &o.folders, backend)
         }).map_err(|e| format!("device {device}: {e}")),

@@ -1,13 +1,11 @@
 //! All devices of a system on this computer, one process each.
 
-use super::start::{process, wait, Process, Started};
-use crate::one::{piece, LISTENS, STOP_ON_EOF};
-use crate::{Error, Folders, Parts, Planned, Start, SOURCE};
+use super::start::{Process, Started};
+use crate::one::{LISTENS, STOP_ON_EOF};
+use crate::{Error, Folders, Parts, Planned, Start};
 use moonlet::{DType, Op, Type, Value};
 use moonlet_runtime::{assemble, npy, prepare, Backend, Codec, CodecError, Compute, Device, Exchange, Format, Reason, Tensor};
-use moonlet_split::Fingerprint;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 impl Parts {
@@ -78,18 +76,18 @@ impl Parts {
             };
             prepare(&d.program, device, backend, &folders.inputs).map_err(|e| Error::Device { device, error: Box::new(e.into()) })?;
         }
-        let processes = parts.devices.iter().zip(starts).map(|(d, start)| process(d, start)).collect::<Result<Vec<_>, _>>()?;
+        // an executable finds the sizes itself, so it is told the fingerprint without them
+        let processes = parts.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
         let new: Vec<_> = [Some(&folders.results), folders.record.as_ref()].into_iter().flatten().collect();
         if let Some(p) = new.iter().find(|p| p.exists()) {
             return Err(Error::NotWritten { path: p.to_path_buf() });
         }
-        // an executable finds the sizes itself, so it is told the fingerprint without them
-        let done = run(dir, self.source, folders, &processes, started).and_then(|_| {
+        let done = Started::run(&processes, folders, started).and_then(|_| {
             let whole = |v: &Value| {
                 let format = Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?);
-                let whole = parts.whole(v, &folders.results, &format)?;
+                let whole = parts.whole(v, folders, &format)?;
                 // the pieces of y are in y.device0.npy, …, and another value can have that name
-                let file = whole_file(folders, v);
+                let file = folders.whole(&v.name);
                 if file.exists() {
                     return Err(Error::Exists { file });
                 }
@@ -105,9 +103,9 @@ impl Parts {
     }
 
     /// Puts the pieces of a returned value together.
-    fn whole(&self, v: &Value, results: &Path, format: &Format) -> Result<Tensor, Error> {
+    fn whole(&self, v: &Value, folders: &Folders, format: &Format) -> Result<Tensor, Error> {
         let returning = self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.contains(&v.name)).map(|(device, _)| device);
-        self.assembled(&v.ty, returning, |device, shape| Ok(npy::read(&piece(results, &v.name, device), shape, format)?))
+        self.assembled(&v.ty, returning, |device, shape| Ok(npy::read(&folders.piece(&v.name, device), shape, format)?))
     }
 
     /// Puts the pieces of these devices together, which all run the same program. `read` gives the piece of a device, which has this shape.
@@ -127,11 +125,6 @@ impl Parts {
             Some(program) => Error::Within { program: program.clone(), error: error.into() },
         })
     }
-}
-
-/// The file of a whole result.
-pub(crate) fn whole_file(folders: &Folders, v: &Value) -> PathBuf {
-    folders.results.join(format!("{}.npy", v.name))
 }
 
 /// Stands for executables, which contain all that they compute.
@@ -163,35 +156,31 @@ impl Backend for Built<'_> {
     }
 }
 
-/// `system` is the fingerprint that executables were built with.
-fn run(dir: &str, system: Fingerprint, folders: &Folders, processes: &[Process], started: impl FnOnce(&[u32])) -> Result<(), Error> {
-    let start = |device: usize, at: &str, out: Stdio| {
-        let source = system.to_string();
-        let (file, before, first, more) = match &processes[device] {
-            Process::Interpreter { file, before, more } => (file, &before[..], ["run", dir], &more[..]),
-            Process::Executable { file } => (file, &[][..], [SOURCE, &source], &[][..]),
+impl Started {
+    /// Starts all devices, which find each other, and waits until they have ended.
+    fn run(processes: &[Process], folders: &Folders, started: impl FnOnce(&[u32])) -> Result<(), Error> {
+        let start = |device: usize, at: &str, out: Stdio| {
+            let options = |c: &mut Command| {
+                c.args(["--join", at, "--timeout", &folders.limit.as_secs().to_string()]);
+                c.arg("--inputs").arg(&folders.inputs).arg("--results").arg(&folders.results);
+                if let Some(r) = &folders.record {
+                    c.arg("--record").arg(r);
+                }
+            };
+            processes[device].start(device, options, out).map(|c| (device, c))
         };
-        let mut c = Command::new(file);
-        c.args(before).args(first).args(["--device", &device.to_string(), "--join", at, "--timeout", &folders.limit.as_secs().to_string()]);
-        c.arg("--inputs").arg(&folders.inputs).arg("--results").arg(&folders.results).args(more);
-        if let Some(r) = &folders.record {
-            c.arg("--record").arg(r);
+        // Device 0 takes a free port and says which one, so that no other program can take it in between
+        let mut all = Started(vec![start(0, "127.0.0.1:0", Stdio::piped())?]);
+        let mut out = BufReader::new(all.0[0].1.stdout.take().ok_or(Error::NoOutput)?);
+        let mut line = String::new();
+        out.read_line(&mut line).map_err(|error| Error::Output { error })?;
+        if let Some(at) = line.trim_end().strip_prefix(LISTENS) {
+            for device in 1..processes.len() {
+                all.0.push(start(device, at, Stdio::null())?);
+            }
+            started(&all.ids());
         }
-        // errors go straight to the standard error of this process; every device puts its number in front
-        let child = c.env(STOP_ON_EOF, "1").stdin(Stdio::piped()).stdout(out).spawn();
-        child.map(|c| (device, c)).map_err(|error| Error::Start { device, file: file.clone(), error })
-    };
-    // Device 0 takes a free port and says which one, so that no other program can take it in between
-    let mut all = Started(vec![start(0, "127.0.0.1:0", Stdio::piped())?]);
-    let mut out = BufReader::new(all.0[0].1.stdout.take().ok_or(Error::NoOutput)?);
-    let mut line = String::new();
-    out.read_line(&mut line).map_err(|error| Error::Output { error })?;
-    if let Some(at) = line.trim_end().strip_prefix(LISTENS) {
-        for device in 1..processes.len() {
-            all.0.push(start(device, at, Stdio::null())?);
-        }
-        started(&all.0.iter().map(|(_, c)| c.id()).collect::<Vec<_>>());
+        let failed = all.wait()?;
+        if failed.is_empty() { Ok(()) } else { Err(Error::Failed { devices: failed }) }
     }
-    let failed = wait(&mut all)?;
-    if failed.is_empty() { Ok(()) } else { Err(Error::Failed { devices: failed }) }
 }

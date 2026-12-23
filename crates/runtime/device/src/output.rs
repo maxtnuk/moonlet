@@ -7,8 +7,6 @@
 use std::fmt::Arguments;
 use std::io::{self, ErrorKind, Write};
 
-pub use crate::launch::{run_all, say_imitated};
-
 fn checked(done: io::Result<()>, to: &str) {
     match done {
         Err(e) if e.kind() != ErrorKind::BrokenPipe => panic!("failed printing to {to}: {e}"),

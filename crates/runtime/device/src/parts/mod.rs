@@ -10,5 +10,5 @@ mod sizes;
 
 pub use folder::{read_folder, write_folder};
 pub use read::{Parts, Planned};
-pub(crate) use sizes::{sized, Found};
+pub(crate) use sizes::sized;
 pub use sizes::Bounds;

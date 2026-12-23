@@ -60,26 +60,21 @@ pub struct Bounds {
     pub renamed: &'static [(&'static str, &'static str, usize)],
 }
 
-/// The sizes that a folder of inputs gives.
-pub(crate) struct Found {
-    pub sizes: Sizes,
-    /// The inputs that have such an axis, with these sizes.
-    pub inputs: Vec<(&'static str, Type)>,
-}
-
 impl Bounds {
     /// For a program without such an axis.
     pub(crate) const NONE: Bounds = Bounds { inputs: &[], renamed: &[] };
 
-    /// The sizes that the inputs in a folder give, as [`Parts::sizes`] finds them. Panics
-    /// if the texts are not those that `moonlet build` writes.
-    pub(crate) fn sizes(&self, folder: &Path) -> Result<Found, Error> {
+    /// The inputs that have such an axis. Panics if the texts are not those that `moonlet build` writes, as does [`Bounds::sizes`].
+    pub(crate) fn types(&self) -> Vec<(&'static str, Type)> {
+        self.inputs.iter().map(|(v, ty)| (*v, ty.parse().unwrap_or_else(|e| panic!("not a type: {ty}: {e}")))).collect()
+    }
+
+    /// The sizes that the inputs in a folder give, as [`Parts::sizes`] finds them.
+    pub(crate) fn sizes(&self, folder: &Path) -> Result<Sizes, Error> {
         let name = |text: &str| Name::new(text).unwrap_or_else(|| panic!("not the name of an axis: {text}"));
-        let inputs: Vec<(&str, Type)> = self.inputs.iter().map(|(v, ty)| (*v, ty.parse().unwrap_or_else(|e| panic!("not a type: {ty}: {e}")))).collect();
-        let given = inputs.iter().map(|(v, ty)| Ok(Given { name: v.to_string(), ty, shape: npy::shape(&input(folder, v))? })).collect::<Result<Vec<_>, Error>>()?;
+        let types = self.types();
+        let given = types.iter().map(|(v, ty)| Ok(Given { name: v.to_string(), ty, shape: npy::shape(&input(folder, v))? })).collect::<Result<Vec<_>, Error>>()?;
         let renamed: Vec<_> = self.renamed.iter().map(|(from, to, max)| Renamed { from: name(from), to: name(to), max: *max }).collect();
-        let sizes = Sizes::of_inputs(&given, &renamed)?;
-        let inputs = inputs.iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<_, Error>>()?;
-        Ok(Found { sizes, inputs })
+        Ok(Sizes::of_inputs(&given, &renamed)?)
     }
 }

@@ -1,8 +1,8 @@
 //! What generated source needs.
 
 use crate::one::{exit, named, Ended};
-use crate::parts::{sized, Found};
-use crate::{options, run, Bounds, Error, Options, OptionsError, Part, Returned, DEVICE, SOURCE};
+use crate::parts::sized;
+use crate::{Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
 use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
@@ -23,6 +23,37 @@ pub struct Program {
     pub loads: &'static [(&'static str, &'static [usize])],
     /// The values that it returns, with their element types, in the order in which `lines` gives them.
     pub returns: &'static [(&'static str, &'static str)],
+}
+
+impl Program {
+    /// Is the device that the options name, if this is its program.
+    fn start(&self, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Ended {
+        let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
+        let source: Fingerprint = self.source.parse()?;
+        let checked = || -> Result<(), Error> {
+            if let Some(e) = expected.filter(|e| e != self.source) {
+                return Err(Error::OtherSystem { found: source, expected: e });
+            }
+            if device >= self.devices {
+                return Err(Error::NoDevice { devices: self.devices });
+            }
+            if !self.runs.contains(&device) {
+                return Err(Error::OtherDevices { runs: self.runs.to_vec() });
+            }
+            let sizes = bounds.sizes(&o.folders.inputs)?;
+            let inputs = bounds.types().iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<Vec<_>, Error>>()?;
+            let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
+            let loads = self.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
+            check_inputs(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
+            let returns = self.returns.iter().map(|(value, dtype)| (value.to_string(), Format::standard(dtype))).collect();
+            let part = Part { source: sized(source, &sizes), devices: self.devices, device, returns };
+            part.run(&from, &o.folders, |net| {
+                let mut d = Device { number: device, net, inputs: &o.folders.inputs, sizes };
+                Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)
+            })
+        };
+        Ok(checked().map_err(|e| format!("device {device}: {e}")))
+    }
 }
 
 /// The device that generated code runs on.
@@ -85,7 +116,7 @@ pub fn main(program: &Program, lines: Lines) -> ExitCode {
 pub fn main_sized(program: &Program, bounds: &Bounds, lines: Lines) -> ExitCode {
     let mut args = std::env::args();
     let me = args.next().unwrap_or_default();
-    exit(read(args, &usage(&me)).and_then(|(o, source)| start(program, bounds, lines, o, source)))
+    exit(read(args, &usage(&me)).and_then(|(o, source)| program.start(bounds, lines, o, source)))
 }
 
 fn usage(me: &str) -> String {
@@ -99,34 +130,7 @@ fn usage(me: &str) -> String {
 fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Option<String>), OptionsError> {
     let mut named = named(args, &[&DEVICE[..], &[SOURCE]].concat(), usage)?;
     let source = named.remove(SOURCE);
-    Ok((options(&named, usage)?, source))
-}
-
-fn start(program: &Program, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Ended {
-    let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
-    let source: Fingerprint = program.source.parse()?;
-    let checked = || -> Result<(), Error> {
-        if let Some(e) = expected.filter(|e| e != program.source) {
-            return Err(Error::OtherSystem { found: source, expected: e });
-        }
-        if device >= program.devices {
-            return Err(Error::NoDevice { devices: program.devices });
-        }
-        if !program.runs.contains(&device) {
-            return Err(Error::OtherDevices { runs: program.runs.to_vec() });
-        }
-        let Found { sizes, inputs } = bounds.sizes(&o.folders.inputs)?;
-        let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
-        let loads = program.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
-        check_inputs(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
-        let returns = program.returns.iter().map(|(value, dtype)| Returned { value: value.to_string(), format: Format::standard(dtype) }).collect();
-        let part = Part { source: sized(source, &sizes), devices: program.devices, device, returns };
-        run(&part, &from, &o.folders, |net| {
-            let mut d = Device { number: device, net, inputs: &o.folders.inputs, sizes };
-            Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)
-        })
-    };
-    Ok(checked().map_err(|e| format!("device {device}: {e}")))
+    Ok((Options::read(&named, usage)?, source))
 }
 
 #[cfg(test)]
