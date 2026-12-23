@@ -49,7 +49,7 @@ pub struct Block {
 }
 
 /// A compiled function.
-pub struct Kernel {
+pub struct Function {
     module: Handle,
     function: Handle,
     shared: u32,
@@ -266,12 +266,12 @@ impl Gpu {
     }
 
     /// Loads a function from a cubin or PTX. `sizes` are those of its arguments in bytes, which have to be right.
-    pub fn load(&self, image: &[u8], name: &str, shared: u32, sizes: &[usize]) -> Result<Kernel, DriverError> {
+    pub fn load(&self, image: &[u8], name: &str, shared: u32, sizes: &[usize]) -> Result<Function, DriverError> {
         let entry = CString::new(name).map_err(|_| DriverError::Name(name.to_string()))?;
         // PTX is a text that has to end with a 0
         let image = [image, &[0]].concat();
         self.bind()?;
-        let mut kernel = Kernel { module: std::ptr::null_mut(), function: std::ptr::null_mut(), shared, args: sizes.len() };
+        let mut kernel = Function { module: std::ptr::null_mut(), function: std::ptr::null_mut(), shared, args: sizes.len() };
         // SAFETY: the image is whole and ends with a 0, and the driver has read it when it is back
         self.check("cuModuleLoadData", unsafe { (self.f.load)(&mut kernel.module, image.as_ptr().cast()) })?;
         let ready = self.prepare(&mut kernel, &entry, sizes);
@@ -282,7 +282,7 @@ impl Gpu {
         Ok(kernel)
     }
 
-    fn prepare(&self, kernel: &mut Kernel, entry: &CStr, sizes: &[usize]) -> Result<(), DriverError> {
+    fn prepare(&self, kernel: &mut Function, entry: &CStr, sizes: &[usize]) -> Result<(), DriverError> {
         // SAFETY: the module was loaded, and the name ends with a 0
         self.check("cuModuleGetFunction", unsafe { (self.f.function)(&mut kernel.function, kernel.module, entry.as_ptr()) })?;
         let size = |k: usize| {
@@ -304,14 +304,14 @@ impl Gpu {
         Ok(())
     }
 
-    pub fn unload(&self, kernel: Kernel) {
+    pub fn unload(&self, kernel: Function) {
         // SAFETY: the kernel is given away here, and nothing of it runs any more. There is nobody to tell if this fails
         let _ = self.wait().map(|()| unsafe { (self.f.unload)(kernel.module) });
     }
 
     /// Starts a kernel and does not wait. What it reads and writes is up to the kernel and its arguments: the driver checks neither, so the
     /// files with kernels have to be as trustworthy as this program.
-    pub fn launch(&self, kernel: &Kernel, grid: [u32; 3], block: [u32; 3], args: &[Arg]) -> Result<(), DriverError> {
+    pub fn launch(&self, kernel: &Function, grid: [u32; 3], block: [u32; 3], args: &[Arg]) -> Result<(), DriverError> {
         if args.len() != kernel.args {
             return Err(DriverError::Failed { function: "cuLaunchKernel", text: format!("{} arguments for a kernel with {}", args.len(), kernel.args) });
         }

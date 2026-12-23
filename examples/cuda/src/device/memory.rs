@@ -1,7 +1,7 @@
 //! The memory for one run: buffers, copies, and the way in and out.
 
 use super::checks::Check;
-use super::pieces::{pieces, Pieces};
+use super::pieces::Pieces;
 use super::Cuda;
 use crate::driver::{Block, DriverError};
 use crate::kernel::Kernel;
@@ -13,11 +13,11 @@ use moonlet_runtime::{Buffer, Codec, Compute, Device, Reason, Share, Store, Tens
 pub(super) struct Memory<'a> {
     pub(super) cuda: &'a Cuda,
     /// What the topology gives this device, if it says so.
-    pub(super) share: Option<Share<'a>>,
+    share: Option<Share<'a>>,
     /// Where every buffer is; `None` if nobody needs it any more.
-    pub(super) places: Vec<Option<Place>>,
+    places: Vec<Option<Place>>,
     /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
-    pub(super) free: Vec<Block>,
+    free: Vec<Block>,
     /// Values that nobody has looked at yet: copies of numbers of rows, and what kernels say about their results.
     pub(super) unchecked: Vec<(Check, View)>,
     /// Where the kernel that runs now says that the type of the result does not have it.
@@ -36,7 +36,11 @@ fn rounded(bytes: usize) -> usize {
     bytes.max(1).next_multiple_of(if bytes < 1 << 20 { 4 << 10 } else { 1 << 20 })
 }
 
-impl Memory<'_> {
+impl<'a> Memory<'a> {
+    pub(super) fn new(cuda: &'a Cuda, share: Option<Share<'a>>) -> Memory<'a> {
+        Memory { cuda, share, places: vec![], free: vec![], unchecked: vec![], wrong: None }
+    }
+
     pub(super) fn place(&self, buffer: Buffer) -> Result<&Place, Reason> {
         Ok(self.places.get(buffer.0 as usize).and_then(Option::as_ref).ok_or_else(|| format!("nothing is in the buffer {}", buffer.0))?)
     }
@@ -134,7 +138,7 @@ impl Store for Memory<'_> {
     fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
         let (a, b) = (self.place(from.buffer)?, self.place(to.buffer)?);
         let cell = a.cell;
-        let Pieces { width, rows, starts } = pieces(from, to);
+        let Pieces { width, rows, starts } = Pieces::new(from, to);
         let (n, x, y) = rows;
         for (p, q) in starts {
             self.cuda.gpu.copy((&a.block, p * cell, x * cell), (&b.block, q * cell, y * cell), width * cell, n)?;
@@ -145,7 +149,7 @@ impl Store for Memory<'_> {
     /// All bytes of 0 are 0 in every type of this device.
     fn clear(&mut self, to: &View) -> Result<(), Reason> {
         let Place { block, cell, .. } = self.place(to.buffer)?;
-        let Pieces { width, rows: (n, step, _), starts } = pieces(to, to);
+        let Pieces { width, rows: (n, step, _), starts } = Pieces::new(to, to);
         for (p, _) in starts {
             self.cuda.gpu.clear(block, p * cell, step * cell, width * cell, n)?;
         }
@@ -205,7 +209,7 @@ mod tests {
             let ty: moonlet::Type = format!("{{a:3, b:4, c:5}} {dtype} ^").parse().unwrap();
             // the axes also in the other order, so that the lines are not always along the last one
             for steps in [[20, 5, 1], [1, 3, 12]] {
-                let mut store = Memory { cuda: &device, share: None, places: vec![], free: vec![], unchecked: vec![], wrong: None };
+                let mut store = Memory::new(&device, None);
                 let buffer = store.put(60, &ty.elem).unwrap();
                 let mut view = View::whole(buffer, ty.axes.iter().map(|a| a.name.clone()).zip([3, 4, 5]));
                 view.axes.iter_mut().zip(steps).for_each(|(a, step)| a.step = step);

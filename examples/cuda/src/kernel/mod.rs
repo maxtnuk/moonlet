@@ -1,4 +1,7 @@
-//! What `kernels.json` says. See the README next to it.
+//! What `kernels.json` says. The README in `kernels` describes it.
+//!
+//! `words` has the words of a description, `check` refuses one that does not say enough, and `loops` turns the axes of an instruction into
+//! the loops of a kernel. Nothing here needs a GPU.
 
 mod check;
 mod loops;
@@ -9,6 +12,7 @@ pub use words::{Arg, At, Grid, Of, Over, Rows, Type, Value};
 
 use moonlet::error::OpError;
 use moonlet::Op;
+use moonlet_runtime::View;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -24,13 +28,6 @@ pub enum KernelError {
     Format { file: PathBuf, found: u32 },
     #[error("the kernel '{kernel}': {text}")]
     Kernel { kernel: String, text: String },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct All {
-    format: u32,
-    kernels: Vec<Kernel>,
 }
 
 /// One compiled function and how it is called.
@@ -67,6 +64,12 @@ pub struct Kernel {
 impl Kernel {
     /// Reads `kernels.json` of a folder.
     pub fn read(folder: &Path) -> Result<Vec<Kernel>, KernelError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct All {
+            format: u32,
+            kernels: Vec<Kernel>,
+        }
         let file = folder.join("kernels.json");
         let text = std::fs::read_to_string(&file).map_err(|error| KernelError::Io { file: file.clone(), error })?;
         let all: All = serde_json::from_str(&text).map_err(|error| KernelError::Json { file: file.clone(), error })?;
@@ -124,9 +127,8 @@ impl Kernel {
     }
 
     pub fn sizes_fit(&self, loops: &Loops) -> bool {
-        let size = |at: &At| loops.of.get(at).map_or(1, |l| l.size);
-        self.args.iter().all(|a| if let Value::Size(at) = &a.value { size(at).is_multiple_of(a.multiple) } else { true })
-            && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { size(at) as i64 == *n } else { true })
+        self.args.iter().all(|a| if let Value::Size(at) = &a.value { loops.size(*at).is_multiple_of(a.multiple) } else { true })
+            && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { loops.size(*at) as i64 == *n } else { true })
     }
 
     /// The loops with zeros behind the cells, if the kernel allows that.
@@ -140,17 +142,31 @@ impl Kernel {
         Some(loops)
     }
 
+    /// A place for a copy of an operand or of a result, in an order that the kernel can use, and how many cells it takes.
+    pub fn near(&self, shape: &Shape, x: &[View], y: &[View], of: Of) -> (View, usize) {
+        shape.near(x, y, of.index(x.len()), self.inner(of), self.multiple(of))
+    }
+
+    /// Whether it takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.
+    pub fn takes(&self, shape: &Shape, x: &[View], y: &[View]) -> Option<bool> {
+        let copies: Vec<View> = self.all().map(|of| self.near(shape, x, y, of).0).collect();
+        let loops = || shape.loops(&copies[..x.len()], &copies[x.len()..]).ok();
+        if self.sizes_fit(&loops()?) {
+            return Some(false);
+        }
+        self.with_zeros(loops()?).filter(|l| self.sizes_fit(l)).map(|_| true)
+    }
+
     /// Whether the cells of an operand, or of the result, are where the kernel can use them. `byte` is where the first one is.
     pub fn place_fits(&self, of: Of, loops: &Loops, inputs: usize, byte: impl Fn(&[usize]) -> usize) -> bool {
         let index = of.index(inputs);
-        let step = |at: At| loops.of.get(&at).map_or(0, |l| l.steps[index]);
         // a loop with one cell has no next one
-        let needs = self.needs.iter().all(|(v, n)| !matches!(v, Value::Step(o, at) if *o == of && loops.of.contains_key(at) && step(*at) as i64 != *n));
+        let needs = self.needs.iter().all(|(v, n)| !matches!(v, Value::Step(o, at) if *o == of && loops.of.contains_key(at) && loops.step(*at, index) as i64 != *n));
         let first = self.args.iter().filter(|a| a.value == Value::Cells(of)).map(|a| a.multiple).max().unwrap_or(1);
         // the kernel starts at another cell for every one of the loops that it does not have
         let far: Vec<usize> = loops.more.iter().map(|l| l.steps[index]).collect();
         let start = byte(&vec![0; far.len()]).is_multiple_of(first) && (0..far.len()).all(|k| (byte(&unit(far.len(), k, far[k])) - byte(&vec![0; far.len()])).is_multiple_of(first));
-        needs && start && self.args.iter().all(|a| if let Value::Step(o, at) = a.value { o != of || step(at).is_multiple_of(a.multiple) } else { true })
+        needs && start && self.args.iter().all(|a| if let Value::Step(o, at) = a.value { o != of || loops.step(at, index).is_multiple_of(a.multiple) } else { true })
     }
 
     /// The loop whose cells have to follow each other in an operand, if there is one.

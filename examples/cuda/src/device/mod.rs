@@ -1,4 +1,14 @@
 //! The device: which instructions it has kernels for, and its memory.
+//!
+//! | module | what is in it |
+//! |---|---|
+//! | `memory` | the buffers of one run, and the way in and out |
+//! | `run` | choosing and starting a kernel, with copies where they are needed |
+//! | `call` | what an instruction says about its operands and results |
+//! | `checks` | what has to be right before a value leaves the device |
+//! | `pieces` | cells of a view as rows that the driver copies |
+//!
+//! `run` uses all of them, and `memory` only the last two.
 
 mod call;
 mod checks;
@@ -6,13 +16,13 @@ mod memory;
 mod pieces;
 mod run;
 
-use crate::driver::{self, Gpu};
+use crate::driver::{Function, Gpu};
 use crate::kernel::{Kernel, Type, Value};
 use crate::CudaError;
-use call::{count, first, made, number, takes, views, whole};
+use call::{made, number, whole};
 use memory::Memory;
 use moonlet::DType;
-use moonlet_runtime::{standard_codec, Codec, CodecError, Compute, Device, Reason, Share, Store};
+use moonlet_runtime::{standard_codec, Buffer, Codec, CodecError, Compute, Device, Reason, Share, Store, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,7 +33,7 @@ pub struct Cuda {
     folder: PathBuf,
     kernels: Vec<Kernel>,
     /// Those that were needed so far, by their place in `kernels`.
-    loaded: RefCell<BTreeMap<usize, driver::Kernel>>,
+    loaded: RefCell<BTreeMap<usize, Function>>,
     limit: usize,
 }
 
@@ -71,6 +81,13 @@ impl Drop for Cuda {
     }
 }
 
+/// Views of the sizes that an instruction gets, as if every value was in a place of its own. The steps are not those of the run.
+fn views(c: &Compute) -> Result<(Vec<View>, Vec<View>), Reason> {
+    let [inputs, results] = c.shapes()?;
+    let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));
+    Ok((c.inputs.iter().zip(&inputs).map(|(v, sizes)| own(&v.ty, sizes)).collect(), made(c).zip(&results).map(|(ty, sizes)| own(ty, sizes)).collect()))
+}
+
 impl Device for Cuda {
     fn name(&self) -> &str {
         "cuda"
@@ -87,14 +104,14 @@ impl Device for Cuda {
         let (x, y) = views(c)?;
         let mut taken = y.iter().all(|y| y.cells() == 0);
         for k in fitting {
-            taken |= takes(&self.kernels[k], &self.kernels[k].shape(c.op)?, &x, &y).is_some();
+            taken |= self.kernels[k].takes(&self.kernels[k].shape(c.op)?, &x, &y).is_some();
             for a in &self.kernels[k].args {
                 match &a.value {
                     Value::Attr(key) if a.ty == Type::I32 => drop(whole::<i32>(c, key)?),
                     Value::Attr(key) if a.ty == Type::I64 => drop(whole::<i64>(c, key)?),
                     Value::Attr(key) => drop(number(c, key)?),
-                    Value::First(of, key) => drop(first(c, *of, key)?),
-                    Value::Count(of, key) => drop(count(c, *of, key)?),
+                    Value::First(of, key) => drop(of.first_cell(c, key)?),
+                    Value::Count(of, key) => drop(of.axis_size(c, key)?),
                     _ => {}
                 }
             }
@@ -114,6 +131,6 @@ impl Device for Cuda {
     }
 
     fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
-        Ok(Box::new(Memory { cuda: self, share: Share::find(shares, None), places: vec![], free: vec![], unchecked: vec![], wrong: None }))
+        Ok(Box::new(Memory::new(self, Share::find(shares, None))))
     }
 }

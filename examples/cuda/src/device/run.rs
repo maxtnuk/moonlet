@@ -1,10 +1,10 @@
 //! Runs an instruction: chooses a kernel, copies what is not where the kernel needs it, and starts it.
 
-use super::call::{count, first, number, takes, whole};
-use super::checks::{Check, Numbers};
+use super::call::{number, whole};
+use super::checks::Check;
 use super::memory::Memory;
 use crate::driver::Arg;
-use crate::kernel::{At, Kernel, Loops, Of, Shape, Type, Value};
+use crate::kernel::{self, Kernel, Loops, Of, Shape, Type, Value};
 use crate::CudaError;
 use moonlet_runtime::{Buffer, Compute, Reason, Store, View};
 
@@ -12,11 +12,18 @@ use moonlet_runtime::{Buffer, Compute, Reason, Store, View};
 /// are where the kernels need them.
 const GRID: usize = 65520;
 
+impl Kernel {
+    /// A number for the kernel, which takes it in 32 bits.
+    fn small(&self, what: &dyn std::fmt::Debug, value: usize) -> Result<i32, CudaError> {
+        i32::try_from(value).map_err(|_| CudaError::Large { kernel: self.name.clone(), what: format!("{what:?}"), value })
+    }
+}
+
 impl Memory<'_> {
     /// Starts a kernel whose loops these are.
     fn launch(&self, c: &Compute, k: usize, x: &[View], y: &[View], loops: &Loops) -> Result<(), Reason> {
         let kernel = &self.cuda.kernels[k];
-        let long = kernel.grid.iter().skip(1).find(|g| loops.of.get(&g.at).is_some_and(|l| l.size.div_ceil(g.by) > GRID));
+        let long = kernel.grid.iter().skip(1).find(|g| loops.size(g.at).div_ceil(g.by) > GRID);
         if let Some(g) = long {
             for (first, piece) in loops.pieces(g.at, GRID * g.by) {
                 let steps = &loops.of[&g.at].steps;
@@ -26,44 +33,14 @@ impl Memory<'_> {
             }
             return Ok(());
         }
-        let size = |at: At| loops.of.get(&at).map_or(1, |l| l.size);
-        let index = |of: Of| of.index(x.len());
-        let step = |of: Of, at: At| loops.of.get(&at).map_or(0, |l| l.steps[index(of)]);
-        let small = |what: &dyn std::fmt::Debug, value: usize| i32::try_from(value).map_err(|_| CudaError::Large { kernel: kernel.name.clone(), what: format!("{what:?}"), value });
         // kernels add up steps in 32 bits
         for i in 0..x.len() + y.len() {
-            small(&"last cell", loops.of.values().map(|l| l.size.saturating_sub(1) * l.steps[i]).sum())?;
+            kernel.small(&"last cell", loops.of.values().map(|l| l.size.saturating_sub(1) * l.steps[i]).sum())?;
         }
-        let mut args = vec![];
-        for a in &kernel.args {
-            args.push(match (&a.value, a.ty) {
-                (Value::Null, Type::Ptr) => Arg::Null,
-                (Value::Null, _) => Arg::I64(0),
-                (Value::Wrong, _) => {
-                    let buffer = self.wrong.ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
-                    Arg::At(&self.place(buffer)?.block, 0)
-                }
-                (Value::Cells(of), _) => {
-                    let view = of.among(x, y);
-                    let place = self.place(view.buffer)?;
-                    Arg::At(&place.block, view.start * place.cell)
-                }
-                (Value::Size(at), Type::I64) => Arg::I64(size(*at) as i64),
-                (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
-                (Value::Step(of, at), Type::I64) => Arg::I64(step(*of, *at) as i64),
-                (Value::Step(of, at), _) => Arg::I32(small(&a.value, step(*of, *at))?),
-                (Value::Count(of, key), Type::I64) => Arg::I64(count(c, *of, key)? as i64),
-                (Value::Count(of, key), _) => Arg::I32(small(&a.value, count(c, *of, key)?)?),
-                (Value::First(of, key), Type::I64) => Arg::I64(first(c, *of, key)? as i64),
-                (Value::First(of, key), _) => Arg::I32(small(&a.value, first(c, *of, key)?)?),
-                (Value::Attr(key), Type::I32) => Arg::I32(whole(c, key)?),
-                (Value::Attr(key), Type::I64) => Arg::I64(whole(c, key)?),
-                (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),
-            });
-        }
+        let args = kernel.args.iter().map(|a| self.arg(c, kernel, a, (x, y), loops)).collect::<Result<Vec<_>, _>>()?;
         let mut grid = [1; 3];
         for (n, g) in grid.iter_mut().zip(&kernel.grid) {
-            *n = small(&g.at, size(g.at).div_ceil(g.by))? as u32;
+            *n = kernel.small(&g.at, loops.size(g.at).div_ceil(g.by))? as u32;
         }
         if grid.contains(&0) {
             return Ok(());
@@ -79,12 +56,40 @@ impl Memory<'_> {
             let mut args = args.clone();
             for (arg, a) in args.iter_mut().zip(&kernel.args) {
                 if let (Arg::At(_, at), Value::Cells(of)) = (arg, &a.value) {
-                    *at += from[index(*of)] * self.place(of.among(x, y).buffer)?.cell;
+                    *at += from[of.index(x.len())] * self.place(of.among(x, y).buffer)?.cell;
                 }
             }
             self.cuda.gpu.launch(function, grid, kernel.block, &args)?;
         }
         Ok(())
+    }
+
+    /// The value of one argument, where the kernel starts at the first cells of the operands and results.
+    fn arg(&self, c: &Compute, kernel: &Kernel, a: &kernel::Arg, (x, y): (&[View], &[View]), loops: &Loops) -> Result<Arg<'_>, Reason> {
+        Ok(match (&a.value, a.ty) {
+            (Value::Null, Type::Ptr) => Arg::Null,
+            (Value::Null, _) => Arg::I64(0),
+            (Value::Wrong, _) => {
+                let buffer = self.wrong.ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
+                Arg::At(&self.place(buffer)?.block, 0)
+            }
+            (Value::Cells(of), _) => {
+                let view = of.among(x, y);
+                let place = self.place(view.buffer)?;
+                Arg::At(&place.block, view.start * place.cell)
+            }
+            (Value::Size(at), Type::I64) => Arg::I64(loops.size(*at) as i64),
+            (Value::Size(at), _) => Arg::I32(kernel.small(&a.value, loops.size(*at))?),
+            (Value::Step(of, at), Type::I64) => Arg::I64(loops.step(*at, of.index(x.len())) as i64),
+            (Value::Step(of, at), _) => Arg::I32(kernel.small(&a.value, loops.step(*at, of.index(x.len())))?),
+            (Value::Count(of, key), Type::I64) => Arg::I64(of.axis_size(c, key)? as i64),
+            (Value::Count(of, key), _) => Arg::I32(kernel.small(&a.value, of.axis_size(c, key)?)?),
+            (Value::First(of, key), Type::I64) => Arg::I64(of.first_cell(c, key)? as i64),
+            (Value::First(of, key), _) => Arg::I32(kernel.small(&a.value, of.first_cell(c, key)?)?),
+            (Value::Attr(key), Type::I32) => Arg::I32(whole(c, key)?),
+            (Value::Attr(key), Type::I64) => Arg::I64(whole(c, key)?),
+            (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),
+        })
     }
 
     /// Whether the cells of an operand, or of a result, are where the kernel can use them.
@@ -97,7 +102,7 @@ impl Memory<'_> {
     /// Room for the cells of an operand or of a result, in an order that the kernel can use.
     fn moved(&mut self, kernel: &Kernel, shape: &Shape, x: &[View], y: &[View], of: Of) -> Result<View, Reason> {
         let from = of.among(x, y);
-        let (near, cells) = shape.near(x, y, of.index(x.len()), kernel.inner(of), kernel.multiple(of));
+        let (near, cells) = kernel.near(shape, x, y, of);
         let elem = self.place(from.buffer)?.elem.clone();
         Ok(View { buffer: self.put(cells, &elem)?, ..near })
     }
@@ -110,7 +115,7 @@ impl Memory<'_> {
             // a copy, because something else can be there soon
             let kept = self.dense(ids)?;
             self.copy(ids, &kept)?;
-            self.unchecked.push((Check::Rows(Numbers::new(c, rows)?), kept));
+            self.unchecked.push((Check::rows(c, rows)?, kept));
         }
         self.wrong = None;
         if fitting.iter().any(|k| cuda.kernels[*k].args.iter().any(|a| a.value == Value::Wrong)) {
@@ -155,7 +160,7 @@ impl Memory<'_> {
         // any kernel, with copies of all operands
         for k in fitting {
             let shape = cuda.kernels[k].shape(c.op)?;
-            if let Some(zeros) = takes(&cuda.kernels[k], &shape, x, y) && self.with_copies(c, (k, &shape), x, y, Some(zeros), lent)? {
+            if let Some(zeros) = cuda.kernels[k].takes(&shape, x, y) && self.with_copies(c, (k, &shape), x, y, Some(zeros), lent)? {
                 return Ok(());
             }
         }

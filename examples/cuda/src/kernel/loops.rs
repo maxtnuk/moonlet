@@ -47,6 +47,16 @@ pub struct Loops {
 }
 
 impl Loops {
+    /// How many cells a loop has.
+    pub fn size(&self, at: At) -> usize {
+        self.of.get(&at).map_or(1, |l| l.size)
+    }
+
+    /// How far apart its cells are in the operand or result with this number.
+    pub fn step(&self, at: At, k: usize) -> usize {
+        self.of.get(&at).map_or(0, |l| l.steps[k])
+    }
+
     /// The same in pieces of at most `cells` along one loop, each with the number of its first cell there.
     pub fn pieces(&self, at: At, cells: usize) -> Vec<(usize, Loops)> {
         let Some(l) = self.of.get(&at) else { return vec![] };
