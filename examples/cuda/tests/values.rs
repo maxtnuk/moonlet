@@ -122,6 +122,8 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "sumsq")]
 #[test_case("sumsq a[tok, hidden, heads] over=hidden", &["{tok:5, hidden:48, heads:3}"], "{tok:5, heads:3}"; "sumsq in the middle")]
 #[test_case("sumsq a[hidden] over=hidden", &["{hidden:1312}"], "{}"; "sumsq of one line")]
+#[test_case("amax a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "amax")]
+#[test_case("amax a[hidden] over=hidden", &["{hidden:1312}"], "{}"; "amax of one line")]
 #[test_case("sum a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "sum")]
 #[test_case("sum a[tok, hidden] over=tok", &["{tok:37, hidden:20}"], "{hidden:20}"; "sum of the first axis")]
 #[test_case("sum a[tok, hidden, heads] over=hidden", &["{tok:5, hidden:48, heads:3}"], "{tok:5, heads:3}"; "sum in the middle")]
@@ -184,6 +186,62 @@ fn to_the_last_bit(op: &str) {
     }
 }
 
+/// Lines with one odd cell at any place among smaller ones: the first, the last, and those next to where the kernel starts another round.
+#[test_case("{t:12, n:NN}", "amax a[t, n] over=n"; "the last axis")]
+#[test_case("{n:NN, t:12}", "amax a[n, t] over=n"; "the first axis")]
+#[test_case("{t:3, n:NN, u:4}", "amax a[t, n, u] over=n"; "in the middle")]
+fn the_largest_of_a_line(ty: &str, op: &str) {
+    let Some(device) = device() else { return };
+    let odd = [f64::NAN, f64::INFINITY, 0.0, -0.5];
+    for (n, places) in [(1, [0, 0, 0]), (700, [0, 511, 512]), (1040, [1023, 1024, 1039])] {
+        for dtype in ["bf16", "f16", "f32"] {
+            // the numbers before the line, in it, and behind it
+            let ty = format!("{} {dtype}", ty.replace("NN", &n.to_string()));
+            let sizes = shape(&ty);
+            let at = ty.split(',').position(|a| a.contains("n:")).unwrap();
+            let behind: usize = sizes[at + 1..].iter().product();
+            let lines = 12;
+            for rest in [f64::NEG_INFINITY, -0.0, -3.0] {
+                let cell = |k: usize| {
+                    let (line, j) = (k / (behind * n) * behind + k % behind, k / behind % n);
+                    if j == places[line % 3] { odd[line / 3] } else { rest }
+                };
+                let a = Tensor::new(sizes.clone(), (0..lines * n).map(cell).collect());
+                let axes = match at { 2 => unreachable!(), 1 if sizes.len() == 3 => "{t:3, u:4}", _ => "{t:12}" };
+                let line = format!("  chip:e1: {op} → y : {axes} {dtype} ^  after(chip:la)\n");
+                let run = |d: &dyn Device, on: &str| with(d, &format!("largest {at} {} {n} {dtype} {rest} {on}", sizes.len()), &[&ty], &line, &[("a", a.clone())]).unwrap();
+                let own = run(&device, "gpu");
+                same_bits(&own, &run(&moonlet_cpu::kernels(), "cpu"));
+                assert_eq!(own.data().iter().filter(|x| x.is_nan()).count(), 3);
+            }
+        }
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// −∞ stands for no cells, and whole numbers do not have it. The least one is a cell like others.
+#[test]
+fn the_largest_of_nothing() {
+    let Some(device) = device() else { return };
+    let run = |d: &dyn Device, on: &str, dtype: &str, n: usize, x: f64| {
+        let line = format!("  chip:e1: amax a[t, n] over=n → y : {{t:3}} {dtype} ^  after(chip:la)\n");
+        with(d, &format!("nothing {dtype} {n} {on}"), &[&format!("{{t:3, n:{n}}} {dtype}")], &line, &[("a", Tensor::full(vec![3, n], x))])
+    };
+    for dtype in ["bf16", "f16", "f32"] {
+        for n in [0, 5] {
+            let own = run(&device, "gpu", dtype, n, f64::NEG_INFINITY).unwrap();
+            assert_eq!(own.data(), [f64::NEG_INFINITY; 3]);
+            same_bits(&own, &run(&moonlet_cpu::kernels(), "cpu", dtype, n, f64::NEG_INFINITY).unwrap());
+        }
+    }
+    for (dtype, least) in [("i32", -2147483648.0), ("i64", -9007199254740991.0)] {
+        assert_eq!(run(&device, "gpu", dtype, 5, least).unwrap().data(), [least; 3]);
+        run(&moonlet_cpu::kernels(), "cpu", dtype, 0, 0.0).unwrap_err();
+        let e = run(&device, "gpu", dtype, 0, 0.0).unwrap_err().to_string();
+        assert!(e.contains(&format!("{dtype} does not have a result of 'amax a[t, n] over=n': it is too large, or that of no cells")), "{e}");
+    }
+}
+
 /// There is no kernel for these: the cells are where they were, or are copied. Every type has numbers here that only it has.
 #[test_case("cut a[t, h] h→p:700 from=5", "{t:6, p:700}"; "cut of every line")]
 #[test_case("cut a[t, h] t→p:2 from=3", "{p:2, h:1040}"; "cut of some lines")]
@@ -227,6 +285,8 @@ fn cells_that_only_move(op: &str, y: &str) {
 #[test_case("clamp_min a[t, n] by=16777217", "{t:3, n:NN}"; "clamp_min")]
 #[test_case("clamp_max a[t, n] by=-16777217", "{t:3, n:NN}"; "clamp_max")]
 #[test_case("sum a[t, n] over=n", "{t:3}"; "sum")]
+#[test_case("amax a[t, n] over=n", "{t:3}"; "amax")]
+#[test_case("amax a[t, n] over=t", "{n:NN}"; "amax of the first axis")]
 #[test_case("sum a[t, n] over=t", "{n:NN}"; "sum of the first axis")]
 fn whole_numbers_to_the_last_one(op: &str, y: &str) {
     let Some(device) = device() else { return };
@@ -266,7 +326,7 @@ fn a_sum_that_is_too_large(dtype: &str, cells: &[f64], want: Option<f64>) {
         }
         None => {
             let (e, _) = (own.unwrap_err().to_string(), cpu.unwrap_err());
-            assert!(e.contains(&format!("a result of 'sum a[n] over=n' is too large for {dtype}")), "{e}");
+            assert!(e.contains(&format!("{dtype} does not have a result of 'sum a[n] over=n'")), "{e}");
         }
     }
     assert_eq!(device.allocated(), 0, "memory is left");
@@ -279,7 +339,7 @@ fn a_sum_that_is_too_large_for_64_bits() {
     for n in [1025, 2049, 3000] {
         let a = Tensor::full(vec![n], 9007199254740991.0);
         let e = with(&device, &format!("64 bits {n}"), &[&format!("{{n:{n}}} i64")], "  chip:e1: sum a[n] over=n → y : {} i64 ^  after(chip:la)\n", &[("a", a)]).unwrap_err().to_string();
-        assert!(e.contains("is too large for i64"), "{n}: {e}");
+        assert!(e.contains("i64 does not have a result of 'sum a[n] over=n'"), "{n}: {e}");
     }
 }
 
@@ -604,6 +664,7 @@ fn a_size_that_was_a_constant() {
 #[test_case("rotate_half a[tok, hidden] axis=hidden", &["{tok:4, hidden:6}"]; "rotate_half")]
 #[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sumsq")]
 #[test_case("sum a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sum")]
+#[test_case("amax a[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2}"]; "amax")]
 #[test_case("maximum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "maximum")]
 #[test_case("minimum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "minimum")]
 #[test_case("clamp_min a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "clamp_min above 0")]

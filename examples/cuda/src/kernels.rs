@@ -162,7 +162,7 @@ pub enum Value {
     First(Of, String),
     /// How many cells the whole axis in this attribute has in an operand or in the result, on all devices and without padding.
     Count(Of, String),
-    /// An `i32` that is 0. The kernel makes it 1 if a whole number of the result is too large for its type.
+    /// An `i32` that is 0. The kernel makes it 1 if the type of the result, one of whole numbers, does not have what comes out.
     Wrong,
     Null,
 }

@@ -8,6 +8,7 @@ from triton.experimental import gluon
 from triton.experimental.gluon import language as gl
 from triton.experimental.gluon.language.nvidia.ampere import async_copy as cp
 from triton.experimental.gluon.language.nvidia.ampere import mma_v2
+from triton.language import PropagateNan
 
 
 @gluon.jit
@@ -326,6 +327,41 @@ def sum_whole_kernel(a, c, wrong, N, sag, sam, scg, scm, BITS: gl.constexpr, BN:
     if (high >= 2147483648) | (high < -2147483648) | ((total >> BITS) > 0) | ((total >> BITS) < -1):
         gl.store(wrong, 1)
     gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, total.to(c.dtype.element_ty))
+
+
+@gluon.jit
+def larger(x, y, NAN: gl.constexpr = PropagateNan.ALL):
+    """For `reduce`. `gl.max` drops a NaN."""
+    return gl.maximum(x, y, propagate_nan=NAN)
+
+
+@gluon.jit
+def largest(x0, N, LEAST: gl.constexpr, BN: gl.constexpr, l: gl.constexpr):
+    """The largest of N cells, and LEAST if there are none"""
+    T: gl.constexpr = gl.float32 if x0.dtype.element_ty.is_floating() else x0.dtype.element_ty
+    top = gl.to_tensor(LEAST).to(T)
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        top = larger(top, gl.reduce(gl.load(x0 + n, mask=n < N, other=LEAST).to(T), 0, larger))
+    return top
+
+
+@gluon.jit
+def amax_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m] = the largest a[g, m, n] over n: NaN if one of them is, and -inf if there are none"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    top = largest(a + gl.program_id(1) * sag + gl.program_id(0) * sam, N, float("-inf"), BN, l)
+    gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, top.to(c.dtype.element_ty))
+
+
+@gluon.jit
+def amax_whole_kernel(a, c, wrong, N, sag, sam, scg, scm, LEAST: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """The same for whole numbers, of which LEAST is the least one. They have no -inf, so `wrong` becomes 1 if there are no cells."""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    top = largest(a + gl.program_id(1) * sag + gl.program_id(0) * sam, N, LEAST, BN, l)
+    if N == 0:
+        gl.store(wrong, 1)
+    gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, top)
 
 
 @gluon.jit

@@ -183,6 +183,7 @@ def main() -> None:
         for op, kernel, axis, needs, over in (
             ("rmsnorm", kernels.rmsnorm_kernel, "over", line, (0,)),
             ("softmax", kernels.softmax_kernel, "over", line, (0,)),
+            ("amax", kernels.amax_kernel, "over", total, ()),
             ("sum", kernels.sum_kernel, "over", total, ()),
             ("sumsq", kernels.sum_kernel, "over", total, ()),
             ("rotate_half", kernels.rotate_half_kernel, "axis", line, ()),
@@ -190,7 +191,7 @@ def main() -> None:
         ):
             for name, aligned in ((" lines", True), ("", False)):
                 loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
-                how = {"BN": 512, **({"SQUARES": op == "sumsq"} if needs is total else {})}
+                how = {"BN": 512, **({"SQUARES": op == "sumsq"} if kernel is kernels.sum_kernel else {})}
                 add(f"{op} {t}{name}", kernel, op, t, how, 4, loops, grid, needs, aligned, over=over)
     for t in WHOLE:
         for op in ("maximum", "minimum"):
@@ -202,9 +203,12 @@ def main() -> None:
             add(f"{op} {t} lines", kernels.each_kernel, op, t, {**each, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
             add(f"{op} {t}", kernels.each_kernel, op, t, each, 4, CELLS, cells, {"step y n": 1}, over=(0,))
         # the runtime holds numbers as f64, so it has only the i64 below 2^53
-        how, loops, grid = {"BITS": {"i32": 31, "i64": 53}[t], "BN": 512}, {**CELLS, "n": "attr over"}, [("m", 1), ("g", 1)]
+        loops, grid, needs = {**CELLS, "n": "attr over"}, [("m", 1), ("g", 1)], {"step x0 n": 1, "step y n": 0}
         for name, aligned in ((" lines", True), ("", False)):
-            add(f"sum {t}{name}", kernels.sum_whole_kernel, "sum", t, how, 4, loops, grid, {"step x0 n": 1, "step y n": 0}, aligned)
+            how = {"BITS": {"i32": 31, "i64": 53}[t], "BN": 512}
+            add(f"sum {t}{name}", kernels.sum_whole_kernel, "sum", t, how, 4, loops, grid, needs, aligned)
+            how = {"LEAST": {"i32": -(2**31), "i64": -(2**63)}[t], "BN": 512}
+            add(f"amax {t}{name}", kernels.amax_whole_kernel, "amax", t, how, 4, loops, grid, needs, aligned)
     each = {"OP": "convert", "NAN": nan, "BN": 1024, "by": 0.0}
     for x, y in (("i32", "f32"), ("bf16", "f32"), ("f32", "bf16"), ("f16", "f32"), ("f32", "f16")):
         name, own = f"convert {x} {y}", {"a": x}
