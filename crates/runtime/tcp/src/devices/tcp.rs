@@ -1,22 +1,19 @@
 //! The connections of one device.
 
-use crate::stream::message as frame;
+use crate::stream::{Fault, Head, Kind, Stream};
 use crate::TcpError;
-use frame::{Fault, Head, Kind};
 use moonlet::InstrRef;
 use moonlet_runtime::{Call, Format, Reason, Tensor, Transport};
 use std::collections::BTreeMap;
-use std::io::{ErrorKind, Read};
-use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
 /// How long a device that stops waits for the others to take the message.
 const GOODBYE: Duration = Duration::from_secs(1);
 
-/// The connections of one device to all others. Made by [`Host::meet`](crate::Host::meet) and [`join`](crate::join).
+/// The connections of one device to all others. Made by [`Host::meet`](crate::Host::meet) and [`Tcp::join`].
 pub struct Tcp {
     pub(super) device: usize,
-    pub(super) peers: BTreeMap<usize, TcpStream>,
+    pub(super) peers: BTreeMap<usize, Stream>,
     /// Another device has stopped the run; its reason, to be passed on unchanged.
     heard: Option<String>,
 }
@@ -26,7 +23,7 @@ impl Tcp {
         Tcp { device, peers: BTreeMap::new(), heard: None }
     }
 
-    pub(super) fn peer(&self, device: usize) -> Result<&TcpStream, TcpError> {
+    pub(super) fn peer(&self, device: usize) -> Result<&Stream, TcpError> {
         self.peers.get(&device).ok_or(TcpError::NotConnected { device })
     }
 
@@ -35,41 +32,41 @@ impl Tcp {
         if to.is_empty() {
             return Ok(());
         }
-        let message = frame::filled(Kind::Data, &id.to_string(), format.size(x.shape()), |out| format.encode_into(x, out))?;
+        let message = Kind::Data.filled(&id.to_string(), format.size(x.shape()), |out| format.encode_into(x, out))?;
         to.iter().try_for_each(|d| self.hand(*d, id, &message))
     }
 
     fn hand(&mut self, to: usize, id: &InstrRef, message: &[u8]) -> Result<(), TcpError> {
         let stream = self.peer(to)?;
         // While this device writes here, the other one has nothing to say to it, unless it stops or is somewhere else
-        let written = frame::write(stream, message, || if incoming(stream) { Err(Fault::Late) } else { Ok(()) });
+        let written = stream.write(message, || if stream.incoming() { Err(Fault::Late) } else { Ok(()) });
         if written.is_ok() {
             return Ok(());
         }
         // a device that stops says why before it closes the connection
         let h = self.next(to, Some(Instant::now() + GOODBYE))?;
-        Err(out_of_order(to, &h, id))
+        Err(h.out_of_order(to, id))
     }
 
     fn take(&mut self, from: usize, id: &InstrRef, shape: &[usize], format: &Format) -> Result<Tensor, TcpError> {
         let h = self.next(from, None)?;
         if h.kind != Kind::Data || h.label != id.to_string() {
-            return Err(out_of_order(from, &h, id));
+            return Err(h.out_of_order(from, id));
         }
         let size = format.size(shape);
         if h.body != size {
             return Err(TcpError::Length { device: from, found: h.body, expected: size });
         }
-        let body = frame::bytes(self.peer(from)?, size, None).map_err(|f| gone(from, &f))?;
+        let body = self.peer(from)?.bytes(size, None).map_err(|f| f.of(from))?;
         Ok(format.decode(&body, shape)?)
     }
 
     /// The next message of a device. If the device has stopped, that is an error with its reason.
     pub(super) fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, TcpError> {
         let stream = self.peer(from)?;
-        let h = frame::head(stream, deadline).map_err(|f| gone(from, &f))?;
+        let h = stream.head(deadline).map_err(|f| f.of(from))?;
         if h.kind == Kind::Stop {
-            let reason = frame::text(stream, &h, deadline).map_err(|f| gone(from, &f))?;
+            let reason = stream.text(&h, deadline).map_err(|f| f.of(from))?;
             self.heard = Some(reason.clone());
             return Err(TcpError::Stopped { reason });
         }
@@ -95,60 +92,25 @@ impl Transport for Tcp {
         let deadline = Instant::now() + GOODBYE;
         let peers = std::mem::take(&mut self.peers);
         for stream in peers.values() {
-            refuse(stream, &why, deadline);
+            stream.refuse(&why, deadline);
         }
-        // Closing a connection with unread data in it would throw away the message on its way. So read until the others close it
-        let mut open: Vec<&TcpStream> = peers.values().filter(|s| s.set_nonblocking(true).is_ok()).collect();
-        while !open.is_empty() && Instant::now() < deadline {
-            open.retain(|s| {
-                let mut s: &TcpStream = s;
-                match s.read(&mut [0; 1 << 16]) {
-                    Ok(n) => n > 0,
-                    Err(e) => matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
-                }
-            });
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        Stream::drain(peers.values(), deadline);
     }
-}
-
-/// Says that the run is over. Nothing can be done if that fails.
-pub(super) fn refuse(stream: &TcpStream, why: &str, deadline: Instant) {
-    let late = || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) };
-    let _ = frame::write(stream, &frame::frame(Kind::Stop, "", why.as_bytes()), late);
-    let _ = stream.shutdown(Shutdown::Write);
-}
-
-/// Whether there is something to read, or the connection was closed.
-fn incoming(stream: &TcpStream) -> bool {
-    stream.set_read_timeout(Some(Duration::from_millis(1))).is_ok() && stream.peek(&mut [0]).is_ok()
-}
-
-pub(crate) fn gone(device: usize, f: &Fault) -> TcpError {
-    match f {
-        Fault::Closed => TcpError::Closed { device },
-        Fault::Late => TcpError::Late { device },
-        Fault::Wrong(what) => TcpError::Unexpected { device, what },
-    }
-}
-
-fn out_of_order(device: usize, h: &Head, here: &InstrRef) -> TcpError {
-    TcpError::Order { device, theirs: h.label.clone(), here: here.clone().into() }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use moonlet::{BinaryName, InstrId, Name, ReduceOp};
-    use std::io::Write;
-    use std::net::TcpListener;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
 
     /// Device 0 of four, and the other ends of its connections. Nobody is behind them, so a test sees the bytes themselves.
     fn first() -> (Tcp, Vec<TcpStream>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let mut net = Tcp::new(0);
         let ends = (1..4).map(|d| {
-            net.peers.insert(d, TcpStream::connect(l.local_addr().unwrap()).unwrap());
+            net.peers.insert(d, Stream::connect(l.local_addr().unwrap(), Instant::now() + GOODBYE).unwrap().unwrap());
             l.accept().unwrap().0
         });
         let ends = ends.collect();

@@ -7,7 +7,7 @@ use crate::serve::{encoded, format, kept, say, shapes, DONE, JOIN, LISTENS, NONE
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{Sizes, Type, Value};
 use moonlet_runtime::{loads, pieces, unsupported, whole_shape, Carry, CodecError, Device, Steps, Tensor};
-use moonlet_tcp::{Caller, Closer, Message, Talk, TcpError};
+use moonlet_tcp::{Caller, Message, Talk, TcpError};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
@@ -38,7 +38,7 @@ pub struct Running<'a> {
 
 /// Stops the devices from another thread, also while [`Running::run`] waits for them. Made by [`Running::stopper`].
 pub struct Stopper {
-    closers: Vec<Closer>,
+    talks: Vec<Talk>,
     stopped: Arc<AtomicBool>,
 }
 
@@ -46,7 +46,7 @@ impl Stopper {
     /// What waits returns [`StepsError::Stopped`], and so does everything after that. What the devices have kept is lost.
     pub fn stop(&self) {
         self.stopped.store(true, Ordering::SeqCst);
-        self.closers.iter().for_each(|c| c.close());
+        self.talks.iter().for_each(|t| t.close());
     }
 }
 
@@ -264,7 +264,7 @@ impl Running<'_> {
     }
 
     pub fn stopper(&self) -> Result<Stopper, Error> {
-        Ok(Stopper { closers: self.talks.iter().map(|t| t.closer()).collect::<Result<_, _>>()?, stopped: self.stopped.clone() })
+        Ok(Stopper { talks: self.talks.iter().map(|t| t.again()).collect::<Result<_, _>>()?, stopped: self.stopped.clone() })
     }
 
     /// The numbers of the processes, in the order of the devices.

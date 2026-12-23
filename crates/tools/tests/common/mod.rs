@@ -5,7 +5,7 @@
 use moonlet::{dtype::Precision, ops, Size, SystemFile};
 use moonlet_runtime::{assemble, npy, prepare, Device, Format, Reason, Tensor, Transport, Watch};
 use moonlet_split::{DeviceProgram, RunPlan};
-use moonlet_tcp::{join, Host, Run, Tcp};
+use moonlet_tcp::{Host, Run, Tcp};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -275,7 +275,7 @@ pub fn on_threads<R: Send>(programs: &[DeviceProgram], f: impl Fn(usize, &mut dy
                 f(device, &mut || {
                     Ok(match host.take() {
                         Some(h) => h.meet(run, limit)?,
-                        None => join(at, run, device, limit)?,
+                        None => Tcp::join(at, run, device, limit)?,
                     })
                 })
             })

@@ -4,7 +4,7 @@
 //! run. So only loopback addresses (`127.0.0.1`, `::1`) are accepted. Other users of the same computer can still reach them.
 //!
 //! # Finding each other
-//! Device 0 listens at an address that all devices are given ([`Host`]); the others call [`join`]. Each one says which system
+//! Device 0 listens at an address that all devices are given ([`Host`]); the others call [`Tcp::join`]. Each one says which system
 //! it runs (the fingerprint), its number, how many devices it expects, and where it listens itself. When all are there,
 //! device 0 sends the list of addresses, and the others connect to each other. If anything does not fit, or a device does not
 //! appear in time, all devices that are there get an error with the reason.
@@ -45,9 +45,10 @@ mod devices;
 mod error;
 mod stream;
 
-pub use caller::{Caller, Closer, Key, Message, Talk};
-pub use devices::{join, Host, Run, Tcp};
+pub use caller::{Caller, Key, Message, Talk};
+pub use devices::{Run, Tcp};
 pub use error::TcpError;
+pub use stream::Host;
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

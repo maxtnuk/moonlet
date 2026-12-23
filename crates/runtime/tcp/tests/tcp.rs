@@ -3,7 +3,7 @@
 use moonlet::{InstrRef, ReduceOp};
 use moonlet_runtime::{Call, Format, Tensor, Transport};
 use moonlet_split::Fingerprint;
-use moonlet_tcp::{join, Host, Run, Tcp, TcpError};
+use moonlet_tcp::{Host, Run, Tcp, TcpError};
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -38,7 +38,7 @@ fn all<T: Send>(devices: usize, f: impl Fn(usize, Tcp) -> T + Sync) -> Vec<T> {
             s.spawn(move || {
                 let net = match h {
                     Some(h) => h.meet(run(devices), LIMIT),
-                    None => join(at, run(devices), device, LIMIT),
+                    None => Tcp::join(at, run(devices), device, LIMIT),
                 };
                 f(device, net.unwrap())
             })
@@ -176,7 +176,7 @@ fn strangers_are_ignored() {
     let mut other = TcpStream::connect(at).unwrap();
     other.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
     let r = std::thread::scope(|s| {
-        let one = s.spawn(|| join(at, run(2), 1, LIMIT).map(|_| ()));
+        let one = s.spawn(|| Tcp::join(at, run(2), 1, LIMIT).map(|_| ()));
         (h.meet(run(2), LIMIT).map(|_| ()), one.join().unwrap())
     });
     assert!(matches!(r, (Ok(()), Ok(()))), "{r:?}");
@@ -188,14 +188,14 @@ fn strangers_are_ignored() {
 fn addresses_that_others_can_reach_are_refused(at: &str) {
     let at = at.parse().unwrap();
     assert!(Host::bind(at).err().unwrap().to_string().contains("not a loopback address"));
-    assert!(join(at, run(2), 1, LIMIT).err().unwrap().to_string().contains("not a loopback address"));
+    assert!(Tcp::join(at, run(2), 1, LIMIT).err().unwrap().to_string().contains("not a loopback address"));
 }
 
 #[test]
 fn devices_must_agree_on_their_number() {
     let (h, at) = host();
     let (a, b) = std::thread::scope(|s| {
-        let one = s.spawn(|| join(at, run(3), 1, LIMIT).err().unwrap());
+        let one = s.spawn(|| Tcp::join(at, run(3), 1, LIMIT).err().unwrap());
         (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
     });
     assert_eq!(a.to_string(), "device 1 expects 3 devices, here there are 2");
@@ -207,7 +207,7 @@ fn devices_must_agree_on_their_number() {
 fn a_number_that_no_other_device_can_have_is_refused(device: usize) {
     let (h, at) = host();
     let (a, b) = std::thread::scope(|s| {
-        let one = s.spawn(move || join(at, run(2), device, LIMIT).err().unwrap());
+        let one = s.spawn(move || Tcp::join(at, run(2), device, LIMIT).err().unwrap());
         (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
     });
     assert!(matches!(a, TcpError::Number { device: d, last: 1 } if d == device), "{a}");
