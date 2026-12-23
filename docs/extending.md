@@ -30,7 +30,7 @@ pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
 /// The CPU backend, with `sort` and `top_k` added.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&*c.read(0, x)?, over(c.op)?)])).expect("a new name");
     …
     all
 }
@@ -41,6 +41,8 @@ fn main() -> std::process::ExitCode {
     moonlet_device::interpret(&sort_top_k::backend())
 }
 ```
+
+`Compute` says what the device has to do with the line: `c.read(0, x)` gives the cells of the first operand that it reads, and `c.fill_padding` writes the 0 of the padded cells. `moonlet_runtime::AxisLines` finds the cells along one axis, whatever axes stand before and after it.
 
 **3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. It pads axes too: padded cells of a result must be 0, which `fill_padding` does. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](../examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
 
@@ -127,8 +129,9 @@ impl Instruction for ReduceScatter {
     /// The partial sum over the level is gone, and the axis is split over the same digits.
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         let (level, axis) = (op.level()?, op.axis("axis").ok()?);
-        let digits = partial(inputs[0], op);
-        let mut s = t.reduced(State::of(inputs[0]), level)?;
+        let x = State::of(inputs[0]);
+        let digits = x.partial_over(level);
+        let mut s = t.reduced(x, level)?;
         let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
             t.bad(Rule::OP2, format!("the input has no axis {axis}"));
             return None;
@@ -140,7 +143,7 @@ impl Instruction for ReduceScatter {
 
 impl Collective for ReduceScatter {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(partial(inputs[0], op))
+        Party::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
     fn check_topology(&self, line: &Line, t: &mut Transfer) {

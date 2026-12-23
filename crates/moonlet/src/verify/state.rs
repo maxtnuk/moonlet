@@ -85,6 +85,21 @@ impl State {
         self.axes.iter().find(|a| a.name == *name)
     }
 
+    /// The digits of `level` over which the value is a partial sum. An instruction with `group=<level>` reduces only these: if a value
+    /// has only `+chip⟨4⟩` left, `group=chip` works in groups of 4.
+    ///
+    /// ```
+    /// use moonlet::{verify::State, Name, Type};
+    ///
+    /// let y: Type = "{tok:8} f32 +chip⟨4⟩ +node".parse()?;
+    /// let digits = State::of(&y).partial_over(&Name::new("chip").unwrap());
+    /// assert_eq!(digits.iter().map(|d| d.to_string()).collect::<Vec<_>>(), ["chip⟨4⟩"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn partial_over(&self, level: &Name) -> Vec<Digit> {
+        self.partial.iter().filter(|d| d.level == *level).cloned().collect()
+    }
+
     /// All digits that split an axis.
     pub fn split(&self) -> impl Iterator<Item = &Digit> {
         self.axes.iter().flat_map(|a| &a.split)

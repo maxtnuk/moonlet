@@ -24,12 +24,6 @@ pub(super) fn all() -> Vec<Def> {
     ]
 }
 
-/// The digits of `level` over which a value is a partial sum. Only these are reduced: if a value has only `+chip⟨4⟩` left,
-/// `group=chip` works in groups of 4.
-fn partial(x: &Type, level: &Name) -> Vec<Digit> {
-    State::of(x).partial.into_iter().filter(|d| d.level == *level).collect()
-}
-
 /// The digits of `level` that split an axis.
 fn split_in(ty: &Type, axis: &Name, level: &Name) -> Vec<Digit> {
     ty.axes.iter().filter(|a| a.name == *axis).flat_map(|a| &a.split).filter(|d| d.level == *level).cloned().collect()
@@ -62,7 +56,7 @@ impl Instruction for AllReduce {
 
 impl Collective for AllReduce {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        let partial = op.level().map_or(vec![], |l| partial(inputs[0], l));
+        let partial = op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l));
         match op.stage() {
             Some((level, sets)) => Party::Stage { level, sets, partial },
             None => Party::Digits(partial),
@@ -137,7 +131,7 @@ impl Collective for AllReduce {
 
 /// The digits of `level` over which `x` is not a partial sum, if it is one over others. `None` if the level does not exist.
 fn replicated(line: &Line, x: &Type, level: &Name) -> Option<Vec<Digit>> {
-    let partial = partial(x, level);
+    let partial = State::of(x).partial_over(level);
     let parts = &line.levels().level(level)?.parts;
     let digits = parts.iter().map(|n| Digit { level: level.clone(), part: Some(*n) });
     Some(if partial.iter().any(|d| d.part.is_none()) { vec![] } else { digits.filter(|d| !partial.contains(d)).collect() })
@@ -151,7 +145,7 @@ fn parts_once(line: &Line, level: &Name, n: usize, t: &mut Transfer) {
     if n == 0 || l.parts.iter().try_fold(1usize, |a, b| a.checked_mul(*b)) != Some(n) {
         return; // SP1
     }
-    let (partial, owner) = (partial(x, level), &x.owner);
+    let (partial, owner) = (State::of(x).partial_over(level), &x.owner);
     // the index of a device on every digit, most significant first
     let index = |device: usize| {
         let mut step = n;
@@ -229,7 +223,7 @@ impl Instruction for SwitchReduce {
 
 impl Collective for SwitchReduce {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Digits(op.level().map_or(vec![], |l| partial(inputs[0], l)))
+        Party::Digits(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
     fn binaries<'a>(&self, op: &Op, levels: &'a Levels) -> Vec<&'a BinaryName> {
