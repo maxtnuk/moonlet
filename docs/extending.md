@@ -100,7 +100,7 @@ impl DType for Grouped4 {
 
 After `moonlet::dtype::register(Grouped4)`, `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` can be read, and a split that cuts a group, or a partial sum in this type, is a violation. `register` adds it for the whole program; `Instructions::dtypes_mut` adds it to one table, for the functions that end in `_with`.
 
-To compute with it, a device program also has to know how the cells become bytes and come back. That is the trait `moonlet_runtime::Codec`, with `encode`, which rounds, and `decode`; `along` is the position of the axis with the groups. `Kernels::add_codec(Grouped4, Grouped4)` adds it to a backend. Nothing else changes: a backend computes in `f64`, and the executor rounds the results. A complete codec with a shared scale is in the [tests of the runtime](../crates/runtime/runtime/tests/codec.rs).
+To compute with it, a device program also has to know how the cells become bytes and come back. That is the trait `moonlet_runtime::Codec`, with `encode`, which rounds, and `decode`; `along` is the position of the axis with the groups. `Kernels::add_codec(Grouped4, Grouped4)` adds it to a backend. Nothing else changes: a backend computes in `f64`, and the executor rounds the results. A complete one is the example [`nvfp4`](../examples/nvfp4): 4 bits for a cell, a scale for each 16 cells, and one for the whole value. What is decoded must stay the same when it is encoded again, because a value can be stored more than once.
 
 The `moonlet` command and the executables of `moonlet build` know only the standard types.
 

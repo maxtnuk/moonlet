@@ -100,7 +100,7 @@ impl DType for Grouped4 {
 
 `moonlet::dtype::register(Grouped4)` 를 부르면 `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` 을 읽을 수 있고, 묶음을 자르는 나누기와 이 형식의 부분합은 어김이 된다. `register` 는 프로그램 전체에 더하고, `Instructions::dtypes_mut` 는 표 하나에만 더한다 (이름이 `_with` 로 끝나는 함수에 준다).
 
-이 형식으로 계산하려면 칸이 어떻게 바이트가 되고 돌아오는지도 장치 프로그램이 알아야 한다. trait `moonlet_runtime::Codec` 이다. `encode` 가 반올림까지 하고 `decode` 가 되돌린다. `along` 은 묶음이 늘어선 축의 자리다. `Kernels::add_codec(Grouped4, Grouped4)` 로 backend 에 더한다. 다른 것은 바뀌지 않는다: backend 는 `f64` 로 계산하고, 반올림은 실행기가 한다. 배율을 함께 쓰는 형식의 온전한 예는 [runtime 의 시험](../../crates/runtime/runtime/tests/codec.rs) 에 있다.
+이 형식으로 계산하려면 칸이 어떻게 바이트가 되고 돌아오는지도 장치 프로그램이 알아야 한다. trait `moonlet_runtime::Codec` 이다. `encode` 가 반올림까지 하고 `decode` 가 되돌린다. `along` 은 묶음이 늘어선 축의 자리다. `Kernels::add_codec(Grouped4, Grouped4)` 로 backend 에 더한다. 다른 것은 바뀌지 않는다: backend 는 `f64` 로 계산하고, 반올림은 실행기가 한다. 온전한 예는 [`nvfp4`](../../examples/nvfp4) 다: 칸마다 4 비트, 16 칸마다 배율 하나, 값 전체에 배율 하나. `decode` 한 것은 다시 `encode` 해도 같아야 한다. 값이 여러 번 저장될 수 있기 때문이다.
 
 `moonlet` 명령과 `moonlet build` 의 실행 파일은 기본 형식만 안다.
 

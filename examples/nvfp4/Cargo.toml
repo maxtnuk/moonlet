@@ -1,0 +1,23 @@
+[package]
+name = "nvfp4"
+description = "Example: nvfp4, an element type of 4 bits with shared scales, that Moonlet itself does not have"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+moonlet = { path = "../../crates/moonlet" }
+moonlet-runtime = { path = "../../crates/runtime/runtime" }
+moonlet-cpu = { path = "../../crates/backend/cpu" }
+moonlet-device = { path = "../../crates/runtime/device" }
+
+[dev-dependencies]
+moonlet-compile = { path = "../../crates/compiler/compile" }
+moonlet-logical = { path = "../../crates/frontend/logical" }
+moonlet-split = { path = "../../crates/compiler/split" }
+test-case = "3.4.1"
+
+# not a part of the workspace around it, like a crate somewhere else
+[workspace]
