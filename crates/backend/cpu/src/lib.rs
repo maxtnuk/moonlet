@@ -13,6 +13,7 @@ mod lines;
 mod lookup;
 mod padding;
 mod plan;
+mod position;
 mod regroup;
 mod select;
 
@@ -97,6 +98,7 @@ pub fn kernels() -> Kernels {
         all.add(def("select"), Loops(select::selected, select::select)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
         all.add(def("update"), Loops(lookup::written, lookup::update)),
+        all.add_fn(def("position"), position::position),
         all.add_fn(def("pad"), padding::pad),
         all.add_fn(def("trim"), padding::trim),
     ];

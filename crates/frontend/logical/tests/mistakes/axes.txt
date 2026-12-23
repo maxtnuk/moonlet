@@ -94,6 +94,21 @@ f(x : {t}, w : {h}):
 #          ^ * needs one side to have all axes of the other. Left is {t}, right is {h}
 #          help: to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have
 
+--- the numbers of something that is no axis
+dim t:4, h:2
+f(x : {t, h}):
+  a = position(x)
+#              ^ the size of x is not known here
+#              help: write dim x:<number>, if it is an axis
+  b = position(x, t)
+#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+  c = position(silu(x))
+#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+  d = position(t, over=h)
+#     ^ position takes the name of an axis and nothing else. It is called as position(<axis>)
+  return x * position(t.h)
+#                     ^ position takes the name of an axis
+
 --- all cells with all cells, although both have an axis
 dim t:4, h:2
 f(x : {t, h}, w : {h}):

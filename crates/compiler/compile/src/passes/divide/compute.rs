@@ -198,6 +198,10 @@ fn over_parts(call: &Call, asked: &Asked) -> Option<(Name, InParts)> {
 fn results(plan: &Plan, call: &Call, asked: &Asked) -> Result<Vec<Option<Shape>>, Refusal> {
     let name = call.name;
     let first: State = match &asked.done.expected {
+        Some(Expected::Stated { axes, elem }) => {
+            let axes = axes.iter().map(|a| plan.alone(a)).collect::<Option<_>>();
+            return Ok(vec![axes.map(|axes| Shape { axes, partial: vec![], elem: elem.clone() })]);
+        }
         Some(Expected::Exact(first)) => first.clone(),
         Some(Expected::Regrouped { state, read, made }) => state.clone().regrouped(read, made, &|d| plan.count(d)).map_err(|e| {
             Refusal::new(format!("the placement does not fit {name}: {e}")).help(e.help()).divided(regrouped(plan, &call.attrs, &asked.made))

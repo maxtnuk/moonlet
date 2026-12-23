@@ -10,6 +10,7 @@ use moonlet_runtime::{block, input_name, last_uses, moved, unsupported, whole_sh
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, Values, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
+use std::ops::Range;
 
 /// How many lines of the IR a function calls. `rustc` needs more than twice the time for a function that is twice as long.
 const LINES: usize = 32;
@@ -600,6 +601,36 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         self.line(2, &format!("y.put(&{:?}, &{y}.block(&cells));", vec![0; shape.len()]));
         self.line(2, "y");
         self.line(1, "};");
+        Ok(())
+    }
+
+    /// The numbers of the cells that a device holds, counted in the whole value.
+    pub(crate) fn position(&mut self, s: &Step) -> Result<(), Error> {
+        let (_, shape) = self.site(s)?;
+        // those that are not padding, and the piece that they are a part of
+        let cells = self.cases(|d| {
+            let each = self.versions(|p, s| {
+                let c = p.compute(s, d)?;
+                let piece = c.block(c.out)?;
+                let counted = |(r, a): (&Range<usize>, &Axis)| a.size.actual().map_or(r.clone(), |n| r.start.min(n)..r.end.min(n));
+                Ok((piece.iter().zip(&c.out.axes).map(counted).collect(), piece))
+            })?;
+            let (cells, pieces): (Vec<_>, Vec<_>) = each.into_iter().unzip();
+            Ok((spans(&cells), spans(&pieces)))
+        })?;
+        let axis = &s.placed.instr.op.axis("axis")?;
+        let range = |f: &Formulas, (cells, piece): &(Vec<Span>, Vec<Span>)| Ok(format!("{}..{}", f.least(axis, &piece[0][0], &cells[0][0])?, f.least(axis, &piece[0][1], &cells[0][1])?));
+        let call = self.function(s, "Tensor", |e| {
+            // here, so that the function gets the sizes that they need
+            e.choose(1, "cells", &e.texts(cells, range)?);
+            e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&shape[0])?));
+            e.line(1, "for (y, k) in y.iter_mut().zip(cells) {");
+            e.line(2, "*y = k as f64;");
+            e.line(1, "}");
+            e.line(1, &format!("Tensor::new(vec!{}, y)", e.formulas.list(&shape)?));
+            Ok(())
+        })?;
+        self.put(s, &call);
         Ok(())
     }
 

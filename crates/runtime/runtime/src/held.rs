@@ -163,7 +163,7 @@ impl<'a> Stored<'a> {
         let first = outs.peek().ok_or(Error::Results { found: 0, expected: 1 })?;
         let aimed = self.aimed.contains_key(&first.name);
         let y = self.aimed.get(&first.name).cloned().map_or_else(|| whole(c.machine, &first.ty), Ok)?;
-        match moves(c, &held[0], &y)? {
+        match moves(c, held.first(), &y)? {
             // the result is nothing but cells of the operand
             Some(Move { from, to }) if to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, &from) => {
                 self.views.insert(&first.name, from);
@@ -279,8 +279,8 @@ fn whole(machine: &Machine, ty: &Type) -> Result<View, Error> {
 
 /// Whether a device with memory of its own can execute an instruction; if not, why.
 pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
-    let (x, y) = (whole(c.machine, &c.inputs.first().ok_or(Error::NothingRead)?.ty)?, whole(c.machine, c.out)?);
-    match moves(c, &x, &y)? {
+    let x = c.inputs.first().map(|v| whole(c.machine, &v.ty)).transpose()?;
+    match moves(c, x.as_ref(), &whole(c.machine, c.out)?)? {
         Some(_) => Ok(()),
         None => {
             c.inputs.iter().enumerate().try_for_each(|(k, v)| operand(c, k, &whole(c.machine, &v.ty)?).map(drop))?;
@@ -502,6 +502,16 @@ mod tests {
         let asked = |k: usize| supports(&Diary::default(), &Compute::new(&p, &p.steps[k], 0).unwrap());
         assert!(asked(1).is_ok());
         assert_eq!(asked(2).unwrap_err().to_string(), "nothing is supported");
+    }
+
+    /// There is no operand whose cells could be moved, so the device computes it. Only padding is no work for it here either.
+    #[test]
+    fn an_instruction_that_reads_nothing() {
+        let line = |size: &str| format!("  chip:e1: position axis=a → y : {{a:{size}/chip}} i32");
+        let p = program(&line("3▹4"));
+        assert!(supports(&Diary { able: true, ..Diary::default() }, &Compute::new(&p, &p.steps[0], 1).unwrap()).is_ok());
+        assert_eq!(run(&Diary { strided: true, ..Diary::default() }, &line("3▹4")), ("make #0, run  → #0, write #0".to_string(), vec![1.0, 0.0]));
+        assert_eq!(run(&Diary::default(), &line("1▹2")), ("make #0, write #0".to_string(), vec![0.0]));
     }
 
     #[test]

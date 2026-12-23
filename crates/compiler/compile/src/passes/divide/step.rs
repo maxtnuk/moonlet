@@ -69,6 +69,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
     Ok(match c {
         Compute::Contract { left, right, over } => ("matmul", vec![left, right], vec![Attr::Axes(over.iter().filter_map(|a| Name::new(a)).collect())]),
         Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![a, b], vec![]),
+        Compute::Position { axis } => ("position", vec![], vec![Attr::Axis(name(axis)?)]),
         Compute::Add(a, b) => ("add", vec![a, b], vec![]),
         Compute::Lookup { table, axis, ids } => ("lookup", vec![table, ids], vec![axis_of(axis)]),
         Compute::Update { table, axis, ids, value } => ("update", vec![table, ids, value], vec![axis_of(axis)]),
@@ -104,6 +105,7 @@ mod tests {
     #[test_case("x *[h] w", "matmul", &["x", "w"]; "product")]
     #[test_case("x * w", "mul", &["x", "w"]; "product of cells")]
     #[test_case("outer(w, u)", "mul", &["w", "u"]; "product of all cells")]
+    #[test_case("position(t)", "position", &[]; "the numbers of an axis")]
     #[test_case("x + w", "add", &["x", "w"]; "sum")]
     #[test_case("rename(x, h -> k)", "rename", &["x"]; "rename")]
     #[test_case("softmax(x, over=h)", "softmax", &["x"]; "a function")]

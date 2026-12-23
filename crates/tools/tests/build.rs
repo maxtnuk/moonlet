@@ -120,6 +120,12 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c)
 ";
 
+/// The numbers of an axis that is padded, of which a device can have only padding, and of one that nothing divides.
+const POSITIONS: &str = "f(x : {t:5, h:4}):
+  p = convert(position(t), to=f32)
+  return x * p + outer(p, convert(position(h), to=f32))
+";
+
 /// Sums over `h`, which is padded, after instructions that make something else than 0 out of 0.
 const SUMS: &str = "f(x : {t:4, h:5}):
   a = softmax(x, over=t)
@@ -268,6 +274,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
+        compiled("positions", POSITIONS, "  node,chip: t\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
     ];
     cases[2..4].iter().for_each(|c| put_ids(c, &[3, 4], &ROWS));
@@ -280,7 +287,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

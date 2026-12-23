@@ -61,6 +61,13 @@ impl<'a> Checker<'a> {
                 return;
             }
             None => None,
+            Some(Expected::Stated { axes, elem }) => {
+                let same = got.axes.iter().map(|a| &a.name).eq(&axes) && ins.out.ty.elem == elem && got.partial.is_empty();
+                if !same {
+                    self.bad(i, rule, format!("the output must be {{{}}} {elem}, split and padded in any way but no partial sum, found {}", join(&axes), ins.out.ty));
+                }
+                return;
+            }
             Some(Expected::Exact(want)) => {
                 self.shape(i, rule, &want, &got);
                 Some(want)

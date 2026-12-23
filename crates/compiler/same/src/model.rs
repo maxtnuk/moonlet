@@ -53,8 +53,11 @@ struct Reader<'a, 'b> {
     named: HashMap<String, Id>,
 }
 
+/// The instruction of an expression that is an input.
+pub(crate) const INPUT: &str = "input";
+
 pub(crate) fn input(name: &str, elem: String) -> Expr {
-    Expr { op: "input".into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
+    Expr { op: INPUT.into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
 }
 
 /// One entry of an axis. The entry of a layer is this too, whoever takes it.
@@ -115,6 +118,11 @@ impl<'a> Reader<'a, '_> {
         let (op, attrs, reads) = match &s.compute {
             Compute::Contract { left, right, over } => ("matmul", over.clone(), vec![one(left)?, one(right)?]),
             Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![], vec![one(a)?, one(b)?]),
+            Compute::Position { axis } => {
+                let bound = || self.flat.bounds.iter().find(|(a, _)| a == axis).map(|(_, n)| format!("..{n}"));
+                let size = s.outputs[0].axes[0].1.map(|n| n.to_string()).or_else(bound).ok_or_else(|| unknown(s, "a size that is not known"))?;
+                ("position", vec![format!("axis={axis}"), format!("size={size}")], vec![])
+            }
             Compute::Add(a, b) => ("add", vec![], vec![one(a)?, one(b)?]),
             Compute::Op { def, inputs, attrs } => {
                 let attrs = def.attributes().zip(attrs).map(|((k, _), a)| format!("{k}={a}")).collect();

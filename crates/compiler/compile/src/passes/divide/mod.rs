@@ -37,7 +37,7 @@
 //!
 //! # What is not decided here
 //!
-//! - How the inputs are divided: the placement says it, and [`crate::bind`] reads that.
+//! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it, and [`crate::bind`] reads that.
 //! - Which devices have a value of a layer: `locate`.
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
@@ -54,7 +54,7 @@ use crate::pass::{Context, Outcome};
 use crate::passes::blame::lines;
 use crate::passes::divided::{Body, Divided, Extent, Gathering, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
-use crate::placement::plan::{AxisInfo, Plan, ValueInfo};
+use crate::placement::plan::{AxisInfo, Division, Plan, ValueInfo};
 use crate::table::{AxisId, FunctionId, Table, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
@@ -251,14 +251,20 @@ impl<'a> Divider<'a> {
     }
 }
 
+fn extent(axis: AxisId, how: Option<&Division>) -> Extent {
+    how.map_or(Extent { axis, digits: vec![], padded: None }, |d| Extent { axis, digits: d.digits.clone(), padded: d.padded })
+}
+
 impl Plan {
     /// What the placement says about an input.
     fn input(&self, v: &ValueInfo) -> Shape {
-        let axis = |a: &AxisId| match self.division(v, *a) {
-            Some(d) => Extent { axis: *a, digits: d.digits.clone(), padded: d.padded },
-            None => Extent { axis: *a, digits: vec![], padded: None },
-        };
-        Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![], elem: v.elem.clone() }
+        Shape { axes: v.axes.iter().map(|a| extent(*a, self.division(v, *a))).collect(), partial: vec![], elem: v.elem.clone() }
+    }
+
+    /// What it says about an axis of a value that is computed from nothing: the same as for the inputs that have no line of their own.
+    fn alone(&self, axis: &Name) -> Option<Extent> {
+        let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
+        Some(extent(a, self.axes[a].division.as_ref()))
     }
 }
 
@@ -275,6 +281,17 @@ mod tests {
         assert_eq!(of(0), shape(vec![extent(&p, "t", &[], None), h.clone()]));
         // and only w is divided over the nodes
         assert_eq!(of(1), shape(vec![extent(&p, "t", &[0], None), h]));
+    }
+
+    /// As the inputs without a line of their own are divided, and with the same padding.
+    #[test]
+    fn what_a_device_has_of_a_value_made_from_nothing() {
+        let p = plan(&context(2, 4, "  chip: h\n  node: w.t"), "f(x : {t:8, h:7}, w : {t, h}):\n  return x + w\n");
+        let of = |a: &str| p.alone(&Name::new(a).unwrap());
+        assert_eq!(of("h"), Some(extent(&p, "h", &[1], Some(8))));
+        // only in w, and nowhere else
+        assert_eq!(of("t"), Some(extent(&p, "t", &[], None)));
+        assert_eq!(of("k"), None);
     }
 
     #[test]

@@ -13,9 +13,10 @@ pub(crate) struct Move {
     pub to: View,
 }
 
-/// What an instruction moves, or `None` if a device has to compute it. `x` is all that this device has of the first operand, and `y`
-/// all of the result.
-pub(crate) fn moves(c: &Compute, x: &View, y: &View) -> Result<Option<Move>, Error> {
+/// What an instruction moves, or `None` if a device has to compute it. `x` is all that this device has of the first operand, if there is
+/// one, and `y` all of the result.
+pub(crate) fn moves(c: &Compute, x: Option<&View>, y: &View) -> Result<Option<Move>, Error> {
+    let Some(x) = x else { return Ok(None) };
     let name = c.op.mnemonic();
     if !ops::find(name).is_some_and(|def| &def == c.op.def()) {
         return Ok(None); // a file can define another instruction with the name of a standard one

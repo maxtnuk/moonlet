@@ -10,13 +10,31 @@ from helpers import fails, text_of
 from models import Mlp
 
 from moonlet import _native, ops
-from moonlet.dtypes import i32
-from moonlet.ops import dot, flatten, outer, put, rename, rmsnorm, silu, softmax, sort, top_k, unflatten
+from moonlet.dtypes import f32, i32
+from moonlet.ops import (
+    convert,
+    cos,
+    dot,
+    exp,
+    flatten,
+    outer,
+    position,
+    put,
+    rename,
+    rmsnorm,
+    rotate_half,
+    silu,
+    sin,
+    softmax,
+    sort,
+    top_k,
+    unflatten,
+)
 
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"convert", "dot", "outer", "flatten", "unflatten", "rename", "take", "put"}
+GRAMMAR = {"convert", "dot", "outer", "position", "flatten", "unflatten", "rename", "take", "put"}
 
 
 def test_same_names():
@@ -148,6 +166,20 @@ def angles[tok, hidden](pos: {tok}, freq: {hidden}):
 
 def test_outer():
     assert "return outer(pos, freq)" in text_of(angles)
+
+
+def rope[tok, hd, r, j](x: {tok, hd}, *, step: float):
+    y = unflatten(x, hd, to=(r, j), sizes=(2, ...))
+    z = unflatten(rotate_half(x, axis=hd), hd, to=(r, j), sizes=(2, ...))
+    freq = exp(convert(position(j), to=f32) * -step)
+    angle = outer(convert(position(tok), to=f32), freq)
+    return flatten(y * cos(angle) + z * sin(angle), (r, j), to=hd)
+
+
+def test_positions():
+    text = text_of(rope, {"tok": 4, "hd": 8}, step=math.log(10000) / 4)
+    assert "freq = exp(convert(position(j), to=f32) * -2.302585092994046)" in text
+    assert "angle = outer(convert(position(tok), to=f32), freq)" in text
 
 
 def numbers[tok, hidden](x: {tok, hidden}, *, size: int):

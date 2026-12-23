@@ -375,10 +375,16 @@ fn value(known: &DTypes, i: &mut &str) -> Res<Value> {
 fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op, ErrMode<Fail>> {
     move |i: &mut &'a str| {
         let at = *i;
-        let (word, _) = (name("instruction"), text(" ")).parse_next(i)?;
+        let word = name("instruction").parse_next(i)?;
+        let rest = *i;
+        text(" ").parse_next(i)?;
         let of_file = || file.iter().find(|d| d.name() == word.as_str()).map(|d| Def::from(d.clone()));
         match known.find(word.as_str()).or_else(of_file) {
-            Some(def) => fields(def, i),
+            Some(def) => {
+                *i = rest;
+                text(def.syntax().gap()).parse_next(i)?;
+                fields(def, i)
+            }
             None => refuse(at, Rule::F2, OpError::Unknown { name: word.as_str().to_string() }),
         }
     }

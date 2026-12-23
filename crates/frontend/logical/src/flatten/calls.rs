@@ -21,8 +21,11 @@ impl<'a> Checker<'a> {
             let inner = self.inside(&callee, args, base + "_", sc)?;
             return self.body(g, w.body, inner, wish);
         }
-        if self.is_outer(name) {
+        if self.built_in(name, "outer") {
             return self.outer(name, args, named, w).map(|v| vec![v]);
+        }
+        if self.built_in(name, "position") {
+            return self.position(name, args, named, w).map(|v| vec![v]);
         }
         let Some(def) = self.operations.get(name.as_str()).cloned() else { return Err(self.no_operation(name, sc)) };
         self.operation(name, def, args, named, w)

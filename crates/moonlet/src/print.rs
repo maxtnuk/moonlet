@@ -156,7 +156,7 @@ impl Display for OperandAxis {
 impl Display for Op {
     fn fmt(&self, f: &mut Formatter) -> Result {
         let s = self.def().syntax();
-        write!(f, "{} ", s.name)?;
+        write!(f, "{}{}", s.name, s.gap())?;
         for (i, x) in self.operands().iter().enumerate() {
             f.write_str(if i > 0 { ", " } else { "" })?;
             if s.bare { write!(f, "{}", x.value)? } else { write!(f, "{x}")? }

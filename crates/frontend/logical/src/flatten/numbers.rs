@@ -175,6 +175,7 @@ mod tests {
     #[test_case("size", "x * size(x)"; "size")]
     #[test_case("sqrt", "x * sqrt(x)"; "sqrt")]
     #[test_case("outer", "x * outer(x)"; "outer")]
+    #[test_case("position", "x * position(x)"; "position")]
     fn a_function_of_the_file(name: &str, text: &str) {
         let text = format!("dim t:8\n\n{name}(t):\n  return silu(t)\n\nf(x : {{t}}):\n  return {text}\n");
         let flat = flatten(&File::parse(&text).unwrap(), Options::default()).unwrap().0.to_string();

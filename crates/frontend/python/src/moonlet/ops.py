@@ -22,6 +22,7 @@ __all__ = [
     "flatten",
     "op",
     "outer",
+    "position",
     "put",
     "rename",
     "rmsnorm",
@@ -81,6 +82,11 @@ def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
 def outer(a: Tensor, b: Tensor) -> Tensor:
     """Multiplies each cell of `a` with each of `b`. They have no axis in common, and the result has the axes of both."""
     not_run("outer")
+
+
+def position(axis: Any) -> Tensor:
+    """The number of each entry of an axis, from 0, as `i32`: `convert(position(tok), to=f32)`."""
+    not_run("position")
 
 
 def silu(x: Tensor) -> Tensor:
@@ -175,6 +181,25 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 ALL: dict[Callable[..., Any], str] = {
     f: f.__name__
-    for f in (dot, outer, silu, exp, cos, sin, softmax, rmsnorm, rotate_half, sort, top_k, convert, rename, unflatten, flatten, take, put)
+    for f in (
+        dot,
+        outer,
+        position,
+        silu,
+        exp,
+        cos,
+        sin,
+        softmax,
+        rmsnorm,
+        rotate_half,
+        sort,
+        top_k,
+        convert,
+        rename,
+        unflatten,
+        flatten,
+        take,
+        put,
+    )
 }
 """Every operation, by function."""

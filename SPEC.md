@@ -46,6 +46,7 @@ The core instructions:
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
+| leaf | `position axis=<axis>`: the number of each entry of the axis, from 0. It reads nothing |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
@@ -397,6 +398,7 @@ The definition cannot say these things: PM3 and SL1; that the line says the elem
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
 | lookup axis=a | a is an axis of the table and not of the ids; an axis that both have has the same size and split in both; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | update axis=a | a is an axis of the table, and neither of the ids nor of x. x has the axes of the ids and the remaining axes of the table; an axis that several have has the same size and split in all of them. An axis that only the ids and x have is not split; the element type of the ids is one of whole numbers | the type of the table. **A digit that splits a stays**: a device writes the rows that it holds, and so it has to know all ids and all of x along their own axes | UD1 UD2 UD3 | T |
+| position axis=a | — | an `i32` with only the axis a, and no `+`. How a is split and padded is what the output type says, as for `load` | PO1 | T |
 | rmsnorm_apply x, ss over=a eps= | type of ss = x without a; ss has no `+` (O3) | same as x | RA1 RA2 | T |
 | pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m`, or `..n▹×k`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
 | padding, in every type and in `pad` | the cells are 0, the identity of the sum. Nothing is written for it, and a text with a number, such as `18{1}` or `value=1`, cannot be read | — | PD3 | T |
@@ -416,6 +418,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | silu | x / (1 + exp(−x)) |
 | exp, cos, sin | eˣ, and the cosine and sine of x in radians. The last digit of an `f64` can differ between backends |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
+| position axis=a | the number of the cell along a, counted from 0 **in the whole value**: with 8 cells on 2 devices, the second one has 4, 5, 6 and 7 |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a eps=e | x / √(ss / n + e), where n is the size of the whole a in the type of x, without padding |
@@ -556,6 +559,7 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 |---|---|
 | load | what the line says |
 | convert | what the line says. Its operand can have any |
+| position | `i32` |
 | rename, select, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
 | unflatten, flatten | that of the input. If the groups are along an axis that is taken apart or put together, they are along the one that counts least afterwards, and that must hold whole groups (DT3) |
 | lookup, update | as for the others below, but the ids do not count |
@@ -691,7 +695,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 24 programs without mistakes; they cover all 30 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 25 programs without mistakes; they cover all 31 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

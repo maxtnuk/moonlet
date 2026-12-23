@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -128,6 +128,7 @@ impl Store for Memory<'_> {
                 let (n, x) = (axes.last().unwrap().size, over(0, &axes)?);
                 (0..y.cells()).map(|k| x[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x * x)).collect()
             }
+            "position" => c.block(c.out)?[0].clone().take(y.cells()).map(|k| k as f64).collect(),
             "mul" => zip(|a, b| a * b)?,
             "add" => zip(|a, b| a + b)?,
             "sub" => zip(|a, b| a - b)?,

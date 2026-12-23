@@ -3,7 +3,7 @@
 use crate::expr::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{InParts, Instructions, Kind, Regroup};
-use moonlet::{Attr, InstrRef, Op, Placed, ValueName};
+use moonlet::{Attr, Instr, InstrRef, Op, Placed, Size, ValueName};
 use std::collections::HashMap;
 
 /// What only moves pieces, or adds them up: the whole value stays the same.
@@ -40,7 +40,7 @@ impl Lines {
             }
             Kind::Compute => {
                 let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
-                let attrs = attrs(&i.op).ok_or_else(|| unknown("a rename with a condition".into()))?;
+                let attrs = attrs(i).ok_or_else(|| unknown("a rename with a condition".into()))?;
                 for (result, o) in i.outs().enumerate() {
                     let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.ty.elem.to_string() };
                     let e = self.in_one(exprs, &i.op, &e).unwrap_or(e);
@@ -62,9 +62,21 @@ impl Lines {
     }
 }
 
+/// Without the padding, as [`crate::model`] writes it.
+fn size(s: Size) -> Option<String> {
+    match s {
+        Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n.to_string()),
+        Size::UpTo(max) | Size::PaddedUpTo { max, .. } => Some(format!("..{max}")),
+        Size::Unknown => None,
+    }
+}
+
 /// The attributes as [`crate::model`] writes them. `None` for a rename with a condition.
-fn attrs(op: &Op) -> Option<Vec<String>> {
+fn attrs(i: &Instr) -> Option<Vec<String>> {
+    let op = &i.op;
     Some(match op.attrs() {
+        // nothing that it reads has the size
+        [axis] if op.mnemonic() == "position" => vec![format!("axis={axis}"), format!("size={}", size(i.out.ty.axes.first()?.size)?)],
         [Attr::Axes(over)] if op.mnemonic() == "matmul" => text(over),
         [Attr::Axis(axis)] if ["lookup", "update"].contains(&op.mnemonic()) => vec![axis.to_string()],
         [Attr::Renaming { range: Some(_), .. }] => return None,

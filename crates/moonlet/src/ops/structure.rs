@@ -1,6 +1,8 @@
-//! `load`, `send`, `move` and `loop`. [`Kind`] says why they are not like the others.
+//! `load`, `send`, `move` and `loop`, of which [`Kind`] says why they are not like the others. And `position`, the only instruction that
+//! computes something from nothing.
 
-use super::{Attr, AttrKind, Def, Instruction, Kind, Op, Syntax};
+use super::{Attr, AttrKind, Def, ForTools, Instruction, Kind, Muls, Op, Syntax};
+use crate::dtype;
 use crate::types::{Type, ValueName};
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Transfer};
@@ -9,6 +11,7 @@ struct Load(Syntax);
 struct Send(Syntax);
 struct Move(Syntax);
 struct Loop(Syntax);
+struct Position(Syntax);
 
 pub(super) fn all() -> Vec<Def> {
     let tail = |s| Syntax { tail: " ← ext", ..s };
@@ -17,6 +20,7 @@ pub(super) fn all() -> Vec<Def> {
         Send(Syntax::names("send", 1).attr("", AttrKind::Hops)).into(),
         Move(Syntax::names("move", 1).attr("from", AttrKind::Program)).into(),
         Loop(Syntax::names("loop", 0).attr("", AttrKind::Rounds).attr("carry", AttrKind::Carry)).into(),
+        Position(Syntax::names("position", 0).attr("axis", AttrKind::Axis)).into(),
     ]
 }
 
@@ -118,5 +122,29 @@ impl Instruction for Loop {
 
     fn output_rule(&self) -> Rule {
         Rule::LP4
+    }
+}
+
+/// The number of each cell along an axis, counted in the whole value and not in the piece of a device. That is why it needs an instruction:
+/// every other one computes the same whatever piece it is given.
+impl Instruction for Position {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+
+    fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+        Kind::Compute
+    }
+
+    fn transfer(&self, op: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+        Some(Expected::Stated { axes: vec![op.axis("axis").ok()?.clone()], elem: dtype::i32() })
+    }
+
+    fn output_rule(&self) -> Rule {
+        Rule::PO1
+    }
+
+    fn for_tools(&self) -> ForTools {
+        ForTools { muls: Muls::None, exact: true, ..ForTools::default() }
     }
 }

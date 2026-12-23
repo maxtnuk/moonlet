@@ -214,6 +214,11 @@ impl Syntax {
         self.name
     }
 
+    /// What is between the name and the rest. An attribute that comes first, as in `position axis=tok`, brings its own space.
+    pub(crate) fn gap(&self) -> &'static str {
+        if self.operands == 0 && self.attrs.first().is_some_and(|a| a.text.starts_with(' ')) { "" } else { " " }
+    }
+
     /// Why this cannot be a new instruction, if so.
     pub(crate) fn refused(&self) -> Option<DefinitionError> {
         let name = self.name;
@@ -236,7 +241,7 @@ impl Syntax {
 impl fmt::Display for Syntax {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let value = if self.bare { "<value>" } else { "<value>[<axes>]" };
-        write!(f, "{} {}{}", self.name, vec![value; self.operands].join(", "), self.tail)?;
+        write!(f, "{}{}{}{}", self.name, self.gap(), vec![value; self.operands].join(", "), self.tail)?;
         self.attrs.iter().try_for_each(|a| write!(f, "{}<{}>", a.text, format!("{:?}", a.kind).to_lowercase()))
     }
 }

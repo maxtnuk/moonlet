@@ -36,6 +36,9 @@ use test_case::test_case;
 #[test_case("cache-kv", "UD1", &[change("chip:e1", "axis=ctx", "axis=tok")]; "update along an axis that the table does not have")]
 #[test_case("cache-kv", "UD2", &[change("chip:e1", "{ctx:6/node, kv:4/chip, hd:2} f64", "{ctx:6, kv:4/chip, hd:2} f64 ^node")]; "update puts the rows of all devices together")]
 #[test_case("cache-kv", "UD3", &[change("chip:ld2", "i32", "f64")]; "numbers of rows to write that are not whole")]
+#[test_case("position", "PO1", &[change("chip:e1", "i32", "i64")]; "position in another element type")]
+#[test_case("position", "PO1", &[change("chip:e1", "axis=tok", "axis=h")]; "position of another axis than the result has")]
+#[test_case("position", "PO1", &[change("chip:e1", "{tok:7▹8/chip} i32", "{tok:7} i32 +chip")]; "position is no partial sum")]
 #[test_case("norm-pad", "OP2", &[change("chip:e1", "+node", "^node")]; "sumsq over a split axis gives no partial sum")]
 #[test_case("norm-pad", "RA1", &[
     change("chip:e2", "xn.ss[tok]", "x[tok, hidden]"),
