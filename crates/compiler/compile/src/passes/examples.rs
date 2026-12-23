@@ -39,6 +39,7 @@ fn shows(text: &str, block: &str) -> bool {
 }
 
 #[test_case(OVERVIEW, &["flatten", "divide", "lower"]; "overview")]
+#[test_case(include_str!("conditions.rs"), &["flatten", "conditions"]; "conditions")]
 #[test_case(include_str!("divide/mod.rs"), &["flatten", "divide"]; "divide")]
 #[test_case(include_str!("locate.rs"), &["divide", "locate"]; "locate")]
 #[test_case(include_str!("loops.rs"), &["locate", "loops"]; "loops")]
@@ -66,6 +67,7 @@ fn tables() {
 }
 
 /// Every pass says the same things in the same order.
+#[test_case(include_str!("conditions.rs"); "conditions")]
 #[test_case(include_str!("divide/mod.rs"); "divide")]
 #[test_case(include_str!("locate.rs"); "locate")]
 #[test_case(include_str!("loops.rs"); "loops")]

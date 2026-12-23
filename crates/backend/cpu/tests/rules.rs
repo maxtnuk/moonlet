@@ -86,6 +86,16 @@ fn update() {
     assert!(all.iter().all(|t| matches!(t.outcome, Outcome::Same | Outcome::Refused(_))), "{all:?}");
 }
 
+#[test_case("causal_inf"; "with -∞")]
+#[test_case("causal_zero"; "with 0")]
+fn causal(name: &str) {
+    let op: Op = format!("{name} s[head, tok, t], pos[tok], n[t]").parse().unwrap();
+    let count = |n: usize| Tensor::new(vec![n], (0..n).map(|k| k as f64).collect());
+    let inputs = [("{head:2, tok:5, t:5} f64", random(&[2, 5, 5], 1)), ("{tok:5} i32", count(5)), ("{t:5} i32", count(5))];
+    let all = check_rules(&op, &inputs.map(|(ty, x)| (ty.parse().unwrap(), x)), &Cpu).unwrap();
+    assert!(["head", "tok", "t"].iter().all(|a| all.iter().any(|t| t.axis.as_str() == *a)) && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
+}
+
 #[test]
 fn pad() {
     let all = tried("pad x axis=hidden 6→8", &["{tok:4, hidden:6} f64"], &Cpu).unwrap();

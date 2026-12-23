@@ -28,7 +28,7 @@ struct Readme;
 /// The loops of every instruction on one device, or why it is not possible. `moonlet-codegen` writes its source from them, so that both add in
 /// the same order.
 pub mod loops {
-    pub use crate::cells::{contracted, one, renamed, two};
+    pub use crate::cells::{contracted, one, renamed, three, two};
     pub use crate::lines::{applied, halves, over, summed, Applied, Lines};
     pub use crate::lookup::{rows, written, Lookup, Update};
     pub use crate::plan::{Loop, Plan};
@@ -87,6 +87,8 @@ pub fn kernels() -> Kernels {
         all.add(def("exp"), Loops(cells::one, cells::exp)),
         all.add(def("cos"), Loops(cells::one, cells::cos)),
         all.add(def("sin"), Loops(cells::one, cells::sin)),
+        all.add(def("causal_inf"), Loops(cells::three, cells::causal_inf)),
+        all.add(def("causal_zero"), Loops(cells::three, cells::causal_zero)),
         all.add(def("silu"), Loops(cells::one, cells::silu)),
         all.add(def("softmax"), Loops(lines::over, lines::softmax)),
         all.add(def("rmsnorm"), Loops(lines::normed, lines::rmsnorm)),

@@ -1,0 +1,24 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load q ← ext → q : {tok:6/chip, h:4} f64
+  chip:ld2: load k ← ext → k : {tok:6/chip, h:4} f64
+  chip:e1: rename k[tok/chip, h] tok→t → s_t : {t:6/chip, h:4} f64  after(chip:ld2)
+  nvswitch:ag1: all_gather s_t group=chip axis=t order=[0 1] → s_t.whole1 : {t:6, h:4} f64 ^  after(chip:e1)
+  chip:m1: matmul q[tok/chip, h], s_t.whole1[t, h] contract=h → s : {tok:6/chip, t:6} f64  after(chip:ld1, nvswitch:ag1)
+  chip:e2: position axis=tok → tok_position : {tok:6/chip} i32
+  chip:e3: position axis=t → t_position : {t:6} i32 ^
+  chip:e4: causal_inf s[tok/chip, t], tok_position[tok/chip], t_position[t] → s_causal : {tok:6/chip, t:6} f64  after(chip:m1, chip:e2, chip:e3)
+  chip:e5: softmax s_causal[tok/chip, t] over=t → softmax : {tok:6/chip, t:6} f64  after(chip:e4)
+  chip:e6: rename k[tok/chip, h] tok→t → t : {t:6/chip, h:4} f64  after(chip:ld2)
+  nvswitch:ag2: all_gather t group=chip axis=t order=[0 1] → t.whole1 : {t:6, h:4} f64 ^  after(chip:e6)
+  chip:m2: matmul softmax[tok/chip, t], t.whole1[t, h] contract=t → dot : {tok:6/chip, h:4} f64  after(chip:e5, nvswitch:ag2)
+  chip:e7: rename k[tok/chip, h] tok→t → t_2 : {t:6/chip, h:4} f64  after(chip:ld2)
+  nvswitch:ag3: all_gather t_2 group=chip axis=t order=[0 1] → t_2.whole1 : {t:6, h:4} f64 ^  after(chip:e7)
+  chip:e8: causal_zero s[tok/chip, t], tok_position[tok/chip], t_position[t] → s_causal_2 : {tok:6/chip, t:6} f64  after(chip:m1, chip:e2, chip:e3)
+  chip:m3: matmul s_causal_2[tok/chip, t], t_2.whole1[t, h] contract=t → dot_2 : {tok:6/chip, h:4} f64  after(chip:e8, nvswitch:ag3)
+  chip:e9: add dot[tok/chip, h], dot_2[tok/chip, h] → f.s : {tok:6/chip, h:4} f64  after(chip:m2, chip:m3)
+  nvswitch:ag4: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:6, h:4} f64 ^  after(chip:e9)
+  return f

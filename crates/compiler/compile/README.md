@@ -176,13 +176,14 @@ Each round loads its own weights. Written out again, which `moonlet split` does 
 ```console
 $ moonlet compile --list-passes
 flatten: logical file → logical IR
+conditions: logical IR → logical IR
 divide: logical IR → divided IR
 locate: divided IR → divided IR
 loops: divided IR → divided IR
 lower: divided IR → system IR
 ```
 
-`divide` says what every device has of each value. `locate` says which devices have it if the layers are divided, and what they send. `loops` says which layers become a loop. `lower` writes the instructions. The comment at the top of each [pass](src/passes) has an example of the program before and after it.
+`conditions` writes the `where` of a `rename` as instructions. `divide` says what every device has of each value. `locate` says which devices have it if the layers are divided, and what they send. `loops` says which layers become a loop. `lower` writes the instructions. The comment at the top of each [pass](src/passes) has an example of the program before and after it.
 
 `--print-after <pass>` or `--print-after all` shows the program on the way, on standard error. `--stop-after <pass>` gives it as the result. `--times` says how long each pass takes. `--threads <n>` never changes the result, not a byte.
 

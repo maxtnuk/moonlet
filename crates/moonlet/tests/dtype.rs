@@ -190,6 +190,17 @@ fn the_format_of_a_lookup_is_that_of_the_table() {
     rule(&lookup("bf16", "i64", "bf16"), &lookup("bf16", "f64", "bf16"), "LK3", "must be one of whole numbers, such as i32, but i is f64");
 }
 
+/// The numbers of entries do not decide either.
+#[test]
+fn the_format_of_filled_cells_is_that_of_the_others() {
+    let fill = |name: &str, s: &str, pos: &str, t: &str| format!("  chip:ld1: load s ← ext → s : {{a:3, b:4}} {s} ^\n  chip:ld2: load p ← ext → p : {{a:3}} {pos} ^\n  chip:ld3: load n ← ext → n : {{b:4}} {t} ^\n  chip:e1: {name} s[a, b], p[a], n[b] → y : {{a:3, b:4}} {s} ^  after(chip:ld1, chip:ld2, chip:ld3)\n");
+    for name in ["causal_inf", "causal_zero"] {
+        rule(&fill(name, "bf16", "i32", "i64"), &fill(name, "bf16", "f32", "i32"), "DT5", "pos has numbers of entries, so its element type must be one of whole numbers");
+        rule(&fill(name, "f64", "i32", "i32"), &fill(name, "f64", "i32", "f64"), "DT5", "t has numbers of entries");
+    }
+    rule(&fill("causal_zero", "i32", "i32", "i32"), &fill("causal_inf", "i32", "i32", "i32"), "DT5", "causal_inf writes −∞, which i32 does not have");
+}
+
 /// Both the table and what is written into it decide.
 #[test]
 fn the_format_of_an_update_is_that_of_the_table_and_of_the_value() {

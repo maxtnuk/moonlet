@@ -4,7 +4,7 @@ use crate::emit::Emit;
 use crate::Error;
 use moonlet::ops::{self, Def};
 use moonlet::{DType, Op, Type};
-use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two, written};
+use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, three, two, written};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
 use moonlet_split::Step;
@@ -76,6 +76,8 @@ impl Emitters {
         add(&mut computed, "exp", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.exp();")));
         add(&mut computed, "cos", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.cos();")));
         add(&mut computed, "sin", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sin();")));
+        add(&mut computed, "causal_inf", Writer::Own(|c| three(c).map(drop), |e, s| e.cells(s, three, "{y} = if {c} <= {b} { {a} } else { f64::NEG_INFINITY };")));
+        add(&mut computed, "causal_zero", Writer::Own(|c| three(c).map(drop), |e, s| e.cells(s, three, "{y} = if {c} <= {b} { {a} } else { 0.0 };")));
         add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
         add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));
         add(&mut computed, "copy", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));

@@ -60,6 +60,9 @@ pub struct Difference {
 pub enum Unclear {
     #[error("the model has no function {name}")]
     NoFunction { name: String },
+    /// The condition of a rename for which there are no instructions.
+    #[error("{what}")]
+    Condition { what: String },
     #[error("{at}: {what} is not known to this comparison")]
     Unknown { at: String, what: String },
     /// Its definition says what becomes of the axes, and nothing about the values.
@@ -103,7 +106,9 @@ fn indented(text: &str) -> String {
 /// taken for the value of the model that has the same name, and the answer says what the model computes there.
 pub fn same(model: &Flat, function: &str, system: &System, known: &Instructions, trust: &[&str]) -> Result<Answer, Unclear> {
     let mut exprs = Exprs::default();
-    let model = model::read(&mut exprs, model, function)?;
+    // the compiler writes conditions with the same function
+    let model = model.without_conditions().map_err(|all| Unclear::Condition { what: all.first().map_or(String::new(), |p| p.message.clone()) })?;
+    let model = model::read(&mut exprs, &model, function)?;
     system::compare(&mut exprs, &model, &system.clone().unroll()?, known, trust)
 }
 

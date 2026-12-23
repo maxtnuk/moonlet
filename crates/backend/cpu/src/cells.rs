@@ -1,4 +1,4 @@
-//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `silu`, `exp`, `cos`, `sin` and `rename`.
+//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `silu`, `exp`, `cos`, `sin`, `causal_inf`, `causal_zero` and `rename`.
 
 use crate::plan::{axes, reads, Plan};
 use crate::PlanError;
@@ -37,6 +37,23 @@ pub(crate) fn sub(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
 
 pub(crate) fn div(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[a, b, k]| y[k] = x[0][a] / x[1][b]);
+}
+
+/// The loops of `causal_inf` and `causal_zero`.
+pub fn three(c: &Compute) -> Result<Plan<4>, PlanError> {
+    Plan::new([reads(c, 0)?, reads(c, 1)?, reads(c, 2)?, axes(c, c.out)?], &[])
+}
+
+fn causal(p: &Plan<4>, x: &[&[f64]], y: &mut [f64], outside: f64) {
+    p.each(|[s, pos, t, k]| y[k] = if x[2][t] <= x[1][pos] { x[0][s] } else { outside });
+}
+
+pub(crate) fn causal_inf(p: &Plan<4>, x: &[&[f64]], y: &mut [f64]) {
+    causal(p, x, y, f64::NEG_INFINITY);
+}
+
+pub(crate) fn causal_zero(p: &Plan<4>, x: &[&[f64]], y: &mut [f64]) {
+    causal(p, x, y, 0.0);
 }
 
 /// The loops over the cells of one operand.

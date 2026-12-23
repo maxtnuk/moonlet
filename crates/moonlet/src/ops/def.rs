@@ -58,8 +58,8 @@ pub enum AxisRule {
 pub(crate) enum Elems {
     /// The one of all operands that can be added. If there are none, the line says it.
     Computed,
-    /// The same, for all operands but this one, which holds only numbers of rows.
-    AllBut(usize),
+    /// The same, for all operands but these, which hold only numbers of rows or entries.
+    AllBut(&'static [usize]),
     /// The one of the only operand. Nothing is computed.
     Kept,
     /// The same, but the axis along which cells share a scale can be another one.
@@ -204,6 +204,11 @@ impl OpDef {
     /// ([`OpDef::with_code`]), it can say more than the rule.
     pub fn axis_rule(&self, op: &Op, axis: &Name) -> AxisRule {
         self.rule_of(op.key_of(axis))
+    }
+
+    /// The rule for the axes that no attribute names.
+    pub fn rule_of_rest(&self) -> AxisRule {
+        self.rule_of(REST)
     }
 
     /// The rule of an axis, given by its attribute or `*`. An axis without a rule is whole.

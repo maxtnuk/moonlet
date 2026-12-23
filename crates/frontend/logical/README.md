@@ -58,6 +58,8 @@ The names of the values come from the text around them, so they stay when you ad
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
 | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
 
+**What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
+
 `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` and `-` last.
 
 An axis has one size in the whole file. It can be left out, in a file without `dim` lines, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places, and stops without it. If a value needs the same axis twice, as in attention, rename one of them.

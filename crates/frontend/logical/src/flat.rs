@@ -1,7 +1,7 @@
 //! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
 //! what a compiler reads to place the computations on devices.
 
-use crate::ops::{signs, standard};
+use crate::ops::{causal, signs, standard};
 use crate::print::head;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem;
@@ -152,11 +152,31 @@ pub enum Until {
     Entry { value: String, axis: String },
 }
 
+impl Compute {
+    /// The names of the values that it reads, in the order of its text.
+    pub fn reads(&self) -> Vec<&str> {
+        match self {
+            Compute::Contract { left, right, .. } => vec![left, right],
+            Compute::Mul(a, b) | Compute::Outer(a, b) | Compute::Add(a, b) => vec![a, b],
+            Compute::Position { .. } => vec![],
+            Compute::Op { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
+            Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Entry { input, .. } => vec![input],
+            Compute::Rename { input, until, same, .. } => {
+                let limit = until.iter().filter_map(|u| if let Until::Entry { value, .. } = u { Some(value.as_str()) } else { None });
+                [input.as_str()].into_iter().chain(same.as_deref()).chain(limit).collect()
+            }
+            Compute::Lookup { table, ids, .. } => vec![table, ids],
+            Compute::Update { table, ids, value, .. } => vec![table, ids, value],
+            Compute::Repeat { first, args, .. } => [first].into_iter().chain(args).map(|s| s.as_str()).collect(),
+        }
+    }
+}
+
 impl Flat {
     /// The definitions that the text needs, because not every file can call them. Sorted by name.
     pub fn definitions(&self) -> Vec<&Arc<OpDef>> {
         let all = self.functions.iter().flat_map(|g| &g.steps).filter_map(|s| if let Compute::Op { def, .. } = &s.compute { Some((def.name(), def)) } else { None });
-        let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name) && !signs().contains_key(name)).collect();
+        let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name) && !signs().contains_key(name) && !causal().contains_key(name)).collect();
         all.into_values().collect()
     }
 

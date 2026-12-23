@@ -21,7 +21,7 @@
 //! }
 //! let mut p = Pipeline::standard();
 //! p.insert_before("divide", Count).unwrap();
-//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["count", "divide", "locate", "loops", "lower"]);
+//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["conditions", "count", "divide", "locate", "loops", "lower"]);
 //! // Count cannot read what divide makes
 //! assert!(p.insert_after("divide", Count).unwrap_err().to_string().contains("reads the logical IR"));
 //! ```
@@ -30,7 +30,7 @@ use crate::error::{Failure, IrError, PipelineError};
 use crate::passes::divided::{Divided, Gathered};
 use crate::mistake::Mistake;
 use crate::placement::Placement;
-use crate::passes::{divide, locate, loops, lower};
+use crate::passes::{conditions, divide, locate, loops, lower};
 use moonlet::ops::Instructions;
 use moonlet::{System, Topology};
 use moonlet_logical::flat::Compute;
@@ -147,7 +147,7 @@ impl Sealed for Flat {
                 }
             }
             for s in &f.steps {
-                if let Some(n) = reads(&s.compute).into_iter().find(|n| !known.contains(n)) {
+                if let Some(n) = s.compute.reads().into_iter().find(|n| !known.contains(n)) {
                     return Err(IrError::Unfit(format!("{}: '{s}' reads {n}, which is not there", f.name)));
                 }
                 if let Compute::Repeat { function, .. } = &s.compute && !functions.contains(function.as_str()) {
@@ -167,25 +167,6 @@ impl Sealed for Flat {
             }
         }
         Ok(())
-    }
-}
-
-/// The names of the values that a computation reads, in the order of its text.
-pub(crate) fn reads(c: &Compute) -> Vec<&str> {
-    use moonlet_logical::flat::Until;
-    match c {
-        Compute::Contract { left, right, .. } => vec![left, right],
-        Compute::Mul(a, b) | Compute::Outer(a, b) | Compute::Add(a, b) => vec![a, b],
-        Compute::Position { .. } => vec![],
-        Compute::Op { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
-        Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Entry { input, .. } => vec![input],
-        Compute::Rename { input, until, same, .. } => {
-            let limit = until.iter().filter_map(|u| if let Until::Entry { value, .. } = u { Some(value.as_str()) } else { None });
-            [input.as_str()].into_iter().chain(same.as_deref()).chain(limit).collect()
-        }
-        Compute::Lookup { table, ids, .. } => vec![table, ids],
-        Compute::Update { table, ids, value, .. } => vec![table, ids, value],
-        Compute::Repeat { first, args, .. } => [first].into_iter().chain(args).map(|s| s.as_str()).collect(),
     }
 }
 
@@ -252,7 +233,7 @@ pub(crate) type Outcome<T> = Result<(T, Vec<Problem>), Vec<Mistake>>;
 ///     Ok((ir, vec![]))
 /// });
 /// let mut p = Pipeline::standard();
-/// p.insert_before("divide", count).unwrap();
+/// p.insert_before("conditions", count).unwrap();
 /// assert_eq!(p.passes()[0].name, "count");
 /// ```
 pub fn from_fn<A: Stage, B: Stage>(name: &str, run: impl Fn(&Context, A) -> Result<(B, Vec<Problem>), Vec<Mistake>> + Send + Sync) -> impl Pass<From = A, To = B> {
@@ -340,6 +321,7 @@ impl Pipeline {
     ///
     /// | Pass | Reads | Makes | What it does |
     /// |---|---|---|---|
+    /// | `conditions` | logical IR | logical IR | Writes the condition of a rename, such as `t <= tok`, as instructions that fill the cells which are left out. |
     /// | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
     /// | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
     /// | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
@@ -358,7 +340,7 @@ impl Pipeline {
     /// assert!(flat.to_string().contains("mlp = h ·[ffn] down"));
     /// let mut after = vec![];
     /// Pipeline::standard().watch(&cx, flat, None, &mut |pass, ir| after.push((pass.to_string(), ir.to_string()))).unwrap();
-    /// let [(_, divided), (_, located), (_, loops), (last, system)] = &after[..] else { panic!("four passes") };
+    /// let [_, (_, divided), (_, located), (_, loops), (last, system)] = &after[..] else { panic!("five passes") };
     ///
     /// // what each chip has of the result, and why
     /// assert!(divided.contains("ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip"));
@@ -370,7 +352,8 @@ impl Pipeline {
     /// ```
     pub fn standard() -> Pipeline {
         let mut p = Pipeline::new();
-        p.push(from_fn("divide", divide::run)).expect("it is the first");
+        p.push(from_fn("conditions", conditions::run)).expect("it is the first");
+        p.push(from_fn("divide", divide::run)).expect("it reads what conditions makes");
         p.push(from_fn("locate", locate::run)).expect("it reads what divide makes");
         p.push(from_fn("loops", loops::run)).expect("it reads what locate makes");
         p.push(from_fn("lower", lower::run)).expect("it reads what loops makes");
