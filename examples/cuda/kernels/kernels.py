@@ -1,0 +1,216 @@
+"""Kernels in Gluon for GPUs that have `mma_v2` (Ampere, Ada). `build.py` compiles them ahead of time.
+
+The loops have the names of README.md: `g`, `m`, `n`, `k`. A stride `sam` is how many cells further the next one along `m` is in `a`,
+and 0 repeats a cell. Everything is computed in `f32` and rounded once, when it is stored.
+"""
+
+from triton.experimental import gluon
+from triton.experimental.gluon import language as gl
+from triton.experimental.gluon.language.nvidia.ampere import async_copy as cp
+from triton.experimental.gluon.language.nvidia.ampere import mma_v2
+
+
+@gluon.jit
+def load_ab(i, a_smem, b_smem, a_ptrs, b_ptrs, sbk, k_col, k_row, am, bm, K, BK: gl.constexpr, BUF: gl.constexpr, TB: gl.constexpr):
+    ka = i * BK + k_col
+    cp.async_load(a_smem.index(i % BUF), a_ptrs + ka[None, :], mask=am & (ka < K)[None, :])
+    if TB:  # B is {n, k}, and its k are neighbours
+        cp.async_load(b_smem.index(i % BUF), b_ptrs + ka[None, :], mask=bm & (ka < K)[None, :])
+    else:  # B is {k, n}, and its n are neighbours
+        kb = i * BK + k_row
+        cp.async_load(b_smem.index(i % BUF), b_ptrs + kb[:, None] * sbk, mask=bm & (kb < K)[:, None])
+    cp.commit_group()
+
+
+@gluon.jit
+def matmul_kernel(
+    a,
+    b,
+    c,
+    M,
+    N,
+    K,
+    sag,
+    sam,
+    sbg,
+    sbo,
+    scg,
+    scm,
+    BM: gl.constexpr,
+    BN: gl.constexpr,
+    BK: gl.constexpr,
+    BUF: gl.constexpr,
+    W: gl.constexpr,
+    TB: gl.constexpr,
+    num_warps: gl.constexpr,
+):
+    """C[g, m, n] = sum over k of A[g, m, k] · B[g, k, n], or B[g, n, k] with TB. `sbo` is the stride of the axis of B that is not dense.
+
+    16 bytes at a time are copied to shared memory while the block before is multiplied, so K, N and all strides have to be
+    multiples of 16.
+    """
+    dt: gl.constexpr = a.dtype.element_ty
+    kw: gl.constexpr = 32 // dt.primitive_bitwidth
+    acc_l: gl.constexpr = gl.NVMMADistributedLayout(version=[2, 0], warps_per_cta=[W, num_warps // W], instr_shape=[16, 8])
+    lhs_l: gl.constexpr = gl.DotOperandLayout(parent=acc_l, operand_index=0, k_width=kw)
+    rhs_l: gl.constexpr = gl.DotOperandLayout(parent=acc_l, operand_index=1, k_width=kw)
+    row: gl.constexpr = gl.BlockedLayout([1, 4 * kw], [4, 8], [num_warps, 1], [1, 0])
+    sm: gl.constexpr = gl.SwizzledSharedLayout(vec=4 * kw, per_phase=1, max_phase=8, order=[1, 0])
+    a_smem = gl.allocate_shared_memory(dt, [BUF, BM, BK], sm)
+    if TB:
+        b_smem = gl.allocate_shared_memory(dt, [BUF, BN, BK], sm)
+    else:
+        b_smem = gl.allocate_shared_memory(dt, [BUF, BK, BN], sm)
+
+    m0 = gl.program_id(0) * BM
+    n0 = gl.program_id(1) * BN
+    g = gl.program_id(2)
+    rows = m0 + gl.arange(0, BM, gl.SliceLayout(1, row))
+    k_col = gl.arange(0, BK, gl.SliceLayout(0, row))
+    k_row = gl.arange(0, BK, gl.SliceLayout(1, row))
+    a_ptrs = a + g * sag + rows[:, None] * sam
+    am = (rows < M)[:, None]
+    if TB:
+        cols = n0 + gl.arange(0, BN, gl.SliceLayout(1, row))
+        b_ptrs = b + g * sbg + cols[:, None] * sbo
+        bm = (cols < N)[:, None]
+    else:
+        cols = n0 + gl.arange(0, BN, gl.SliceLayout(0, row))
+        b_ptrs = b + g * sbg + cols[None, :]
+        bm = (cols < N)[None, :]
+
+    acc = gl.zeros([BM, BN], gl.float32, acc_l)
+    for i in gl.static_range(BUF - 1):
+        load_ab(i, a_smem, b_smem, a_ptrs, b_ptrs, sbo, k_col, k_row, am, bm, K, BK, BUF, TB)
+    for i in range(gl.cdiv(K, BK)):
+        cp.wait_group(BUF - 2)
+        x = a_smem.index(i % BUF).load(lhs_l)
+        if TB:
+            y = b_smem.index(i % BUF).permute((1, 0)).load(rhs_l)
+        else:
+            y = b_smem.index(i % BUF).load(rhs_l)
+        acc = mma_v2(x, y, acc)
+        load_ab(i + BUF - 1, a_smem, b_smem, a_ptrs, b_ptrs, sbo, k_col, k_row, am, bm, K, BK, BUF, TB)
+
+    r = m0 + gl.arange(0, BM, gl.SliceLayout(1, acc_l))
+    s = n0 + gl.arange(0, BN, gl.SliceLayout(0, acc_l))
+    gl.store(c + g * scg + r[:, None] * scm + s[None, :], acc.to(c.dtype.element_ty), mask=(r < M)[:, None] & (s < N)[None, :])
+
+
+@gluon.jit
+def matmul_f32_kernel(
+    a, b, c, M, N, K, sag, sam, sak, sbg, sbk, sbn, scg, scm, BM: gl.constexpr, BN: gl.constexpr, BK: gl.constexpr, num_warps: gl.constexpr
+):
+    """The same without tensor cores, which cannot multiply `f32` exactly. Any strides, any sizes."""
+    l: gl.constexpr = gl.BlockedLayout([1, 1], [32, 1], [num_warps, 1], [1, 0])
+    lhs_l: gl.constexpr = gl.DotOperandLayout(parent=l, operand_index=0, k_width=0)
+    rhs_l: gl.constexpr = gl.DotOperandLayout(parent=l, operand_index=1, k_width=0)
+    g = gl.program_id(2)
+    m = gl.program_id(0) * BM + gl.arange(0, BM, gl.SliceLayout(1, l))
+    n = gl.program_id(1) * BN + gl.arange(0, BN, gl.SliceLayout(0, l))
+    acc = gl.zeros([BM, BN], gl.float32, l)
+    for k0 in range(0, K, BK):
+        kc = k0 + gl.arange(0, BK, gl.SliceLayout(0, l))
+        kr = k0 + gl.arange(0, BK, gl.SliceLayout(1, l))
+        x = gl.load(a + g * sag + m[:, None] * sam + kc[None, :] * sak, mask=(m < M)[:, None] & (kc < K)[None, :], other=0.0)
+        y = gl.load(b + g * sbg + kr[:, None] * sbk + n[None, :] * sbn, mask=(kr < K)[:, None] & (n < N)[None, :], other=0.0)
+        acc = gl.dot_fma(gl.convert_layout(x, lhs_l), gl.convert_layout(y, rhs_l), acc)
+    gl.store(c + g * scg + m[:, None] * scm + n[None, :], acc, mask=(m < M)[:, None] & (n < N)[None, :])
+
+
+@gluon.jit
+def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = a[g, m, n] op b[g, m, n], cell by cell."""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    m = gl.program_id(1)
+    g = gl.program_id(2)
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
+    y = gl.load(b + g * sbg + m * sbm + n * sbn, mask=n < N, other=0.0).to(gl.float32)
+    if OP == "add":
+        z = x + y
+    else:
+        z = x * y
+    gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def silu_kernel(a, c, N, sag, sam, san, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = x / (1 + exp(-x)) for x = a[g, m, n]"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    m = gl.program_id(1)
+    g = gl.program_id(2)
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
+    gl.store(c + g * scg + m * scm + n, (x / (1.0 + gl.exp(-x))).to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def rmsnorm_kernel(a, c, N, sag, sam, scg, scm, eps, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = a[g, m, n] / sqrt(mean over n of a² + eps)"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
+    y0 = c + gl.program_id(1) * scg + gl.program_id(0) * scm
+    total = 0.0
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
+        total += gl.sum(x * x, axis=0)
+    by = gl.rsqrt(total / N + eps)
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
+        gl.store(y0 + n, (x * by).to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def softmax_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = exp(a[g, m, n]) / sum over n of exp(a), without overflow"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
+    y0 = c + gl.program_id(1) * scg + gl.program_id(0) * scm
+    top = float("-inf")
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        top = gl.maximum(top, gl.max(gl.load(x0 + n, mask=n < N, other=float("-inf")).to(gl.float32), axis=0))
+    total = 0.0
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        total += gl.sum(gl.exp(gl.load(x0 + n, mask=n < N, other=float("-inf")).to(gl.float32) - top), axis=0)
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
+        gl.store(y0 + n, (gl.exp(x - top) / total).to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def rotate_half_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, :] = concat(-a[g, m, N/2:], a[g, m, :N/2])"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
+    y0 = c + gl.program_id(1) * scg + gl.program_id(0) * scm
+    h = N // 2
+    for n0 in range(0, h, BN):
+        n = n0 + gl.arange(0, BN, l)
+        gl.store(y0 + n, -gl.load(x0 + h + n, mask=n < h, other=0.0), mask=n < h)
+        gl.store(y0 + h + n, gl.load(x0 + n, mask=n < h, other=0.0), mask=n < h)
+
+
+@gluon.jit
+def turn_kernel(a, cs, sn, c, N, sag, sam, sbg, sbm, sdg, sdm, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, :] = a * cos + rotate_half(a) * sin, all [g, m, :]. Not an instruction of Moonlet: a program defines it with an `op` line."""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    m, g = gl.program_id(0), gl.program_id(1)
+    x0, y0 = a + g * sag + m * sam, c + g * scg + m * scm
+    c0, s0 = cs + g * sbg + m * sbm, sn + g * sdg + m * sdm
+    h = N // 2
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        ok = n < N
+        low = n < h
+        x = gl.load(x0 + n, mask=ok, other=0.0).to(gl.float32)
+        other = gl.load(x0 + gl.where(low, n + h, n - h), mask=ok, other=0.0).to(gl.float32)
+        z = x * gl.load(c0 + n, mask=ok, other=0.0).to(gl.float32) + gl.where(low, -other, other) * gl.load(s0 + n, mask=ok, other=0.0).to(
+            gl.float32
+        )
+        gl.store(y0 + n, z.to(c.dtype.element_ty), mask=ok)

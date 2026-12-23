@@ -1,0 +1,83 @@
+# Compiled kernels
+
+`kernels.json` says how each kernel is called. The device reads it when it starts, and needs neither Python nor the CUDA toolkit. Each kernel is a `cubin` (or PTX) file next to it.
+
+`build.py` makes both from `kernels.py`. It needs Triton 3.9, but no GPU:
+
+```sh
+pip install triton==3.9.0
+python build.py compiled --arch 89
+```
+
+The compiled files are not in the repository: they fit only one generation of GPUs, and nobody can read what is in them.
+
+```json
+{
+  "format": 1,
+  "kernels": [
+    {
+      "name": "matmul bf16",
+      "file": "matmul_bf16.cubin",
+      "entry": "matmul_kernel",
+      "arch": 89,
+      "instruction": "matmul",
+      "types": { "x0": "bf16", "x1": "bf16", "y": "bf16" },
+      "loops": { "m": "in x0 y", "n": "in x1 y", "k": "in x0 x1" },
+      "args": [
+        { "name": "a", "type": "ptr", "value": "x0", "multiple": 16 },
+        { "name": "b", "type": "ptr", "value": "x1", "multiple": 16 },
+        { "name": "c", "type": "ptr", "value": "y" },
+        { "name": "M", "type": "i32", "value": "size m" },
+        { "name": "N", "type": "i32", "value": "size n", "multiple": 16 },
+        { "name": "K", "type": "i32", "value": "size k", "multiple": 16 },
+        { "name": "sa", "type": "i32", "value": "step x0 m", "multiple": 16 },
+        { "name": "sb", "type": "i32", "value": "step x1 k", "multiple": 16 },
+        { "name": "sc", "type": "i32", "value": "step y m" },
+        { "name": "global_scratch", "type": "ptr", "value": "null" },
+        { "name": "profile_scratch", "type": "ptr", "value": "null" }
+      ],
+      "needs": { "step x0 k": 1, "step x1 n": 1, "step y n": 1 },
+      "grid": [ { "loop": "m", "by": 128 }, { "loop": "n", "by": 128 } ],
+      "block": [256, 1, 1],
+      "warps": 8,
+      "shared": 49152,
+      "over": []
+    }
+  ]
+}
+```
+
+**`args`** are all parameters of the compiled kernel, in its order. Arguments that were constants when it was compiled are not among them, and Triton adds two pointers at the end that these kernels do not use. When a kernel is loaded, the number and the sizes of its parameters are compared with this list.
+
+- `type` is `ptr`, `i32`, `i64` or `f32`.
+- `multiple` is what the kernel relies on, first of all what the compiler was told (`tt.divisibility`): for a pointer in bytes, for a number the number itself. **A kernel gives wrong results if this is left out and does not hold**, so say it for every hint.
+
+**`value`** is where an argument comes from:
+
+| Text | Value |
+|---|---|
+| `x0`, `x1`, `y` | the address of the first cell of an operand, or of the result |
+| `size m` | how many cells the loop `m` has |
+| `step x0 m` | how many cells further the next one along `m` is. 0 if the operand does not have the axis |
+| `attr eps` | a number of the instruction |
+| `null` | 0 |
+
+**`loops`** says which axes of an instruction each loop goes over. The names of loops are small letters, and mean nothing by themselves.
+
+| Text | Axes |
+|---|---|
+| `attr over` | those that the instruction names in the attribute `over=` |
+| `in x0 y` | those that exactly these have, and no other operand |
+| `rest` | any of those that belong to no other loop |
+
+So `matmul` has `"m": "in x0 y"`, `"n": "in x1 y"`, `"k": "in x0 x1"` and `"g": "rest"`. The device knows no instruction by its name: one that a program defines with an `op` line, with any number of operands, needs only an entry here. `turn` in `build.py` is an example with three.
+
+Neighbouring axes become one loop if their steps allow it, in every operand. If there are more axes than loops, the device starts the kernel once for each index of those that are left. It does not do that for an axis that the result does not have, or one in an attribute: these must be one loop, and the device copies the operands if they are not.
+
+**`needs`** is what the kernel takes for granted without an argument for it. A step that is neither here nor in `args` is an error. It holds for a loop with one cell in any case. The first kernel in the file whose `types`, `needs` and `multiple` fit is taken, so put the special ones first. If none fits, the device copies the operands next to each other, with steps that are multiples of 16 cells, and looks again. If no kernel takes the sizes, a program with that instruction is refused before it starts. `needs` can also say `"size d": 64`, for a size that was a constant.
+
+**`zeros`** is the name of a loop behind whose cells zeros can follow without another result, as in a sum of products. The device then adds them in the copies, up to the `multiple` of the size. The cells of the loop have to be lines in all operands that have it.
+
+**`grid`** has one entry per dimension: the size of the loop, divided by `by` and rounded up. **`block`** is the number of threads, 32 for each of the `warps`. **`shared`** is the size of the dynamic shared memory in bytes (`metadata.shared`). `arch` is the compute capability without the dot. A cubin runs only on the same major version.
+
+**`over`** are the operands, by number, whose place the result may take: the kernel does not read a cell again after it has written it.
