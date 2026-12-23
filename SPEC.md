@@ -300,6 +300,8 @@ For every digit of a level, a value is in one of four states. The name of a loop
 | `^`, `^d` | the value is the same for every d (replicated) |
 | `@d:k` | only the devices whose number on d is k hold the value (the owners) |
 
+With `+a ^b`, devices that differ only in b hold the **same part** of the sum. It is not enough that the sum over a is right for every b: the stages of L9 take each part from any device that has it.
+
 The size of the piece on one device = padded size (or actual size, if not padded) ÷ the product of the counts of the digits in the split. The number of the piece is the mixed-radix number in the order written: with `/(node·chip)`, device (n, c) holds piece n·C + c; with `/(chip·node)`, piece c·N + n. Where the digits `chip⟨4⟩` and `chip⟨2⟩` sit inside the device number is stated by the line of 1.3 (see 6.7).
 
 Padding `ffn:16▹18{0}` means that the axis has 16 actual cells, extended to 18 with cells that hold 0.
