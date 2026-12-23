@@ -1,11 +1,12 @@
 //! Why a device cannot start, or did not finish.
 
-use moonlet::ParseError;
-use moonlet_runtime::{CodecError, NpyError, Reason};
+use moonlet::{Name, ParseError};
+use moonlet_runtime::{AssembleError, CodecError, NpyError, Reason};
 use moonlet_split::{Fingerprint, SYSTEM};
 use moonlet_tcp::TcpError;
 use std::io;
 use std::path::PathBuf;
+use std::process::ExitStatus;
 use thiserror::Error;
 
 /// Wrong usage: the options of a device do not say what to do.
@@ -73,4 +74,30 @@ pub enum Error {
     OtherSystem { found: Fingerprint, expected: String },
     #[error("this executable is the program of other devices: {}", .runs.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "))]
     OtherDevices { runs: Vec<usize> },
+
+    // all devices on this computer
+    #[error("device {device}: {error}")]
+    Device { device: usize, error: Box<Error> },
+    #[error("cannot find this program: {error}")]
+    Myself { error: io::Error },
+    #[error("{} is missing; moonlet build writes it", .file.display())]
+    NotBuilt { file: PathBuf },
+    #[error("cannot start device {device} ({}): {error}", .file.display())]
+    Start { device: usize, file: PathBuf, error: io::Error },
+    #[error("device 0 has no output")]
+    NoOutput,
+    #[error("{error}")]
+    Output { error: io::Error },
+    #[error("device {device}: {error}")]
+    Wait { device: usize, error: io::Error },
+    /// Every device has said why on standard error.
+    #[error("the run failed: {}", .devices.iter().map(|(d, s)| format!("device {d} ({s})")).collect::<Vec<_>>().join(", "))]
+    Failed { devices: Vec<(usize, ExitStatus)> },
+    #[error(transparent)]
+    Assemble(#[from] AssembleError),
+    #[error("{error} (devices counted within {program})")]
+    Within { program: Name, error: Box<AssembleError> },
+    /// The program of a device started the devices again, instead of being one.
+    #[error("this process was started as one device, so it cannot start all of them: its main function has to call moonlet_device::interpret or interpret_with")]
+    StartedAsDevice,
 }

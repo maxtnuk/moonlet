@@ -246,6 +246,16 @@ fn results_are_not_overwritten() {
     assert!(out.join("y.npy").exists());
 }
 
+/// A program that starts itself for every device, and does not see that it is one, would start more and more. Here the second one
+/// would be a device, so this test starts no more than a run even if nothing stops it.
+#[test]
+fn a_device_does_not_start_the_devices() {
+    let _g = alone();
+    let c = case("nested", &system("hidden-chip"), 1);
+    let (code, out, err) = output(Command::new(MOONLET).args(c.args(&c.dir.join("out"))).env("MOONLET_STOP_ON_EOF", "1"));
+    assert!((code, out.as_str()) == (1, "") && err.contains("this process was started as one device") && !c.dir.join("out").exists(), "{out}{err}");
+}
+
 #[test_case(&["run"]; "nothing else")]
 #[test_case(&["run", "x", "--inputs", "i"]; "no folder for the results")]
 #[test_case(&["run", "x", "--inputs", "i", "--results", "o", "--device", "1"]; "one device and nobody to join")]
@@ -306,6 +316,29 @@ fn if_a_device_is_killed_the_others_stop() {
     assert!(e.contains("the run failed: device 0 (signal: 9 (SIGKILL))"), "{e}");
     assert!(!ids.iter().any(|p| runs_now(p)));
     std::fs::remove_dir_all(&c.dir).unwrap();
+}
+
+/// A device that takes no notice of the others is ended two seconds after the first failure.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_device_that_hangs_is_ended() {
+    use std::os::unix::fs::PermissionsExt;
+    let _g = alone();
+    let c = case("hangs", &system("hidden-chip"), 1);
+    let (file, id) = (c.dir.join("device"), c.dir.join("id"));
+    // it reads nothing, so it does not see either that its standard input ends
+    let script = format!("#!/bin/sh\ncase \"$*\" in *\"--device 1 \"*) echo $$ > '{}'; exec sleep 30;; esac\nexec '{MOONLET}' \"$@\"\n", s(&id));
+    std::fs::write(&file, script).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (out, program) = (c.dir.join("out"), format!("chip={}", s(&file)));
+    let mut args = c.args(&out);
+    args.pop();
+    args.extend(["1", "--device-program", &program]);
+    let start = Instant::now();
+    let (code, _, err) = moonlet(&args);
+    assert!(code == 1 && err.contains("the run failed: device 0 (exit status: 1)"), "{err}");
+    assert!(start.elapsed() < Duration::from_secs(15) && !out.exists());
+    assert!(!runs_now(std::fs::read_to_string(&id).unwrap().trim()));
 }
 
 /// Ctrl-C reaches all processes of a terminal, but a signal to the launcher alone must not leave the devices behind either.

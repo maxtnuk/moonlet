@@ -4,10 +4,12 @@
 //! files of a run are still written, and the exit code says what it always says. Any other failure, such as a full disk, is still
 //! a panic, which ends the program with an error.
 
+use crate::{Error, Folders, Parts, Planned, Start};
+use moonlet_runtime::Device;
 use std::fmt::Arguments;
-use std::io::{ErrorKind, Result, Write};
+use std::io::{self, ErrorKind, Write};
 
-fn checked(done: Result<()>, to: &str) {
+fn checked(done: io::Result<()>, to: &str) {
     match done {
         Err(e) if e.kind() != ErrorKind::BrokenPipe => panic!("failed printing to {to}: {e}"),
         _ => {}
@@ -21,6 +23,16 @@ pub fn out(text: Arguments) {
 /// Written at once: standard error has no buffer, so the parts of a text would mix with those of other devices.
 pub fn err(text: Arguments) {
     checked(std::io::stderr().write_all(text.to_string().as_bytes()), "stderr");
+}
+
+/// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the result is.
+pub fn run_all(parts: &Parts, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
+    parts.run_all_with(dir, folders, backend, start, |ids| {
+        crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
+    })?;
+    let ty = parts.sizes(&folders.inputs)?.ty(&parts.returns.ty)?;
+    crate::println!("{} : {ty} → {}", parts.returns.name, parts.whole_file(folders).display());
+    Ok(())
 }
 
 #[doc(hidden)]

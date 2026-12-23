@@ -8,9 +8,9 @@ use crate::error::Error;
 use crate::given::{folders, Given, Work};
 use crate::imitated;
 use crate::json::{list, or_null, text};
-use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
-use moonlet_device::{read_folder, Tensor};
+use moonlet_cpu::Cpu;
+use moonlet_device::{read_folder, Start, Tensor};
 use moonlet_runtime::{last_uses, loads, Call, Format, Ready, Reason, Transport, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, HashMap};
@@ -370,7 +370,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
     let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
     imitated::say(&given.parts.devices);
     let start = Clock::new();
-    quietly(&given.dir, &given.parts, &folders(&folder, work.path("results")), &more)?;
+    given.parts.run_all_with(&given.dir, &folders(&folder, work.path("results")), &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
     let devices = &given.parts.devices;
     let read = |device: usize| {
         let file = file(&out, device);
