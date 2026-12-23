@@ -2,7 +2,9 @@
 
 use moonlet_runtime::npy::{check, read, read_block, write};
 use moonlet_runtime::{Format, Tensor};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
+use test_case::test_case;
 
 fn file(name: &str) -> PathBuf {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("npy-{name}"));
@@ -34,6 +36,27 @@ fn writes_what_numpy_writes_and_reads_blocks() {
         let f = file(&format!("{}.npy", shape.len() + 10));
         write(&f, &Tensor::full(shape.clone(), 1.0), &Format::f64()).unwrap();
         assert_eq!(read(&f, &shape, &Format::f64()).unwrap().shape(), shape);
+    }
+}
+
+/// Pieces of an array of 40 × 30 × 50 cells.
+#[test_case([0..40, 0..30, 0..50]; "all")]
+#[test_case([10..20, 0..30, 0..50]; "the first axis")]
+#[test_case([0..40, 0..30, 48..50]; "the last axis")]
+#[test_case([0..40, 10..20, 0..50]; "the middle axis")]
+#[test_case([20..40, 0..30, 0..25]; "the first and the last axis")]
+#[test_case([39..40, 15..30, 25..50]; "all axes")]
+#[test_case([0..40, 7..7, 3..9]; "no cells")]
+fn pieces_have_the_cells_of_the_whole(block: [Range<usize>; 3]) {
+    let shape = [40, 30, 50];
+    let x = Tensor::new(shape.to_vec(), (0..60000).map(|x| (x % 2039) as f64 - 1000.0).collect());
+    for (dtype, name) in [("f64", "d"), ("f32", "f"), ("bf16", "b"), ("i32", "i")] {
+        let format = Format::standard(dtype);
+        let x = format.round(x.clone()).unwrap();
+        let f = file(&format!("piece-{name}-{block:?}.npy"));
+        write(&f, &x, &format).unwrap();
+        assert!(read_block(&f, &shape, &block, &format).unwrap().same_bits(&x.block(&block)), "{dtype}");
+        std::fs::remove_file(f).unwrap();
     }
 }
 

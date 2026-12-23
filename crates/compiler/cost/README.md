@@ -90,7 +90,7 @@ Why the shape changes the bytes: through a switch or on a `line` the data goes r
 - **Constants have to be measured.** With those of `example.constants` the compute times are up to 3000 times too short.
 - **`softmax` and `silu` need a speed of their own.** They have no count of multiplications, and memory time alone was 11 and 4.5 times too short. With `bytes_per_s.softmax` and `bytes_per_s.silu` the estimates were within 2 % for `softmax` and 3 % for `silu` from 16384 cells on.
 - **The shape of a `matmul` is not in the facts.** With 262144 multiplications each, 8×64×512 took 36 µs and 512×512×1 took 1396 µs, because that CPU is fast along the last axis of the result.
-- **`load` of a piece that is not in one run** in the file took up to 60 times as long as one of the same size that is.
+- **`load` of a piece that is scattered** over the file is not in the facts either. If its parts are more than 4 KiB apart, each of them is read by itself.
 - **Element types.** The CPU computes everything in `f64` and rounds, so `f32` was slower there, not twice as fast.
 - **Small instructions** take 1 to 2 µs however small they are, which is not in the formula.
 
