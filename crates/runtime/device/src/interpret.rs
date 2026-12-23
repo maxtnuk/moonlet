@@ -1,6 +1,6 @@
 //! A device that interprets its program, with any backend.
 
-use crate::options::named;
+use crate::options::{exit, named, Ended};
 use crate::{options, run, Error, Folders, OptionsError, Others, Part, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
@@ -137,17 +137,10 @@ pub fn interpret(backend: &dyn Device) -> ExitCode {
 
 /// Like [`interpret`], with another table of instructions than the default one.
 pub fn interpret_with(backend: &dyn Device, known: &Instructions) -> ExitCode {
-    let (n, fault) = match start(std::env::args().skip(1), backend, known) {
-        Err(wrong_usage) => (2, wrong_usage.to_string()),
-        Ok(Err(e)) => (1, e),
-        Ok(Ok(())) => return ExitCode::SUCCESS,
-    };
-    eprintln!("{fault}");
-    ExitCode::from(n)
+    exit(start(std::env::args().skip(1), backend, known))
 }
 
-/// The outer error is wrong usage.
-fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Result<Result<(), String>, OptionsError> {
+fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Ended {
     let (Some("run"), Some(dir)) = (args.next().as_deref(), args.next()) else { return Err(OptionsError::Usage(USAGE.to_string())) };
     let o = options(&named(args, &DEVICE, USAGE)?, USAGE)?;
     let (device, from) = o.device.ok_or_else(|| OptionsError::Usage(USAGE.to_string()))?;
