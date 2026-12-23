@@ -29,6 +29,8 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
   compared by name: 8 values besides the result; the same name is taken to mean the same value
 ```
 
+[Mistakes that people reported](../examples/reported-bugs/README.md) in other projects, written as small files: some are found by `check`, one only by `compare`, and one by neither.
+
 - **Give several seeds,** `--random 1,2,3`, or inputs of your own with `--inputs <folder>`. An input that is the `ids` of a `lookup` gets numbers of rows.
 - **What looks equal but proves nothing is not a success:** results that are all 0 or all the same, NaN in both, or no result because the two files have other inputs, axes or sizes. The answer is then `nothing proven` or `not compared`, with the reason, and the exit code is 1.
 - **It is a test and not a proof.** It says something about these inputs only.

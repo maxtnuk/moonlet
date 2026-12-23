@@ -102,6 +102,15 @@ fn placements_that_do_not_fit(model: &str, line: &str, why: &str) {
     assert!(e.contains(why), "{e}");
 }
 
+/// The mistake of <https://github.com/vllm-project/vllm/issues/66211>: a weight is divided so finely that 16 cells with one scale are
+/// on two devices, and the second one uses the scale of others.
+#[test_case(include_str!("../systems/scales-cut.system.moonlet"), &["DT3"]; "8 cells on each of 4 devices")]
+#[test_case(include_str!("../systems/scales-whole.system.moonlet"), &[]; "16 cells on each of 2 devices")]
+fn a_system_that_divides_weights_with_scales(text: &str, rules: &[&str]) {
+    let s = System::parse_with("t", text, &instructions()).unwrap();
+    assert_eq!(verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>(), rules);
+}
+
 /// 32 · 8 cells: 16 blocks of 9 bytes, and the scale of the value. In `f32` they have 1024 bytes.
 #[test]
 fn the_bytes() {

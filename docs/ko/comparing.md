@@ -29,6 +29,8 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
   compared by name: 8 values besides the result; the same name is taken to mean the same value
 ```
 
+[다른 프로젝트에 보고된 실수](../../examples/reported-bugs/README.md)를 작은 파일로 옮긴 예도 있다. `check` 가 찾는 것, `compare` 만 찾는 것, 둘 다 못 찾는 것이 있다.
+
 - **seed 는 여럿 주는 것이 좋다**: `--random 1,2,3`. 직접 만든 입력은 `--inputs <폴더>` 로 준다. `lookup` 의 `ids` 가 되는 입력에는 줄 번호를 준다.
 - **같아 보여도 증명하는 것이 없으면 성공이 아니다.** 결과가 모두 0 이거나 모두 같은 수일 때, 양쪽에 NaN 이 있을 때, 두 파일의 입력 · 축 · 크기가 달라 돌리지 못했을 때다. 답은 `nothing proven` 이나 `not compared` 이고, 까닭을 함께 적고, 종료 코드는 1 이다.
 - **시험이지 증명이 아니다.** 그 입력에 대해서만 말해 준다.

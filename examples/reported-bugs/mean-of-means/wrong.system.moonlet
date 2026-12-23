@@ -1,0 +1,14 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op div x{*}, d{} → {*}
+
+program
+  chip:ld1: load nll ← ext → nll : {tok:6/chip} f64
+  chip:ld2: load valid ← ext → valid : {tok:6/chip} f64
+  chip:m1: matmul nll[tok/chip], valid[tok/chip] contract=tok → sum.p : {} f64 +chip  after(chip:ld1, chip:ld2)
+  chip:m2: matmul valid[tok/chip], valid[tok/chip] contract=tok → n.p : {} f64 +chip  after(chip:ld2)
+  chip:d1: div sum.p[], n.p[] → mean.p : {} f64 +chip  after(chip:m1, chip:m2)
+  nvswitch:ar1: all_reduce mean.p group=chip op=sum → loss : {} f64 ^  after(chip:d1)
+  return loss
