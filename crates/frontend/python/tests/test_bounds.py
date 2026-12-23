@@ -7,7 +7,7 @@ from models import Mlp, Net, mlp, step
 from moonlet.dtypes import bf16, f32
 from moonlet.errors import ModelError
 from moonlet.model import UpTo, build
-from moonlet.ops import convert, dot, flatten, rename, rotate_half, silu, softmax, unflatten
+from moonlet.ops import convert, dot, flatten, rename, rotate_half, silu, softmax, take, unflatten
 from moonlet.weights import Stack
 
 SIZES = {"tok": UpTo(10), "hidden": 4, "ffn": 16, "layer": 3}
@@ -94,6 +94,12 @@ def weights[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[tok, ffn]):
     return dot(x, p.gate, over=tok)
 
 
+def end[tok, hidden](x: {tok, hidden}):
+    return take(x, -1, over=tok)
+#                           ^^^ tok cannot be read at one entry: its size is known only when the program starts
+#                           help: use another axis, or give build a number for tok
+
+
 def loop[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
 #                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the number of layers has to be known when the model is compiled, but the size of layer is only bounded: ..3
 #                                                   help: give build a number for layer
@@ -135,6 +141,7 @@ def test_mistakes(mistakes):
             nothing: {"sizes": {"tok": UpTo(0), "hidden": 4}},
             apart: {"sizes": sizes_of(apart)},
             together: {"sizes": sizes_of(together)},
+            end: {"sizes": sizes_of(end)},
             loop: layer,
             count: layer,
             last: layer,

@@ -273,3 +273,19 @@ fn joined_in_another_order() {
     assert!(matches!(answer(&of("x, y"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
     assert!(!matches!(answer(&of("y, x"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
 }
+
+/// The model counts from the end and the IR from the start, also for a layer.
+#[test_case(false; "written out")]
+#[test_case(true; "in a loop")]
+fn the_last_entry(loops: bool) {
+    let model = flat("g(x, w):\n  return x * w[k=-1]\n\nf(x : {t:4, h:8}, w : {n:3, k:2, h}, v : {m:3, h}):\n  y = repeat g over n (x ; w)\n  return y[t=-1] * v[m=-1]\n");
+    let topology = moonlet::Topology::parse("G", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    let cx = Context { loops, ..Context::new(Placement::parse("place f on G:\n  chip: t\n").unwrap(), topology) };
+    let Ir::System(s) = Pipeline::standard().run(&cx, model.clone(), None).unwrap().ir else { unreachable!() };
+    let text = s.to_string();
+    assert_eq!(text.contains(": loop "), loops, "{text}");
+    assert!(matches!(answer(&model, "f", &text).unwrap(), Answer::Same(_)), "{text}");
+    let changed = text.replace("axis=t index=3", "axis=t index=2");
+    assert_ne!(changed, text);
+    assert!(!matches!(answer(&model, "f", &changed).unwrap(), Answer::Same(_)), "{changed}");
+}

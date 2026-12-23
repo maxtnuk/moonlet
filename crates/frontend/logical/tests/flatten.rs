@@ -417,3 +417,38 @@ fn an_axis_that_no_value_has(text: &str, dims: &str) {
     assert_eq!(written, dims, "{printed}");
     assert_eq!(flat(&printed, false).to_string(), printed);
 }
+
+/// A number that counts from the end stays as it is written, and the flat form has that from the start.
+#[test_case("return x[t=-1]" => "x[t=5]"; "the last one")]
+#[test_case("return x[t=-6]" => "x[t=0]"; "the first one")]
+#[test_case("return x[t=0]" => "x[t=0]"; "from the start")]
+#[test_case("return unflatten(x, t -> j, r)[j=-2]" => "j_r[j=1]"; "an axis whose size is computed")]
+#[test_case("return x * w[l=-3][t=-2]" => "w[l=0] at[t=4]"; "an entry of an entry")]
+fn entries_from_the_end(body: &str) -> String {
+    let text = format!("dim r:2\n\nboth(x : {{t, h}}, w : {{t, h}}):\n  return x * w, silu(x)\n\nf(x : {{t:6, h:4}}, w : {{l:3, t, h}}):\n  {body}\n");
+    let file = File::parse(&text).unwrap();
+    assert_eq!(file.to_string(), text);
+    let (flat, _) = flatten(&file, Options::default()).unwrap_or_else(|p| panic!("{p:?}"));
+    let steps = flat.functions.iter().find(|f| f.name == "f").unwrap().steps.iter().map(|s| s.to_string().split_once(" = ").unwrap().1.to_string());
+    steps.filter(|s| s.contains("[")).collect::<Vec<_>>().join(" ")
+}
+
+/// Without `dim` lines, sizes can be left out. An entry from the start needs none.
+#[test]
+fn the_last_entry_of_an_unknown_size() {
+    let said = |n: i64| flatten(&File::parse(&format!("f(x : {{t, h:4}}):\n  return x[t={n}]\n")).unwrap(), Options::default()).map(|_| ()).map_err(|p| p[0].message.clone());
+    assert_eq!(said(1), Ok(()));
+    assert_eq!(said(-1), Err("the size of t is not known, so -1 cannot be counted from its end".into()));
+}
+
+/// What the layers returned beside the value that goes on is one value for each layer.
+#[test]
+fn what_the_last_layer_returned() {
+    let of = |n: i64| {
+        let text = format!("g(x, w):\n  return x * w, silu(x)\n\nf(x : {{t:6, h:4}}, w : {{l:3, t, h}}):\n  y, all = repeat g over l (x, w)\n  return y + all[l={n}]\n");
+        flatten(&File::parse(&text).unwrap(), Options::default()).map(|(f, _)| f.to_string()).map_err(|p| p[0].message.clone())
+    };
+    assert_eq!(of(-1), of(2));
+    assert_ne!(of(-1), of(1));
+    assert_eq!(of(-4), Err("l has the entries 0 to 2, so there is no -4".into()));
+}

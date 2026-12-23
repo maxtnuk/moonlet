@@ -168,6 +168,7 @@ class Expressions(Part):
         return a.size
 
     def number(self, f: Frame, node: ast.AST, s: Axis, n: Any) -> int:
+        """An entry as it is written, also `-1` for the last one: the text of the model can say that too."""
         if not isinstance(n, int) or isinstance(n, bool):
             self.wrong(f, node, f"an entry of {s.name} is a number, not {n!r}")
             raise Reported
@@ -177,7 +178,7 @@ class Expressions(Part):
         if not -size <= n < size:
             self.wrong(f, node, f"{s.name} has the entries 0 to {size - 1}, so there is no {n}")
             raise Reported
-        return n + size if n < 0 else n
+        return n
 
     def subscript(self, f: Frame, node: ast.Subscript) -> Expr:
         e = self.eval(f, node.value)

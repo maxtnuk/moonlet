@@ -309,20 +309,26 @@ impl<'a> Checker<'a> {
     }
 
     /// `x[layer=3]`
-    fn select(&mut self, e: &Expr, value: &'a Expr, axis: &Ident, n: usize, w: &mut Work) -> Res<Val> {
+    fn select(&mut self, e: &Expr, value: &'a Expr, axis: &Ident, index: i64, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let a = sc.axis(axis);
         let v = self.arguments(std::slice::from_ref(value), w)?.remove(0);
-        if let Some(size) = self.sizes.get(&a).filter(|size| n >= **size) {
-            let message = format!("{a} has the entries 0 to {}, so there is no {n}", size - 1);
-            return Err(self.fail(sc, axis.pos, message));
+        if let Val::Tensor(t) = &v {
+            if !t.axes.contains(&a) {
+                return Err(self.no_axis(sc, axis, "the value", &t.axes));
+            }
+            self.not_bounded(sc, axis, &a, "read at one entry")?;
         }
+        let n = match from_start(index, self.sizes.get(&a).copied()) {
+            Ok(n) => n,
+            Err(Some(size)) => return Err(self.fail(sc, axis.pos, format!("{a} has the entries 0 to {}, so there is no {index}", size - 1))),
+            Err(None) => {
+                let p = Problem::error(axis.pos, format!("the size of {a} is not known, so {index} cannot be counted from its end"));
+                return Err(self.report(p.help(format!("write dim {a}:<number>")), &sc.calls));
+            }
+        };
         match &v {
             Val::Tensor(t) => {
-                if !t.axes.contains(&a) {
-                    return Err(self.no_axis(sc, axis, "the value", &t.axes));
-                }
-                self.not_bounded(sc, axis, &a, "read at one entry")?;
                 self.can_divide(sc, axis.pos, t, &a)?;
                 self.whole(sc, w.body, t, e.pos)?;
                 let axes = t.axes.iter().filter(|x| **x != a).cloned().collect();
@@ -411,6 +417,12 @@ pub(super) fn all_axes(x: &Tensor, y: &Tensor) -> Vec<String> {
     x.axes.iter().chain(y.axes.iter().filter(|a| !x.axes.contains(a))).cloned().collect()
 }
 
+/// The number of an entry from the first one on. A negative one counts from the end. If there is none, the size, as far as it is known.
+fn from_start(index: i64, size: Option<usize>) -> Result<usize, Option<usize>> {
+    let n = usize::try_from(index).ok().or_else(|| size?.checked_sub(usize::try_from(index.unsigned_abs()).ok()?));
+    n.filter(|n| size.is_none_or(|size| *n < size)).ok_or(size)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,6 +431,18 @@ mod tests {
     use crate::syntax::File;
     use moonlet::dtype;
     use test_case::test_case;
+
+    #[test_case(5, Some(6) => Ok(5); "the last one from the start")]
+    #[test_case(6, Some(6) => Err(Some(6)); "behind it")]
+    #[test_case(-1, Some(6) => Ok(5); "the last one")]
+    #[test_case(-6, Some(6) => Ok(0); "the first one from the end")]
+    #[test_case(-7, Some(6) => Err(Some(6)); "before it")]
+    #[test_case(i64::MIN, Some(6) => Err(Some(6)); "far before it")]
+    #[test_case(3, None => Ok(3); "a size that is not known")]
+    #[test_case(-1, None => Err(None); "the last one of a size that is not known")]
+    fn numbers_of_entries(index: i64, size: Option<usize>) -> Result<usize, Option<usize>> {
+        from_start(index, size)
+    }
 
     fn step(_: &[String], _: &[String]) -> Compute {
         Compute::Mul(String::new(), String::new())

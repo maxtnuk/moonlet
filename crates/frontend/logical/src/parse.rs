@@ -66,6 +66,14 @@ fn number(i: &mut In) -> Res<usize> {
     s.parse().or_else(|_| not(at, "this number is too large", ""))
 }
 
+/// `3`, or `-1` for the last entry.
+fn entry(i: &mut In) -> Res<i64> {
+    let at = i.current_token_start();
+    let digits = take_while(1.., |c: char| c.is_ascii_digit());
+    let s: &str = terminated((opt(literal("-")), digits).take(), space).parse_next(i)?;
+    s.parse().or_else(|_| not(at, "this number is too large", ""))
+}
+
 /// `0.5` or `-2` in a formula. In contrast to [`decimal`], a sign ends it: `1-x`.
 fn constant(i: &mut In) -> Res<Option<Decimal>> {
     let at = i.current_token_start();
@@ -194,7 +202,7 @@ fn postfix(i: &mut In) -> Res<Expr> {
         if digit_first(i)?.is_some() {
             cut_err(ident).parse_next(i)?;
         }
-        let index = if axis.is_some() { opt(number).parse_next(i)? } else { None };
+        let index = if axis.is_some() { opt(entry).parse_next(i)? } else { None };
         if let (Some(axis), Some(index)) = (&axis, index) {
             need("]").parse_next(i)?;
             a = node(at, ExprKind::Entry { value: of, axis: axis.clone(), index });

@@ -285,6 +285,8 @@ class Operations(Part):
             case v:
                 return self.wrong(f, args["x"], f"a tensor or a Stack is needed here, but this is {what(v)}")
         if isinstance(i.value, Setting):
+            if isinstance(x.value, Tensor) and isinstance(over.size, UpTo):
+                return self.bounded(f, args["over"], over, "read at one entry")
             n = self.b.expressions.number(f, args["index"], over, i.value.value)
             more: tuple[Axis, ...] = ()
             index: Text = str(n)

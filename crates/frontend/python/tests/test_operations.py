@@ -7,7 +7,7 @@ import types
 import parts
 import pytest
 from helpers import fails, text_of
-from models import Mlp
+from models import Mlp, mlp
 
 from moonlet import _native, ops
 from moonlet.dtypes import f32, i32
@@ -33,9 +33,11 @@ from moonlet.ops import (
     softmax,
     sort,
     sqrt,
+    take,
     topk,
     unflatten,
 )
+from moonlet.weights import Stack
 
 # ---------------- which there are ----------------
 
@@ -89,6 +91,29 @@ def test_unflatten_and_flatten():
     t = text_of(heads, {"tok": 4, "hidden": 8}, n=4)
     assert "unflatten(x, hidden -> head:4, hd)" in t
     assert "head, hd -> wide)" in t
+
+
+def entry[tok, hidden](x: {tok, hidden}, n: int):
+    return take(x, n, over=tok)
+
+
+@pytest.mark.parametrize("n, written", [(-1, 4), (-5, 0), (3, 3)])
+def test_an_entry_as_it_is_written(n, written):
+    t = text_of(entry, {"tok": 5, "hidden": 8}, n=n)
+    assert f"x[tok={n}]" in t
+    assert f"x[tok={written}]" in _native.flatten(t)[0]
+
+
+def test_an_entry_before_the_first_one():
+    fails("tok has the entries 0 to 4, so there is no -6", f=entry, sizes={"tok": 5, "hidden": 8}, n=-6)
+
+
+def last_layers[tok, hidden, ffn, layer](x: {tok, hidden}, p: Stack[layer, Mlp[hidden, ffn]]):
+    return mlp(mlp(x, p[-1]), take(p, -2, over=layer))
+
+
+def test_layers_from_the_end():
+    assert "mlp(mlp(x, p[layer=-1]), p[layer=-2])" in text_of(last_layers)
 
 
 def cut_apart[tok, mix, pre, post, rest, at](x: {tok, mix}, there: tuple) -> {tok, at}:
