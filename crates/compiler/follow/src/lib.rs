@@ -17,6 +17,7 @@ mod ir;
 mod linear;
 mod log;
 mod made;
+mod names;
 mod norm;
 mod number;
 mod piece;

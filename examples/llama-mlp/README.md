@@ -119,15 +119,10 @@ def mlp(x, gate, up, down, reduce):
 
 ```python
 with torch.no_grad(), Log(folder, cells=True) as log:
-    log.input("x", x, start=[0, 0])
-    log.input("gate", gate, start=[first, 0])
-    log.input("up", up, start=[first, 0])
-    log.input("down", down, start=[0, first])
-    y = mlp(x, gate, up, down, reduce=folder != "logs/no-reduce")
-    log.result(y)
+    y = log.call(mlp, x, gate, up, down, reduce=folder != "logs/no-reduce")
 ```
 
-`log.input` says which input of the model a tensor is, and at which cell its piece begins. The program also compares the numbers, and prints `as the whole module: True`:
+`log.call` calls the function, and takes the names of its arguments for the inputs of the model. What it returns is the result. Which piece of `gate` a rank has is not said, so it must be the one of the system file, and the cells are compared below. For a program that is a module, `Log(folder, model)` does the same with the names of its weights. The program also compares the numbers, and prints `as the whole module: True`:
 
 ```bash
 torchrun --nproc-per-node 2 distributed.py logs/right
@@ -151,7 +146,7 @@ torchrun --nproc-per-node 2 distributed.py logs/no-reduce
 ```console
 $ moonlet follow two-chips.system.moonlet logs/no-reduce --inputs inputs
 different
-  rank 0 1, distributed.py:39: the result is mlp.p, before the ranks added up their parts
+  rank 0 1, distributed.py:34: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 

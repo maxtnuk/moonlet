@@ -14,7 +14,7 @@ pub(crate) enum Misfit {
     #[error("has the shape {run:?}, and {system:?} in the system")]
     Shape { system: Vec<usize>, run: Vec<usize> },
     /// It could be this axis or that one.
-    #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which. axes={named:?} says it if they are in the order of the system", .axes[0], .axes[1])]
+    #[error("has two axes of {size} cells, {} and {}, and the log does not say which is which. If they are in the order of the system, axes={named:?} says it, or [{}] after the name in the names= of Log", .axes[0], .axes[1], .named.join(", "))]
     Open { size: usize, axes: [String; 2], named: Vec<String> },
 }
 
@@ -99,8 +99,8 @@ mod tests {
     #[test_case([2, 3, 4], &[2, 3, 5], None => Err("has the shape [2, 3, 5], and [2, 3, 4] in the system".into()); "another size")]
     #[test_case([2, 3, 4], &[2, 12], None => Err("has the shape [2, 12], and [2, 3, 4] in the system".into()); "an axis less")]
     #[test_case([2, 3, 1], &[2, 3], None => Err("has the shape [2, 3], and [2, 3, 1] in the system".into()); "without an axis of one cell")]
-    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. axes=[\"a\", \"b\", \"c\"] says it if they are in the order of the system".into()); "two ways")]
-    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. axes=[\"a\", \"b\", \"c\"] says it if they are in the order of the system".into()); "two ways, one of them that of the system")]
+    #[test_case([3, 2, 3], &[3, 3, 2], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. If they are in the order of the system, axes=[\"a\", \"b\", \"c\"] says it, or [a, b, c] after the name in the names= of Log".into()); "two ways")]
+    #[test_case([3, 2, 3], &[3, 2, 3], None => Err("has two axes of 3 cells, a and c, and the log does not say which is which. If they are in the order of the system, axes=[\"a\", \"b\", \"c\"] says it, or [a, b, c] after the name in the names= of Log".into()); "two ways, one of them that of the system")]
     #[test_case([3, 2, 3], &[3, 4, 3], None => Err("has the shape [3, 4, 3], and [3, 2, 3] in the system".into()); "two ways that are both wrong")]
     #[test_case([3, 2, 3], &[3, 3, 2], Some("c,a,b") => Ok(vec![2, 0, 1]); "said")]
     #[test_case([2, 3, 4], &[4, 2, 3], Some("a,b,c") => Err("has the shape [4, 2, 3], and [2, 3, 4] in the system".into()); "said, and the sizes are others")]

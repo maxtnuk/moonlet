@@ -31,12 +31,7 @@ down = whole.down_proj.weight[:, first : first + half]
 
 folder = sys.argv[1]
 with torch.no_grad(), Log(folder, cells=True) as log:
-    log.input("x", x, start=[0, 0])
-    log.input("gate", gate, start=[first, 0])
-    log.input("up", up, start=[first, 0])
-    log.input("down", down, start=[0, first])
-    y = mlp(x, gate, up, down, reduce=folder != "logs/no-reduce")
-    log.result(y)
+    y = log.call(mlp, x, gate, up, down, reduce=folder != "logs/no-reduce")
 
 if dist.get_rank() == 0:
     print("as the whole module:", torch.allclose(y, whole(x), atol=1e-6))

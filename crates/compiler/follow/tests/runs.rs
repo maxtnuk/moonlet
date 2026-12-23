@@ -58,14 +58,15 @@ fn list(found: &[Finding]) -> String {
     found.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n")
 }
 
-/// Only here is something wrong that a log cannot show: the cells of an input were wrong before the run began.
-const NOT_SEEN: [&str; 1] = ["scales/wrong"];
+/// Only here is something wrong that a log cannot show: the cells of an input were wrong before the run began. In the first one, both ranks
+/// have the first piece of the weights, and do not say which one they have.
+const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 
 #[test]
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (261, 95));
+    assert_eq!((RUNS.len(), matching(true).count()), (269, 98));
 }
 
 /// The system is the one of the run, or the one given.
@@ -76,6 +77,10 @@ fn nothing_wrong_matches() {
 #[test_case("softmax/right", None => "matches"; "softmax")]
 #[test_case("gathers-without-order/b first, groups 1", None => "matches\nevery rank does nvswitch:ag2 before nvswitch:ag1, and the system has them in the other order; no value depends on it"; "another order")]
 #[test_case("gathers-without-order/b first, groups 1", Some("gathers-without-order/wrong") => "matches"; "an order where the system has none")]
+#[test_case("module/right", None => "matches"; "a module that says its inputs itself")]
+#[test_case("module/by keyword", None => "matches"; "an argument with its name")]
+#[test_case("module/function", None => "matches"; "a function that says its inputs itself")]
+#[test_case("module/no names", None => "unclear: rank 0 1: the run reads down_proj.weight, up_proj.weight, which the system does not load, and the system loads down, up, which the run does not name. The names= of Log pairs them"; "names that the system does not have")]
 fn all_that_is_said(run: &str, system: Option<&str>) -> String {
     said(run, system)
 }
@@ -93,6 +98,9 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/no reduce", ": the result is y.p, before the ranks added up their parts"; "no sum")]
 #[test_case("product/max", ": all_reduce computes max, and y is a sum"; "another reduction")]
 #[test_case("product/twice", ": all_reduce of y, which every rank has whole, so it is counted 2 times"; "added twice")]
+#[test_case("module/names exchanged", "different: rank 0 1, torch_runs.py:"; "a table with the wrong weights")]
+#[test_case("module/no reduce", ": the result is mlp.p, before the ranks added up their parts"; "a module without the sum")]
+#[test_case("module/once more", "did not finish: RuntimeError: a log is about one call"; "a second call")]
 #[test_case("ffn cut along ffn/no silu", "matmul of wide_dot and down, which the system does not compute (torch_runs.py:"; "a step left out")]
 #[test_case("ffn cut along ffn/up for down", "matmul of wide and up, which the system does not compute"; "a weight with the same shape")]
 #[test_case("ffn cut along hidden/joined backwards", "the pieces of mlp.s are joined in the order [1, 0]"; "backwards")]
