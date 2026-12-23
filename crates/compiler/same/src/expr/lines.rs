@@ -28,7 +28,7 @@ impl Lines {
     /// Notes what a line makes that computes, or that moves pieces. An error for every other line.
     pub(crate) fn step(&mut self, exprs: &mut Exprs, p: &Placed) -> Result<(), Unclear> {
         let i = &p.instr;
-        let unknown = |what: String| Unclear::Unknown { at: p.at().to_string(), what };
+        let unknown = |what: String| Unclear::unknown(p.at(), what);
         match i.op.kind() {
             _ if MOVES.contains(&i.op.mnemonic()) => {
                 let id = self.read(p.at(), &i.op.operands()[0].value)?;

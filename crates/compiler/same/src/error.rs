@@ -34,6 +34,11 @@ pub enum Unclear {
 }
 
 impl Unclear {
+    /// `at` does something that this comparison does not know.
+    pub(crate) fn unknown(at: impl ToString, what: impl Into<String>) -> Unclear {
+        Unclear::Unknown { at: at.to_string().trim_end().to_string(), what: what.into() }
+    }
+
     /// Whether the system is at fault and not the comparison: it reads what is not there, or its loops cannot be written out, so that no
     /// tool can run it.
     pub fn is_broken(&self) -> bool {

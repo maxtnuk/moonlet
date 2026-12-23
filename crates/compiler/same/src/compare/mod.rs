@@ -3,8 +3,7 @@
 
 mod trust;
 
-use crate::expr::{text, Expr, Exprs, Id, Lines, MOVES};
-use crate::expr::model::{input, select, Model, Origin};
+use crate::expr::{text, Expr, Exprs, Id, Lines, Model, Origin, MOVES};
 use crate::{Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{Instr, Layer, Name, Op, Placed, System, Type, ValueName};
@@ -12,7 +11,7 @@ use moonlet_logical::flat::Value;
 use moonlet_logical::{Ident, Pos, Problem};
 use std::collections::{HashMap, HashSet};
 
-struct Reader<'a> {
+pub(crate) struct Comparison<'a> {
     exprs: &'a mut Exprs,
     model: &'a Model<'a>,
     lines: Lines,
@@ -37,48 +36,64 @@ enum Failed {
     Unclear(Unclear),
 }
 
-pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: &Instructions, trust: &[&str]) -> Result<Answer, Unclear> {
-    let lines = Lines::new(known);
-    let standard = Instructions::standard().names().into_iter().map(String::from);
-    let known: HashSet<String> = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
-    for name in trust {
-        if known.contains(*name) {
-            return Err(Unclear::Compared { op: name.to_string() });
+impl<'a> Comparison<'a> {
+    /// `known` are the instructions with parts. An error if one of `trust` cannot be taken on trust.
+    pub(crate) fn new(exprs: &'a mut Exprs, model: &'a Model<'a>, system: &'a System, known: &Instructions, trust: &'a [&'a str]) -> Result<Comparison<'a>, Unclear> {
+        let lines = Lines::new(known);
+        let standard = Instructions::standard().names().into_iter().map(String::from);
+        let known: HashSet<String> = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
+        for name in trust {
+            if known.contains(*name) {
+                return Err(Unclear::Compared { op: name.to_string() });
+            }
+            if !system.program.instrs.iter().any(|p| p.instr.op.mnemonic() == *name) {
+                return Err(Unclear::NoLine { op: name.to_string() });
+            }
         }
-        if !system.program.instrs.iter().any(|p| p.instr.op.mnemonic() == *name) {
-            return Err(Unclear::NoLine { op: name.to_string() });
-        }
+        Ok(Comparison { exprs, model, lines, known, trust, trusted: HashMap::new(), system })
     }
-    let mut r = Reader { exprs, model, lines, known, trust, trusted: HashMap::new(), system };
-    for p in &system.program.instrs {
-        if let Some(d) = r.line(p)? {
-            return Ok(Answer::Different(d));
-        }
-    }
-    for (name, (want, _)) in system.returns.iter().zip(&model.returned) {
-        let id = r.lines.read("return", name)?;
-        if id != *want {
-            return r.first(system, &Returned { name, id, want: *want }).map(Answer::Different);
-        }
-    }
-    let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(model.function.site.pos, message) }));
-    if system.returns.len() != model.returned.len() {
-        return different(format!("the system returns {} values, but the model returns {}", system.returns.len(), model.returned.len()));
-    }
-    let mut divided = vec![];
-    for (name, (_, value)) in system.returns.iter().zip(&model.returned) {
-        let Some(ty) = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty) else { continue };
-        if let Some(why) = another_form(ty, value) {
-            return different(format!("the system returns {} as {ty}, {why}", value.name));
-        }
-        if ty.axes.iter().any(|a| !a.split.is_empty()) {
-            divided.push((name.clone(), ty.clone()));
-        }
-    }
-    Ok(Answer::Same(Same { trusted: r.all_trusted(system)?, divided }))
-}
 
-impl Reader<'_> {
+    /// Compares all lines, and then what is returned.
+    pub(crate) fn answer(mut self) -> Result<Answer, Unclear> {
+        for p in &self.system.program.instrs {
+            if let Some(d) = self.line(p)? {
+                return Ok(Answer::Different(d));
+            }
+        }
+        for (name, (want, _)) in self.system.returns.iter().zip(&self.model.returned) {
+            let id = self.lines.read("return", name)?;
+            if id != *want {
+                return self.first(&Returned { name, id, want: *want }).map(Answer::Different);
+            }
+        }
+        let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(self.model.function.site.pos, message) }));
+        if self.system.returns.len() != self.model.returned.len() {
+            return different(format!("the system returns {} values, but the model returns {}", self.system.returns.len(), self.model.returned.len()));
+        }
+        let mut divided = vec![];
+        for (name, (_, value)) in self.system.returns.iter().zip(&self.model.returned) {
+            let Some(ty) = self.system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty) else { continue };
+            if let Some(why) = another_form(ty, value) {
+                return different(format!("the system returns {} as {ty}, {why}", value.name));
+            }
+            if ty.axes.iter().any(|a| !a.split.is_empty()) {
+                divided.push((name.clone(), ty.clone()));
+            }
+        }
+        Ok(Answer::Same(Same { trusted: self.all_trusted()?, divided }))
+    }
+
+    /// The values that the result is computed from, and itself.
+    fn needed(&self) -> HashSet<&ValueName> {
+        let mut needed = self.system.returns.iter().collect::<HashSet<_>>();
+        for p in self.system.program.instrs.iter().rev() {
+            if p.instr.outs().any(|o| needed.contains(&o.name)) {
+                needed.extend(p.instr.reads());
+            }
+        }
+        needed
+    }
+
     /// Notes what a line makes. Gives a difference only for an input that is not that of the model.
     fn line(&mut self, p: &Placed) -> Result<Option<Difference>, Unclear> {
         let i = &p.instr;
@@ -125,7 +140,7 @@ impl Reader<'_> {
             made.push(id);
         }
         let names = self.operand_names(i);
-        trust::function(i.op.mnemonic(), &names, reads, &made, self.model, self.exprs).map_err(|(of, needs)| {
+        self.model.function(self.exprs, i.op.mnemonic(), &names, reads, &made).map_err(|(of, needs)| {
             let o = &self.model.origins[&of];
             let what = if of == needs { "reads nothing that this is computed from".into() } else { format!("does not read {}, from which this is computed", self.name(needs)) };
             Failed::Different(self.at_origin(o, format!("{}: {} is taken for {} of the model, but {what}", p.at(), i.op, o.name)))
@@ -161,11 +176,11 @@ impl Reader<'_> {
     }
 
     /// The instructions that the answer rests on: those that the result needs. An error if one kernel would have to compute two things.
-    fn all_trusted(&self, s: &System) -> Result<Vec<Trusted>, Unclear> {
-        let needed = needed(s);
+    fn all_trusted(&self) -> Result<Vec<Trusted>, Unclear> {
+        let needed = self.needed();
         let mut all: Vec<Trusted> = vec![];
         let mut calls: HashMap<String, (&Placed, &String)> = HashMap::new();
-        for p in s.program.instrs.iter().filter(|p| p.instr.outs().any(|o| needed.contains(&o.name))) {
+        for p in self.system.program.instrs.iter().filter(|p| p.instr.outs().any(|o| needed.contains(&o.name))) {
             let Some(Ok(function)) = self.trusted.get(&p.instr.out.name) else { continue };
             let (first, one) = *calls.entry(without_names(&p.instr.op)).or_insert((p, function));
             if one != function {
@@ -190,14 +205,14 @@ impl Reader<'_> {
         let size = |axis: &str, n: Option<usize>| n.or_else(|| self.model.flat.bounds.iter().find(|(a, _)| a == axis).map(|x| x.1));
         let mut want: Vec<(String, Option<usize>)> = v.axes.iter().map(|(a, n)| (a.clone(), size(a, *n))).collect();
         let have: Vec<(String, Option<usize>)> = ty.axes.iter().map(|a| (a.name.to_string(), a.size.actual().or(a.size.bound()))).collect();
-        let whole = self.exprs.add(input(name, v.elem.to_string()));
+        let whole = self.exprs.add(Expr::input(name, v.elem.to_string()));
         let mut id = whole;
         if let Some(Layer::Number(l)) = source.layer {
             let layer = want.iter().position(|(a, _)| !have.iter().any(|(b, _)| a == b));
             let Some(layer) = layer.map(|k| want.remove(k)).filter(|(_, n)| n.is_none_or(|n| l < n)) else {
                 return Err(Problem::error(i.site.pos, format!("the system loads {source}, but the model has no entry {l} of {v}")));
             };
-            id = self.exprs.add(select(whole, &layer.0, l, v.elem.to_string()));
+            id = self.exprs.add(Expr::select(whole, &layer.0, l, v.elem.to_string()));
         }
         if want != have || v.elem != ty.elem {
             return Err(Problem::error(i.site.pos, format!("the system loads {source} : {ty}, but the model has {v}")));
@@ -207,15 +222,15 @@ impl Reader<'_> {
 
     /// The first line that the result needs and that makes something else than the model: an expression that the model does not have, or
     /// that of another name. All that it reads is in the model. An error if nothing says what the line computes.
-    fn first(&self, s: &System, returned: &Returned) -> Result<Difference, Unclear> {
-        let needed = needed(s);
+    fn first(&self, returned: &Returned) -> Result<Difference, Unclear> {
+        let needed = self.needed();
         let sums: HashSet<&str> = self.lines.parts.values().map(|(_, p)| p.sum).collect();
-        let other = |o: &moonlet::Value, id: &Id| !s.returns.contains(&o.name) && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
+        let other = |o: &moonlet::Value, id: &Id| !self.system.returns.contains(&o.name) && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
         let new = |p: &&Placed| p.instr.outs().filter(|o| needed.contains(&o.name)).any(|o| {
             let id = &self.lines.values[&o.name];
             !self.model.origins.contains_key(id) || other(o, id)
         });
-        let mut lines = s.program.instrs.iter().filter(|p| !MOVES.contains(&p.instr.op.mnemonic())).filter(new);
+        let mut lines = self.system.program.instrs.iter().filter(|p| !MOVES.contains(&p.instr.op.mnemonic())).filter(new);
         // the sum of an instruction in parts is not in the model, and its last part says whether it is right
         let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic())).or_else(|| lines.next());
         Ok(match line {
@@ -295,17 +310,6 @@ fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
         _ if !ordered => Some("which has its axes in another order"),
         _ => None,
     }
-}
-
-/// The values that the result is computed from, and itself.
-fn needed(s: &System) -> HashSet<&ValueName> {
-    let mut needed = s.returns.iter().collect::<HashSet<_>>();
-    for p in s.program.instrs.iter().rev() {
-        if p.instr.outs().any(|o| needed.contains(&o.name)) {
-            needed.extend(p.instr.reads());
-        }
-    }
-    needed
 }
 
 /// What a kernel gets besides the values: the axes and the attributes.

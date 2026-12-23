@@ -4,103 +4,68 @@
 //! line reads to that one is written as a function, for a person to compare with the kernel. If the model needs something else for it, the word
 //! is wrong whatever the kernel does.
 
-use crate::expr::{Exprs, Id};
-use crate::expr::model::{Made, Model, INPUT};
+use crate::expr::{Exprs, Id, Made, Model};
 use moonlet_logical::flat::Compute;
 use moonlet_logical::syntax::{self, AxisSize, Condition, Expr, ExprKind, Named, NamedValue};
 use moonlet_logical::{Decimal, Ident};
 use moonlet::{Attr, Elem};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-/// What the model does from `reads`, which have these names, to `made`: a function in the language of the model. An error is one of
-/// `made` and a value that the model needs for it and that does not follow from `reads`.
-pub(crate) fn function(name: &str, names: &[String], reads: &[Id], made: &[Id], model: &Model, exprs: &Exprs) -> Result<String, (Id, Id)> {
-    let given: HashSet<Id> = reads.iter().copied().collect();
-    let between = between(&given, made, exprs);
-    for id in made {
-        if let Some(needs) = missing(&given, *id, &between, exprs) {
-            return Err((*id, needs));
+impl Model<'_> {
+    /// What it does from `reads`, which have these names, to `made`: a function in the language of the model. An error is one of
+    /// `made` and a value that the model needs for it and that does not follow from `reads`.
+    pub(super) fn function(&self, exprs: &Exprs, name: &str, names: &[String], reads: &[Id], made: &[Id]) -> Result<String, (Id, Id)> {
+        let given: HashSet<Id> = reads.iter().copied().collect();
+        let between = exprs.between(&given, made);
+        for id in made {
+            if let Some(needs) = exprs.missing(&given, *id, &between) {
+                return Err((*id, needs));
+            }
         }
-    }
-    let mut w = Writer { model, exprs, taken: names.iter().cloned().chain([String::from("inf")]).collect(), written: HashMap::new() };
-    let mut lines = String::new();
-    for (n, id) in names.iter().zip(reads) {
-        if let Some(first) = w.written.get(id) {
-            // two operands with the same value
-            lines += &format!("  # {n} is the same as {first}\n");
-        } else {
-            w.written.insert(*id, path(n));
+        let mut w = Writer { model: self, exprs, taken: names.iter().cloned().chain([String::from("inf")]).collect(), written: HashMap::new() };
+        let mut lines = String::new();
+        for (n, id) in names.iter().zip(reads) {
+            if let Some(first) = w.written.get(id) {
+                // two operands with the same value
+                lines += &format!("  # {n} is the same as {first}\n");
+            } else {
+                w.written.insert(*id, path(n));
+            }
         }
-    }
-    let mut uses: HashMap<Id, usize> = HashMap::new();
-    let inner: Vec<Id> = between.iter().copied().filter(|id| !given.contains(id)).collect();
-    // all results of a step are written in one line
-    let first = |id: &&Id| w.made(**id).and_then(|m| m.ids.iter().find(|i| inner.contains(i))).is_none_or(|i| i == *id);
-    inner.iter().filter(first).flat_map(|id| &exprs.get(*id).reads).for_each(|r| *uses.entry(*r).or_default() += 1);
-    for (n, id) in names.iter().zip(reads) {
-        if !uses.contains_key(id) && !made.contains(id) {
-            lines += &format!("  # the model does not need {n} for this\n");
+        let mut uses: HashMap<Id, usize> = HashMap::new();
+        let inner: Vec<Id> = between.iter().copied().filter(|id| !given.contains(id)).collect();
+        // all results of a step are written in one line
+        let first = |id: &&Id| w.made(**id).and_then(|m| m.ids.iter().find(|i| inner.contains(i))).is_none_or(|i| i == *id);
+        inner.iter().filter(first).flat_map(|id| &exprs.get(*id).reads).for_each(|r| *uses.entry(*r).or_default() += 1);
+        for (n, id) in names.iter().zip(reads) {
+            if !uses.contains_key(id) && !made.contains(id) {
+                lines += &format!("  # the model does not need {n} for this\n");
+            }
         }
-    }
-    // an expression reads only what has a lower number
-    for id in inner {
-        if w.written.contains_key(&id) {
-            continue;
+        // an expression reads only what has a lower number
+        for id in inner {
+            if w.written.contains_key(&id) {
+                continue;
+            }
+            let e = w.expression(id);
+            let ids = w.made(id).map(|m| m.ids.clone()).filter(|ids| ids.len() > 1);
+            if let Some(ids) = ids {
+                let names: Vec<String> = ids.iter().map(|i| w.name(*i)).collect();
+                lines += &format!("  {} = {e}\n", names.join(", "));
+                ids.into_iter().zip(&names).for_each(|(i, n)| {
+                    w.written.entry(i).or_insert_with(|| path(n));
+                });
+            } else if uses.get(&id).is_some_and(|n| *n > 1) {
+                let n = w.name(id);
+                lines += &format!("  {n} = {e}\n");
+                w.written.insert(id, path(&n));
+            } else {
+                w.written.insert(id, e);
+            }
         }
-        let e = w.expression(id);
-        let ids = w.made(id).map(|m| m.ids.clone()).filter(|ids| ids.len() > 1);
-        if let Some(ids) = ids {
-            let names: Vec<String> = ids.iter().map(|i| w.name(*i)).collect();
-            lines += &format!("  {} = {e}\n", names.join(", "));
-            ids.into_iter().zip(&names).for_each(|(i, n)| {
-                w.written.entry(i).or_insert_with(|| path(n));
-            });
-        } else if uses.get(&id).is_some_and(|n| *n > 1) {
-            let n = w.name(id);
-            lines += &format!("  {n} = {e}\n");
-            w.written.insert(id, path(&n));
-        } else {
-            w.written.insert(id, e);
-        }
-    }
-    let results: Vec<String> = made.iter().map(|id| w.written[id].to_string()).collect();
-    Ok(format!("{name}({}):\n{lines}  return {}\n", names.join(", "), results.join(", ")))
-}
-
-/// What the model computes for `made`, without what is only needed for `given`. In the order of the computation.
-fn between(given: &HashSet<Id>, made: &[Id], exprs: &Exprs) -> BTreeSet<Id> {
-    let (mut all, mut next) = (BTreeSet::new(), made.to_vec());
-    while let Some(id) = next.pop() {
-        if all.insert(id) && !given.contains(&id) {
-            next.extend(&exprs.get(id).reads);
-        }
-    }
-    all
-}
-
-/// If `made` does not follow from what is given: the value nearest to that which is missing, or `made` itself if nothing is there.
-fn missing(given: &HashSet<Id>, made: Id, between: &BTreeSet<Id>, exprs: &Exprs) -> Option<Id> {
-    let mut follows = given.clone();
-    for id in between {
-        let e = exprs.get(*id);
-        // an input follows from nothing, but `position` reads nothing either
-        if e.op != INPUT && e.reads.iter().all(|r| follows.contains(r)) {
-            follows.insert(*id);
-        }
-    }
-    if follows.contains(&made) {
-        return None;
-    }
-    // down as long as the other inputs of the computation are there
-    let (mut at, mut missing) = (made, made);
-    loop {
-        let (there, not): (Vec<Id>, Vec<Id>) = exprs.get(at).reads.iter().partition(|r| follows.contains(r));
-        match not[..] {
-            [only] if there.is_empty() => at = only,
-            [first, ..] if !there.is_empty() => (at, missing) = (first, first),
-            _ => return Some(missing),
-        }
+        let results: Vec<String> = made.iter().map(|id| w.written[id].to_string()).collect();
+        Ok(format!("{name}({}):\n{lines}  return {}\n", names.join(", "), results.join(", ")))
     }
 }
 
@@ -207,8 +172,7 @@ fn named(a: &Attr) -> Option<NamedValue> {
 
 #[cfg(test)]
 mod tests {
-    use crate::expr::Exprs;
-    use crate::expr::model::read;
+    use crate::expr::{Exprs, Model};
     use crate::{same, Answer};
     use moonlet::ops::Instructions;
     use moonlet::System;
@@ -275,7 +239,7 @@ program
         let inputs = "p : {t:4, h:4}, q : {h}, r : {t, h}";
         let (model, again) = (format!("{TOP_K}g({INPUTS}):\n{body}\nf({inputs}):\n  return g(p, q, r)\n"), TOP_K.to_string() + &function.replace("fused(p, q, r)", &format!("f({inputs})")));
         let mut exprs = Exprs::default();
-        let [a, b] = [&model, &again].map(|m| read(&mut exprs, &flat(m), "f").unwrap().returned);
+        let [a, b] = [&model, &again].map(|m| Model::read(&mut exprs, &flat(m), "f").unwrap().returned);
         assert_eq!(a, b);
     }
 

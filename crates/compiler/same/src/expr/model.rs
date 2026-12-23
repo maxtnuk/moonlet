@@ -52,38 +52,25 @@ struct Reader<'a, 'b> {
     named: HashMap<String, Id>,
 }
 
-/// The instruction of an expression that is an input.
-pub(crate) const INPUT: &str = "input";
-
-pub(crate) fn input(name: &str, elem: String) -> Expr {
-    Expr { op: INPUT.into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
-}
-
-/// One entry of an axis. The entry of a layer is this too, whoever takes it.
-pub(crate) fn select(of: Id, axis: &str, index: usize, elem: String) -> Expr {
-    Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
-}
-
-pub(crate) fn read<'a>(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Result<Model<'a>, Unclear> {
-    let f = flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
-    let mut r = Reader { exprs, flat, origins: HashMap::new(), named: HashMap::new() };
-    let mut given = vec![];
-    for i in &f.inputs {
-        let id = r.exprs.add(input(&i.value.name, i.value.elem.to_string()));
-        r.origin(id, "", i.value.clone(), &i.site, None, None);
-        given.push(Held::One(id));
+impl<'a> Model<'a> {
+    /// The function `function` of a model, with everything that it calls.
+    pub(crate) fn read(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Result<Model<'a>, Unclear> {
+        let f = flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
+        let mut r = Reader { exprs, flat, origins: HashMap::new(), named: HashMap::new() };
+        let mut given = vec![];
+        for i in &f.inputs {
+            let id = r.exprs.add(Expr::input(&i.value.name, i.value.elem.to_string()));
+            r.origin(id, "", i.value.clone(), &i.site, None, None);
+            given.push(Held::One(id));
+        }
+        let mut returned = vec![];
+        for (held, name) in r.function(f, given, "")?.into_iter().zip(&f.returns) {
+            let Held::One(id) = held else { return Err(Unclear::unknown(f, "a result with all layers")) };
+            let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
+            returned.push((id, values.find(|v| v.name == *name).expect("a flat program returns its values").clone()));
+        }
+        Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned })
     }
-    let mut returned = vec![];
-    for (held, name) in r.function(f, given, "")?.into_iter().zip(&f.returns) {
-        let Held::One(id) = held else { return Err(unknown(f, "a result with all layers")) };
-        let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
-        returned.push((id, values.find(|v| v.name == *name).expect("a flat program returns its values").clone()));
-    }
-    Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned })
-}
-
-fn unknown(at: impl ToString, what: &str) -> Unclear {
-    Unclear::Unknown { at: at.to_string().trim_end().to_string(), what: what.into() }
 }
 
 impl<'a> Reader<'a, '_> {
@@ -111,7 +98,7 @@ impl<'a> Reader<'a, '_> {
     fn step(&mut self, s: &'a Step, held: &HashMap<&str, Held>, types: &HashMap<&str, &Value>, layer: &str) -> Result<Vec<Held>, Unclear> {
         let one = |n: &String| match held.get(n.as_str()) {
             Some(Held::One(id)) => Ok(*id),
-            Some(Held::Layers(_)) => Err(unknown(s, "the results of all layers in one computation")),
+            Some(Held::Layers(_)) => Err(Unclear::unknown(s, "the results of all layers in one computation")),
             None => Err(Unclear::Unread { at: s.to_string(), value: n.clone() }),
         };
         let elem = s.outputs[0].elem.to_string();
@@ -120,7 +107,7 @@ impl<'a> Reader<'a, '_> {
             Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![], vec![one(a)?, one(b)?]),
             Compute::Position { axis } => {
                 let bound = || self.flat.bounds.iter().find(|(a, _)| a == axis).map(|(_, n)| format!("..{n}"));
-                let size = s.outputs[0].axes[0].1.map(|n| n.to_string()).or_else(bound).ok_or_else(|| unknown(s, "a size that is not known"))?;
+                let size = s.outputs[0].axes[0].1.map(|n| n.to_string()).or_else(bound).ok_or_else(|| Unclear::unknown(s, "a size that is not known"))?;
                 ("position", vec![format!("axis={axis}"), format!("size={size}")], vec![])
             }
             Compute::Add(a, b) => ("add", vec![], vec![one(a)?, one(b)?]),
@@ -131,9 +118,9 @@ impl<'a> Reader<'a, '_> {
             // the element type is a part of every expression
             Compute::Convert { input, .. } => ("convert", vec![], vec![one(input)?]),
             Compute::Rename { input, from, to, until: None, same: None } => ("rename", vec![from.clone(), to.clone()], vec![one(input)?]),
-            Compute::Rename { .. } => return Err(unknown(s, "a rename with a condition")),
+            Compute::Rename { .. } => return Err(Unclear::unknown(s, "a rename with a condition")),
             Compute::Unflatten { input, from, to } => {
-                let to = to.iter().map(|(a, n)| n.map(|n| format!("{a}:{n}")).ok_or_else(|| unknown(s, "a size that is not a number")));
+                let to = to.iter().map(|(a, n)| n.map(|n| format!("{a}:{n}")).ok_or_else(|| Unclear::unknown(s, "a size that is not a number")));
                 ("unflatten", [Ok(from.clone())].into_iter().chain(to).collect::<Result<_, _>>()?, vec![one(input)?])
             }
             Compute::Join { inputs, from, to } => ("join", [text(from), vec![to.clone()]].concat(), inputs.iter().map(one).collect::<Result<_, _>>()?),
@@ -142,7 +129,7 @@ impl<'a> Reader<'a, '_> {
             Compute::Cut { input, from, to } => {
                 let (reads, mut first, mut ids) = (vec![one(input)?], 0, vec![]);
                 for ((a, n), o) in to.iter().zip(&s.outputs) {
-                    let n = n.ok_or_else(|| unknown(s, "a size that is not a number"))?;
+                    let n = n.ok_or_else(|| Unclear::unknown(s, "a size that is not a number"))?;
                     let attrs = vec![from.clone(), format!("{a}:{n}"), format!("from={first}")];
                     ids.push(self.exprs.add(Expr { op: "cut".into(), attrs, reads: reads.clone(), result: 0, elem: o.elem.to_string() }));
                     first += n;
@@ -155,7 +142,7 @@ impl<'a> Reader<'a, '_> {
                 if let Some(Held::Layers(all)) = held.get(input.as_str()) {
                     return Ok(vec![Held::One(all[*index])]);
                 }
-                let id = self.exprs.add(select(one(input)?, axis, *index, elem));
+                let id = self.exprs.add(Expr::select(one(input)?, axis, *index, elem));
                 self.origin(id, layer, s.outputs[0].clone(), &s.site, None, Some((axis.clone(), *index)));
                 return Ok(vec![Held::One(id)]);
             }
@@ -175,7 +162,7 @@ impl<'a> Reader<'a, '_> {
 
     #[expect(clippy::too_many_arguments, reason = "all fields of a repeat, and what the step can read")]
     fn repeat(&mut self, s: &Step, function: &str, axis: &str, first: Id, args: &[String], held: &HashMap<&str, Held>, types: &HashMap<&str, &Value>) -> Result<Held, Unclear> {
-        let layers = self.flat.sizes.iter().find(|(a, _)| a == axis).map(|x| x.1).ok_or_else(|| unknown(s, "a number of layers that is not known"))?;
+        let layers = self.flat.sizes.iter().find(|(a, _)| a == axis).map(|x| x.1).ok_or_else(|| Unclear::unknown(s, "a number of layers that is not known"))?;
         let f = self.flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
         let (mut last, mut all) = (first, vec![]);
         for l in 0..layers {
@@ -184,7 +171,7 @@ impl<'a> Reader<'a, '_> {
                 let ty = types.get(a.as_str()).ok_or_else(|| Unclear::Unread { at: s.to_string(), value: a.clone() })?;
                 given.push(match &held[a.as_str()] {
                     Held::One(id) if ty.axes.iter().any(|(x, _)| x == axis) => {
-                        let entry = self.exprs.add(select(*id, axis, l, ty.elem.to_string()));
+                        let entry = self.exprs.add(Expr::select(*id, axis, l, ty.elem.to_string()));
                         let axes = ty.axes.iter().filter(|(x, _)| x != axis).cloned().collect();
                         self.origin(entry, &format!("@{l}"), Value { name: a.clone(), axes, elem: ty.elem.clone() }, &s.site, None, Some((axis.into(), l)));
                         Held::One(entry)
@@ -195,8 +182,8 @@ impl<'a> Reader<'a, '_> {
             }
             let id = match self.function(f, given, &format!("@{l}"))?[..] {
                 [Held::One(id)] => id,
-                [_] => return Err(unknown(s, "layers inside of layers")),
-                _ => return Err(unknown(&f.name, "a layer with several results")),
+                [_] => return Err(Unclear::unknown(s, "layers inside of layers")),
+                _ => return Err(Unclear::unknown(&f.name, "a layer with several results")),
             };
             last = id;
             all.push(id);
