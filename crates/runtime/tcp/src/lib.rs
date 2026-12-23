@@ -9,6 +9,9 @@
 //! device 0 sends the list of addresses, and the others connect to each other. If anything does not fit, or a device does not
 //! appear in time, all devices that are there get an error with the reason.
 //!
+//! With the list comes a random number for this run, which the others say to each other. A device of another run that connects to one of them
+//! by mistake does not know it and is ignored. Device 0 cannot tell: a device of another system that comes to it stops the run.
+//!
 //! # Collectives
 //! They are those that [`Transport`] makes of `send` and `recv`: the first device of the group receives the values of the others, one
 //! after the other, and sends the result to all of them.
