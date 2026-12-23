@@ -1,9 +1,10 @@
 //! What one line of a device program is on one device: its real shapes, bytes and partners.
 
 use crate::error::Error;
+use crate::text::{listed, ranges, size};
 use std::collections::BTreeSet;
 use moonlet::memory::Piece;
-use moonlet::{Axis, Body, Digit, Name, Placed, Rounds, Size, Type, Value, ValueName};
+use moonlet::{Axis, BinaryName, Body, Digit, Instr, Name, Placed, Rounds, Size, Type, Value, ValueName};
 use moonlet::ops::Kind;
 use moonlet_split::{carried, DeviceProgram, Machine, PlanLine, Step, Values};
 
@@ -28,13 +29,72 @@ pub struct Inside<'r, 'a> {
     pub values: &'r Values<'a>,
 }
 
+impl<'a> Inside<'_, 'a> {
+    /// How values go into the rounds of a loop, from one to the next, and out of them.
+    pub fn passes(&self, i: &Instr) -> Vec<String> {
+        let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
+        let mut out: Vec<String> = carry.iter().zip(&body.yields).map(|(c, y)| format!("{} is {} in the first round, then the {y} of the round before", c.name, c.first)).collect();
+        for (k, (o, y)) in i.outs().zip(&body.yields).enumerate() {
+            let of = |axis: &Axis| axis.split.iter().any(|d| d.level == rounds.name);
+            let along = self.values.get(y).and_then(|v| v.ty.axes.iter().find(|a| of(a)));
+            out.push(match along {
+                _ if k < carry.len() => format!("{} is the {y} of the last round", o.name),
+                Some(a) => format!("{} is the {y} of all rounds, one after the other along {}", o.name, a.name),
+                None => format!("{} is the sum of the {y} of all rounds", o.name),
+            });
+        }
+        out
+    }
+
+    /// `makes` says whether the device makes the results, and `group` with whom it communicates.
+    fn row(&self, p: &'a Placed, reads: &[&ValueName], makes: bool, group: Option<Vec<usize>>) -> Result<Row<'a>, Error> {
+        let i = &p.instr;
+        let reads: Vec<&'a Value> = reads.iter().filter_map(|v| self.values.get(v)).collect();
+        let values = if makes { i.outs().collect() } else { reads.clone() };
+        let values = values.into_iter().map(|v| Ok(Has { value: v, shape: self.shape(&v.ty)?, bytes: self.bytes(&v.ty)? })).collect::<Result<Vec<_>, Error>>()?;
+        let gives = if group.is_some() { reads.iter().map(|v| self.bytes(&v.ty)).sum::<Result<_, _>>()? } else { 0 };
+        let gets = if group.is_some() && makes { values.iter().map(|v| v.bytes).sum() } else { 0 };
+        let mut cuts = vec![];
+        for (x, v) in i.op.written_axes().iter().filter_map(|x| Some((x, self.values.get(&x.value)?))) {
+            let each: Vec<(&Axis, &[Digit])> = x.axes.iter().filter_map(|r| Some((v.ty.axes.iter().find(|a| a.name == r.name && a.split != r.split)?, &r.split[..]))).collect();
+            let text = each.iter().map(|(a, split)| Ok(axis(a, self.cells(&v.ty, a, split)?))).collect::<Result<Vec<_>, Error>>()?;
+            // a piece of a round is not one of a device
+            let new: BTreeSet<&Name> = each.iter().flat_map(|(a, split)| split.iter().filter(|d| !a.split.contains(d) && self.machine.round(d).is_some())).map(|d| &d.level).collect();
+            let rounds = if new.is_empty() { String::new() } else { format!(", another piece in every round of {}", new.into_iter().map(Name::to_string).collect::<Vec<_>>().join(" and ")) };
+            if !text.is_empty() {
+                cuts.push(format!("{} of {}{rounds}", text.join(" "), v.name));
+            }
+        }
+        Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, gets, group, cuts })
+    }
+
+    /// The cells of one device along an axis that is split like this. Of an upper bound, the most that there can be.
+    fn cells(&self, ty: &Type, a: &Axis, split: &[Digit]) -> Result<u64, Error> {
+        let most = a.size.most().ok_or_else(|| Error::NoSize { ty: ty.clone().into() })?;
+        Ok(most.div_ceil(self.machine.pieces(split)?) as u64)
+    }
+
+    fn all_cells<'t>(&self, ty: &'t Type) -> Result<Vec<(&'t Axis, u64)>, Error> {
+        ty.axes.iter().map(|a| Ok((a, self.cells(ty, a, &a.split)?))).collect()
+    }
+
+    fn shape(&self, ty: &Type) -> Result<String, Error> {
+        Ok(self.all_cells(ty)?.into_iter().map(|(a, n)| axis(a, n)).collect::<Vec<_>>().join(" "))
+    }
+
+    fn bytes(&self, ty: &Type) -> Result<u64, Error> {
+        let axes: Vec<(&Name, u64)> = self.all_cells(ty)?.into_iter().map(|(a, n)| (&a.name, n)).collect();
+        Ok(Piece { axes, elem: &ty.elem }.bytes())
+    }
+}
+
 /// A line on one device.
 pub struct Row<'a> {
     pub placed: &'a Placed,
     /// The instruction, or `recv` for the receiving side of a `send`.
     pub op: &'a str,
     /// What the device has of each result. The sender of a message has none, so for that it is what it sends.
-    pub values: Vec<Part<'a>>,
+    pub values: Vec<Has<'a>>,
     /// Whether this device makes them.
     pub makes: bool,
     /// The bytes that this device puts into a communication, and those that it has afterwards.
@@ -48,7 +108,7 @@ pub struct Row<'a> {
 }
 
 /// What a device has of a value.
-pub struct Part<'a> {
+pub struct Has<'a> {
     pub value: &'a Value,
     /// `tok:8 hidden:4(16)`
     pub shape: String,
@@ -66,6 +126,27 @@ impl Row<'_> {
         let order = self.placed.instr.op.reduce_order()?;
         (self.group.as_ref()?.len() > 2 && !order.is_up()).then(|| format!("order={order}"))
     }
+
+    /// With whom a line communicates, and what it reads only a piece of.
+    pub fn under(&self, device: usize) -> Vec<String> {
+        let mut out: Vec<String> = self.cuts.iter().map(|c| format!("reads only {c}")).collect();
+        let Some(group) = &self.group else { return out };
+        let link = &self.placed.binary;
+        let others: Vec<usize> = group.iter().copied().filter(|d| *d != device).collect();
+        let mut text = match (self.message(), self.makes) {
+            (true, true) => format!("from {}", group[0]),
+            (true, false) => format!("to {}", ranges(&others)),
+            (false, _) if others.is_empty() => "with no other device".to_string(),
+            (false, _) => format!("with {}", ranges(&others)),
+        };
+        text += &format!(", over {link}");
+        text += &self.order().map_or(String::new(), |o| format!(", {o}"));
+        if self.makes && self.gives > 0 && self.gives != self.gets {
+            text += &format!(", gives {} and gets {}", size(self.gives), size(self.gets));
+        }
+        out.push(text);
+        out
+    }
 }
 
 impl<'a> Device<'a> {
@@ -78,7 +159,7 @@ impl<'a> Device<'a> {
         // the sender of a `move` has a line of another program, whose owners are devices of that one
         let makes = step.section == self.program.section && m.holds(&i.out.ty.owner, self.local)?;
         let group = self.program.members_with(step, self.plan.device, &self.values)?;
-        let row = row(&step.placed, &step.reads(), makes, group, &Inside { machine: m, values: &self.values })?;
+        let row = Inside { machine: m, values: &self.values }.row(&step.placed, &step.reads(), makes, group)?;
         Ok(Row { op: if step.receives && !matches!(i.op.kind(), Kind::Move { .. }) { "recv" } else { row.op }, ..row })
     }
 
@@ -93,7 +174,7 @@ impl<'a> Device<'a> {
     /// A line of a round. All devices of the loop do it (LP5).
     pub fn inner<'b>(&self, p: &'b Placed, round: &Inside<'_, 'b>) -> Result<Row<'b>, Error> {
         let group = self.program.group_with(&p.instr, self.plan.device, round.values)?;
-        row(p, &p.instr.reads(), true, group, round)
+        round.row(p, &p.instr.reads(), true, group)
     }
 
     /// Every line that the device does, also those of rounds, and how often.
@@ -139,47 +220,26 @@ impl<'a> Device<'a> {
         texts.retain(|t| seen.insert(t.clone()));
         Ok(texts)
     }
-}
 
-/// `makes` says whether the device makes the results, and `group` with whom it communicates.
-fn row<'b>(p: &'b Placed, reads: &[&ValueName], makes: bool, group: Option<Vec<usize>>, here: &Inside<'_, 'b>) -> Result<Row<'b>, Error> {
-    let (i, m) = (&p.instr, here.machine);
-    let reads: Vec<&'b Value> = reads.iter().filter_map(|v| here.values.get(v)).collect();
-    let values = if makes { i.outs().collect() } else { reads.clone() };
-    let values = values.into_iter().map(|v| Ok(Part { value: v, shape: shape(m, &v.ty)?, bytes: bytes(m, &v.ty)? })).collect::<Result<Vec<_>, Error>>()?;
-    let gives = if group.is_some() { reads.iter().map(|v| bytes(m, &v.ty)).sum::<Result<_, _>>()? } else { 0 };
-    let gets = if group.is_some() && makes { values.iter().map(|v| v.bytes).sum() } else { 0 };
-    let mut cuts = vec![];
-    for (x, v) in i.op.written_axes().iter().filter_map(|x| Some((x, here.values.get(&x.value)?))) {
-        let each: Vec<(&Axis, &[Digit])> = x.axes.iter().filter_map(|r| Some((v.ty.axes.iter().find(|a| a.name == r.name && a.split != r.split)?, &r.split[..]))).collect();
-        let text = each.iter().map(|(a, split)| Ok(axis(a, cells(m, &v.ty, a, split)?))).collect::<Result<Vec<_>, Error>>()?;
-        // a piece of a round is not one of a device
-        let new: BTreeSet<&Name> = each.iter().flat_map(|(a, split)| split.iter().filter(|d| !a.split.contains(d) && m.round(d).is_some())).map(|d| &d.level).collect();
-        let rounds = if new.is_empty() { String::new() } else { format!(", another piece in every round of {}", new.into_iter().map(Name::to_string).collect::<Vec<_>>().join(" and ")) };
-        if !text.is_empty() {
-            cuts.push(format!("{} of {}{rounds}", text.join(" "), v.name));
-        }
+    /// For each kind of link, what a device puts into all communication over it, and what it gets.
+    pub fn totals(&self) -> Result<Vec<Vec<String>>, Error> {
+        let mut all: Vec<(BinaryName, usize, u64, u64)> = vec![];
+        self.every(|row, times| {
+            if row.group.is_none() {
+                return;
+            }
+            let link = &row.placed.binary;
+            let k = all.iter().position(|a| a.0 == *link).unwrap_or(all.len());
+            if k == all.len() {
+                all.push((link.clone(), 0, 0, 0));
+            }
+            let bytes = |all: u64, one: u64| all.saturating_add(one.saturating_mul(times as u64));
+            let (_, n, gives, gets) = &mut all[k];
+            (*n, *gives, *gets) = (*n + times, bytes(*gives, row.gives), bytes(*gets, row.gets));
+        })?;
+        let line = |(link, n, gives, gets): (BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("gets {}", size(gets))]);
+        Ok(if all.is_empty() { vec![vec!["no communication".to_string()]] } else { all.into_iter().map(line).collect() })
     }
-    Ok(Row { placed: p, op: i.op.mnemonic(), values, makes, gives, gets, group, cuts })
-}
-
-/// The cells of one device along an axis that is split like this. Of an upper bound, the most that there can be.
-fn cells(m: &Machine, ty: &Type, a: &Axis, split: &[Digit]) -> Result<u64, Error> {
-    let most = a.size.most().ok_or_else(|| Error::NoSize { ty: ty.clone().into() })?;
-    Ok(most.div_ceil(m.pieces(split)?) as u64)
-}
-
-fn all_cells<'a>(m: &Machine, ty: &'a Type) -> Result<Vec<(&'a Axis, u64)>, Error> {
-    ty.axes.iter().map(|a| Ok((a, cells(m, ty, a, &a.split)?))).collect()
-}
-
-fn shape(m: &Machine, ty: &Type) -> Result<String, Error> {
-    Ok(all_cells(m, ty)?.into_iter().map(|(a, n)| axis(a, n)).collect::<Vec<_>>().join(" "))
-}
-
-fn bytes(m: &Machine, ty: &Type) -> Result<u64, Error> {
-    let axes: Vec<(&Name, u64)> = all_cells(m, ty)?.into_iter().map(|(a, n)| (&a.name, n)).collect();
-    Ok(Piece { axes, elem: &ty.elem }.bytes())
 }
 
 /// `ffn:4(16)`, or `tok:8` if the device has all of it.

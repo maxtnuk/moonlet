@@ -11,16 +11,17 @@
 //!
 //! Lines are repeated if they are equal but for the numbers of the round, if they read what the same lines made, in the same round or
 //! as many rounds before, and if they come in the same order. Two things may differ, because every loop has them: what the first round
-//! reads, and the names of what the last round makes. [`Part::first`] and [`Part::last`] say where they do.
+//! reads, and the names of what the last round makes. [`Block::first`] and [`Block::last`] say where they do.
 
-use super::text::{at, named, value};
+use crate::text::{at, named, value};
 use moonlet::{BinaryName, Instr, InstrId, Layer, Name, ValueName};
 use moonlet_split::{DeviceProgram, Step};
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 /// Lines that follow one another, and are repeated if `times` is more than 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Part {
+pub struct Block {
     /// The first line of the first round.
     pub start: usize,
     /// The lines of one round.
@@ -28,10 +29,26 @@ pub struct Part {
     pub times: usize,
 }
 
-impl Part {
+impl Block {
     /// Line number `k` of the first round in two other rounds, or in the second and the first if there are no more.
     fn others(&self, k: usize) -> (usize, usize) {
         (k + self.lines, if self.times > 2 { k + 2 * self.lines } else { k })
+    }
+
+    /// How the bytes in the memories change from one round to the next, since only those of the first one are shown.
+    pub fn changes(&self, heads: &[String], held: impl Fn(usize) -> Vec<u64>) -> String {
+        let all = |m: usize| (self.start..self.start + self.lines * (self.times - 1)).map(|k| held(k + self.lines)[m].cmp(&held(k)[m])).collect::<Vec<_>>();
+        heads.iter().enumerate().filter_map(|(m, head)| {
+            let found = all(m);
+            let less = found.contains(&Ordering::Less);
+            let word = match (less, found.contains(&Ordering::Greater)) {
+                (false, false) => return None,
+                (true, false) => "less",
+                (false, true) => "more",
+                (true, true) => "other",
+            };
+            Some(format!("; {head}: the first time, later {word}"))
+        }).collect()
     }
 }
 
@@ -48,6 +65,13 @@ struct Line<'a> {
     /// The instruction without the names in it.
     rest: Instr,
     reads: Vec<(What<'a>, Option<usize>)>,
+}
+
+impl Line<'_> {
+    /// What it makes, with the distance of the numbers from that of its round.
+    fn makes(&self) -> Vec<(&Name, &[Name], Option<isize>)> {
+        self.step.placed.instr.outs().map(|o| (&o.name.base, &o.name.suffix[..], shift(number(&o.name.layer), self.round))).collect()
+    }
 }
 
 /// A program, ready to be folded.
@@ -80,7 +104,7 @@ impl<'a> Fold<'a> {
     }
 
     /// All lines in their order.
-    pub fn parts(&self) -> Vec<Part> {
+    pub fn parts(&self) -> Vec<Block> {
         let at: HashMap<_, usize> = self.lines.iter().enumerate().map(|(k, l)| ((&l.step.section, &l.step.placed.binary, &l.step.placed.instr.id), k)).collect();
         let next = |k: usize| {
             // what the lines inside of a loop read is not compared
@@ -92,7 +116,7 @@ impl<'a> Fold<'a> {
         while k < self.lines.len() {
             let lines = next(k).map_or(1, |n| n - k);
             let times = next(k).map_or(1, |_| self.times(k, lines));
-            let part = if times > 1 { Part { start: k, lines, times } } else { Part { start: k, lines: 1, times: 1 } };
+            let part = if times > 1 { Block { start: k, lines, times } } else { Block { start: k, lines: 1, times: 1 } };
             k += part.lines * part.times;
             out.push(part);
         }
@@ -120,7 +144,7 @@ impl<'a> Fold<'a> {
             }
             times += 1;
             // the last round can make something else
-            if !pairs(0).all(|(a, b)| makes(a) == makes(b)) {
+            if !pairs(0).all(|(a, b)| a.makes() == b.makes()) {
                 break;
             }
         }
@@ -128,22 +152,22 @@ impl<'a> Fold<'a> {
     }
 
     /// The number of the first round, if it is one of several.
-    pub fn round(&self, p: &Part) -> Option<usize> {
+    pub fn round(&self, p: &Block) -> Option<usize> {
         self.lines[p.start].round.filter(|_| p.times > 1)
     }
 
     /// The names of the lines that made what line number `k` reads. Within the rounds of `p`, as all but the first one have them.
-    pub fn from(&self, p: &Part, k: usize) -> Vec<String> {
+    pub fn from(&self, p: &Block, k: usize) -> Vec<String> {
         let made = |k: usize| self.lines[k].step.reads().into_iter().filter_map(|v| self.makers.get(v)).map(|(m, _)| &self.lines[*m].step.placed.instr.id).collect::<Vec<_>>();
         self.relative(p, k, made, |id| &id.layer, |id, at| format!("{}{at}", id.name))
     }
 
-    fn reads(&self, p: &Part, k: usize) -> Vec<String> {
+    fn reads(&self, p: &Block, k: usize) -> Vec<String> {
         self.relative(p, k, |k| self.lines[k].step.reads(), |v| &v.layer, named)
     }
 
     /// Names in line number `k` of the first round, with the distance from the round. One that is the same in several rounds stays as it is.
-    fn relative<T: PartialEq + 'a>(&self, p: &Part, k: usize, all: impl Fn(usize) -> Vec<&'a T>, layer: impl Fn(&T) -> &Option<Layer>, show: impl Fn(&T, &str) -> String) -> Vec<String> {
+    fn relative<T: PartialEq + 'a>(&self, p: &Block, k: usize, all: impl Fn(usize) -> Vec<&'a T>, layer: impl Fn(&T) -> &Option<Layer>, show: impl Fn(&T, &str) -> String) -> Vec<String> {
         if p.times == 1 {
             return all(k).into_iter().map(|x| show(x, &at(layer(x), None))).collect();
         }
@@ -153,7 +177,7 @@ impl<'a> Fold<'a> {
     }
 
     /// What the lines of the first round read in the place of what the others do: (line, value in the first round, value in the others).
-    pub fn first(&self, p: &Part) -> Vec<(usize, String, String)> {
+    fn first(&self, p: &Block) -> Vec<(usize, String, String)> {
         let line = |k: usize| {
             let (now, other) = p.others(k);
             let (a, b, c) = (&self.lines[k], &self.lines[now], &self.lines[other]);
@@ -169,23 +193,25 @@ impl<'a> Fold<'a> {
     }
 
     /// The values that the last round makes under another name: (line of the first round, value).
-    pub fn last(&self, p: &Part) -> Vec<(usize, String)> {
+    fn last(&self, p: &Block) -> Vec<(usize, String)> {
         let line = |k: usize| {
             let (a, b) = (&self.lines[k], &self.lines[k + (p.times - 1) * p.lines]);
-            let differ = makes(a) != makes(b);
+            let differ = a.makes() != b.makes();
             b.step.placed.instr.outs().filter(move |_| differ).map(move |o| (k, value(&o.name, None))).collect::<Vec<_>>()
         };
         (p.start..p.start + p.lines).flat_map(line).collect()
+    }
+
+    /// What is different in the first and in the last round.
+    pub fn others(&self, p: &Block, k: usize) -> Vec<String> {
+        let first = self.first(p).into_iter().filter(|x| x.0 == k).map(|(_, now, later)| format!("reads {now} the first time, then {later}"));
+        first.chain(self.last(p).into_iter().filter(|x| x.0 == k).map(|(_, v)| format!("makes {v} the last time"))).collect()
     }
 }
 
 /// How far a number is from that of the round.
 fn shift(n: Option<usize>, round: Option<usize>) -> Option<isize> {
     Some(n? as isize - round? as isize)
-}
-
-fn makes<'a>(l: &'a Line) -> Vec<(&'a Name, &'a [Name], Option<isize>)> {
-    l.step.placed.instr.outs().map(|o| (&o.name.base, &o.name.suffix[..], shift(number(&o.name.layer), l.round))).collect()
 }
 
 fn nameless(i: &Instr) -> Instr {
@@ -225,7 +251,7 @@ mod tests {
         let p = program(&format!("{}  return y@2\n", chain()));
         let f = Fold::new(&p);
         let parts = f.parts();
-        assert_eq!(parts, [Part { start: 0, lines: 1, times: 1 }, Part { start: 1, lines: 1, times: 3 }]);
+        assert_eq!(parts, [Block { start: 0, lines: 1, times: 1 }, Block { start: 1, lines: 1, times: 3 }]);
         assert_eq!((f.round(&parts[0]), f.round(&parts[1])), (None, Some(0)));
         assert_eq!(f.first(&parts[1]), [(1, "x".to_string(), "y@l-1".to_string())]);
         assert_eq!((f.from(&parts[1], 1), f.last(&parts[1])), (vec!["e1@l-1".to_string()], vec![]));
@@ -268,5 +294,13 @@ mod tests {
         let f = Fold::new(&p);
         let part = f.parts()[1];
         assert_eq!((part.times, f.reads(&part, 1), f.first(&part)), (3, vec!["w@7".to_string()], vec![]));
+    }
+
+    #[test_case(&[5, 5, 5] => ""; "equal")]
+    #[test_case(&[5, 4, 3] => "; host: the first time, later less"; "less")]
+    #[test_case(&[5, 5, 6] => "; host: the first time, later more"; "more")]
+    #[test_case(&[5, 4, 6] => "; host: the first time, later other"; "less and more")]
+    fn bytes_in_later_rounds(held: &[u64]) -> String {
+        Block { start: 0, lines: 1, times: held.len() }.changes(&["host".to_string()], |k| vec![held[k]])
     }
 }

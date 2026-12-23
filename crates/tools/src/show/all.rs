@@ -2,11 +2,11 @@
 
 use super::fold::Fold;
 use super::row::{rounds, Device, Inside, Row};
-use super::text::{at, listed, ranges, size, value, width, wrap};
-use super::{moment, name, Plan};
+use crate::text::{at, listed, ranges, size, value, width, wrap};
+use super::{moment, name, Shown};
 use crate::error::Error;
 use moonlet::ops::Kind;
-use moonlet::{BinaryName, InstrRef, Name, Placed};
+use moonlet::{InstrRef, Name, Placed};
 
 /// A column is not made narrower than this; more columns go below.
 const COLUMN: usize = 30;
@@ -34,31 +34,94 @@ struct Entry {
     apart: bool,
 }
 
-struct Col {
-    head: String,
-    rows: Vec<Entry>,
+impl Entry {
+    /// Its texts in a column that is `w` wide.
+    fn lines(&self, w: usize) -> Vec<String> {
+        let one = self.texts.iter().map(|t| t.join(" ")).collect::<Vec<_>>().join("  ");
+        if width(&one) <= w { vec![one] } else { self.texts.iter().flat_map(|t| wrap("", t.iter().cloned(), 2, w)).collect() }
+    }
 }
 
-pub fn show(plan: &Plan, w: usize) -> Result<Vec<String>, Error> {
-    let n = plan.devices.len();
-    let same = match (n, plan.programs.len()) {
-        (1, _) => "1 device".to_string(),
-        (_, 1) => format!("{n} devices, all do the same"),
-        (_, k) => format!("{n} devices, {k} different programs"),
-    };
-    let mut out = vec![format!("{}: {same}", plan.file)];
-    let cols = plan.programs.keys().map(|p| column(plan, p.as_str())).collect::<Result<Vec<_>, _>>()?;
-    let label = cols.iter().flat_map(|c| &c.rows).map(|r| width(&r.label)).max().unwrap_or(0) + 2;
-    let beside = (w.saturating_sub(label) + 2) / (COLUMN + 2);
-    for some in cols.chunks(beside.max(1)) {
-        out.push(String::new());
-        out.extend(table(some, label, (w.saturating_sub(label) + 2) / some.len() - 2));
+impl Shown {
+    /// A column for every program that differs. At most `w` wide, if the names allow it.
+    pub fn all(&self, w: usize) -> Result<Vec<String>, Error> {
+        let n = self.devices.len();
+        let same = match (n, self.programs.len()) {
+            (1, _) => "1 device".to_string(),
+            (_, 1) => format!("{n} devices, all do the same"),
+            (_, k) => format!("{n} devices, {k} different programs"),
+        };
+        let mut out = vec![format!("{}: {same}", self.file)];
+        let cols = self.programs.keys().map(|p| self.column(p.as_str())).collect::<Result<Vec<_>, _>>()?;
+        let label = cols.iter().flat_map(|c| &c.rows).map(|r| width(&r.label)).max().unwrap_or(0) + 2;
+        let beside = (w.saturating_sub(label) + 2) / (COLUMN + 2);
+        for some in cols.chunks(beside.max(1)) {
+            out.push(String::new());
+            out.extend(table(some, label, (w.saturating_sub(label) + 2) / some.len() - 2));
+        }
+        Ok(out)
     }
-    Ok(out)
+
+    /// The column of the devices with this program.
+    fn column(&self, program: &str) -> Result<DeviceColumn<'_>, Error> {
+        let p = &self.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
+        let devices = self.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
+        let first = &devices[0];
+        let numbers: Vec<usize> = devices.iter().map(|d| d.plan.device).collect();
+        // the coordinates that all of them have
+        let shared = devices.iter().fold(first.plan.clone(), |mut a, d| {
+            a.coords.retain(|c| d.plan.coords.contains(c));
+            a
+        });
+        let what = name(&shared, p);
+        let head = format!("{} {}{}", if numbers.len() == 1 { "device" } else { "devices" }, ranges(&numbers), if what.is_empty() { what } else { format!(" ({what})") });
+
+        let fold = Fold::new(p);
+        let mut c = DeviceColumn { head, section: p.section.as_ref(), ..DeviceColumn::default() };
+        for part in fold.parts() {
+            let round = fold.round(&part);
+            // loads of all layers are one row
+            let alone = part.lines == 1 && loads(&p.steps[part.start].placed);
+            if let Some(r) = round.filter(|_| !alone) {
+                c.flush();
+                c.lines(p.steps[part.start].id(), format!("l = {r}..{}", r + part.times - 1), vec![vec![format!("{} times:", part.times)]]);
+                c.indent = "  ".to_string();
+            }
+            let steps = part.start..part.start + part.lines * if alone { part.times } else { 1 };
+            for step in &p.steps[steps] {
+                let groups = devices.iter().map(|d| Ok(d.row(step)?.group.unwrap_or_default())).collect::<Result<_, Error>>()?;
+                c.row_of(step.id(), &first.row(step)?, groups, round);
+                c.body(&devices, &step.placed, None)?;
+            }
+            if round.is_some() && !alone {
+                c.flush();
+                c.indent.clear();
+            }
+        }
+        c.flush();
+        if !p.returns.is_empty() {
+            c.rows.push(Entry { about: About::Returns, label: "return".to_string(), texts: vec![listed(p.returns.iter().map(|v| v.to_string()).collect())], apart: false });
+        }
+        c.rows.push(Entry { about: About::Links, label: "in all".to_string(), texts: first.totals()?, apart: true });
+
+        let filled = self.filled(p)?;
+        let uses = filled.of(first.local);
+        for (m, u) in uses.iter().enumerate() {
+            // devices that do the same can share a memory with some that do not
+            let others = if u.devices > 1 { devices.iter().map(|d| filled.of(d.local).swap_remove(m)).collect() } else { vec![] };
+            let most = others.iter().chain([u]).max_by_key(|u| u.bytes.get(u.most)).expect("there is one");
+            let bytes = size(most.bytes.get(most.most).copied().unwrap_or(0));
+            let bytes = u.memory.map_or(bytes.clone(), |l| format!("{bytes} of {}", size(l.bytes())));
+            let at = moment(&filled, most.most).map_or(vec![], |l| vec![format!("at {l}")]);
+            let of = if u.devices > 1 { vec![format!("for {} devices", u.devices)] } else { vec![] };
+            c.rows.push(Entry { about: About::Memory(m), label: u.memory.map_or("held".to_string(), |l| l.name.to_string()), texts: vec![listed([vec![bytes], at, of].concat())], apart: false });
+        }
+        Ok(c)
+    }
 }
 
 /// The columns side by side, in the order that all devices share. `w` is the width of one.
-fn table(cols: &[Col], label: usize, w: usize) -> Vec<String> {
+fn table(cols: &[DeviceColumn], label: usize, w: usize) -> Vec<String> {
     let line = |label_: &str, cells: Vec<&str>| {
         let cells: Vec<_> = cells.into_iter().map(|c| format!("{c:<w$}")).collect();
         format!("{label_:<label$}{}", cells.join("  ")).trim_end().to_string()
@@ -76,7 +139,7 @@ fn table(cols: &[Col], label: usize, w: usize) -> Vec<String> {
         for rest in &mut left {
             match rest.split_first().filter(|(r, _)| r.about == first.about) {
                 Some((r, more)) => {
-                    cells.push(texts(&r.texts, w));
+                    cells.push(r.lines(w));
                     *rest = more;
                 }
                 None => cells.push(vec!["·".to_string()]),
@@ -99,72 +162,11 @@ fn next(left: &[&[Entry]]) -> Option<usize> {
     Some(some.find(|(_, r)| !waits(r)).map_or(first, |(k, _)| k))
 }
 
-fn texts(all: &[Vec<String>], w: usize) -> Vec<String> {
-    let one = all.iter().map(|t| t.join(" ")).collect::<Vec<_>>().join("  ");
-    if width(&one) <= w { vec![one] } else { all.iter().flat_map(|t| wrap("", t.iter().cloned(), 2, w)).collect() }
-}
-
-fn column(plan: &Plan, program: &str) -> Result<Col, Error> {
-    let p = &plan.programs.iter().find(|(n, _)| n.as_str() == program).expect("one of them").1;
-    let devices = plan.devices.iter().filter(|d| d.program.as_str() == program).map(|d| Device::new(d, p)).collect::<Result<Vec<_>, _>>()?;
-    let first = &devices[0];
-    let numbers: Vec<usize> = devices.iter().map(|d| d.plan.device).collect();
-    // the coordinates that all of them have
-    let shared = devices.iter().fold(first.plan.clone(), |mut a, d| {
-        a.coords.retain(|c| d.plan.coords.contains(c));
-        a
-    });
-    let what = name(&shared, p);
-    let head = format!("{} {}{}", if numbers.len() == 1 { "device" } else { "devices" }, ranges(&numbers), if what.is_empty() { what } else { format!(" ({what})") });
-
-    let fold = Fold::new(p);
-    let mut c = Lines { rows: vec![], run: vec![], loads: 0, indent: String::new(), path: String::new(), section: p.section.as_ref() };
-    for part in fold.parts() {
-        let round = fold.round(&part);
-        // loads of all layers are one row
-        let alone = part.lines == 1 && loads(&p.steps[part.start].placed);
-        if let Some(r) = round.filter(|_| !alone) {
-            c.flush();
-            c.lines(p.steps[part.start].id(), format!("l = {r}..{}", r + part.times - 1), vec![vec![format!("{} times:", part.times)]]);
-            c.indent = "  ".to_string();
-        }
-        let steps = part.start..part.start + part.lines * if alone { part.times } else { 1 };
-        for step in &p.steps[steps] {
-            let groups = devices.iter().map(|d| Ok(d.row(step)?.group.unwrap_or_default())).collect::<Result<_, Error>>()?;
-            c.row_of(step.id(), &first.row(step)?, groups, round);
-            c.body(&devices, &step.placed, None)?;
-        }
-        if round.is_some() && !alone {
-            c.flush();
-            c.indent.clear();
-        }
-    }
-    c.flush();
-    if !p.returns.is_empty() {
-        c.rows.push(Entry { about: About::Returns, label: "return".to_string(), texts: vec![listed(p.returns.iter().map(|v| v.to_string()).collect())], apart: false });
-    }
-    c.rows.push(Entry { about: About::Links, label: "in all".to_string(), texts: totals(first)?, apart: true });
-
-    let filled = plan.filled(p)?;
-    let uses = filled.of(first.local);
-    for (m, u) in uses.iter().enumerate() {
-        // devices that do the same can share a memory with some that do not
-        let others = if u.devices > 1 { devices.iter().map(|d| filled.of(d.local).swap_remove(m)).collect() } else { vec![] };
-        let most = others.iter().chain([u]).max_by_key(|u| u.bytes.get(u.most)).expect("there is one");
-        let bytes = size(most.bytes.get(most.most).copied().unwrap_or(0));
-        let bytes = u.memory.map_or(bytes.clone(), |l| format!("{bytes} of {}", size(l.bytes())));
-        let at = moment(&filled, most.most).map_or(vec![], |l| vec![format!("at {l}")]);
-        let of = if u.devices > 1 { vec![format!("for {} devices", u.devices)] } else { vec![] };
-        c.rows.push(Entry { about: About::Memory(m), label: u.memory.map_or("held".to_string(), |l| l.name.to_string()), texts: vec![listed([vec![bytes], at, of].concat())], apart: false });
-    }
-    Ok(Col { head, rows: c.rows })
-}
-
 fn loads(p: &Placed) -> bool {
     matches!(p.instr.op.kind(), Kind::Load { .. })
 }
 
-/// A line that communicates with nobody.
+/// A line that communicates with nobody. A [`Row`] cannot be kept: in a loop, it borrows what the round carries.
 struct Alone {
     id: InstrRef,
     op: String,
@@ -172,8 +174,10 @@ struct Alone {
     bytes: Vec<u64>,
 }
 
-/// The rows of a column so far, and the lines after them that communicate with nobody.
-struct Lines<'a> {
+/// A column with its rows so far, and the lines after them that communicate with nobody.
+#[derive(Default)]
+struct DeviceColumn<'a> {
+    head: String,
     rows: Vec<Entry>,
     run: Vec<Alone>,
     /// How many rows with loads there are.
@@ -184,7 +188,7 @@ struct Lines<'a> {
     section: Option<&'a Name>,
 }
 
-impl Lines<'_> {
+impl DeviceColumn<'_> {
     fn row(&mut self, about: About, label: String, texts: Vec<Vec<String>>) {
         self.rows.push(Entry { about, label: format!("{}{label}", self.indent), texts, apart: false });
     }
@@ -282,30 +286,10 @@ fn partners(groups: &[Vec<usize>], message: bool) -> Vec<String> {
     out
 }
 
-/// For each kind of link, what a device puts into all communication over it, and what it gets.
-fn totals(d: &Device) -> Result<Vec<Vec<String>>, Error> {
-    let mut all: Vec<(BinaryName, usize, u64, u64)> = vec![];
-    d.every(|row, times| {
-        if row.group.is_none() {
-            return;
-        }
-        let link = &row.placed.binary;
-        let k = all.iter().position(|a| a.0 == *link).unwrap_or(all.len());
-        if k == all.len() {
-            all.push((link.clone(), 0, 0, 0));
-        }
-        let bytes = |all: u64, one: u64| all.saturating_add(one.saturating_mul(times as u64));
-        let (_, n, gives, gets) = &mut all[k];
-        (*n, *gives, *gets) = (*n + times, bytes(*gives, row.gives), bytes(*gets, row.gets));
-    })?;
-    let line = |(link, n, gives, gets): (BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("gets {}", size(gets))]);
-    Ok(if all.is_empty() { vec![vec!["no communication".to_string()]] } else { all.into_iter().map(line).collect() })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet::{InstrId, Name};
+    use moonlet::{BinaryName, InstrId, Name};
     use test_case::test_case;
 
     /// Columns of rows: `load`, or the name of a line.
@@ -314,7 +298,7 @@ mod tests {
             let about = if s == "load" { About::Loads(0) } else { About::Lines(InstrRef { section: None, binary: BinaryName::new("chip").unwrap(), id: InstrId { name: Name::new(s).unwrap(), layer: None } }, s.to_string()) };
             Entry { about, label: s.to_string(), texts: vec![vec!["x".to_string()]], apart: false }
         };
-        let cols: Vec<_> = cols.iter().map(|c| Col { head: String::new(), rows: c.split(' ').map(entry).collect() }).collect();
+        let cols: Vec<_> = cols.iter().map(|c| DeviceColumn { rows: c.split(' ').map(entry).collect(), ..DeviceColumn::default() }).collect();
         table(&cols, 6, 1).into_iter().skip(1).collect()
     }
 
