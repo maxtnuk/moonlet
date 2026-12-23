@@ -44,8 +44,8 @@ pub struct Options {
 /// Checks a file and flattens it. The result has the functions that nothing in the file calls, those that are
 /// repeated, and called ones whose inputs all have a type. The second part of the result are warnings.
 ///
-/// An input or weight without an element type is `f64`. A function that is called and does not say one takes what it is given; if it
-/// does not work for `f64`, it is only a part of the functions that call it.
+/// An input or weight without an element type is `f32`. A function that is called and does not say one takes what it is given; if it
+/// does not work for `f32`, it is only a part of the functions that call it.
 ///
 /// All mistakes that can be found are reported, at most [`MAX_PROBLEMS`]. The element types are those of
 /// [`moonlet::ops::known`].
@@ -220,6 +220,38 @@ impl Scope {
 
 /// The values of the expressions in an expression, in the order of the text.
 type Parts = std::vec::IntoIter<Res<Vec<Val>>>;
+
+/// An expression that is being written out.
+struct Work<'w> {
+    /// The parts that have not been used yet.
+    parts: Parts,
+    /// The function that its computations go to.
+    body: &'w mut Body,
+    scope: &'w Scope,
+    /// The name for its value. The next value that is made takes it.
+    wish: Option<Wish>,
+}
+
+/// A function that is called.
+struct Callee<'a> {
+    function: &'a Function,
+    /// Where it is called.
+    pos: Pos,
+    /// Axis of the function to axis here.
+    axes: Rc<HashMap<String, String>>,
+}
+
+/// A `repeat` as it is written.
+struct Repeat<'r> {
+    pos: Pos,
+    function: &'r Ident,
+    layers: &'r Layers,
+    carried: &'r [Expr],
+    rest: &'r [Expr],
+    named: &'r [Named],
+    /// The result has all layers, as `shift` in older files says.
+    stacked: bool,
+}
 
 struct Checker<'a> {
     file: &'a File,

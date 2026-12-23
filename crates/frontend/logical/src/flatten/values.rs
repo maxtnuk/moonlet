@@ -4,18 +4,18 @@ use super::*;
 
 impl<'a> Checker<'a> {
     /// Makes a value. `label` is what to call it if it has no name of its own.
-    #[allow(clippy::too_many_arguments, reason = "a value has this many properties")]
-    pub(super) fn make(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, made: Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
-        Ok(self.make_all(b, sc, wish, label, pos, vec![made], reads, make)?.remove(0))
+    pub(super) fn make(&mut self, w: &mut Work, label: &str, pos: Pos, made: Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
+        Ok(self.make_all(w, label, pos, vec![made], reads, make)?.remove(0))
     }
-    #[allow(clippy::too_many_arguments, reason = "a value has this many properties")]
-    pub(super) fn make_all(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, outputs: Vec<Made>, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Vec<Val>> {
+    pub(super) fn make_all(&mut self, w: &mut Work, label: &str, pos: Pos, outputs: Vec<Made>, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Vec<Val>> {
+        let (sc, wish) = (w.scope, w.wish.take());
         if outputs.iter().any(|(a, _)| a.len() > MAX_AXES) {
             return Err(self.fail(sc, pos, format!("a value can have at most {MAX_AXES} axes")));
         }
         let wish = wish.unwrap_or_else(|| Wish { name: format!("{}{}{label}", sc.prefix, sc.line), claim: Claim::Made });
         // long names and shapes take memory
         self.spend(outputs.iter().map(|(a, _)| a.len() / 4 + wish.name.len() / 64).sum(), sc, pos)?;
+        let b = &mut *w.body;
         let first = b.values.len();
         b.values.extend(outputs.iter().map(|(axes, elem)| Slot { wish: wish.clone(), pos, axes: axes.clone(), elem: elem.clone(), used: false, named: false }));
         b.steps.push(Draft { outputs: (first..b.values.len()).collect(), reads, make: Box::new(make), layers: sc.layers.clone(), site: sc.site(pos) });
@@ -62,15 +62,16 @@ impl<'a> Checker<'a> {
     }
 
     /// The next part, which has to be one value.
-    fn next(&mut self, e: &Expr, from: &mut Parts, sc: &Scope) -> Res<Val> {
-        let mut all = from.next().unwrap_or(Err(Reported))?;
-        if all.len() == 1 { Ok(all.remove(0)) } else { Err(self.fail(sc, e.pos, format!("one value is needed here, but this has {}", all.len()))) }
+    fn next(&mut self, e: &Expr, w: &mut Work) -> Res<Val> {
+        let mut all = w.parts.next().unwrap_or(Err(Reported))?;
+        if all.len() == 1 { Ok(all.remove(0)) } else { Err(self.fail(w.scope, e.pos, format!("one value is needed here, but this has {}", all.len()))) }
     }
     /// The next part, which has to be one tensor that is read as it is.
-    pub(super) fn one(&mut self, e: &Expr, from: &mut Parts, b: &mut Body, sc: &Scope) -> Res<Tensor> {
-        match self.next(e, from, sc)? {
+    pub(super) fn one(&mut self, e: &Expr, w: &mut Work) -> Res<Tensor> {
+        let sc = w.scope;
+        match self.next(e, w)? {
             Val::Tensor(t) => {
-                self.whole(sc, b, &t, e.pos)?;
+                self.whole(sc, w.body, &t, e.pos)?;
                 Ok(t)
             }
             Val::Group(g) => Err(self.fail(sc, e.pos, format!("a tensor is needed here, but this is a group of weights: {}", some(g.iter().map(|x| x.0.as_str()))))),
@@ -78,13 +79,13 @@ impl<'a> Checker<'a> {
             Val::Unknown => Err(Reported),
         }
     }
-    fn two(&mut self, a: &Expr, c: &Expr, from: &mut Parts, b: &mut Body, sc: &Scope) -> Res<(Tensor, Tensor)> {
-        let (x, y) = (self.one(a, from, b, sc), self.one(c, from, b, sc));
+    fn two(&mut self, a: &Expr, c: &Expr, w: &mut Work) -> Res<(Tensor, Tensor)> {
+        let (x, y) = (self.one(a, w), self.one(c, w));
         Ok((x?, y?))
     }
     /// The next parts, as arguments of a call.
-    pub(super) fn arguments(&mut self, args: &[Expr], from: &mut Parts, sc: &Scope) -> Res<Vec<Val>> {
-        let all: Vec<Res<Val>> = args.iter().map(|a| self.next(a, from, sc)).collect();
+    pub(super) fn arguments(&mut self, args: &[Expr], w: &mut Work) -> Res<Vec<Val>> {
+        let all: Vec<Res<Val>> = args.iter().map(|a| self.next(a, w)).collect();
         all.into_iter().collect()
     }
 
@@ -96,8 +97,8 @@ impl<'a> Checker<'a> {
         }
         self.depth += 1;
         // all of them, so that mistakes in each are found
-        let from = self.parts(parts(e), b, sc);
-        let r = self.apply(e, from, b, sc, wish);
+        let parts = self.parts(parts(e), b, sc);
+        let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;
         r
     }
@@ -107,26 +108,25 @@ impl<'a> Checker<'a> {
     }
     /// Evaluates an expression whose parts are evaluated. This is not in `eval`, to need little of the stack for each
     /// expression in an expression.
-    fn apply(&mut self, e: &'a Expr, mut from: Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Vec<Val>> {
-        let from = &mut from;
+    fn apply(&mut self, e: &'a Expr, w: &mut Work) -> Res<Vec<Val>> {
         let v = match &e.kind {
-            ExprKind::Path(p) => self.path(p, sc)?,
-            ExprKind::Contract { left, right, over } => self.contract(e, left, right, over, from, b, sc, wish)?,
-            ExprKind::Mul(x, y) => self.matching(e, x, y, true, from, b, sc, wish)?,
-            ExprKind::Add(x, y) => self.matching(e, x, y, false, from, b, sc, wish)?,
-            ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, from, b, sc, wish)?,
-            ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, from, b, sc, wish)?,
-            ExprKind::Convert { value, to } => self.convert(e, value, to, from, b, sc, wish)?,
-            ExprKind::Rename { value, from: old, to, only } => self.rename(e, value, old, to, only, from, b, sc, wish)?,
-            ExprKind::Entry { value, axis, index } => self.select(e, value, axis, *index, from, b, sc, wish)?,
+            ExprKind::Path(p) => self.path(p, w.scope)?,
+            ExprKind::Contract { left, right, over } => self.contract(e, left, right, over, w)?,
+            ExprKind::Mul(x, y) => self.matching(e, x, y, true, w)?,
+            ExprKind::Add(x, y) => self.matching(e, x, y, false, w)?,
+            ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, w)?,
+            ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, w)?,
+            ExprKind::Convert { value, to } => self.convert(e, value, to, w)?,
+            ExprKind::Rename { value, from: old, to, only } => self.rename(e, value, old, to, only, w)?,
+            ExprKind::Entry { value, axis, index } => self.select(e, value, axis, *index, w)?,
             ExprKind::Lookup { table, axis, ids } => {
-                let (t, i) = (self.arguments(std::slice::from_ref(table), from, sc), self.one(ids, from, b, sc));
+                let (t, i) = (self.arguments(std::slice::from_ref(table), w), self.one(ids, w));
                 let (t, i) = (t?.remove(0), i?);
-                self.lookup(e, &t, axis.as_ref(), &i, b, sc, wish)?
+                self.lookup(e, &t, axis.as_ref(), &i, w)?
             }
-            ExprKind::Update { table, axis, ids, value } => self.update(e, table, axis.as_ref(), ids, value, from, b, sc, wish)?,
-            ExprKind::Call { function, args, named } => return self.call(function, args, named, from, b, sc, wish),
-            ExprKind::Repeat { function, layers, carried, rest, named } => return self.repeat(e.pos, function, layers, carried, rest, named, from, b, sc, wish, false),
+            ExprKind::Update { table, axis, ids, value } => self.update(e, table, axis.as_ref(), ids, value, w)?,
+            ExprKind::Call { function, args, named } => return self.call(function, args, named, w),
+            ExprKind::Repeat { function, layers, carried, rest, named } => return self.repeat(&Repeat { pos: e.pos, function, layers, carried, rest, named, stacked: false }, w),
         };
         Ok(vec![v])
     }
@@ -158,9 +158,9 @@ impl<'a> Checker<'a> {
         if let Val::Unknown = v { Err(Reported) } else { Ok(v.clone()) }
     }
 
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn contract(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, over: &[Ident], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let (x, y) = self.two(left, right, from, b, sc)?;
+    fn contract(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, over: &[Ident], w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let (x, y) = self.two(left, right, w)?;
         let mut names: Vec<String> = vec![];
         for o in over {
             for (t, side) in [(&x, "the left side"), (&y, "the right side")] {
@@ -178,13 +178,13 @@ impl<'a> Checker<'a> {
         axes.extend(more);
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         let label = y.weight.as_deref().or(x.weight.as_deref()).unwrap_or("dot");
-        self.make(b, sc, wish, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
+        self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
     }
 
     /// `*` and `+`
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn matching(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, mul: bool, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let (x, y) = self.two(left, right, from, b, sc)?;
+    fn matching(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, mul: bool, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let (x, y) = self.two(left, right, w)?;
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
         let sign = if mul { '*' } else { '+' };
         if !within(&x, &y) && !within(&y, &x) {
@@ -198,23 +198,23 @@ impl<'a> Checker<'a> {
         let mut axes = x.axes.clone();
         axes.extend(y.axes.iter().filter(|a| !x.axes.contains(a)).cloned());
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
-        self.make(b, sc, wish, if mul { "mul" } else { "add" }, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| {
+        self.make(w, if mul { "mul" } else { "add" }, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| {
             if mul { Compute::Mul(r[0].clone(), r[1].clone()) } else { Compute::Add(r[0].clone(), r[1].clone()) }
         })
     }
 
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn convert(&mut self, e: &Expr, value: &Expr, to: &Elem, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let t = self.one(value, from, b, sc)?;
+    fn convert(&mut self, e: &Expr, value: &Expr, to: &Elem, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let t = self.one(value, w)?;
         let stored = self.elem(to, sc)?;
         self.can_store(&stored, &t.axes, "the value", to.dtype.pos, sc)?;
         let elem = stored.clone();
-        self.make(b, sc, wish, to.dtype.as_str(), e.pos, (t.axes.clone(), stored), vec![t.id], move |_, r| Compute::Convert { input: r[0].clone(), to: elem.clone() })
+        self.make(w, to.dtype.as_str(), e.pos, (t.axes.clone(), stored), vec![t.id], move |_, r| Compute::Convert { input: r[0].clone(), to: elem.clone() })
     }
 
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn rename(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &Ident, only: &Condition, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let t = self.one(value, from, b, sc)?;
+    fn rename(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &Ident, only: &Condition, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let t = self.one(value, w)?;
         let (old, new) = (sc.axis(axis), sc.axis(to));
         if !t.axes.contains(&old) {
             return Err(self.no_axis(sc, axis, "the value", &t.axes));
@@ -254,7 +254,7 @@ impl<'a> Checker<'a> {
                 if v.axes != [sc.axis(axis)] {
                     return Err(self.fail(sc, axis.pos, format!("{value}[{axis}] has to be one number, but {value} is {}", shape(&v.axes))));
                 }
-                self.whole(sc, b, &v, value.pos)?;
+                self.whole(sc, w.body, &v, value.pos)?;
                 reads.push(v.id);
                 Some((sc.axis(axis), true))
             }
@@ -266,7 +266,7 @@ impl<'a> Checker<'a> {
         let axes = t.axes.iter().map(|a| if *a == old { new.clone() } else { a.clone() }).collect();
         let mut elem = t.stored().clone();
         elem.along.iter_mut().filter(|a| a.as_str() == old).for_each(|a| *a = Name::new(&new).expect("the names of axes are names in the IR too"));
-        self.make(b, sc, wish, &new.clone(), e.pos, (axes, elem), reads, move |_, r| Compute::Rename {
+        self.make(w, &new.clone(), e.pos, (axes, elem), reads, move |_, r| Compute::Rename {
             input: r[0].clone(),
             from: old.clone(),
             to: new.clone(),
@@ -276,10 +276,10 @@ impl<'a> Checker<'a> {
     }
 
     /// `x[layer=3]`
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn select(&mut self, e: &Expr, value: &'a Expr, axis: &Ident, n: usize, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
+    fn select(&mut self, e: &Expr, value: &'a Expr, axis: &Ident, n: usize, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
         let a = sc.axis(axis);
-        let v = self.arguments(std::slice::from_ref(value), from, sc)?.remove(0);
+        let v = self.arguments(std::slice::from_ref(value), w)?.remove(0);
         if let Some(size) = self.sizes.get(&a).filter(|size| n >= **size) {
             let message = format!("{a} has the entries 0 to {}, so there is no {n}", size - 1);
             return Err(self.fail(sc, axis.pos, message));
@@ -291,9 +291,9 @@ impl<'a> Checker<'a> {
                 }
                 self.not_bounded(sc, axis, &a, "read at one entry")?;
                 self.can_divide(sc, axis.pos, t, &a)?;
-                self.whole(sc, b, t, e.pos)?;
+                self.whole(sc, w.body, t, e.pos)?;
                 let axes = t.axes.iter().filter(|x| **x != a).cloned().collect();
-                self.make(b, sc, wish, "at", e.pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })
+                self.make(w, "at", e.pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })
             }
             // weights of one layer: each tensor is an input of its own
             Val::Group(_) => map(&v, "", &mut |path, t| {
@@ -303,7 +303,7 @@ impl<'a> Checker<'a> {
                 if let Some((_, (from, to))) = t.parts.iter().find(|p| p.0 == a && (n < p.1.0 || n > p.1.1)) {
                     return Err(self.fail(sc, axis.pos, format!("these weights have only {a} {from} to {to}")));
                 }
-                self.entry(sc, b, t, &a, n, axis.pos)
+                self.entry(sc, w.body, t, &a, n, axis.pos)
             }),
             Val::Stacked(first, all) => match n.checked_sub(*first).and_then(|k| all.get(k)) {
                 Some(Val::Unknown) => Err(Reported),
@@ -315,18 +315,19 @@ impl<'a> Checker<'a> {
     }
 
     /// Of a group, in each of its tensors.
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn lookup(&mut self, e: &Expr, v: &Val, axis: Option<&Ident>, ids: &Tensor, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
+    fn lookup(&mut self, e: &Expr, v: &Val, axis: Option<&Ident>, ids: &Tensor, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
         let t = match v {
             Val::Tensor(t) => t,
             Val::Group(g) => {
-                let all = g.iter().map(|(n, v)| Ok((n.clone(), self.lookup(e, v, axis, ids, b, sc, None)?))).collect::<Res<_>>()?;
+                w.wish = None;
+                let all = g.iter().map(|(n, v)| Ok((n.clone(), self.lookup(e, v, axis, ids, w)?))).collect::<Res<_>>()?;
                 return Ok(Val::Group(Rc::new(all)));
             }
             Val::Stacked(..) => return Err(self.fail(sc, e.pos, "this is one value per layer. Select one with [layer=number]")),
             Val::Unknown => return Err(Reported),
         };
-        self.whole(sc, b, t, e.pos)?;
+        self.whole(sc, w.body, t, e.pos)?;
         let a = match (axis, t.axes.first()) {
             (Some(a), _) if t.axes.contains(&sc.axis(a)) => sc.axis(a),
             (Some(a), _) => return Err(self.no_axis(sc, a, "the table", &t.axes)),
@@ -340,21 +341,21 @@ impl<'a> Checker<'a> {
         if let Some(x) = rest.iter().find(|x| ids.axes.contains(x)) {
             return Err(self.fail(sc, e.pos, format!("the table {} and the numbers {} both have the axis {x}", shape(&t.axes), shape(&ids.axes))));
         }
-        if b.input_of.contains_key(&t.id) {
+        if w.body.input_of.contains_key(&t.id) {
             // readers of the flat text may take the first axis of a table to be the one that is looked up
-            b.values[t.id].axes.sort_by_key(|x| *x != a);
+            w.body.values[t.id].axes.sort_by_key(|x| *x != a);
         }
         self.positions(sc, e.pos, ids, &a)?;
         let elem = self.computed(sc, e.pos, &[t])?;
         let axes = ids.axes.iter().cloned().chain(rest).collect();
-        let v = self.make(b, sc, wish, t.weight.as_deref().unwrap_or("lookup"), e.pos, (axes, elem), vec![t.id, ids.id], move |_, r| Compute::Lookup { table: r[0].clone(), axis: a.clone(), ids: r[1].clone() })?;
+        let v = self.make(w, t.weight.as_deref().unwrap_or("lookup"), e.pos, (axes, elem), vec![t.id, ids.id], move |_, r| Compute::Lookup { table: r[0].clone(), axis: a.clone(), ids: r[1].clone() })?;
         // weights that were looked up are still called by their name
         Ok(if let Val::Tensor(x) = v { Val::Tensor(Tensor { weight: t.weight.clone(), ..x }) } else { v })
     }
 
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn update(&mut self, e: &Expr, table: &'a Expr, axis: Option<&Ident>, ids: &'a Expr, value: &'a Expr, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let (t, i, v) = (self.one(table, from, b, sc), self.one(ids, from, b, sc), self.one(value, from, b, sc));
+    fn update(&mut self, e: &Expr, table: &'a Expr, axis: Option<&Ident>, ids: &'a Expr, value: &'a Expr, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let (t, i, v) = (self.one(table, w), self.one(ids, w), self.one(value, w));
         let (t, i, v) = (t?, i?, v?);
         let a = match (axis, t.axes.first()) {
             (Some(a), _) if t.axes.contains(&sc.axis(a)) => sc.axis(a),
@@ -374,6 +375,6 @@ impl<'a> Checker<'a> {
         if elem != *t.stored() {
             return Err(self.unfit(sc, e.pos, format!("the table is {} and the entries to write are {elem}", t.stored()), &format!("write convert(…, to={elem}) for the table")));
         }
-        self.make(b, sc, wish, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
+        self.make(w, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
 }

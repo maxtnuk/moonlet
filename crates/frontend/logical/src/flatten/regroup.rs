@@ -44,9 +44,9 @@ impl<'a> Checker<'a> {
     }
 
     /// `unflatten(x, hidden -> head:4, hd)`
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let t = self.one(value, from, b, sc)?;
+    pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let t = self.one(value, w)?;
         let old = sc.axis(axis);
         if !t.axes.contains(&old) {
             return Err(self.no_axis(sc, axis, "the value", &t.axes));
@@ -95,13 +95,13 @@ impl<'a> Checker<'a> {
         let axes = t.axes.iter().flat_map(|a| if *a == old { names.clone() } else { vec![a.clone()] }).collect();
         let to: Vec<_> = names.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect();
         let elem = self.still_together(sc, axis.pos, &t, std::slice::from_ref(&old), &names)?;
-        self.make(b, sc, wish, &names.join("_"), e.pos, (axes, elem), vec![t.id], move |_, r| Compute::Unflatten { input: r[0].clone(), from: old.clone(), to: to.clone() })
+        self.make(w, &names.join("_"), e.pos, (axes, elem), vec![t.id], move |_, r| Compute::Unflatten { input: r[0].clone(), from: old.clone(), to: to.clone() })
     }
 
     /// `flatten(h, head, hd -> hidden)`. The new axis is where the first of the old ones was.
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    pub(super) fn flatten(&mut self, e: &Expr, value: &Expr, axes: &[Ident], to: &Ident, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
-        let t = self.one(value, from, b, sc)?;
+    pub(super) fn flatten(&mut self, e: &Expr, value: &Expr, axes: &[Ident], to: &Ident, w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let t = self.one(value, w)?;
         let old: Vec<String> = axes.iter().map(|a| sc.axis(a)).collect();
         for (k, (at, a)) in axes.iter().zip(&old).enumerate() {
             if !t.axes.contains(a) {
@@ -134,6 +134,6 @@ impl<'a> Checker<'a> {
         }
         let made = t.axes.iter().filter(|a| !old[1..].contains(a)).map(|a| if *a == old[0] { new.clone() } else { a.clone() }).collect();
         let elem = self.still_together(sc, axes[0].pos, &t, &old, std::slice::from_ref(&new))?;
-        self.make(b, sc, wish, &new.clone(), e.pos, (made, elem), vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
+        self.make(w, &new.clone(), e.pos, (made, elem), vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
     }
 }

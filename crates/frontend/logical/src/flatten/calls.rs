@@ -3,18 +3,18 @@
 use super::*;
 
 impl<'a> Checker<'a> {
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    pub(super) fn call(&mut self, name: &'a Ident, args: &'a [Expr], named: &[Named], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Vec<Val>> {
+    pub(super) fn call(&mut self, name: &'a Ident, args: &'a [Expr], named: &[Named], w: &mut Work) -> Res<Vec<Val>> {
+        let sc = w.scope;
         if let Some(g) = self.functions.get(name.as_str()).copied() {
             self.can_call(g, name.pos, args.len(), sc)?;
-            let args = self.arguments(args, from, sc)?;
-            let axes = self.bind(g, name.pos, named, sc)?;
+            let args = self.arguments(args, w)?;
+            let callee = self.bind(g, name.pos, named, sc)?;
             let base = format!("{}{name}", sc.prefix);
-            let n = b.prefixes.entry(base.clone()).and_modify(|n| *n += 1).or_insert(1);
+            let n = w.body.prefixes.entry(base.clone()).and_modify(|n| *n += 1).or_insert(1);
             let base = if *n == 1 { base } else { format!("{base}_{n}") };
-            let wish = wish.or(Some(Wish { name: base.clone(), claim: Claim::Called }));
-            let inner = self.inside(g, name.pos, args, axes, base + "_", sc)?;
-            return self.body(g, b, inner, wish);
+            let wish = w.wish.take().or(Some(Wish { name: base.clone(), claim: Claim::Called }));
+            let inner = self.inside(&callee, args, base + "_", sc)?;
+            return self.body(g, w.body, inner, wish);
         }
         let Some(op) = ops::find(name.as_str()) else {
             let all: Vec<&str> = self.functions.keys().copied().chain(ops::all().iter().map(|o| o.name)).collect();
@@ -28,7 +28,7 @@ impl<'a> Checker<'a> {
         let [arg] = args else {
             return Err(self.fail(sc, name.pos, format!("{name} takes one value, but gets {}. It is called as {}", args.len(), op.usage())));
         };
-        let t = self.one(arg, from, b, sc)?;
+        let t = self.one(arg, w)?;
         let (mut axis, mut new_axis, mut decimal) = (None, None, None);
         for n in named {
             let (is_axis, is_new) = (Some(n.name.as_str()) == op.axis, Some(n.name.as_str()) == op.new_axis);
@@ -69,7 +69,7 @@ impl<'a> Checker<'a> {
         let mut made = vec![(axes, elem); op.results];
         made.last_mut().into_iter().filter(|_| op.positions).for_each(|m| m.1 = dtype::i32());
         let name_ = name.to_string();
-        self.make_all(b, sc, wish, name.as_str(), name.pos, made, vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
+        self.make_all(w, name.as_str(), name.pos, made, vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
     }
 
     /// Checks a call before its arguments are looked at.
@@ -89,7 +89,8 @@ impl<'a> Checker<'a> {
     }
 
     /// The scope inside of a call.
-    fn inside(&mut self, g: &Function, pos: Pos, args: Vec<Val>, axes: Rc<HashMap<String, String>>, prefix: String, sc: &Scope) -> Res<Scope> {
+    fn inside(&mut self, callee: &Callee, args: Vec<Val>, prefix: String, sc: &Scope) -> Res<Scope> {
+        let (g, pos, axes) = (callee.function, callee.pos, callee.axes.clone());
         let mut calls = sc.calls.clone();
         calls.push((g.name.to_string(), pos));
         let led = led(&calls).collect();
@@ -105,9 +106,9 @@ impl<'a> Checker<'a> {
     }
 
     /// `ffn=wide` in a call: how the axes of the function are called here.
-    fn bind(&mut self, g: &Function, pos: Pos, named: &[Named], sc: &Scope) -> Res<Rc<HashMap<String, String>>> {
+    fn bind(&mut self, g: &'a Function, pos: Pos, named: &[Named], sc: &Scope) -> Res<Callee<'a>> {
         if named.is_empty() {
-            return Ok(sc.axes.clone());
+            return Ok(Callee { function: g, pos, axes: sc.axes.clone() });
         }
         let mut used = std::collections::BTreeSet::new();
         let mut todo = vec![g];
@@ -135,7 +136,7 @@ impl<'a> Checker<'a> {
             }
             m.insert(inner.to_string(), sc.axis(axis));
         }
-        Ok(Rc::new(m))
+        Ok(Callee { function: g, pos, axes: Rc::new(m) })
     }
     /// The axes that a function itself mentions, also through the types of its inputs.
     fn axes_of(&self, g: &Function, used: &mut std::collections::BTreeSet<String>) {
@@ -177,9 +178,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Calls a function for every layer. `stacked`: the result has all layers, as `shift` in older files says.
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    pub(super) fn repeat(&mut self, pos: Pos, function: &Ident, layers: &Layers, carried: &'a [Expr], rest: &'a [Expr], named: &[Named], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>, stacked: bool) -> Res<Vec<Val>> {
+    /// Calls a function for every layer.
+    pub(super) fn repeat(&mut self, r: &Repeat, w: &mut Work) -> Res<Vec<Val>> {
+        let Repeat { pos, function, layers, carried, rest, .. } = *r;
+        let sc = w.scope;
         let Some(g) = self.functions.get(function.as_str()).copied() else {
             let all: Vec<&str> = self.functions.keys().copied().collect();
             return Err(self.unknown(&sc.calls, function.pos, format!("there is no function {function} to repeat"), function.as_str(), all.into_iter()));
@@ -187,8 +189,8 @@ impl<'a> Checker<'a> {
         self.can_call(g, function.pos, carried.len() + rest.len(), sc)?;
         let axis = sc.axis(&layers.axis);
         let (first_layer, to) = self.range(layers, sc)?;
-        let axes = self.bind(g, function.pos, named, sc)?;
-        let (cur, others) = (self.arguments(carried, from, sc), self.arguments(rest, from, sc));
+        let callee = self.bind(g, function.pos, r.named, sc)?;
+        let (cur, others) = (self.arguments(carried, w), self.arguments(rest, w));
         let (mut cur, others) = (cur?, others?);
         for (v, e) in cur.iter().zip(carried) {
             match v {
@@ -214,7 +216,7 @@ impl<'a> Checker<'a> {
             leaves(v, "", &mut |_, t| {
                 let part = t.parts.iter().find(|p| p.0 == axis).map(|p| p.1);
                 missing = missing.or(part.filter(|p| from < p.0 || to > p.1));
-                plain &= t.parts.is_empty() && (!t.axes.contains(&axis) || b.input_of.contains_key(&t.id));
+                plain &= t.parts.is_empty() && (!t.axes.contains(&axis) || w.body.input_of.contains_key(&t.id));
             });
             if let Some((a, z)) = missing {
                 return Err(self.fail(sc, e.pos, format!("this has only {axis} {a} to {z}, but the layers are {from} to {to}")));
@@ -228,10 +230,9 @@ impl<'a> Checker<'a> {
         }
         let returns = g.body.iter().find_map(|s| if let StatementKind::Return { values, .. } = &s.kind { Some(values.len()) } else { None });
         let full = self.sizes.get(&axis) == Some(&(to - from + 1));
-        let keep = !self.options.unroll && !b.repeated && full && plain && cur.len() == 1 && returns == Some(1);
-        let base = wish.unwrap_or_else(|| Wish { name: format!("{}{function}", sc.prefix), claim: Claim::Called });
+        let keep = !self.options.unroll && !w.body.repeated && full && plain && cur.len() == 1 && returns == Some(1);
         if keep {
-            return self.keep(pos, g, function.pos, &axis, to, &cur[0], &others, axes, b, sc, base, stacked);
+            return self.keep(r, &callee, to, &cur[0], &others, w);
         }
         let mut weights = 1;
         others.iter().for_each(|v| leaves(v, "", &mut |_, _| weights += 1));
@@ -242,28 +243,28 @@ impl<'a> Checker<'a> {
             for v in &others {
                 args.push(match v {
                     Val::Stacked(first, all) => all[l - first].clone(),
-                    v => map(v, "", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, b, t, &axis, l, pos) } else { Ok(t.clone()) })?,
+                    v => map(v, "", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, w.body, t, &axis, l, pos) } else { Ok(t.clone()) })?,
                 });
             }
             let prefix = format!("{}{function}_l{l}", sc.prefix);
-            let n = b.prefixes.entry(prefix.clone()).and_modify(|n| *n += 1).or_insert(1);
+            let n = w.body.prefixes.entry(prefix.clone()).and_modify(|n| *n += 1).or_insert(1);
             let prefix = if *n == 1 { prefix } else { format!("{prefix}_{n}") };
             let wish = Wish { name: prefix.clone(), claim: Claim::Called };
-            let mut inner = self.inside(g, function.pos, args, axes.clone(), prefix + "_", sc)?;
+            let mut inner = self.inside(&callee, args, prefix + "_", sc)?;
             inner.layers.push((axis.clone(), l));
-            let mut r = self.body(g, b, inner, Some(wish))?;
-            if r.len() < cur.len() {
-                return Err(self.fail(sc, pos, format!("{function} returns {}, but {} go from layer to layer", r.len(), cur.len())));
+            let mut made = self.body(g, w.body, inner, Some(wish))?;
+            if made.len() < cur.len() {
+                return Err(self.fail(sc, pos, format!("{function} returns {}, but {} go from layer to layer", made.len(), cur.len())));
             }
-            let more = r.split_off(cur.len());
-            for (want, v) in cur.iter().zip(&r) {
+            let more = made.split_off(cur.len());
+            for (want, v) in cur.iter().zip(&made) {
                 self.fits(want, v, pos, &format!("what {function} returns for the next layer"), sc)?;
             }
             extra.push(more);
-            results.extend(r.first().cloned());
-            cur = r;
+            results.extend(made.first().cloned());
+            cur = made;
         }
-        if stacked {
+        if r.stacked {
             return Ok(vec![Val::Stacked(from, Rc::new(results))]);
         }
         for k in 0..extra[0].len() {
@@ -273,19 +274,21 @@ impl<'a> Checker<'a> {
     }
 
     /// A repeated function that stays a function.
-    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
-    fn keep(&mut self, pos: Pos, g: &'a Function, called: Pos, axis: &str, last: usize, first: &Val, others: &[Val], axes: Rc<HashMap<String, String>>, b: &mut Body, sc: &Scope, wish: Wish, stacked: bool) -> Res<Vec<Val>> {
+    fn keep(&mut self, r: &Repeat, callee: &Callee<'a>, last: usize, first: &Val, others: &[Val], w: &mut Work) -> Res<Vec<Val>> {
+        let (pos, sc, g) = (r.pos, w.scope, callee.function);
+        let axis = sc.axis(&r.layers.axis);
+        let wish = w.wish.take().unwrap_or_else(|| Wish { name: format!("{}{}", sc.prefix, g.name), claim: Claim::Called });
         let Val::Tensor(first) = first else { return Err(Reported) };
-        self.whole(sc, b, first, pos)?;
+        self.whole(sc, w.body, first, pos)?;
         let mut given = vec![];
         others.iter().for_each(|v| leaves(v, "", &mut |_, t| given.push(t.clone())));
-        let one_layer = |v: &Val| map(v, "", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| *a != axis).cloned().collect(), ..t.clone() }));
+        let one_layer = |v: &Val| map(v, "", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| **a != axis).cloned().collect(), ..t.clone() }));
         let mut args = vec![Val::Tensor(first.clone())];
         for v in others {
             args.push(one_layer(v)?);
         }
         // checks the types of the inputs
-        let mut inner = self.inside(g, called, args.clone(), axes, String::new(), sc)?;
+        let mut inner = self.inside(callee, args.clone(), String::new(), sc)?;
         (inner.called, inner.vars) = (false, HashMap::new());
         let (name, results, parts) = self.function(g, args, inner, true)?;
         // a repeat in `g` gives its layers single entries. These are inputs of their own, so they are given one by one
@@ -294,22 +297,22 @@ impl<'a> Checker<'a> {
             for part in parts {
                 reads.push(match part {
                     None => {
-                        self.whole(sc, b, t, pos)?;
+                        self.whole(sc, w.body, t, pos)?;
                         t.id
                     }
-                    Some((axis, n)) => self.entry(sc, b, t, axis, *n, pos)?.id,
+                    Some((axis, n)) => self.entry(sc, w.body, t, axis, *n, pos)?.id,
                 });
             }
         }
         let result = Val::Tensor(results.into_iter().next().ok_or(Reported)?);
         self.fits(&Val::Tensor(first.clone()), &result, pos, &format!("what {} returns for the next layer", g.name), sc)?;
-        let all_axes: Vec<String> = std::iter::once(axis.to_string()).chain(first.axes.iter().cloned()).collect();
-        let all_wish = if stacked { wish.clone() } else { Wish { name: format!("{}_layers", wish.name), claim: Claim::Made } };
-        let a = axis.to_string();
-        let all = self.make(b, sc, Some(all_wish), "", pos, (all_axes, first.stored().clone()), reads, move |_, r| Compute::Repeat { function: name.clone(), axis: a.clone(), first: r[0].clone(), args: r[1..].to_vec() })?;
-        let (Val::Tensor(t), false) = (&all, stacked) else { return Ok(vec![all]) };
-        self.whole(sc, b, t, pos)?;
-        let a = axis.to_string();
-        Ok(vec![self.make(b, sc, Some(wish), "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: last })?])
+        let all_axes: Vec<String> = std::iter::once(axis.clone()).chain(first.axes.iter().cloned()).collect();
+        w.wish = Some(if r.stacked { wish.clone() } else { Wish { name: format!("{}_layers", wish.name), claim: Claim::Made } });
+        let a = axis.clone();
+        let all = self.make(w, "", pos, (all_axes, first.stored().clone()), reads, move |_, r| Compute::Repeat { function: name.clone(), axis: a.clone(), first: r[0].clone(), args: r[1..].to_vec() })?;
+        let (Val::Tensor(t), false) = (&all, r.stacked) else { return Ok(vec![all]) };
+        self.whole(sc, w.body, t, pos)?;
+        w.wish = Some(wish);
+        Ok(vec![self.make(w, "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: axis.clone(), index: last })?])
     }
 }
