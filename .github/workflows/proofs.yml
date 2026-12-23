@@ -1,0 +1,34 @@
+name: Proofs
+
+# Runs with the label run-ci, as ci.yml does, but only if the proofs or this file changed.
+on:
+  pull_request:
+    types: [labeled]
+    paths: ["proofs/**", ".github/workflows/proofs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lean:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'run-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # the official release for the version in proofs/lean-toolchain, and its SHA-256: change them together
+      - run: |
+          curl -sSfLO "https://github.com/leanprover/lean4/releases/download/v$VERSION/lean-$VERSION-linux.tar.zst"
+          echo "$SHA256  lean-$VERSION-linux.tar.zst" | sha256sum -c
+          mkdir "$RUNNER_TEMP/lean"
+          tar --zstd -xf "lean-$VERSION-linux.tar.zst" -C "$RUNNER_TEMP/lean" --strip-components=1
+          echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
+        env:
+          VERSION: 4.37.1
+          SHA256: dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1
+      - run: grep -qx "leanprover/lean4:v$(lean --version | sed -E 's/.*version ([0-9.]+).*/\1/')" lean-toolchain
+        working-directory: proofs
+      # fails also if a proof has a gap (Axioms.lean)
+      - run: lake build
+        working-directory: proofs
