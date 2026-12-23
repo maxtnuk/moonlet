@@ -5,7 +5,7 @@
 
 use crate::error::LinkError;
 use crate::placement::plan::Plan;
-use crate::table::*;
+use crate::table::{AxisId, DigitId, LevelId, Table};
 use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Graph, Link};
