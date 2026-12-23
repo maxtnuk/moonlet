@@ -3,8 +3,11 @@
 //! Every value is in the memory of the GPU, in the format that its type says. The kernels are compiled files: `kernels/build.py` makes
 //! them once from Python (Gluon), and this program only starts them. `kernels/README.md` says how it knows what they expect.
 //!
-//! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order. An instruction
-//! whose operand has numbers of rows, such as `lookup`, reads these first, because a wrong one has to be an error.
+//! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order.
+//!
+//! The numbers of rows that `lookup` and `update` read can be wrong, and that has to be an error. A kernel leaves out a number that is no
+//! row. The numbers are kept, and checked when the device waits anyway: before the next value leaves it. So no result of a wrong number is
+//! ever seen, but if no value leaves the device afterwards, nobody hears of it.
 
 pub mod driver;
 pub mod kernels;
@@ -14,7 +17,7 @@ use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowsOnce, Store, Tensor, View};
+use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -129,30 +132,45 @@ fn first(c: &Compute, of: Of, key: &str) -> Result<usize, Reason> {
     Ok(starts(c, of)?[at])
 }
 
-/// Whether all these numbers, the cells `ids` of an operand, are rows of the value that `rows` names. Those of the result are written, so
-/// they have to be different.
-fn check_rows(c: &Compute, rows: &Rows, ids: &Tensor) -> Result<(), Reason> {
-    let axis = c.op.axis(&rows.axis)?;
-    let (table, at) = along(c, rows.of, axis)?;
-    let count = table.axes[at].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
-    let (value, starts) = (c.inputs[rows.operand], starts(c, Of::X(rows.operand))?);
-    // along an axis that the table has too, other numbers are for other rows
-    let beside: Vec<usize> = (0..starts.len()).filter(|i| table.axes.iter().any(|a| a.name == value.ty.axes[*i].name)).collect();
-    let mut once = RowsOnce::default();
-    for (mut at, id) in ids.data().iter().enumerate() {
-        let mut cell = starts.clone();
-        for (i, size) in ids.shape().iter().enumerate().rev() {
-            cell[i] += at % size;
-            at /= size;
-        }
-        let name = || format!("the cell {cell:?} of {}", value.name);
-        if rows.of == Of::Y {
-            once.row(*id, count, &beside.iter().map(|i| cell[*i]).collect::<Vec<_>>(), name)?;
-        } else {
-            row(*id, count, name)?;
-        }
+/// What the numbers in an operand have to be: rows of the value that [`Rows`] names. Those of the result are written, so they have to be
+/// different.
+struct Numbers {
+    value: String,
+    /// The number, in the whole value, of the first cell that is here, along every axis.
+    starts: Vec<usize>,
+    /// How many rows there are.
+    count: usize,
+    /// The axes that the table has too, if the rows are written: along them, other numbers are for other rows.
+    once: Option<Vec<usize>>,
+}
+
+impl Numbers {
+    fn new(c: &Compute, rows: &Rows) -> Result<Numbers, Reason> {
+        let axis = c.op.axis(&rows.axis)?;
+        let (table, at) = along(c, rows.of, axis)?;
+        let count = table.axes[at].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
+        let value = c.inputs[rows.operand];
+        let both = |a: &moonlet::Axis| table.axes.iter().any(|b| b.name == a.name);
+        let once = (rows.of == Of::Y).then(|| value.ty.axes.iter().enumerate().filter(|(_, a)| both(a)).map(|(i, _)| i).collect());
+        Ok(Numbers { value: value.name.to_string(), starts: starts(c, Of::X(rows.operand))?, count, once })
     }
-    Ok(())
+
+    fn check(&self, ids: &Tensor) -> Result<(), RowError> {
+        let mut written = RowsOnce::default();
+        for (mut at, id) in ids.data().iter().enumerate() {
+            let mut cell = self.starts.clone();
+            for (i, size) in ids.shape().iter().enumerate().rev() {
+                cell[i] += at % size;
+                at /= size;
+            }
+            let name = || format!("the cell {cell:?} of {}", self.value);
+            match &self.once {
+                Some(beside) => written.row(*id, self.count, &beside.iter().map(|i| cell[*i]).collect::<Vec<_>>(), name)?,
+                None => row(*id, self.count, name)?,
+            };
+        }
+        Ok(())
+    }
 }
 
 /// The cells that an instruction reads and writes, as if every value was in a place of its own. For questions before the run.
@@ -221,7 +239,7 @@ impl Device for Cuda {
     }
 
     fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        Ok(Box::new(Memory { cuda: self, places: vec![], free: vec![] }))
+        Ok(Box::new(Memory { cuda: self, places: vec![], free: vec![], unchecked: vec![] }))
     }
 }
 
@@ -236,6 +254,8 @@ struct Memory<'a> {
     places: Vec<Option<Place>>,
     /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
     free: Vec<Block>,
+    /// Copies of numbers of rows that nobody has looked at yet.
+    unchecked: Vec<(Numbers, View)>,
 }
 
 struct Place {
@@ -286,6 +306,12 @@ impl Memory<'_> {
     /// The axis along which cells share a scale; the types of this device have none.
     fn codec(&self, elem: &Elem) -> Result<&dyn Codec, Reason> {
         Ok(self.cuda.codec(&*elem.dtype)?)
+    }
+
+    /// Room for the same cells next to each other.
+    fn dense(&mut self, v: &View) -> Result<View, Reason> {
+        let elem = self.place(v.buffer)?.elem.clone();
+        Ok(View::whole(self.put(v.cells(), &elem)?, v.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
     /// Starts a kernel whose loops these are.
@@ -375,8 +401,11 @@ impl Memory<'_> {
         let cuda = self.cuda;
         let fitting = cuda.fitting(c);
         if let Some(rows) = fitting.iter().find_map(|k| cuda.kernels[*k].rows.as_ref()) {
-            let ids = self.read(&x[rows.operand])?;
-            check_rows(c, rows, &ids)?;
+            let ids = &x[rows.operand];
+            // a copy, because something else can be there soon
+            let kept = self.dense(ids)?;
+            self.copy(ids, &kept)?;
+            self.unchecked.push((Numbers::new(c, rows)?, kept));
         }
         let mut x = x.to_vec();
         if let Some(k) = fitting.iter().find_map(|k| cuda.kernels[*k].keeps) {
@@ -503,7 +532,7 @@ impl Store for Memory<'_> {
             let place = self.place(to.buffer)?;
             return Ok(self.cuda.gpu.write(&place.block, to.start * place.cell, bytes)?);
         }
-        let near = View { buffer: self.put(to.cells(), &elem)?, ..View::whole(to.buffer, to.axes.iter().map(|a| (a.name.clone(), a.size))) };
+        let near = self.dense(to)?;
         self.write(&near, x)?;
         self.copy(&near, to)?;
         self.free(near.buffer);
@@ -511,9 +540,14 @@ impl Store for Memory<'_> {
     }
 
     fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+        for (numbers, ids) in std::mem::take(&mut self.unchecked) {
+            let found = self.read(&ids)?;
+            self.free(ids.buffer);
+            numbers.check(&found)?;
+        }
         let elem = self.place(from.buffer)?.elem.clone();
         if !from.is_dense() {
-            let near = View { buffer: self.put(from.cells(), &elem)?, ..View::whole(from.buffer, from.axes.iter().map(|a| (a.name.clone(), a.size))) };
+            let near = self.dense(from)?;
             self.copy(from, &near)?;
             let x = self.read(&near);
             self.free(near.buffer);

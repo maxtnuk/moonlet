@@ -295,6 +295,28 @@ fn wrong_numbers(op: &str, ids: &[usize], why: &str) {
     }
 }
 
+/// The numbers are looked at only when the result is read. Until then they must do no harm: these would be far outside of the memory.
+#[test_case(ROWS, "{row:9, h:64}"; "written")]
+#[test_case(READ, "{tok:3, h:64}"; "read")]
+fn numbers_far_away(op: &str, y: &str) {
+    let Some(device) = device() else { return };
+    let types = ["{row:9, h:64} f32", "{tok:3} i32", "{tok:3, h:64} f32"];
+    let names = if op == ROWS { "row, h" } else { "tok, h" };
+    // the numbers get out of use, and another value takes their place, before anybody looks
+    let lines = [
+        format!("  chip:e1: {op} → z : {y} f32 ^  after(chip:la)\n"),
+        "  chip:e2: position axis=tok → p : {tok:3} i32 ^  after(chip:e1)\n".to_string(),
+        format!("  chip:e3: silu z[{names}] → y : {y} f32 ^  after(chip:e2)\n"),
+    ];
+    for far in [-1.0, -2147483648.0, 2147483647.0, 1e9] {
+        let ids = Tensor::new(vec![3], vec![0.0, far, 2.0]);
+        let types = if op == ROWS { &types[..] } else { &types[..2] };
+        let e = with(&device, &format!("far {far} {names}"), types, &lines.concat(), &[("b", ids)]).unwrap_err().to_string();
+        assert!(e.contains(&format!("the cell [1] of b is {far}, which is not a row of the table")), "{e}");
+        assert_eq!(device.allocated(), 0, "memory is left");
+    }
+}
+
 /// Three operands, and no crate knows the instruction: only its `op` line and `kernels.json`. The device takes the same loops for it.
 #[test_case("tok:37", "heads:3", "d:22"; "small")]
 #[test_case("tok:5", "heads:7", "d:1500"; "long lines")]
