@@ -1,0 +1,5 @@
+name = "moonlet-proofs"
+defaultTargets = ["Moonlet"]
+
+[[lean_lib]]
+name = "Moonlet"
