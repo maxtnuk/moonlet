@@ -252,8 +252,6 @@ pub enum UnrollError {
 #[non_exhaustive]
 pub enum FilledError {
     #[error(transparent)]
-    Topology(#[from] TopologyError),
-    #[error(transparent)]
     Group(#[from] GroupError),
     #[error("the program has loops, but what is in the memories is only given for each line of one without them")]
     Loops,

@@ -265,6 +265,7 @@ softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn 
 | `moonlet compile` | 모델 · 토폴로지 · 배치에서 IR 파일을 만든다 ([더 보기](../../crates/compiler/compile/README.md)) |
 | `moonlet check` | IR 파일을 검사한다 ([더 보기](reading-the-ir.md#파일-검사하기)) |
 | `moonlet show` | 장치마다 하는 일을 보여 준다: 모양, 바이트, 메모리, 누구와 통신하는지 ([더 보기](reading-the-ir.md#장치마다-하는-일)) |
+| `moonlet why` | 통신 한 줄이 왜 있는지 말한다: 그 전의 상태, 그렇게 만든 곳, 필요한 곳 ([더 보기](reading-the-ir.md#통신이-왜-있는지)) |
 | `moonlet topo` | 토폴로지 파일을 정식 꼴로 내고 level 과 바이너리를 알려 준다 ([더 보기](../../SPEC.md#12-the-system-file)) |
 | `moonlet split`, `moonlet join` | 장치마다의 프로그램을 쓰고, 그것을 합치면 IR 파일로 돌아오는지 검사한다 ([더 보기](running.md#장치마다의-프로그램)) |
 | `moonlet run` | 그 프로그램들을 장치마다 프로세스 하나로 돌리거나, 장치 하나만 혼자 돌린다 ([더 보기](running.md#프로그램-돌리기)) |

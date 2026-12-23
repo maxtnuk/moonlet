@@ -3,6 +3,7 @@
 //! ```text
 //! moonlet check [--memory] <system file> …
 //! moonlet show <folder or system file> [--device <number>] [--width <columns>]
+//! moonlet why <system file> <instruction> [--width <columns>]
 //! moonlet topo <.topo.moonlet file> …
 //! moonlet logical [--format] <logical file>
 //! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
@@ -20,6 +21,7 @@
 //!
 //! check: tests that the text prints back unchanged, and applies the rules of `SPEC.md`. The last line is JSON.
 //! show: prints what every device does: shapes, bytes, memory, and with whom it communicates; with `--device`, step by step for one.
+//! why: says of one line of communication, such as `bus:ar1`, what the value is like before it, what made it so, and who needs it to be different.
 //! topo: prints the canonical form, the levels and the binaries of each `.topo` file.
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
 //! compile: makes a system file from a placement and the logical file and topology that it names.
@@ -56,6 +58,7 @@ mod same;
 mod show;
 mod sources;
 mod time;
+mod why;
 
 use error::Error;
 use std::collections::BTreeMap;
@@ -68,6 +71,7 @@ use moonlet_device::{read_folder, write_folder, Folders, Others, Parts};
 const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet show <folder or system file> [--device <number>] [--width <columns>]
+  moonlet why <system file> <instruction> [--width <columns>]
   moonlet topo <.topo.moonlet file> …
   moonlet logical [--format] <logical file>
   moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
@@ -318,10 +322,22 @@ fn show() -> Result<bool, Error> {
     let a = args(&["--device", "--width"])?;
     let [system] = &a.rest[..] else { return Err(Error::Usage) };
     let device = a.named.get("--device").map(|n| n.parse().map_err(|_| Error::DeviceNumber { given: n.clone() })).transpose()?;
-    let width = a.named.get("--width").map_or(Ok(show::WIDTH), |n| n.parse().map_err(|_| Error::Width { given: n.clone() }))?;
-    let shown = or_print(show::run(system, device, width));
+    let shown = or_print(show::run(system, device, width(&a)?));
     shown.iter().for_each(|text| print!("{text}"));
     Ok(shown.is_some())
+}
+
+fn why() -> Result<bool, Error> {
+    let a = args(&["--width"])?;
+    let [system, id] = &a.rest[..] else { return Err(Error::Usage) };
+    let said = or_print(why::run(system, id, width(&a)?));
+    said.iter().for_each(|text| print!("{text}"));
+    Ok(said.is_some())
+}
+
+/// How wide a text for people may be.
+fn width(a: &Args) -> Result<usize, Error> {
+    a.named.get("--width").map_or(Ok(show::WIDTH), |n| n.parse().map_err(|_| Error::Width { given: n.clone() }))
 }
 
 fn topo() -> Result<bool, Error> {
@@ -362,6 +378,7 @@ fn main() {
         Some("time") => time(),
         Some("check") => check(),
         Some("show") => show(),
+        Some("why") => why(),
         Some("topo") => topo(),
         Some("logical") => logical::run(),
         _ => Err(Error::Usage),

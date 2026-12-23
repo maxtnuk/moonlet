@@ -97,6 +97,17 @@ pub fn listed(all: Vec<String>) -> Vec<String> {
     all.into_iter().enumerate().map(|(k, x)| if k + 1 < n { x + "," } else { x }).collect()
 }
 
+/// The first `n`, and how many more there are.
+pub fn some(all: impl IntoIterator<Item = String>, n: usize) -> Vec<String> {
+    let mut all: Vec<String> = all.into_iter().collect();
+    // "and 1 more" is not shorter than the one
+    if all.len() > n + 1 {
+        let more = all.split_off(n).len();
+        all.push(format!("and {more} more"));
+    }
+    all
+}
+
 /// A column of a [`Table`].
 pub struct Column {
     pub head: String,
@@ -205,6 +216,13 @@ mod tests {
     #[test_case(&[0, 2048] => vec!["0", "2048"]; "all are small")]
     fn a_column(all: &[u64]) -> Vec<String> {
         sizes(all)
+    }
+
+    #[test_case(3 => "a b c"; "all")]
+    #[test_case(2 => "a b c"; "one more is written out")]
+    #[test_case(1 => "a and 2 more"; "several more")]
+    fn the_first(n: usize) -> String {
+        some(["a", "b", "c"].map(String::from), n).join(" ")
     }
 
     #[test_case("abcdef", 6 => "abcdef"; "fits")]
