@@ -6,7 +6,8 @@
 
 use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
 use crate::ops::Kind;
-use crate::types::{BinaryName, Body, Coord, Instr, InstrId, InstrRef, Layer, Name, Type, ValueName};
+use crate::pieces::{self, Changing};
+use crate::types::{Axis, BinaryName, Body, Coord, Digit, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
 use crate::system::{in_block, Part, Placed};
 use std::collections::{HashMap, HashSet};
 
@@ -15,8 +16,10 @@ pub(super) struct Inside<'a> {
     body: &'a Body,
     /// The owner of the results of the loop, which is that of everything inside.
     owner: &'a [Coord],
-    /// The names of this loop and those around it.
-    loops: Vec<&'a Name>,
+    /// This loop and those around it, the outermost first.
+    loops: Vec<&'a Rounds>,
+    /// Of the values around the loop, and those that it carries.
+    changing: Changing<'a>,
     /// The values made around the loop, and those that it carries.
     values: HashMap<&'a ValueName, Given<'a>>,
     /// The instructions around it.
@@ -71,7 +74,7 @@ impl<'a> Checker<'a> {
     /// The name of a loop that these lines are not in.
     fn stray<'b>(&self, layer: &'b Option<Layer>) -> Option<&'b Name> {
         match layer {
-            Some(Layer::Loop(l)) if self.inside.as_ref().is_none_or(|n| !n.loops.contains(&l)) => Some(l),
+            Some(Layer::Loop(l)) if self.inside.as_ref().is_none_or(|n| n.loops.iter().all(|r| r.name != *l)) => Some(l),
             _ => None,
         }
     }
@@ -95,7 +98,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// LP1 · LP4, and all rules for the lines inside of instruction `i`.
+    /// LP1 · LP3 · LP4, and all rules for the lines inside of instruction `i`.
     pub(super) fn bodies(&mut self, i: usize, marks: &mut Marks<'a>) {
         let ins = &self.all[i].instr;
         let (rounds, carry, body) = match (ins.op.kind(), &ins.bodies[..]) {
@@ -109,21 +112,24 @@ impl<'a> Checker<'a> {
         if name.as_str().bytes().all(|b| b.is_ascii_digit()) {
             self.bad(i, Rule::LP1, format!("the name of a loop must not be a number, because @{name} is then a layer"));
         }
-        if self.levels.level(name).is_some() || self.topology.memory(name).is_some() || loops.contains(&name) {
+        if self.levels.level(name).is_some() || self.topology.memory(name).is_some() || loops.iter().any(|r| r.name == *name) {
             self.bad(i, Rule::LP1, format!("the name of a loop must differ from those of levels, of memories and of the loops around it: {name}"));
         }
         if rounds.count == 0 {
             self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
         }
-        loops.push(name);
+        loops.push(rounds);
+        if rounds.first != 0 && pieces::makes(name, body) {
+            self.bad(i, Rule::LP3, format!("a loop that goes through pieces must begin at 0, because no type can say that only some pieces are there: {rounds}"));
+        }
 
         let mut values = self.inside.as_ref().map_or(HashMap::new(), |n| n.values.clone());
         for (v, m) in &self.makers {
             values.extend(self.made(v).map(|ty| (*v, Given { ty, maker: Some(&self.all[m[0]].instr) })));
         }
-        if carry.len() != ins.outs().count() || carry.len() != body.yields.len() {
+        if carry.len() > ins.outs().count() || ins.outs().count() != body.yields.len() {
             let (carries, yields, results) = (carry.len(), body.yields.len(), ins.outs().count());
-            self.bad(i, Rule::LP4, format!("a loop must yield one value for each that it carries, and have one result for each: it carries {carries}, yields {yields} and has {results} results"));
+            self.bad(i, Rule::LP4, format!("a loop must yield one value for each result, and have a result for each value that it carries: it carries {carries}, yields {yields} and has {results} results"));
         }
         for (c, o) in carry.iter().zip(ins.outs()) {
             let ty = &o.ty;
@@ -139,6 +145,11 @@ impl<'a> Checker<'a> {
 
         let mut ids = self.inside.as_ref().map_or(HashSet::new(), |n| n.ids.clone());
         ids.extend(self.by_id.keys());
+        let mut changing = self.changing();
+        for c in carry {
+            let first = changing.get(&c.first).into_iter().flatten().copied();
+            changing.insert(&c.name, first.chain([name]).collect());
+        }
         let mut inner = Checker {
             topology: self.topology,
             part: Part { returns: None, ..self.part },
@@ -148,7 +159,7 @@ impl<'a> Checker<'a> {
             all: vec![],
             lines: vec![],
             first: self.lines[i] + 1,
-            inside: Some(Inside { body, owner: &ins.out.ty.owner, loops, values, ids }),
+            inside: Some(Inside { body, owner: &ins.out.ty.owner, loops, values, ids, changing }),
             by_id: HashMap::new(),
             makers: HashMap::new(),
             readers: HashMap::new(),
@@ -157,11 +168,13 @@ impl<'a> Checker<'a> {
         }
         .with(&body.lines, in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
         inner.check(marks);
+        inner.rounds();
         let line = self.lines[i] + ins.height() - 1;
-        for (v, o) in body.yields.iter().zip(ins.outs()) {
+        for (k, (v, o)) in body.yields.iter().zip(ins.outs()).enumerate() {
             match inner.made(v) {
                 None if inner.stray(&v.layer).is_some() => inner.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
                 None => inner.bad_line(line, Rule::F7, format!("some instruction must make {v}, which is yielded here")),
+                Some(ty) if k >= carry.len() => inner.joined(line, name, v, ty, o),
                 Some(ty) if !same(ty, &o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
                     inner.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
                 }
@@ -170,6 +183,90 @@ impl<'a> Checker<'a> {
         }
         self.report.violations.extend(inner.report.violations);
         self.report.notes.extend(inner.report.notes);
+    }
+
+    /// LP3: what becomes of a value that every round yields and none carries on.
+    fn joined(&mut self, line: usize, name: &Name, v: &ValueName, ty: &Type, o: &Value) {
+        let mut want = State::of(ty);
+        let digit = |d: &Digit| d.level == *name;
+        let split: Vec<usize> = (0..want.axes.len()).filter(|k| want.axes[*k].split.iter().any(digit)).collect();
+        let added = want.partial.iter().any(digit);
+        if split.is_empty() && !added {
+            let help = "to keep it, carry it from round to round; if it is the same in all of them, make it outside of the loop";
+            return self.bad_line(line, Rule::LP3, format!("the rounds of {name} make neither pieces of {v} (/{name}) nor parts of a sum (+{name}), so only the last one would remain: {ty}; {help}"));
+        }
+        for k in split {
+            let a = &mut want.axes[k];
+            if !a.split.last().is_some_and(digit) {
+                let detail = format!("the rounds of {name} put the pieces of {} together one after the other, so /{name} must be the last digit, found {a}; gather the others before", a.name);
+                return self.bad_line(line, Rule::LP3, detail);
+            }
+            a.split.pop();
+        }
+        want.partial.retain(|d| !digit(d));
+        let got = State::of(&o.ty);
+        let sizes = want.axes.iter().map(|x| x.size).eq(got.axes.iter().map(|x| x.size));
+        if !want.same_shape(&got) || !sizes || ty.elem != o.ty.elem || !same_set(&want.owner, &got.owner) {
+            self.bad_line(line, Rule::LP3, format!("the result {} must be {want}, which is what the rounds of {name} make of {v}, found {}", o.name, o.ty));
+        } else if ty.memory != o.ty.memory {
+            self.bad_line(line, Rule::LP3, format!("the result {} must be in the memory of {v}, which is yielded, but {v} : {ty} becomes {} : {}; copy it inside of the loop, or after it", o.name, o.name, o.ty));
+        }
+    }
+
+    /// What is known about the values here that are other ones in every round of a loop.
+    fn changing(&self) -> Changing<'a> {
+        let mut all = self.inside.as_ref().map_or(Changing::new(), |n| n.changing.clone());
+        // the lines are those of the body, or of the program
+        let loops: Vec<&Name> = self.inside.iter().flat_map(|n| &n.loops).map(|r| &r.name).collect();
+        pieces::follow(self.inside.as_ref().map_or(&self.part.program.instrs, |n| &n.body.lines), &loops, &mut all);
+        all
+    }
+
+    /// LP7: what the rounds of a loop take pieces of is the same value in all of them.
+    fn rounds(&mut self) {
+        let loops = self.inside.as_ref().map_or(vec![], |n| n.loops.clone());
+        if !self.all.iter().any(|p| pieces::of_line(&p.instr).any(|d| loops.iter().any(|r| r.name == d.level))) {
+            return;
+        }
+        let known = self.changing();
+        for i in 0..self.all.len() {
+            let ins = &self.all[i].instr;
+            // the lines of a loop are looked at by themselves
+            for (v, by) in pieces::cuts(ins, |v| self.made(v)) {
+                let new = |n: &Name| match ins.op.kind() {
+                    // the result has the name of the input, which is not a value of the program
+                    Kind::Load { .. } => v.layer == Some(Layer::Loop(n.clone())),
+                    _ => known.get(v).is_some_and(|c| c.contains(n)),
+                };
+                let Some(n) = by.iter().map(|d| &d.level).find(|n| new(n)) else { continue };
+                self.bad(i, Rule::LP7, format!("every round of {n} takes another piece of {v}, but {v} is another value in every one of them, so these would not be the pieces of one value; read {v} whole, or cut a value that stays the same"));
+            }
+        }
+    }
+
+    /// The loop with this name, if the lines are inside of it.
+    pub(super) fn round(&self, name: &Name) -> Option<&'a Rounds> {
+        self.inside.as_ref()?.loops.iter().find(|r| r.name == *name).copied()
+    }
+
+    /// The number of pieces that a digit makes: of a level, or of a loop that the lines are in.
+    pub(super) fn count(&self, d: &Digit) -> Option<usize> {
+        match self.round(&d.level) {
+            Some(r) => d.part.is_none().then_some(r.count),
+            None => self.levels.count(d),
+        }
+    }
+
+    /// Product of the counts. `None` if one is not known or it is too large.
+    pub(super) fn product(&self, ds: &[Digit]) -> Option<usize> {
+        ds.iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?))
+    }
+
+    /// Whether an axis that is split already is read in still smaller pieces, one in each round. A device has all of them, so it
+    /// needs no other one for that.
+    pub(super) fn cut_by_rounds(&self, made: &Axis, read: &OperandAxis) -> bool {
+        let more = read.split.strip_prefix(&made.split[..]);
+        more.is_some_and(|m| !m.is_empty() && m.iter().all(|d| self.round(&d.level).is_some()))
     }
 }
 

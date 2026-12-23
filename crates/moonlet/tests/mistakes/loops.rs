@@ -27,6 +27,7 @@ fn right(base: &str) {
 #[test_case("nested", "LP4", &[("yield b, u", "yield u")]; "fewer values are yielded than carried")]
 #[test_case("nested", "LP4", &[("yield s2", "yield s2, c")]; "more values are yielded than carried")]
 #[test_case("nested", "LP4", &[("load x ← ext → x : {tok:4, hidden:4} f64", "load x ← ext → x : {tok:4, hidden:4} f32")]; "the first value has another element type")]
+#[test_case("nested", "LP3", &[("loop j:2 carry c=a", "loop j:2"), ("mul c[", "mul a[")]; "nothing is carried, and the rounds make no pieces")]
 #[test_case("layers", "LP5", &[("d@l : {tok:8, hidden:4} f64 ^ @node:0", "d@l : {tok:8, hidden:4} f64 ^")]; "a value is on more devices than the loop")]
 #[test_case("layers", "LP5", &[("load c ← ext → c : {hidden:4} f64 ^", "load c ← ext → c : {hidden:4} f64 ^ @node:0"),
     ("    chip:e2@l: add h@l[tok, hidden], d@l[tok, hidden] → r@l : {tok:8, hidden:4} f64 ^ @node:0  after(nvswitch:ar1@l)\n    yield r@l",
@@ -91,7 +92,6 @@ fn a_loop_does_not_carry_a_value_between_stages() {
 
 #[test_case(&[("loop l:2..3", "loop l:0..3")], 19, "is written with the number of rounds: l:4"; "a range from 0")]
 #[test_case(&[("loop l:2..3", "loop l:3..2")], 19, "must not be below the first"; "a range that ends before it begins")]
-#[test_case(&[(" carry h@l=x", "")], 9, "missing field carry"; "nothing is carried")]
 #[test_case(&[("    chip:ld1@l", "   chip:ld1@l")], 10, "indented by 4 spaces"; "three spaces")]
 #[test_case(&[("    yield r@l\n", "")], 17, "or 'yield <value>' inside of chip:lp1"; "nothing is yielded")]
 #[test_case(&[("  ib:sd1@1", "    ib:sd1@1")], 18, "expected a binary name"; "a line after the loop is indented like one inside")]

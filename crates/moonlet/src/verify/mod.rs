@@ -24,7 +24,7 @@ pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 use crate::error::TopologyError;
 use crate::ops::{Kind, OpDef};
 use crate::sections::SystemFile;
-use crate::system::{order, Part, Placed, System};
+use crate::system::{order, Part, Placed, Program, System};
 use crate::topology::Topology;
 use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
@@ -100,7 +100,7 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
     }
     let counted = (parts[0], all[0].levels);
     for c in &mut all {
-        c.check(&mut Marks::of(c.part.program));
+        c.check(&mut Marks::of(c.part.program, c.levels));
         c.splits();
         c.returned();
     }
@@ -371,7 +371,9 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Marks<'a> {
-    fn of(p: &'a crate::system::Program) -> Marks<'a> {
+    fn of(p: &'a Program, levels: &Levels) -> Marks<'a> {
+        // that a value is the same in every round of a loop is not marked
+        let loops: HashSet<&Name> = p.every().into_iter().filter_map(|p| if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some(&rounds.name) } else { None }).collect();
         let mut every: Vec<&Digit> = vec![];
         for t in p.every().into_iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty) {
             let marks = match &t.placement {
@@ -380,7 +382,7 @@ impl<'a> Marks<'a> {
             };
             let ds = t.axes.iter().flat_map(|a| &a.split).chain(marks.iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
             for d in ds {
-                if !every.contains(&d) {
+                if !every.contains(&d) && (levels.level(&d.level).is_some() || !loops.contains(&d.level)) {
                     every.push(d);
                 }
             }

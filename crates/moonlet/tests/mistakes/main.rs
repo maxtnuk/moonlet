@@ -8,6 +8,7 @@
 //! | `topology` | needs the topology too |
 //! | `programs` | is between the programs of one file |
 //! | `loops` | is inside of a loop, or between it and what is around it |
+//! | `pieces` | is about a loop that goes through the pieces of an axis |
 //! | `memory` | is about the memory that a value is in |
 //! | `values` | only computed values show it |
 //! | `undecided` | not decided whether it is a mistake |
@@ -23,6 +24,7 @@ mod marks;
 mod memory;
 mod operands;
 mod padding;
+mod pieces;
 mod programs;
 mod stages;
 mod topology;

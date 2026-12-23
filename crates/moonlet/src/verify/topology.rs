@@ -2,9 +2,10 @@
 
 use super::{join, Checker, Line, Rule};
 use crate::ops::{Attr, Kind};
+use crate::pieces;
 use crate::system::Placed;
 use crate::topology::Topology;
-use crate::types::{Axis, BinaryName, Digit, Instr, Name, Placement, ReduceGroup, Size};
+use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, Placement, ReduceGroup, Size};
 use crate::dtype::Elem;
 use std::collections::{HashMap, HashSet};
 
@@ -19,15 +20,12 @@ impl<'a> Checker<'a> {
             self.groups(i, &o.ty.elem, &o.ty.axes);
         }
         for x in ins.op.written_axes() {
-            // places that cut an axis that is whole where it was made (split axes are checked there)
+            // places that cut an axis further than where it was made (what is read as it is was checked there)
             let Some(t) = self.made(&x.value) else { continue };
-            let read: Vec<Axis> = x.axes.iter().zip(&t.axes).filter(|(r, a)| r.name == a.name && a.split.is_empty() && !r.split.is_empty()).map(|(r, a)| Axis { split: r.split.clone(), ..a.clone() }).collect();
+            let cut = |(r, a): &(&OperandAxis, &Axis)| r.name == a.name && (a.split.is_empty() && !r.split.is_empty() || self.cut_by_rounds(a, r));
+            let read: Vec<Axis> = x.axes.iter().zip(&t.axes).filter(cut).map(|(r, a)| Axis { split: r.split.clone(), ..a.clone() }).collect();
             self.groups(i, &t.elem, &read);
-            for (r, a) in x.axes.iter().zip(&t.axes) {
-                if r.name == a.name && a.split.is_empty() {
-                    self.even(i, &Axis { split: r.split.clone(), ..a.clone() });
-                }
-            }
+            read.iter().for_each(|a| self.even(i, a));
         }
         for c in ins.outs().flat_map(|o| &o.ty.owner) {
             self.in_range(i, &c.digit, c.index, "the owner number");
@@ -48,14 +46,16 @@ impl<'a> Checker<'a> {
     /// L1. `true` if all are in the topology.
     fn known_names(&mut self, i: usize) -> bool {
         let ins = &self.all[i].instr;
+        // the rounds of a loop can stand here
+        let pieces: Vec<Digit> = pieces::of_line(ins).filter(|d| self.round(&d.level).is_none() || self.count(d).is_none()).cloned().collect();
+        // and only devices here
         let mut used: Vec<Digit> = vec![];
         for t in ins.outs().map(|o| &o.ty) {
-            used.extend(t.axes.iter().flat_map(|a| &a.split).chain(t.owner.iter().map(|c| &c.digit)).cloned());
+            used.extend(t.owner.iter().map(|c| c.digit.clone()));
             if let Placement::Marks(m) = &t.placement {
-                used.extend(m.iter().map(|m| m.digit.clone()));
+                used.extend(m.iter().filter(|m| m.kind == MarkKind::Replicated).map(|m| m.digit.clone()));
             }
         }
-        used.extend(ins.op.written_axes().iter().flat_map(|x| &x.axes).flat_map(|a| &a.split).cloned());
         for a in ins.op.attrs() {
             match a {
                 Attr::Coords(at) => used.extend(at.iter().map(|c| c.digit.clone())),
@@ -64,9 +64,22 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        if let Some(d) = used.iter().find(|d| self.round(&d.level).is_some()) {
+            let n = &d.level;
+            self.bad(i, Rule::LP2, format!("{n} is a loop, whose rounds are not devices: it can only split an axis (/{n}) or a sum (+{n}), so it cannot stand in ^, @, group or at"));
+            return false;
+        }
+        used.extend(pieces);
         used.sort();
         used.dedup();
         let l = self.levels;
+        let loops = |d: &Digit| l.level(&d.level).is_none() && self.part.program.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Loop { rounds, .. } if rounds.name == d.level));
+        if let Some(d) = used.iter().find(|d| loops(d)) {
+            let n = &d.level;
+            let why = if self.round(n).is_some() { "a loop has only one digit" } else { "this is not inside of it" };
+            self.bad(i, Rule::LP2, format!("{}{d} names a loop, but {why}", if ins.outs().any(|o| super::State::of(&o.ty).partial.contains(d)) { "+" } else { "/" }));
+            return false;
+        }
         used.retain(|d| l.count(d).is_none());
         if !used.is_empty() {
             let have = join(l.levels.iter().map(|l| &l.name));
@@ -96,7 +109,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             Size::PaddedUpTo { parts, .. } => {
-                match self.levels.product(&a.split) {
+                match self.product(&a.split) {
                     Some(c) if c > 0 && parts % c == 0 => {
                         if pad && parts != c {
                             self.bad(i, Rule::L3, format!("the padding of {a} must be to a multiple of {c}, the number of its parts"));
@@ -110,7 +123,7 @@ impl<'a> Checker<'a> {
                 return;
             }
         };
-        match self.levels.product(&a.split) {
+        match self.product(&a.split) {
             Some(c) if c > 0 && n % c == 0 => {
                 if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
                     self.bad(i, Rule::L3, format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits"));
@@ -132,7 +145,7 @@ impl<'a> Checker<'a> {
             self.bad(i, Rule::DT3, detail);
         }
         let Some(n) = a.size.cells() else { return };
-        let Some(piece) = self.levels.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
+        let Some(piece) = self.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
         if piece % block != 0 {
             let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}; use fewer parts, or pad the axis before the value is converted", e.dtype.name(), a.name);
             self.bad(i, Rule::DT3, detail);

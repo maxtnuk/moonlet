@@ -45,6 +45,8 @@ impl<'a> Checker<'a> {
         }
         // if no instruction makes it, F7 has already said so
         let Some(made) = ins.op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>() else { return };
+        let cut = self.in_rounds(i, &made);
+        let made: Vec<&Type> = cut.iter().zip(made).map(|(c, m)| c.as_ref().unwrap_or(m)).collect();
         let t = transfer(&ins.op, &made);
         let (expected, others) = (t.expected.clone(), t.more.clone());
         self.report(i, t);
@@ -80,7 +82,7 @@ impl<'a> Checker<'a> {
                 }
                 self.shape(i, rule, &state, &got);
                 for axes in [read, new(&got)] {
-                    if let Err(e) = runs(&axes, &|d| self.levels.count(d)) {
+                    if let Err(e) = runs(&axes, &|d| self.count(d)) {
                         self.bad(i, Rule::L11, format!("every device must have one run of the cells of {}: {e}", join(&axes)));
                     }
                 }
@@ -123,6 +125,28 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The operands that are read in smaller pieces, one in each round, as if they had been made so. `None` for the others.
+    fn in_rounds(&mut self, i: usize, made: &[&Type]) -> Vec<Option<Type>> {
+        let op = &self.all[i].instr.op;
+        let mut all = vec![None; made.len()];
+        for ((x, ty), to) in op.written_axes().iter().zip(made).zip(&mut all) {
+            if !x.axes.iter().zip(&ty.axes).any(|(r, a)| !a.split.is_empty() && self.cut_by_rounds(a, r)) {
+                continue;
+            }
+            let mut ty = Type::clone(ty);
+            for (r, a) in x.axes.iter().zip(&mut ty.axes) {
+                if self.cut_by_rounds(a, r) {
+                    a.split = r.split.clone();
+                }
+            }
+            if let Some(d) = State::of(&ty).doubled() {
+                self.bad(i, Rule::N1, format!("{} is read cut as {ty}, where digit {d} appears twice", x.value));
+            }
+            *to = Some(ty);
+        }
+        all
+    }
+
     fn report(&mut self, i: usize, t: Transfer) {
         t.broken.into_iter().for_each(|r| self.bad(i, r.rule, r.detail));
         t.open.into_iter().for_each(|r| self.note(i, r.rule, r.detail));
@@ -161,7 +185,9 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for (r, a) in x.axes.iter().zip(&m.out.ty.axes) {
-                if r.name == a.name && a.split.is_empty() && !r.split.is_empty() {
+                // to read one piece after the other takes nothing from other devices
+                let devices = r.split.iter().any(|d| self.round(&d.level).is_none());
+                if r.name == a.name && a.split.is_empty() && devices {
                     self.note(i, Rule::LD3, format!("{} was loaded whole and its axis {} is read cut as /({}); whether that is intended depends on the placement (SPEC 6.3)", x.value, a.name, join(&r.split)));
                 }
             }

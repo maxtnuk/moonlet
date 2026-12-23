@@ -1,0 +1,12 @@
+topology
+  level core device
+  level chip = core × 4  noc bw=64
+
+program
+  core:ld1: load x ← ext → x : {tok:256, h:512/core} f32
+  core:ld2: load W ← ext → W : {h:512/core, o:512} f32
+  core:lp1: loop i:4 → product.p : {tok:256, o:512} f32 +core  after(core:ld1, core:ld2)
+    core:m1: matmul x[tok, h/(core·i)], W[h/(core·i), o] contract=h → product.i : {tok:256, o:512} f32 +core +i
+    yield product.i
+  noc:ar1: all_reduce product.p group=core op=sum → product : {tok:256, o:512} f32 ^  after(core:lp1)
+  return product

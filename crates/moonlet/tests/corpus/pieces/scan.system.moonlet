@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 2  nvlink bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:8, h:4} f32 ^
+  chip:ld2: load h0 ← ext → h0 : {h:4} f32 ^
+  chip:lp1: loop i:8 carry s=h0 → s8 : {h:4} f32 ^, y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2)
+    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^chip
+    chip:e2: silu s[h] → s.n : {h:4} f32 ^
+    yield s.n, y.i
+  chip:e3: mul y[t, h], s8[h] → z : {t:8, h:4} f32 ^  after(chip:lp1)
+  return z

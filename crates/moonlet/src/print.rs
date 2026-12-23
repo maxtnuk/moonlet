@@ -162,7 +162,7 @@ impl Display for Op {
             if s.bare { write!(f, "{}", x.value)? } else { write!(f, "{x}")? }
         }
         f.write_str(s.tail)?;
-        let written = s.attrs.iter().zip(self.attrs()).filter(|(_, a)| !matches!(a, Attr::Coords(at) if at.is_empty()));
+        let written = s.attrs.iter().zip(self.attrs()).filter(|(_, a)| !matches!(a, Attr::Coords(at) if at.is_empty()) && !matches!(a, Attr::Carry(all) if all.is_empty()));
         written.into_iter().try_for_each(|(d, a)| write!(f, "{}{a}", d.text))
     }
 }

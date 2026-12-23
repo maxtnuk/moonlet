@@ -110,7 +110,7 @@ pub enum Attr {
     Program(Name),
     /// `l:3`. Only in `loop`.
     Rounds(Rounds),
-    /// `carry h=embed`, at least one. Only in `loop`.
+    /// `carry h=embed`. Not written if it is empty. Only in `loop`.
     Carry(Vec<Carry>),
 }
 
@@ -125,8 +125,7 @@ impl Op {
     pub fn of(def: Def, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
         let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a));
-        let empty = attrs.iter().any(|a| matches!(a, Attr::Carry(all) if all.is_empty()));
-        if !fits || empty || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
+        if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
             return Err(OpError::Misfit { definition: def.to_string() });
         }
         Ok(Op { def, operands, attrs })
@@ -157,7 +156,7 @@ impl Op {
         (self.mnemonic() == name).then_some(self)
     }
 
-    /// The number of results.
+    /// The number of results. A `loop` can have more: this is how many values it carries.
     pub fn results(&self) -> usize {
         if let Kind::Loop { carry, .. } = self.kind() { carry.len() } else { self.def.syntax().results }
     }
