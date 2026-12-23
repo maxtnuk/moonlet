@@ -591,12 +591,12 @@ impl Computer<'_> {
     /// A new tensor with one number in all cells.
     pub(crate) fn constant(&self, out: &Tensor) -> Option<Step> {
         let n = match self.op() {
-            "zeros" | "zeros_like" | "new_zeros" => 0.0,
+            "zeros" | "zeros_like" | "new_zeros" | "zero_" => 0.0,
             "ones" | "ones_like" | "new_ones" => 1.0,
             "full" | "full_like" | "new_full" => if let Arg::Number(n) = *self.call.arg("fill_value") { n } else { return None },
             "scalar_tensor" => if let Arg::Number(n) = *self.call.arg("s") { n } else { return None },
             // torch.tensor(0.5), of which the log has the number since it writes `value`
-            "lift_fresh" => if let Arg::Number(n) = *self.call.arg("value") { n } else { return None },
+            "lift_fresh" | "fill_" => if let Arg::Number(n) = *self.call.arg("value") { n } else { return None },
             _ => return None,
         };
         match elem(&out.dtype) {

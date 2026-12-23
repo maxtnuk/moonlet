@@ -11,6 +11,7 @@ use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::point::look_equal;
 use crate::replay::{compared, Node, Open, Verdict};
+use crate::views::{Path, Views};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -75,6 +76,8 @@ struct Rank {
     nodes: HashMap<usize, usize>,
     /// The tensors that share cells.
     memory: HashMap<usize, BTreeSet<usize>>,
+    /// Which cells they share.
+    views: Views,
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
     started: Vec<Started>,
@@ -135,7 +138,7 @@ fn same_cells(p: &Piece, want: &Piece) -> bool {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
         Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false }
     }
 
@@ -293,16 +296,53 @@ impl<'a> Run<'a> {
         // a program that does not say where its piece begins has the one that the system gives this device
         let known = pieces.first().cloned();
         let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
-        self.ranks[r].write(t, state, "");
-        if let Some(p) = known {
-            let node = self.node(Node::Known(p));
-            self.ranks[r].nodes.insert(t.id, node);
-        }
+        let node = known.map(|p| self.node(Node::Known(p)));
+        let alone = self.ranks[r].is_alone(t);
+        self.ranks[r].views.begin(t, alone);
+        self.write(r, t, state, "", node);
         Ok(())
+    }
+
+    /// The cells of `t` change, and `node` says to which ones. So do those of the first tensor of its memory, if it is known how `t` comes from that.
+    fn write(&mut self, r: usize, t: &Tensor, state: State, place: &str, node: Option<usize>) {
+        let rank = &mut self.ranks[r];
+        let path = rank.views.path(t).cloned();
+        let before = path.as_ref().and_then(|p| rank.nodes.get(&p.first.id).copied());
+        rank.write(t, state, place);
+        let Some(value) = node else { return };
+        rank.nodes.insert(t.id, value);
+        if let (Some(Path { first, views }), Some(into)) = (path, before)
+            && !views.is_empty()
+        {
+            let node = self.node(Node::Written { rank: r, into, views, value, out: first.clone() });
+            self.ranks[r].nodes.insert(first.id, node);
+        }
+    }
+
+    /// How a tensor can be computed. If it was written through another one, it is a view of the first tensor of its memory once more.
+    fn node_of(&mut self, r: usize, t: &Tensor) -> Option<usize> {
+        let rank = &self.ranks[r];
+        if rank.shared.contains_key(&t.memory) {
+            return None;
+        }
+        if let Some(node) = rank.nodes.get(&t.id) {
+            return Some(*node);
+        }
+        let Path { first, views } = rank.views.path(t)?.clone();
+        let mut node = *rank.nodes.get(&first.id)?;
+        for v in views {
+            let reads = Rc::new(HashMap::from([(v.of()?.id, node)]));
+            node = self.node(Node::Op { rank: r, call: v.call, outs: v.outs, which: v.which, reads });
+        }
+        self.ranks[r].nodes.insert(t.id, node);
+        Some(node)
     }
 
     fn op(&mut self, r: usize, call: &Call, out: &Arg) {
         let rank = &mut self.ranks[r];
+        let made: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
+        let memory = &rank.memory;
+        rank.views.made(call, &made, |t| memory.get(&t.memory).is_none_or(|all| all.iter().all(|id| *id == t.id)));
         let of = call.args.first().and_then(|a| a.1.tensor()).and_then(|t| rank.states.get(&t.id)).cloned();
         if let Some(State::Waiting(k)) = of
             && let Some((_, op)) = call.op.split_once("::")
@@ -313,10 +353,10 @@ impl<'a> Run<'a> {
             out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
             return;
         }
+        let operands: Vec<Rc<Tensor>> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
+        let reads: HashMap<usize, usize> = operands.iter().filter_map(|t| Some((t.id, self.node_of(r, t)?))).collect();
         let rank = &self.ranks[r];
         let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
-        let operands: Vec<Rc<Tensor>> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
-        let reads: HashMap<usize, usize> = operands.iter().filter(|t| !rank.shared.contains_key(&t.memory)).filter_map(|t| Some((t.id, *rank.nodes.get(&t.id)?))).collect();
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
         let step = |t: &Tensor| rank.step(t);
         // the weights of an attention in one call are read by its product alone
@@ -354,9 +394,13 @@ impl<'a> Run<'a> {
             };
             // an operand that is not known makes this one unknown too
             let node = (matches!(node, Node::Known(_)) || operands.iter().all(|t| reads.contains_key(&t.id))).then(|| self.node(node));
-            let rank = &mut self.ranks[r];
-            if written.iter().any(|w| w.id == t.id) { rank.write(t, state, &call.place) } else { rank.put(t, state) }
-            node.and_then(|n| rank.nodes.insert(t.id, n));
+            if written.iter().any(|w| w.id == t.id) {
+                self.write(r, t, state, &call.place, node);
+            } else {
+                let rank = &mut self.ranks[r];
+                rank.put(t, state);
+                node.and_then(|n| rank.nodes.insert(t.id, n));
+            }
         }
         let rank = &mut self.ranks[r];
         for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {
@@ -371,7 +415,7 @@ impl<'a> Run<'a> {
         let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = understood(&s.call) {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
-            s.node = rank.nodes.get(&sent.id).copied().filter(|_| !rank.shared.contains_key(&sent.memory));
+            s.node = self.node_of(r, &sent);
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
@@ -381,12 +425,13 @@ impl<'a> Run<'a> {
         if let (Some((sends, ..)), [t]) = (message, &tensors(&s.call, "tensors")[..]) {
             (s.moves, s.sent) = (Some(Moves::Send), Some(t.clone()));
             if sends {
-                s.given = rank.read(t, &s.call.place, self.program, Reader::Other);
-                s.node = rank.nodes.get(&t.id).copied().filter(|_| !rank.shared.contains_key(&t.memory));
+                s.given = self.ranks[r].read(t, &s.call.place, self.program, Reader::Other);
+                s.node = self.node_of(r, t);
                 // whether it has to wait for the other one depends on the library
                 s.made = Some(vec![]);
             }
         }
+        let rank = &mut self.ranks[r];
         for t in &s.targets {
             rank.write(t, State::Waiting(k), &s.call.place);
         }
@@ -600,7 +645,7 @@ impl<'a> Run<'a> {
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         let want = self.program.piece(*id, ty, r)?;
-        let node = self.ranks[r].nodes.get(&t.id).copied().filter(|_| !self.ranks[r].shared.contains_key(&t.memory));
+        let node = self.node_of(r, t);
         let open = |run: &mut Self| match node {
             Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone() }),
             None => run.unclear = true,
@@ -851,7 +896,12 @@ impl Rank {
         self.states.insert(t.id, state);
     }
 
-    /// The cells of `t` change. How those of other tensors on the same memory do is not followed.
+    /// Whether no other tensor has its memory.
+    fn is_alone(&self, t: &Tensor) -> bool {
+        self.memory.get(&t.memory).is_none_or(|all| all.iter().all(|id| *id == t.id))
+    }
+
+    /// The cells of `t` change. No value of the system is found for other tensors on the same memory.
     fn write(&mut self, t: &Tensor, state: State, place: &str) {
         for other in self.memory.get(&t.memory).cloned().unwrap_or_default() {
             let e = lost(false, "memory that was written through another tensor", place);

@@ -19,6 +19,7 @@ use crate::ir::{Moves, Program};
 use crate::log::{Arg, Call, Tensor};
 use crate::made::{rounded, rounding, Cell, Cells};
 use crate::piece::Piece;
+use crate::views::View;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -36,6 +37,8 @@ pub(crate) enum Node {
     Reduced { how: String, parts: Vec<usize>, out: Tensor },
     /// One after the other.
     Gathered { parts: Vec<usize>, out: Tensor },
+    /// The first tensor of a memory, after a write to the cells that these views have of it.
+    Written { rank: usize, into: usize, views: Vec<View>, value: usize, out: Rc<Tensor> },
 }
 
 /// A result of which it is not known whether it is this piece of the system.
@@ -62,6 +65,7 @@ impl Node {
             Node::Known(_) => vec![],
             Node::Op { reads, .. } => reads.values().copied().collect(),
             Node::Reduced { parts, .. } | Node::Gathered { parts, .. } => parts.clone(),
+            Node::Written { into, value, .. } => vec![*into, *value],
         }
     }
 }
@@ -202,18 +206,7 @@ impl Replay<'_> {
         let read = |k: &usize| self.cells.get(k).cloned().flatten();
         match node {
             Node::Known(p) => self.filled.piece(p),
-            Node::Op { rank, call, outs, which, reads } => {
-                let out = &outs[*which];
-                self.budget.take(out.shape.iter().product())?;
-                let step = |t: &Tensor| Some(Step::Made(read(reads.get(&t.id)?)?));
-                let get = |_: &Tensor| Err(Lost { why: String::new(), place: String::new(), sure: false, told: false, way: false, back: None });
-                let computer = Computer { program: self.program, call, rank: *rank, get: &get, step: &step, weighs: false };
-                let made = computed(&computer, outs, *which, self.budget).or_else(|| computer.made(out)).or_else(|| {
-                    let Some(Step::Constant(n)) = computer.constant(out) else { return None };
-                    Cells::new(&out.shape, |_| (n, rounded(n, rounding(elem(&out.dtype)).unwrap_or(0.0))))
-                })?;
-                (made.shape == out.shape && made.is_known(is_whole(elem(&out.dtype)))).then_some(made)
-            }
+            Node::Op { rank, call, outs, which, reads } => self.op(*rank, call, outs, *which, &|t| read(reads.get(&t.id)?)),
             Node::Reduced { how, parts, out } => {
                 let (digit, all) = (rounding(elem(&out.dtype))?, parts.iter().map(read).collect::<Option<Vec<_>>>()?);
                 let op = match how.as_str() {
@@ -233,7 +226,34 @@ impl Replay<'_> {
                 self.budget.take(cells.len())?;
                 Cells::of(vec![cells.len()], cells).reshaped(&out.shape)
             }
+            Node::Written { rank, into, views, value, out } => {
+                let (into, value) = (read(into)?, read(value)?);
+                // the views of the numbers of the cells say which cells they are
+                let mut at = Cells::of(out.shape.clone(), (0..into.cells.len()).map(|k| (k as f64, 0.0)).collect());
+                for v in views {
+                    let of = v.of()?.id;
+                    at = self.op(*rank, &v.call, &v.outs, v.which, &|t| (t.id == of).then(|| at.clone()))?;
+                }
+                self.budget.take(into.cells.len())?;
+                let mut cells = into.cells.to_vec();
+                at.cells.iter().zip(&*value.cells).for_each(|(k, c)| cells[k.0 as usize] = *c);
+                (into.shape == out.shape && at.shape == value.shape).then(|| Cells::of(into.shape, cells))
+            }
         }
+    }
+
+    /// One result of an operation. `read` has the cells of its operands.
+    fn op(&self, rank: usize, call: &Call, outs: &[Rc<Tensor>], which: usize, read: &dyn Fn(&Tensor) -> Option<Cells>) -> Option<Cells> {
+        let out = &outs[which];
+        self.budget.take(out.shape.iter().product())?;
+        let step = |t: &Tensor| Some(Step::Made(read(t)?));
+        let get = |_: &Tensor| Err(Lost { why: String::new(), place: String::new(), sure: false, told: false, way: false, back: None });
+        let computer = Computer { program: self.program, call, rank, get: &get, step: &step, weighs: false };
+        let made = computed(&computer, outs, which, self.budget).or_else(|| computer.made(out)).or_else(|| {
+            let Some(Step::Constant(n)) = computer.constant(out) else { return None };
+            Cells::new(&out.shape, |_| (n, rounded(n, rounding(elem(&out.dtype)).unwrap_or(0.0))))
+        })?;
+        (made.shape == out.shape && made.is_known(is_whole(elem(&out.dtype)))).then_some(made)
     }
 }
 
@@ -597,15 +617,30 @@ mod tests {
         assert!(said.starts_with("different: cell [") && said.contains("some are large and others small"), "{said}");
     }
 
-    /// A tensor that is written through another one has cells that nobody follows.
+    /// A write through a view changes the first tensor too.
     #[test_case("%9:T[6]&9", "%9" => "different"; "the tensor itself")]
-    #[test_case("%8:T[6]&9", "%8" => "unclear"; "another one on the same memory")]
+    #[test_case("%8:T[6]&9", "%8" => "different"; "another one on the same memory")]
     fn written(t: &str, name: &str) -> String {
         let write = format!("abs_(self=!{name}) -> {name}");
         let first = "abs(self=%0) -> %9:T[6]&9";
         let view = format!("view(self=%9, size=[6]) -> {t}");
         let run: Vec<&str> = if name == "%9" { vec![first, &write] } else { vec![first, &view, &write] };
         word(&alone("f32", &["maximum x[t], x[t] → y : {t:6}"], &run)).into()
+    }
+
+    /// The run has x in %3, and writes to a part of it. The system has the first two cells twice as large.
+    #[test_case(&["slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:T[2]&3", "mul_(self=!%4, other=2) -> %4"] => "looks equal"; "a slice")]
+    #[test_case(&["slice(self=%3, dim=0, start=4, end=6, step=1) -> %4:T[2]&3", "mul_(self=!%4, other=2) -> %4"] => "different"; "another slice")]
+    #[test_case(&["view(self=%3, size=[3, 2]) -> %4:T[3,2]&3", "t(self=%4) -> %5:T[2,3]&3", "select(self=%5, dim=1, index=0) -> %6:T[2]&3", "add_(self=!%6, other=%6, alpha=1) -> %6"] => "looks equal"; "a row of a view")]
+    #[test_case(&["view(self=%3, size=[3, 2]) -> %4:T[3,2]&3", "slice(self=%3, dim=0, start=0, end=2, step=1) -> %5:T[2]&3", "mul_(self=!%5, other=6) -> %5", "select(self=%4, dim=0, index=0) -> %6:T[2]&3", "div_(self=!%6, other=3) -> %6"] => "looks equal"; "through one view and then another")]
+    #[test_case(&["slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:T[2]&3", "mul(self=%4, other=2) -> %5:T[2]&5", "zero_(self=!%3) -> %3", "add_(self=!%3, other=%0, alpha=1) -> %3", "copy_(self=!%4, src=%5, non_blocking=false) -> %4"] => "looks equal"; "a view that is older than what is written to all")]
+    #[test_case(&["slice(self=%3, dim=0, start=0, end=2, step=1) -> %4:T[2]&3", "fill_(self=!%4, value=0.5) -> %4"] => "different"; "a number")]
+    #[test_case(&["diagonal(self=%3) -> %4:T[2]&3", "mul_(self=!%4, other=2) -> %4"] => "unclear"; "cells that are not known")]
+    fn a_part_that_is_written(run: &[&str]) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:p1: position axis=t → p : {t:6} i32\n  chip:e1: clamp_max p[t] by=2 → q : {t:6} i32  after(chip:p1)\n  chip:e2: scale q[t] by=-1 → m : {t:6} i32  after(chip:e1)
+  chip:e3: offset m[t] by=2 → k : {t:6} i32  after(chip:e2)\n  chip:e4: clamp_max k[t] by=1 → o : {t:6} i32  after(chip:e3)\n  chip:e5: offset o[t] by=1 → f : {t:6} i32  after(chip:e4)\n  chip:e6: convert f[t] → g : {t:6} ELEM  after(chip:e5)
+  chip:e7: mul x[t], g[t] → y : {t:6} ELEM  after(chip:ld1, chip:e6)\n  return y\n";
+        word(&said("f32", 1, system, &[&[X, "clone(self=%0, memory_format=none) -> %3:T[6]&3"][..], run, &["clone(self=%3, memory_format=none) -> %9:T[6]&9", END]].concat())).into()
     }
 
     /// The program of the system: a sum over the ranks, and what follows.
