@@ -1,6 +1,5 @@
 //! A model whose weights are `nvfp4`, compiled and run with one process per device, against the product that is computed here.
 
-use moonlet::verify::verify_system;
 use moonlet::{System, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_device::{write_folder, Folders, Parts, Planned, Start};
@@ -66,7 +65,7 @@ fn f32s(x: Tensor) -> Tensor {
 fn the_product(name: &str, model: &str, line: &str) {
     let s = compile(model, line).unwrap();
     let text = s.to_string();
-    assert!(text.contains("nvfp4(hidden)") && verify_system(&s).unwrap().violations.is_empty(), "{text}");
+    assert!(text.contains("nvfp4(hidden)") && s.verify().unwrap().violations.is_empty(), "{text}");
     assert_eq!(System::parse_with("f", &text, &instructions()).unwrap().to_string(), text);
     let (x, w) = (f32s(Tensor::random(&[6, 32], 1)), f32s(Tensor::random(&[32, 8], 2)));
     let rounded = Nvfp4.round(w.clone(), Some(0)).unwrap();
@@ -108,7 +107,7 @@ fn placements_that_do_not_fit(model: &str, line: &str, why: &str) {
 #[test_case(include_str!("../systems/scales-whole.system.moonlet"), &[]; "16 cells on each of 2 devices")]
 fn a_system_that_divides_weights_with_scales(text: &str, rules: &[&str]) {
     let s = System::parse_with("t", text, &instructions()).unwrap();
-    assert_eq!(verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>(), rules);
+    assert_eq!(s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>(), rules);
 }
 
 /// 32 · 8 cells: 16 blocks of 9 bytes, and the scale of the value. In `f32` they have 1024 bytes.

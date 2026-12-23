@@ -73,7 +73,7 @@ fn a_topology_without_memory() {
 #[test]
 fn instructions_that_no_line_names() {
     let text = changed("memory/product", &[("  compute matmul, mul, add in scratch\n", "")]);
-    assert_eq!(verify_system(&System::parse("x", &text).unwrap()).unwrap().violations, []);
+    assert_eq!(System::parse("x", &text).unwrap().verify().unwrap().violations, []);
 }
 
 /// A program that added an instruction to its table knows it, though no file defines it.
@@ -83,7 +83,7 @@ fn an_instruction_that_a_program_added() {
                 chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:g1: gated x[h] → y : {h:4} f32 ^  after(chip:ld1)\n  return y\n";
     let mut s = System::parse("x", text).unwrap();
     s.ops.clear();
-    assert_eq!(verify_system(&s).unwrap().notes, []);
+    assert_eq!(s.verify().unwrap().notes, []);
 }
 
 /// A line of another program can define it, so this is only noted.
@@ -92,11 +92,11 @@ fn an_instruction_that_a_program_added() {
 #[test_case("compute mul, silu", None; "one that the program does not use")]
 fn names_in_a_compute_line(line: &str, said: Option<&str>) {
     let text = changed("memory/product", &[("compute matmul, mul", line)]);
-    let r = verify_system(&System::parse("x", &text).unwrap()).unwrap();
+    let r = System::parse("x", &text).unwrap().verify().unwrap();
     assert_eq!(r.violations, []);
     assert_eq!(r.notes.iter().map(|n| (n.line, n.detail.as_str())).collect::<Vec<_>>(), said.map(|s| (6, s)).into_iter().collect::<Vec<_>>());
     let defined = text.replace("\nprogram", "\nop gated x{*} → {*}\nop matmull x{*} → {*}\n\nprogram");
-    assert_eq!(verify_system(&System::parse("x", &defined).unwrap()).unwrap().notes, []);
+    assert_eq!(System::parse("x", &defined).unwrap().verify().unwrap().notes, []);
 }
 
 #[test_case("compute matmul, mul, add in scratch", "compute matmul,mul, add in scratch", "canonical form of this line is"; "spacing of a compute line")]

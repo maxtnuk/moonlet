@@ -70,7 +70,7 @@ fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
 #[test_case("joined", &[("  core:ld1: load x ← ext → x : {tok:256, h:512/core} f32\n", ""), ("after(core:ld1, core:ld2)", "after(core:ld2)"), ("    core:m1:", "    core:ld1: load x ← ext → x : {tok:256/i, h:512/core} f32\n    core:m1:"),
     ("o:512} f32 +core\n    yield", "o:512} f32 +core  after(core:ld1)\n    yield")]; "every round loads its piece of one input")]
 fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
-    let r = verify_system(&System::parse("x", &changed(&format!("pieces/{base}"), edits)).unwrap_or_else(|e| panic!("{e}"))).unwrap();
+    let r = System::parse("x", &changed(&format!("pieces/{base}"), edits)).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
     assert_eq!(shown(&r.violations), "");
 }
 
@@ -91,7 +91,7 @@ fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize,
          core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)\n    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^\n      \
          core:pd1: pad x axis=tok {actual}→{to} → p : {ty}\n      yield b\n    yield a\n  return y\n"
     );
-    let found = verify_system(&System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap().violations;
+    let found = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap().violations;
     assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));
     assert!(why.is_none_or(|w| found[0].detail.contains(w)), "{}", shown(&found));
 }
@@ -104,7 +104,7 @@ fn communication_in_every_round() {
         ("    yield product.i", "    noc:ar1: all_reduce product.i group=core op=sum order=[0 1 2 3] → q : {tok:256/i, o:512} f32 ^core  after(core:m1)\n    yield q"),
         ("  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product : {tok:256, o:512} f32 ^  after(core:lp1)\n", ""),
     ]);
-    let r = verify_system(&System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap();
+    let r = System::parse("x", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
     assert_eq!((shown(&r.violations), shown(&r.notes)), (String::new(), String::new()));
 }
 
@@ -115,7 +115,7 @@ fn more_is_carried_than_yielded() {
     let lp = &mut s.program.instrs.iter_mut().find(|p| !p.instr.bodies.is_empty()).unwrap().instr;
     lp.more.clear();
     lp.bodies[0].yields.pop();
-    let found = verify_system(&s).unwrap().violations;
+    let found = s.verify().unwrap().violations;
     assert!(found.iter().any(|f| f.detail.contains("it carries 2, yields 1 and has 1 results")), "{}", shown(&found));
 }
 
@@ -123,7 +123,7 @@ fn more_is_carried_than_yielded() {
 #[test_case("415KiB", Some("scratch holds 415 KiB, but this line needs 416 KiB there: W.s 256 KiB, product.s 128 KiB, x.s 32 KiB"); "too small for a round")]
 #[test_case("416KiB", None; "large enough for a round")]
 fn a_memory_with_a_size(size: &str, why: Option<&str>) {
-    let r = verify_system(&System::parse("x", &changed("memory/rounds", &[("512KiB", size)])).unwrap()).unwrap();
+    let r = System::parse("x", &changed("memory/rounds", &[("512KiB", size)])).unwrap().verify().unwrap();
     assert_eq!(r.violations.len(), usize::from(why.is_some()), "{}", shown(&r.violations));
     assert!(why.is_none_or(|w| r.violations[0].rule.to_string() == "ME4" && r.violations[0].detail.contains(w)), "{}", shown(&r.violations));
 }

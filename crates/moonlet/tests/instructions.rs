@@ -2,7 +2,7 @@
 //! that is there for all of them.
 
 use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, ForTools, Instruction, Kind, Party, Syntax};
-use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
+use moonlet::verify::{Expected, Levels, Rule, Transfer};
 use moonlet::{verify, Digit, Op, OpDef, Placed, System, Type};
 
 /// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
@@ -81,7 +81,7 @@ fn every_instruction_has_all_its_answers() {
         // what it says about the result is what the line says
         let inputs: Vec<Type> = inputs.iter().map(|t| ty(t)).collect();
         let types: Vec<&Type> = inputs.iter().collect();
-        let t = transfer(op, &types);
+        let t = op.transfer(&types);
         assert_eq!(t.broken, [], "{line}");
         let state = match t.expected.unwrap_or_else(|| panic!("{line}: no result")) {
             Expected::Regrouped { state, read, made } => Some(state.regrouped(&read, &made, &|d| levels.count(d)).unwrap()),
@@ -222,7 +222,7 @@ fn a_collective_can_be_registered() {
     let found = |text: String| {
         let s = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
         assert_eq!(s.to_string(), text);
-        verify::verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
+        s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
     };
     assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 ^")), [""; 0]);
     // the default answers: the link of the level, the owner of the input, and names that the topology has
@@ -285,7 +285,7 @@ fn tables_do_not_affect_each_other() {
     let (free, whole) = (table("test_own x{*, a} → {*, a} keep a"), table("test_own x{*, a} → {*, a} whole a"));
     shared(&free);
     let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8/chip} f64\n  chip:o1: test_own x[tok/chip] a=tok → y : {tok:8/chip} f64  after(chip:ld1)\n  return y\n";
-    let violations = |t: &Instructions| (0..50).map(|_| verify::verify_system(&System::parse_with("t", text, t).unwrap()).unwrap().violations.len()).collect::<Vec<_>>();
+    let violations = |t: &Instructions| (0..50).map(|_| System::parse_with("t", text, t).unwrap().verify().unwrap().violations.len()).collect::<Vec<_>>();
     let (a, b) = std::thread::scope(|s| {
         let (a, b) = (s.spawn(|| violations(&free)), s.spawn(|| violations(&whole)));
         (a.join().unwrap(), b.join().unwrap())

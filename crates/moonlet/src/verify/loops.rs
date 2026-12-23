@@ -271,7 +271,6 @@ impl<'a> Checker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::verify::verify_system;
     use crate::System;
     use test_case::test_case;
 
@@ -299,7 +298,7 @@ program
   return w
 "
         );
-        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap();
+        let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}")).verify().unwrap();
         assert!(!r.violations.is_empty());
         r.violations.into_iter().map(|v| v.detail).find(|d| d.contains("loop")).unwrap_or("nothing about loops".to_string())
     }

@@ -3,7 +3,6 @@
 mod common;
 
 use moonlet::error::UnrollError;
-use moonlet::verify::{verify_file, verify_system};
 use moonlet::{System, SystemFile};
 use test_case::test_case;
 
@@ -11,7 +10,7 @@ const TOP: &str = "topology\n  level chip device\n  level node = chip × 2  nvsw
 
 fn read(text: &str) -> System {
     let s = System::parse("x", text).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    assert_eq!(verify_system(&s).unwrap().violations, [], "{text}");
+    assert_eq!(s.verify().unwrap().violations, [], "{text}");
     s
 }
 
@@ -125,8 +124,8 @@ program train on chip[0..1]
   return y
 ";
     let file = SystemFile::parse("x", text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!((file.to_string(), verify_file(&file).unwrap().violations), (text.to_string(), vec![]));
+    assert_eq!((file.to_string(), file.verify().unwrap().violations), (text.to_string(), vec![]));
     let out = file.unroll().unwrap();
-    assert!(!out.has_loops() && verify_file(&out).unwrap().violations.is_empty());
+    assert!(!out.has_loops() && out.verify().unwrap().violations.is_empty());
     assert!(out.to_string().contains("move x from=prep → x : {h:4/chip} f64  after(prep/cpu:e1@1)"), "{out}");
 }

@@ -2,7 +2,7 @@
 
 use super::split::sends;
 use crate::devices::Layout;
-use crate::{carried, DeviceProgram, Error, Files, Fingerprint, RunPlan, Values, PLAN, PROGRAM, SYSTEM};
+use crate::{DeviceProgram, Error, Files, Fingerprint, RunPlan, Values, PLAN, PROGRAM, SYSTEM};
 use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};
 use std::collections::{HashMap, HashSet};
@@ -196,7 +196,7 @@ impl DeviceProgram {
     /// Adds the groups of the lines inside of a loop. They have the names of the loops that they are in before their own, because two loops can
     /// use the same names.
     fn rounds(&self, of: &Placed, around: &Values, device: usize, path: &mut Vec<InstrRef>, found: &mut HashMap<Vec<InstrRef>, Vec<usize>>) -> Result<(), Error> {
-        let carried = carried(&of.instr);
+        let carried = of.instr.carried();
         let values = around.inside(&of.instr, &carried);
         for i in of.instr.bodies.iter().flat_map(|b| &b.lines) {
             path.push(i.at_in(self.section.as_ref()));

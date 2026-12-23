@@ -4,7 +4,7 @@ use crate::devices::Layout;
 use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, PlanLine, RunPlan, Step, PLAN, PROGRAM, SYSTEM};
 use moonlet::{ops, Name, Placed, SystemFile};
 use moonlet::ops::{Instructions, Kind};
-use moonlet::verify::{verify_file, Rule};
+use moonlet::verify::Rule;
 
 /// Splits the text of a system IR into the files of a run folder.
 ///
@@ -97,7 +97,7 @@ impl Machine {
 
 /// An error if a system breaks a rule, or if it is not defined what it means.
 fn right(system: &SystemFile) -> Result<(), Error> {
-    let report = verify_file(system)?;
+    let report = system.verify()?;
     if let Some(v) = report.violations.first() {
         return Err(Error::Violations { count: report.violations.len(), first: v.clone().into() });
     }

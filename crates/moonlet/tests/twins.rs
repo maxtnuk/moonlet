@@ -6,7 +6,7 @@ mod common;
 
 use common::twins::{names, same_judgement, Differs, ALL, LINES};
 use moonlet::ops::{known, Instructions};
-use moonlet::verify::{verify_file, SystemFinding};
+use moonlet::verify::SystemFinding;
 use moonlet::dtype::Precision;
 use moonlet::{DType, SystemFile};
 use std::collections::BTreeSet;
@@ -138,7 +138,7 @@ fn programs_made_at_random_are_judged_the_same() {
             let mut ty = r.value().0;
             if r.below(4) != 0 {
                 let file = SystemFile::parse_with("t", &format!("{loads}{}  return y{k}\n", line(&ty)), &known).unwrap_or_else(|e| panic!("{e}"));
-                let found = verify_file(&file).unwrap().violations;
+                let found = file.verify().unwrap().violations;
                 let here = |f: &&SystemFinding| f.at.as_ref().is_some_and(|a| a.id.to_string() == format!("e{k}"));
                 if let Some((_, want)) = found.iter().filter(here).find_map(|f| f.detail.split_once("the output must be ")) {
                     ty = want.split_once(", found").unwrap().0.to_string();
@@ -153,7 +153,7 @@ fn programs_made_at_random_are_judged_the_same() {
         }
         text += "  return y0\n";
         let file = SystemFile::parse_with("t", &text, &known).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        let bad: BTreeSet<_> = verify_file(&file).unwrap().violations.iter().filter_map(|f| f.at.as_ref().map(|a| a.id.to_string())).collect();
+        let bad: BTreeSet<_> = file.verify().unwrap().violations.iter().filter_map(|f| f.at.as_ref().map(|a| a.id.to_string())).collect();
         for (k, name) in names().enumerate() {
             if bad.contains(&format!("e{k}")) { wrong.insert(name) } else { right.insert(name) };
         }

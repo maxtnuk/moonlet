@@ -58,7 +58,7 @@ use crate::plan::table::{FunctionId, Table};
 use linker::Linker;
 use moonlet::error::{DefinitionError, TopologyError};
 use moonlet::ops::Instructions;
-use moonlet::verify::{verify_system, Rule};
+use moonlet::verify::Rule;
 use moonlet::{OpDef, Program, System};
 use moonlet_logical::{Pos, Problem};
 use std::sync::Arc;
@@ -102,7 +102,7 @@ fn too_much(s: &System) -> Result<Option<Mistake>, TopologyError> {
     if s.topology.memories.is_empty() {
         return Ok(None);
     }
-    let f = verify_system(s)?.violations.into_iter().find(|v| v.rule == Rule::ME4);
+    let f = s.verify()?.violations.into_iter().find(|v| v.rule == Rule::ME4);
     Ok(f.map(|f| {
         let at = f.at.map_or(String::new(), |at| format!("{at}: "));
         Mistake::from(Problem::error(Pos::NONE, format!("{at}{}", f.detail))).help("divide it over more devices, or give the topology more memory")

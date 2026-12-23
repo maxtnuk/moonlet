@@ -3,7 +3,6 @@
 use crate::error::Error;
 use crate::show;
 use crate::trial::Inputs;
-use moonlet::verify::verify_system;
 use moonlet::System;
 use std::collections::BTreeMap;
 
@@ -67,7 +66,7 @@ impl Args {
 
 /// Whether a system keeps the rules. If not, nobody can say what it computes, and that is printed.
 fn sound(file: &str, system: &System) -> Result<bool, Error> {
-    let broken = verify_system(system)?.violations;
+    let broken = system.verify()?.violations;
     if let Some(first) = broken.first() {
         println!("unclear\n{file}: {} violations, so its types say nothing. The first is {first}", broken.len());
     }

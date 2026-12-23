@@ -2,7 +2,7 @@
 
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
-use moonlet::verify::{verify_file, Rule, SystemFinding};
+use moonlet::verify::{Rule, SystemFinding};
 use moonlet::{Op, Placed, SystemFile, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -66,7 +66,7 @@ fn twin(text: &str) -> String {
 type Said = BTreeMap<String, Vec<(bool, Rule, String)>>;
 
 fn said(file: &SystemFile) -> Said {
-    let r = verify_file(file).unwrap();
+    let r = file.verify().unwrap();
     let mut all = Said::new();
     let mut add = |bad: bool, f: &SystemFinding| {
         let at = f.at.as_ref().map_or("a line without a name".to_string(), |a| a.to_string());

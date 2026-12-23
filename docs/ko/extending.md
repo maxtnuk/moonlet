@@ -221,7 +221,7 @@ fn definition() -> ReduceScatter {
 
 | 명령 | Rust 에서 |
 |---|---|
-| `check` | `System::parse_with` 다음에 `moonlet::verify::verify_system` |
+| `check` | `System::parse_with` 다음에 `System::verify` |
 | `split` | `moonlet_split::split_with` 다음에 `moonlet_device::write_folder` |
 | `run` | `Parts::run_all`, 또는 장치 프로그램 자신 |
 | `build` | `moonlet_codegen::Sources::with_table` 다음에 `Sources::build` |
@@ -343,7 +343,7 @@ moonlet = { path = "<저장소>/crates/moonlet" }
         let made = &placed.instr.out;
         println!("{}: {} makes {} : {}", placed.binary, placed.instr.op.mnemonic(), made.name, made.ty);
     }
-    let report = verify_system(&system)?;
+    let report = system.verify()?;
 ```
 
 ```console
@@ -355,7 +355,7 @@ nvswitch: all_reduce makes y : {tok:8, ffn:16} f64 ^
 returns y, 0 violations
 ```
 
-IR 을 만들어 내려면 타입을 채워 출력한다. `System::new` 가 명령을 정식 차례로 놓는다. `verify::transfer` 는 입력의 꼴에서 명령의 출력 상태를 낸다. 전체 API 는 `cargo doc --open` 으로 본다.
+IR 을 만들어 내려면 타입을 채워 출력한다. `System::new` 가 명령을 정식 차례로 놓는다. `Op::transfer` 는 입력의 꼴에서 명령의 출력 상태를 낸다. 전체 API 는 `cargo doc --open` 으로 본다.
 
 ## Crate 들
 

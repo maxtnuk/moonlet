@@ -4,7 +4,6 @@ mod common;
 
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
-use moonlet::verify::verify_system;
 use moonlet::{DType, System};
 use test_case::test_case;
 
@@ -36,7 +35,7 @@ fn broken(x: &str, op: &str, y: &str) -> String {
     let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {x}\n  chip:e1: {op} → y : {y}  after(chip:ld1)\n  return y\n");
     let s = System::parse_with("t", &text, &known).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
-    let all = verify_system(&s).unwrap().violations;
+    let all = s.verify().unwrap().violations;
     all.iter().filter(|v| !["LD2", "RT4"].contains(&v.rule.to_string().as_str())).map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }
 

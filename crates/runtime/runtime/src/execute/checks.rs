@@ -8,7 +8,7 @@ use crate::{whole_shape, Compute, Device, Error, Format, Inputs, Reason, Share, 
 use moonlet::memory::Piece;
 use moonlet::ops::Kind;
 use moonlet::Value;
-use moonlet_split::{carried, DeviceProgram, Machine};
+use moonlet_split::{DeviceProgram, Machine};
 
 impl Unsupported {
     /// The instructions of `program` that `device` cannot execute, each with the reason. The backend decides about those that are computed and
@@ -55,7 +55,7 @@ impl Ready<'_> {
             return vec![Unsupported { line: line.id, instruction: i.op.mnemonic().to_string(), reason }];
         }
         let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
-        let (carried, machine) = (carried(i), around.machine.in_round(&rounds.name, rounds.count, 0));
+        let (carried, machine) = (i.carried(), around.machine.in_round(&rounds.name, rounds.count, 0));
         let values = around.values.inside(i, &carried);
         let around = Around { machine: &machine, values: &values, ..around };
         body.lines.iter().flat_map(|p| self.refused_line(Line::inside(program, p), around)).collect()

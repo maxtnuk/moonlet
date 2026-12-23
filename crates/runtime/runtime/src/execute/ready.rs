@@ -9,7 +9,7 @@ use crate::store::{Held, Memories};
 use crate::{block, whole_shape, Block, Call, Compute, Device, Error, Format, Inputs, Meeting, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Instr, Type, Value, ValueName};
-use moonlet_split::{carried, DeviceProgram, Values};
+use moonlet_split::{DeviceProgram, Values};
 use std::path::Path;
 
 /// A device program that has passed all checks that are possible before it starts.
@@ -167,7 +167,7 @@ impl<'a> Ready<'a> {
     /// a loop carries is not copied: after a round, the name of the carried value means what the round has yielded.
     fn rounds(&self, i: &'a Instr, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<(), Reason> {
         let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Err(Error::NoRounds.into()) };
-        let (carried, last) = (carried(i), last_uses_inside(i));
+        let (carried, last) = (i.carried(), last_uses_inside(i));
         let read = |v: &ValueName| body.yields.contains(v) || body.lines.iter().any(|p| p.instr.reads().contains(&v));
         let values = around.values.inside(i, &carried);
         let outs: Vec<&'a Value> = i.outs().collect();

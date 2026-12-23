@@ -9,7 +9,7 @@
 //! environment variables.
 //!
 //! ```
-//! use moonlet::{System, verify::verify_system};
+//! use moonlet::System;
 //!
 //! let text = "\
 //! topology
@@ -25,7 +25,7 @@
 //! ";
 //! let system = System::parse("example.system.moonlet", text).unwrap();
 //! assert_eq!(system.to_string(), text);
-//! assert!(verify_system(&system).unwrap().violations.is_empty());
+//! assert!(system.verify().unwrap().violations.is_empty());
 //! ```
 //!
 //! # Why the types are shaped this way

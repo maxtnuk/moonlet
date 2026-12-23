@@ -4,7 +4,7 @@ use crate::read;
 use crate::error::Error;
 use super::Args;
 use moonlet::{SystemFile, Topology};
-use moonlet::verify::{verify_file, Peak, Rule, SystemFinding};
+use moonlet::verify::{Peak, Rule, SystemFinding};
 use std::collections::BTreeMap;
 
 fn json(m: &BTreeMap<Rule, usize>) -> String {
@@ -39,7 +39,7 @@ pub fn check() -> Result<bool, Error> {
                 None => println!("{file}: prints back differently"),
             }
         }
-        let mut r = verify_file(&s)?;
+        let mut r = s.verify()?;
         if memory {
             r.notes.append(&mut r.uneven);
         }

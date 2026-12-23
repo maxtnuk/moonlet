@@ -47,9 +47,9 @@ impl Ir {
     /// What is wrong with it, if a pass has a mistake.
     pub(super) fn verify(&self, cx: &Context) -> Result<(), IrError> {
         match self {
-            Ir::Logical(x) => x.verify(cx),
-            Ir::Divided(x) => x.verify(cx),
-            Ir::System(x) => x.verify(cx),
+            Ir::Logical(x) => x.verify_in(cx),
+            Ir::Divided(x) => x.verify_in(cx),
+            Ir::System(x) => x.verify_in(cx),
         }
     }
 }
@@ -74,7 +74,7 @@ pub(super) mod sealed {
         fn wrap(self) -> Ir;
         fn unwrap(ir: Ir) -> Option<Self>;
         /// What is wrong with it, if a pass has a mistake.
-        fn verify(&self, cx: &Context) -> Result<(), IrError>;
+        fn verify_in(&self, cx: &Context) -> Result<(), IrError>;
     }
 }
 use sealed::Sealed;
@@ -94,7 +94,7 @@ impl Sealed for Flat {
         if let Ir::Logical(x) = ir { Some(x) } else { None }
     }
     /// Names are there before they are read, and only once.
-    fn verify(&self, _: &Context) -> Result<(), IrError> {
+    fn verify_in(&self, _: &Context) -> Result<(), IrError> {
         let mut functions: HashSet<&str> = HashSet::new();
         for f in &self.functions {
             let mut known: HashSet<&str> = HashSet::new();
@@ -135,7 +135,7 @@ impl Sealed for Divided {
     fn unwrap(ir: Ir) -> Option<Divided> {
         if let Ir::Divided(x) = ir { Some(x) } else { None }
     }
-    fn verify(&self, _: &Context) -> Result<(), IrError> {
+    fn verify_in(&self, _: &Context) -> Result<(), IrError> {
         self.check()
     }
 }
@@ -149,8 +149,8 @@ impl Sealed for System {
         if let Ir::System(x) = ir { Some(x) } else { None }
     }
     /// The rules of the IR, and that its text can be read.
-    fn verify(&self, cx: &Context) -> Result<(), IrError> {
-        let report = moonlet::verify::verify_system(self)?;
+    fn verify_in(&self, cx: &Context) -> Result<(), IrError> {
+        let report = self.verify()?;
         if let Some(v) = report.violations.first() {
             return Err(IrError::Violation { first: v.clone().into(), more: report.violations.len() - 1 });
         }

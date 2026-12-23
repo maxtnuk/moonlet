@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use moonlet::memory::Piece;
 use moonlet::{Axis, BinaryName, Body, Digit, Instr, Name, Placed, Rounds, Size, Type, Value, ValueName};
 use moonlet::ops::Kind;
-use moonlet_split::{carried, DeviceProgram, Machine, PlanLine, Step, Values};
+use moonlet_split::{DeviceProgram, Machine, PlanLine, Step, Values};
 
 /// The rounds and the lines of a loop, or `None` for another line.
 pub fn rounds(p: &Placed) -> Option<(&Rounds, &Body)> {
@@ -167,7 +167,7 @@ impl<'a> Device<'a> {
     pub fn round<T>(&self, p: &Placed, around: Option<&Inside>, then: impl FnOnce(&Inside) -> T) -> Option<T> {
         let (rounds, _) = rounds(p)?;
         let (machine, values) = around.map_or((&self.program.machine, &self.values), |a| (a.machine, a.values));
-        let (machine, carried) = (machine.in_round(&rounds.name, rounds.count, 0), carried(&p.instr));
+        let (machine, carried) = (machine.in_round(&rounds.name, rounds.count, 0), p.instr.carried());
         Some(then(&Inside { machine: &machine, values: &values.inside(&p.instr, &carried) }))
     }
 

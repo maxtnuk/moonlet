@@ -5,7 +5,6 @@
 //! ```
 
 use moonlet::System;
-use moonlet::verify::verify_system;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("usage: inspect <system file>")?;
@@ -18,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let made = &placed.instr.out;
         println!("{}: {} makes {} : {}", placed.binary, placed.instr.op.mnemonic(), made.name, made.ty);
     }
-    let report = verify_system(&system)?;
+    let report = system.verify()?;
     for v in &report.violations {
         println!("violation {v}");
     }

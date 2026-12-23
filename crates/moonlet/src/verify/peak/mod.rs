@@ -186,7 +186,7 @@ impl Part<'_> {
 mod tests {
     use super::walk::{Span, Spans};
     use super::*;
-    use crate::verify::{verify_file, SystemReport};
+    use crate::verify::SystemReport;
     use crate::SystemFile;
     use test_case::test_case;
 
@@ -202,7 +202,7 @@ program
 ";
 
     fn checked(program: &str) -> SystemReport {
-        verify_file(&SystemFile::parse("x", &format!("{TOP}{program}")).unwrap_or_else(|e| panic!("{e}"))).unwrap()
+        SystemFile::parse("x", &format!("{TOP}{program}")).unwrap_or_else(|e| panic!("{e}")).verify().unwrap()
     }
 
     /// Device 1 has `x` alone, and its part is a quarter of `dram` and half of `l2`.
@@ -349,7 +349,7 @@ program
 ";
         // the dram is of the node, so it has both, and the part that cp1 reads is on the two cores of chip 1
         assert_eq!(shown(send), ["dram 1024 x 2 × 256 bytes, y 2 × 256 bytes", "l2 chip:1 256 y.l2 2 × 128 bytes", "l1 chip:1 core:0 200 y.l1 200 bytes"]);
-        let of_chip = |text: &str| verify_file(&SystemFile::parse("x", &format!("{TOP}{text}").replace("dram of node", "dram of chip")).unwrap()).unwrap().peaks[0].clone();
+        let of_chip = |text: &str| SystemFile::parse("x", &format!("{TOP}{text}").replace("dram of node", "dram of chip")).unwrap().verify().unwrap().peaks[0].clone();
         let most = of_chip(send);
         assert_eq!((most.bytes, most.of[0].to_string()), (768, "chip:1".to_string()));
         assert_eq!(most.values.iter().map(|v| v.to_string()).collect::<Vec<_>>(), ["y 2 × 256 bytes", "the part read of y 2 × 128 bytes"]);
@@ -375,7 +375,7 @@ program
   core:ld1: load x ← ext → x : {h:64} f32 ^core⟨2⟩ @core⟨3⟩:2
   return x
 ";
-        let r = verify_file(&SystemFile::parse("x", text).unwrap()).unwrap();
+        let r = SystemFile::parse("x", text).unwrap().verify().unwrap();
         assert_eq!(r.violations, []);
         assert_eq!(r.peaks.iter().map(|p| (p.memory.as_str(), p.bytes, p.line, p.of[0].to_string())).collect::<Vec<_>>(), [("dram", 256, 9, "core:4".to_string())]);
     }
@@ -419,7 +419,7 @@ program
         let dram = ("dram".to_string(), 4, vec![512, 1024, 768, 512], 1);
         assert_eq!(of(0), [dram.clone(), ("l2".to_string(), 2, vec![0; 4], 0), ("l1".to_string(), 1, vec![0; 4], 0)]);
         assert_eq!(of(3), [dram, ("l2".to_string(), 2, vec![0, 0, 256, 256], 2), ("l1".to_string(), 1, vec![0, 0, 0, 200], 3)]);
-        for p in verify_file(&file).unwrap().peaks {
+        for p in file.verify().unwrap().peaks {
             let most = (0..4).flat_map(|d| filled.of(d)).filter(|u| u.memory.unwrap().name == p.memory).max_by_key(|u| u.bytes[u.most]).unwrap();
             assert_eq!((most.bytes[most.most], most.values), (p.bytes, p.values));
         }
@@ -454,7 +454,7 @@ program
     fn rounds_over_pieces(text: &str, id: &str) -> (usize, usize, Vec<usize>) {
         let file = SystemFile::parse("x", text).unwrap();
         let filled = file.filled(0).unwrap();
-        for p in verify_file(&file).unwrap().peaks {
+        for p in file.verify().unwrap().peaks {
             let u = filled.of(0).into_iter().find(|u| u.memory.unwrap().name == p.memory).unwrap();
             assert_eq!((u.bytes[u.most], &u.values, filled.at(u.most).unwrap().0.id.to_string()), (p.bytes, &p.values, p.round.to_string()));
         }

@@ -380,6 +380,13 @@ impl Instr {
         self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
     }
 
+    /// The values that a loop carries, under the names that they have inside of it. They have the types of the results (LP4). None for other
+    /// instructions.
+    pub fn carried(&self) -> Vec<Value> {
+        let Kind::Loop { carry, .. } = self.op.kind() else { return vec![] };
+        carry.iter().zip(self.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
+    }
+
     /// How many lines of text it has.
     pub(crate) fn height(&self) -> usize {
         1 + self.bodies.iter().map(|b| b.lines.iter().map(|p| p.instr.height()).sum::<usize>() + 1).sum::<usize>()
@@ -411,6 +418,15 @@ mod tests {
         for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
             assert_eq!(Name::new(bad), None, "{bad}");
         }
+    }
+
+    /// The names are those inside of the loop, the types those of the results. Only the first results are carried.
+    #[test_case("loop i:2 carry a=x, b=w → p : {h:4} f64 ^, q : {h:8} f64 ^, r : {h:2} f64 ^" => vec!["a : {h:4} f64 ^", "b : {h:8} f64 ^"]; "two of three results")]
+    #[test_case("loop i:2 → p : {h:4} f64 ^" => Vec::<String>::new(); "nothing")]
+    fn what_a_loop_carries(head: &str) -> Vec<String> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: {head}\n    chip:e1: position axis=h → y : {{h:4}} i32 ^\n    yield y\n  return p\n");
+        let s = crate::System::parse("t", &text).unwrap();
+        s.program.instrs[0].instr.carried().iter().map(|v| format!("{} : {}", v.name, v.ty)).collect()
     }
 
     /// With padding, and without.

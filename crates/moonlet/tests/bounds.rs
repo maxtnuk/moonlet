@@ -1,7 +1,6 @@
 //! Axes with an upper bound (SPEC 1.6): their text, their rules, and the programs that they stand for.
 
 use moonlet::sizes::Given;
-use moonlet::verify::verify_system;
 use moonlet::{Instr, Sizes, System};
 use test_case::test_case;
 
@@ -15,7 +14,7 @@ fn read(lines: &str) -> System {
 /// What `op` breaks which reads x.
 fn broken(x: &str, op: &str, y: &str) -> String {
     let s = read(&format!("  chip:ld1: load x ← ext → x : {x}\n  chip:e1: {op} → y : {y}  after(chip:ld1)\n"));
-    verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
+    s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }
 
 const X: &str = "{t:..9, h:4} f64 ^";
@@ -78,5 +77,5 @@ fn in_a_loop(inside: &str, result: &str) -> String {
         "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 → x.pd : {{t:..8▹×4/chip, h:4}} f64  after(chip:ld1)\n  \
          chip:lp1: loop l:3 carry a=x.pd → y : {result}  after(chip:pd1)\n    chip:e1@l: silu a[t/chip, h] → b@l : {inside}\n    yield b@l\n"
     ));
-    verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
+    s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }

@@ -4,7 +4,7 @@ use crate::error::Error;
 use moonlet::{Instr, Value};
 use moonlet::ops::Kind;
 use moonlet_runtime::last_uses_inside;
-use moonlet_split::{carried, DeviceProgram, Machine};
+use moonlet_split::{DeviceProgram, Machine};
 use std::collections::HashMap;
 
 /// The most bytes of values that a device holds at once, and the line at which it does. Counted from the shapes: buffers for
@@ -37,7 +37,7 @@ pub fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> 
 fn held_inside(i: &Instr, machine: &Machine) -> Result<(usize, String), Error> {
     let mut most = (0, String::new());
     let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Ok(most) };
-    let (last, machine, carried) = (last_uses_inside(i), machine.in_round(&rounds.name, rounds.count, 0), carried(i));
+    let (last, machine, carried) = (last_uses_inside(i), machine.in_round(&rounds.name, rounds.count, 0), i.carried());
     let bytes = |v: &Value| Ok::<_, Error>(machine.local_shape(&v.ty)?.iter().product::<usize>() * 8);
     let mut now = carried.iter().map(|v| Ok((&v.name, bytes(v)?))).collect::<Result<HashMap<_, _>, Error>>()?;
     for (k, p) in body.lines.iter().enumerate() {

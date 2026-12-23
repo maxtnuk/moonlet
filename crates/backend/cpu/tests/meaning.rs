@@ -6,7 +6,7 @@
 
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
-use moonlet::verify::{transfer, verify_system, Expected, State, Stored};
+use moonlet::verify::{Expected, State, Stored};
 use moonlet::{Axis, Coord, Digit, Instr, Op, System, Type};
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{block, whole_shape, Backend, Compute, Tensor};
@@ -310,7 +310,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
 
 /// The type that the rules give the result, or none if they do not allow the line.
 fn result(d: &mut Draw, place: &Place, op: &Op, inputs: &[&Type], machine: &Machine) -> Option<Type> {
-    let t = transfer(op, inputs);
+    let t = op.transfer(inputs);
     if !t.broken.is_empty() {
         return None;
     }
@@ -514,7 +514,7 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
     let text = program(place, &op.to_string(), binary, &line.inputs, &out.to_string());
         // the inputs are made here and not loaded, and nobody reads the result
     let allowed = |v: &moonlet::verify::SystemFinding| ["LD2", "ME5", "RT4"].contains(&v.rule.to_string().as_str());
-    if verify_system(&system(&format!("{}{text}  return r\n", place.topology))).unwrap().violations.iter().any(|v| !allowed(v)) {
+    if system(&format!("{}{text}  return r\n", place.topology)).verify().unwrap().violations.iter().any(|v| !allowed(v)) {
         return None;
     }
     let shown = format!("{} ({}) → {out}", op, line.inputs.join(", "));

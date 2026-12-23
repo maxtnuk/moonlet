@@ -28,8 +28,8 @@
 //! # What is decided here
 //!
 //! - Which instruction a computation of the model is (`step`).
-//! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::verify::transfer`],
-//!   the function that the verifier uses. No instruction is known here by what it computes.
+//! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::Op::transfer`],
+//!   the method that the verifier uses. No instruction is known here by what it computes.
 //! - Which operands need padding first (`padding`), and which have to be gathered (`gather`).
 //! - What happens where a line of the placement changes a value (`change`).
 //! - What is true of every layer of a repeat (`layers`).

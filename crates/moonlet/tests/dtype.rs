@@ -5,7 +5,6 @@ mod common;
 
 use moonlet::dtype::{self, DTypes, Precision};
 use moonlet::ops::Instructions;
-use moonlet::verify::{verify_file, verify_system};
 use moonlet::{DType, System, SystemFile, Type};
 
 /// `block` neighbouring cells share a scale, and with `whole` so do all cells.
@@ -59,7 +58,7 @@ fn broken(ops: &str, lines: &str) -> Vec<String> {
     let text = format!("{TOP}{ops}program\n{lines}  return {result}\n");
     let s = System::parse_with("t", &text, &known()).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
-    verify_system(&s).unwrap().violations.iter().map(|v| v.to_string()).collect()
+    s.verify().unwrap().violations.iter().map(|v| v.to_string()).collect()
 }
 
 /// One program without and one with a mistake: the rule, and a part of the message.
@@ -269,10 +268,10 @@ fn formats_in_a_definition() {
 #[test]
 fn a_move_keeps_the_format() {
     let text = common::text("sections/prep-train.system.moonlet");
-    assert_eq!(verify_file(&SystemFile::parse("t", &text).unwrap()).unwrap().violations, []);
+    assert_eq!(SystemFile::parse("t", &text).unwrap().verify().unwrap().violations, []);
     let line = text.lines().find(|l| l.contains(": move ")).unwrap();
     let changed = text.replace(line, &line.replace("} f64", "} f32"));
-    let found = verify_file(&SystemFile::parse("t", &changed).unwrap()).unwrap().violations;
+    let found = SystemFile::parse("t", &changed).unwrap().verify().unwrap().violations;
     assert!(found.iter().any(|v| v.rule.to_string() == "DT5" && v.detail.contains("must be f64, found f32")), "{found:#?}");
 }
 

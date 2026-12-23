@@ -339,7 +339,7 @@ impl Collective for Broadcast {
 #[cfg(test)]
 mod tests {
     use crate::ops::{Kind, Op};
-    use crate::verify::{verify_system, SystemFinding, SystemReport};
+    use crate::verify::{SystemFinding, SystemReport};
     use crate::{ReduceOrder, System};
     use test_case::test_case;
 
@@ -363,7 +363,7 @@ mod tests {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
-        verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap()
+        System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap()
     }
 
     /// A sum over some digits of the chips, reduced in one stage.

@@ -4,7 +4,7 @@ use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
 use moonlet::{Digit, Instr, Name, Operand, Placed, Size, System, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
-use moonlet::verify::{verify_system, Levels};
+use moonlet::verify::Levels;
 use moonlet::ops::{Kind, Muls, Party};
 
 /// Loops are written out first ([`moonlet::unroll`]), so there are facts for every round.
@@ -13,7 +13,7 @@ use moonlet::ops::{Kind, Muls, Party};
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, groups of the topology differ in size, or a value is in another memory than the default one.
 pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
-    if let Some(f) = verify_system(s)?.violations.first() {
+    if let Some(f) = s.verify()?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
     let s = &s.clone().unroll()?;

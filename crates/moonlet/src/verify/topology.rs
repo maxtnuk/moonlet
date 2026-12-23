@@ -235,7 +235,6 @@ mod tests {
     use crate::types::BinaryName;
     use crate::dtype::Precision;
     use crate::ops::Instructions;
-    use crate::verify::{verify_file, verify_system};
     use crate::{DType, System, SystemFile, Topology};
     use test_case::test_case;
 
@@ -246,7 +245,7 @@ mod tests {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
-        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().chain(&r.notes).map(|f| format!("{} {}", f.rule, f.detail)).collect()
     }
 
@@ -275,7 +274,7 @@ mod tests {
     #[test_case("chip[0..1]" => "L1 node must be a number that chip[0..1] gives as a range, which is chip"; "several devices")]
     fn a_level_that_a_named_program_does_not_have(on: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram p on {on}\n  chip:ld1: load x ← ext → x : {{tok:4/node}} f64\n  return x\n");
-        let r = verify_file(&SystemFile::parse("t", &text).unwrap()).unwrap();
+        let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
         r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join(", ")
     }
 
@@ -311,7 +310,7 @@ mod tests {
         let mut known = Instructions::standard();
         known.dtypes_mut().add(Four).unwrap();
         let text = format!("topology\n  {TOP}\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨0⟩\n{X}{ty}\n  return x\n");
-        let r = verify_system(&System::parse_with("t", &text, &known).unwrap()).unwrap();
+        let r = System::parse_with("t", &text, &known).unwrap().verify().unwrap();
         // the split itself does not fit, which is not the question here
         r.violations.iter().map(|f| f.rule.to_string()).filter(|r| ["L2", "DT2", "DT3"].contains(&r.as_str())).collect::<Vec<_>>().join(" ")
     }

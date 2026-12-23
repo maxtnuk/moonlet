@@ -406,7 +406,7 @@ program
         assert!(out.has_loops() && !out.has_layers());
         // it can be read again, has no violations, and nothing is left to do
         let again = SystemFile::parse("x", &text).unwrap();
-        assert_eq!(crate::verify::verify_file(&again).unwrap().violations, []);
+        assert_eq!(again.verify().unwrap().violations, []);
         assert_eq!(again.clone().unroll_layers().unwrap(), again);
         assert!(matches!(file.unroll(), Err(UnrollError::Pieces { .. })));
     }

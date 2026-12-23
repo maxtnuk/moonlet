@@ -34,7 +34,7 @@ mod values;
 #[path = "../common/mod.rs"]
 mod common;
 
-use moonlet::verify::{verify_system, SystemFinding, SystemReport};
+use moonlet::verify::{SystemFinding, SystemReport};
 use moonlet::{ParseError, System};
 use std::collections::{BTreeMap, BTreeSet};
 use test_case::test_case;
@@ -249,12 +249,12 @@ impl Broken {
     /// What the verifier finds. It must not depend on the order in which the program lists its instructions.
     fn report(self, rule: &str) -> SystemReport {
         let mut system = self.system.unwrap_or_else(|e| panic!("cannot be read: {e}"));
-        let report = verify_system(&system).unwrap();
+        let report = system.verify().unwrap();
         // the place of these is by definition the 'second' line, or one point of a cycle
         if !["F3", "F4", "F6", "N2"].contains(&rule) {
             let places = |f: &[SystemFinding]| f.iter().map(|f| (f.rule, f.at.clone())).collect::<BTreeSet<_>>();
             system.program.instrs.reverse();
-            let other = verify_system(&system).unwrap();
+            let other = system.verify().unwrap();
             assert_eq!(places(&report.violations), places(&other.violations), "violations in another order of lines");
             assert_eq!(places(&report.notes), places(&other.notes), "notes in another order of lines");
         }
@@ -288,7 +288,7 @@ impl Broken {
 
     /// No violation, but a note that the program without the mistake does not have.
     fn only_notes(self, rule: &str) {
-        let before = verify_system(&common::valid(&self.base)).unwrap().notes;
+        let before = common::valid(&self.base).verify().unwrap().notes;
         let report = self.report(rule);
         assert_eq!(report.violations, []);
         let new: Vec<_> = report.notes.into_iter().filter(|n| before.iter().all(|b| (b.rule, &b.at) != (n.rule, &n.at))).collect();
@@ -313,7 +313,7 @@ fn found(file: &str, rule: &str, edits: &[(&str, &str)]) -> Vec<SystemFinding> {
     let s = System::parse(file, &text).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.to_string(), text);
     common::twins::same_judgement(&text, &moonlet::ops::known());
-    let found = verify_system(&s).unwrap().violations;
+    let found = s.verify().unwrap().violations;
     assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
     // each one says the line that it is about
     let lines: Vec<_> = text.lines().map(str::trim).collect();
@@ -332,7 +332,7 @@ fn nothing_found(file: &str) {
     let text = changed(file, &[]);
     let s = System::parse(file, &text).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.to_string(), text);
-    let r = verify_system(&s).unwrap();
+    let r = s.verify().unwrap();
     assert_eq!((r.violations, r.notes), (vec![], vec![]));
 }
 

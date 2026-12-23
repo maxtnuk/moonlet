@@ -19,7 +19,7 @@ pub use levels::{Level, Levels, Switch};
 pub use peak::{Filled, FilledLine, FilledLoop, Held, Peak, Use};
 pub use line::Line;
 pub(crate) use state::{join, same_set};
-pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
+pub use state::{Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
 use crate::ops::Kind;
@@ -56,7 +56,7 @@ impl fmt::Display for SystemFinding {
     }
 }
 
-/// The result of [`verify_system`].
+/// The result of [`System::verify`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SystemReport {
     /// Broken rules.
@@ -71,17 +71,21 @@ pub struct SystemReport {
     pub uneven: Vec<SystemFinding>,
 }
 
-/// Checks a system file.
-/// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
-pub fn verify_system(s: &System) -> Result<SystemReport, TopologyError> {
-    s.all().verify(Some(s.levels()?))
+impl System {
+    /// Checks it against the rules.
+    /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
+    pub fn verify(&self) -> Result<SystemReport, TopologyError> {
+        self.all().verify(Some(self.levels()?))
+    }
 }
 
-/// Checks a system file that can have several programs. The rules are applied to each program with its own devices, and then
-/// those about the programs together (SPEC 3.7). `Err` as for [`verify_system`].
-pub fn verify_file(s: &SystemFile) -> Result<SystemReport, TopologyError> {
-    let unnamed = s.sections.iter().find(|s| s.head.is_none());
-    s.all().verify(unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
+impl SystemFile {
+    /// Checks all programs. The rules are applied to each program with its own devices, and then those about the programs together
+    /// (SPEC 3.7). `Err` as for [`System::verify`].
+    pub fn verify(&self) -> Result<SystemReport, TopologyError> {
+        let unnamed = self.sections.iter().find(|s| s.head.is_none());
+        self.all().verify(unnamed.map(|u| u.program.levels(&self.topology)).transpose()?)
+    }
 }
 
 impl Parts<'_> {
@@ -446,7 +450,7 @@ mod tests {
     fn findings_after_the_first_program_are_on_their_lines() {
         let program = |name: &str| format!("\nprogram {name}\n  split chip = chip⟨2⟩ × chip⟨1⟩\n  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n  return x\n");
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n{}{}", program("a on chip[0]"), program("b on chip[1]"));
-        let r = verify_file(&SystemFile::parse("t", &text).unwrap()).unwrap();
+        let r = SystemFile::parse("t", &text).unwrap().verify().unwrap();
         let line = |n: usize| text.lines().nth(n - 1).unwrap();
         let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.line, line(f.line).trim())).collect();
         assert_eq!(found, [(Rule::SP1, 6, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::SP1, 11, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::RT3, 13, "return x")]);
@@ -531,6 +535,6 @@ mod tests {
 
     fn verified(program: &str) -> SystemReport {
         let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{program}");
-        verify_file(&SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap()
+        SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap()
     }
 }

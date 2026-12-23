@@ -4,7 +4,7 @@ mod common;
 
 use common::{rows, system, valid};
 use moonlet::{Instr, Placed, System};
-use moonlet::verify::{transfer, verify_system, Expected, Rule, SystemFinding, SystemReport};
+use moonlet::verify::{Expected, Rule, SystemFinding, SystemReport};
 use std::collections::BTreeSet;
 use test_case::test_case;
 
@@ -17,7 +17,7 @@ fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
     assert_eq!(rows.len(), 28);
     for r in &rows {
-        let got = verify_system(&valid(&r["name"])).unwrap();
+        let got = valid(&r["name"]).verify().unwrap();
         assert_eq!(got.violations, [], "{}", r["name"]);
         // all stages stay among the devices of their groups
         assert!(got.notes.iter().all(|n| n.rule != Rule::L10), "{}", r["name"]);
@@ -28,7 +28,7 @@ fn valid_has_no_violation() {
 fn chip(text: &str) -> SystemReport {
     let lines: Vec<_> = text.lines().map(|l| format!("chip:{l}")).collect();
     let last: Placed = lines.last().unwrap().parse().unwrap();
-    verify_system(&system(valid("hidden-chip").topology, &lines, &last.instr.out.name.to_string())).unwrap()
+    system(valid("hidden-chip").topology, &lines, &last.instr.out.name.to_string()).verify().unwrap()
 }
 
 /// The first inputs come from loads; the last line is the one to look at. That its value is returned as it is does not matter here.
@@ -94,7 +94,7 @@ fn forms_outside_spec_are_only_noted() {
         "chip:ld1: load x ← ext at=chip:0 → x.w : {h:4} f64 @chip:0".to_string(),
         "nvswitch:sc1: scatter x.w group=chip root=0 axis=h order=[0 1] → x : {h:4/chip} f64  after(chip:ld1)".to_string(),
     ];
-    let r = verify_system(&system(valid("hidden-chip").topology, &lines, "x")).unwrap();
+    let r = system(valid("hidden-chip").topology, &lines, "x").verify().unwrap();
     assert_eq!((r.violations, r.notes.iter().filter(|n| n.rule == Rule::Outside).count()), (vec![], 2));
     let (v, n) = hits("ld1: load k ← ext → k : {tok, h:4} f64 ^\ne1: rename k[tok, h] {tok → t:tok ≤ tok} → y : {t, h:4} f64 ^  after(chip:ld1)\n");
     assert_eq!((v, n.iter().all(|r| r == "outside")), (vec![], true));
@@ -118,7 +118,7 @@ fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> Vec<(String,
         text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum order=[{order}] → y{} : {{t:3}} f64 {tail}  after({after})\n", k + 1, k + 1);
     }
     let s = System::parse("staged", &format!("{text}  return y{}\n", stages.len())).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    verify_system(&s).unwrap().violations.iter().map(|v| (v.rule.to_string(), v.detail.clone())).collect()
+    s.verify().unwrap().violations.iter().map(|v| (v.rule.to_string(), v.detail.clone())).collect()
 }
 
 /// Numbers that are made from a seed.
@@ -228,7 +228,7 @@ fn stages_with_an_owner() {
     let end = |groups: &str| {
         let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
         let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}} f64{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} f64 +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
-        rules(&verify_system(&System::parse("owner", &text).unwrap()).unwrap().violations)
+        rules(&System::parse("owner", &text).unwrap().verify().unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());
     assert_eq!(end("{0 3 4 7}{1 2 5 6}"), BTreeSet::from(["L9".to_string()]));
@@ -297,7 +297,7 @@ fn gathers_are_right_if_the_cells_are() {
         let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");
         text += &format!("  {link}:ag1: all_gather {} group={group} axis=h order=[{order}] → y : {{h:{written}{}}} f64{marks}  after({})\n  return y\n", last.0, name(&rest), last.1);
         let s = System::parse("gather", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
-        let found = rules(&verify_system(&s).unwrap().violations);
+        let found = rules(&s.verify().unwrap().violations);
         assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from(["AG5".to_string()]) }, "{text}");
         let kind = if hit.len() == 1 { 0 } else if hit[0].0 == "chip⟨3⟩" { 1 } else { 2 };
         if right { good[kind] += 1 } else { bad[kind] += 1 }
@@ -312,7 +312,7 @@ fn transfer_derives_the_output() {
     let i: Instr = "m1: matmul x[tok, h/chip], W[h/chip, f] contract=h → y : {} f64".parse().unwrap();
     let ty = |s: &str| format!("ld1: load x ← ext → x : {s}").parse::<Instr>().unwrap().out.ty;
     // x is whole but is read cut
-    let t = transfer(&i.op, &[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
+    let t = i.op.transfer(&[&ty("{tok:8, h:4} f64 ^ @node:0"), &ty("{h:4/chip, f:16} f64")]);
     assert_eq!((t.broken, t.open), (vec![], vec![]));
     let Some(Expected::Exact(s)) = t.expected else { panic!() };
     assert_eq!(s.to_string(), "{tok:8, f:16} f64 +chip @node:0");

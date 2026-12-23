@@ -2,7 +2,7 @@
 
 mod common;
 
-use moonlet::verify::{verify_file, Peak};
+use moonlet::verify::Peak;
 use moonlet::ops::Kind;
 use moonlet::{Placed, Size, SystemFile, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -289,7 +289,7 @@ fn random(seed: u64) -> (String, BTreeSet<Has>) {
 fn peaks(text: &str) -> Vec<Peak> {
     let s = SystemFile::parse("x", text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
-    let r = verify_file(&s).unwrap();
+    let r = s.verify().unwrap();
     assert_eq!(r.violations, [], "{text}");
     r.peaks
 }

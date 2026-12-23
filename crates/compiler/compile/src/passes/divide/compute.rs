@@ -10,7 +10,7 @@ use crate::plan::Plan;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
-use moonlet::verify::{transfer, Expected, State, Transfer};
+use moonlet::verify::{Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
 use moonlet_logical::flat;
 
@@ -160,7 +160,7 @@ impl<'a> Divider<'a> {
         let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
         let op = Op::of(def, operands, call.attrs.clone()).map_err(|e| Refusal::new(e.to_string()))?;
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
-        let done = transfer(&op, &types.iter().collect::<Vec<_>>());
+        let done = op.transfer(&types.iter().collect::<Vec<_>>());
         Ok(Asked { op, made, types, done, parts })
     }
 

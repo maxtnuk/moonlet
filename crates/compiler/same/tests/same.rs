@@ -38,7 +38,7 @@ fn answer(model: &Flat, function: &str, system: &str) -> Result<Answer, Unclear>
 
 fn trusting(model: &Flat, function: &str, system: &str, trust: &[&str]) -> Result<Answer, Unclear> {
     let system = System::parse("changed", system).unwrap_or_else(|e| panic!("{e}\n{system}"));
-    let broken = moonlet::verify::verify_system(&system).unwrap().violations;
+    let broken = system.verify().unwrap().violations;
     assert!(broken.is_empty(), "this is for what check does not find: {broken:?}");
     same(model, function, &system, &Instructions::standard(), trust)
 }
