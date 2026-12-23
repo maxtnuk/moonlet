@@ -43,7 +43,8 @@ impl<'a> Divider<'a> {
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
         self.shared_scale(w, s, &reads)?;
-        self.compute(w, Call { step: s, name, reads, attrs, part_of: None }).map(|_| ())
+        let had = reads.iter().map(|v| w.has(*v).clone()).collect();
+        self.compute(w, Call { step: s, name, reads, had, attrs, part_of: None }).map(|_| ())
     }
 
     fn unsupported(&mut self, w: &Work<'a>, s: &flat::Step, what: &str) -> Res<()> {
@@ -53,7 +54,7 @@ impl<'a> Divider<'a> {
     /// A type with one scale for all cells needs all of them to choose it.
     fn shared_scale(&mut self, w: &Work<'a>, s: &flat::Step, reads: &[ValueId]) -> Res<()> {
         let Compute::Convert { to, .. } = &s.compute else { return Ok(()) };
-        let axes: Vec<Extent> = w.body.values[reads[0]].shape.divided().cloned().collect();
+        let axes: Vec<Extent> = w.has(reads[0]).divided().cloned().collect();
         if !to.dtype.whole_scale() || axes.is_empty() {
             return Ok(());
         }

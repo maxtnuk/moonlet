@@ -39,6 +39,7 @@ struct Gathered {
     held: u64,
     at_most: bool,
     repeated: bool,
+    line: Option<String>,
 }
 
 /// A definition of an operation.
@@ -106,6 +107,7 @@ mod _native {
             held: g.held,
             at_most: g.at_most,
             repeated: g.repeated,
+            line: g.line,
         }
     }
 

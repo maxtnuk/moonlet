@@ -59,6 +59,8 @@ place model on G:  # after the head
   chip: (kv:4 · g)
   node,chip: layers.up.ffn, layers.down.ffn
   chip: vocab  # an order
+  block.q, ids → whole  # a value
+  head → chip: vocab
 # at the end
 ";
 
@@ -77,6 +79,9 @@ fn long_texts() {
         format!("{head}{}", "  chip: kv\n".repeat(50_000)),
         format!("{head}{}", "  chip: nothing\n".repeat(50_000)),
         format!("{head}{}", "  kv → (chip)\n".repeat(50_000)),
+        format!("{head}{}", "  ids → whole\n".repeat(50_000)),
+        format!("{head}  {} → whole\n", vec!["ids"; 50_000].join(", ")),
+        format!("{head}  {} → whole\n", vec!["x"; 50_000].join(".")),
         head.repeat(50_000),
         "use x\n".repeat(50_000),
         "#\n".repeat(50_000),
@@ -89,9 +94,9 @@ fn long_texts() {
     }
 }
 
-const PIECES: [&str; 44] = [
+const PIECES: [&str; 48] = [
     "(", ")", "·", "→", "->", "*", ":", ",", ".", "#", "\n", "\n  ", "\t", " ", "\r\n", "\u{feff}", "0", "1", "2", "3", "4", "8", "24", "99999999999999999999", "18446744073709551615", "chip", "node", "pod", "kv", "g", "ffn",
-    "layer", "layers.up.ffn", "kv:4 · g", "(kv · g)", "layer (3·3)", "kv → (chip·node)", "place ", "use ", " on ", "é", "\u{d55c}", "🦀", "return",
+    "layer", "layers.up.ffn", "kv:4 · g", "(kv · g)", "layer (3·3)", "kv → (chip·node)", "place ", "use ", " on ", "z → chip: h", "whole", "attention.k", "layer.y, z → whole", "é", "\u{d55c}", "🦀", "return",
 ];
 
 /// `CHANGES=50000 cargo test --release -p moonlet-compile --test robust changed` tries more, in each of four threads.

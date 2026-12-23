@@ -52,6 +52,22 @@ pub enum LineKind {
     Divide { levels: Vec<LevelRef>, what: What },
     /// `kv → (chip·node)`: which level counts most when the pieces of an axis are numbered. Without this it is the outer one.
     Order { axis: Ident, levels: Vec<LevelRef> },
+    /// `k, attention.v → whole` or `a → chip: h`: how these values are divided after they are made. Whoever reads them reads the changed one.
+    Change { values: Vec<ValueRef>, to: Target },
+}
+
+/// A value of the model: an input of the function that is placed, or what one of its lines makes. In a function that is called, the
+/// name of the function comes before it: `attention.k`, which is this value in every call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValueRef(pub Vec<Ident>);
+
+/// What becomes of a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Every device has all of it.
+    Whole,
+    /// Over these levels, only this axis is divided. Other levels stay as they are. Outer levels first.
+    Over { levels: Vec<LevelRef>, axis: Ident },
 }
 
 /// A level of the topology, by the name of what it consists of.
@@ -122,6 +138,22 @@ impl Display for LineKind {
         match self {
             LineKind::Divide { levels, what } => write!(f, "{}: {what}", join(levels, ",")),
             LineKind::Order { axis, levels } => write!(f, "{axis} → ({})", join(levels, "·")),
+            LineKind::Change { values, to } => write!(f, "{} → {to}", join(values, ", ")),
+        }
+    }
+}
+
+impl Display for ValueRef {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        f.write_str(&join(&self.0, "."))
+    }
+}
+
+impl Display for Target {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        match self {
+            Target::Whole => f.write_str("whole"),
+            Target::Over { levels, axis } => write!(f, "{}: {axis}", join(levels, ",")),
         }
     }
 }

@@ -176,8 +176,9 @@ impl Shape {
 pub(crate) enum Step {
     /// Makes a copy with padding, of which a device takes its piece. It needs no communication.
     Pad { from: ValueId, makes: ValueId },
-    /// Makes a copy with all of some axes that are divided, because an instruction cannot read the pieces.
-    Gather { from: ValueId, makes: ValueId, how: Gathering },
+    /// Makes a copy with all of some axes that are divided, or a larger piece: because a line of the placement asks for it, which is
+    /// this one of [`Plan::changes`], or because an instruction cannot read the pieces.
+    Gather { from: ValueId, makes: ValueId, how: Gathering, asked: Option<usize> },
     Compute {
         /// The line of the system IR, with the names that the values have in this function.
         op: Op,
@@ -224,6 +225,14 @@ impl Argument {
 }
 
 impl Step {
+    /// What `v` is a copy of, if this makes it with padding or gathers it.
+    pub(crate) fn copied(&self, v: ValueId) -> Option<ValueId> {
+        match self {
+            Step::Pad { from, makes } | Step::Gather { from, makes, .. } if *makes == v => Some(*from),
+            _ => None,
+        }
+    }
+
     /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {

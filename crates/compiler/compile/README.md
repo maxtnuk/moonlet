@@ -86,7 +86,7 @@ The value that is returned has the name of the function, here `mlp`, whatever th
 
 ### How communication is chosen
 
-Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: write its `op` line [into the model](../../frontend/logical/README.md#operations-of-your-own), or add it to `Context::instructions` [in Rust](#in-rust).
+The placement divides the inputs, and [single values](#dividing-a-value-again) if a line names them. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: write its `op` line [into the model](../../frontend/logical/README.md#operations-of-your-own), or add it to `Context::instructions` [in Rust](#in-rust).
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.
@@ -103,6 +103,7 @@ $ moonlet compile examples/scores.place.moonlet -o scores.system.moonlet
 examples/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
   | return softmax(x, over=hidden)
   |        ^
+  help: to write it in the placement: x → whole
   in norm, called in line 7: return x + norm(x)
 ```
 
@@ -112,9 +113,32 @@ There is one rule, and nothing is weighed against time: gather one operand if th
 - of two operands that do not fit each other, the smaller one is gathered, and the right one if they have the same size. In attention that is divided by tokens, these are `k` and `v`, while `q` and the scores stay divided;
 - an axis with only an upper bound counts with that.
 
-A value is gathered once for all steps that read it in this way, and without its padding. Nothing is divided again, but a step whose other operand is divided reads only that piece, as above. If this moves more than you want, divide another axis.
+A value is gathered once for all steps that read it in this way, and without its padding. Nothing is divided again, but a step whose other operand is divided reads only that piece, as above. If this moves more than you want, divide another axis, or say what becomes of a value.
 
 It stops, as before, if an axis is taken apart or put together (`unflatten`, `flatten`) and a device would not have one run of the cells, because dividing the right one of these axes needs no communication; and if the layers of a `repeat` do not give what they get.
+
+### Dividing a value again
+
+A line with a value to the left of the arrow says how it is divided after it is made. The compiler does that, also if its rule would do something else, and has nothing to tell. Here `softmax` over `h` and then over `tok` can both be divided:
+
+```text
+f(x : {tok:8, h:4}, w : {h, o:4}):        place f on G:
+  a = softmax(x, over=h)                    chip: tok
+  b = softmax(a, over=tok)                  a → chip: h
+  return b *[h] w
+```
+
+```text
+nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1 2 3] → a.whole1 : {tok:8, h:4} f32 ^
+chip:e2: softmax a.whole1[tok, h/chip] over=tok → b : {tok:8, h:4/chip} f32
+```
+
+- Everything that reads the value reads the changed one. If one of its readers cannot, the rule above helps it.
+- `whole` gathers over all levels. `a → chip: h` changes only what the chips divide; what the nodes divide stays.
+- A value has the name that it has in the logical file: an input, or the left side of a line. In a function that is called, the name of the function comes first, `attention.k`, and the line is about every call and every layer. A part of a line has no name, and a name that is used for several values does not say which, so give the value one in the model.
+- The layers of a `repeat` still have to give what they get.
+- There is no `all_to_all` yet. Every chip gets all of the value, and then reads its piece.
+- A line that changes nothing gets a warning.
 
 ### Several levels and links
 
@@ -209,6 +233,8 @@ mlp
 | `node: layer` | `layer` is an axis of `repeat`: each node computes a block of layers. The blocks differ by at most one layer. |
 | `node: layer (12·10·10)` | The same, with the sizes of the blocks. |
 | `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
+| `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
+| `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
 What no line names is not divided. `#` starts a comment.
 

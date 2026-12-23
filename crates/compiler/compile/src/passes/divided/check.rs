@@ -25,7 +25,10 @@ impl Divided {
             for s in &b.steps {
                 match s {
                     Step::Pad { from, makes } => check_padding(b, name, *from, *makes)?,
-                    Step::Gather { from, makes, how } => check_gathering(b, name, *from, *makes, how)?,
+                    Step::Gather { from, makes, how, asked } => {
+                        check_gathering(b, name, *from, *makes, how)?;
+                        good(asked.is_none_or(|k| k < self.plan.changes.len()), || format!("{name}: the line that a value is gathered for"))?;
+                    }
                     Step::Compute { op, reads, makes, .. } => {
                         let all = reads.iter().chain(makes.iter().map(|(v, _)| v)).all(|v| b.values.has(*v));
                         good(all && makes.iter().flat_map(|(_, p)| p).all(|d| self.plan.digits.has(*d)), || format!("{name}: a value or digit of {op}"))?;
@@ -87,12 +90,16 @@ impl Gathering {
     }
 }
 
-/// The axes that are gathered are whole after it, and the others stay as they are.
+/// The axes that are gathered are whole after it, or without padding divided by the first of their digits. The others stay as they are.
 fn check_gathering(b: &Body, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
     good(b.values.has(from) && b.values.has(makes), || format!("{name}: a value that is gathered"))?;
     let (x, y) = (&b.values[from].shape, &b.values[makes].shape);
     let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
-    let one = |(x, y): (&Extent, &Extent)| x.axis == y.axis && if x == y { over(x.axis) == 0 } else { y.digits.is_empty() && y.padded.is_none() && over(x.axis) > 0 && x.padded.is_some() == how.trimmed.contains(&x.axis) };
+    let one = |(x, y): (&Extent, &Extent)| {
+        let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits) && (y.digits.is_empty() || x.padded.is_none());
+        let trimmed = x.padded.is_some() == how.trimmed.contains(&x.axis);
+        x.axis == y.axis && if x == y { over(x.axis) == 0 } else { more && trimmed && y.padded.is_none() && over(x.axis) > 0 }
+    };
     good(how.fits(x) && x.axes.len() == y.axes.len() && x.axes.iter().zip(&y.axes).all(one), || format!("{name}: how {} is gathered", b.values[from].name))
 }
 
@@ -136,7 +143,7 @@ mod tests {
     }
 
     fn gather(d: &mut Divided) -> (&mut ValueId, &mut ValueId, &mut Gathering) {
-        let Step::Gather { from, makes, how } = &mut d.bodies[TOP].steps[0] else { unreachable!() };
+        let Step::Gather { from, makes, how, .. } = &mut d.bodies[TOP].steps[0] else { unreachable!() };
         (from, makes, how)
     }
 
@@ -146,11 +153,24 @@ mod tests {
     #[test_case(|d| gather(d).2.trimmed.clear(), Some("how x is gathered"); "padding is forgotten")]
     #[test_case(|d| gather(d).2.levels.clear(), Some("how x is gathered"); "over no level")]
     #[test_case(|d| gather(d).2.levels[0].1 = AxisId::FIRST, Some("how x is gathered"); "another axis")]
+    #[test_case(|d| if let Step::Gather { asked, .. } = &mut d.bodies[TOP].steps[0] { *asked = Some(0) }, Some("the line that a value is gathered for"); "a line that is not there")]
     #[test_case(|d| gather(d).2.levels[0].1 = AxisId::FAR, Some("how x is gathered"); "no axis")]
     fn broken_gathering(change: fn(&mut Divided), want: Option<&str>) {
         let mut d = gathering();
         change(&mut d);
         assert_eq!(d.check().err().map(|e| e.to_string()), want.map(|w| format!("f: {w}")));
+    }
+
+    /// Only the inner level is gathered: the pieces are larger, and begin at the same places.
+    #[test_case(|_| (), true; "as it is made")]
+    #[test_case(|x| x.digits.reverse(), false; "in another order")]
+    #[test_case(|x| x.padded = Some(12), false; "with padding")]
+    fn larger_pieces(change: fn(&mut Extent), good: bool) {
+        let mut d = crate::testing::divided(&context(2, 4, "  node,chip: t\n  y → chip: h"), "f(x : {t:8, h:4}):\n  y = silu(x)\n  return silu(y)\n");
+        let b = &mut d.bodies[TOP];
+        let Step::Gather { from, makes, how, .. } = b.steps[1].clone() else { unreachable!() };
+        change(&mut b.values[from].shape.axes[0]);
+        assert_eq!(check_gathering(b, "f", from, makes, &how).is_ok(), good);
     }
 
     const FAR: ValueId = ValueId::FAR;

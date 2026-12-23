@@ -214,7 +214,7 @@ def test_what_is_gathered():
     assert re.fullmatch(
         rf".*test_compile\.py:\d+:12: note: gathers: '.*' cannot read the pieces of {g.value}, so .* and holds {g.held}", first
     )
-    assert lines[:2] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23]
+    assert lines[:2] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23] and g.line is None
     assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[2])
     # it is no warning, and not a part of the text
     assert not system.warnings and "note" not in system.text

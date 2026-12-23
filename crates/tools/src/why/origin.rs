@@ -68,7 +68,8 @@ impl<'a> Origin<'a> {
                 // the rounds of a loop are digits too
                 let device = |d: &&Digit| levels.iter().any(|(l, _)| **l == d.level);
                 let splits = own.iter().flat_map(|o| &o.ty.axes).filter(|x| x.name == a.name).map(|x| x.split.iter().filter(device).cloned().collect::<Vec<_>>());
-                let here = splits.filter(|s| !s.is_empty()).find(|s| *s != a.split);
+                let changed = |s: &Vec<Digit>| self.plan.changed_by(input, &a.name, s).is_some();
+                let here = splits.filter(|s| !s.is_empty()).find(|s| *s != a.split && !changed(s));
                 let whole = here.is_none() && !own.iter().flat_map(|o| &o.ty.axes).any(|x| x.name == a.name && !x.split.is_empty());
                 if !own.is_empty() && (here.is_some() || whole && !a.split.is_empty()) {
                     return Some(self.other(input, &a.name, &here.unwrap_or_default(), self.plan.divided_by(input, &a.name)));
@@ -139,6 +140,10 @@ impl Asked<'_> {
                 add(&mut other, format!("no line: the rules do not say where {} has it from", self.line(*k)));
                 continue;
             };
+            if let Some(at) = o.plan.changed_by(v.base.as_str(), axis, &split) {
+                lines.insert(at.byte(), at);
+                continue;
+            }
             match o.plan.divided_by(v.base.as_str(), axis) {
                 // two positions are always equal, so it has to be the byte
                 Some((ds, at)) if ds == split => _ = lines.insert(at.byte(), at),
@@ -215,6 +220,8 @@ mod tests {
 
     #[test_case("  chip: f\n", "  chip: f\n" => ""; "the same")]
     #[test_case("  node: f\n", "  node: f\n" => ""; "with padding, which is after the load")]
+    #[test_case("  x → node: t\n", "  x → node: t\n" => ""; "an input that is divided again")]
+    #[test_case("  x → node: t\n", "" => "x has pieces of t over node, but no line of the placement divides it"; "an input that only the system divides again")]
     #[test_case("  node: l\n  chip: h\n", "  node: l\n  chip: h\n" => ""; "the same, with layers")]
     #[test_case("  chip: f\n", "  node: f\n" => "w has pieces of f over chip, but the placement divides it over node, in p:2: node: f"; "over other devices")]
     #[test_case("  chip: f\n", "  chip: f\n  node: t\n" => "x has all of t, but the placement divides it over node, in p:3: node: t"; "not divided")]

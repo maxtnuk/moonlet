@@ -89,7 +89,8 @@ class Model:
         return tuple((name, self._place(at)) for name, at in all)
 
     def _note(self, g: _native.Gathered) -> Problem:
-        return Problem(f"note: {g.message}", self._place(g.place), calls=self._calls(g.calls))
+        help = (f"to write it in the placement: {g.line}",) if g.line else ()
+        return Problem(f"note: {g.message}", self._place(g.place), help, self._calls(g.calls))
 
     def _problem(self, p: _native.Problem) -> Problem:
         """With places in the Python code, and help in its words."""

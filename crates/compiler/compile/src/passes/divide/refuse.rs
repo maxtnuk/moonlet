@@ -127,7 +127,7 @@ mod tests {
         let asked = Asked::new(op.clone(), made, types.clone(), transfer(&op, &types.iter().collect::<Vec<_>>()));
         let parts = moonlet::ops::InParts { sum: "a", apply: "b", suffix: "c" };
         let f = flat(&model_text);
-        let call = Call { step: &f.functions[0].steps[0], name, reads: vec![], attrs, part_of: part_of.then_some(("whole", parts)) };
+        let call = Call { step: &f.functions[0].steps[0], name, reads: vec![], had: vec![], attrs, part_of: part_of.then_some(("whole", parts)) };
         (broken(&p, &call, &asked), p)
     }
 

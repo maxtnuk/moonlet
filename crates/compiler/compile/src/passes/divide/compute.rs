@@ -19,6 +19,8 @@ pub(super) struct Call<'a> {
     pub(super) step: &'a flat::Step,
     pub(super) name: &'a str,
     pub(super) reads: Vec<ValueId>,
+    /// What it sees of each: all that a device has, or a piece of it.
+    pub(super) had: Vec<Shape>,
     pub(super) attrs: Vec<Attr>,
     /// It does not give the result of the step but a sum that this is computed from, because the step is this instruction, and it is done
     /// in parts.
@@ -50,14 +52,13 @@ impl<'a> Divider<'a> {
         if let Some(why) = elsewhere(&self.cx.topology, call.name) {
             return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
         }
-        let had: Vec<Shape> = call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect();
-        let asked = self.ask(w, &call, had.clone()).map_err(|r| self.refuse(w, &call, r))?;
+        let asked = self.ask(w, &call, call.had.clone()).map_err(|r| self.refuse(w, &call, r))?;
         if !asked.done.broken.is_empty() {
             if let Some((axis, parts)) = over_parts(&call, &asked) {
                 return self.in_parts(w, call, axis, parts);
             }
             let fits = |s: &[Shape]| self.ask(w, &call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty());
-            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| least(self.plan, &had, fits)).flatten() else {
+            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| least(self.plan, &call.had, fits)).flatten() else {
                 let why = broken(self.plan, &call, &asked);
                 return Err(self.refuse(w, &call, why));
             };
@@ -67,7 +68,8 @@ impl<'a> Divider<'a> {
         let results = results(self.plan, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
         self.padding_fits(w, &call, &asked.made).map_err(|r| self.refuse(w, &call, r))?;
         for (v, to) in call.reads.iter_mut().zip(&asked.made) {
-            *v = w.padded(*v, to);
+            let to = to.without_cuts(&w.body.values[*v].shape);
+            *v = w.padded(*v, &to);
         }
         let makes = match call.part_of {
             Some((_, parts)) => vec![self.sum(w, &call, results, parts)?],
@@ -84,10 +86,16 @@ impl<'a> Divider<'a> {
         let mut how = vec![];
         for (v, axes) in call.reads.iter().zip(axes) {
             let shape = &w.body.values[*v].shape;
-            how.push(gathering(self.plan, self.links, shape, axes).map_err(|why| self.refuse(w, call, no_link(&why, shape, axes)))?);
+            let to = shape.whole(axes);
+            let links = gathering(self.plan, self.links, shape, &to).map_err(|why| self.refuse(w, call, no_link(&why, shape, axes)))?;
+            how.push((to, links));
         }
-        for ((v, axes), how) in call.reads.iter_mut().zip(axes).zip(how).filter(|((_, axes), _)| !axes.is_empty()) {
-            *v = w.gathered(*v, axes, how);
+        for (k, (to, how)) in how.into_iter().enumerate() {
+            // it can be that the device has all of it, and was only to read a piece
+            if !how.is_empty() {
+                call.reads[k] = w.gathered(call.reads[k], to, how, None);
+            }
+            call.had[k] = call.had[k].whole(&axes[k]);
         }
         Ok(())
     }
@@ -180,10 +188,11 @@ impl<'a> Divider<'a> {
     /// over the piece of each device, and what follows from the whole sum.
     fn in_parts(&mut self, w: &mut Work<'a>, call: Call<'a>, axis: Name, parts: InParts) -> Res<ValueId> {
         let (name, s) = (call.name, call.step);
-        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), attrs: vec![Attr::Axis(axis)], part_of: Some((name, parts)) };
+        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), had: call.had.clone(), attrs: vec![Attr::Axis(axis)], part_of: Some((name, parts)) };
         let sum = self.compute(w, sum)?;
+        let had = call.had.into_iter().chain([w.has(sum).clone()]).collect();
         let reads = call.reads.into_iter().chain([sum]).collect();
-        self.compute(w, Call { step: s, name: parts.apply, reads, attrs: call.attrs, part_of: None })
+        self.compute(w, Call { step: s, name: parts.apply, reads, had, attrs: call.attrs, part_of: None })
     }
 }
 
@@ -256,7 +265,7 @@ mod tests {
             let made = vec![shape(vec![extent(&p, "t", &[], None), extent(&p, "h", digits, None)])];
             let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();
             let types = made.iter().map(|s| p.shape_type(s)).collect();
-            let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], attrs: vec![Attr::Axis(h.clone())], part_of };
+            let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], had: vec![], attrs: vec![Attr::Axis(h.clone())], part_of };
             over_parts(&call, &Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
         };
         assert_eq!(of(&[0], parts, None), Some(h.clone()));

@@ -19,23 +19,29 @@ impl<'a> Divider<'a> {
         w.body.returned = id;
         let shape = w.body.values[id].shape.clone();
         if repeated {
+            self.no_pieces(w, id, "the next layer reads")?;
             return Ok(shape);
         }
         let source = self.source(w, id);
-        if shape.divided().next().is_some() && source.index() < f.inputs.len() {
+        if (shape.divided().next().is_some() || w.body.values[id].suffix.is_some()) && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
             return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
         let all: Vec<AxisId> = shape.axes.iter().map(|x| x.axis).collect();
-        w.body.gathered = match gathering(self.plan, self.links, &shape, &all) {
+        let whole = shape.whole(&all);
+        w.body.gathered = match gathering(self.plan, self.links, &shape, &whole) {
             Ok(how) => how,
             Err(why) => return self.fail(w.site, why.to_string(), ""),
         };
+        w.name_result();
         Ok(shape)
     }
 
-    /// The value that this one is: layers can give back what they get.
+    /// The value that this one is: layers can give back what they get, and a line of the placement can change a value.
     fn source(&self, w: &Work<'a>, mut v: ValueId) -> ValueId {
+        while let Some(from) = w.body.steps.iter().find_map(|s| s.copied(v)) {
+            v = from;
+        }
         while let Some((function, first, others)) = w.body.steps.iter().find_map(|s| match s {
             Step::Repeat { function, first, others, makes, .. } if *makes == v => Some((function, first, others)),
             _ => None,
@@ -55,7 +61,7 @@ impl<'a> Divider<'a> {
 /// not depend on the placement. The names of inputs come from outside, so they stay: an input that is returned keeps its
 /// own, and next to an input with the name of the function the result is `f_2`. Another value with that name takes the one
 /// that the result had.
-pub(super) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
+pub(crate) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
     let input = |n: &str| f.inputs.iter().any(|i| i.value.name == n);
     let [returned] = &f.returns[..] else { return HashMap::new() };
     if input(returned) {
