@@ -53,7 +53,7 @@ impl Node {
         let (parts, out) = (parts.iter().copied().collect::<Option<Vec<_>>>()?, out.clone());
         Some(match moves {
             Moves::Reduce => Node::Reduced { how: how?.to_string(), parts, out },
-            Moves::Gather => Node::Gathered { parts, out },
+            Moves::Gather | Moves::Send => Node::Gathered { parts, out },
         })
     }
 

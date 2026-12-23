@@ -26,6 +26,8 @@ const VIEWS: usize = 256;
 pub(crate) enum Moves {
     Reduce,
     Gather,
+    /// From one device to another.
+    Send,
 }
 
 impl Moves {
@@ -33,6 +35,7 @@ impl Moves {
         match self {
             Moves::Reduce => "all_reduce",
             Moves::Gather => "all_gather",
+            Moves::Send => "send",
         }
     }
 }
@@ -43,7 +46,8 @@ pub(crate) struct Exchange {
     pub(crate) moves: Moves,
     pub(crate) of: Id,
     pub(crate) reads: ValueName,
-    /// By device: who takes part, and the piece that it gives.
+    /// By device: who takes part, and the piece that it gives. Nobody, if the device has nothing to do with it; for a `send`, the sender and then
+    /// the receiver.
     pub(crate) groups: Vec<Vec<usize>>,
     pub(crate) pieces: Vec<Fixed>,
     /// The line says in which order it adds, and another one could give other digits.
@@ -106,6 +110,11 @@ fn unsupported(at: impl ToString, what: impl ToString) -> Error {
     Error::Unsupported { at: at.to_string(), what: what.to_string() }
 }
 
+/// Whether each device has only a part of the sum.
+fn is_partial(t: &Type) -> bool {
+    matches!(&t.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial))
+}
+
 impl Program {
     pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
         let system = system.clone().unroll()?;
@@ -149,9 +158,7 @@ impl Program {
                 if o.ty.axes.iter().any(|a| a.size.actual().is_none() || a.size.is_padded()) {
                     return Err(unsupported(&line, format!("{} has an axis that is padded or whose size is not known", o.ty)));
                 }
-                if !o.ty.owner.is_empty() {
-                    return Err(unsupported(&line, format!("only some devices have {}", o.name)));
-                }
+                o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
                 p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
             }
@@ -165,11 +172,19 @@ impl Program {
                 (Kind::Compute, _) | (_, "copy") => continue,
                 (Kind::Collective(_), "all_reduce" | "switch_reduce") => Moves::Reduce,
                 (Kind::Collective(_), "all_gather") => Moves::Gather,
+                (Kind::Send { .. }, _) => Moves::Send,
                 _ => return Err(unsupported(&line, i.op.mnemonic())),
             };
             let reads = i.op.operands()[0].value.clone();
-            let ty = programs[0].type_of(&reads).expect("a value is made before it is read");
-            let groups = programs.iter().enumerate().map(|(k, d)| Ok(d.group(i, k)?.unwrap_or_default())).collect::<Result<Vec<_>, Error>>()?;
+            let of = p.whole.value(&reads).expect("it was made");
+            let ty = &p.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
+            if moves == Moves::Send && is_partial(ty) {
+                return Err(unsupported(&line, format!("send of a part of the sum {reads}")));
+            }
+            // the others have nothing to do, and their programs do not have the line
+            let there = |k: usize| p.holds(ty, k) || moves == Moves::Send && p.holds(&i.out.ty, k);
+            let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
+            let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
             let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
             let cells: usize = p.machine.local_shape(ty)?.iter().product();
             let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
@@ -177,7 +192,7 @@ impl Program {
             if groups.iter().any(|g| g.len() > 1) {
                 let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
                 let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
-                p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces, ordered, cells, bytes });
+                p.exchanges.push(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes });
             }
         }
         let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
@@ -194,10 +209,30 @@ impl Program {
         };
         p.blind = blind(p.whole.all(), &p.points);
         for k in 0..p.devices {
-            let all = p.names.values().flatten().map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
+            let all = p.names.values().flatten().filter(|(_, ty)| p.holds(ty, k)).map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
             p.own[k] = all.into_iter().flatten().collect();
         }
         Ok(p)
+    }
+
+    /// Whether this device has the values of this type.
+    pub(crate) fn holds(&self, ty: &Type, device: usize) -> bool {
+        self.machine.holds(&ty.owner, device).expect("all owners were looked at")
+    }
+
+    /// The inputs that a device loads under this name.
+    pub(crate) fn loaded(&self, name: &str, device: usize) -> Vec<&(Id, Type)> {
+        self.loads.get(name).into_iter().flatten().filter(|(_, ty)| self.holds(ty, device)).collect()
+    }
+
+    /// The names of all inputs that a device loads.
+    pub(crate) fn names_of(&self, device: usize) -> impl Iterator<Item = &String> {
+        self.loads.iter().filter(move |(_, l)| l.iter().any(|(_, ty)| self.holds(ty, device))).map(|l| l.0)
+    }
+
+    /// The results that a device has, in the order of the text.
+    pub(crate) fn returned(&self, device: usize) -> Vec<&(Id, ValueName, Type)> {
+        self.returns.iter().filter(|(.., ty)| self.holds(ty, device)).collect()
     }
 
     /// The first cell that a device has along each axis.
@@ -230,10 +265,9 @@ impl Program {
 
     /// What the system calls it.
     pub(crate) fn name(&self, p: &Piece) -> String {
-        let partial = |t: &Type| matches!(&t.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial));
         let all = &self.names[&p.of];
-        let (name, _) = all.iter().find(|(_, t)| partial(t) != p.sums.is_empty()).unwrap_or(&all[0]);
-        if p.sums.is_empty() || all.iter().any(|(_, t)| partial(t)) { name.to_string() } else { format!("a part of the sum {name}") }
+        let (name, _) = all.iter().find(|(_, t)| is_partial(t) != p.sums.is_empty()).unwrap_or(&all[0]);
+        if p.sums.is_empty() || all.iter().any(|(_, t)| is_partial(t)) { name.to_string() } else { format!("a part of the sum {name}") }
     }
 
     pub(crate) fn is_before(&self, a: &InstrRef, b: &InstrRef) -> bool {

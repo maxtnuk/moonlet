@@ -30,7 +30,7 @@ pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) 
     for Log { rank, events, .. } in logs_of(&program, logs)? {
         for event in events {
             let Event::Input { name, tensor, start, axes } = event else { continue };
-            let Some((id, ty)) = program.loads.get(&name).and_then(|l| l.first()) else { continue };
+            let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
             let sizes = program.piece(*id, ty, rank)?.shape();
             let Ok(order) = order(ty, &sizes, Said { shape: &tensor.shape, start: start.as_deref(), axes: axes.as_deref() }) else { continue };
             let block: Vec<_> = program.start(ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();

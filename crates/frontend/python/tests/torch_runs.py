@@ -1424,6 +1424,98 @@ for how in ["right", "by keyword", "function", "no names", "names exchanged", "n
     OPENED[f"module/{how}"] = functools.partial(of_rank, how=how)
 
 
+# two stages of a pipeline on four ranks: 0 and 1 compute wide, and 2 and 3 what comes after it
+
+
+def stages(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, up, down = rand(1, 8, 8), rand(2, 8, 16), rand(3, 16, 8)
+    right = F.silu(x @ up) @ down + x
+    (u, su), (d, sd) = piece(up, 1, k % 2, 2), piece(down, 0, k % 2, 2)
+    groups = [dist.new_group([0, 1]), dist.new_group([2, 3])]
+    to, other = (3 - k, 3 - k) if how == "to the other one" else (k + 2, k - 2)
+    tags = (7, 8) if "tags" in how else (0, 0)
+    if k < 2:
+        log.input("x", x, [0, 0])
+        log.input("up", u, su)
+        wide = x @ u if how == "sent too early" else F.silu(x @ u)
+        match how:
+            case "nothing sent" | "only one received":
+                works = [] if how == "nothing sent" else [dist.isend(wide, to), dist.isend(x, to)]
+            case "blocking":
+                dist.send(wide, to)
+                dist.send(x, to)
+                works = []
+            case "batch":
+                works = dist.batch_isend_irecv([dist.P2POp(dist.isend, t, to) for t in (wide, x)])
+            case "x later" | "other tags, in another order":
+                works = [dist.isend(x, to, tag=tags[1]), dist.isend(wide, to, tag=tags[0])]
+            case "by a factor":
+                works = [dist.isend(wide / 2, to), dist.isend(x, to)]
+            case "in two parts":
+                works = [dist.isend(t.contiguous(), to) for t in (wide[:4], wide[4:], x)]
+            case "in one message":
+                works = [dist.isend(torch.stack([wide, x]), to)]
+            case "one more":
+                works = [dist.isend(t, to) for t in (wide, x, wide)]
+            case _:
+                works = [dist.isend(wide, to, tag=tags[0]), dist.isend(x, to, tag=tags[1])]
+        [w.wait() for w in works]
+        return x, x  # it has no result
+    log.input("down", d, sd)
+    new = torch.zeros if how in ("nothing sent", "only one received") else torch.empty
+    wide, x1 = new(8, 8), new(8, 8)
+    match how:
+        case "nothing sent":
+            works = []
+        case "only one received":
+            works = [dist.irecv(wide, other)]
+        case "blocking":
+            dist.recv(wide, other)
+            dist.recv(x1, other)
+            works = []
+        case "batch":
+            works = dist.batch_isend_irecv([dist.P2POp(dist.irecv, t, other) for t in (wide, x1)])
+        case "received in the other order":
+            works = [dist.irecv(x1, other), dist.irecv(wide, other)]
+        case "x later":
+            works = [dist.irecv(x1, other), dist.irecv(wide, other)]
+        case "in two parts":
+            a, b = new(4, 8), new(4, 8)
+            [dist.recv(t, other) for t in (a, b, x1)]
+            wide, works = torch.cat([a, b]), []
+        case "in one message":
+            both = new(2, 8, 8)
+            dist.recv(both, other)
+            (wide, x1), works = both.unbind(0), []
+        case "one more":
+            works = [dist.irecv(t, other) for t in (wide, x1, new(8, 8))]
+        case _:
+            works = [dist.irecv(wide, other, tag=tags[0]), dist.irecv(x1, other, tag=tags[1])]
+    [w.wait() for w in works]
+    y = (wide * 2 if how == "by a factor" else wide) @ d
+    dist.all_reduce(y, group=groups[1])
+    y = y + (wide if how == "wide for x" else x1)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "blocking",
+    "batch",
+    "x later",
+    "with tags",
+    "other tags, in another order",
+    "by a factor",
+    "in two parts",
+    "in one message",
+    "one more",
+]:
+    case(f"stages/{how}", "stages", stages, 4, how=how)
+for how in ["received in the other order", "to the other one", "sent too early", "nothing sent", "only one received", "wide for x"]:
+    case(f"stages/{how}", "stages", stages, 4, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)
