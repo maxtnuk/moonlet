@@ -31,6 +31,7 @@ use crate::types::Name;
 use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
 
 /// An element type. A value has one, written after its axes: `{tok:8} bf16`.
@@ -64,6 +65,30 @@ pub trait DType: Send + Sync {
     fn precision(&self) -> Precision;
 }
 
+/// An element type that many values and tables share. A clone is another reference to the same one.
+#[derive(Debug, Clone)]
+pub struct DTypeRef(Arc<dyn DType>);
+
+/// So that tables take an element type as it is.
+impl<T: DType + 'static> From<T> for DTypeRef {
+    fn from(dtype: T) -> DTypeRef {
+        DTypeRef(Arc::new(dtype))
+    }
+}
+
+impl Deref for DTypeRef {
+    type Target = dyn DType;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl PartialEq for DTypeRef {
+    fn eq(&self, o: &DTypeRef) -> bool {
+        Arc::ptr_eq(&self.0, &o.0) || *self.0 == *o.0
+    }
+}
+
 /// How close a stored number is to the one that was computed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
@@ -76,7 +101,7 @@ pub enum Precision {
 /// What a type says about the cells of a value: `bf16`, or `nvfp4(hidden)`.
 #[derive(Clone)]
 pub struct Elem {
-    pub dtype: Arc<dyn DType>,
+    pub dtype: DTypeRef,
     /// The axis along which cells share a scale. `None` if they do not.
     pub along: Option<Name>,
 }
@@ -100,7 +125,7 @@ impl fmt::Debug for dyn DType + '_ {
 
 impl PartialEq for Elem {
     fn eq(&self, o: &Elem) -> bool {
-        (Arc::ptr_eq(&self.dtype, &o.dtype) || *self.dtype == *o.dtype) && self.along == o.along
+        self.dtype == o.dtype && self.along == o.along
     }
 }
 
@@ -144,11 +169,11 @@ impl DType for Number {
     }
 }
 
-static F64: LazyLock<Arc<dyn DType>> = LazyLock::new(|| Arc::new(Number { name: "f64", bytes: 8, precision: Precision::Digits(53) }));
+static F64: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f64", bytes: 8, precision: Precision::Digits(53) }.into());
 
-static F32: LazyLock<Arc<dyn DType>> = LazyLock::new(|| Arc::new(Number { name: "f32", bytes: 4, precision: Precision::Digits(24) }));
+static F32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "f32", bytes: 4, precision: Precision::Digits(24) }.into());
 
-static I32: LazyLock<Arc<dyn DType>> = LazyLock::new(|| Arc::new(Number { name: "i32", bytes: 4, precision: Precision::Whole }));
+static I32: LazyLock<DTypeRef> = LazyLock::new(|| Number { name: "i32", bytes: 4, precision: Precision::Whole }.into());
 
 /// The element type `f64`.
 pub fn f64() -> Elem {
@@ -166,7 +191,7 @@ pub fn i32() -> Elem {
 }
 
 /// The Rust type of a format, and the format.
-type Known = (TypeId, Arc<dyn DType>);
+type Known = (TypeId, DTypeRef);
 
 /// A table of element types: the standard ones, and those that somebody adds. It is a part of
 /// [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
@@ -183,7 +208,7 @@ impl Default for DTypes {
 impl DTypes {
     /// `bf16`, `f16`, `f32`, `f64`, `i32` and `i64`.
     pub fn standard() -> DTypes {
-        let number = |name, bytes, precision| Arc::new(Number { name, bytes, precision }) as Arc<dyn DType>;
+        let number = |name, bytes, precision| DTypeRef::from(Number { name, bytes, precision });
         let others = [
             number("bf16", 2, Precision::Digits(8)),
             number("f16", 2, Precision::Digits(11)),
@@ -194,7 +219,7 @@ impl DTypes {
     }
 
     /// The element type with this name.
-    pub fn find(&self, name: &str) -> Option<Arc<dyn DType>> {
+    pub fn find(&self, name: &str) -> Option<DTypeRef> {
         self.0.get(name).map(|k| k.1.clone())
     }
 
@@ -209,7 +234,7 @@ impl DTypes {
         if let Some(why) = refused(&new) {
             return Err(why);
         }
-        let new: Known = (TypeId::of::<T>(), Arc::new(new));
+        let new: Known = (TypeId::of::<T>(), new.into());
         let old = self.0.entry(new.1.name().to_string()).or_insert_with(|| new.clone());
         let same = old.0 == new.0 && *old.1 == *new.1;
         if same { Ok(()) } else { Err(DTypeError::Other { name: new.1.name().to_string() }) }

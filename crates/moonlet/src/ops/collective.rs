@@ -11,15 +11,15 @@ struct AllGather(Syntax);
 struct Scatter(Syntax);
 struct Broadcast(Syntax);
 
-pub(super) fn all() -> Vec<Arc<dyn Instruction>> {
+pub(super) fn all() -> Vec<Def> {
     use AttrKind::*;
     let on = |name| Syntax::names(name, 1).attr("group", Level);
     vec![
-        Arc::new(AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp))),
-        Arc::new(SwitchReduce(on("switch_reduce").attr("op", ReduceOp))),
-        Arc::new(AllGather(on("all_gather").attr("axis", Axis).attr_under(Some(Rule::AG4), "order", Order))),
-        Arc::new(Scatter(on("scatter").attr("root", Number).attr("axis", Axis).attr("order", Order))),
-        Arc::new(Broadcast(on("broadcast").attr("root", Number))),
+        AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp)).into(),
+        SwitchReduce(on("switch_reduce").attr("op", ReduceOp)).into(),
+        AllGather(on("all_gather").attr("axis", Axis).attr_under(Some(Rule::AG4), "order", Order)).into(),
+        Scatter(on("scatter").attr("root", Number).attr("axis", Axis).attr("order", Order)).into(),
+        Broadcast(on("broadcast").attr("root", Number)).into(),
     ]
 }
 

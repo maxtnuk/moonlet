@@ -9,13 +9,13 @@ struct Send(Syntax);
 struct Move(Syntax);
 struct Loop(Syntax);
 
-pub(super) fn all() -> Vec<Arc<dyn Instruction>> {
+pub(super) fn all() -> Vec<Def> {
     let tail = |s| Syntax { tail: " ← ext", ..s };
     vec![
-        Arc::new(Load(tail(Syntax::names("load", 1)).attr("at", AttrKind::Coords))),
-        Arc::new(Send(Syntax::names("send", 1).attr("", AttrKind::Hops))),
-        Arc::new(Move(Syntax::names("move", 1).attr("from", AttrKind::Program))),
-        Arc::new(Loop(Syntax::names("loop", 0).attr("", AttrKind::Rounds).attr("carry", AttrKind::Carry))),
+        Load(tail(Syntax::names("load", 1)).attr("at", AttrKind::Coords)).into(),
+        Send(Syntax::names("send", 1).attr("", AttrKind::Hops)).into(),
+        Move(Syntax::names("move", 1).attr("from", AttrKind::Program)).into(),
+        Loop(Syntax::names("loop", 0).attr("", AttrKind::Rounds).attr("carry", AttrKind::Carry)).into(),
     ]
 }
 

@@ -4,9 +4,9 @@
 //! element types ([`Format::round`]). So a value never has a number that its type cannot hold, and all that is stored or sent is exact.
 
 use crate::Tensor;
-use moonlet::dtype::DTypes;
+use moonlet::dtype::{DTypeRef, DTypes};
 use moonlet::{DType, Type};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use thiserror::Error;
 
 /// Why a value cannot be stored in an element type, or read.
@@ -191,10 +191,10 @@ fn cannot(shape: &[usize], mut k: usize, number: f64, dtype: &str) -> CodecError
 
 /// Codecs, found by the name of the element type. Each has the type that it was written for.
 #[derive(Default)]
-pub(crate) struct Codecs(Vec<(Arc<dyn DType>, Box<dyn Codec>)>);
+pub(crate) struct Codecs(Vec<(DTypeRef, Box<dyn Codec>)>);
 
 impl Codecs {
-    pub fn add(&mut self, dtype: Arc<dyn DType>, codec: Box<dyn Codec>) -> Result<(), CodecError> {
+    pub fn add(&mut self, dtype: DTypeRef, codec: Box<dyn Codec>) -> Result<(), CodecError> {
         if self.0.iter().any(|c| c.0.name() == dtype.name()) {
             return Err(CodecError::Twice { dtype: dtype.name().to_string() });
         }

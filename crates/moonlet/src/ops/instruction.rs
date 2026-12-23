@@ -6,6 +6,8 @@ use crate::rule::Rule;
 use crate::types::*;
 use crate::verify::{Expected, Levels, Line, Transfer};
 use std::fmt;
+use std::ops::Deref;
+use std::sync::Arc;
 
 /// An instruction, of which every line that uses it is an [`Op`].
 ///
@@ -288,6 +290,37 @@ impl fmt::Display for Syntax {
         let value = if self.bare { "<value>" } else { "<value>[<axes>]" };
         write!(f, "{} {}{}", self.name, vec![value; self.operands].join(", "), self.tail)?;
         self.attrs.iter().try_for_each(|a| write!(f, "{}<{}>", a.text, format!("{:?}", a.kind).to_lowercase()))
+    }
+}
+
+/// An instruction that many lines and tables share. A clone is another reference to the same one.
+#[derive(Debug, Clone)]
+pub struct Def(Arc<dyn Instruction>);
+
+/// So that tables take an instruction as it is.
+impl<T: Instruction + 'static> From<T> for Def {
+    fn from(def: T) -> Def {
+        Def(Arc::new(def))
+    }
+}
+
+/// The definition of an `op` line, which its file shares.
+impl From<Arc<OpDef>> for Def {
+    fn from(def: Arc<OpDef>) -> Def {
+        Def(def)
+    }
+}
+
+impl Deref for Def {
+    type Target = dyn Instruction;
+    fn deref(&self) -> &Self::Target {
+        &*self.0
+    }
+}
+
+impl PartialEq for Def {
+    fn eq(&self, o: &Def) -> bool {
+        Arc::ptr_eq(&self.0, &o.0) || *self.0 == *o.0
     }
 }
 
