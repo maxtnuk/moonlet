@@ -61,12 +61,14 @@ pub trait Transport {
             return self.recv(&call.between(&[*first, call.device]), x.shape());
         }
         let ReduceOp::Sum = op;
-        let mut sum = x.clone();
+        let mut sum: Option<Tensor> = None;
         for d in rest {
-            let y = self.recv(&call.between(&[*d, *first]), x.shape())?;
-            sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
+            // the sum goes into the memory of what was received, so nothing is copied
+            let mut y = self.recv(&call.between(&[*d, *first]), x.shape())?;
+            y.data_mut().iter_mut().zip(sum.as_ref().unwrap_or(x).data()).for_each(|(b, a)| *b += a);
+            sum = Some(y);
         }
-        let sum = call.format.round(sum)?;
+        let sum = call.format.round(sum.unwrap_or_else(|| x.clone()))?;
         rest.iter().try_for_each(|d| self.send(&call.between(&[*first, *d]), &sum))?;
         Ok(sum)
     }

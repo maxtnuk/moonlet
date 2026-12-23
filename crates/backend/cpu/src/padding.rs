@@ -6,7 +6,7 @@ use std::ops::Range;
 
 pub(crate) fn pad(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
     let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), c.op.number("value")? as f64);
-    let cells = inputs[0].block(&pad_cells(c, inputs[0].shape())?);
+    let cells = inputs[0].part(&pad_cells(c, inputs[0].shape())?);
     y.put(&vec![0; cells.shape().len()], &cells);
     Ok(vec![y])
 }

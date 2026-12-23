@@ -1,5 +1,6 @@
 //! Values in memory.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// A dense array of `f64` in row-major order (C order).
@@ -40,6 +41,12 @@ impl Tensor {
         let mut data = Vec::with_capacity(len * starts.len());
         starts.iter().for_each(|s| data.extend_from_slice(&self.data[*s..s + len]));
         Tensor::new(block.iter().map(|r| r.len()).collect(), data)
+    }
+
+    /// The cells in a block to read: the tensor itself if the block is all of it, and a copy otherwise.
+    pub fn part(&self, block: &[Range<usize>]) -> Cow<'_, Tensor> {
+        let all = block.len() == self.shape.len() && block.iter().zip(&self.shape).all(|(r, n)| *r == (0..*n));
+        if all { Cow::Borrowed(self) } else { Cow::Owned(self.block(block)) }
     }
 
     /// Overwrites the block that starts at `at` with `piece`. Panics if the piece does not fit there.
@@ -94,6 +101,14 @@ mod tests {
         assert!(whole.block(&[0..2, 0..3, 0..4]).same_bits(&whole));
         assert_eq!(whole.block(&[1..1, 0..3, 0..4]).data(), &[] as &[f64]);
         assert_eq!(Tensor::full(vec![], 3.0).block(&[]).data(), [3.0]);
+    }
+
+    #[test]
+    fn a_part_is_copied_only_if_it_is_not_all() {
+        let whole = Tensor::new(vec![2, 3], (0..6).map(|x| x as f64).collect());
+        assert!(matches!(whole.part(&[0..2, 0..3]), Cow::Borrowed(x) if std::ptr::eq(x, &whole)));
+        assert!(matches!(whole.part(&[1..2, 0..3]), Cow::Owned(x) if x.data() == [3.0, 4.0, 5.0]));
+        assert!(matches!(Tensor::full(vec![], 3.0).part(&[]), Cow::Borrowed(_)));
     }
 
     #[test]

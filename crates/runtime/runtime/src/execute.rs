@@ -170,7 +170,7 @@ impl<'a> Ready<'a> {
             Kind::Move { x, .. } => {
                 let x = value(x)?;
                 for (to, block) in moved(self.program, s, self.device)? {
-                    transport.send(&Call { group: &[self.device, to], ..call }, &x.block(&block))?;
+                    transport.send(&Call { group: &[self.device, to], ..call }, &x.part(&block))?;
                 }
                 return Ok(vec![]);
             }
