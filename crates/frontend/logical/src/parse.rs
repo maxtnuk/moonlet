@@ -5,8 +5,11 @@
 
 use crate::decimal::{Decimal, DecimalError};
 use crate::problem::{Problem, MAX_PROBLEMS};
-use crate::reading::*;
-use crate::syntax::*;
+use crate::reading::{blank, letters, need, not, read, separated, short, space, t, yes, Fail, In, Res, Why};
+use crate::syntax::{
+    AxisSize, Bound, Comments, Condition, Dim, DimSize, Elem, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Layers,
+    Named, NamedValue, Params, Pos, Statement, StatementKind, Type, MAX_NAME, RESERVED,
+};
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;

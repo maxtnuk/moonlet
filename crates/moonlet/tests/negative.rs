@@ -1,6 +1,6 @@
 //! Broken lines are rejected, and the error says which file and line, and why.
 
-use moonlet::*;
+use moonlet::{BinaryName, Instr, Name, System};
 use test_case::test_case;
 
 /// The line cannot be read, and the reason contains `why`.

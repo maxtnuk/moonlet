@@ -5,7 +5,7 @@ mod common;
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::verify::verify_system;
-use moonlet::*;
+use moonlet::{DType, System};
 use test_case::test_case;
 
 /// Four neighbouring cells share a scale.

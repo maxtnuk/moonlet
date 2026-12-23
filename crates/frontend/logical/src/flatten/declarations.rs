@@ -1,6 +1,12 @@
 //! What a file declares: axes, types and weights.
 
-use super::*;
+use super::{leaves, map, quoted, Checker, Reported, Res, Scope, Tensor, Val, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use crate::ops;
+use crate::problem::Problem;
+use crate::syntax::{DimSize, Function, Ident, ItemKind, Layers, Pos, StatementKind, Type};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
 
 impl<'a> Checker<'a> {
     /// What can be checked without following calls.

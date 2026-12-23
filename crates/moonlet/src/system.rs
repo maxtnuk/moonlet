@@ -15,7 +15,7 @@ use crate::parse::{alone, head, list, op_def, placed, read, value_name, Fail};
 use crate::rule::Rule;
 use crate::sections::{Head, Section, SystemFile};
 use crate::topology::Topology;
-use crate::types::*;
+use crate::types::{BinaryName, Body, Instr, InstrId, Name, ValueName};
 use crate::verify::{first_program, Levels};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;

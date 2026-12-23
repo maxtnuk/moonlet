@@ -2,7 +2,7 @@
 
 use moonlet::ops::{find, register};
 use moonlet::verify::verify_system;
-use moonlet::*;
+use moonlet::{Attr, Decimal, Name, Op, OpDef, Operand, OperandAxis, System};
 use test_case::test_case;
 
 const HEAD: &str = "\

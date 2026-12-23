@@ -7,7 +7,10 @@ use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Def, Instructi
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::system::Placed;
-use crate::types::*;
+use crate::types::{
+    Axis, BinaryName, Bound, Carry, Cond, Coord, Digit, Hop, Instr, InstrId, InstrRef, Layer, Mark, MarkKind, Name, Operand, OperandAxis,
+    Placement, Range, ReduceGroup, ReduceOp, Rounds, Size, Type, Value, ValueName,
+};
 use std::sync::Arc;
 use winnow::combinator::{alt, cut_err, delimited, eof, opt, peek, preceded, repeat, separated, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};

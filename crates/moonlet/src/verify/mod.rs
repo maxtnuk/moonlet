@@ -19,11 +19,11 @@ pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
-use crate::ops::{runs, Attr, Fate, Kind};
+use crate::ops::Kind;
 use crate::sections::SystemFile;
 use crate::system::{order, Part, Placed, System};
 use crate::topology::Topology;
-use crate::types::*;
+use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;

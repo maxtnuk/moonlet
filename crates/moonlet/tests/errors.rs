@@ -1,6 +1,6 @@
 //! What is wrong can be matched, without a look at the text.
 
-use moonlet::error::*;
+use moonlet::error::{DefinitionError, DTypeError, OpError, ParseReason, TopologyError};
 use moonlet::ops::{AttrKind, Instructions};
 use moonlet::{Instr, OpDef, System, Topology};
 use std::error::Error;

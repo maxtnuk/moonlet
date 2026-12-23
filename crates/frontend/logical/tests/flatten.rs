@@ -1,6 +1,8 @@
 //! What flattening gives: names, layers, axes under another name, and files built without text.
 
-use moonlet_logical::syntax::*;
+use moonlet_logical::syntax::{
+    AxisSize, Comments, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Params, Pos, Statement, StatementKind, Type,
+};
 use moonlet_logical::{flat, flatten, flatten_with, Flat, Options};
 use test_case::test_case;
 

@@ -5,7 +5,7 @@
 use crate::error::ParseReason;
 use crate::parse::{digit, list, name, not, read, text, Res};
 use crate::rule::Rule;
-use crate::types::*;
+use crate::types::{Digit, Name};
 use std::fmt;
 use winnow::prelude::*;
 

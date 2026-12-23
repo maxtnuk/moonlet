@@ -1,6 +1,7 @@
 //! Names, order, and who reads what.
 
-use super::*;
+use super::{Checker, Rule, State};
+use std::collections::HashSet;
 
 impl<'a> Checker<'a> {
     /// F3 · F4 · F5 · F7.

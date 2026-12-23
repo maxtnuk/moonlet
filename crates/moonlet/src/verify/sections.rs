@@ -1,8 +1,14 @@
 //! Rules about several programs in one file (SPEC 3.7). Provisional, like the syntax.
 
-use super::*;
+use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
+use crate::error::TopologyError;
+use crate::ops::Kind;
+use crate::system::Part;
+use crate::topology::Topology;
+use crate::types::Name;
 use crate::sections::Devices;
 use crate::topology::route::Net;
+use std::collections::HashSet;
 
 /// GR1 · GR2 · GR3. The devices of every named program. If one of these rules is broken, the other rules cannot be checked.
 pub(super) fn heads(t: &Topology, parts: &[Part], titles: &[usize], report: &mut SystemReport) -> Vec<Option<Devices>> {

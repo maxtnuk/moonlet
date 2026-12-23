@@ -2,7 +2,7 @@
 
 use super::{Attr, AttrKind, AxisRule, Elems, Op, OpDef, PartialInputs, REST};
 use crate::rule::Rule;
-use crate::types::*;
+use crate::types::{Axis, Operand, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
 
 /// The element type of the results.

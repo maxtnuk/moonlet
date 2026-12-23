@@ -4,7 +4,7 @@
 
 use crate::{Crew, Error, Fingerprint, Machine, MachineError};
 use moonlet::ops::{Instructions, Kind, Party};
-use moonlet::*;
+use moonlet::{ops, Coord, Digit, Instr, InstrRef, Name, Op, OpDef, ParseError, ParseReason, Placed, Type, ValueName};
 use std::fmt::{self, Display};
 use std::sync::Arc;
 

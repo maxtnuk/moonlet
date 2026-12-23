@@ -1,6 +1,6 @@
 //! As much of the topology as verification needs. [`crate::System::levels`] makes it.
 
-use crate::types::*;
+use crate::types::{BinaryName, Digit, Name};
 
 /// The levels of a topology, as the verifier sees them.
 #[derive(Debug, Clone, PartialEq, Eq)]

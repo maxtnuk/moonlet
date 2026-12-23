@@ -1,7 +1,7 @@
 //! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
 
 use moonlet_cost::models::{Basic, Constants, ModelError, Ring};
-use moonlet_cost::*;
+use moonlet_cost::{facts, json, table, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, NoTime, Seconds, Shape, Work};
 use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
 

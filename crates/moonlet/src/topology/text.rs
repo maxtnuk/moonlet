@@ -1,7 +1,8 @@
 //! Reading and canonical output of topology text.
 
-use super::*;
-use crate::error::{ParseError, ParseReason};
+use super::{EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, IndexStart, InsertLine, LevelLine, Link, OverrideLine, Shape, Topology};
+use crate::types::{BinaryName, Name};
+use crate::error::{ParseError, ParseReason, TopologyError};
 use crate::parse::{after, binary_name, list, name, not, num, read, text, Fail, Res, Why};
 use crate::rule::Rule;
 use std::fmt::{self, Display, Formatter};

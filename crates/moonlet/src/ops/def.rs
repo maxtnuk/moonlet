@@ -1,8 +1,9 @@
 //! What a definition consists of, and its text.
 
-use super::*;
-use crate::dtype::Elem;
-use crate::error::ParseReason;
+use super::{known, rules, Attr, AttrKind, Computation, Fate, InParts, Instruction, Instructions, Kind, Muls, Op, Syntax, REST};
+use crate::types::{Name, ReduceGroup, Type};
+use crate::dtype::{DTypes, Elem};
+use crate::error::{DefinitionError, ParseReason};
 use crate::parse::{op_def, read};
 use crate::rule::Rule;
 use crate::verify::{Expected, Stored, Transfer};

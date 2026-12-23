@@ -30,7 +30,7 @@ use crate::error::UnrollError;
 use crate::ops::Kind;
 use crate::sections::{Section, SystemFile};
 use crate::system::{in_block, Placed, Program, System};
-use crate::types::*;
+use crate::types::{Carry, Instr, InstrId, InstrRef, Layer, Name, Rounds, ValueName};
 use std::collections::{HashMap, HashSet};
 
 /// More lines than this are most likely a mistake in the number of rounds.

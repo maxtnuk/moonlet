@@ -2,7 +2,7 @@
 
 use moonlet::sizes::Given;
 use moonlet::verify::verify_system;
-use moonlet::*;
+use moonlet::{Instr, Sizes, System};
 use test_case::test_case;
 
 fn read(lines: &str) -> System {

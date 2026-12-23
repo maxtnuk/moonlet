@@ -1,6 +1,8 @@
 //! Writing a file in canonical form. Text in this form reads and prints back unchanged.
 
-use crate::syntax::*;
+use crate::syntax::{
+    AxisSize, Bound, Comments, Dim, DimSize, Elem, Expr, ExprKind, File, Input, ItemKind, Layers, Named, NamedValue, StatementKind, Type,
+};
 use std::fmt::{self, Display, Formatter};
 
 /// Longer function heads have one input per line.

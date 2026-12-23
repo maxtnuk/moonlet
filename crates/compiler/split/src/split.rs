@@ -2,10 +2,10 @@
 
 use crate::join::joined;
 use crate::layout::Layout;
-use crate::*;
+use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, PlanLine, RunPlan, Step, PLAN, PROGRAM, SYSTEM};
+use moonlet::{ops, Name, Placed, SystemFile};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::{verify_file, Rule};
-use moonlet::*;
 
 /// Splits the text of a system IR into the files of a run folder.
 ///

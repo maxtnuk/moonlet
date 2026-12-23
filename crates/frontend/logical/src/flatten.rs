@@ -12,12 +12,11 @@ mod functions;
 mod regroup;
 mod values;
 
-use crate::flat::*;
-use crate::ops;
+use crate::flat::{Compute, Flat, Site};
+use crate::syntax::{Elem, Expr, ExprKind, File, Function, Ident, Layers, Named, Params, Pos, StatementKind};
 use moonlet::dtype::{self, DTypes, Elem as Stored};
 use moonlet::Name;
 use crate::problem::{near, shape, some, Problem, MAX_PROBLEMS};
-use crate::syntax::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;

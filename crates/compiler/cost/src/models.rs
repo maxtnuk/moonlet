@@ -1,6 +1,6 @@
 //! Two example models. Neither has been compared with measured times.
 
-use crate::*;
+use crate::{CommFacts, ComputeFacts, CostModel, LinkUse, NoTime, Seconds, Shape};
 use std::collections::BTreeMap;
 use thiserror::Error;
 

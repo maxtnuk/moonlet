@@ -3,7 +3,7 @@
 
 use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Computation, Fate, Instruction, Kind, Party, Syntax};
 use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
-use moonlet::*;
+use moonlet::{verify, Digit, Name, Op, OpDef, Placed, System, Type};
 
 /// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
 const LINES: &[(&str, &[&str])] = &[

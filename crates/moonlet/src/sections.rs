@@ -9,7 +9,7 @@ use crate::ops::{self, Instructions, Kind, OpDef};
 use crate::print::list;
 use crate::system::{order, write_file, Part, Program, Reader, System};
 use crate::topology::{ElementId, Topology};
-use crate::types::*;
+use crate::types::{BinaryName, Coord, Digit, InstrRef, Name, ValueName};
 use crate::verify::Levels;
 use std::collections::HashSet;
 use std::fmt;

@@ -1,6 +1,9 @@
 //! What an instruction makes, compared with its rules.
 
-use super::*;
+use super::{join, same_set, transfer, Checker, Expected, Line, Rule, State, Stored, Transfer};
+use crate::ops::{runs, Attr, Fate, Kind};
+use crate::types::{Axis, Name, Type, Value};
+use std::collections::HashSet;
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.

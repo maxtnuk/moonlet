@@ -3,7 +3,9 @@
 //! The address of an element is its numbers from outer to inner, without the single outermost element: `chip[1,3]` = chip 3 of node 1.
 //! Each group has one switch element `sw.<level>[…]`, linked to what is below it (devices, or the switches of the level below).
 
-use super::*;
+use super::{binary, ElementIndex, EndIndex, Endpoint, IndexStart, LevelLine, Link, OverrideLine, Shape, Topology};
+use crate::error::TopologyError;
+use crate::types::{BinaryName, Name};
 use crate::verify::Switch;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

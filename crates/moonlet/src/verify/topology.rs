@@ -1,8 +1,12 @@
 //! Rules that need the topology (SPEC 3.5).
 
-use super::*;
+use super::{join, Checker, Line, Rule};
+use crate::ops::{Attr, Kind};
+use crate::system::Placed;
+use crate::topology::Topology;
+use crate::types::{Axis, BinaryName, Digit, Instr, Name, Placement, ReduceGroup, Size};
 use crate::dtype::Elem;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 impl<'a> Checker<'a> {
     pub(super) fn topology(&mut self, i: usize) {
