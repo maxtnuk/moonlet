@@ -181,3 +181,29 @@ fn connect(at: SocketAddr, deadline: Instant) -> Option<TcpStream> {
 fn say(stream: &TcpStream, kind: Kind, text: &str, deadline: Instant) -> Result<(), Fault> {
     write(stream, &frame(kind, "", text.bytes()), || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const HELLO: &str = "source fnv1a64:00000000000000ff\ndevices 4\ndevice 2\nlistens 127.0.0.1:9\n";
+
+    #[test]
+    fn a_device_introduces_itself() {
+        let h = introduction(HELLO).unwrap();
+        assert_eq!((h.run.source.to_string().as_str(), h.run.devices, h.device), ("fnv1a64:00000000000000ff", 4, 2));
+        assert_eq!(h.listens, "127.0.0.1:9".parse().unwrap());
+    }
+
+    #[test_case("", ""; "nothing")]
+    #[test_case("device 2\n", ""; "a line is missing")]
+    #[test_case("devices 4\ndevice 2", "device 2\ndevices 4"; "another order")]
+    #[test_case("device 2", "device two"; "no number")]
+    #[test_case("devices 4", "devices4"; "no space")]
+    #[test_case("127.0.0.1:9", "127.0.0.1"; "an address without a port")]
+    fn no_introduction(old: &str, new: &str) {
+        let text = if old.is_empty() { new.to_string() } else { HELLO.replace(old, new) };
+        assert!(introduction(&text).is_none());
+    }
+}

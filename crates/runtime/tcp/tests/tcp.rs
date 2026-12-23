@@ -3,7 +3,7 @@
 use moonlet::{InstrRef, ReduceOp};
 use moonlet_runtime::{Call, Format, Tensor, Transport};
 use moonlet_split::Fingerprint;
-use moonlet_tcp::{join, Host, Run, Tcp};
+use moonlet_tcp::{join, Host, Run, Tcp, TcpError};
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
@@ -179,5 +179,17 @@ fn devices_must_agree_on_their_number() {
         (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
     });
     assert_eq!(a.to_string(), "device 1 expects 3 devices, here there are 2");
+    assert_eq!(b.to_string(), format!("the run was stopped by device 0: {a}"));
+}
+
+#[test_case(0; "that of device 0")]
+#[test_case(2; "one more than the last")]
+fn a_number_that_no_other_device_can_have_is_refused(device: usize) {
+    let (h, at) = host();
+    let (a, b) = std::thread::scope(|s| {
+        let one = s.spawn(move || join(at, run(2), device, LIMIT).err().unwrap());
+        (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
+    });
+    assert!(matches!(a, TcpError::Number { device: d, last: 1 } if d == device), "{a}");
     assert_eq!(b.to_string(), format!("the run was stopped by device 0: {a}"));
 }

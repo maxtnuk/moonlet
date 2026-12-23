@@ -211,3 +211,200 @@ pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Res
     stored.run(c, outs.iter(), |_| true)?;
     outs.iter().map(|v| stored.store.read(&stored.views[&v.name])).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::ops::Kind;
+    use moonlet_split::DeviceProgram;
+    use std::cell::RefCell;
+    use test_case::test_case;
+
+    /// A device that writes down what it is asked to do. Every instruction adds its operands and 1.
+    #[derive(Default)]
+    struct Diary {
+        log: RefCell<Vec<String>>,
+        over: Vec<usize>,
+        strided: bool,
+    }
+
+    struct Memory<'a>(&'a Diary, Vec<Vec<f64>>);
+
+    fn names<'a>(views: impl IntoIterator<Item = &'a View>) -> String {
+        views.into_iter().map(|v| format!("#{}", v.buffer.0)).collect::<Vec<_>>().join(" ")
+    }
+
+    impl Memory<'_> {
+        fn log(&self, what: String) {
+            self.0.log.borrow_mut().push(what);
+        }
+        fn cells(&self, x: &View) -> Vec<f64> {
+            x.places().into_iter().map(|p| self.1[x.buffer.0 as usize][p]).collect()
+        }
+        fn set(&mut self, y: &View, cells: &[f64]) {
+            y.places().into_iter().zip(cells).for_each(|(p, v)| self.1[y.buffer.0 as usize][p] = *v);
+        }
+    }
+
+    impl Store for Memory<'_> {
+        fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+            self.1.push(vec![f64::NAN; room.cells]);
+            self.log(format!("make #{}", self.1.len() - 1));
+            Ok(Buffer(self.1.len() as u32 - 1))
+        }
+        fn free(&mut self, buffer: Buffer) {
+            self.log(format!("free #{}", buffer.0));
+        }
+        fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
+            self.log(format!("write {}", names([to])));
+            self.set(to, x.data());
+            Ok(())
+        }
+        fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+            Ok(Tensor::new(from.shape(), self.cells(from)))
+        }
+        fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
+            self.log(format!("copy {} → {}", names([from]), names([to])));
+            self.set(to, &self.cells(from));
+            Ok(())
+        }
+        fn run(&mut self, _: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason> {
+            self.log(format!("run {} → {}", names(inputs), names(outputs)));
+            let x: Vec<_> = inputs.iter().map(|x| self.cells(x)).collect();
+            let y: Vec<_> = (0..outputs[0].cells()).map(|k| 1.0 + x.iter().map(|x| x[k % x.len()]).sum::<f64>()).collect();
+            self.set(&outputs[0], &y);
+            Ok(())
+        }
+        fn over(&self, _: &Compute) -> Vec<usize> {
+            self.0.over.clone()
+        }
+        fn strided(&self, _: &Compute) -> bool {
+            self.0.strided
+        }
+    }
+
+    impl Device for Diary {
+        fn name(&self) -> &str {
+            "diary"
+        }
+        fn supports(&self, _: &Compute) -> Result<(), Reason> {
+            Err("nothing is supported".into())
+        }
+        fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+            Ok(Box::new(Memory(self, vec![])))
+        }
+    }
+
+    fn program(lines: &str) -> DeviceProgram {
+        DeviceProgram::parse("t", &format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n{lines}\n")).unwrap()
+    }
+
+    /// Runs the lines on chip 1 and forgets what nobody reads any more, as a run does. A value that is loaded has the cells 1, 2, 3, …
+    /// Returns what the device was asked after that, and the last value.
+    fn run(device: &Diary, lines: &str) -> (String, Vec<f64>) {
+        let p = program(lines);
+        let mut held = Held::new(device, &p.machine).unwrap();
+        let last = &p.steps.last().unwrap().placed.instr.out.name;
+        let mut log = vec![];
+        for (k, step) in p.steps.iter().enumerate() {
+            let i = &step.placed.instr;
+            let later = |v: &ValueName| p.steps[k + 1..].iter().any(|s| s.reads().contains(&v));
+            if let Kind::Load { .. } = i.op.kind() {
+                let shape = p.machine.local_shape(&i.out.ty).unwrap();
+                let cells = (1..=shape.iter().product()).map(|n: usize| n as f64).collect();
+                held.put(&i.out, Tensor::new(shape, cells)).unwrap();
+                device.log.take();
+                continue;
+            }
+            let Held::Device(s) = &mut held else { panic!("a device with memory of its own") };
+            s.run(&Compute::new(&p, step, 1).unwrap(), i.outs(), |v| !later(v)).unwrap();
+            log.extend(device.log.take());
+            held.retain(|v| later(v) || v == last);
+            let mut freed = device.log.take();
+            freed.sort();
+            log.extend(freed);
+        }
+        (log.join(", "), held.get(last).unwrap().data().to_vec())
+    }
+
+    const X: &str = "  chip:ld1: load x ← ext → x : {a:2, b:3} f64 ^\n";
+
+    /// The device is asked nothing: neither to make a place nor to copy.
+    #[test_case("select x[a, b] axis=b index=1", "{a:2}" => vec![2.0, 5.0]; "select")]
+    #[test_case("rename x[a, b] a→c", "{c:2, b:3}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "rename")]
+    #[test_case("unflatten x[a, b] b→c:3,d:1", "{a:2, c:3, d:1}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "unflatten")]
+    #[test_case("flatten x[a, b] a,b→c", "{c:6}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "flatten")]
+    fn a_result_that_is_a_part_of_the_operand_needs_no_place(op: &str, ty: &str) -> Vec<f64> {
+        let (log, y) = run(&Diary::default(), &format!("{X}  chip:e1: {op} → y : {ty} f64 ^  after(chip:ld1)"));
+        assert_eq!(log, "");
+        y
+    }
+
+    /// `b` is not next to `a` in `y`, so no steps of one size go through both.
+    #[test]
+    fn axes_that_are_put_together_in_another_order_are_copied() {
+        let (log, z) = run(&Diary::default(), &format!("{X}  chip:e1: flatten x[a, b] b,a→c → y : {{c:6}} f64 ^  after(chip:ld1)"));
+        assert_eq!((log.as_str(), z), ("make #1, copy #0 → #1, free #0", vec![1.0, 4.0, 2.0, 5.0, 3.0, 6.0]));
+    }
+
+    #[test_case(false => "make #1, make #2, copy #0 → #2, run #2 → #1, free #2, free #0"; "are copied first")]
+    #[test_case(true => "make #1, run #0 → #1, free #0"; "are read where they are, if the device can")]
+    fn cells_that_are_no_neighbours(strided: bool) -> String {
+        let lines = format!("{X}  chip:e1: select x[a, b] axis=b index=1 → y : {{a:2}} f64 ^  after(chip:ld1)\n  chip:e2: silu y[a] → z : {{a:2}} f64 ^  after(chip:e1)");
+        let (log, z) = run(&Diary { strided, ..Diary::default() }, &lines);
+        assert_eq!(z, [3.0, 6.0]);
+        log
+    }
+
+    const PADDED: &str = "  chip:ld1: load x ← ext → x : {b:2, a:3} f64 ^\n  chip:pd1: pad x axis=a 3→4 value=0 → y : {b:2, a:3▹4{0}} f64 ^  after(chip:ld1)";
+
+    #[test]
+    fn padding_is_written_after_the_cells() {
+        let (log, y) = run(&Diary::default(), PADDED);
+        assert_eq!((log.as_str(), y), ("make #1, copy #0 → #1, write #1, free #0", vec![1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]));
+    }
+
+    #[test_case(false => "make #2, make #3, copy #1 → #3, make #4, run #3 → #4, copy #4 → #2, free #3, free #4, write #2, free #1"; "through copies")]
+    #[test_case(true => "make #2, run #1 → #2, write #2, free #1"; "directly")]
+    fn a_result_with_padding_is_made(strided: bool) -> String {
+        let (log, z) = run(&Diary { strided, ..Diary::default() }, &format!("{PADDED}\n  chip:e1: silu y[b, a] → z : {{b:2, a:3▹4{{0}}}} f64 ^  after(chip:pd1)"));
+        assert_eq!(z, [2.0, 3.0, 4.0, 0.0, 5.0, 6.0, 7.0, 0.0]);
+        log.split_once("free #0, ").unwrap().1.to_string()
+    }
+
+    /// Chip 1 has only padding.
+    #[test]
+    fn a_device_is_not_asked_to_make_nothing() {
+        let ty = "{a:1▹2{0}/chip} f64";
+        let (log, y) = run(&Diary::default(), &format!("  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[a/chip] → y : {ty}  after(chip:ld1)"));
+        assert_eq!((log.as_str(), y), ("make #1, write #1, free #0", vec![0.0]));
+    }
+
+    const V: &str = "  chip:ld1: load x ← ext → x : {a:2} f64 ^\n";
+
+    #[test_case(0, "  chip:e1: silu x[a] → y : {a:2} f64 ^  after(chip:ld1)" => "run #0 → #0"; "that nobody reads again")]
+    #[test_case(0, "  chip:e1: silu x[a] → y : {a:2} f64 ^  after(chip:ld1)\n  chip:e2: add x[a], y[a] → z : {a:2} f64 ^  after(chip:ld1, chip:e1)" => "make #1, run #0 → #1, run #0 #1 → #0, free #1"; "but not of one that is read later")]
+    #[test_case(0, "  chip:e1: rename x[a] a→b → r : {b:2} f64 ^  after(chip:ld1)\n  chip:e2: silu x[a] → y : {a:2} f64 ^  after(chip:ld1)\n  chip:e3: silu r[b] → z : {b:2} f64 ^  after(chip:e1)" => "make #1, run #0 → #1, free #1, run #0 → #0"; "but not of one that has another name too")]
+    #[test_case(0, "  chip:e1: add x[a], x[a] → y : {a:2} f64 ^  after(chip:ld1)" => "run #0 #0 → #0"; "that is read twice at once")]
+    #[test_case(0, "  chip:e1: convert x[a] → y : {a:2} bf16 ^  after(chip:ld1)" => "make #1, run #0 → #1, free #0"; "but not of one of another element type")]
+    #[test_case(0, "  chip:e1: sumsq x[a] over=a → y : {} f64 ^  after(chip:ld1)" => "make #1, run #0 → #1, free #0"; "but not of one of another shape")]
+    #[test_case(1, "  chip:e1: silu x[a] → y : {a:2} f64 ^  after(chip:ld1)" => "make #1, run #0 → #1, free #0"; "but not of one that is not there")]
+    fn a_result_takes_the_place_of_an_operand(over: usize, lines: &str) -> String {
+        run(&Diary { over: vec![over], strided: true, ..Diary::default() }, &format!("{V}{lines}")).0
+    }
+
+    #[test]
+    fn a_device_need_not_support_what_is_only_a_move() {
+        let p = program(&format!("{V}  chip:e1: rename x[a] a→b → r : {{b:2}} f64 ^  after(chip:ld1)\n  chip:e2: silu x[a] → y : {{a:2}} f64 ^  after(chip:ld1)"));
+        let asked = |k: usize| supports(&Diary::default(), &Compute::new(&p, &p.steps[k], 0).unwrap());
+        assert!(asked(1).is_ok());
+        assert_eq!(asked(2).unwrap_err().to_string(), "nothing is supported");
+    }
+
+    #[test]
+    fn one_instruction_alone() {
+        let p = program(&format!("{V}  chip:e1: silu x[a] → y : {{a:2}} f64 ^  after(chip:ld1)"));
+        let made = once(&Diary::default(), &Compute::new(&p, &p.steps[1], 0).unwrap(), vec![Tensor::new(vec![2], vec![5.0, 7.0])]).unwrap();
+        assert_eq!(made, [Tensor::new(vec![2], vec![6.0, 8.0])]);
+    }
+}

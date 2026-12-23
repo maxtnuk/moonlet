@@ -165,3 +165,30 @@ pub fn trim_cells(c: &Compute, axis: &Name, local: &[usize]) -> Vec<Range<usize>
     });
     keep.collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Buffer;
+    use test_case::test_case;
+
+    /// The axis `b`, which begins at cell 6 of the whole axis, as `c` and `d` with these sizes, which begin at `start`.
+    #[test_case(6, [2, 3] => Some(vec![(4, 30), (2, 15), (3, 5), (5, 1)]); "the same cells")]
+    #[test_case(0, [2, 3] => None; "cells that begin elsewhere")]
+    #[test_case(6, [2, 2] => None; "fewer cells")]
+    #[test_case(6, [6, 6] => None; "more cells")]
+    fn an_axis_as_several(start: usize, sizes: [usize; 2]) -> Option<Vec<(usize, usize)>> {
+        let name = |n: &str| Name::new(n).unwrap();
+        let view = |axes: &[(&str, usize)]| View::whole(Buffer(0), axes.iter().map(|(n, size)| (name(n), *size)));
+        let x = view(&[("a", 4), ("b", 6), ("e", 5)]);
+        let other = view(&[("d", sizes[1]), ("c", sizes[0])]);
+        match apart(&x, &name("b"), 6, &[&name("c"), &name("d")], start, &other) {
+            Ok(y) => Some(y.axes.iter().map(|a| (a.size, a.step)).collect()),
+            Err(Error::Regrouped { axis }) => {
+                assert_eq!(axis, name("b"));
+                None
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
