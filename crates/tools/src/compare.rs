@@ -41,7 +41,7 @@ impl Rounding {
     /// for `bf16`. Whole numbers have to be equal. An instruction that rounds nothing ([`exact`](moonlet::ops::Instruction::exact))
     /// does not count, whatever type it moves.
     fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
-        let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| &d.program.steps).map(|s| &s.placed.instr);
+        let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| d.program.instrs());
         let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !i.op.def().exact());
         let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
             Precision::Digits(n) => Some(n.min(DOUBLE)),

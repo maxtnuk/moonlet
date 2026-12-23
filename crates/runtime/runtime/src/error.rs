@@ -27,6 +27,11 @@ pub enum Error {
     /// An instruction failed during a run. The reason is what the backend or the transport gave, or an error of this crate.
     #[error("{line}: {reason}")]
     Line { line: InstrRef, reason: Reason },
+    #[error("a loop without lines")]
+    NoRounds,
+    /// A line inside of a loop failed. `round` begins at 0.
+    #[error("in round {round} of {name}: {line}: {reason}")]
+    Round { name: Name, round: usize, line: Box<InstrRef>, reason: Reason },
     /// A [`Watch`](crate::Watch) stopped the run.
     #[error(transparent)]
     Watch(Reason),

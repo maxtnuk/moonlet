@@ -135,7 +135,7 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-이런 파일은 손으로 적고 검사할 수 있다. `moonlet compile` 은 아직 적어 주지 않고, 아직 돌릴 수도 없다. 규칙은 [SPEC 1.7](../../SPEC.md#17-loops-provisional) 에 있다.
+이런 파일은 손으로 적고 검사할 수 있다. `moonlet run`, `compare`, `time` 은 차례를 하나씩 돈다 ([더 보기](running.md#조각을-도는-반복)). `moonlet compile` 은 아직 적어 주지 않는다. 규칙은 [SPEC 1.7](../../SPEC.md#17-loops-provisional) 에 있다.
 
 ### 찾지 못하는 것
 

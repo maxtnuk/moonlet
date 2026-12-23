@@ -1,6 +1,6 @@
 //! The interface for kinds of devices with memory of their own.
 
-use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, Error, Exchange, Reason, Tensor};
+use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, Error, Exchange, Format, Reason, Tensor};
 use moonlet::{DType, Name, Op, Type};
 use std::ops::Range;
 
@@ -103,6 +103,13 @@ pub trait Store {
         self.write(to, &x)
     }
 
+    /// Adds the cells of `from` to those of `to`, which has the same shape, and rounds every sum to the element type `format`. A loop adds the parts of
+    /// a sum with this, one round after the other. Without an implementation they go through the host.
+    fn add(&mut self, from: &View, to: &View, format: &Format) -> Result<(), Reason> {
+        let sum = sum(self.read(to)?, &self.read(from)?, format)?;
+        self.write(to, &sum)
+    }
+
     /// The operands, by number, whose place the first result can take: [`Store::run`] can write a cell of the result where the same cell of
     /// that operand is, because it does not read that one again. So `add` can say `[0, 1]`, and `matmul` none.
     ///
@@ -115,6 +122,12 @@ pub trait Store {
     fn strided(&self, _: &Compute) -> bool {
         false
     }
+}
+
+/// `a + b` for every cell, rounded once.
+pub(crate) fn sum(mut a: Tensor, b: &Tensor, format: &Format) -> Result<Tensor, CodecError> {
+    a.data_mut().iter_mut().zip(b.data()).for_each(|(a, b)| *a += b);
+    format.round(a)
 }
 
 /// A place in the memory of a [`Store`], which gives it its number.

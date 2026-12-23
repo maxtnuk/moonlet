@@ -3,7 +3,7 @@
 use crate::backend::format;
 use crate::{block, Device, Block, Call, Error, OpTable, Reason, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
-use moonlet_split::{DeviceProgram, Values};
+use moonlet_split::{DeviceProgram, Machine, Values};
 use std::sync::LazyLock;
 
 /// How a collective instruction is executed: what every device sends and receives.
@@ -27,19 +27,22 @@ pub struct Meeting<'a> {
     /// The type of the result, or of the first one.
     pub out: &'a Type,
     program: &'a DeviceProgram,
+    /// That of the program, or during a round of a loop.
+    machine: &'a Machine,
 }
 
 impl<'a> Meeting<'a> {
-    pub(crate) fn new(program: &'a DeviceProgram, values: &Values<'a>, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
+    pub(crate) fn new(program: &'a DeviceProgram, machine: &'a Machine, values: &Values<'a>, i: &'a Instr, call: (&'a InstrRef, &'a [usize], usize), backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
         let made = |v: &ValueName| values.get(v).map(|v| &v.ty).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
         let format = format(backend, inputs.first().ok_or(Error::NothingRead)?)?;
-        Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program })
+        let (id, group, device) = call;
+        Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program, machine })
     }
 
     /// The block of a whole value that member `k` of the group holds, padding included.
     pub fn block(&self, ty: &Type, k: usize) -> Result<Block, Error> {
-        Ok(block(&self.program.machine, ty, self.program.local(self.call.group[k])?)?)
+        Ok(block(self.machine, ty, self.program.local(self.call.group[k])?)?)
     }
 
     /// The position of an axis in the result.
@@ -85,5 +88,25 @@ pub fn standard_exchange(op: &Op) -> Result<&'static dyn Exchange, Error> {
     match STANDARD.get(op) {
         Ok(e) => Ok(&**e),
         Err(_) => Err(Error::NoExchange),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Kernels;
+    use moonlet::Name;
+    use test_case::test_case;
+
+    /// In round 1 of 2, chip 1 has the last quarter of an axis that the chips have halves of.
+    #[test_case("{t:8/(chip·i)} f64" => vec![2..4, 6..8]; "pieces of what each one has")]
+    #[test_case("{t:8/i} f64 ^chip" => vec![4..8, 4..8]; "the same piece")]
+    fn blocks_in_a_round(ty: &str) -> Vec<std::ops::Range<usize>> {
+        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvswitch:ar1: all_reduce x group=chip op=sum → y : {t:8/chip} f64\n";
+        let p = DeviceProgram::parse("test", text).unwrap();
+        let (machine, backend, values) = (p.machine.in_round(&Name::new("i").unwrap(), 2, 1), Kernels::new("test"), p.values());
+        let id = p.steps[1].id();
+        let m = Meeting::new(&p, &machine, &values, &p.steps[1].placed.instr, (&id, &[0, 1], 0), &backend).unwrap();
+        (0..2).map(|k| m.block(&ty.parse().unwrap(), k).unwrap()[0].clone()).collect()
     }
 }

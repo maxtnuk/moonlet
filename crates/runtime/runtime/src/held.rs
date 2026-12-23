@@ -1,8 +1,8 @@
 //! The values that a device has during a run.
 
 use crate::moves::{moves, operand, Move};
-use crate::store::{Buffer, Device, Room, Store, View};
-use crate::{fill_value, Backend, Compute, Error, Reason, Tensor};
+use crate::store::{sum, Buffer, Device, Room, Store, View};
+use crate::{fill_value, Backend, Block, Compute, Error, Format, Reason, Tensor};
 use moonlet::{Name, Type, Value, ValueName};
 use moonlet_split::Machine;
 use std::collections::HashMap;
@@ -14,10 +14,10 @@ pub(crate) enum Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    pub fn new(device: &'a dyn Device, machine: &'a Machine) -> Result<Held<'a>, Reason> {
+    pub fn new(device: &'a dyn Device) -> Result<Held<'a>, Reason> {
         Ok(match device.backend() {
             Some(b) => Held::Host(b, HashMap::new()),
-            None => Held::Device(Stored { store: device.open()?, machine, views: HashMap::new() }),
+            None => Held::Device(Stored { store: device.open()?, views: HashMap::new(), aimed: HashMap::new() }),
         })
     }
 
@@ -31,11 +31,11 @@ impl<'a> Held<'a> {
     }
 
     /// `x` has the shape of the local piece.
-    pub fn put(&mut self, v: &'a Value, x: Tensor) -> Result<(), Reason> {
+    pub fn put(&mut self, v: &'a Value, x: Tensor, machine: &Machine) -> Result<(), Reason> {
         match self {
             Held::Host(_, all) => drop(all.insert(&v.name, x)),
             Held::Device(s) => {
-                let y = s.make(&v.ty)?;
+                let y = s.place(v, machine)?;
                 s.store.write(&y, &x)?;
                 s.views.insert(&v.name, y);
             }
@@ -45,10 +45,24 @@ impl<'a> Held<'a> {
 
     /// Forgets all values but some.
     pub fn retain(&mut self, keep: impl Fn(&ValueName) -> bool) {
+        self.turn(&[], keep).expect("no value is needed");
+    }
+
+    /// Forgets all values but some, and then the first value of every pair is what the second one was before. Copies nothing.
+    pub fn turn(&mut self, pairs: &[(&'a ValueName, &ValueName)], keep: impl Fn(&ValueName) -> bool) -> Result<(), Error> {
+        fn old<X: Clone>(all: &HashMap<&ValueName, X>, v: &ValueName) -> Result<X, Error> {
+            all.get(v).cloned().ok_or_else(|| Error::NotHere { value: v.clone() })
+        }
         match self {
-            Held::Host(_, all) => all.retain(|v, _| keep(v)),
+            Held::Host(_, all) => {
+                let new = pairs.iter().map(|(v, from)| Ok((*v, old(all, from)?))).collect::<Result<Vec<_>, Error>>()?;
+                all.retain(|v, _| keep(v));
+                all.extend(new);
+            }
             Held::Device(Stored { store, views, .. }) => {
+                let new = pairs.iter().map(|(v, from)| Ok((*v, old(views, from)?))).collect::<Result<Vec<_>, Error>>()?;
                 let dead: Vec<_> = views.extract_if(|v, _| !keep(v)).map(|(_, x)| x.buffer).collect();
+                views.extend(new);
                 for (k, b) in dead.iter().enumerate() {
                     // several values can look at one place
                     if !dead[..k].contains(b) && views.values().all(|x| x.buffer != *b) {
@@ -57,21 +71,88 @@ impl<'a> Held<'a> {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Finds the place for a result that the rounds of a loop make together.
+    pub fn begin(&mut self, v: &'a Value, machine: &Machine) -> Result<(), Reason> {
+        match self {
+            Held::Host(_, all) => drop(all.insert(&v.name, Tensor::full(machine.local_shape(&v.ty)?, 0.0))),
+            Held::Device(s) => {
+                let y = s.place(v, machine)?;
+                s.views.insert(&v.name, y);
+            }
+        }
+        Ok(())
+    }
+
+    /// The line that makes `v` next writes it to these cells of `whole`, if the device has memory of its own. Only if both have the same
+    /// element type and are in the same memory.
+    pub fn aim(&mut self, v: &'a ValueName, whole: &ValueName, cells: &Block) -> Result<(), Error> {
+        if let Held::Device(s) = self {
+            let y = s.views.get(whole).ok_or_else(|| Error::NotHere { value: whole.clone() })?.part(cells);
+            s.aimed.insert(v, y);
+        }
+        Ok(())
+    }
+
+    /// Brings `v` to these cells of `whole`, if it is not there already.
+    pub fn join(&mut self, v: &ValueName, whole: &ValueName, cells: &Block) -> Result<(), Reason> {
+        let none = |v: &ValueName| Error::NotHere { value: v.clone() };
+        match self {
+            Held::Host(_, all) => {
+                let x = all.get(v).ok_or_else(|| none(v))?.clone();
+                let at: Vec<_> = cells.iter().map(|r| r.start).collect();
+                all.get_mut(whole).ok_or_else(|| none(whole))?.put(&at, &x);
+            }
+            Held::Device(s) => {
+                // it does not wait for a line that has not made it
+                s.aimed.remove(v);
+                let (from, to) = (s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?.part(cells));
+                if *from != to {
+                    s.store.copy(from, &to)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds `v` to `whole`, which has the same shape and the element type `format`.
+    pub fn add(&mut self, v: &ValueName, whole: &ValueName, format: &Format) -> Result<(), Reason> {
+        let none = |v: &ValueName| Error::NotHere { value: v.clone() };
+        match self {
+            Held::Host(_, all) => {
+                let x = all.get(v).ok_or_else(|| none(v))?.clone();
+                let y = all.get_mut(whole).ok_or_else(|| none(whole))?;
+                *y = sum(std::mem::replace(y, Tensor::new(vec![0], vec![])), &x, format)?;
+            }
+            Held::Device(s) => s.store.add(s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?, format)?,
+        }
+        Ok(())
     }
 }
 
 /// Values in the memory of the device. Several can look at the same place, because no cell of a value changes as long as somebody can read it.
 pub(crate) struct Stored<'a> {
     store: Box<dyn Store + 'a>,
-    machine: &'a Machine,
     views: HashMap<&'a ValueName, View>,
+    /// Where the line that makes a value has to write it, see [`Held::aim`].
+    aimed: HashMap<&'a ValueName, View>,
 }
 
 impl<'a> Stored<'a> {
-    fn make(&mut self, ty: &Type) -> Result<View, Reason> {
-        let y = whole(self.machine, ty)?;
+    fn make(&mut self, ty: &Type, machine: &Machine) -> Result<View, Reason> {
+        let y = whole(machine, ty)?;
         let buffer = self.store.make(&room(y.cells(), ty))?;
         Ok(View { buffer, ..y })
+    }
+
+    /// The place of a result: a new one, if it is not to be written to a certain one.
+    fn place(&mut self, v: &Value, machine: &Machine) -> Result<View, Reason> {
+        match self.aimed.remove(&v.name) {
+            Some(y) => Ok(y),
+            None => self.make(&v.ty, machine),
+        }
     }
 
     /// Executes one instruction. `outs` are its results, and `done` says whether nobody needs a value after it.
@@ -80,7 +161,8 @@ impl<'a> Stored<'a> {
         let mut outs = outs.peekable();
         let mut made = vec![];
         let first = outs.peek().ok_or(Error::Results { found: 0, expected: 1 })?;
-        let y = whole(self.machine, &first.ty)?;
+        let aimed = self.aimed.contains_key(&first.name);
+        let y = self.aimed.get(&first.name).cloned().map_or_else(|| whole(c.machine, &first.ty), Ok)?;
         match moves(c, &held[0], &y)? {
             // the result is nothing but cells of the operand
             Some(Move { from, to }) if to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, &from) => {
@@ -88,16 +170,16 @@ impl<'a> Stored<'a> {
                 return Ok(());
             }
             Some(Move { from, to }) => {
-                let y = self.make(&first.ty)?;
+                let y = self.place(first, c.machine)?;
                 self.store.copy(&from, &View { buffer: y.buffer, ..to })?;
                 made.push((*first, y));
             }
             None => {
-                let mut over = self.over(c, &held, &y, done)?;
+                let mut over = if aimed { None } else { self.over(c, &held, &y, done)? };
                 for v in outs {
                     made.push((v, match over.take() {
                         Some(y) => y,
-                        None => self.make(&v.ty)?,
+                        None => self.place(v, c.machine)?,
                     }));
                 }
                 self.compute(c, &held, &made)?;
@@ -211,9 +293,9 @@ pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
 pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
     let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
     let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
-    let mut stored = Stored { store: device.open()?, machine: c.machine, views: HashMap::new() };
+    let mut stored = Stored { store: device.open()?, views: HashMap::new(), aimed: HashMap::new() };
     for (v, x) in c.inputs.iter().zip(inputs) {
-        let y = stored.make(&v.ty)?;
+        let y = stored.make(&v.ty, c.machine)?;
         stored.store.write(&y, &x)?;
         stored.views.insert(&v.name, y);
     }
@@ -237,6 +319,9 @@ mod tests {
         over: Vec<usize>,
         strided: bool,
         memories: Vec<Name>,
+        able: bool,
+        /// Whether reading is written down too.
+        reads: bool,
     }
 
     struct Memory<'a>(&'a Diary, Vec<Vec<f64>>);
@@ -273,6 +358,9 @@ mod tests {
             Ok(())
         }
         fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+            if self.0.reads {
+                self.log(format!("read {}", names([from])));
+            }
             Ok(Tensor::new(from.shape(), self.cells(from)))
         }
         fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
@@ -300,7 +388,7 @@ mod tests {
             "diary"
         }
         fn supports(&self, _: &Compute) -> Result<(), Reason> {
-            Err("nothing is supported".into())
+            if self.able { Ok(()) } else { Err("nothing is supported".into()) }
         }
         fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
             Ok(Box::new(Memory(self, vec![])))
@@ -318,7 +406,7 @@ mod tests {
     /// Returns what the device was asked after that, and the last value.
     fn run(device: &Diary, lines: &str) -> (String, Vec<f64>) {
         let p = program(lines);
-        let mut held = Held::new(device, &p.machine).unwrap();
+        let mut held = Held::new(device).unwrap();
         let last = &p.steps.last().unwrap().placed.instr.out.name;
         let mut log = vec![];
         for (k, step) in p.steps.iter().enumerate() {
@@ -327,7 +415,7 @@ mod tests {
             if let Kind::Load { .. } = i.op.kind() {
                 let shape = p.machine.local_shape(&i.out.ty).unwrap();
                 let cells = (1..=shape.iter().product()).map(|n: usize| n as f64).collect();
-                held.put(&i.out, Tensor::new(shape, cells)).unwrap();
+                held.put(&i.out, Tensor::new(shape, cells), &p.machine).unwrap();
                 device.log.take();
                 continue;
             }
@@ -462,6 +550,112 @@ mod tests {
         // the line that makes it, and the one that reads it
         assert!(refused.is_empty() || refused.len() == 2);
         refused.first().map(|r| r.reason.to_string())
+    }
+
+    /// Runs a whole program with loops: what the device is asked after the values are loaded, and what is returned. `x` has the cells 1, 2, 3, …
+    fn whole_run(device: &Diary, shape: &[usize], lines: &str) -> (String, Vec<f64>) {
+        let dir = std::env::temp_dir().join(format!("moonlet-held-{}-{:?}", std::process::id(), std::thread::current().id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let x = Tensor::new(shape.to_vec(), (1..=shape.iter().product()).map(|n: usize| n as f64).collect());
+        crate::npy::write(&dir.join("x.npy"), &x, &Format::f64()).unwrap();
+        let p = program(lines);
+        let y = crate::prepare(&p, 1, device, &dir).unwrap().run(&mut Alone).unwrap().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let log = device.log.take().join(", ");
+        // without loading, and reading what is returned
+        let log = log.strip_prefix("make #0, write #0, ").unwrap();
+        (log.rsplit_once(", read #").map_or(log, |l| l.0).to_string(), y.data().to_vec())
+    }
+
+    struct Alone;
+
+    impl crate::Transport for Alone {
+        fn send(&mut self, _: &crate::Call, _: &Tensor) -> Result<(), Reason> {
+            unreachable!()
+        }
+        fn recv(&mut self, _: &crate::Call, _: &[usize]) -> Result<Tensor, Reason> {
+            unreachable!()
+        }
+        fn stop(&mut self, _: &str) {}
+    }
+
+    const LOADED: &str = "  chip:ld1: load x ← ext → x : {a:4} f64 ^\n";
+
+    /// Every instruction of the device adds 1. The place of the result is made once, and a piece is written there and not copied. What a round makes for
+    /// itself is freed before the next one.
+    #[test_case("loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/i] → p : {a:4/i} f64 ^chip
+    yield p" => ("make #1, run #0 → #1, run #0 → #1, free #0".into(), vec![2.0, 3.0, 4.0, 5.0]); "pieces")]
+    #[test_case("loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/i] → q : {a:4/i} f64 ^chip
+    chip:e2: silu q[a/i] → p : {a:4/i} f64 ^chip  after(chip:e1)
+    yield p" => ("make #1, make #2, run #0 → #2, run #2 → #1, free #2, make #3, run #0 → #3, run #3 → #1, free #3, free #0".into(), vec![3.0, 4.0, 5.0, 6.0]); "a value of the round")]
+    #[test_case("loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: rename x[a/i] a→b → q : {b:4/i} f64 ^chip
+    chip:e2: rename q[b/i] b→a → p : {a:4/i} f64 ^chip  after(chip:e1)
+    yield p" => ("make #1, copy #0 → #1, copy #0 → #1, free #0".into(), vec![1.0, 2.0, 3.0, 4.0]); "a piece that is not computed is copied once")]
+    #[test_case("loop i:2 → y.p : {} f64 ^  after(chip:ld1)
+    chip:e1: sumsq x[a/i] over=a → p : {} f64 ^chip +i
+    yield p
+  chip:e2: silu y.p[] → y : {} f64 ^  after(chip:lp1)" => ("make #1, run #0 → #1, make #2, run #0 → #2, read #1, read #2, write #1, free #2, free #0, make #3, run #1 → #3, free #1".into(), vec![7.0]); "the first part of a sum is written in its place")]
+    #[test_case("loop i:3 carry s=x → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: silu s[a] → n : {a:4} f64 ^
+    yield n" => ("make #1, run #0 → #1, free #0, make #2, run #1 → #2, free #1, make #3, run #2 → #3, free #2".into(), vec![4.0, 5.0, 6.0, 7.0]); "what is carried is not copied")]
+    #[test_case("loop i:2 carry s=x → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: add s[a], x[a] → n : {a:4} f64 ^
+    yield n" => ("make #1, run #0 #0 → #1, make #2, run #1 #0 → #2, free #1, free #0".into(), vec![5.0, 8.0, 11.0, 14.0]); "a first value that every round reads stays")]
+    #[test_case("loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:lp2: loop j:2 → p : {a:4/i} f64 ^chip
+      chip:e1: silu x[a/(i·j)] → q : {a:4/(i·j)} f64 ^chip
+      yield q
+    yield p" => ("make #1, run #0 → #1, run #0 → #1, run #0 → #1, run #0 → #1, free #0".into(), vec![2.0, 3.0, 4.0, 5.0]); "a piece of a piece")]
+    fn a_loop(lines: &str) -> (String, Vec<f64>) {
+        whole_run(&Diary { able: true, strided: true, reads: true, ..Diary::default() }, &[4], &format!("{LOADED}  chip:lp1: {lines}\n  return y"))
+    }
+
+    /// A device that can write a result over its operand. It must not do that to a value that the next round reads, and a piece goes to its place.
+    #[test_case(1, "loop i:2 carry s=x → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: add s[a], x[a] → n : {a:4} f64 ^
+    yield n" => ("make #1, run #0 #0 → #1, make #2, run #1 #0 → #2, free #1, free #0".into(), vec![5.0, 8.0, 11.0, 14.0]); "a value from outside")]
+    #[test_case(0, "loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: silu x[a/i] → q : {a:4/i} f64 ^chip
+    chip:e2: silu q[a/i] → p : {a:4/i} f64 ^chip  after(chip:e1)
+    yield p" => ("make #1, make #2, run #0 → #2, run #2 → #1, free #2, make #3, run #0 → #3, run #3 → #1, free #3, free #0".into(), vec![3.0, 4.0, 5.0, 6.0]); "a piece")]
+    fn a_loop_and_places_of_operands(over: usize, lines: &str) -> (String, Vec<f64>) {
+        whole_run(&Diary { able: true, strided: true, over: vec![over], ..Diary::default() }, &[4], &format!("{LOADED}  chip:lp1: {lines}\n  return y"))
+    }
+
+    /// `p` is in both loops. In the first one it is a part of `x`, so no line has written it to the place that it was to be written to. The second
+    /// loop must not write its own `p` there.
+    #[test]
+    fn a_name_that_another_loop_has_used() {
+        let lines = "  chip:lp1: loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
+    chip:e1: copy x[a/i] → p : {a:4/i} f64 ^chip
+    yield p
+  chip:lp2: loop i:2 → z : {a:4} f64 ^  after(chip:lp1)
+    chip:e1: silu y[a/i] → p : {a:4/i} f64 ^chip
+    chip:e2: silu p[a/i] → q : {a:4/i} f64 ^chip  after(chip:e1)
+    yield q
+  return z";
+        assert_eq!(whole_run(&Diary { able: true, strided: true, ..Diary::default() }, &[4], &format!("{LOADED}{lines}")).1, [3.0, 4.0, 5.0, 6.0]);
+    }
+
+    /// The two values change places in every round, also when an instruction could write over its operand.
+    #[test_case(vec![] => "make #1, run #0 → #1, make #2, run #1 → #2, free #1, make #3, run #0 →…"; "in new places")]
+    #[test_case(vec![0] => "make #1, run #0 → #1, run #1 → #1, run #0 →…"; "in the places of the operands")]
+    fn two_values_are_carried(over: Vec<usize>) -> String {
+        let lines = "  chip:e0: silu x[a] → z : {a:4} f64 ^  after(chip:ld1)
+  chip:lp1: loop i:1 carry s=x, t=z → u : {a:4} f64 ^, v : {a:4} f64 ^  after(chip:ld1, chip:e0)
+    chip:e1: silu t[a] → m : {a:4} f64 ^
+    chip:e2: silu s[a] → n : {a:4} f64 ^
+    yield m, n";
+        let device = Diary { able: true, strided: true, over, ..Diary::default() };
+        let run = |loop_: &str, y: &str| whole_run(&device, &[4], &format!("{LOADED}{}\n  return {y}", lines.replace("i:1", loop_)));
+        // x = 1, 2, … and z = x + 1: after three rounds, u comes from z and v from x
+        assert_eq!(run("i:3", "u").1, [5.0, 6.0, 7.0, 8.0]);
+        assert_eq!(run("i:3", "v").1, [4.0, 5.0, 6.0, 7.0]);
+        // what is freed at the end has no order
+        run("i:1", "u").0.trim_end_matches(|c: char| c.is_ascii_digit() || ", fre#".contains(c)).to_string() + "…"
     }
 
     /// Has no memory of its own.

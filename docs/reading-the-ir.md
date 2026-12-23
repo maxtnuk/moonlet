@@ -135,7 +135,7 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-Such a file can be written by hand and checked. `moonlet compile` does not write one yet, and it cannot be run yet. The rules are in [SPEC 1.7](../SPEC.md#17-loops-provisional).
+Such a file can be written by hand and checked. `moonlet run`, `compare` and `time` do the rounds one after the other ([more](running.md#loops-over-pieces)). `moonlet compile` does not write one yet. The rules are in [SPEC 1.7](../SPEC.md#17-loops-provisional).
 
 ### What it does not find
 

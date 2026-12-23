@@ -500,7 +500,9 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 **Rounding.** An instruction that is divided can round once more than the undivided one: every partial sum has an element type, so it is rounded, and `all_reduce` adds the rounded sums in `f64` and rounds the whole. The two results can differ in their last digits, with `f64` as with `bf16`.
 
-**What is executed today.** `moonlet compile` writes the element types of the model; an input that has none there is `f32`. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`).
+**What is executed today.** A loop over layers is not executed as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+
+A loop that goes through pieces cannot be written out so. `moonlet split` leaves it as it is, with all that is inside of it (`SystemFile::unroll_layers`): it is one instruction of a device program, with its body. Then `moonlet run`, `compare` and `time` do the lines of the body once for every round. `moonlet build` and `moonlet-cost` refuse it.
 
 ### 3.9 Loops (provisional)
 

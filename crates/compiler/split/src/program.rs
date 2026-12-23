@@ -228,8 +228,9 @@ impl DeviceProgram {
     fn local_group<'a>(&self, i: &Instr, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
         let (m, op) = (&self.machine, &i.op);
         let c = match op.kind() {
-            Kind::Load { .. } | Kind::Compute(_) => return Ok(None),
-            Kind::Move { .. } | Kind::Loop { .. } => return Err(unsupported("not supported yet", op)),
+            // the lines inside of a loop have groups of their own
+            Kind::Load { .. } | Kind::Compute(_) | Kind::Loop { .. } => return Ok(None),
+            Kind::Move { .. } => return Err(unsupported("not supported yet", op)),
             Kind::Send { hops, .. } => {
                 let (from, to) = m.ends(hops, device)?.ok_or_else(|| Error::NotAnEnd { device, line: op.to_string() })?;
                 return Ok(Some(vec![from, to]));

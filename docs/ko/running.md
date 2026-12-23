@@ -124,6 +124,17 @@ note: ordinary memory stands for scratch: the values are right, but sizes are no
 
 값은 맞지만 크기를 지키는지는 보지 않고, 시간은 실제가 아니라는 뜻이다. [직접 만든 장치 프로그램](extending.md#backend-가-제-메모리를-가질-때) 은 메모리를 정말 여럿 가질 수 있다.
 
+## 조각을 도는 반복
+
+[값을 조각씩 차례로 도는](reading-the-ir.md#조각씩-차례로) 반복은 장치 프로그램의 한 줄이고, 몸의 줄들이 그 아래에 있다. 장치는 그 줄들을 차례마다 한 번씩 한다.
+
+- **읽는 조각** `x[tok/i]` 은 다른 메모리로 갈 때만 베낀다. 차례들이 함께 만드는 결과의 자리는 시작할 때 한 번 잡고, 조각을 만드는 줄이 할 수 있으면 그 자리에 바로 쓴다.
+- **합** `+i` 는 차례마다 반올림한다. 그래서 반복 없이 더한 것과 끝자리가 다를 수 있다.
+- **차례 안에서만 쓰는 값** 은 그 차례에서 아무도 더 읽지 않으면 놓는다. 그래서 작은 메모리를 다음 차례가 다시 쓴다. 장치 [`f32-scratch`](extending.md#backend-가-제-메모리를-가질-때) 에는 정말로 따로 된 512 KiB 가 있다. 이것이 `matmul-4-cores-rounds.system.moonlet` 을 돌린다. 반복이 없으면 이 곱에는 896 KiB 가 든다.
+- **반복 안의 통신** 은 이름에 차례 번호가 들어간다. 녹화한 폴더에서 반복 `core:lp1` 안의 합 `noc:ar1` 은 `noc.lp1_0_ar1.npy`, `noc.lp1_1_ar1.npy`, … 이다.
+
+`moonlet time` 은 반복을 한 줄로 잰다. `moonlet build` 는 아직 거절한다.
+
 ## 종류가 다른 장치
 
 **임시다: 이 문법은 첫걸음이고 바뀔 수 있다.** 파일 하나에 프로그램을 여럿 두고, 저마다 다른 장치 묶음에 맡길 수 있다. [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) 에서는 CPU 가 `x = raw · P` 를 계산하고 두 chip 이 그것을 쓴다.

@@ -58,7 +58,7 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
         let mut seen = HashSet::new();
         // what the sizes change is only a number in the reason, so each line is there once
         let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| unsupported(p, *d, emitters)));
-        let all = given_sizes(p, emitters).into_iter().chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
+        let all = loops(p).chain(given_sizes(p, emitters)).chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
         refused.extend(all.map(|line| Refused { program: name.clone(), line }));
     }
     if !refused.is_empty() {
@@ -69,6 +69,12 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
         Ok::<_, Error>((name.clone(), text))
     };
     Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
+}
+
+/// The loops, which have no source yet.
+fn loops(p: &DeviceProgram) -> impl Iterator<Item = Unsupported> {
+    let loops = p.steps.iter().filter(|s| matches!(s.placed.instr.op.kind(), Kind::Loop { .. }));
+    loops.map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::Loop.into() })
 }
 
 /// The lines with an axis whose size is known only when the program starts, for which somebody else writes the code.
@@ -407,7 +413,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 Writer::Own(_, write) => write(self, s)?, // the transport rounds sums
                 Writer::Given(e) => self.given(s, &**e)?,
             },
-            Kind::Loop { .. } => return Err(moonlet_split::Error::Unsupported { what: "not supported yet".to_string(), line: op.to_string() }.into()),
+            Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Send { x, .. } | Kind::Move { x, .. } => {
                 let ends = self.groups(s)?;
                 fits(&if s.receives { shape.clone() } else { self.shape_of(x)? })?;
