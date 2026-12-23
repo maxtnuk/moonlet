@@ -217,7 +217,11 @@ fn together(machine: &Machine, result: usize, ty: &Type, pieces: &[&Tensor], wan
 
 /// The first cell that differs, and what is in it.
 fn different(x: &Tensor, want: &Tensor, allowed: f64) -> Option<(usize, f64, f64)> {
-    let near = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a - b).abs() <= allowed * a.abs().max(b.abs()).max(1.0);
+    let near = |a: f64, b: f64| {
+        let size = a.abs().max(b.abs()).max(1.0);
+        // a part of infinity is infinity, so that every number would be near to it
+        a.to_bits() == b.to_bits() || size.is_finite() && (a - b).abs() <= allowed * size
+    };
     x.data().iter().zip(want.data()).enumerate().find(|(_, (a, b))| !near(**a, **b)).map(|(k, (a, b))| (k, *a, *b))
 }
 
@@ -253,6 +257,9 @@ mod tests {
     #[test_case(1e12, 1e12 + 1e4 => false; "large numbers that are too far from each other")]
     #[test_case(f64::NAN, f64::NAN => true; "the same bits")]
     #[test_case(f64::NAN, 1.0 => false; "one that is no number")]
+    #[test_case(f64::NEG_INFINITY, f64::NEG_INFINITY => true; "both infinite, as cells that a mask hides")]
+    #[test_case(f64::NEG_INFINITY, 1.0 => false; "one that is infinite")]
+    #[test_case(f64::NEG_INFINITY, f64::INFINITY => false; "infinite on different sides")]
     fn near(a: f64, b: f64) -> bool {
         let one = |x| Tensor::new(vec![2], vec![0.0, x]);
         let found = different(&one(a), &one(b), SAME);
