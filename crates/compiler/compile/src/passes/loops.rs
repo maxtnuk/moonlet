@@ -66,7 +66,7 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
 fn one_by_one(ir: &Divided, step: usize) -> Option<&'static str> {
     let steps = &ir.bodies[TOP].steps;
     let Step::Repeat { function, .. } = &steps[step] else { return None };
-    if ir.bodies[*function].returned.index() < ir.plan.functions[*function].values.ids().count() {
+    if ir.bodies[*function].passed_on().index() < ir.plan.functions[*function].values.ids().count() {
         return Some("a layer gives back what it gets, so there is nothing to repeat");
     }
     let own = entries(&steps[step]);

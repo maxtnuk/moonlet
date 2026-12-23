@@ -11,10 +11,10 @@ impl<'a> Divider<'a> {
         match w.stacks.get(input) {
             Some((v, layers)) if index + 1 == *layers => {
                 let name = s.outputs[0].name.as_str();
+                // the value has one name in the IR: the one that is read, and that of a result before all others
+                let result = w.function.returns.iter().any(|r| w.known.get(r.as_str()) == Some(&Some(*v)));
                 w.known.insert(name, Some(*v));
-                // the value has one name in the IR: the one that is read, and that of the result before all others
-                let result = w.function.returns.first().and_then(|r| w.renamed.get(r.as_str()));
-                if result != Some(&w.body.values[*v].name) {
+                if !result {
                     w.body.values[*v].name = w.name(name).ok_or(Reported)?;
                 }
                 Ok(())
@@ -45,7 +45,7 @@ impl<'a> Divider<'a> {
         self.gives_what_it_gets(w, function, &before, &after)?;
         let body = &self.bodies.iter().find(|(f, _)| *f == id).expect("it was looked at above").1;
         let uses = body.uses(args.len() + 1);
-        if let Some(l) = self.plan.layers.as_ref().filter(|_| body.returned.index() <= args.len()) {
+        if let Some(l) = self.plan.layers.as_ref().filter(|_| body.passed_on().index() <= args.len()) {
             let message = format!("not supported yet: the layers of {function} give back one of their inputs, so no layer computes the result");
             return Err(self.mistake(w.site, message, "", &[l.extent()]));
         }

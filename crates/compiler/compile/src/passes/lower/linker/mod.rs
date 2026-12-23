@@ -6,7 +6,7 @@ mod sends;
 
 use super::names::Series;
 use super::template::{Line, Source, Template};
-use crate::passes::divided::{local, Argument, Divided, Run, Step, TOP};
+use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
 use crate::table::{FunctionId, Id, Table, ValueId};
 use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
@@ -14,6 +14,9 @@ use std::collections::HashMap;
 
 /// Something to write: a value and the instruction that makes it.
 type Made = (ValueName, InstrRef);
+
+/// A line, which of its results, the function and the layer.
+type Origin = (usize, usize, FunctionId, Which);
 
 /// Which copy of a function a line belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -63,8 +66,8 @@ pub(super) struct Linker<'a> {
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
     sent: HashMap<(ValueName, usize), Made>,
-    /// What makes the value that is returned: the line, which of its results, the function and the layer. `None` if it is an input.
-    result: Option<(usize, usize, FunctionId, Which)>,
+    /// What makes each returned value: the line, which of its results, the function and the layer. `None` if it is an input.
+    results: Vec<Option<Origin>>,
     /// What stands for the layer in the names inside of a loop.
     round: Name,
 }
@@ -74,14 +77,14 @@ impl<'a> Linker<'a> {
         let calls = calls(ir);
         let (loads, pads, padded) = inputs::numbers(ir, &calls);
         let before = before(&templates, padded);
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None, round: round(ir) };
-        l.result = l.origin(l.templates[TOP].returned);
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), results: vec![], round: round(ir) };
+        l.results = l.templates[TOP].returned.iter().map(|s| l.origin(*s)).collect();
         l.find_sent();
         l
     }
 
     /// The line that makes a value of the function that is placed.
-    fn origin(&self, mut s: Source) -> Option<(usize, usize, FunctionId, Which)> {
+    fn origin(&self, mut s: Source) -> Option<Origin> {
         loop {
             s = match s {
                 Source::Input(_) => return None,
@@ -89,7 +92,7 @@ impl<'a> Linker<'a> {
                 Source::Last(f) => {
                     let call = &self.calls[&f];
                     // a layer can give back what it gets
-                    let v = match self.templates[f].returned {
+                    let v = match self.templates[f].passed_on() {
                         Source::Line(l, k) => return Some((l, k, f, Which::Layer(call.layers - 1))),
                         Source::Input(v) if v.index() == 0 => call.first,
                         Source::Input(v) => match call.others[v.index() - 1] {
@@ -104,10 +107,10 @@ impl<'a> Linker<'a> {
         }
     }
 
-    /// The name of what a line makes. The result of the program has one that does not say which layer made it.
+    /// The name of what a line makes. A result of the program has one that does not say which layer made it.
     fn name(&self, line: usize, result: usize, f: FunctionId, copy: Which) -> ValueName {
-        if self.result == Some((line, result, f, copy)) {
-            return local(&self.ir.bodies[TOP].values[self.ir.bodies[TOP].returned].name);
+        if let Some(k) = self.results.iter().position(|r| *r == Some((line, result, f, copy))) {
+            return self.ir.bodies[TOP].returned[k].name.clone();
         }
         ValueName { layer: self.layer(copy), ..self.templates[f].lines[line].makes[result].0.clone() }
     }
@@ -223,7 +226,7 @@ impl<'a> Linker<'a> {
 
     /// What the first `layers` layers pass on to the next one.
     fn passed(&self, f: FunctionId, layers: usize) -> Made {
-        match self.templates[f].returned {
+        match self.templates[f].passed_on() {
             // a function can also give back what it got
             Source::Input(v) if v.index() == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first]),
             _ if layers == 0 => self.outer(self.templates[TOP].from[&self.calls[&f].first]),
@@ -264,6 +267,7 @@ fn round(ir: &Divided) -> Name {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::passes::divided::local;
     use crate::testing::{context, looped};
     use moonlet::{Attr, Op, Operand, Topology};
 
@@ -273,7 +277,7 @@ mod tests {
     }
 
     fn template(lines: Vec<Line>, calls: Vec<(usize, FunctionId)>) -> Template {
-        Template { lines, calls, returned: Source::Input(ValueId::FIRST), groups: vec![], from: HashMap::new() }
+        Template { lines, calls, returned: vec![Source::Input(ValueId::FIRST)], groups: vec![], from: HashMap::new() }
     }
 
     /// The second repeated function counts on from the first, each series by itself.

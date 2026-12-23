@@ -28,7 +28,7 @@ impl<'a> Linker<'a> {
     /// Layers as one loop. Its result has the name that the result of its last layer has if the layers are written one by one.
     pub(super) fn looped(&self, f: FunctionId, run: Run) -> Placed {
         let t = &self.templates[f];
-        let Source::Line(line, result) = t.returned else { unreachable!("no other function becomes a loop") };
+        let Source::Line(line, result) = t.passed_on() else { unreachable!("no other function becomes a loop") };
         let (first, at) = self.read(self.passed(f, run.first), run.group);
         let mut lines = vec![];
         self.entries(f).into_iter().for_each(|v| self.load_one(v, Which::Round, run.group, &mut lines));

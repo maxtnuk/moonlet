@@ -90,7 +90,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| elsewhere(&cx.topology, name)) {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
     }
-    let returns = vec![l.outer(l.templates[TOP].returned).0];
+    let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();
     let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
     system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
     if let Some(m) = too_much(&system).map_err(|e| wrong(e.into()))? {

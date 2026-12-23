@@ -155,7 +155,7 @@ type Readers = BTreeMap<ValueId, BTreeSet<Option<usize>>>;
 
 /// Where values have to be that are made together and that no layer says anything about.
 fn needed(body: &Body, readers: &Readers, all: &[ValueId]) -> Place {
-    if all.contains(&body.returned) {
+    if body.returned.iter().any(|r| all.contains(&r.value)) {
         return Place { group: None, why: Why::Returned };
     }
     let by: BTreeSet<Option<usize>> = all.iter().filter_map(|v| readers.get(v)).flatten().copied().collect();
@@ -253,7 +253,7 @@ mod tests {
     fn what_is_computed_from_a_layer_is_where_it_is() {
         let ir = located(&model("silu(x)", "silu(y)", 2));
         let y = value(&ir, "y");
-        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned].place, Place { group: Some(1), why: Why::Reads(y) });
+        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned[0].value].place, Place { group: Some(1), why: Why::Reads(y) });
     }
 
     /// What a group has already is not sent, and what it reads twice is sent once.
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn a_result_that_no_layer_is_needed_for() {
         let ir = located(&model("silu(x)", "silu(a)", 2));
-        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned].place, Place { group: None, why: Why::Returned });
+        assert_eq!(ir.bodies[TOP].values[ir.bodies[TOP].returned[0].value].place, Place { group: None, why: Why::Returned });
     }
 
     /// Without layers of its own, nothing is said of a group.

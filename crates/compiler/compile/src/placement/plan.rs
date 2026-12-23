@@ -1,9 +1,10 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
 use crate::error::IrError;
+use crate::passes::divide::NEW;
 use crate::passes::divided::{Extent, Shape};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
-use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
+use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type, ValueName};
 use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
@@ -215,8 +216,17 @@ impl Plan {
         Some((self.names(&d.digits), d.line))
     }
 
+    /// The name of a value in the IR without layer and suffix. A result that is called like an input keeps the `new` that tells the two
+    /// apart: `kc.new` for `kc.new.p`.
+    pub fn base(name: &ValueName) -> String {
+        match name.suffix.first() {
+            Some(s) if s.as_str() == NEW => format!("{}.{NEW}", name.base),
+            _ => name.base.to_string(),
+        }
+    }
+
     /// Where the line begins that divides this axis of a value over these digits after it is made, such as `a → chip: h`. `value` is its name in
-    /// the IR, without layer and suffix. `None` if no line does.
+    /// the IR, as [`Plan::base`] gives it. `None` if no line does.
     pub fn changed_by(&self, value: &str, axis: &Name, over: &[Digit]) -> Option<Pos> {
         let by = |c: &&Change| c.names.iter().any(|n| n == value) && c.to.as_ref().is_some_and(|(a, d)| self.axes[*a].name == *axis && self.names(d).iter().all(|d| over.contains(d)));
         self.changes.iter().find(by).map(|c| c.line)
@@ -351,6 +361,15 @@ mod tests {
         let text = "place f on G:\n  chip: (t:4 · h:2)\n  node: w.h\n";
         let found = plan(text).divided_by(input, &Name::new(axis).unwrap());
         found.map_or(String::new(), |(ds, at)| format!("{} by {}", ds.iter().map(Digit::to_string).collect::<Vec<_>>().join(" "), at.line(text).unwrap().1))
+    }
+
+    #[test_case("kc.p" => "kc"; "a partial sum of the input")]
+    #[test_case("kc@2.whole1" => "kc"; "of a layer")]
+    #[test_case("kc.new" => "kc.new"; "the result next to it")]
+    #[test_case("kc.new.p" => "kc.new"; "a form of the result")]
+    #[test_case("kc.p.new" => "kc"; "only the first says that it is another value")]
+    fn names_without_what_was_done(name: &str) -> String {
+        Plan::base(&name.parse().unwrap())
     }
 
     /// Every kind of number that points nowhere is found.

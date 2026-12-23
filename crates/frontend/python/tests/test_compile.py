@@ -242,7 +242,7 @@ def test_a_model_that_no_placement_fits():
     # nobody wrote the placement, so nothing is said about it
     text = said(several, CHIPS)
     first = text.split("\n")[0]
-    assert re.fullmatch(r".*test_compile\.py:\d+:5: not supported yet: several returns 2 values\. The IR has one result", first)
+    assert re.fullmatch(r".*test_compile\.py:\d+:5: several returns several values, and result 1 has no name in it", first)
     assert "<placement>" not in text
 
 

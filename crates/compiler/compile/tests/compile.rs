@@ -301,7 +301,10 @@ fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want:
 }
 
 /// And here because of what the model does with a divided axis.
-#[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: f returns 2 values. The IR has one result"; "two results")]
+#[test_case(&PRODUCT.replace("return y", "return y, y"), "h", "f returns y twice"; "one result twice")]
+#[test_case(&PRODUCT.replace("return y", "return y, silu(y)"), "h", "f returns several values, and result 2 has no name in it"; "a result without a name")]
+#[test_case("g(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n\nf(x : {t:8, h:4}):\n  z = exp(x)\n  return z, g(x)\n", "h", "f returns several values, and result 2 has no name in it"; "only another function gives it a name")]
+#[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: f returns its input x, which is divided"; "a divided input is the second result")]
 // only its gathered form could be returned
 #[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: f returns its input x, which is divided"; "a divided input is returned")]
 #[test_case(
@@ -545,7 +548,7 @@ fn name_of_the_result(model: &str, lines: &str) -> String {
 #[test_case(&steps("x", "  all = step(shift(all, n, +1, fill=x), v)\n  y = all[n=3]\n  z = all[n=3]\n  u = silu(z)\n  return y\n"), "f"; "the last layer is read under two names")]
 #[test_case(&steps("x", "  f = silu(x)\n  y = repeat step over n (f ; v)\n  return y + f\n"), "f"; "another value of the model has the name")]
 // the name of an input comes from outside
-#[test_case(&steps("f", "  return repeat step over n (f ; v)\n"), "f_2"; "an input has the name")]
+#[test_case(&steps("f", "  return repeat step over n (f ; v)\n"), "f.new"; "an input has the name")]
 #[test_case(&steps("x", "  y = silu(x)\n  return repeat step over n (y ; v)\n").replace("return silu(x) * w", "return x"), "f"; "the layers give back what they get")]
 fn the_name_of_the_result(model: &str, name: &str) {
     let mut placements = vec!["", "  chip: t\n", "  chip: h\n"];
@@ -555,6 +558,28 @@ fn the_name_of_the_result(model: &str, name: &str) {
     for lines in placements {
         assert_eq!(name_of_the_result(model, lines), name, "{lines}");
     }
+}
+
+/// What makes each of several results: its id, its name and its type.
+fn results(lines: &str, body: &str) -> Vec<String> {
+    let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let s = system((Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t), flat(&steps("x", body))));
+    let made = |r: &moonlet::ValueName| s.program.instrs.iter().find(|p| p.instr.out.name == *r).unwrap();
+    s.returns.iter().map(made).map(|p| format!("{}: {}", p.instr.id, p.instr.out)).collect()
+}
+
+const WHOLE: &str = "{t:8, h:4} f32 ^";
+
+/// Each result is made whole, at the devices that have it, and has its name of the model.
+#[test_case("  chip: h\n  k → whole\n", "  y = silu(x)\n  k = exp(y)\n  return y, k\n", &["ag2: y", "ag1: k"], ["", ""]; "a line changes the second")]
+#[test_case("  chip: h\n", "  k = exp(x)\n  y = softmax(k, over=h)\n  return y, k\n", &["e2: y", "ag2: k"], ["", ""]; "the first reads all of the second")]
+#[test_case("  node: n\n  chip: h\n", "  k = silu(x)\n  y = repeat step over n (x ; v)\n  z = y * k\n  return z, k\n", &["ag1: z", "ag2: k"], [" @node:1", ""]; "all devices have the second")]
+#[test_case("  node: n\n  chip: h\n", "  k = exp(x)\n  y = repeat step over n (x ; v)\n  return k, y\n", &["ag1: k", "ag2: y"], ["", " @node:1"]; "the last node has the second")]
+#[test_case("  chip: t\n", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["ag1: y", "ag2: k"], ["", ""]; "the last layer makes the second")]
+#[test_case("", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["e1: y", "e2@3: k"], ["", ""]; "the last layer makes it whole")]
+fn several_results(lines: &str, body: &str, made: &[&str], owners: [&str; 2]) {
+    let want: Vec<String> = made.iter().zip(owners).map(|(m, o)| format!("{m} : {WHOLE}{o}")).collect();
+    assert_eq!(results(lines, body), want);
 }
 
 /// Only the last layer is called like that, and the two values that change names do not mix.

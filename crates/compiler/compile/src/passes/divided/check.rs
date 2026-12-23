@@ -49,8 +49,9 @@ impl Divided {
             good(v.shape.partial.is_empty(), || format!("{name}: {} stays a partial sum", v.name))?;
             good(v.place.group.is_none_or(|g| g < groups), || format!("{name}: the devices of {}", v.name))?;
         }
-        let returned = b.values.has(b.returned) && b.gathered.fits(&b.values[b.returned].shape);
-        good(returned, || format!("{name}: the returned value"))
+        let fits = b.returned.iter().all(|r| b.values.has(r.value) && r.how.fits(&b.values[r.value].shape));
+        let known = |k: usize| !b.returned[..k].iter().any(|r| r.value == b.returned[k].value);
+        good(fits && !b.returned.is_empty() && (0..b.returned.len()).all(known), || format!("{name}: the returned values"))
     }
 
     fn check_sends(&self, f: FunctionId, b: &Body, name: &str) -> Result<(), IrError> {
@@ -181,7 +182,9 @@ mod tests {
     #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].shape.axes[0].axis = AxisId::FAR, Some("an axis or digit of x"); "axis of a value")]
     #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].shape.partial.push(DigitId::FIRST), Some("x stays a partial sum"); "partial sum")]
     #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].place = Place { group: Some(2), why: Why::Readers }, Some("the devices of x"); "place")]
-    #[test_case(|d| d.bodies[TOP].returned = FAR, Some("the returned value"); "result")]
+    #[test_case(|d| d.bodies[TOP].returned[0].value = FAR, Some("the returned values"); "result")]
+    #[test_case(|d| d.bodies[TOP].returned.clear(), Some("the returned values"); "no result")]
+    #[test_case(|d| d.bodies[TOP].returned.extend_from_within(..), Some("the returned values"); "a result twice")]
     #[test_case(|d| d.bodies[TOP].sends[0].to = 2, Some("what is sent"); "send to nobody")]
     #[test_case(|d| { let s: &mut Send = &mut d.bodies[TOP].sends[0]; s.to = s.from }, Some("what is sent"); "send to itself")]
     #[test_case(|d| d.bodies[TOP].origins[0] = 99, Some("where its steps come from"); "origin")]
