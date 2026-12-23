@@ -162,6 +162,11 @@ const CAUSAL: &str = "f(x : {t:5, h:4}):
   return softmax(s, over=u) *[u] rename(x, t -> u) + (s + 1) *[u] rename(x, t -> u)
 ";
 
+/// Products of two values that both have an axis of their own.
+const PAIRS: &str = "f(a : {t:5, h:3}, b : {t, k:4}):
+  return outer(cos(a), b) - outer(a, silu(b))
+";
+
 /// The numbers of an axis that is padded, of which a device can have only padding, and of one that nothing divides.
 const POSITIONS: &str = "f(x : {t:5, h:4}):
   p = convert(position(t), to=f32)
@@ -318,6 +323,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("cells-t", CELLS, "  node,chip: t\n"),
         compiled("causal", CAUSAL, "  node,chip: t\n"),
         compiled("positions", POSITIONS, "  node,chip: t\n"),
+        compiled("pairs", PAIRS, "  node: t\n  chip: k\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
         case("written-twice", WRITTEN_TWICE),
         case("written-in-part", WRITTEN_IN_PART),

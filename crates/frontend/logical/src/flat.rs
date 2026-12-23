@@ -123,7 +123,7 @@ pub enum Compute {
     Contract { left: String, right: String, over: Vec<String> },
     Mul(String, String),
     Add(String, String),
-    /// The product of two values that have no axis in common.
+    /// The product of each cell of one with each of the other that matches it along the axes that both have.
     Outer(String, String),
     /// The number of each entry of an axis, from 0.
     Position { axis: String },

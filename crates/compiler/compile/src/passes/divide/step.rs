@@ -106,6 +106,7 @@ mod tests {
     #[test_case("x *[h] w", "matmul", &["x", "w"]; "product")]
     #[test_case("x * w", "mul", &["x", "w"]; "product of cells")]
     #[test_case("outer(w, u)", "mul", &["w", "u"]; "product of all cells")]
+    #[test_case("outer(x, v)", "mul", &["x", "v"]; "product of all cells that match along an axis")]
     #[test_case("position(t)", "position", &[]; "the numbers of an axis")]
     #[test_case("x + w", "add", &["x", "w"]; "sum")]
     #[test_case("rename(x, h -> k)", "rename", &["x"]; "rename")]

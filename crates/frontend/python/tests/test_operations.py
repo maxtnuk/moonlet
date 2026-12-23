@@ -164,8 +164,14 @@ def angles[tok, hidden](pos: {tok}, freq: {hidden}):
     return outer(pos, freq)
 
 
+def pairs[tok, hidden, ffn](x: {tok, hidden}, y: {tok, ffn}) -> {tok, hidden, ffn}:
+    return outer(x, y)
+
+
 def test_outer():
     assert "return outer(pos, freq)" in text_of(angles)
+    # matching along tok, which the result has once
+    assert "return outer(x, y)" in text_of(pairs)
 
 
 def rope[tok, hd, r, j](x: {tok, hd}, *, step: float):
@@ -237,10 +243,7 @@ def arguments[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]) -> {tok, 
 def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     a = x * p.gate
 #       ^^^^^^^^^^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#       help: to multiply matrices, write dot(x, p.gate, over=hidden)
-    b = outer(x, p.gate)
-#       ^^^^^^^^^^^^^^^^ outer needs two values without a common axis, but both have hidden
-#       help: to multiply matching cells, write x * p.gate; to sum over an axis too, dot(x, p.gate, over=hidden)
+#       help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
     b = x @ p.gate
 #       ^^^^^^^^^^ a matrix product needs the axis to sum over
 #       help: write dot(x, p.gate, over=<axis>)

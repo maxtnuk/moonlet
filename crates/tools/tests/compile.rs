@@ -270,6 +270,16 @@ f(x : {t, m:5}, e : {m, h}, c : {h, q:3}, d : {q, p}, w : {layer:5, h, k}, v : {
   return z *[h] o
 ";
 
+/// Every x with every y, for each i alone.
+#[test_case("  node: i\n  chip: x\n", "i:5▹6/node"; "the common axis and one of the first")]
+#[test_case("  node: y\n  chip: i\n", "i:5▹6/chip"; "one of the second and the common axis")]
+#[test_case("  node: x\n  chip: y\n", "x:3▹4/node, y:4/chip"; "one of each")]
+#[test_case("  node,chip: i\n", "i:5▹8/(node·chip)"; "only the common axis, and a device with nothing but padding")]
+fn products_that_match_along_an_axis(lines: &str, has: &str) {
+    let model = "f(a : {i:5, x:3}, b : {i, y:4}, c : {y, i}):\n  p = outer(silu(a), b)\n  return p * c + outer(a, c) * 0.5\n";
+    check_model(&this_test(), model, NODES, lines, &["mul ", has]);
+}
+
 /// Groups of devices with their own layers: blocks of other sizes, several levels, a part of a level.
 #[test]
 fn divided_layers() {

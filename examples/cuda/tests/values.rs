@@ -104,6 +104,8 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case(VALUES, &["{tok:50, heads:3, past:80}", "{past:80, heads:3, d:64}"], "{tok:50, heads:3, d:64}"; "values")]
 #[test_case(VALUES, &["{tok:50, heads:3, past:70}", "{past:70, heads:3, d:9}"], "{tok:50, heads:3, d:9}"; "values of odd sizes")]
 #[test_case("mul a[tok, heads, d], b[tok, d]", &["{tok:37, heads:3, d:20}", "{tok:37, d:20}"], "{tok:37, heads:3, d:20}"; "an axis that one lacks")]
+#[test_case("mul a[tok, heads], b[tok, d]", &["{tok:37, heads:3}", "{tok:37, d:20}"], "{tok:37, heads:3, d:20}"; "an axis that each lacks")]
+#[test_case("mul a[heads, tok], b[tok, d]", &["{heads:3, tok:37}", "{tok:37, d:16}"], "{heads:3, tok:37, d:16}"; "an axis that each lacks, and the common one in the middle")]
 #[test_case("add a[tok, hidden], b[hidden]", &["{tok:37, hidden:1300}", "{hidden:1300}"], "{tok:37, hidden:1300}"; "a row for all")]
 #[test_case("mul a[tok, heads, d], b[tok, d]", &["{tok:70000, heads:2, d:3}", "{tok:70000, d:3}"], "{tok:70000, heads:2, d:3}"; "more rows than the GPU starts at once")]
 #[test_case("add a[t, u, v, w], b[w, v, u, t]", &["{t:2, u:3, v:4, w:5}", "{w:5, v:4, u:3, t:2}"], "{t:2, u:3, v:4, w:5}"; "more axes than loops")]

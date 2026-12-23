@@ -46,7 +46,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
 | `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
 | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](#numbers). |
-| `outer(a, b)` | Each cell of `a` with each of `b`, which have no axis in common: `{tok}` and `{j}` give `{tok, j}`. |
+| `outer(a, b)` | Each cell of `a` with each of `b`: `{tok}` and `{j}` give `{tok, j}`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. The axes of `a` come first. |
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |

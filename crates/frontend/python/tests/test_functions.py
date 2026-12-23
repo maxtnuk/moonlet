@@ -36,7 +36,7 @@ def test_decorators():
 def product[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     return dot(silu(x * p.gate), p.down, over=ffn)
 #                   ^^^^^^^^^^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
-#                   help: to multiply matrices, write dot(x, p.gate, over=hidden)
+#                   help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
 #                   in product, called at: return x + product(x, p)
 
 

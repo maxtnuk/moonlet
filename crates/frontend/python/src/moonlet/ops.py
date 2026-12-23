@@ -80,7 +80,7 @@ def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
 
 
 def outer(a: Tensor, b: Tensor) -> Tensor:
-    """Multiplies each cell of `a` with each of `b`. They have no axis in common, and the result has the axes of both."""
+    """Multiplies each cell of `a` with each of `b`; along an axis that both have, only matching cells. The result has the axes of `a`, then the others of `b`."""
     not_run("outer")
 
 

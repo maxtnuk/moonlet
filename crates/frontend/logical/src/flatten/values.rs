@@ -194,9 +194,8 @@ impl<'a> Checker<'a> {
             }
             names.push(sc.axis(o));
         }
-        let mut axes: Vec<String> = x.axes.iter().filter(|a| !names.contains(a)).cloned().collect();
-        let more: Vec<String> = y.axes.iter().filter(|a| !names.contains(a) && !axes.contains(a)).cloned().collect();
-        axes.extend(more);
+        let mut axes = all_axes(&x, &y);
+        axes.retain(|a| !names.contains(a));
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         let label = y.weight.as_deref().or(x.weight.as_deref()).unwrap_or("dot");
         self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
@@ -212,14 +211,13 @@ impl<'a> Checker<'a> {
             let mut p = Problem::error(e.pos, format!("{sign} needs one side to have all axes of the other. Left is {}, right is {}", shape(&x.axes), shape(&y.axes)));
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
             if sign == '*' && !both.is_empty() {
-                p = p.help(format!("to multiply matrices, write *[{}]", both.join(", ")));
+                p = p.help(format!("to multiply matrices, write *[{0}]. To multiply without a sum, matching along {0}, write outer(a, b)", both.join(", ")));
             } else if sign == '*' {
                 p = p.help("to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have");
             }
             return Err(self.report(p, &sc.calls));
         }
-        let mut axes = x.axes.clone();
-        axes.extend(y.axes.iter().filter(|a| !x.axes.contains(a)).cloned());
+        let axes = all_axes(&x, &y);
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         if sign == '/' && elem.dtype.precision() == Precision::Whole {
             return Err(self.fail(sc, e.pos, format!("the quotient of two values of {elem} need not be a whole number")));
@@ -399,6 +397,11 @@ impl<'a> Checker<'a> {
         }
         self.make(w, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
+}
+
+/// The axes of a product before anything is summed: those of `x`, then the others of `y`.
+pub(super) fn all_axes(x: &Tensor, y: &Tensor) -> Vec<String> {
+    x.axes.iter().chain(y.axes.iter().filter(|a| !x.axes.contains(a))).cloned().collect()
 }
 
 #[cfg(test)]
