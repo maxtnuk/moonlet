@@ -193,6 +193,13 @@ fn stops_with_a_reason() {
 }
 
 /// Two placements: same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
+/// To bring a value into another memory takes time that no model knows yet.
+#[test]
+fn another_memory_is_refused() {
+    let text = include_str!("../../../moonlet/tests/corpus/memory/product.system.moonlet");
+    assert_eq!(try_facts(text).unwrap_err().to_string(), "x.s is in scratch, and only values in the default memory are supported");
+}
+
 #[test]
 fn compare_two_placements() {
     let files: Vec<_> = [("node·chip", NODE_CHIP), ("chip·node", CHIP_NODE)].map(|(n, t)| (n.to_string(), try_facts(t).unwrap())).into();

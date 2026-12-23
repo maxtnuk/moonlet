@@ -19,6 +19,7 @@ const LINES: &[(&str, &[&str])] = &[
     ("chip:i: mul x[a], y[a] → z : {a:4} f64 ^", &["{a:4} f64 ^", "{a:4} f64 ^"]),
     ("chip:i: add x[a], y[a] → z : {a:4} f64 ^", &["{a:4} f64 ^", "{a:4} f64 ^"]),
     ("chip:i: convert x[a] → z : {a:4} bf16 ^", &["{a:4} f64 ^"]),
+    ("chip:i: copy x[a] → z : {a:4} f64 +chip in scratch", &["{a:4} f64 +chip"]),
     ("chip:i: silu x[a] → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
     ("chip:i: softmax x[a] over=a → z : {a:4} f64 ^", &["{a:4} f64 ^"]),
     ("chip:i: rmsnorm x[a] over=a eps=1e-5 → z : {a:4} f64 ^", &["{a:4} f64 ^"]),

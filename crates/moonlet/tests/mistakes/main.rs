@@ -8,6 +8,7 @@
 //! | `topology` | needs the topology too |
 //! | `programs` | is between the programs of one file |
 //! | `loops` | is inside of a loop, or between it and what is around it |
+//! | `memory` | is about the memory that a value is in |
 //! | `values` | only computed values show it |
 //! | `undecided` | not decided whether it is a mistake |
 //!
@@ -19,6 +20,7 @@ mod coverage;
 mod grammar;
 mod loops;
 mod marks;
+mod memory;
 mod operands;
 mod padding;
 mod programs;
@@ -289,6 +291,45 @@ impl Broken {
         let new: Vec<_> = report.notes.into_iter().filter(|n| before.iter().all(|b| (b.rule, &b.at) != (n.rule, &n.at))).collect();
         assert!(rules(&new).contains(rule), "{rule} is not among the new notes:{}", shown(&new));
     }
+}
+
+// Files whose lines have an indentation of their own. A case changes the text as it stands.
+
+/// The text of a file of `corpus` with every `old` replaced once, each of which must be there.
+fn changed(file: &str, edits: &[(&str, &str)]) -> String {
+    let text = common::text(&format!("{file}.system.moonlet"));
+    edits.iter().fold(text, |text, (old, new)| {
+        assert!(text.contains(old) && old != new, "there is no '{old}' to change");
+        text.replacen(old, new, 1)
+    })
+}
+
+/// The violations of the changed file. They must include one of `rule`.
+fn found(file: &str, rule: &str, edits: &[(&str, &str)]) -> Vec<SystemFinding> {
+    let text = changed(file, edits);
+    let s = System::parse(file, &text).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.to_string(), text);
+    let found = verify_system(&s).unwrap().violations;
+    assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
+    // each one says the line that it is about
+    let lines: Vec<_> = text.lines().map(str::trim).collect();
+    for f in &found {
+        let line = lines[f.line - 1];
+        match &f.at {
+            Some(at) => assert!(line.starts_with(&format!("{}:{}: ", at.binary, at.id)), "{f}: {line}"),
+            None => assert!(line.starts_with("yield ") || line.starts_with("return "), "{f}: {line}"),
+        }
+    }
+    found
+}
+
+/// The file has no mistake, and nothing is noted about it.
+fn nothing_found(file: &str) {
+    let text = changed(file, &[]);
+    let s = System::parse(file, &text).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.to_string(), text);
+    let r = verify_system(&s).unwrap();
+    assert_eq!((r.violations, r.notes), (vec![], vec![]));
 }
 
 #[test_case(change("chip:m1", "+node", "^node"); "text that is not there")]

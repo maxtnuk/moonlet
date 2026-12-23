@@ -169,7 +169,7 @@ impl Plan {
         } else {
             Tail::Marks(self.names(&free).into_iter().map(|digit| Mark { kind: MarkKind::Replicated, digit }).collect())
         };
-        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: v.elem.clone(), placement, owner: vec![] }
+        Type { axes: of.into_iter().map(|(a, d)| self.axis(a, d)).collect(), elem: v.elem.clone(), placement, owner: vec![], memory: None }
     }
 
     fn axis(&self, a: &AxisInfo, d: Option<&Division>) -> Axis {

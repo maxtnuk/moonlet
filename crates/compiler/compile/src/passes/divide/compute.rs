@@ -4,6 +4,7 @@ use super::padding::{not_zero, pad, too_long, zero, Meaning};
 use super::refuse::{broken, without_padding, Refusal};
 use super::{Divider, Res, Work};
 use crate::passes::blame::regrouped;
+use crate::passes::memory::{elsewhere, HELP};
 use crate::passes::divided::{Extent, Place, Shape, Step, Value};
 use crate::placement::plan::Plan;
 use crate::table::{DigitId, ValueId};
@@ -46,6 +47,9 @@ impl Asked {
 impl<'a> Divider<'a> {
     /// Adds the step of a call, and those before it that pad its operands. Gives the first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
+        if let Some(why) = elsewhere(&self.cx.topology, call.name) {
+            return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
+        }
         let asked = self.ask(w, &call).map_err(|r| self.refuse(w, &call, r))?;
         if !asked.done.broken.is_empty() {
             if let Some((axis, parts)) = over_parts(&call, &asked) {

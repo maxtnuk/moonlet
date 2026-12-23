@@ -135,7 +135,7 @@ fn results(op: &Op, inputs: &[Type], devices: usize, sums: &Elem) -> Result<Resu
             Stored::Any => return Err(RuleError::NoElement { op: op.to_string() }),
         };
         let marks = s.partial.into_iter().map(|digit| moonlet::Mark { kind: moonlet::MarkKind::Partial, digit }).collect();
-        Ok(Type { axes: s.axes, elem, placement: Placement::Marks(marks), owner: s.owner })
+        Ok(Type { axes: s.axes, elem, placement: Placement::Marks(marks), owner: s.owner, memory: None })
     };
     std::iter::once(first).chain(t.more).map(ty).collect::<Result<_, RuleError>>().map(Ok)
 }

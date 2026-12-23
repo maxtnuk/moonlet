@@ -109,8 +109,8 @@ impl<'a> Checker<'a> {
         if name.as_str().bytes().all(|b| b.is_ascii_digit()) {
             self.bad(i, Rule::LP1, format!("the name of a loop must not be a number, because @{name} is then a layer"));
         }
-        if self.levels.level(name).is_some() || loops.contains(&name) {
-            self.bad(i, Rule::LP1, format!("the name of a loop must differ from those of levels and of the loops around it: {name}"));
+        if self.levels.level(name).is_some() || self.topology.memory(name).is_some() || loops.contains(&name) {
+            self.bad(i, Rule::LP1, format!("the name of a loop must differ from those of levels, of memories and of the loops around it: {name}"));
         }
         if rounds.count == 0 {
             self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
@@ -140,6 +140,7 @@ impl<'a> Checker<'a> {
         let mut ids = self.inside.as_ref().map_or(HashSet::new(), |n| n.ids.clone());
         ids.extend(self.by_id.keys());
         let mut inner = Checker {
+            topology: self.topology,
             part: Part { returns: None, ..self.part },
             levels: self.levels,
             added: self.added,
@@ -175,7 +176,7 @@ impl<'a> Checker<'a> {
 /// Whether two types say the same, without the owner.
 fn same(a: &Type, b: &Type) -> bool {
     let fills = a.axes.iter().map(|x| x.size).eq(b.axes.iter().map(|x| x.size));
-    a.elem == b.elem && fills && State::of(a).same_shape(&State::of(b))
+    a.elem == b.elem && a.memory == b.memory && fills && State::of(a).same_shape(&State::of(b))
 }
 
 #[cfg(test)]

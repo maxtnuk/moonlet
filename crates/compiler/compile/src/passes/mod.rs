@@ -108,4 +108,5 @@ mod links;
 pub(crate) mod locate;
 pub(crate) mod loops;
 pub(crate) mod lower;
+mod memory;
 

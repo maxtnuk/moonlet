@@ -58,6 +58,11 @@ impl Topology {
         self.memories.iter().find(|m| m.from.is_none())
     }
 
+    /// The line that says in which memories this instruction is computed. Without one, it can be in any.
+    pub fn compute_line(&self, op: &str) -> Option<&ComputeLine> {
+        self.computes.iter().find(|c| c.ops.iter().any(|o| o.as_str() == op))
+    }
+
     /// Whether the `memory` and `compute` lines fit together, and to the levels.
     pub(super) fn memories_fit(&self, g: &Graph) -> Result<(), TopologyError> {
         let Some(first) = self.memories.first() else {

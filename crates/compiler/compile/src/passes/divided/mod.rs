@@ -317,7 +317,7 @@ impl Plan {
             let marks = self.digits.ids().filter(|d| !split.contains(d));
             Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
         };
-        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![] }
+        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
     }
 
     /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. A type does not say what is in

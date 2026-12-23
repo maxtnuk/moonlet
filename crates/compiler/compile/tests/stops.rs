@@ -137,3 +137,30 @@ fn links_that_cannot_be_used(line: &str, model: &str, place: &str, code: &str) {
     let said = all.lines().take(3).collect::<Vec<_>>().join("\n");
     assert!(said.starts_with(&format!("m:{place}: ")) && said.contains("not supported yet: communication over the 2 devices of node: its links") && said.ends_with(&format!("\n  | {code}")), "{said}");
 }
+
+/// Devices with a memory of their own. The compiler leaves all values in the default one.
+fn with_memory(compute: &str) -> String {
+    format!("{TOPOLOGY}memory dram of chip  dram size=1GiB\nmemory s of chip  scratchpad size=1MiB  from dram\ncompute {compute} in s\n")
+}
+
+#[test_case("node: t", "matmul", "m:2:9: f: matmul is not possible with values in dram, because the topology says: compute matmul in s, in '"; "a computation of the model")]
+#[test_case("chip: t", "silu, trim", "p: trim is not possible with values in dram, because the topology says: compute silu, trim in s\n"; "an instruction that padding needs")]
+fn only_in_another_memory(line: &str, compute: &str, said: &str) {
+    let model = PRODUCT.replace("t:8", "t:7");
+    let mut cx = context(&format!("  {line}")).0;
+    cx.topology = topology(&with_memory(compute));
+    let all: String = mistakes(&cx, flat(&model)).iter().map(|m| m.show(("p", ""), ("m", &model))).collect();
+    assert!(all.starts_with(said) && all.contains("\n  help: a placement cannot bring values into another memory yet. "), "{all}");
+}
+
+/// If no line is in the way, the program is the one for the same devices without a word about memory.
+#[test]
+fn memory_changes_nothing_else() {
+    let program = |t: &str| {
+        let mut cx = context("  chip: h").0;
+        cx.topology = topology(t);
+        let text = Pipeline::standard().run(&cx, flat(PRODUCT), None).unwrap().ir.to_string();
+        text[text.find("\nprogram").unwrap()..].to_string()
+    };
+    assert_eq!(program(&with_memory("silu")), program(TOPOLOGY));
+}

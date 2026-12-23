@@ -11,12 +11,15 @@ use moonlet::ops::{Kind, Muls, Party};
 ///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`](moonlet::DType::bytes)).
 ///
-/// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
+/// `Err` if the verifier finds a violation, an axis has no size, groups of the topology differ in size, or a value is in another memory than the default one.
 pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     if let Some(f) = verify_system(s)?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
     let s = &s.clone().unroll()?;
+    if let Some((value, memory)) = s.program.instrs.iter().flat_map(|p| p.instr.outs()).find_map(|o| Some((&o.name, o.ty.memory.as_ref()?))) {
+        return Err(Error::Memory { value: value.clone().into(), memory: memory.clone() });
+    }
     let graph = s.topology.graph()?;
     let device = s.topology.device.as_str();
     let c = Ctx {

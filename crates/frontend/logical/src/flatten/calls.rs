@@ -3,7 +3,8 @@
 use super::{leaves, led, map, Callee, Checker, Claim, Repeat, Reported, Res, Scope, Tensor, Val, Wish, Work, MAX_CALLS};
 use crate::ops;
 use crate::flat::Compute;
-use crate::problem::{near, shape, some, Problem};
+use moonlet::near;
+use crate::problem::{shape, some, Problem};
 use crate::syntax::{Expr, Function, Ident, Named, NamedValue, Pos, StatementKind};
 use moonlet::dtype;
 use std::collections::HashMap;

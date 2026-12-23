@@ -69,6 +69,9 @@ pub enum Error {
     #[error("{value} is padded with {fill}, which {dtype} cannot hold")]
     Fill { value: ValueName, fill: f64, dtype: String },
 
+    #[error("{value} is in {memory}, and only values in the default memory can be used in a run yet")]
+    Memory { value: ValueName, memory: Name },
+
     /// A result of a backend. `ty` is the type of the whole value.
     #[error("a result has the shape {found:?} instead of {expected:?}, which is {ty}")]
     ResultShape { found: Vec<usize>, expected: Vec<usize>, ty: Box<Type> },

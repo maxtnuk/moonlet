@@ -42,6 +42,26 @@ fn split_and_join_round_trip() {
     }
 }
 
+/// A program with values in another memory is checked and split. It is not run, and says so before anything starts.
+#[test]
+fn another_memory_is_carried_but_not_run() {
+    let (file, dir) = (corpus().join("memory/product.system.moonlet"), tmp().join("memory"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let (file, parts) = (file.to_str().unwrap(), at("parts"));
+    assert_eq!(run(&["split", file, "-o", &parts]).0, 0);
+    assert_eq!(run(&["join", &parts]), (0, text(Path::new(file))));
+    assert!(text(&dir.join("parts/p0.prog")).contains("f32 +core in scratch  after("));
+    // the inputs are missing too, but they would not help
+    for args in [&["run", &parts, "--inputs", &at("none"), "--results", &at("results")][..], &["build", &parts, "-o", &at("built")], &["time", file, "--random", "1"]] {
+        let (code, out) = run(args);
+        assert!(code == 1 && out.contains("W.s is in scratch, and only values in the default memory can be used in a run yet"), "{args:?}: {out}");
+        assert!(out.contains("4 instructions cannot"), "{args:?}: {out}");
+    }
+    assert!(!dir.join("results").exists() && !dir.join("built").exists());
+}
+
 #[test]
 fn exit_codes_tell_mistakes_from_misuse() {
     let at = |f: &str| corpus().join(f).to_str().unwrap().to_string();
