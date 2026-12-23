@@ -35,6 +35,7 @@ mod mistake;
 pub mod pass;
 mod passes;
 pub mod placement;
+mod sizes;
 mod table;
 
 pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
@@ -44,6 +45,7 @@ pub use passes::divided::Divided;
 pub use placement::bind::bind;
 pub use placement::plan::{Blocks, Plan};
 pub use placement::Placement;
+pub use sizes::check_sizes;
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

@@ -207,6 +207,8 @@ examples/mistakes.place.moonlet:9:9: tok is divided twice
   help: to divide it over several levels, write them in one line: node,chip: tok
 ```
 
+Every axis of the function that is placed needs a size. If one was left out, the compiler stops, also if the axis is not divided. Functions of the file that are not placed can leave sizes out.
+
 If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that. The computation comes first because there is always exactly one, but several lines of the placement can lead to it, or none.
 
 ```console

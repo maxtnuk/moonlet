@@ -56,7 +56,7 @@ The names of the values come from the text around them, so they stay when you ad
 
 `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` last.
 
-An axis has one size in the whole file. If a value needs the same axis twice, as in attention, rename one of them.
+An axis has one size in the whole file. It can be left out, in a file without `dim` lines, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places, and stops without it. If a value needs the same axis twice, as in attention, rename one of them.
 
 ### Functions and layers
 
