@@ -220,6 +220,15 @@ def test_a_model_that_no_placement_fits():
     assert "<placement>" not in text
 
 
+def test_a_bandwidth_need_not_be_whole():
+    def f[tok](x: {tok}):
+        return silu(x)
+
+    topology = "level chip device\nlevel node = chip × 2  eth bw={}\n"
+    system = model_of(f).compile(topology.format("0.1250"), "place f on G:\n  chip: tok\n")
+    assert "  level node = chip × 2  eth bw=0.125\n" in system.text
+
+
 def test_warnings():
     def f[tok, hidden](x: {tok, hidden}, y: {tok}):
         return silu(x)

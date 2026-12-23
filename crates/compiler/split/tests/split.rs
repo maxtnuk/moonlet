@@ -114,6 +114,15 @@ program
   return y
 ";
 
+/// The topology in the files keeps a bandwidth that is not whole.
+#[test]
+fn a_bandwidth_with_a_point() {
+    let text = PIPELINE.replace("ib bw=50", "ib bw=1.25");
+    let files = split(&text).unwrap();
+    assert!(files.values().any(|f| f.contains("ib bw=1.25\n")));
+    assert_eq!(join(&files).unwrap(), text);
+}
+
 /// The lines of a loop over pieces stay together, in the text of the system and in the programs of the devices that do it.
 #[test_case(JOINED, 1; "pieces")]
 #[test_case(include_str!("../../../moonlet/tests/corpus/pieces/summed.system.moonlet"), 1; "a sum")]

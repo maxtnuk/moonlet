@@ -41,7 +41,7 @@ fn fact(f: &Fact) -> String {
     format!("{{\"at\": {}, \"binary\": {}, {work}}}", text(&f.at), text(&f.binary))
 }
 
-fn or_null(x: Option<u64>) -> String {
+fn or_null(x: Option<impl ToString>) -> String {
     x.map_or("null".to_string(), |x| x.to_string())
 }
 

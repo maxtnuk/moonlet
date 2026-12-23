@@ -100,6 +100,9 @@ fn printing_sorts_hand_built_programs() {
 #[test_case("  level chip", "    level chip", 2, "this line is 'level chip device'"; "four spaces in the topology")]
 #[test_case("× 2  nvswitch", "× 2 nvswitch", 3, "this line is 'level node = chip × 2  nvswitch bw=900'"; "one space before a link")]
 #[test_case("bw=900", "bw=900 # fast", 3, "comments (#)"; "a comment in the topology")]
+#[test_case("bw=900", "bw=1.250", 3, "this line is 'level node = chip × 2  nvswitch bw=1.25'"; "a zero at the end of a bandwidth")]
+#[test_case("bw=900", "bw=900.0", 3, "this line is 'level node = chip × 2  nvswitch bw=900'"; "a whole bandwidth with a point")]
+#[test_case("bw=900", "bw=1e3", 3, "found '1e3'"; "a bandwidth with an exponent")]
 #[test_case("bw=900", "speed=900", 3, "expected end of line"; "an unknown field of a link")]
 #[test_case("chip × 2", "gpu × 2", 1, "no level groups chip"; "a group of something else")]
 // around the program
@@ -208,6 +211,19 @@ fn loose_topology_prints_one_way() {
     assert_eq!(Topology::parse("x", RAIL).unwrap(), t);
 }
 
+/// Links and memories have the same number after `bw=`.
+#[test]
+fn a_bandwidth_need_not_be_whole() {
+    let text = |a: &str, b: &str, c: &str| {
+        format!("level chip device\nlevel node = chip × 2  eth bw={a}\nedge chip[0] — chip[1]  usb bw={b}\nmemory ram of node  dram size=1GiB\nmemory near of chip  scratchpad size=1MiB  from ram bw={c}\n")
+    };
+    let t = Topology::parse("x", &text("0.1250", "1.0", "12.80")).unwrap();
+    assert_eq!(t.to_string(), text("0.125", "1", "12.8"));
+    assert_eq!(Topology::parse("x", &t.to_string()).unwrap(), t);
+    let system = |t: &str| HIDDEN_CHIP.replacen("bw=900", t, 1);
+    assert_eq!(System::parse("x", &system("bw=0.125")).unwrap().to_string(), system("bw=0.125"));
+}
+
 #[test]
 fn graph_expands_elements_and_edges() {
     let g = Topology::parse("x", RAIL).unwrap().graph().unwrap();
@@ -298,6 +314,10 @@ fn shapes_that_are_refused(more: &str, why: &str) {
 #[test_case(&after_two("element nic[c] nic\nedge chip[c] — nic[c] pcie replace pod"), 0, "no level pod"; "replace of an unknown level")]
 #[test_case(&after_two("element nic[c] nic\nelement nic[0..1] nic"), 0, "element nic[0] appears twice"; "an element twice")]
 #[test_case(&after_two("element nvswitch[c] x"), 0, "also the name of an element"; "an element with the name of a link")]
+#[test_case(&after_two("level pod = node × 2  ib bw=0"), 3, "above 0; if it is not known, leave out bw="; "a bandwidth of 0")]
+#[test_case(&after_two("level pod = node × 2  ib bw=-1"), 3, "found '-1'"; "a bandwidth below 0")]
+#[test_case(&after_two("level pod = node × 2  ib bw="), 3, "found ''"; "no bandwidth")]
+#[test_case(&after_two("level pod = node × 2  ib bw=inf  ring"), 3, "found 'inf'"; "a bandwidth without end")]
 #[test_case(&after_two("insert pair = chip × 3 in node"), 0, "does not divide"; "an insert that does not divide its level")]
 #[test_case(&after_two("level node[1] = chip × 2  nvswitch"), 0, "no node[1]"; "another size for a group that is not there")]
 fn broken_topology_says_why(text: &str, line: usize, why: &str) {

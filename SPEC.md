@@ -97,9 +97,10 @@ topology line (in this order; levels from the inside out):
   "insert " name " = " name " × " number " in " name ["  " link]   a level between two others
   "element " binary "[" range (", " range)* "] " kind
   "edge " end " — " end "  " link ["  replace " level]
-  "memory " name " of " level "  " kind " size=" number unit (" " key "=" number)* ["  from " memory [" bw=" number]]
+  "memory " name " of " level "  " kind " size=" number unit (" " key "=" number)* ["  from " memory [" bw=" bandwidth]]
   "compute " instruction (", " instruction)* " in " memory (", " memory)*
-link         = kind [" bw=" number]                                bandwidth in GB/s, one direction
+link         = kind [" bw=" bandwidth]                             in one direction
+bandwidth    = number ["." digits]                                 GB/s, 10⁹ bytes per second; above 0
 shape        = "ring" | "line" | "full"                            how the members are joined, without a switch
 unit         = "KiB" | "MiB" | "GiB"                               the largest one that needs no fraction
 range        = number | number ".." number | variable
@@ -116,10 +117,11 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
   ```
 
   the cores of a row make a ring, and so do the cores at the same place of the four rows. `group=core` is then the communication within a row and `group=row` that within a column. A level with a shape cannot have an `insert` in it or a group that is different. An `edge` line between two devices whose kind is that of a level it replaces is an error: the IR could not tell such links from links that join the level evenly, and the shape says it instead.
+- **Bandwidths** need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`. There is one canonical text, without zeros at the end and without a point if the number is whole: `1.25` and not `1.250`, `1` and not `1.0`. At most 9 digits follow the point, so a bandwidth is a whole number of bytes per second and is kept exactly. There is no exponent, and 0 is an error: if a bandwidth is not known, `bw=` is left out.
 - **`memory scratch of core  scratchpad size=512KiB  from dram bw=32`** says that every `core` has a memory `scratch`. `of` names the device or a level, and the devices of a group share a memory that is `of` it. `from` names the memory that this one exchanges values with, and the bandwidth between them. Exactly one memory has no `from`: the *default memory*, where every value is that does not say otherwise. The kind says who fills the memory. A `dram` and a `scratchpad` are filled by the instructions of the program, and `align=64` rounds the bytes of a piece up to a multiple of 64. A `cache` is filled by the hardware, so no value can be `in` it. A program in Rust can add kinds (`moonlet::memory`).
 - **`compute matmul, mul in scratch`**: the devices compute these instructions only with values that are in one of the memories named. An instruction without such a line can be computed in any memory. A name that is not known is only noted, because the topology can be meant for other programs too.
 - `memory` lines cannot be combined yet with a group that is different, with other devices added by `element` lines, or with named programs (1.4).
-- A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order and `#` comments are free. Inside a system file the canonical text above is required, without comments.
+- A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order, `#` comments and zeros at the end of a bandwidth (`1.250`) are free. Inside a system file the canonical text above is required, without comments.
 - Binaries without instructions are not written. The topology says which binaries exist: the element names, and the link kinds that remain after `replace`.
 - `return` names one value. There is no form for returning several.
 

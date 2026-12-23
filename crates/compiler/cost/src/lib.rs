@@ -12,7 +12,7 @@ pub mod table;
 
 pub use error::Error;
 pub use facts::facts;
-pub use moonlet::topology::Shape;
+pub use moonlet::topology::{Bandwidth, Shape};
 
 /// Seconds.
 pub type Seconds = f64;
@@ -83,7 +83,7 @@ pub struct CommFacts {
 pub struct LinkUse {
     pub kind: String,
     /// GB/s in one direction (10⁹ bytes). `None` if the topology does not say.
-    pub bw: Option<u64>,
+    pub bw: Option<Bandwidth>,
     /// Number of groups that share this direction of this link.
     pub sharing: usize,
     /// How many such links there are, counting each direction separately.

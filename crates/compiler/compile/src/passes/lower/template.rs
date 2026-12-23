@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn stages_and_levels() {
         let p = two_levels();
-        let stage = |link: &str| Stage { link: Name::new(link).unwrap(), bw: 1, groups: vec![vec![0, 1]] };
+        let stage = |link: &str| Stage { link: Name::new(link).unwrap(), bw: "1".parse().unwrap(), groups: vec![vec![0, 1]] };
         let stages = [stage("fast"), stage("middle"), stage("slow")];
         let all = reductions(&p, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
         let of: Vec<_> = all.iter().map(|r| (r.level.index(), r.link.map(|l| l.as_str()), r.starts, r.ends)).collect();

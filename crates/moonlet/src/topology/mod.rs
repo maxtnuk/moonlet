@@ -3,11 +3,13 @@
 //! The text is kept line by line ([`Topology`]); [`Topology::graph`] expands it into elements and links.
 //! Choosing communication stages from link bandwidth is not done here; that belongs to whatever generates the IR.
 
+mod bandwidth;
 mod graph;
 mod memory;
 pub mod route;
 mod text;
 
+pub use bandwidth::Bandwidth;
 pub use graph::{ElementId, Graph, GraphEdge, GraphLevel};
 pub use memory::{ComputeLine, From, MemoryLine};
 
@@ -35,7 +37,7 @@ pub struct Topology {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
     pub kind: Name,
-    pub bw: Option<u64>,
+    pub bw: Option<Bandwidth>,
 }
 
 /// `level node = chip × 8  nvswitch bw=900`: one `name` groups `count` of `sub`.

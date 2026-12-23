@@ -56,6 +56,14 @@ Without Rust, read the JSON of `--facts`. Field names are those below, and a mis
 
 How many bytes one link carries depends on the algorithm (ring, tree), so it is not a fact.
 
+The bandwidth of a link need not be whole. 1 Gb/s Ethernet carries 0.125 GB/s:
+
+```text
+level pod = node × 2  eth bw=0.125
+```
+
+An `all_gather` over it in which two groups share a link, and each device gets 128 bytes from the other, takes 128 × 2 ÷ (0.125 × 10⁹) = 2.048e-6 s by the ring formula below. In the JSON, the link is `{"kind": "eth", "bw": 0.125, "sharing": 2, …}`.
+
 A path is a shortest widest path: the one whose slowest link is fastest, among those the shortest, among those the first by element names.
 
 Groups are counted by the digits that are really reduced or gathered, not by the text of `group=`. If a value has only `+chip⟨4⟩` left, `group=chip` works in groups of 4 even when there are 8 chips.
