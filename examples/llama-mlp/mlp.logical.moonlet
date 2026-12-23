@@ -1,0 +1,4 @@
+mlp(x : {tok:6, hidden:4}, gate : {ffn:16, hidden}, up : {ffn, hidden}, down : {hidden, ffn}):
+  wide = silu(x *[hidden] gate) * (x *[hidden] up)
+  y = wide *[ffn] down
+  return y

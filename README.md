@@ -122,6 +122,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | add an instruction, a kind of device or a compiler pass, or use the library | [Extending](docs/extending.md) |
 | know what does not work yet | [Status and limits](docs/status.md) |
 | write a model as text, or in Python | [Models](crates/frontend/logical/README.md), [Python](crates/frontend/python/README.md) |
+| see a PyTorch module go all the way to two devices | [The MLP of a Llama layer](examples/llama-mlp/README.md) |
 | write a placement, and know what the compiler does with it | [Placements](crates/compiler/compile/README.md) |
 | count bytes and estimate times | [Cost](crates/compiler/cost/README.md) |
 | look up the files and options of the tools | [Tools reference](docs/tools-reference.md) |
