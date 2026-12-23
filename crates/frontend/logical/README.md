@@ -51,6 +51,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `sum(x, over=t)` | The cells along `t` added up. `t` is gone from the result. |
+| `amax(x, over=t)` | The largest cell along `t`, which is gone from the result. If `t` is divided, its pieces are gathered first. |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
@@ -60,7 +61,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
 | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
 
-**What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
+**What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` or an `amax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
 
 `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` and `-` last.
 

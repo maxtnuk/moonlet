@@ -15,6 +15,7 @@ from .weights import Stack, Tensor, not_run
 __all__ = [
     "Axis",
     "NewAxis",
+    "amax",
     "convert",
     "cos",
     "dot",
@@ -128,6 +129,11 @@ def sin(x: Tensor) -> Tensor:
     not_run("sin")
 
 
+def amax(x: Tensor, *, over: Any) -> Tensor:
+    """The largest cell along the axis `over`. The result does not have this axis."""
+    not_run("amax")
+
+
 def sum(x: Tensor, *, over: Any) -> Tensor:
     """The cells along the axis `over` added up. The result does not have this axis."""
     not_run("sum")
@@ -217,6 +223,7 @@ ALL: dict[Callable[..., Any], str] = {
         cos,
         sin,
         sum,
+        amax,
         softmax,
         rmsnorm,
         rotate_half,

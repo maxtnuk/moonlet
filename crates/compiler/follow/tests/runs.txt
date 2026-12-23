@@ -16704,3 +16704,725 @@ began 0 -> [[%14], ?Work]
 waited 0
 result %14 @ torch_runs.py:1191
 finished
+=== largest/right | largest | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished
+=== largest/max | largest | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::max(self=%28, dim=-1, keepdim=false) -> [%29:float32[1,6]&17, %30:int64[1,6]&18] @ torch_runs.py:1197
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %32:float32[2,6]&20 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%31, %32]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%31, %32]], ?Work]
+waited 0
+aten::cat(tensors=[%31, %32], dim=0) -> %33:float32[4,6]&21 @ torch_runs.py:70
+aten::amax(self=%33, dim=[0], keepdim=false) -> %34:float32[6]&22 @ torch_runs.py:1212
+aten::add(self=%29, other=%34, alpha=1) -> %35:float32[1,6]&23 @ torch_runs.py:1213
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %37:float32[1,6]&25 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%36, %37]], input_tensors=[%35], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%36, %37]], ?Work]
+waited 1
+aten::cat(tensors=[%36, %37], dim=0) -> %38:float32[2,6]&26 @ torch_runs.py:70
+result %38 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::max(self=%28, dim=-1, keepdim=false) -> [%29:float32[1,6]&17, %30:int64[1,6]&18] @ torch_runs.py:1197
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %32:float32[2,6]&20 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%31, %32]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%31, %32]], ?Work]
+waited 0
+aten::cat(tensors=[%31, %32], dim=0) -> %33:float32[4,6]&21 @ torch_runs.py:70
+aten::amax(self=%33, dim=[0], keepdim=false) -> %34:float32[6]&22 @ torch_runs.py:1212
+aten::add(self=%29, other=%34, alpha=1) -> %35:float32[1,6]&23 @ torch_runs.py:1213
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %37:float32[1,6]&25 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%36, %37]], input_tensors=[%35], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%36, %37]], ?Work]
+waited 1
+aten::cat(tensors=[%36, %37], dim=0) -> %38:float32[2,6]&26 @ torch_runs.py:70
+result %38 @ torch_runs.py:1214
+finished
+=== largest/kept | largest | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=true) -> %29:float32[1,6,1]&17 @ torch_runs.py:1199
+aten::squeeze(self=%29, dim=-1) -> %30:float32[1,6]&17 @ torch_runs.py:1199
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %32:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%31, %32]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%31, %32]], ?Work]
+waited 0
+aten::cat(tensors=[%31, %32], dim=0) -> %33:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%33, dim=[0], keepdim=false) -> %34:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%30, other=%34, alpha=1) -> %35:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %36:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %37:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%36, %37]], input_tensors=[%35], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%36, %37]], ?Work]
+waited 1
+aten::cat(tensors=[%36, %37], dim=0) -> %38:float32[2,6]&25 @ torch_runs.py:70
+result %38 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=true) -> %29:float32[1,6,1]&17 @ torch_runs.py:1199
+aten::squeeze(self=%29, dim=-1) -> %30:float32[1,6]&17 @ torch_runs.py:1199
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %32:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%31, %32]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%31, %32]], ?Work]
+waited 0
+aten::cat(tensors=[%31, %32], dim=0) -> %33:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%33, dim=[0], keepdim=false) -> %34:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%30, other=%34, alpha=1) -> %35:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %36:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%35, dtype=none, memory_format=none) -> %37:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%36, %37]], input_tensors=[%35], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%36, %37]], ?Work]
+waited 1
+aten::cat(tensors=[%36, %37], dim=0) -> %38:float32[2,6]&25 @ torch_runs.py:70
+result %38 @ torch_runs.py:1214
+finished
+=== largest/a piece each | largest | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::amax(self=%18, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1207
+begin 0 c10d::allreduce_(tensors=[%30], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce max @ torch_runs.py:1208
+began 0 -> [[%30], ?Work]
+waited 0
+aten::add(self=%29, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%32, %33]], ?Work]
+waited 1
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::amax(self=%18, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1207
+begin 0 c10d::allreduce_(tensors=[%30], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce max @ torch_runs.py:1208
+began 0 -> [[%30], ?Work]
+waited 0
+aten::add(self=%29, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%32, %33]], ?Work]
+waited 1
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+=== largest/only its piece | largest | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::amax(self=%18, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1210
+aten::add(self=%29, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%32, %33]], ?Work]
+waited 0
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1205
+aten::amax(self=%18, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1210
+aten::add(self=%29, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%32, %33]], ?Work]
+waited 0
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+=== largest/no mask | largest | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::amax(self=%25, dim=[-1], keepdim=false) -> %26:float32[1,6]&14 @ torch_runs.py:1205
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %27:float32[2,6]&15 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %28:float32[2,6]&16 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%27, %28]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%27, %28]], ?Work]
+waited 0
+aten::cat(tensors=[%27, %28], dim=0) -> %29:float32[4,6]&17 @ torch_runs.py:70
+aten::amax(self=%29, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1212
+aten::add(self=%26, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%32, %33]], ?Work]
+waited 1
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::amax(self=%25, dim=[-1], keepdim=false) -> %26:float32[1,6]&14 @ torch_runs.py:1205
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %27:float32[2,6]&15 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %28:float32[2,6]&16 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%27, %28]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%27, %28]], ?Work]
+waited 0
+aten::cat(tensors=[%27, %28], dim=0) -> %29:float32[4,6]&17 @ torch_runs.py:70
+aten::amax(self=%29, dim=[0], keepdim=false) -> %30:float32[6]&18 @ torch_runs.py:1212
+aten::add(self=%26, other=%30, alpha=1) -> %31:float32[1,6]&19 @ torch_runs.py:1213
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %32:float32[1,6]&20 @ torch_runs.py:68
+aten::empty_like(self=%31, dtype=none, memory_format=none) -> %33:float32[1,6]&21 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%32, %33]], input_tensors=[%31], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%32, %33]], ?Work]
+waited 1
+aten::cat(tensors=[%32, %33], dim=0) -> %34:float32[2,6]&22 @ torch_runs.py:70
+result %34 @ torch_runs.py:1214
+finished
+=== largest/the smallest | largest | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amin(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1201
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amin(self=%28, dim=[-1], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1201
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished
+=== largest/over tok | largest | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [0,0,0]
+input k %17:float32[1,6,4]&11 at [0,0,0]
+input x %18:float32[2,6]&12 at [0,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-2], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1203
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::ones(size=[6, 6], dtype=?dtype) -> %0:bool[6,6]&0 @ torch_runs.py:1184
+aten::triu(self=%0, diagonal=1) -> %1:bool[6,6]&1 @ torch_runs.py:1184
+aten::transpose(self=%2:float32[2,6,4]&2, dim0=-2, dim1=-1) -> %3:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::expand(self=%4:float32[2,6,4]&3, size=[2, 6, 4], implicit=false) -> %5:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::view(self=%5, size=[2, 6, 4]) -> %6:float32[2,6,4]&3 @ torch_runs.py:1185
+aten::expand(self=%3, size=[2, 4, 6], implicit=false) -> %7:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::view(self=%7, size=[2, 4, 6]) -> %8:float32[2,4,6]&2 @ torch_runs.py:1185
+aten::bmm(self=%6, mat2=%8) -> %9:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::_unsafe_view(self=%9, size=[2, 6, 6]) -> %10:float32[2,6,6]&4 @ torch_runs.py:1185
+aten::masked_fill(self=%10, mask=%1, value=-inf) -> %11:float32[2,6,6]&5 @ torch_runs.py:1185
+aten::amax(self=%11, dim=[-1], keepdim=false) -> %12:float32[2,6]&6 @ torch_runs.py:1185
+aten::amax(self=%13:float32[4,6]&7, dim=[0], keepdim=false) -> %14:float32[6]&8 @ torch_runs.py:1185
+aten::add(self=%12, other=%14, alpha=1) -> %15:float32[2,6]&9 @ torch_runs.py:1185
+input q %16:float32[1,6,4]&10 at [1,0,0]
+input k %17:float32[1,6,4]&11 at [1,0,0]
+input x %18:float32[2,6]&12 at [2,0]
+aten::transpose(self=%17, dim0=-2, dim1=-1) -> %19:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::expand(self=%16, size=[1, 6, 4], implicit=false) -> %20:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::view(self=%20, size=[1, 6, 4]) -> %21:float32[1,6,4]&10 @ torch_runs.py:1192
+aten::expand(self=%19, size=[1, 4, 6], implicit=false) -> %22:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::view(self=%22, size=[1, 4, 6]) -> %23:float32[1,4,6]&11 @ torch_runs.py:1192
+aten::bmm(self=%21, mat2=%23) -> %24:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::_unsafe_view(self=%24, size=[1, 6, 6]) -> %25:float32[1,6,6]&13 @ torch_runs.py:1192
+aten::full(size=[6, 6], fill_value=-inf, dtype=none) -> %26:float32[6,6]&14 @ torch_runs.py:1194
+aten::triu(self=%26, diagonal=1) -> %27:float32[6,6]&15 @ torch_runs.py:1194
+aten::add(self=%25, other=%27, alpha=1) -> %28:float32[1,6,6]&16 @ torch_runs.py:1194
+aten::amax(self=%28, dim=[-2], keepdim=false) -> %29:float32[1,6]&17 @ torch_runs.py:1203
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %30:float32[2,6]&18 @ torch_runs.py:68
+aten::empty_like(self=%18, dtype=none, memory_format=none) -> %31:float32[2,6]&19 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%30, %31]], input_tensors=[%18], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%30, %31]], ?Work]
+waited 0
+aten::cat(tensors=[%30, %31], dim=0) -> %32:float32[4,6]&20 @ torch_runs.py:70
+aten::amax(self=%32, dim=[0], keepdim=false) -> %33:float32[6]&21 @ torch_runs.py:1212
+aten::add(self=%29, other=%33, alpha=1) -> %34:float32[1,6]&22 @ torch_runs.py:1213
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %35:float32[1,6]&23 @ torch_runs.py:68
+aten::empty_like(self=%34, dtype=none, memory_format=none) -> %36:float32[1,6]&24 @ torch_runs.py:68
+begin 1 c10d::allgather_(output_tensors=[[%35, %36]], input_tensors=[%34], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 1 -> [[[%35, %36]], ?Work]
+waited 1
+aten::cat(tensors=[%35, %36], dim=0) -> %37:float32[2,6]&25 @ torch_runs.py:70
+result %37 @ torch_runs.py:1214
+finished

@@ -1,10 +1,10 @@
-//! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, and the two halves of a `rmsnorm`
+//! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, `amax`, and the two halves of a `rmsnorm`
 //! whose axis is split.
 
 use crate::plan::{axes, reads, size, Loop, Plan};
 use crate::PlanError;
 use moonlet::Name;
-use moonlet_runtime::Compute;
+use moonlet_runtime::{maximum, Compute};
 
 /// The loops over the other axes, and the one along the line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +68,18 @@ pub(crate) fn rotate_half(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
             y[k + (j + half) * to] = x[0][i + j * from];
         }
     });
+}
+
+/// The loops of `amax`. The result has no axis along the line.
+pub fn extreme(c: &Compute) -> Result<Lines, PlanError> {
+    let mut others = summed(c)?;
+    let line = others.take(c.op.axis("over")?)?;
+    Ok(Lines { others, line })
+}
+
+pub(crate) fn amax(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
+    let (n, from) = (p.line.count, p.line.step[0]);
+    p.others.each(|[i, k]| y[k] = (0..n).fold(f64::NEG_INFINITY, |m, j| maximum(m, x[0][i + j * from])));
 }
 
 /// The loops of `sum` and `sumsq`.

@@ -25,4 +25,6 @@ program
   chip:e16: add o.p[tok], q.p[tok] → u.p : {tok:4} f64 +chip  after(chip:e14, chip:e15)
   nvswitch:ar2: all_reduce u.p group=chip op=sum order=[0 1] → u.s : {tok:4} f64 ^  after(chip:e16, nvswitch:ar1)
   chip:e17: add n[tok, ffn], u.s[tok] → z : {tok:4, ffn:4} f64 ^  after(chip:e13, nvswitch:ar2)
-  return z
+  chip:e18: amax z[tok, ffn] over=ffn → top : {tok:4} f64 ^  after(chip:e17)
+  chip:e19: sub z[tok, ffn], top[tok] → below : {tok:4, ffn:4} f64 ^  after(chip:e17, chip:e18)
+  return below

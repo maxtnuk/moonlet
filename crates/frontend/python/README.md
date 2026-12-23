@@ -65,6 +65,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `position(tok)` | The number of each entry of an axis, from 0, as whole numbers: `convert(position(tok), to=f32)`. The axis must exist already. |
 | `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)`. |
 | `sum(x, over=t)` | The cells along `t` added up. Import it: Python has another `sum`. |
+| `amax(x, over=t)` | The largest cell along `t`. |
 | `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
 | `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |

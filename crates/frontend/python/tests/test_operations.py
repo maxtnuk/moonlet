@@ -12,6 +12,7 @@ from models import Mlp
 from moonlet import _native, ops
 from moonlet.dtypes import f32, i32
 from moonlet.ops import (
+    amax,
     convert,
     cos,
     dot,
@@ -212,6 +213,16 @@ def test_sums():
     text = text_of(sums)
     assert "return sum(x * sum(x, over=hidden), over=tok)" in text
     assert "sum over hidden (x)" in _native.flatten(text)[0]
+
+
+def largest[tok, hidden](x: {tok, hidden}):
+    return x / amax(x, over=hidden)
+
+
+def test_largest():
+    text = text_of(largest)
+    assert "return x / amax(x, over=hidden)" in text
+    assert "amax over hidden (x)" in _native.flatten(text)[0]
 
 
 def extremes[tok, hidden](x: {tok, hidden}, w: {hidden}, *, least: float):

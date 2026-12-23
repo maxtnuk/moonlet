@@ -44,7 +44,7 @@ f(x : {t:8, h:4}, w : {h}):
 f(x : {t:8, h:4}):
   return rename(x, t -> u where u <= t)
 # ^ not supported yet: the result of f still has the cells that u <= t leaves out, and nothing says what is in them
-# help: a softmax or a sum over u needs only the cells that are there
+# help: a softmax, a sum or amax over u needs only the cells that are there
 
 --- a condition between documents
   chip: h

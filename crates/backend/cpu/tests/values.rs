@@ -378,6 +378,21 @@ fn sum(op: &str, out: &str, want: &[f64]) {
     assert_eq!(alone(op, &[("x", "{t:2, h:3} i32", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])], &out.replace("f64", "i32")).unwrap(), want);
 }
 
+/// The sign of a 0 and NaN count as for `maximum`.
+#[test_case("amax x[t, h] over=h", "{t:4} f64", &[3.0, -1.0, 0.0, f64::NAN]; "the last axis")]
+#[test_case("amax x[t, h] over=t", "{h:3} f64", &[3.0, 0.0, f64::NAN]; "the first axis")]
+fn amax(op: &str, out: &str, want: &[f64]) {
+    let x = [1.0, -5.0, 3.0, -1.0, -2.0, -4.0, -0.0, 0.0, -0.0, 3.0, f64::NEG_INFINITY, f64::NAN];
+    let y = alone(op, &[("x", "{t:4, h:3} f64", &x)], out).unwrap();
+    assert_eq!(y.iter().map(|v| if v.is_nan() { None } else { Some(v.to_bits()) }).collect::<Vec<_>>(), want.iter().map(|v| if v.is_nan() { None } else { Some(v.to_bits()) }).collect::<Vec<_>>(), "{y:?}");
+}
+
+#[test]
+fn amax_of_nothing_and_of_whole_numbers() {
+    assert_eq!(alone("amax x[t, h] over=h", &[("x", "{t:2, h:2} f64", &[f64::NEG_INFINITY; 4])], "{t:2} f64").unwrap(), [f64::NEG_INFINITY; 2]);
+    assert_eq!(alone("amax x[t, h] over=h", &[("x", "{t:2, h:2} i32", &[-3.0, -2.0, 7.0, 5.0])], "{t:2} i32").unwrap(), [-2.0, 7.0]);
+}
+
 /// The squares of the pieces add up to those of the whole.
 #[test]
 fn sumsq() {

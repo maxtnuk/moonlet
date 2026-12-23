@@ -247,6 +247,7 @@ program
     #[test_case("  return x * w + b\n", "  return p * q + r\n"; "a line")]
     #[test_case("  return (x - w) * 0.5 / (b + 2) - 1\n", "  return (p - q) * 0.5 / (r + 2) + -1\n"; "signs and numbers")]
     #[test_case("  return maximum(minimum(x * w, 2), -1) + sqrt(maximum(b, x))\n", "  return maximum(minimum(p * q, 2), -1) + sqrt(maximum(r, p))\n"; "extremes and a root")]
+    #[test_case("  return amax(x * w, over=h) * b\n", "  return amax(p * q, over=h) * r\n"; "a largest cell")]
     #[test_case("  return sum(x * w, over=h) * b\n", "  return sum(p * q, over=h) * r\n"; "a sum")]
     #[test_case("  return outer(b[h=0], x[t=0]) + x * w\n", "  return outer(r[h=0], p[t=0]) + p * q\n"; "a product of all cells")]
     #[test_case("  return outer(x, rename(b, h -> k))[k=1] * w\n", "  return outer(p, rename(r, h -> k))[k=1] * q\n"; "a product of all cells that match along an axis")]

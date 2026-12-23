@@ -41,7 +41,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "join", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -128,6 +128,10 @@ impl Store for Memory<'_> {
                 let n: usize = axes[y.axes.len()..].iter().map(|a| a.size).product();
                 let products: Vec<f64> = over(0, &axes)?.iter().zip(over(1, &axes)?).map(|(a, b)| a * b).collect();
                 (0..y.cells()).map(|k| products[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x)).collect()
+            }
+            "amax" => {
+                let axes = with(std::slice::from_ref(c.op.axis("over")?));
+                over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| x.iter().copied().fold(f64::NEG_INFINITY, f64::max)).collect()
             }
             "sum" => {
                 let axes = with(std::slice::from_ref(c.op.axis("over")?));

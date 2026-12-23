@@ -5,7 +5,7 @@
 use crate::bounds::{nums, span, Num};
 use crate::emit::{line, plain, product, Cases, Emit};
 use crate::Error;
-use moonlet_cpu::loops::{applied, halves, joined, one, over, rows, written, Lines, Loop, Lookup, Plan, Selected, Update};
+use moonlet_cpu::loops::{applied, extreme, halves, joined, one, over, rows, written, Lines, Loop, Lookup, Plan, Selected, Update};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
@@ -134,6 +134,12 @@ impl<'a> Emit<'a> {
             e.line(depth, &format!("for {i} in 0..{n} {{"));
             e.line(depth + 1, &format!("{y} = ({a} - largest).exp() / sum;"));
             e.line(depth, "}");
+        })
+    }
+
+    pub(crate) fn amax(&mut self, s: &Step) -> Result<(), Error> {
+        self.lines_along(s, extreme, |e, depth, [i, n], [a, y]| {
+            e.line(depth, &format!("{y} = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| maximum(m, {a}));"));
         })
     }
 

@@ -75,7 +75,9 @@ class Operations(Part):
         t, x = self.b.expressions.tensor(f, args["x"])
         over = self.b.expressions.has(f, args["over"], t, "the value")
         v = Tensor(tuple(a for a in t.axes if a is not over))
-        return Expr(v, concat("sum(", x.text, ", over=", Mark(f.d.file, args["over"], over), ")"))
+        return Expr(v, concat(f"{name}(", x.text, ", over=", Mark(f.d.file, args["over"], over), ")"))
+
+    op_amax = op_sum
 
     def op_outer(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, a, y, b = self.b.expressions.two(f, args["a"], args["b"])
