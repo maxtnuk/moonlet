@@ -311,7 +311,9 @@ impl<'a> Run<'a> {
         let reads: HashMap<usize, usize> = operands.iter().filter(|t| !rank.shared.contains_key(&t.memory)).filter_map(|t| Some((t.id, *rank.nodes.get(&t.id)?))).collect();
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
         let step = |t: &Tensor| rank.step(t);
-        let computer = Computer { program: self.program, call, rank: rank.log.rank, get: &get, step: &step };
+        // the weights of an attention in one call are read by its product alone
+        let weighs = !call.op.ends_with("softmax") || rank.log.only_weighs(rank.at);
+        let computer = Computer { program: self.program, call, rank: rank.log.rank, get: &get, step: &step, weighs };
         // whatever is no tensor is a number, or cells that another library has now
         let read = outs.is_empty() && !matches!(out, Arg::None) || call.op.starts_with("torch::");
         let read = read && operands.iter().any(|t| computer.cells(t).is_none());

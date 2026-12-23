@@ -1,7 +1,7 @@
 //! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
 
 use crate::{Error, LogReason};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 const TITLE: &str = "moonlet log 1";
@@ -11,6 +11,33 @@ pub(crate) struct Log {
     pub(crate) rank: usize,
     pub(crate) ranks: usize,
     pub(crate) events: Vec<Event>,
+}
+
+impl Log {
+    /// Whether nothing but products with other tensors read what the operation number `at` made, as those of an attention do. Then nothing can make
+    /// up for other numbers in a softmax. Something else can: the squares of `softmax(x · 0.5)`, divided by their sum, are `softmax(x)`.
+    ///
+    /// ```text
+    /// p = softmax(s), y = p @ v                  yes
+    /// p = softmax(s), q = p * p, y = q / q.sum() no
+    /// ```
+    pub(crate) fn only_weighs(&self, at: usize) -> bool {
+        let Some(Event::Op { out, .. }) = self.events.get(at) else { return false };
+        let mut same: BTreeSet<usize> = out.tensors().into_iter().map(|(t, _)| t.id).collect();
+        for e in &self.events[at + 1..] {
+            let (Event::Op { call, .. } | Event::Begin { call, .. }) = e else { continue };
+            let read = call.args.iter().flat_map(|(_, a)| a.tensors()).filter(|(t, _)| same.contains(&t.id)).count();
+            match (e, call.op.strip_prefix("aten::").unwrap_or(&call.op)) {
+                _ if read == 0 => {}
+                (Event::Op { out, .. }, "view" | "_unsafe_view" | "reshape" | "expand" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" | "_to_copy") => {
+                    same.extend(out.tensors().into_iter().map(|(t, _)| t.id));
+                }
+                (Event::Op { .. }, "matmul" | "mm" | "bmm" | "mv") if read == 1 => {}
+                _ => return false,
+            }
+        }
+        true
+    }
 }
 
 /// A tensor as it was when the line was written.
@@ -307,6 +334,17 @@ mod tests {
         let [Event::Op { call, out }, Event::Result { tensor, .. }] = &events[..] else { panic!("{events:?}") };
         assert_eq!((&call.written()[0].shape[..], &tensor.shape[..], call.place.as_str()), (&[2, 3][..], &[3, 2][..], "a b.py:3"));
         assert_eq!(out.tensor(), Some(tensor));
+    }
+
+    #[test_case("aten::view(self=%1, size=[4]) -> %2:float32[4]&1 @ f.py:2\naten::mv(self=%9:float32[3,4]&9, vec=%2) -> %3:float32[3]&3 @ f.py:3\naten::pow(self=%3, exponent=2) -> %4:float32[3]&4 @ f.py:4\n" => true; "a product, and then its square")]
+    #[test_case("result %1\n" => true; "the result")]
+    #[test_case("aten::mul(self=%1, other=%1) -> %3:float32[2,2]&3 @ f.py:2\n" => false; "its square")]
+    #[test_case("aten::mm(self=%1, mat2=%1) -> %3:float32[2,2]&3 @ f.py:2\n" => false; "a product with itself")]
+    #[test_case("aten::t(self=%1) -> %2:float32[2,2]&1 @ f.py:2\naten::log(self=%2) -> %3:float32[2,2]&3 @ f.py:3\n" => false; "the logarithm of a view")]
+    #[test_case("begin 0 c10d::allreduce_(tensors=[!%1]) group 0 [0,1] reduce sum @ f.py:2\n" => false; "an exchange, after which anything can come")]
+    fn a_softmax_that_only_weighs(after: &str) -> bool {
+        let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
+        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
     }
 
     #[test_case("result %0:float32[]&0 @ a b.py:3\n" => Some("a b.py:3".to_string()); "with its place")]

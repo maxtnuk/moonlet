@@ -195,9 +195,9 @@ mod tests {
         said(elem, &["sum x[t] over=t → y : {}"], &[&format!("{mean} -> %3:T[]&3"), &format!("mul(self=%3, other={by}) -> %9:T[]&9")])
     }
 
-    /// `sqrt(-x)` is no `sqrt(x)` with a number.
+    /// `sqrt(-x)` is no `sqrt(x)` with a number. It has no cells where `sqrt(x)` has some, so that they are not compared.
     #[test_case("4", "0.5" => "matches"; "a factor")]
-    #[test_case("-4", "0.5" => "different"; "another sign")]
+    #[test_case("-4", "0.5" => "unclear"; "another sign")]
     fn the_root_of_a_product(before: &str, after: &str) -> &'static str {
         said("f32", &["sqrt x[t] → y : {t:6}"], &[&format!("mul(self=%0, other={before}) -> %3:T[6]&3"), "sqrt(self=%3) -> %4:T[6]&4", &format!("mul(self=%4, other={after}) -> %9:T[6]&9")])
     }
