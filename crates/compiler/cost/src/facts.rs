@@ -125,6 +125,7 @@ impl Ctx<'_> {
             groups: groups.len(),
             links: links.collect(),
             shape,
+            order: i.op.reduce_order().cloned(),
         }))
     }
 

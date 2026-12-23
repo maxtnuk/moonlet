@@ -224,6 +224,7 @@ dependencies = [
  "moonlet",
  "moonlet-codegen",
  "moonlet-compile",
+ "moonlet-cost",
  "moonlet-cpu",
  "moonlet-device",
  "moonlet-follow",

@@ -29,6 +29,7 @@ moonlet-split = { path = "crates/compiler/split", version = "0.1.0" }
 moonlet-runtime = { path = "crates/runtime/runtime", version = "0.1.0" }
 moonlet-cpu = { path = "crates/backend/cpu", version = "0.1.0" }
 moonlet-tcp = { path = "crates/runtime/tcp", version = "0.1.0" }
+moonlet-cost = { path = "crates/compiler/cost", version = "0.1.0" }
 moonlet-device = { path = "crates/runtime/device", version = "0.1.0" }
 moonlet-logical = { path = "crates/frontend/logical", version = "0.1.0" }
 moonlet-compile = { path = "crates/compiler/compile", version = "0.1.0" }

@@ -75,7 +75,7 @@ fn compute_by_hand() {
 fn comm_by_hand() {
     // node 2 × chip 2. Across chips: 2 groups; each of the 4 devices goes out and in through its own switch → 8 directions, one group each
     let ag1 = comm(NODE_CHIP, "nvswitch:ag1");
-    assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)], shape: Some(Shape::Switch) });
+    assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)], shape: Some(Shape::Switch), order: None });
     // across nodes: both groups cross sw.node ↔ sw.pod (2 ib links, 4 directions)
     let ag2 = comm(NODE_CHIP, "ib:ag2");
     assert_eq!((ag2.bytes_in, ag2.bytes_out, ag2.group_size, ag2.groups), (128, 256, 2, 2));
@@ -269,24 +269,54 @@ fn rings_of_a_grid() {
 }
 
 /// The shape of the level is a fact, and the ring model takes it into account: S = 4 · 4 cells × 4 bytes = 64 bytes over 4 devices.
-#[test_case("", Some(Shape::Switch), 96.0; "switch: one ring, 2 · 3/4 · S")]
-#[test_case("  line", Some(Shape::Line), 96.0; "line: one ring, back over the same links")]
-#[test_case("  ring", Some(Shape::Ring), 48.0; "ring: two rings with half each")]
-#[test_case("  full", Some(Shape::Full), 32.0; "full: 2 · S/4 over each link")]
-fn the_shape_of_a_level(word: &str, shape: Option<Shape>, bytes: f64) {
+#[test_case("", "any", Some(Shape::Switch), 96.0; "switch: one ring, 2 · 3/4 · S")]
+#[test_case("  line", "any", Some(Shape::Line), 96.0; "line: one ring, back over the same links")]
+#[test_case("  ring", "any", Some(Shape::Ring), 48.0; "ring: two rings with half each")]
+#[test_case("  full", "any", Some(Shape::Full), 32.0; "full: 2 · S/4 over each link")]
+#[test_case("", "[0 1 2 3]", Some(Shape::Switch), 192.0; "switch: the first device gets 3 · S")]
+#[test_case("", "[[0 1] [2 3]]", Some(Shape::Switch), 192.0; "any other list too")]
+#[test_case("  line", "[0 1 2 3]", Some(Shape::Line), 192.0; "line: all of it over the link at its end")]
+#[test_case("  ring", "[0 1 2 3]", Some(Shape::Ring), 128.0; "ring: 2 · S from one side and S from the other")]
+#[test_case("  full", "[0 1 2 3]", Some(Shape::Full), 64.0; "full: S over each link")]
+fn the_shape_of_a_level(word: &str, order: &str, shape: Option<Shape>, bytes: f64) {
     let t = system(
         &["level core device", &format!("level board = core × 4  wire bw=100{word}")],
         &[
             "core:ld1: load x ← ext → x : {tok:4, h:8/core} f32",
             "core:ld2: load W ← ext → W : {h:8/core, o:4} f32",
             "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f32 +core  after(core:ld1, core:ld2)",
-            "wire:ar1: all_reduce y.p group=core op=sum order=[0 1 2 3] → y : {tok:4, o:4} f32 ^  after(core:m1)",
+            &format!("wire:ar1: all_reduce y.p group=core op=sum order={order} → y : {{tok:4, o:4}} f32 ^  after(core:m1)"),
             "return y",
         ],
     );
     let f = comm(&t, "wire:ar1");
     assert_eq!((f.bytes_in, f.shape), (64, shape));
     near(Ring.comm(&f), bytes / 100e9);
+}
+
+/// Where a list costs what `any` does: S = 2 · 2 cells × 8 bytes = 32 bytes over one direction of 1 GB/s.
+#[test_case(2, "all_reduce", "[0 1]" => 32.0; "two devices")]
+#[test_case(2, "all_reduce", "any" => 32.0; "two devices without a promise")]
+#[test_case(4, "switch_reduce", "[0 1 2 3]" => 32.0; "a switch adds")]
+#[test_case(4, "switch_reduce", "any" => 32.0; "a switch adds without a promise")]
+#[test_case(4, "all_reduce", "[0 1 2 3]" => 96.0; "the first of four devices adds")]
+#[test_case(4, "all_reduce", "any" => 48.0; "four devices without a promise")]
+fn the_order_of_a_sum(chips: usize, op: &str, order: &str) -> f64 {
+    let t = system(
+        &["level chip device", &format!("level node = chip × {chips}  nvswitch bw=1")],
+        &[
+            "chip:ld1: load x ← ext → x : {tok:2, h:8/chip} f64",
+            "chip:ld2: load W ← ext → W : {h:8/chip, o:2} f64",
+            "chip:m1: matmul x[tok, h/chip], W[h/chip, o] contract=h → y.p : {tok:2, o:2} f64 +chip  after(chip:ld1, chip:ld2)",
+            &format!("SW:ar1: {op} y.p group=chip op=sum order={order} → y : {{tok:2, o:2}} f64 ^  after(chip:m1)").replace("SW", if op == "switch_reduce" { "sw.node" } else { "nvswitch" }),
+            "return y",
+        ],
+    );
+    let f = try_facts(&t).unwrap().pop().unwrap();
+    assert!(json::facts(&[("a".to_string(), vec![f.clone()])]).contains(&format!("\"order\": \"{order}\"")));
+    let Work::Comm(c) = f.work else { panic!("{f:?}") };
+    let basic = Basic { constants: Constants::parse("muls_per_s 1\nmemory_bytes_per_s 1\nlatency.nvswitch 0").unwrap() };
+    (basic.comm(&c).unwrap() * 1e9).round()
 }
 
 /// A part of a level, or a stage, has no shape.

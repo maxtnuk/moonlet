@@ -13,6 +13,7 @@ pub mod table;
 pub use error::Error;
 pub use facts::facts;
 pub use moonlet::topology::{Bandwidth, Shape};
+pub use moonlet::ReduceOrder;
 
 /// Seconds.
 pub type Seconds = f64;
@@ -76,6 +77,8 @@ pub struct CommFacts {
     /// How the devices of a group are joined, if a group is all devices of one level: by its switch, or as its level line says
     /// (`ring`, `line`, `full`). `None` for a stage, a part of a level, and `send`.
     pub shape: Option<Shape>,
+    /// The `order=` of a sum. `None` for an instruction that has none.
+    pub order: Option<ReduceOrder>,
 }
 
 /// One direction of a link.

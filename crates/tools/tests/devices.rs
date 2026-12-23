@@ -106,6 +106,51 @@ impl Transport for DoesNotAdd {
     }
 }
 
+/// Counts the bytes that a device sends and gets. All collectives are the ones of [`Transport`].
+struct Counts<'a>(Tcp, &'a [Mutex<[u64; 2]>]);
+
+impl Counts<'_> {
+    fn count(&self, device: usize, way: usize, call: &Call, x: &Tensor) -> Result<(), Reason> {
+        self.1[device].lock().unwrap()[way] += call.format.encode(x)?.len() as u64;
+        Ok(())
+    }
+}
+
+impl Transport for Counts<'_> {
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
+        self.count(call.device, 0, call, x)?;
+        self.0.send(call, x)
+    }
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+        let x = self.0.recv(call, shape)?;
+        self.count(call.device, 1, call, &x)?;
+        Ok(x)
+    }
+    fn stop(&mut self, why: &str) {
+        self.0.stop(why)
+    }
+}
+
+/// The bytes of the estimate, next to those that go over TCP: of 4 devices, the first gets 3 values of 1024 bytes and sends 3 sums.
+/// For `any` the estimate is that of a ring, which these collectives are not.
+#[test_case("[0 1 2 3]" => (3072.0, [3072, 3072]); "a promised order")]
+#[test_case("[[0 1] [2 3]]" => (3072.0, [3072, 3072]); "in pairs")]
+#[test_case("any" => (1536.0, [3072, 3072]); "no promise")]
+fn the_bytes_of_a_sum(order: &str) -> (f64, [u64; 2]) {
+    let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=1\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, hidden:16/chip}} f64\n  chip:ld2: load W ← ext → W : {{hidden:16/chip, ffn:16}} f64\n  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {{tok:8, ffn:16}} f64 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, ffn:16}} f64 ^  after(chip:m1)\n  return y\n");
+    let last = moonlet_cost::facts(&moonlet::System::parse("t", &text).unwrap()).unwrap().pop().unwrap();
+    let moonlet_cost::Work::Comm(facts) = last.work else { panic!("{last:?}") };
+    let estimate = moonlet_cost::CostModel::comm(&moonlet_cost::models::Ring, &facts).unwrap() * 1e9; // over 1 GB/s
+
+    let dir = folder(&this_test());
+    let (inputs, _) = inputs(&dir, &text, 1);
+    let count: Vec<Mutex<[u64; 2]>> = (0..4).map(|_| Mutex::default()).collect();
+    run_threads(&programs(&text), &Cpu, &inputs, |_, net| Counts(net, &count)).into_iter().for_each(|r| assert!(r.unwrap().is_some()));
+    let each: Vec<[u64; 2]> = count.into_iter().map(|c| c.into_inner().unwrap()).collect();
+    assert_eq!(each[1..], [[1024; 2]; 3]);
+    (estimate.round(), each[0])
+}
+
 /// The comparison that all these tests rely on can fail.
 #[test]
 fn a_reduction_that_does_not_add_is_noticed() {

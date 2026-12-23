@@ -27,14 +27,15 @@ fn fact(f: &Fact) -> String {
             let link = |l: &LinkUse| format!("{{\"kind\": {}, \"bw\": {}, \"sharing\": {}, \"count\": {}}}", text(&l.kind), or_null(l.bw), l.sharing, l.count);
             let links: Vec<_> = c.links.iter().map(link).collect();
             format!(
-                "\"comm\": {{\"kind\": \"{}\", \"bytes_in\": {}, \"bytes_out\": {}, \"group_size\": {}, \"groups\": {}, \"links\": [{}], \"shape\": {}}}",
+                "\"comm\": {{\"kind\": \"{}\", \"bytes_in\": {}, \"bytes_out\": {}, \"group_size\": {}, \"groups\": {}, \"links\": [{}], \"shape\": {}, \"order\": {}}}",
                 c.kind,
                 c.bytes_in,
                 c.bytes_out,
                 c.group_size,
                 c.groups,
                 links.join(", "),
-                c.shape.map_or("null".to_string(), |s| text(s.word().unwrap_or("switch")))
+                c.shape.map_or("null".to_string(), |s| text(s.word().unwrap_or("switch"))),
+                c.order.as_ref().map_or("null".to_string(), |o| text(&o.to_string()))
             )
         }
     };
