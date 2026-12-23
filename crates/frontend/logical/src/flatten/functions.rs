@@ -1,0 +1,246 @@
+//! Writing out functions, and their results.
+
+use super::*;
+
+impl<'a> Checker<'a> {
+    pub(super) fn all(&mut self) {
+        let file = self.file;
+        let functions: Vec<&Function> = file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }).collect();
+        let mut below: HashMap<&str, Vec<&str>> = functions.iter().map(|g| (g.name.as_str(), calls(g))).collect();
+        let is_called: HashSet<&str> = below.iter().flat_map(|(g, all)| all.iter().filter(move |c| *c != g).copied()).collect();
+        let typed = |g: &Function| g.inputs.iter().all(|x| x.ty.is_some());
+        let (called, start): (Vec<&Function>, Vec<&Function>) = functions.iter().partition(|g| is_called.contains(g.name.as_str()));
+        let alone = start.len();
+        for (n, g) in start.into_iter().chain(called.into_iter().filter(|g| typed(g))).enumerate() {
+            self.visited.insert(g.name.as_str());
+            let sc = self.scope(g.name.as_str());
+            if let Some(x) = g.inputs.iter().find(|x| x.ty.is_none()) {
+                let p = Problem::error(x.name.pos, format!("the input {} of {} needs a type, because nothing in this file calls {}", x.name, g.name, g.name));
+                self.report(p.help(format!("write {} : {{…}}, or remove the function", x.name)), &[]);
+                continue;
+            }
+            let args: Res<Vec<Val>> = g.inputs.iter().filter_map(|x| x.ty.as_ref()).map(|t| self.val(t, &sc, 0)).collect();
+            let Ok(args) = args else { continue };
+            let mut open = false;
+            args.iter().for_each(|v| leaves(v, "", &mut |_, t| open |= t.elem.is_none()));
+            let args = args.iter().map(|v| map(v, "", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
+            let Ok(args) = args else { continue };
+            if n < alone || !open {
+                let _ = self.function(g, args, sc, false);
+                continue;
+            }
+            let before = (self.flat.functions.len(), self.names.clone(), self.repeated_names.clone(), self.done.clone());
+            self.assumed = true;
+            if self.function(g, args, sc, false).is_err() {
+                self.flat.functions.truncate(before.0);
+                (self.names, self.repeated_names, self.done) = (before.1, before.2, before.3);
+            }
+            self.assumed = false;
+        }
+        // below a mistake, some calls were not followed. The rest can only be called in a circle
+        let mut todo: Vec<&str> = self.visited.iter().copied().collect();
+        while let Some(all) = todo.pop().map(|g| below.remove(g).unwrap_or_default()) {
+            todo.extend(all);
+        }
+        for g in functions.iter().filter(|g| below.contains_key(g.name.as_str())) {
+            let p = Problem::error(g.name.pos, format!("the function {} is only called by functions that call each other in a circle", g.name));
+            self.report(p.help("a function cannot call itself; use repeat for layers"), &[]);
+        }
+        if functions.is_empty() && self.errors == 0 {
+            self.report(Problem::error(Pos::NONE, "this file has no function"), &[]);
+        }
+    }
+
+    /// Adds `g` to the flat functions, for inputs `args`. Gives its name there, the results, and for each tensor in `args`
+    /// the inputs that it became.
+    pub(super) fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, repeated: bool) -> Res<(String, Vec<Tensor>, Vec<Vec<Part>>)> {
+        let mut key = format!("{} {:?}", g.name, sc.axes.iter().collect::<BTreeMap<_, _>>());
+        args.iter().for_each(|a| leaves(a, "", &mut |n, t| key += &format!("{n}{:?}{:?}", t.axes, t.parts)));
+        if !repeated && self.done.contains(&key) {
+            return Ok((String::new(), vec![], vec![]));
+        }
+        let mut b = Body { repeated, ..Body::default() };
+        for (x, v) in g.inputs.iter().zip(args) {
+            let group = matches!(v, Val::Group(_));
+            let mut n = 0;
+            leaves(&v, "", &mut |_, _| n += 1);
+            self.spend(n, &sc, x.name.pos)?;
+            let v = map(&v, x.name.as_str(), &mut |path, t| {
+                let id = b.values.len();
+                let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
+                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true });
+                // what goes from layer to layer is an input only in the first layer
+                if !repeated || id > 0 {
+                    b.input_of.insert(id, b.inputs.len());
+                }
+                b.inputs.push(Weight { id, path: path.to_string(), entries: BTreeMap::new(), axis: None, whole: false });
+                Ok(Tensor { id, weight: group.then(|| path.rsplit('.').next().unwrap_or(path).to_string()), ..t.clone() })
+            })?;
+            sc.vars.insert(x.name.to_string(), v);
+        }
+        let results = self.body(g, &mut b, sc.clone(), None)?;
+        let mut returned = vec![];
+        for v in results {
+            match v {
+                Val::Tensor(t) => {
+                    self.whole(&sc, &mut b, &t, g.name.pos)?;
+                    returned.push(t);
+                }
+                Val::Unknown => return Err(Reported),
+                _ => return Err(self.fail(&sc, g.name.pos, format!("{} returns weights or stacked values. Only tensors can be returned here", g.name))),
+            }
+        }
+        let mut name = g.name.to_string();
+        let mut n = 2;
+        while !self.names.insert(name.clone()) {
+            name = format!("{}_{n}", g.name);
+            n += 1;
+        }
+        self.done.insert(key);
+        let end = g.body.iter().find_map(|s| if let StatementKind::Return { pos, .. } = s.kind { Some(pos) } else { None });
+        let parts = b.inputs.iter().map(|w| w.parts().map(|p| p.map(|(a, n)| (a.clone(), n))).collect()).collect();
+        self.finish(name.clone(), b, &returned, sc.site(end.unwrap_or_default()));
+        Ok((name, returned, parts))
+    }
+
+    /// Gives out the names and adds the function to the result.
+    fn finish(&mut self, name: String, b: Body, returned: &[Tensor], site: Site) {
+        let mut order: Vec<usize> = (0..b.values.len()).collect();
+        order.sort_by_key(|&i| (b.values[i].wish.claim, i));
+        let mut own: HashSet<String> = HashSet::new();
+        let mut next: HashMap<&str, usize> = HashMap::new();
+        let mut names = vec![String::new(); b.values.len()];
+        for i in order {
+            let wish = b.values[i].wish.name.as_str();
+            let mut n = wish.to_string();
+            // also not a word of the grammar, so that the text can be read
+            while own.contains(&n) || RESERVED.contains(&n.as_str()) || (b.repeated && self.repeated_names.contains(&n)) {
+                let k = next.entry(wish).or_insert(1);
+                *k += 1;
+                n = format!("{wish}_{k}");
+            }
+            own.insert(n.clone());
+            names[i] = n;
+        }
+        if b.repeated {
+            self.repeated_names.extend(own);
+        }
+        for (s, n) in b.values.iter().zip(&names) {
+            if s.named && !s.used {
+                self.warn(s.pos, format!("nothing reads {n}"));
+            }
+        }
+        let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect(), elem: b.values[i].elem.clone() };
+        let mut inputs = vec![];
+        for w in &b.inputs {
+            for part in w.parts() {
+                let id = part.map_or(w.id, |(_, n)| w.entries[&n]);
+                inputs.push(FlatInput { value: value(id), path: w.path.clone(), entry: part.map(|(a, n)| (a.clone(), n)), site: Site { pos: b.values[w.id].pos, ..Site::default() } });
+            }
+        }
+        let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };
+        let steps = b.steps.iter().map(|d| {
+            let (outputs, reads) = (pick(&d.outputs), pick(&d.reads));
+            Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone() }
+        });
+        let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect(), site };
+        self.flat.functions.push(f);
+    }
+
+    /// Follows the lines of a function. `wish` is the name for its result.
+    pub(super) fn body(&mut self, g: &'a Function, b: &mut Body, mut sc: Scope, wish: Option<Wish>) -> Res<Vec<Val>> {
+        self.visited.insert(g.name.as_str());
+        let claim = if sc.called { Claim::Called } else { Claim::Own };
+        let mut wrong = false;
+        for s in &g.body {
+            match &s.kind {
+                StatementKind::Return { values, .. } => {
+                    sc.line.clear();
+                    let mut all = vec![];
+                    for (k, e) in values.iter().enumerate() {
+                        let base = if sc.called { sc.prefix.trim_end_matches('_').to_string() } else { g.name.to_string() };
+                        let w = match (&wish, values.len()) {
+                            (Some(w), 1) => w.clone(),
+                            (_, 1) => Wish { name: base, claim: Claim::Called },
+                            _ => Wish { name: format!("{base}_{}", k + 1), claim: Claim::Called },
+                        };
+                        match self.eval(e, b, &sc, Some(w)) {
+                            Ok(v) => all.extend(v),
+                            Err(Reported) => wrong = true,
+                        }
+                    }
+                    if wrong {
+                        return Err(Reported);
+                    }
+                    if !g.returns.is_empty() && g.returns.len() != all.len() {
+                        return Err(self.fail(&sc, g.name.pos, format!("{} says that it returns {} values, but returns {}", g.name, g.returns.len(), all.len())));
+                    }
+                    for (n, (t, v)) in g.returns.iter().zip(&all).enumerate() {
+                        let w = self.val(t, &sc, 0)?;
+                        self.fits(&w, v, values.get(n).or(values.first()).map_or(Pos::NONE, |e| e.pos), &format!("the result of {}", g.name), &sc)?;
+                    }
+                    return Ok(all);
+                }
+                StatementKind::Stack { name, function, axis, first, args } => {
+                    sc.line = format!("{name}_");
+                    let layers = Layers { axis: axis.clone(), range: None };
+                    let w = Wish { name: format!("{}{name}", sc.prefix), claim };
+                    let mut from = self.parts(std::iter::once(first).chain(args).collect(), b, &sc);
+                    let v = self.repeat(name.pos, function, &layers, std::slice::from_ref(first), args, &[], &mut from, b, &sc, Some(w), true);
+                    let v = v.ok().and_then(|v| v.into_iter().next()).unwrap_or(Val::Unknown);
+                    sc.vars.insert(name.to_string(), v);
+                }
+                StatementKind::Let { names, ty, value } => {
+                    let Some(first) = names.first() else { continue };
+                    sc.line = format!("{first}_");
+                    let w = Wish { name: format!("{}{first}", sc.prefix), claim };
+                    let before = b.values.len();
+                    let r = self.eval(value, b, &sc, (names.len() == 1).then_some(w)).and_then(|all| {
+                        if all.len() != names.len() {
+                            return Err(self.fail(&sc, first.pos, format!("the number of values on the right is {}, but the number of names on the left is {}", all.len(), names.len())));
+                        }
+                        if let (Some(t), Some(v)) = (ty, all.first()) {
+                            let w = self.val(t, &sc, 0)?;
+                            self.fits(&w, v, first.pos, first.as_str(), &sc)?;
+                        }
+                        Ok(all)
+                    });
+                    let all = r.unwrap_or_else(|_| {
+                        wrong = true;
+                        vec![Val::Unknown; names.len()]
+                    });
+                    for (n, v) in names.iter().zip(all) {
+                        // a value made in this line, not one that only gets a second name
+                        if let Val::Tensor(t) = &v {
+                            let s = &mut b.values[t.id];
+                            if t.id >= before && s.wish.claim != Claim::Input {
+                                (s.wish, s.pos, s.named) = (Wish { name: format!("{}{n}", sc.prefix), claim }, n.pos, true);
+                            }
+                        }
+                        sc.vars.insert(n.to_string(), v);
+                    }
+                }
+            }
+        }
+        // no return: reported with the declarations
+        Err(Reported)
+    }
+
+    /// Compares a type written down, as a value, with what is there.
+    pub(super) fn fits(&mut self, want: &Val, v: &Val, pos: Pos, what: &str, sc: &Scope) -> Res<()> {
+        match (want, v) {
+            (_, Val::Unknown) => Err(Reported),
+            (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => match (&a.elem, b.stored()) {
+                (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be {e}, but is {found}"), &format!("nothing is converted by itself; write convert(…, to={e})"))),
+                _ => Ok(()),
+            },
+            (Val::Tensor(a), Val::Tensor(b)) => Err(self.fail(sc, pos, format!("{what} should be {}, but is {}", shape(&a.axes), shape(&b.axes)))),
+            (Val::Group(a), Val::Group(b)) => a.iter().try_for_each(|(n, x)| match b.iter().find(|y| y.0 == *n) {
+                Some(y) => self.fits(x, &y.1, pos, &format!("{what}.{n}"), sc),
+                None => Err(self.fail(sc, pos, format!("{what} should have a weight {n}, but has {}", some(b.iter().map(|x| x.0.as_str()))))),
+            }),
+            (Val::Group(_), _) => Err(self.fail(sc, pos, format!("{what} should be a group of weights, but is a tensor"))),
+            _ => Err(self.fail(sc, pos, format!("{what} should be a tensor, but is a group of weights"))),
+        }
+    }
+}
