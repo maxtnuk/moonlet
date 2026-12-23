@@ -3,7 +3,7 @@
 
 use super::{Attr, AttrKind, Def, ForTools, Instruction, Kind, Muls, Op, Syntax};
 use crate::dtype;
-use crate::types::{Type, ValueName};
+use crate::types::Type;
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Transfer};
 
@@ -24,11 +24,6 @@ pub(super) fn all() -> Vec<Def> {
     ]
 }
 
-/// The one operand. An [`Op`] always fits its syntax.
-fn x(op: &Op) -> &ValueName {
-    &op.operands[0].value
-}
-
 impl Instruction for Load {
     fn syntax(&self) -> &Syntax {
         &self.0
@@ -36,7 +31,7 @@ impl Instruction for Load {
 
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a> {
         let Attr::Coords(at) = &op.attrs[0] else { unreachable!("load has at=") };
-        Kind::Load { source: x(op), at }
+        Kind::Load { source: &op.operands[0].value, at }
     }
 
     fn transfer(&self, op: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
@@ -58,7 +53,7 @@ impl Instruction for Send {
 
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a> {
         let Attr::Hops(hops) = &op.attrs[0] else { unreachable!("send has from= and to=") };
-        Kind::Send { x: x(op), hops }
+        Kind::Send { x: &op.operands[0].value, hops }
     }
 
     fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
@@ -92,7 +87,7 @@ impl Instruction for Move {
 
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a> {
         let Attr::Program(from) = &op.attrs[0] else { unreachable!("move has from=") };
-        Kind::Move { x: x(op), from }
+        Kind::Move { x: &op.operands[0].value, from }
     }
 
     fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {

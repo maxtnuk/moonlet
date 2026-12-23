@@ -27,7 +27,7 @@
 
 use crate::error::DTypeError;
 use crate::parse::RULES;
-use crate::table::Table;
+use super::table::Table;
 use crate::types::Name;
 use std::any::TypeId;
 use std::fmt;
@@ -106,20 +106,42 @@ pub struct Elem {
     pub along: Option<Name>,
 }
 
-/// Everything that a format answers, to compare two of the same name.
-fn answers(d: &dyn DType) -> (&str, u64, usize, bool, bool, Precision) {
-    (d.name(), d.bytes(d.block() as u64), d.block(), d.adds(), d.whole_scale(), d.precision())
+impl dyn DType + '_ {
+    /// Everything that a format answers, to compare two of the same name.
+    fn answers(&self) -> (&str, u64, usize, bool, bool, Precision) {
+        (self.name(), self.bytes(self.block() as u64), self.block(), self.adds(), self.whole_scale(), self.precision())
+    }
+
+    /// Why this cannot be an element type, if so.
+    fn refused(&self) -> Option<DTypeError> {
+        let name = self.name().to_string();
+        if Name::new(&name).is_none() || RULES.contains(&&name[..]) {
+            return Some(DTypeError::Name { name });
+        }
+        if self.block() == 0 {
+            return Some(DTypeError::Empty { name });
+        }
+        let shares = self.block() > 1 || self.whole_scale();
+        (self.adds() && shares).then_some(DTypeError::Adds { name })
+    }
 }
 
 impl PartialEq for dyn DType + '_ {
     fn eq(&self, o: &Self) -> bool {
-        answers(self) == answers(o)
+        self.answers() == o.answers()
     }
 }
 
 impl fmt::Debug for dyn DType + '_ {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "DType({})", self.name())
+    }
+}
+
+impl Elem {
+    /// Whether the cells are whole numbers, for which every order gives the same sum.
+    pub(crate) fn is_whole_numbers(&self) -> bool {
+        self.dtype.precision() == Precision::Whole
     }
 }
 
@@ -224,6 +246,11 @@ impl DTypes {
         self.0.find(name)
     }
 
+    /// That there is no type with this name.
+    pub(crate) fn unknown(&self, name: &str) -> DTypeError {
+        DTypeError::Unknown { name: name.to_string(), known: self.names().join(", ") }
+    }
+
     /// All names, sorted.
     pub fn names(&self) -> Vec<&str> {
         self.0.names()
@@ -232,25 +259,12 @@ impl DTypes {
     /// Adds an element type. An error if the name is that of another one, or if its answers do not fit together. To add the same one
     /// again changes nothing.
     pub fn add<T: DType + 'static>(&mut self, new: T) -> Result<(), DTypeError> {
-        if let Some(why) = refused(&new) {
+        if let Some(why) = (&new as &dyn DType).refused() {
             return Err(why);
         }
         let name = new.name().to_string();
         if self.0.add(&name, TypeId::of::<T>(), new.into()) { Ok(()) } else { Err(DTypeError::Other { name }) }
     }
-}
-
-/// Why this cannot be an element type, if so.
-fn refused(d: &dyn DType) -> Option<DTypeError> {
-    let name = d.name().to_string();
-    if Name::new(&name).is_none() || RULES.contains(&&name[..]) {
-        return Some(DTypeError::Name { name });
-    }
-    if d.block() == 0 {
-        return Some(DTypeError::Empty { name });
-    }
-    let shares = d.block() > 1 || d.whole_scale();
-    (d.adds() && shares).then_some(DTypeError::Adds { name })
 }
 
 /// [`DTypes::add`] to the default table, for everything that is read afterwards without another table.

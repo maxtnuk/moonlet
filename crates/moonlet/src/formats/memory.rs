@@ -32,7 +32,7 @@
 
 use crate::dtype::Elem;
 use crate::error::MemoryKindError;
-use crate::table::Table;
+use super::table::Table;
 use crate::topology::MemoryLine;
 use crate::types::Name;
 use std::any::TypeId;

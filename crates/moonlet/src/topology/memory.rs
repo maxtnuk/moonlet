@@ -66,41 +66,41 @@ impl Topology {
     /// Whether the `memory` and `compute` lines fit together, and to the levels.
     pub(super) fn memories_fit(&self, g: &Graph) -> Result<(), TopologyError> {
         let Some(first) = self.memories.first() else {
-            return self.computes.first().map_or(Ok(()), |c| Err(line("there are no memory lines", c)));
+            return self.computes.first().map_or(Ok(()), |c| Err(TopologyError::line("there are no memory lines", c)));
         };
         if let Some(o) = self.overrides.first() {
-            return Err(line("memory lines are not supported yet if a group of a level is different from the others", o));
+            return Err(TopologyError::line("memory lines are not supported yet if a group of a level is different from the others", o));
         }
         if let Some((e, _)) = g.elements.iter().find(|(e, kind)| kind.as_str() == "device" && e.base.as_str() != self.device.as_str()) {
-            return Err(line(&format!("memory lines are not supported yet if there are other devices, such as {e}"), first));
+            return Err(TopologyError::line(format!("memory lines are not supported yet if there are other devices, such as {e}"), first));
         }
         // from the device outwards
         let around: Vec<&Name> = [&self.device].into_iter().chain(g.levels.iter().rev().map(|l| &l.name)).collect();
         let depth = |of: &Name| around.iter().position(|n| *n == of);
         for (i, m) in self.memories.iter().enumerate() {
             if around.contains(&&m.name) {
-                return Err(line("a memory cannot have the name of a level", m));
+                return Err(TopologyError::line("a memory cannot have the name of a level", m));
             }
             if self.memories[..i].iter().any(|o| o.name == m.name) {
-                return Err(line("there are two memories with this name", m));
+                return Err(TopologyError::line("there are two memories with this name", m));
             }
             let Some(at) = depth(&m.of) else { return Err(TopologyError::NoLevel { level: m.of.clone(), line: m.to_string() }) };
             let filled = m.kind.filled_by() == FilledBy::Program;
             let Some(from) = &m.from else {
                 if let Some(other) = self.memories[..i].iter().find(|o| o.from.is_none()) {
-                    return Err(line(&format!("one memory has no from, the one where all other values are, and that is {} already", other.name), m));
+                    return Err(TopologyError::line(format!("one memory has no from, the one where all other values are, and that is {} already", other.name), m));
                 }
                 if !filled {
-                    return Err(line("a memory that the hardware fills needs a from: no instruction could put a value into it", m));
+                    return Err(TopologyError::line("a memory that the hardware fills needs a from: no instruction could put a value into it", m));
                 }
                 continue;
             };
             let up = self.source(m, &from.memory)?;
             if depth(&up.of).is_some_and(|up| up < at) {
-                return Err(line(&format!("{} is of {}, so a {} would have several of them", up.name, up.of, m.of), m));
+                return Err(TopologyError::line(format!("{} is of {}, so a {} would have several of them", up.name, up.of, m.of), m));
             }
             if filled && up.kind.filled_by() == FilledBy::Hardware {
-                return Err(line(&format!("no instruction could put a value into it, because only the hardware fills {}", up.name), m));
+                return Err(TopologyError::line(format!("no instruction could put a value into it, because only the hardware fills {}", up.name), m));
             }
         }
         // each has one from, so a memory from which no way leads to the default one is in a cycle
@@ -111,14 +111,14 @@ impl Topology {
                 at = self.source(at, &from.memory)?;
             }
             if at.from.is_some() {
-                return Err(line("from leads back to the same memory", m));
+                return Err(TopologyError::line("from leads back to the same memory", m));
             }
         }
         self.computes_fit()
     }
 
     fn source(&self, m: &MemoryLine, from: &Name) -> Result<&MemoryLine, TopologyError> {
-        self.memory(from).ok_or_else(|| line(&format!("there is no memory {from}"), m))
+        self.memory(from).ok_or_else(|| TopologyError::line(format!("there is no memory {from}"), m))
     }
 
     fn computes_fit(&self) -> Result<(), TopologyError> {
@@ -126,26 +126,22 @@ impl Topology {
         for c in &self.computes {
             for op in &c.ops {
                 if seen.contains(&op) {
-                    return Err(line(&format!("{op} is there twice; one line can name several memories"), c));
+                    return Err(TopologyError::line(format!("{op} is there twice; one line can name several memories"), c));
                 }
                 seen.push(op);
             }
             for (i, name) in c.memories.iter().enumerate() {
-                let Some(m) = self.memory(name) else { return Err(line(&format!("there is no memory {name}"), c)) };
+                let Some(m) = self.memory(name) else { return Err(TopologyError::line(format!("there is no memory {name}"), c)) };
                 if c.memories[..i].contains(name) {
-                    return Err(line(&format!("{name} is there twice"), c));
+                    return Err(TopologyError::line(format!("{name} is there twice"), c));
                 }
                 if m.kind.filled_by() == FilledBy::Hardware {
-                    return Err(line(&format!("no value can be in {name}, because the hardware fills it"), c));
+                    return Err(TopologyError::line(format!("no value can be in {name}, because the hardware fills it"), c));
                 }
             }
         }
         Ok(())
     }
-}
-
-fn line(reason: &str, line: &impl std::fmt::Display) -> TopologyError {
-    TopologyError::Line { reason: reason.to_string(), line: line.to_string() }
 }
 
 #[cfg(test)]

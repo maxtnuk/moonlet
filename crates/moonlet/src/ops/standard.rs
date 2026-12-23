@@ -1,11 +1,10 @@
 //! The compute instructions that are always there.
 
-use super::cut;
 use super::for_tools::MOVED;
 use super::rules::append;
 use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, Syntax};
 use crate::types::{Axis, Size, Type};
-use crate::dtype::{DTypes, Precision};
+use crate::dtype::DTypes;
 use crate::parse::Signs;
 use crate::rule::Rule;
 use crate::verify::{join, Expected, State, Stored, Transfer};
@@ -15,17 +14,6 @@ const BY_AXIS_RULES: &str = include_str!("standard.ops");
 
 fn read(text: &str) -> OpDef {
     OpDef::of_text(text, &DTypes::standard(), Signs::One).unwrap_or_else(|e| panic!("{e}"))
-}
-
-/// What a line of `standard.ops` cannot say. Nothing here is about how an axis can be split.
-fn with_the_rest(d: OpDef) -> OpDef {
-    match d.name() {
-        "rotate_half" => OpDef { also: Some(even), ..d },
-        "sqrt" => OpDef { also: Some(no_whole_numbers), ..d },
-        "convert" => OpDef { elems: Elems::Written, ..d },
-        "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..d },
-        _ => d,
-    }
 }
 
 /// What only tools ask. An instruction that is not here does divisions, roots or exponentials.
@@ -49,16 +37,29 @@ fn def(text: &str, broken: (Rule, Rule)) -> OpDef {
     OpDef { broken, ..read(text) }
 }
 
-/// Adds an attribute that the text of a definition cannot say.
-fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
-    d.syntax = d.syntax.attr(key, kind);
-    d
+impl OpDef {
+    /// What a line of `standard.ops` cannot say. Nothing here is about how an axis can be split.
+    fn with_the_rest(self) -> OpDef {
+        match self.name() {
+            "rotate_half" => OpDef { also: Some(even), ..self },
+            "sqrt" => OpDef { also: Some(no_whole_numbers), ..self },
+            "convert" => OpDef { elems: Elems::Written, ..self },
+            "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..self },
+            _ => self,
+        }
+    }
+
+    /// Adds an attribute that the text of a definition cannot say.
+    fn and(mut self, key: &'static str, kind: AttrKind) -> OpDef {
+        self.syntax = self.syntax.attr(key, kind);
+        self
+    }
 }
 
 pub(super) fn all() -> Vec<OpDef> {
     use Rule::{CT1, CT2, FL1, FL2, JN1, JN2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UD1, UD2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
-    let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
+    let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..def(text, broken).and("", kind) };
     let filling = |text, also| OpDef { also: Some(also), ..elems(read(text), Elems::AllBut(&[1, 2])) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     let several = |d: OpDef| OpDef { syntax: d.syntax.or_more(), ..d };
@@ -68,21 +69,21 @@ pub(super) fn all() -> Vec<OpDef> {
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
-        elems(and(and(def("cut x{*} → {*}", (CT1, CT2)), "", AttrKind::Cut), "from", AttrKind::Number).with_code(cut::cut), Elems::Cut),
-        elems(several(and(def("join a{*}, b{*} → {*}", (JN1, JN2)), "", AttrKind::Join)).with_code(cut::join), Elems::Joined),
+        elems(def("cut x{*} → {*}", (CT1, CT2)).and("", AttrKind::Cut).and("from", AttrKind::Number).with_code(Op::cut), Elems::Cut),
+        elems(several(def("join a{*}, b{*} → {*}", (JN1, JN2)).and("", AttrKind::Join)).with_code(Op::join), Elems::Joined),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::AllBut(&[1])),
         elems(def("update table{*, axis}, ids{*}, value{*} → {*, axis} keep axis", (UD1, UD2)).with_code(update), Elems::AllBut(&[1])),
         filling("causal_inf s{*}, pos{*}, t{*} → {*}", |_, made, t| {
             numbers_of_entries(made, t);
-            if made[0].elem.dtype.precision() == Precision::Whole {
+            if made[0].elem.is_whole_numbers() {
                 t.bad(Rule::DT5, format!("causal_inf writes −∞, which {} does not have", made[0].elem));
             }
         }),
         filling("causal_zero s{*}, pos{*}, t{*} → {*} linear s", |_, made, t| numbers_of_entries(made, t)),
-        elems(bare(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize)).with_code(pad), Elems::Kept),
+        elems(bare(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)).and("", AttrKind::Resize)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim), Elems::Kept),
     ];
-    let by_axis_rules = BY_AXIS_RULES.lines().map(|l| with_the_rest(read(l.strip_prefix("op ").expect("a line of standard.ops begins with op"))));
+    let by_axis_rules = BY_AXIS_RULES.lines().map(|l| read(l.strip_prefix("op ").expect("a line of standard.ops begins with op")).with_the_rest());
     by_axis_rules.chain(coded).map(|d| (for_tools(d.name()), d)).map(|(t, d)| d.with(t)).collect()
 }
 
@@ -99,7 +100,7 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
 /// A root need not be whole, and nothing rounds to a whole number.
 fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer) {
     let elem = &made[0].elem;
-    if elem.dtype.precision() == Precision::Whole {
+    if elem.is_whole_numbers() {
         t.bad(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}; convert it before", c.operands[0].value));
     }
 }
@@ -116,7 +117,7 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
 
 /// The two that `causal_inf` and `causal_zero` compare.
 fn numbers_of_entries(made: &[&Type], t: &mut Transfer) {
-    for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| ty.elem.dtype.precision() != Precision::Whole) {
+    for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| !ty.elem.is_whole_numbers()) {
         t.bad(Rule::DT5, format!("{name} has numbers of entries, so its element type must be one of whole numbers, such as i32, and not {}", ty.elem));
     }
 }
@@ -162,7 +163,7 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
 /// The second operand holds numbers of rows.
 fn whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer, rule: Rule) {
     let numbers = &made[1].elem;
-    if numbers.dtype.precision() != Precision::Whole {
+    if !numbers.is_whole_numbers() {
         t.bad(rule, format!("ids are row numbers, so their element type must be one of whole numbers, such as i32, but {} is {numbers}", c.operands[1].value));
     }
 }

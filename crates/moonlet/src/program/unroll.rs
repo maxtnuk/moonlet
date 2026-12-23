@@ -32,7 +32,8 @@
 use crate::error::UnrollError;
 use crate::ops::{Attr, Kind};
 use crate::sections::{Section, SystemFile};
-use crate::system::{in_block, Placed, Program, System};
+use super::lines;
+use crate::system::{Placed, Program, System};
 use crate::types::{Carry, Instr, InstrId, InstrRef, Layer, Name, Rounds, ValueName};
 use std::collections::{HashMap, HashSet};
 
@@ -43,7 +44,7 @@ impl System {
     /// The same program without loops. It must have no violations.
     pub fn unroll(self) -> Result<System, UnrollError> {
         let device = self.topology.device.clone();
-        let (program, top) = whole(device.as_str(), self.program, false)?;
+        let (program, top) = self.program.without_loops(device.as_str(), false)?;
         Ok(System { ops: self.ops, ..System::new(self.topology, program, top.all(&self.returns)?) })
     }
 }
@@ -56,7 +57,7 @@ impl SystemFile {
 
     /// Whether there are loops that [`SystemFile::unroll_layers`] writes out.
     pub fn has_layers(&self) -> bool {
-        self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }) && !pieces(&p.instr))
+        self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }) && !p.instr.makes_pieces())
     }
 
     /// The same programs without loops. They must have no violations.
@@ -74,7 +75,7 @@ impl SystemFile {
         let (mut sections, mut tops) = (vec![], vec![]);
         for s in self.sections {
             let device = s.head.as_ref().map_or(&self.topology.device, |h| &h.on.kind).clone();
-            let (program, top) = whole(device.as_str(), s.program, keep)?;
+            let (program, top) = s.program.without_loops(device.as_str(), keep)?;
             sections.push(Section { returns: top.all(&s.returns)?, program, head: s.head });
             tops.push(top);
         }
@@ -99,25 +100,39 @@ impl SystemFile {
     }
 }
 
+/// A program without loops over layers, as [`Program::flat`] gives it.
+pub(crate) struct Flat<'a> {
+    /// In canonical order, each with the line that it comes from.
+    pub(crate) lines: Vec<(Origin<'a>, Placed)>,
+    pub(crate) returns: Vec<ValueName>,
+}
+
+impl Program {
+    /// The program without its loops, and what became of the values and loops outside of any loop. See [`Lines::keep`].
+    fn without_loops(self, leaf: &str, keep: bool) -> Result<(Program, Lines), UnrollError> {
+        let mut top = Lines { keep, ..Lines::default() };
+        if self.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
+            return Ok((self, top));
+        }
+        let out = top.written_out(leaf, &self)?.into_iter().map(|(_, p)| p).collect();
+        Ok((Program { splits: self.splits, instrs: out }, top))
+    }
+
+    /// What [`SystemFile::unroll_layers`] makes, for a tool that has to say where in the text something is.
+    pub(crate) fn flat(&self, leaf: &str, returns: &[ValueName]) -> Result<Flat<'_>, UnrollError> {
+        let mut top = Lines { keep: true, ..Lines::default() };
+        let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, self)?.into_iter().unzip();
+        let order = lines::Lines::in_block(leaf, &all);
+        let mut all: Vec<Option<Placed>> = all.into_iter().map(Some).collect();
+        let lines = order.into_iter().filter_map(|i| Some((at[i], all[i].take()?))).collect();
+        Ok(Flat { lines, returns: top.all(returns)? })
+    }
+}
+
 fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
     if !to.contains(&r) {
         to.push(r);
     }
-}
-
-/// Whether the rounds of a loop make pieces of a value or parts of a sum.
-fn pieces(i: &Instr) -> bool {
-    matches!(i.op.kind(), Kind::Loop { rounds, .. } if i.bodies.iter().any(|b| crate::pieces::makes(&rounds.name, b)))
-}
-
-/// A program without its loops, and what became of the values and loops outside of any loop. See [`Lines::keep`].
-fn whole(leaf: &str, p: Program, keep: bool) -> Result<(Program, Lines), UnrollError> {
-    let mut top = Lines { keep, ..Lines::default() };
-    if p.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
-        return Ok((p, top));
-    }
-    let out = top.written_out(leaf, &p)?.into_iter().map(|(_, p)| p).collect();
-    Ok((Program { splits: p.splits, instrs: out }, top))
 }
 
 /// The line of the text that an instruction comes from.
@@ -126,23 +141,6 @@ pub(crate) struct Origin<'a> {
     /// Counted from 0 at the first instruction.
     pub(crate) line: usize,
     pub(crate) of: &'a Placed,
-}
-
-/// A program without loops over layers, as [`flat`] gives it.
-pub(crate) struct Flat<'a> {
-    /// In canonical order.
-    pub(crate) lines: Vec<(Origin<'a>, Placed)>,
-    pub(crate) returns: Vec<ValueName>,
-}
-
-/// What [`SystemFile::unroll_layers`] makes, for a tool that has to say where in the text something is.
-pub(crate) fn flat<'a>(leaf: &str, p: &'a Program, returns: &[ValueName]) -> Result<Flat<'a>, UnrollError> {
-    let mut top = Lines { keep: true, ..Lines::default() };
-    let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, p)?.into_iter().unzip();
-    let order = in_block(leaf, &all);
-    let mut all: Vec<Option<Placed>> = all.into_iter().map(Some).collect();
-    let lines = order.into_iter().filter_map(|i| Some((at[i], all[i].take()?))).collect();
-    Ok(Flat { lines, returns: top.all(returns)? })
 }
 
 /// What the names mean in lines that stand together: those of a program, or of one round of a loop.
@@ -217,10 +215,10 @@ impl Lines {
     fn write<'a>(&mut self, leaf: &str, lines: &'a [Placed], mut at: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let own: HashSet<&ValueName> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
         // in this order, what is read is there
-        for p in in_block(leaf, lines).into_iter().map(|i| &lines[i]) {
+        for p in lines::Lines::in_block(leaf, lines).into_iter().map(|i| &lines[i]) {
             let here = at;
             at += p.instr.height();
-            if let Kind::Loop { rounds, carry } = p.instr.op.kind() && !(self.keep && pieces(&p.instr)) {
+            if let Kind::Loop { rounds, carry } = p.instr.op.kind() && !(self.keep && p.instr.makes_pieces()) {
                 self.rounds_of(p, rounds, carry, here + 1, out)?;
                 continue;
             }
@@ -291,7 +289,7 @@ impl Lines {
     /// All rounds of the loop `p`, whose body starts at line `first`.
     fn rounds_of<'a>(&mut self, p: &'a Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(p.at()) }) };
-        if pieces(&p.instr) {
+        if p.instr.makes_pieces() {
             return Err(UnrollError::Pieces { line: Box::new(p.at()) });
         }
         // to load a value under another name would read another input

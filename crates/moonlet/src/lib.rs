@@ -56,36 +56,28 @@
 //! of the instructions, whether names repeat, whether a digit is in both a split and a tail, or whether `order=` is
 //! a permutation. That is the job of the verifier.
 
-
-mod decimal;
-pub mod dtype;
 pub mod error;
-pub mod memory;
-mod near;
+mod formats;
+mod ir;
 pub mod ops;
-mod order;
-pub mod parse;
-mod pieces;
-pub mod print;
-pub mod rule;
-pub mod sections;
-pub mod sizes;
-pub mod system;
-mod table;
+mod program;
+mod text;
 pub mod topology;
-pub mod types;
-pub mod unroll;
 pub mod verify;
 
-pub use decimal::Decimal;
 pub use dtype::{DType, Elem};
-pub use ops::{Attr, Op, OpDef};
 pub use error::{ParseError, ParseReason};
-pub use near::near;
-pub use order::{Addend, ReduceOrder};
+pub use formats::{dtype, memory};
+pub use ir::decimal::Decimal;
+pub use ir::order::{Addend, ReduceOrder};
+pub use ir::{rule, types};
+pub use ops::{Attr, Op, OpDef};
+pub use program::{sections, sizes, system, unroll};
 pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use sizes::{Sizes, SizesError};
 pub use system::{Placed, Program, Split, System};
+pub use text::near::near;
+pub use text::{parse, print};
 pub use topology::Topology;
 pub use types::*;
 

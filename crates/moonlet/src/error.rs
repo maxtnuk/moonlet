@@ -5,7 +5,7 @@
 //!
 //! Broken rules are not errors but results: [`crate::verify::SystemFinding`].
 
-use crate::decimal::Decimal;
+use crate::ir::decimal::Decimal;
 use crate::ops::{Attr, AttrKind};
 use crate::rule::Rule;
 use crate::system::Placed;
@@ -147,19 +147,8 @@ pub enum OpError {
     #[error("{op} has no attribute '{key}' that can be {value}")]
     CannotBe { op: &'static str, key: String, value: Box<Attr> },
     /// The attribute is there, but it is not of the kind asked for.
-    #[error("{key}={value} is not {}", asked(*.want))]
+    #[error("{key}={value} is not {}", .want.asked())]
     Not { key: String, value: Box<Attr>, want: AttrKind },
-}
-
-fn asked(kind: AttrKind) -> &'static str {
-    match kind {
-        AttrKind::Axis => "one axis",
-        AttrKind::Axes => "a list of axes",
-        AttrKind::Number => "a number",
-        AttrKind::Decimal => "a decimal number",
-        AttrKind::NewAxis => "a new axis",
-        _ => "of the kind asked for",
-    }
 }
 
 /// Why an instruction cannot be defined, or put into a table.
@@ -280,4 +269,37 @@ pub enum FilledError {
     Group(#[from] GroupError),
     #[error("{at}: {reason}")]
     Line { at: Box<InstrRef>, reason: String },
+}
+
+impl AttrKind {
+    fn asked(self) -> &'static str {
+        match self {
+            AttrKind::Axis => "one axis",
+            AttrKind::Axes => "a list of axes",
+            AttrKind::Number => "a number",
+            AttrKind::Decimal => "a decimal number",
+            AttrKind::NewAxis => "a new axis",
+            _ => "of the kind asked for",
+        }
+    }
+}
+
+impl OpError {
+    /// The attribute `key` is `value`, and not what was asked for.
+    pub(crate) fn not(key: &str, value: &Attr, want: AttrKind) -> OpError {
+        OpError::Not { key: key.to_string(), value: value.clone().into(), want }
+    }
+}
+
+impl DefinitionError {
+    pub(crate) fn contradiction(key: &str, reason: String) -> DefinitionError {
+        DefinitionError::Contradiction { key: key.to_string(), reason }
+    }
+}
+
+impl TopologyError {
+    /// A line that does not fit the others.
+    pub(crate) fn line(reason: impl Into<String>, line: &impl std::fmt::Display) -> TopologyError {
+        TopologyError::Line { reason: reason.into(), line: line.to_string() }
+    }
 }

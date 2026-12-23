@@ -1,6 +1,6 @@
 //! The number after `bw=`.
 
-use crate::decimal::{digits, shown};
+use crate::ir::decimal::{digits, shown};
 use crate::error::BandwidthError;
 use std::fmt;
 use std::str::FromStr;

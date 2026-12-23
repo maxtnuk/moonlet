@@ -171,18 +171,14 @@ impl Topology {
     /// `parts` comes from the placement, so it is empty.
     pub fn levels(&self) -> Result<Levels, TopologyError> {
         let g = self.graph()?;
-        let kinds: Vec<BinaryName> = g.link_kinds().into_iter().map(|k| binary(&k)).collect();
+        let kinds: Vec<BinaryName> = g.link_kinds().into_iter().map(|k| k.binary()).collect();
         let levels = g.levels.iter().map(|l| Level {
             name: l.sub.clone(),
             count: l.count,
-            link: binary(&l.link.kind),
+            link: l.link.kind.binary(),
             stages: kinds.clone(),
             parts: vec![],
         });
-        Ok(Levels { leaf: binary(&self.device), levels: levels.collect(), switches: g.switches(&self.device) })
+        Ok(Levels { leaf: self.device.binary(), levels: levels.collect(), switches: g.switches(&self.device) })
     }
-}
-
-fn binary(n: &Name) -> BinaryName {
-    BinaryName::new(n.as_str()).expect("a name is also a binary name")
 }

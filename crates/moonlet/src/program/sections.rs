@@ -7,9 +7,11 @@
 use crate::error::{GroupError, ParseError};
 use crate::ops::{self, Instructions, Kind, OpDef};
 use crate::print::list;
-use crate::system::{order, write_file, Part, Program, Reader, System};
+use super::parts::{Part, Parts};
+use crate::system::{Program, System};
+use crate::text::reader::Reader;
 use crate::topology::{ElementId, Topology};
-use crate::types::{BinaryName, Coord, Digit, InstrRef, Name, ValueName};
+use crate::types::{Coord, Digit, InstrRef, Name, ValueName};
 use crate::verify::Levels;
 use std::collections::HashSet;
 use std::fmt;
@@ -94,7 +96,7 @@ impl SystemFile {
     /// The canonical order of the instructions of all programs together (SPEC 1.4), as (section, instruction). Every program is
     /// written in this order with the lines of the others left out.
     pub fn order(&self) -> Vec<(usize, usize)> {
-        order(&self.topology.device, &self.parts())
+        self.all().order()
     }
 
     /// The levels of the devices of program number `section`.
@@ -124,8 +126,9 @@ impl SystemFile {
         out
     }
 
-    pub(crate) fn parts(&self) -> Vec<Part<'_>> {
-        self.sections.iter().map(|s| Part { head: s.head.as_ref(), program: &s.program, returns: &s.returns }).collect()
+    pub(crate) fn all(&self) -> Parts<'_> {
+        let parts = self.sections.iter().map(|s| Part { head: s.head.as_ref(), program: &s.program, returns: &s.returns });
+        Parts { topology: &self.topology, ops: &self.ops, parts: parts.collect() }
     }
 }
 
@@ -187,12 +190,12 @@ impl Group {
             }
             addresses = addresses.into_iter().flat_map(|a: Vec<usize>| (lo..=hi).map(move |k| [&a[..], &[k]].concat())).collect();
         }
-        let base = BinaryName::new(self.kind.as_str()).expect("a name is also a binary name");
+        let base = self.kind.binary();
         let elements: Vec<_> = addresses.into_iter().map(|index| ElementId { base: base.clone(), index }).collect();
         if let Some(e) = elements.iter().find(|e| !have.contains(e)) {
             return Err(GroupError::NoElement { group: self.to_string(), element: e.clone() });
         }
-        let coord = |(l, k): (&crate::verify::Level, &usize)| Coord { digit: Digit { level: l.name.clone(), part: None }, index: *k };
+        let coord = |(l, k): (&crate::verify::Level, &usize)| Coord { digit: Digit::whole(&l.name), index: *k };
         let coords = elements.iter().map(|e| levels.iter().zip(&e.index).map(coord).collect()).collect();
         let spans = levels.into_iter().zip(&self.index);
         let levels: Vec<_> = spans.filter_map(|(l, s)| matches!(s, Span::Range(..)).then(|| crate::verify::Level { count: s.count(), ..l })).collect();
@@ -218,7 +221,7 @@ impl Span {
 
 impl fmt::Display for SystemFile {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write_file(f, &self.topology, &self.ops, &self.parts())
+        self.all().fmt(f)
     }
 }
 
