@@ -5,7 +5,7 @@
 //! cargo run --example tree -- <system file> …
 //! ```
 
-use moonlet_cost::models::{slowest, Ring};
+use moonlet_cost::models::Ring;
 use moonlet_cost::{facts, table, CommFacts, ComputeFacts, CostModel, NoTime, Seconds};
 use moonlet::System;
 
@@ -21,7 +21,7 @@ impl CostModel for Tree {
 
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         let depth = (f.group_size as f64).log2().ceil();
-        let step = |bytes: u64| Ok::<_, NoTime>(self.latency + slowest(&f.links, bytes as f64)?);
+        let step = |bytes: u64| Ok::<_, NoTime>(self.latency + f.slowest(bytes as f64)?);
         match f.kind {
             "all_reduce" => Ok(2.0 * depth * step(f.bytes_in)?),
             "broadcast" => Ok(depth * step(f.bytes_in)?),

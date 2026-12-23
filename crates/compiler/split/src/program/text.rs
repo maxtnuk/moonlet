@@ -2,7 +2,7 @@
 //! canonical form is an error, so text that is read prints back byte for byte.
 //! Only a [`Decimal`](moonlet::Decimal) can be written in several ways; `split` writes the canonical one.
 
-use super::lines::{fingerprint, form, levels, misfit, read};
+use super::lines::{form, levels, misfit, Cursor};
 use super::{DeviceProgram, Step};
 use crate::{Crew, Machine};
 use moonlet::ops::{Instructions, Kind};
@@ -21,9 +21,9 @@ impl DeviceProgram {
 
     /// Like [`DeviceProgram::parse`], with another table of instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<DeviceProgram, ParseError> {
-        read(file, text, |c| {
+        Cursor::read(file, text, |c| {
             c.exact(PROGRAM_TITLE)?;
-            let source = fingerprint(c)?;
+            let source = c.fingerprint()?;
             let (mut section, mut crews, mut splits, mut memories, mut ops) = (None, vec![], vec![], vec![], vec![]);
             let first = c.next()?;
             let machine = if let Some(name) = first.strip_prefix("section ") {
@@ -32,7 +32,7 @@ impl DeviceProgram {
                     match c.next()? {
                         "" => break,
                         line if defines(line, &mut ops, known)? => {}
-                        line => crews.push(crew(line)?),
+                        line => crews.push(Crew::read(line)?),
                     }
                 }
                 let own = crews.iter().find(|c| c.name == name).ok_or_else(|| form(format!("no line says which devices {name} has")))?;
@@ -50,7 +50,7 @@ impl DeviceProgram {
                     line = c.next()?;
                 }
                 let machine = Machine::new(levels, splits).map_err(misfit)?;
-                fit(&memories, &machine)?;
+                machine.fits(&memories)?;
                 machine
             };
             c.exact("program")?;
@@ -68,7 +68,7 @@ impl DeviceProgram {
                         (0..c.inside().count()).try_for_each(|_| c.next().map(drop))?;
                         steps.push(Step { section: section.clone(), placed, receives: false });
                     }
-                    None => steps.push(step(line, section.as_ref(), &ops, known)?),
+                    None => steps.push(Step::read_in(line, section.as_ref(), &ops, known)?),
                 }
             }
             Ok(DeviceProgram { source, section, crews, machine, memories, ops, steps, returns })
@@ -119,7 +119,7 @@ impl std::str::FromStr for Step {
     type Err = ParseReason;
     /// Reads a line of a program without a name.
     fn from_str(line: &str) -> Result<Step, ParseReason> {
-        own_step(line, &[], &ops::known())
+        Step::read(line, &[], &ops::known())
     }
 }
 
@@ -130,22 +130,25 @@ fn defines(line: &str, ops: &mut Vec<Arc<OpDef>>, known: &Instructions) -> Resul
     Ok(true)
 }
 
-fn own_step(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
-    let receives = line.split_once(": ").is_some_and(|(_, op)| op.starts_with("recv "));
-    let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }?;
-    Ok(Step { section: None, placed, receives })
-}
+impl Step {
+    /// Reads a line of a program without a name.
+    fn read(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
+        let receives = line.split_once(": ").is_some_and(|(_, op)| op.starts_with("recv "));
+        let placed = if receives { Placed::read_with(&line.replacen(": recv ", ": send ", 1), ops, known) } else { Placed::read_with(line, ops, known) }?;
+        Ok(Step { section: None, placed, receives })
+    }
 
-/// A line of the program `own`. `train/pcie:mv1: …` is a line of another one.
-fn step(line: &str, own: Option<&Name>, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
-    let other = line.split_once(':').and_then(|(binary, _)| binary.split_once('/')).filter(|_| own.is_some());
-    let Some((name, _)) = other else {
-        let s = own_step(line, ops, known)?;
-        let receives = s.receives || matches!(s.placed.instr.op.kind(), Kind::Move { .. });
-        return Ok(Step { section: own.cloned(), receives, ..s });
-    };
-    let s = own_step(&line[name.len() + 1..], ops, known)?;
-    Ok(Step { section: Some(Name::new(name).ok_or_else(|| form("expected the name of a program before '/'"))?), ..s })
+    /// A line of the program `own`. `train/pcie:mv1: …` is a line of another one.
+    fn read_in(line: &str, own: Option<&Name>, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Step, ParseReason> {
+        let other = line.split_once(':').and_then(|(binary, _)| binary.split_once('/')).filter(|_| own.is_some());
+        let Some((name, _)) = other else {
+            let s = Step::read(line, ops, known)?;
+            let receives = s.receives || matches!(s.placed.instr.op.kind(), Kind::Move { .. });
+            return Ok(Step { section: own.cloned(), receives, ..s });
+        };
+        let s = Step::read(&line[name.len() + 1..], ops, known)?;
+        Ok(Step { section: Some(Name::new(name).ok_or_else(|| form("expected the name of a program before '/'"))?), ..s })
+    }
 }
 
 /// `devices train on chip 0 1  levels chip × 2`. A program on a single device can have no levels.
@@ -158,42 +161,47 @@ impl Display for Crew {
     }
 }
 
-fn crew(line: &str) -> Result<Crew, ParseReason> {
-    let wrong = || form(format!("expected 'devices <program> on <kind> <number> …  levels …', found '{line}'"));
-    let (left, all) = line.split_once("  levels ").map_or((line, None), |(l, r)| (l, Some(r)));
-    let (name, rest) = left.strip_prefix("devices ").and_then(|l| l.split_once(" on ")).ok_or_else(wrong)?;
-    let (kind, devices) = rest.split_once(' ').ok_or_else(wrong)?;
-    let devices = devices.split(' ').map(|d| d.parse().map_err(|_| wrong())).collect::<Result<Vec<_>, _>>()?;
-    let machine = Machine::new(all.map_or(Ok(vec![]), levels)?, vec![]).map_err(misfit)?;
-    if devices.len() != machine.devices() {
-        return Err(form(format!("the levels make {} devices, but there are {}: '{line}'", machine.devices(), devices.len())));
+impl Crew {
+    /// Reads what it is written as.
+    fn read(line: &str) -> Result<Crew, ParseReason> {
+        let wrong = || form(format!("expected 'devices <program> on <kind> <number> …  levels …', found '{line}'"));
+        let (left, all) = line.split_once("  levels ").map_or((line, None), |(l, r)| (l, Some(r)));
+        let (name, rest) = left.strip_prefix("devices ").and_then(|l| l.split_once(" on ")).ok_or_else(wrong)?;
+        let (kind, devices) = rest.split_once(' ').ok_or_else(wrong)?;
+        let devices = devices.split(' ').map(|d| d.parse().map_err(|_| wrong())).collect::<Result<Vec<_>, _>>()?;
+        let machine = Machine::new(all.map_or(Ok(vec![]), levels)?, vec![]).map_err(misfit)?;
+        if devices.len() != machine.devices() {
+            return Err(form(format!("the levels make {} devices, but there are {}: '{line}'", machine.devices(), devices.len())));
+        }
+        Ok(Crew { name: Name::new(name).ok_or_else(wrong)?, kind: Name::new(kind).ok_or_else(wrong)?, devices, machine })
     }
-    Ok(Crew { name: Name::new(name).ok_or_else(wrong)?, kind: Name::new(kind).ok_or_else(wrong)?, devices, machine })
 }
 
-/// Whether it is clear which memory a value is in, and who shares it.
-fn fit(memories: &[MemoryLine], machine: &Machine) -> Result<(), ParseReason> {
-    let default = memories.iter().filter(|m| m.from.is_none()).count();
-    if default != 1 && !memories.is_empty() {
-        return Err(form(format!("one memory must have no from, the default one, but {default} have none")));
+impl Machine {
+    /// Whether it is clear which memory a value is in, and who shares it.
+    fn fits(&self, memories: &[MemoryLine]) -> Result<(), ParseReason> {
+        let default = memories.iter().filter(|m| m.from.is_none()).count();
+        if default != 1 && !memories.is_empty() {
+            return Err(form(format!("one memory must have no from, the default one, but {default} have none")));
+        }
+        let mut outermost: Option<&MemoryLine> = None;
+        for (k, m) in memories.iter().enumerate() {
+            if memories[..k].iter().any(|o| o.name == m.name) {
+                return Err(form(format!("there are two memories {}", m.name)));
+            }
+            if let Some(from) = m.from.as_ref().filter(|f| memories.iter().all(|o| o.name != f.memory)) {
+                return Err(form(format!("there is no memory {}: {m}", from.memory)));
+            }
+            if self.has(&m.of) {
+                continue;
+            }
+            let first = outermost.get_or_insert(m);
+            if first.of != m.of {
+                return Err(form(format!("{} and {} are not among the levels, but only one can be the name of the outermost group", first.of, m.of)));
+            }
+        }
+        Ok(())
     }
-    let mut outermost: Option<&MemoryLine> = None;
-    for (k, m) in memories.iter().enumerate() {
-        if memories[..k].iter().any(|o| o.name == m.name) {
-            return Err(form(format!("there are two memories {}", m.name)));
-        }
-        if let Some(from) = m.from.as_ref().filter(|f| memories.iter().all(|o| o.name != f.memory)) {
-            return Err(form(format!("there is no memory {}: {m}", from.memory)));
-        }
-        if machine.has(&m.of) {
-            continue;
-        }
-        let first = outermost.get_or_insert(m);
-        if first.of != m.of {
-            return Err(form(format!("{} and {} are not among the levels, but only one can be the name of the outermost group", first.of, m.of)));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

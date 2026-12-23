@@ -22,10 +22,6 @@ pub(super) fn misfit(e: MachineError) -> ParseReason {
     form(e.to_string())
 }
 
-pub(super) fn fingerprint(c: &mut Cursor) -> Result<Fingerprint, ParseReason> {
-    c.after("source ")?.parse().map_err(|e: Error| form(e.to_string()))
-}
-
 /// Consumes lines from the front.
 pub(super) struct Cursor<'a> {
     lines: std::str::Lines<'a>,
@@ -51,18 +47,22 @@ impl<'a> Cursor<'a> {
     pub(super) fn exact(&mut self, want: &str) -> Result<(), ParseReason> {
         if self.next()? == want { Ok(()) } else { Err(form(format!("expected '{want}'"))) }
     }
-}
 
-/// Reads with `item`, which may be lenient about spacing, and then compares with the canonical text.
-pub(super) fn read<T: Display>(file: &str, text: &str, item: impl FnOnce(&mut Cursor) -> Result<T, ParseReason>) -> Result<T, ParseError> {
-    let fail = |line, reason| ParseError { file: file.to_string(), line, column: 0, reason, rule: None };
-    let mut c = Cursor { lines: text.lines(), at: 0 };
-    let x = item(&mut c).map_err(|e| fail(c.at, e))?;
-    let canonical = x.to_string();
-    if canonical != text {
-        let same = canonical.split('\n').zip(text.split('\n')).take_while(|(a, b)| a == b).count();
-        let want = canonical.split('\n').nth(same).unwrap_or("");
-        return Err(fail(same + 1, form(format!("the canonical form has '{want}' here"))));
+    pub(super) fn fingerprint(&mut self) -> Result<Fingerprint, ParseReason> {
+        self.after("source ")?.parse().map_err(|e: Error| form(e.to_string()))
     }
-    Ok(x)
+
+    /// Reads with `item`, which may be lenient about spacing, and then compares with the canonical text.
+    pub(super) fn read<T: Display>(file: &str, text: &str, item: impl FnOnce(&mut Cursor) -> Result<T, ParseReason>) -> Result<T, ParseError> {
+        let fail = |line, reason| ParseError { file: file.to_string(), line, column: 0, reason, rule: None };
+        let mut c = Cursor { lines: text.lines(), at: 0 };
+        let x = item(&mut c).map_err(|e| fail(c.at, e))?;
+        let canonical = x.to_string();
+        if canonical != text {
+            let same = canonical.split('\n').zip(text.split('\n')).take_while(|(a, b)| a == b).count();
+            let want = canonical.split('\n').nth(same).unwrap_or("");
+            return Err(fail(same + 1, form(format!("the canonical form has '{want}' here"))));
+        }
+        Ok(x)
+    }
 }
