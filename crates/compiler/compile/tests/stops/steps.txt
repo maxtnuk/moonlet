@@ -71,13 +71,14 @@ f(x : {t:8, h:4}, ids : {k:2}, v : {k, h}):
   return x[t=ids <- v]
 #         ^ not supported yet: f: writing entries of a table. The IR has no instruction for it, in 'f = x[t = ids ← v]'
 
---- one entry
-  chip: h
+--- one entry of a divided axis
+  chip: t
 
 f(x : {t:8, h:4}):
   return x[t=3]
-#         ^ not supported yet: f: one entry of t, in 'f = x[t=3]'
-#         help: the last layer of a repeat is possible
+#         ^ f: the placement does not fit select: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f64, in 'f = x[t=3]'
+#         help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+#         divided in: chip: t
 
 --- several values are returned
   chip: h

@@ -11,7 +11,7 @@ pub enum Rule {
     // 3.2 operands
     O1, O2, O3, O4,
     // 3.3 compute instructions
-    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, UF1, UF2, FL1, FL2, CV1, LK1, LK2, LK3,
+    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, UF1, UF2, FL1, FL2, SL1, SL2, CV1, LK1, LK2, LK3,
     SS1, SS2, RA1, RA2, RA3, PD1, PD2, PD3, PD4, PD5, TR1, TR2,
     // instructions of 1.5, which have no rules of their own
     OP1, OP2,

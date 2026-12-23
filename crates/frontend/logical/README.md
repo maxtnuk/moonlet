@@ -48,7 +48,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `sort(x, over=…)` and `v, i = top_k(x, over=expert, k=best:2)`. |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
-| `x[layer=3]` | One entry. |
+| `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
 | `rename(k, tok -> t)` | The same values, with another name for an axis. |
 | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |

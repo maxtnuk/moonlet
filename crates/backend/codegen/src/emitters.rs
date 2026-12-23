@@ -3,7 +3,7 @@
 use crate::emit::Emit;
 use moonlet::ops::{self, Instruction};
 use moonlet::{DType, Op, Type};
-use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, summed, two};
+use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two};
 use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
 use moonlet_split::Step;
 use std::sync::Arc;
@@ -74,6 +74,7 @@ impl Emitters {
         for name in ["unflatten", "flatten"] {
             add(&mut computed, name, Writer::Own(|c| regrouped(c).map(drop), |e, s| e.cells(s, regrouped, "{y} = {a};")));
         }
+        add(&mut computed, "select", Writer::Own(|c| selected(c).map(drop), |e, s| e.select(s)));
         add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));
         add(&mut computed, "rmsnorm_apply", Writer::Own(|c| applied(c).map(drop), |e, s| e.rmsnorm_apply(s)));
         add(&mut computed, "softmax", Writer::Own(|c| over(c).map(drop), |e, s| e.softmax(s)));

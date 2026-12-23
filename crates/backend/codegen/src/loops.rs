@@ -3,7 +3,7 @@
 //! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
 
 use crate::emit::{plain, strings, Cases, Emit};
-use moonlet_cpu::loops::{applied, halves, over, rows, Lines, Loop, Lookup, Plan};
+use moonlet_cpu::loops::{applied, halves, over, rows, selected, Lines, Loop, Lookup, Plan};
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
@@ -29,6 +29,21 @@ impl<'a> Emit<'a> {
                 text = text.replace(&format!("{{{name}}}"), &cell(name, &loops, k));
             }
             e.line(depth, &text);
+            e.close(2, depth);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn select(&mut self, s: &Step) -> Result<(), String> {
+        self.computed(s, selected, |e, plans| {
+            let first = e.regroup(plans, |p| p.first);
+            if first.iter().any(|(_, n)| *n > 0) {
+                e.choose(2, "first", &strings(first, |n| n.to_string()));
+                e.line(2, "let a = &a[first..];");
+            }
+            let loops = e.write_loops(plans, |p| &p.cells.0);
+            let depth = e.open(2, &loops);
+            e.line(depth, &format!("{} = {};", cell("y", &loops, 1), cell("a", &loops, 0)));
             e.close(2, depth);
             Ok(())
         })

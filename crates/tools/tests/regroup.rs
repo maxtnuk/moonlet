@@ -29,6 +29,11 @@ const PADDED: &str = "f(x : {t:3, head:4, hd:2}):
   return flatten(silu(x), head, hd -> h)
 ";
 
+/// x[1::2] of t, and one entry of an axis in the middle.
+const EVERY_SECOND: &str = "f(x : {t:8, a:3, h:4}):
+  return unflatten(x, t -> j, r:2)[r=1][a=2]
+";
+
 fn moonlet(args: &[&str]) {
     let o = Command::new(MOONLET).args(args).env("CARGO_NET_OFFLINE", "true").env("CARGO_TARGET_DIR", Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")).output().unwrap();
     assert!(o.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
@@ -60,6 +65,10 @@ fn moves(x: &[&[f64]]) -> Vec<f64> {
     (0..36).map(|n| (n / 12, n / 3 % 4, n % 3)).map(|(t, d, b)| x[0][t * 12 + d / 2 * 6 + b * 2 + d % 2]).collect()
 }
 
+fn every_second(x: &[&[f64]]) -> Vec<f64> {
+    (0..16).map(|n| x[0][(n / 4 * 2 + 1) * 12 + 2 * 4 + n % 4]).collect()
+}
+
 fn padded(x: &[&[f64]]) -> Vec<f64> {
     x[0].iter().map(|x| silu(*x)).collect()
 }
@@ -67,6 +76,7 @@ fn padded(x: &[&[f64]]) -> Vec<f64> {
 #[test_case("attention-heads", ATTENTION, NODES, "node: h\n  chip: wq.q, wk.k, wv.v, wo.o", attention, &[3, 5], true; "heads and hidden")]
 #[test_case("attention-all", ATTENTION, NODES, "node,chip: wq.q", attention, &[3, 5], false; "one weight divided over four devices")]
 #[test_case("moves", MOVES, NODES, "node: t\n  chip: h", moves, &[3, 4, 3], true; "neighbours change")]
+#[test_case("second", EVERY_SECOND, NODES, "node: t\n  chip: h", every_second, &[4, 4], true; "every second entry")]
 #[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
 fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
     let dir = folder(&format!("regroup-{name}"));

@@ -218,8 +218,8 @@ fn put_ids(c: &Case, ids: [f64; 12]) {
     npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec()), &Format::f64()).unwrap();
 }
 
-/// An axis is taken apart, and two that are not neighbours are put together.
-const REGROUP: &str = "f(x : {t:3, h:12}):\n  y = unflatten(x, h -> a:2, b:3, c)\n  return flatten(y, a, c -> d)\n";
+/// An axis is taken apart, and two that are not neighbours are put together. Then one entry is taken.
+const REGROUP: &str = "f(x : {t:3, h:12}):\n  y = unflatten(x, h -> a:2, b:3, c)\n  return flatten(y, a, c -> d)[b=1]\n";
 
 fn compiled(name: &str, model: &str, lines: &str) -> Case {
     let dir = folder(&format!("build-model-{name}"));
@@ -255,7 +255,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "lookup", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

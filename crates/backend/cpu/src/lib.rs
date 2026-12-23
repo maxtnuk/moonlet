@@ -13,6 +13,7 @@ mod lookup;
 mod padding;
 mod plan;
 mod regroup;
+mod select;
 
 pub use padding::{pad_cells, trim_cells};
 
@@ -29,6 +30,7 @@ pub mod loops {
     pub use crate::lookup::{rows, Lookup};
     pub use crate::plan::{Loop, Plan};
     pub use crate::regroup::regrouped;
+    pub use crate::select::{selected, Selected};
 }
 
 use moonlet::ops;
@@ -77,6 +79,7 @@ pub fn kernels() -> Kernels {
         all.add(def("rename"), Loops(cells::renamed, cells::copy)),
         all.add(def("unflatten"), Loops(regroup::regrouped, cells::copy)),
         all.add(def("flatten"), Loops(regroup::regrouped, cells::copy)),
+        all.add(def("select"), Loops(select::selected, select::select)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
         all.add_fn(def("pad"), padding::pad),
         all.add_fn(def("trim"), padding::trim),

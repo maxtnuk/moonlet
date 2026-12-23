@@ -26,6 +26,7 @@ const LINES: &[(&str, &[&str])] = &[
     ("chip:i: sumsq x[a, b/chip] over=b → z : {a:4} f64 +chip", &["{a:4, b:4/chip} f64"]),
     ("chip:i: rmsnorm_apply x[a, b/chip], s[a] over=b n=4 eps=1e-5 → z : {a:4, b:4/chip} f64", &["{a:4, b:4/chip} f64", "{a:4} f64 ^"]),
     ("chip:i: rename x[a] a→b → z : {b:4} f64 ^", &["{a:4} f64 ^"]),
+    ("chip:i: select x[a/chip, b] axis=b index=1 → z : {a:4/chip} f64", &["{a:4/chip, b:2} f64"]),
     ("chip:i: unflatten x[a/chip] a→b:2,c:2 → z : {b:2/chip, c:2} f64", &["{a:4/chip} f64"]),
     ("chip:i: flatten x[b/chip, c] b,c→a → z : {a:4/chip} f64", &["{b:2/chip, c:2} f64"]),
     ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} f64 ^", &["{a:4, b:4} f64 ^", "{c:2} i32 ^"]),

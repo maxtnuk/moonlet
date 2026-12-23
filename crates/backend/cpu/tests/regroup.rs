@@ -1,4 +1,4 @@
-//! `unflatten` and `flatten`: every split that the rules allow gives the undivided result, and the cells keep their order.
+//! `unflatten`, `flatten` and `select`: every split that the rules allow gives the undivided result, and the cells keep their order.
 
 use moonlet::{Op, Size, Type};
 use moonlet_cpu::Cpu;
@@ -14,6 +14,7 @@ use test_case::test_case;
 #[test_case("flatten x[head, tok, hd] head,hd→hidden", "{head:4, tok:2, hd:3}" => "head 2 3 4 5, tok 2 3, hd"; "axes that are not neighbours")]
 #[test_case("flatten x[hd, tok, head] head,hd→hidden", "{hd:3, tok:2, head:2}" => "hd, tok 2 3, head 2 3"; "the axis that counts most comes last")]
 #[test_case("flatten x[one, hd] one,hd→hidden", "{one:1, hd:3}" => "one 2, hd 2 3 4"; "one cell and an axis")]
+#[test_case("select x[a, r, b] axis=r index=1", "{a:3, r:2, b:4}" => "a 2 3 4, r, b 2 3 4 5"; "one entry")]
 fn splits(op: &str, ty: &str) -> String {
     let op: Op = op.parse().unwrap();
     let ty: Type = format!("{ty} f64").parse().unwrap();
