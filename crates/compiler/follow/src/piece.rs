@@ -280,8 +280,14 @@ impl Piece {
     /// Without an axis that it has only this number of. `None` if it has other cells, or adds them up.
     pub(crate) fn without(&self, all: &Digit, k: usize) -> Option<Piece> {
         let mut p = self.clone();
-        // an axis with one cell has no digits
-        let fits = if all.count == 1 { k == 0 } else { p.fixed.remove(all) == Some(k) };
+        // an axis with one cell has no digits, and one that is fixed can say more than `all`: cell 10 of 12 is cell 1 of the last 3
+        let fits = if all.count == 1 { k == 0 } else {
+            let (d, n) = self.fixed.iter().find(|(d, _)| d.axis == all.axis && d.inner <= all.inner && d.inner * d.count == all.inner * all.count)?;
+            let more = all.inner / d.inner;
+            p.fixed.remove(d);
+            p.fixed.extend((more > 1).then(|| (Digit::new(&d.axis, d.inner, more), n % more)));
+            all.inner.is_multiple_of(d.inner) && n / more == k
+        };
         (fits && !p.sums.iter().flat_map(|s| s.keys()).any(|d| d.axis == all.axis)).then_some(p)
     }
 
@@ -353,6 +359,16 @@ fn translate(d: &Digit, table: &[(Digit, Digit)]) -> Option<Dim> {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    #[test_case((3, 4), 3, (3, 4), 3 => Some(vec![]); "just this")]
+    #[test_case((1, 12), 10, (3, 4), 3 => Some(vec![(1, 3, 1)]); "one cell of it")]
+    #[test_case((1, 12), 10, (3, 4), 2 => None; "a cell of another part")]
+    #[test_case((6, 2), 1, (3, 4), 3 => None; "more than it")]
+    #[test_case((2, 6), 4, (3, 4), 3 => None; "cells that do not fit")]
+    fn without_a_part((inner, count): (usize, usize), n: usize, (whole, parts): (usize, usize), k: usize) -> Option<Vec<(usize, usize, usize)>> {
+        let p = Piece { of: 0, dims: vec![], fixed: [(Digit::new("h", inner, count), n)].into(), sums: vec![] };
+        Some(p.without(&Digit::new("h", whole, parts), k)?.fixed.into_iter().map(|(d, n)| (d.inner, d.count, n)).collect())
+    }
 
     /// Axis, inner and count of a digit.
     type Expected = (usize, usize, usize);

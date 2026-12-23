@@ -125,11 +125,11 @@ pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
     all
 }
 
-/// Which values of the system have no numbers because of a sum, the largest cells along an axis, or a root or logarithm of a negative one. That a tensor of the run is none of these cannot be said.
+/// Which values of the system have no numbers because of a sum, the largest cells along an axis, a `cut` or a `join`, or a root or logarithm of a negative one. That a tensor of the run is none of these cannot be said.
 pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
     let mut blind: Vec<bool> = vec![];
     for (e, p) in all.iter().zip(points) {
-        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "log" | "sum" | "amax" | "topk" | "top_k") || e.reads.iter().any(|r| blind[*r])));
+        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "log" | "sum" | "amax" | "topk" | "top_k" | "cut" | "join") || e.reads.iter().any(|r| blind[*r])));
     }
     blind
 }
