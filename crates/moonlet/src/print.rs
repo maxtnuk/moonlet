@@ -93,6 +93,8 @@ impl Display for Axis {
             Size::Unknown => {}
             Size::Exact(n) => write!(f, ":{n}")?,
             Size::Padded { actual, to, value } => write!(f, ":{actual}▹{to}{{{value}}}")?,
+            Size::UpTo(max) => write!(f, ":..{max}")?,
+            Size::PaddedUpTo { max, parts, value } => write!(f, ":..{max}▹×{parts}{{{value}}}")?,
         }
         split(f, &self.split)
     }
@@ -185,6 +187,7 @@ impl Display for Attr {
                 list(f, from, ",")?;
                 write!(f, "→{to}")
             }
+            Attr::ResizeUpTo { max, parts } => write!(f, "..{max}→×{parts}"),
             Attr::Renaming { from, to, range: None } => write!(f, "{from}→{to}"),
             Attr::Renaming { from, to, range: Some(Range::UpTo(b)) } => write!(f, "{{{from} → {to}:{from} ≤ {b}}}"),
             Attr::Renaming { from, to, range: Some(Range::Where(cs)) } => {

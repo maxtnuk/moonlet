@@ -39,6 +39,7 @@ fn cells(a: &Axis) -> Option<usize> {
     match a.size {
         Size::Unknown => None,
         Size::Exact(n) | Size::Padded { to: n, .. } => Some(n),
+        Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
     }
 }
 
@@ -102,6 +103,7 @@ fn actual(a: &Axis) -> Option<usize> {
     match a.size {
         Size::Unknown => None,
         Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n),
+        Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
     }
 }
 
@@ -119,6 +121,10 @@ pub(super) fn unflatten(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expe
         return None;
     };
     let old = s.axes[at].clone();
+    if old.size.bound().is_some() {
+        t.bad(Rule::UF1, format!("{old} cannot be taken apart: its size is known only when the program starts, and need not be a multiple of the others"));
+        return None;
+    }
     let sizes: Vec<_> = to.iter().map(|(_, n)| Some(*n)).collect();
     let all = product(sizes.iter().copied());
     if all.is_none_or(|n| n == 0) || actual(&old).is_some_and(|n| Some(n) != all) {
@@ -146,6 +152,10 @@ pub(super) fn flatten(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expect
     let read: Vec<Axis> = from.iter().filter_map(|n| s.axis(n).cloned()).collect();
     if read.len() != from.len() || from.len() < 2 || twice(&from.iter().collect::<Vec<_>>()) || s.axis(to).is_some() {
         t.bad(Rule::FL1, format!("at least two axes of the input are put together, each once, and {to} must not be in it: {s}"));
+        return None;
+    }
+    if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {
+        t.bad(Rule::FL1, format!("not supported yet: {a}, whose size is known only when the program starts, cannot be put together with other axes"));
         return None;
     }
     let sizes: Vec<_> = read.iter().map(actual).collect();

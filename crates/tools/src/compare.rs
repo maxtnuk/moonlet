@@ -409,6 +409,7 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
     let actual = |s: &Size| match s {
         Size::Exact(n) | Size::Padded { actual: n, .. } => Ok(*n),
         Size::Unknown => Err(Error::NoSize { ty: ty.clone().into() }),
+        Size::UpTo(_) | Size::PaddedUpTo { .. } => Err(Error::SizeAtStart { ty: ty.clone().into() }),
     };
     let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), actual(&a.size)?))).collect::<Result<Vec<_>, Error>>()?;
     let block: Vec<_> = axes.iter().map(|(_, n)| 0..*n).collect();

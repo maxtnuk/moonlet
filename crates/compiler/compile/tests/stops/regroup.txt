@@ -80,5 +80,5 @@ f(x : {t:4, hidden:8}, w : {head:4}):
 
 f(x : {t:4, hidden}):
 # ^ the axis hidden of x has no size, so f cannot be compiled
-# help: write hidden:<number> in its type, or a line dim hidden:<number>
+# help: write hidden:<number> in its type, or a line dim hidden:<number>. If the size differs from run to run, write an upper bound: dim hidden:..<number>
   return unflatten(x, hidden -> head:2, hd)

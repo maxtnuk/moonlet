@@ -122,6 +122,9 @@ fn by_rules(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Vec
         if matches!(a.size, Size::Exact(n) if size > n) {
             t.bad(rule, format!("the new axis {name}:{size} must not be longer than {a}"));
         }
+        if a.size.bound().is_some() {
+            t.bad(rule, format!("the new axis {name}:{size} could be longer than {a}, whose size is known only when the program starts"));
+        }
     }
     let results = def.results.iter().map(|r| {
         let axis = |a: &Axis| {

@@ -13,6 +13,8 @@ use std::sync::Arc;
 pub struct Flat {
     /// Axes whose size is not a number, and the text that describes it.
     pub symbolic: Vec<(String, String)>,
+    /// Axes whose size is known only when the program starts, and the most that it can be. Sorted by name, like `sizes`.
+    pub bounds: Vec<(String, usize)>,
     /// All sizes that are known, sorted by name. Also of axes that no value has, such as that of layers that were written out.
     pub sizes: Vec<(String, usize)>,
     /// A function that is repeated stands before the one that repeats it.
@@ -52,7 +54,7 @@ impl Eq for Site {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
     pub name: String,
-    /// The axes and their sizes. `None` if the size is not known.
+    /// The axes and their sizes. `None` if the size is not known, or has only a bound.
     pub axes: Vec<(String, Option<usize>)>,
     pub elem: Elem,
 }
@@ -135,10 +137,11 @@ impl Flat {
 impl Display for Flat {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         self.symbolic.iter().try_for_each(|(a, s)| writeln!(f, "dim {a} : {s}"))?;
+        self.bounds.iter().try_for_each(|(a, n)| writeln!(f, "dim {a}:..{n}"))?;
         let named = self.named_only();
         named.iter().try_for_each(|(a, n)| writeln!(f, "dim {a}:{n}"))?;
         for (n, g) in self.functions.iter().enumerate() {
-            if n > 0 || !self.symbolic.is_empty() || !named.is_empty() {
+            if n > 0 || !self.symbolic.is_empty() || !self.bounds.is_empty() || !named.is_empty() {
                 writeln!(f)?;
             }
             write!(f, "{g}")?;

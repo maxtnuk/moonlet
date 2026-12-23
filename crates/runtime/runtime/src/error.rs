@@ -116,6 +116,9 @@ pub enum PlaceError {
     Machine(#[from] MachineError),
     #[error("an axis has no size: {ty}")]
     NoSize { ty: Box<Type> },
+    /// It has only an upper bound.
+    #[error("the size of an axis is known only when the program starts: {ty}")]
+    SizeAtStart { ty: Box<Type> },
     #[error("{cells} cells do not divide into {pieces} pieces")]
     Pieces { cells: usize, pieces: usize },
     #[error("two axes are padded with different values: {ty}")]

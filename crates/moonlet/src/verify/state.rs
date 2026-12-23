@@ -132,6 +132,7 @@ fn same_axis(a: &Axis, b: &Axis) -> bool {
     let size = match (a.size, b.size) {
         (Size::Unknown, _) | (_, Size::Unknown) => true,
         (Size::Padded { actual: n, to: m, .. }, Size::Padded { actual: p, to: q, .. }) => (n, m) == (p, q),
+        (Size::PaddedUpTo { max: n, parts: k, .. }, Size::PaddedUpTo { max: p, parts: q, .. }) => (n, k) == (p, q),
         (a, b) => a == b,
     };
     size && a.split == b.split

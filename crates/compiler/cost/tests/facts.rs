@@ -324,3 +324,19 @@ fn unflatten_and_flatten_compute_nothing() {
         assert_eq!((c.kind, c.muls, c.bytes_read, c.bytes_written), (kind, Some(0), 16, 16));
     }
 }
+
+/// Memory is reserved for the upper bound, padded: ..10▹×4 is 12 cells, so 3 on each chip.
+#[test]
+fn an_upper_bound_counts_as_the_size() {
+    let topology = ["level chip device", "level node = chip × 4  nvswitch bw=900"];
+    let bound = system(&topology, &[
+        "chip:ld1: load x ← ext → x : {t:..10, h:4} f64 ^",
+        "chip:pd1: pad x axis=t ..10→×4 value=0 → x.pd : {t:..10▹×4{0}/chip, h:4} f64  after(chip:ld1)",
+        "chip:e1: silu x.pd[t/chip, h] → y : {t:..10▹×4{0}/chip, h:4} f64  after(chip:pd1)",
+        "return y",
+    ]);
+    let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None };
+    assert_eq!(compute(&bound, "chip:e1"), want);
+    let number = bound.replace("..10→×4", "10→12").replace("..10▹×4", "10▹12").replace("..10", "10");
+    assert_eq!(try_facts(&bound).unwrap().iter().map(|f| f.work.clone()).collect::<Vec<_>>(), try_facts(&number).unwrap().into_iter().map(|f| f.work).collect::<Vec<_>>());
+}

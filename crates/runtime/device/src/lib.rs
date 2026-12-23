@@ -22,6 +22,7 @@ mod interpret;
 mod options;
 mod program;
 mod run;
+mod sizes;
 
 pub use error::{Error, OptionsError};
 pub use interpret::{interpret, interpret_with, read_folder, Parts, Planned};

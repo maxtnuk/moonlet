@@ -34,6 +34,11 @@ use test_case::test_case;
     line("nvswitch:ag1: all_gather y.g group=chip axis=ffn order=[0 1 2] → y : {tok:8, ffn:16} f64 ^  after(chip:tr1)"),
 ]; "trim before the pieces are gathered")]
 #[test_case("ffn-chip-3", "TR2", &[change("chip:tr1", "ffn:16}", "ffn:16▹18{0}}")]; "the type is still padded after trim")]
+// axes with an upper bound
+#[test_case("tok-bound", "N2", &[change("chip:tr1", "tok:..10,", "tok:10,")]; "a size in the place of an upper bound")]
+#[test_case("tok-bound", "N3", &[everywhere("→×4", "→×1"), everywhere("▹×4", "▹×1")]; "a multiple of 1, which adds nothing")]
+#[test_case("tok-bound", "PD1", &[change("chip:pd1", "..10→", "..12→")]; "pad says another upper bound than the value has")]
+#[test_case("tok-bound", "PD2", &[change("chip:pd1", "→×4", "→×8")]; "pad and the type give different multiples")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
 }

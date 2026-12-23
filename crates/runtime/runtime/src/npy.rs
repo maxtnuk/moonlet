@@ -16,6 +16,11 @@ pub fn check(path: &Path, shape: &[usize]) -> Result<(), NpyError> {
     named(path, open(path, shape).map(|_| ()))
 }
 
+/// The shape that a file says it has.
+pub fn shape(path: &Path) -> Result<Vec<usize>, NpyError> {
+    named(path, header(path).map(|(_, shape)| shape))
+}
+
 /// Reads one block of an array of the given shape. Only the cells of the block are read, unless all cells share a scale. An
 /// error if a number is not one of the element type: it would have to be rounded, and only `convert` does that.
 pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: &Format) -> Result<Tensor, NpyError> {
@@ -85,7 +90,8 @@ struct File {
     kind: NumPy,
 }
 
-fn open(path: &Path, shape: &[usize]) -> Result<File, NpyReason> {
+/// The file, and the shape that it says it has.
+fn header(path: &Path) -> Result<(File, Vec<usize>), NpyReason> {
     let mut file = std::fs::File::open(path)?;
     let mut bytes = |n: usize| -> Result<Vec<u8>, NpyReason> {
         let mut b = vec![0; n];
@@ -106,10 +112,14 @@ fn open(path: &Path, shape: &[usize]) -> Result<File, NpyReason> {
     }
     let header = String::from_utf8_lossy(&bytes(len)?).into_owned();
     let (kind, found) = array(&header)?;
+    Ok((File { file, start: (8 + size + len) as u64, kind }, found))
+}
+
+fn open(path: &Path, shape: &[usize]) -> Result<File, NpyReason> {
+    let (File { file, start, kind }, found) = header(path)?;
     if found != shape {
         return Err(NpyReason::Shape { found, expected: shape.to_vec() });
     }
-    let start = (8 + size + len) as u64;
     let cells = shape.iter().try_fold(kind.format().size(&[1]) as u64, |n, s| n.checked_mul(*s as u64)).ok_or(NpyReason::TooLarge)?;
     let length = file.metadata()?.len();
     if length != start + cells {

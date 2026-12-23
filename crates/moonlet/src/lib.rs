@@ -40,8 +40,8 @@
 //!   digit", so it is a variant without a list. No tail at all is `Marks([])`.
 //! - **An element type is a trait too** ([`mod@dtype`]), and every [`Type`] has one ([`Elem`]). New formats keep coming, and most tools
 //!   need only a few answers about them.
-//! - **[`Size`] has three cases:** unknown (`{tok}`), known, and padded (`16▹18{0}`). Padding cannot exist without
-//!   the actual size.
+//! - **[`Size`] has five cases:** unknown (`{tok}`), known, padded (`16▹18{0}`), and the last two with only an upper bound (`..16` and
+//!   `..16▹×6{0}`). Padding cannot exist without the actual size or its bound. [`mod@sizes`] puts numbers in the place of bounds.
 //! - **group, from and to of `send` are one list of [`Hop`]s,** so they cannot differ in length.
 //! - **Names can only be built through [`Name::new`].** This prevents names with spaces or symbols, which would print
 //!   as text that cannot be read back. A layer number `@l` is a separate field, not part of the name. Suffixes of
@@ -65,6 +65,7 @@ pub mod parse;
 pub mod print;
 pub mod rule;
 pub mod sections;
+pub mod sizes;
 pub mod system;
 pub mod topology;
 pub mod types;
@@ -75,6 +76,7 @@ pub use dtype::{DType, Elem};
 pub use ops::{Attr, Op, OpDef};
 pub use error::{ParseError, ParseReason};
 pub use sections::{Group, Head, Section, Span, SystemFile};
+pub use sizes::{Sizes, SizesError};
 pub use system::{Placed, Program, Split, System};
 pub use topology::Topology;
 pub use types::*;

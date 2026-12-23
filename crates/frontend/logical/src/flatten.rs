@@ -62,6 +62,7 @@ pub fn flatten_with(file: &File, options: Options, dtypes: &DTypes) -> Result<(F
     let (warnings, mut errors): (Vec<_>, Vec<_>) = c.problems.into_iter().partition(|p| p.warning);
     if errors.is_empty() {
         c.flat.sizes = c.sizes.into_iter().collect();
+        c.flat.bounds = c.bounds.into_iter().collect();
         return Ok((c.flat, warnings));
     }
     errors.sort_by_key(|p| p.pos.byte());
@@ -227,6 +228,8 @@ struct Checker<'a> {
     groups: HashMap<&'a str, &'a Params>,
     sizes: BTreeMap<String, usize>,
     symbolic: HashSet<String>,
+    /// The axes that have only an upper bound.
+    bounds: BTreeMap<String, usize>,
     has_dims: bool,
     problems: Vec<Problem>,
     /// Places that have a problem already. One mistake is often met several times.
@@ -330,6 +333,7 @@ impl<'a> Checker<'a> {
             groups: HashMap::new(),
             sizes: BTreeMap::new(),
             symbolic: HashSet::new(),
+            bounds: BTreeMap::new(),
             has_dims: false,
             problems: vec![],
             places: HashSet::new(),
@@ -419,6 +423,10 @@ impl<'a> Checker<'a> {
             return Err(self.fail(sc, pos, format!("{what} is {}, without the axis {a}, along which cells of {} share a scale", shape(axes), e.dtype.name())));
         }
         let block = e.dtype.block();
+        if let Some(max) = self.bounds.get(a) {
+            let message = format!("{block} neighbouring cells of {} share a scale, but the size of {a} is known only when the program starts (at most {max}), so the last group can be incomplete", e.dtype.name());
+            return Err(self.unfit(sc, pos, message, &format!("use another axis for the groups, or write a number in the dim line of {a}")));
+        }
         match self.sizes.get(a) {
             Some(n) if !n.is_multiple_of(block) => Err(self.fail(sc, pos, format!("{block} neighbouring cells of {} share a scale, and the {n} entries of {a} do not make whole groups", e.dtype.name()))),
             _ => Ok(()),
@@ -468,9 +476,15 @@ impl<'a> Checker<'a> {
                         let a = d.axis.as_str();
                         match &d.size {
                             DimSize::Known(n) => drop(self.size(&d.axis, a, *n)),
-                            DimSize::Symbolic(s) if !self.sizes.contains_key(a) && self.symbolic.insert(a.to_string()) => self.flat.symbolic.push((a.to_string(), s.clone())),
+                            DimSize::UpTo(n) if !self.known(a) => drop(self.bounds.insert(a.to_string(), *n)),
+                            DimSize::UpTo(n) if self.bounds.get(a) == Some(n) => {}
+                            DimSize::UpTo(n) => {
+                                let before = self.said(a);
+                                self.two_sizes(d.axis.pos, a, &before, &format!("..{n}"));
+                            }
+                            DimSize::Symbolic(s) if !self.sizes.contains_key(a) && !self.bounds.contains_key(a) && self.symbolic.insert(a.to_string()) => self.flat.symbolic.push((a.to_string(), s.clone())),
                             DimSize::Symbolic(s) => {
-                                let before = self.sizes.get(a).map_or_else(|| self.symbol(a), |n| n.to_string());
+                                let before = self.said(a);
                                 self.two_sizes(d.axis.pos, a, &before, &quoted(s));
                             }
                         }
@@ -539,7 +553,7 @@ impl<'a> Checker<'a> {
         match self.sizes.get(axis) {
             _ if n == 0 => Err(self.report(Problem::error(at.pos, "a size has to be at least 1"), &[])),
             Some(m) if *m != n => Err(self.two_sizes(at.pos, axis, &m.to_string(), &n.to_string())),
-            None if self.symbolic.contains(axis) => Err(self.two_sizes(at.pos, axis, &self.symbol(axis), &n.to_string())),
+            None if self.known(axis) => Err(self.two_sizes(at.pos, axis, &self.said(axis), &n.to_string())),
             Some(_) => Ok(()),
             None => {
                 self.sizes.insert(axis.to_string(), n);
@@ -559,8 +573,16 @@ impl<'a> Checker<'a> {
     fn symbol(&self, axis: &str) -> String {
         quoted(self.flat.symbolic.iter().find(|(a, _)| a == axis).map_or("", |(_, s)| s))
     }
+    /// The size of an axis, as the file says it.
+    fn said(&self, axis: &str) -> String {
+        match (self.sizes.get(axis), self.bounds.get(axis)) {
+            (Some(n), _) => n.to_string(),
+            (None, Some(n)) => format!("..{n}"),
+            (None, None) => self.symbol(axis),
+        }
+    }
     fn known(&self, axis: &str) -> bool {
-        self.sizes.contains_key(axis) || self.symbolic.contains(axis)
+        self.sizes.contains_key(axis) || self.bounds.contains_key(axis) || self.symbolic.contains(axis)
     }
 
     fn scope(&self, function: &str) -> Scope {
@@ -584,7 +606,7 @@ impl<'a> Checker<'a> {
                     if !self.known(&here) {
                         let message = format!("the size of the axis {here} is not known");
                         if self.has_dims {
-                            let all: Vec<String> = self.sizes.keys().cloned().chain(self.symbolic.iter().cloned()).collect();
+                            let all: Vec<String> = self.sizes.keys().chain(self.bounds.keys()).chain(&self.symbolic).cloned().collect();
                             return Err(self.unknown(&sc.calls, a.axis.pos, message + ": it is not in a dim line", &here, all.iter().map(|x| x.as_str())));
                         }
                         self.warn(a.axis.pos, message);
@@ -627,6 +649,7 @@ impl<'a> Checker<'a> {
                 let mut fields = vec![];
                 for f in &group.fields {
                     let mut v = self.val(&f.ty, &inner, depth + 1)?;
+                    self.weights_have_sizes(&f.ty, &v, name, sc)?;
                     if let Some((axis, range, all, l)) = &over {
                         v = map(&v, "", &mut |_, t| {
                             if t.axes.contains(axis) {
@@ -659,10 +682,22 @@ impl<'a> Checker<'a> {
             }
         }
     }
+    /// Weights are the same in every run, so none of their axes can have only an upper bound.
+    fn weights_have_sizes(&mut self, ty: &Type, v: &Val, group: &Ident, sc: &Scope) -> Res<()> {
+        let (Type::Shape(pos, all, _), Val::Tensor(t)) = (ty, v) else { return Ok(()) };
+        let Some((k, max)) = t.axes.iter().enumerate().find_map(|(k, a)| Some((k, *self.bounds.get(a)?))) else { return Ok(()) };
+        let a = &t.axes[k];
+        let p = Problem::error(all.get(k).map_or(*pos, |x| x.axis.pos), format!("the weights in {group} have the axis {a}, whose size is known only when the program starts: ..{max}"));
+        Err(self.report(p.help(format!("weights have one size in all runs: write a number in the dim line of {a}, or give the weights another axis")), &sc.calls))
+    }
     /// First and last layer.
     fn range(&mut self, l: &Layers, sc: &Scope) -> Res<(usize, usize)> {
         let axis = sc.axis(&l.axis);
         let Some(&n) = self.sizes.get(&axis) else {
+            if let Some(max) = self.bounds.get(&axis) {
+                let p = Problem::error(l.axis.pos, format!("the number of layers has to be known when the model is compiled, but the size of {axis} is only bounded: ..{max}"));
+                return Err(self.report(p.help(format!("write a number in the dim line of {axis}")), &sc.calls));
+            }
             if self.symbolic.contains(&axis) {
                 let p = Problem::error(l.axis.pos, format!("the number of layers is not known: the size of {axis} is {}, which is not a number", self.symbol(&axis)));
                 return Err(self.report(p.help(format!("write a number in the dim line of {axis}")), &sc.calls));
@@ -1142,6 +1177,15 @@ impl<'a> Checker<'a> {
         if t.axes.contains(&new) {
             return Err(self.fail(sc, to.pos, format!("the value has an axis {new} already: {}", shape(&t.axes))));
         }
+        match (self.bounds.get(&old).copied(), self.known(&new)) {
+            (Some(max), false) => drop(self.bounds.insert(new.clone(), max)),
+            (before, _) if before != self.bounds.get(&new).copied() && self.known(&old) && self.known(&new) => {
+                let (was, is) = (self.said(&old), self.said(&new));
+                let p = Problem::error(to.pos, format!("{old} has the size {was}, so it cannot be renamed to {new}, which has the size {is}"));
+                return Err(self.report(p.help("give both the same size or the same upper bound, or use another name"), &sc.calls));
+            }
+            _ => {}
+        }
         match (self.sizes.get(&old).copied(), self.sizes.get(&new).copied()) {
             (Some(n), Some(m)) if n != m => {
                 let p = Problem::error(to.pos, format!("{old} has the size {n}, so it cannot be renamed to {new}, which has the size {m}"));
@@ -1200,6 +1244,7 @@ impl<'a> Checker<'a> {
                 if !t.axes.contains(&a) {
                     return Err(self.no_axis(sc, axis, "the value", &t.axes));
                 }
+                self.not_bounded(sc, axis, &a, "read at one entry")?;
                 self.can_divide(sc, axis.pos, t, &a)?;
                 self.whole(sc, b, t, e.pos)?;
                 let axes = t.axes.iter().filter(|x| **x != a).cloned().collect();

@@ -126,6 +126,8 @@ impl Ctx<'_> {
         let n = match size {
             Size::Unknown => return Err(Error::NoSize),
             Size::Exact(n) | Size::Padded { to: n, .. } => n,
+            // the most that it can be
+            Size::UpTo(_) | Size::PaddedUpTo { .. } => size.most().ok_or(Error::TooLarge)?,
         };
         let parts = split.iter().try_fold(1, |a, d| Ok::<_, Error>(a * self.place(d)?.1))?;
         if n % parts != 0 {

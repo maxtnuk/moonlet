@@ -91,6 +91,19 @@ impl Parts {
         backend: &dyn Backend,
         how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
     ) -> Result<(), Error> {
+        let started = self.with_sizes(&self.sizes(&folders.inputs)?)?;
+        started.run_sized(device, from, folders, backend, how)
+    }
+
+    /// The same if all sizes are known.
+    fn run_sized(
+        &self,
+        device: usize,
+        from: &Others,
+        folders: &Folders,
+        backend: &dyn Backend,
+        how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
+    ) -> Result<(), Error> {
         let mine = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
         let ready = prepare(&mine.program, device, backend, &folders.inputs)?;
         let returns = &self.returns;

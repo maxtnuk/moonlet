@@ -104,7 +104,7 @@ pub(crate) struct Extent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Padded {
-    /// The size with padding.
+    /// As in [`Division::padded`].
     pub(crate) to: usize,
     /// Whether the added cells are known to be 0. The type of the IR says `{0}` also after instructions that may write
     /// something else there.
@@ -298,11 +298,7 @@ impl Plan {
     pub(crate) fn shape_type(&self, s: &Shape) -> Type {
         let axis = |x: &Extent| {
             let a = &self.axes[x.axis];
-            let size = match (a.size, x.padded) {
-                (Some(actual), Some(p)) => Size::Padded { actual, to: p.to, value: 0 },
-                (n, _) => n.map_or(Size::Unknown, Size::Exact),
-            };
-            Axis { name: a.name.clone(), size, split: self.names(&x.digits) }
+            Axis { name: a.name.clone(), size: a.size_with(x.padded.map(|p| p.to)), split: self.names(&x.digits) }
         };
         let split: Vec<DigitId> = s.axes.iter().flat_map(|x| x.digits.iter().copied()).collect();
         let placement = if split.is_empty() && s.partial.is_empty() {
@@ -325,9 +321,11 @@ impl Plan {
             let (size, padded) = match a.size {
                 Size::Padded { actual, to, .. } => (Some(actual), Some(Padded { to, zero: false })),
                 Size::Exact(n) => (Some(n), None),
+                Size::UpTo(max) => (Some(max), None),
+                Size::PaddedUpTo { max, parts, .. } => (Some(max), Some(Padded { to: parts, zero: false })),
                 Size::Unknown => (None, None),
             };
-            (size == self.axes[id].size).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
+            (size == self.axes[id].size && a.size.bound().is_some() == self.axes[id].bounded).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
         };
         let elem = if let Stored::As(elem) = &s.elem { elem.clone() } else { said.clone() };
         let mut partial = digits(&s.partial)?;
@@ -389,6 +387,9 @@ impl Display for Divided {
                     _ => place(v, f)?,
                 }
                 for a in ty(v).axes.iter().filter(|_| !repeated) {
+                    if let Size::PaddedUpTo { parts, .. } = a.size {
+                        writeln!(f, "      the size of {} is known when the program starts: every device loads all entries, adds zeros up to a multiple of {parts}, and keeps its piece", a.name)?;
+                    }
                     let Size::Padded { actual, to, .. } = a.size else { continue };
                     let mine = b.values[v].shape.axes.iter().filter(|x| self.plan.axes[x.axis].name == a.name);
                     let pieces: usize = mine.flat_map(|x| &x.digits).map(|d| self.plan.digits[*d].count).product();

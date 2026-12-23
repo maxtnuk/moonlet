@@ -86,6 +86,25 @@ impl<'a> Checker<'a> {
             Size::Unknown => return,
             Size::Exact(n) => (n, None),
             Size::Padded { actual, to, .. } => (to, pad.then_some(actual)),
+            // at the start the actual size can be any number up to the bound, so only padding makes the pieces equal
+            Size::UpTo(_) => {
+                self.bad(i, Rule::L2, format!("the size of {a} is known only when the program starts, so it must be padded to a multiple of its parts"));
+                return;
+            }
+            Size::PaddedUpTo { parts, .. } => {
+                match self.levels.product(&a.split) {
+                    Some(c) if c > 0 && parts % c == 0 => {
+                        if pad && parts != c {
+                            self.bad(i, Rule::L3, format!("the padding of {a} must be to a multiple of {c}, the number of its parts"));
+                        }
+                    }
+                    c => {
+                        let c = c.map_or("too many".to_string(), |c| c.to_string());
+                        self.bad(i, Rule::L2, format!("{}: a multiple of {parts} must divide by {}, which has {c} parts", a.name, join(&a.split)));
+                    }
+                }
+                return;
+            }
         };
         match self.levels.product(&a.split) {
             Some(c) if c > 0 && n % c == 0 => {
@@ -104,6 +123,10 @@ impl<'a> Checker<'a> {
     fn groups(&mut self, i: usize, e: &Elem, axes: &[Axis]) {
         let block = e.dtype.block();
         let Some(a) = axes.iter().find(|a| Some(&a.name) == e.along.as_ref()).filter(|_| block > 1) else { return };
+        if a.size.bound().is_some() {
+            let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but the size of {a} is known only when the program starts", e.dtype.name(), a.name);
+            self.bad(i, Rule::DT3, detail);
+        }
         let (Size::Exact(n) | Size::Padded { to: n, .. }) = a.size else { return };
         let Some(piece) = self.levels.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
         if piece % block != 0 {

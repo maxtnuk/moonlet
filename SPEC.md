@@ -25,6 +25,7 @@ value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.t
 type       = "{" [axis (", " axis)*] "}" " " element tail
 element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
 axis       = name [":" size ["▹" padded "{" fill "}"]] ["/" split]
+           | name ":.." bound ["▹×" parts "{" fill "}"] ["/" split]        an upper bound (1.6), e.g. tok:..4096▹×8{0}/chip
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
 digit      = level  or  level "⟨" number "⟩"                e.g. node, chip⟨4⟩
 tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
@@ -44,7 +45,7 @@ The core instructions:
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
-| leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`; `trim X axis=<axis>` |
+| leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
@@ -214,6 +215,24 @@ program
 
 The definition is a claim about what the instruction computes, and nothing in the file can show that it is true. `moonlet_runtime::check_rules` compares it with an implementation, with padded axes too.
 
+### 1.6 Sizes that are known when the program starts
+
+An axis can have an upper bound in the place of its size. The size is then found once, when the program starts, and does not change until it ends. It is at least 1 and at most the bound, and all devices use the same one.
+
+```
+{tok:..4096, hidden:4}                                     at most 4096 cells
+{tok:..4096▹×8{0}/chip, hidden:4}                          padded to a multiple of 8, and split
+pad x axis=tok ..4096→×8 value=0                           makes the second from the first
+```
+
+- **Padding.** `▹×8` pads to the smallest multiple of 8 that fits. For n cells this is ⌈n / 8⌉ · 8, the same formula as for a size that is known before (L3). If n is a multiple of 8 already, nothing is added.
+- **Meaning.** For each n, the program is the one with n in the place of the bound: `tok:..4096▹×8{0}/chip` stands for `tok:5▹8{0}/chip`, and for 8 cells for `tok:8/chip`.
+- **Where n comes from.** From the inputs that have the axis, which must agree. `rename` gives the new axis the size of the old one. A program does not start if an input has more cells than the bound, or none.
+- **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. `moonlet run` uses only what the size at hand needs.
+- **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
+- **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1), and the `n=` of `rmsnorm_apply` (RA3), so `rmsnorm` over such an axis if it is split.
+- **What runs them:** `moonlet run`. `moonlet build`, `moonlet compare` and `moonlet time` refuse them so far.
+
 ## 2. What a state means
 
 For every digit, a value is in one of four states:
@@ -246,8 +265,8 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | F7 | Some instruction makes every value that is read (inputs are made by `load`) | T |
 | F8 | The instruction that makes a value is an ancestor, through `after`, of every instruction that reads it | T |
 | N1 | In one value, a digit appears in only one of `/`, `+` and `@`. A level and a digit of it, `chip` and `chip⟨4⟩`, count as the same here | T |
-| N2 | Axes of the same name have the same actual size everywhere | T |
-| N3 | The padded size is larger than the actual size | T |
+| N2 | Axes of the same name have the same actual size, or the same upper bound (1.6), everywhere | T |
+| N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
 | N5 | Every replicated digit is marked `^d` (or a single `^` if all are) | U (6.1) |
 | N6 | The fill `{v}` of a padded axis is the one of the value read | T |
@@ -280,7 +299,7 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
-| pad axis=a n→m | a has size n and is neither split nor padded; no `+` | a becomes `n▹m{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
+| pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m{v}`, or `..n▹×k{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
 | pad value | value = the `{v}` in the type = 0, the identity of the sum | — | PD3 PD4 | T |
 | convert | no `+` (O3) | same as the input, except for the element type, which the line says | CV1 DT6 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
@@ -334,8 +353,8 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | Rule | Content | Needs |
 |---|---|---|
 | L1 | Names of digits and groups are levels of the topology | level names |
-| L2 | The (padded) size divides by the product of the counts in the split | level counts |
-| L3 | The padded size is the **smallest** multiple of that product that fits | level counts |
+| L2 | The (padded) size divides by the product of the counts in the split. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
+| L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product | level counts |
 | L4 | Owner numbers, from and to are below the count | level counts |
 | L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level | levels ↔ links and switches |
 | L6 | The length of order is the number of devices in the group | level counts |
@@ -431,8 +450,8 @@ The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 77 | the program section alone |
-| L | 11 | the program and the topology |
+| T | 81 | the program section alone |
+| L | 13 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
 
@@ -475,8 +494,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 21 programs without mistakes; they cover all 22 core instructions |
-| `mistakes/` | 98 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `corpus/valid/`, `corpus/valid.tsv` | 22 programs without mistakes; they cover all 22 core instructions |
+| `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 

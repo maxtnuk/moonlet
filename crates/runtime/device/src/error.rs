@@ -41,6 +41,9 @@ pub enum Error {
     /// Before the program starts: something that the backend does not support, or wrong inputs.
     #[error(transparent)]
     Runtime(#[from] moonlet_runtime::Error),
+    /// The inputs do not say one size for an axis with an upper bound, or one that is allowed.
+    #[error(transparent)]
+    Sizes(#[from] moonlet::SizesError),
     #[error(transparent)]
     Tcp(#[from] TcpError),
     #[error(transparent)]

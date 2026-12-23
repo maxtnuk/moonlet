@@ -3,7 +3,7 @@
 
 use crate::USAGE;
 use moonlet::error::{ParseError, TopologyError};
-use moonlet::{Name, Type};
+use moonlet::{Name, Sizes, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -55,6 +55,8 @@ pub enum Error {
     NoSuchKind { kind: Name },
     #[error("cannot find this program: {error}")]
     Myself { error: io::Error },
+    #[error("executables cannot have sizes that are known only when they start yet, here {sizes}. Leave out --built")]
+    BuiltSizes { sizes: Sizes },
     #[error("{} is missing; moonlet build writes it", .file.display())]
     NotBuilt { file: PathBuf },
     #[error("cannot start device {device} ({}): {error}", .file.display())]
@@ -89,6 +91,9 @@ pub enum Error {
     DidNotRun { which: &'static str, error: Box<Error> },
     #[error("an axis has no size: {ty}")]
     NoSize { ty: Box<Type> },
+    /// It has only an upper bound.
+    #[error("the size of an axis is known only when the program starts: {ty}")]
+    SizeAtStart { ty: Box<Type> },
     #[error("the clocks of the devices disagree: device {device} came {late} ns after the end")]
     Clocks { device: usize, late: u64 },
     #[error("{line}: {error}")]

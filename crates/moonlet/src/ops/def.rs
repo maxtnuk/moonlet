@@ -109,7 +109,7 @@ impl AttrKind {
             Attr::NewAxis { .. } => AttrKind::NewAxis,
             Attr::Number(_) => AttrKind::Number,
             Attr::Decimal(_) => AttrKind::Decimal,
-            Attr::Resize { .. } => AttrKind::Resize,
+            Attr::Resize { .. } | Attr::ResizeUpTo { .. } => AttrKind::Resize,
             Attr::Renaming { .. } => AttrKind::Renaming,
             Attr::Unflatten { .. } => AttrKind::Unflatten,
             Attr::Flatten { .. } => AttrKind::Flatten,

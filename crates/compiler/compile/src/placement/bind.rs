@@ -77,6 +77,8 @@ struct Binder<'a> {
     topology: &'a Topology,
     plan: Plan,
     axis_ids: HashMap<&'a str, AxisId>,
+    /// Of the axes whose size is known only when the program starts.
+    bounds: HashMap<&'a str, usize>,
     /// Axes that a function is repeated over, or was before the layers were written out.
     layer_axes: BTreeSet<AxisId>,
     divided: Vec<Divided>,
@@ -131,7 +133,7 @@ impl<'a> Binder<'a> {
             let _: LevelId = levels.add(LevelInfo { name: l.sub.clone(), count: l.count });
         }
         let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None };
-        let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![] };
+        let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![] };
         b.program(flat)?;
         Ok(b)
     }
@@ -169,7 +171,8 @@ impl<'a> Binder<'a> {
             return Ok(a);
         }
         let n = Name::new(name).ok_or_else(|| Problem::error(Pos::NONE, format!("{name} cannot be the name of an axis in the IR")))?;
-        let a = self.plan.axes.add(AxisInfo { name: n, size, division: None });
+        let bound = self.bounds.get(name).copied();
+        let a = self.plan.axes.add(AxisInfo { name: n, size: size.or(bound), bounded: bound.is_some(), division: None });
         self.axis_ids.insert(name, a);
         Ok(a)
     }
@@ -396,7 +399,10 @@ impl<'a> Binder<'a> {
                 }
             }
             let piece = n.div_ceil(pieces);
-            let padded = if layers || n % pieces == 0 { None } else { Some(piece.checked_mul(pieces)) };
+            let padded = if self.plan.axes[s.axis].bounded {
+                // any size up to the bound has to make equal pieces
+                (pieces > 1).then_some(Some(pieces))
+            } else if layers || n % pieces == 0 { None } else { Some(piece.checked_mul(pieces)) };
             if padded == Some(None) {
                 return self.fail(s.pos, format!("{axis} is too large"), "");
             }

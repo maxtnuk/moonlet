@@ -76,6 +76,7 @@ impl Display for Dim {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match &self.size {
             DimSize::Known(n) => write!(f, "{}:{n}", self.axis),
+            DimSize::UpTo(n) => write!(f, "{}:..{n}", self.axis),
             DimSize::Symbolic(s) => write!(f, "{} : {s}", self.axis),
         }
     }
