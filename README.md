@@ -148,7 +148,7 @@ This is an early version, and the format may change.
 
 - **Works:** compiling a model for several levels of devices, checking, and running small programs on the CPU of one computer, with one process for each device.
 - **Only an example:** [`examples/cuda`](examples/cuda/src/lib.rs) runs a program on one NVIDIA GPU, with [kernels that are compiled before](examples/cuda/kernels/README.md). Some instructions have no kernel yet, and several GPUs have not been tried.
-- **Does not work:** there is no supported backend for GPUs or other hardware, no KV cache, and nothing runs over several computers. The CPU backend is not optimised. No large model has been run.
+- **Does not work:** there is no supported backend for GPUs or other hardware, a program returns only one value, so a KV cache needs a program of its own for every new cache, and nothing runs over several computers. The CPU backend is not optimised. No large model has been run.
 
 [Status and limits](docs/status.md) has the whole list.
 

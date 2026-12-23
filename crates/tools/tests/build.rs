@@ -67,6 +67,22 @@ program
   return y
 ";
 
+/// New rows for a table in pieces of both axes, whose own axes are in another order than those of the result.
+const WRITTEN: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load table ← ext → table : {row:5, h:4} f64 ^
+  chip:pd1: pad table axis=row 5→6 → table.pd : {row:5▹6/node, h:4} f64 ^chip  after(chip:ld1)
+  chip:ld2: load x ← ext → x : {h:4/chip, t:3} f64 ^node
+  chip:ld3: load ids ← ext → ids : {t:3} i32 ^
+  chip:e1: update table.pd[row/node, h/chip], ids[t], x[h/chip, t] axis=row → y : {row:5▹6/node, h:4/chip} f64  after(chip:pd1, chip:ld2, chip:ld3)
+  return y
+";
+
 /// The result still has its padding, where the formulas would give 1/2. One device has nothing else.
 const PADDED: &str = "\
 topology
@@ -217,10 +233,10 @@ fn executables_give_the_same_bits_as_the_interpreter() {
 const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 4.0];
 
 /// Writes ids in the place of what a case has.
-fn put_ids(c: &Case, ids: [f64; 12]) {
+fn put_ids(c: &Case, shape: &[usize], ids: &[f64]) {
     let file = c.inputs.join("ids.npy");
     std::fs::remove_file(&file).unwrap();
-    npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec()), &Format::f64()).unwrap();
+    npy::write(&file, &Tensor::new(shape.to_vec(), ids.to_vec()), &Format::f64()).unwrap();
 }
 
 /// An axis is taken apart, and two that are not neighbours are put together. Then one entry is taken.
@@ -246,6 +262,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         case("norm-eps", &norm.replace("eps=1e-5", "eps=0.1")),
         case("table", TABLE),
         case("ids", IDS),
+        case("written", WRITTEN),
         case("padded", PADDED),
         case("only-padded", ONLY_PADDED),
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
@@ -253,7 +270,8 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("cells-t", CELLS, "  node,chip: t\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
     ];
-    cases[2..4].iter().for_each(|c| put_ids(c, ROWS));
+    cases[2..4].iter().for_each(|c| put_ids(c, &[3, 4], &ROWS));
+    put_ids(&cases[4], &[3], &[4.0, 0.0, 3.0]);
     let mut all = String::new();
     for c in &cases {
         let built = c.build();
@@ -262,21 +280,28 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
-    let y = npy::read(&cases[4].dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
+    let y = npy::read(&cases[5].dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
     assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");
 
     // an id that is no row: both say the same, also about the place in the whole value
     let c = &cases[3];
     let mut ids = ROWS;
     ids[9] = 5.0;
-    put_ids(c, ids);
+    put_ids(c, &[3, 4], &ids);
     for more in [&[][..], &["--built", &c.path("built")]] {
         let e = c.run("wrong", more).unwrap_err();
         assert!(e.contains("chip:e1: the cell [2, 1] of ids.pd is 5, which is not a row of the table, which has 5 of them, counted from 0"), "{e}");
+    }
+    // the same for a row that would be written twice, although each device has only some of the rows
+    let c = &cases[4];
+    put_ids(c, &[3], &[4.0, 0.0, 4.0]);
+    for more in [&[][..], &["--built", &c.path("built")]] {
+        let e = c.run("wrong", more).unwrap_err();
+        assert!(e.contains("chip:e1: the cell [2] of ids is 4, as is one before it, but each row can be written only once"), "{e}");
     }
     cases.iter().for_each(|c| std::fs::remove_dir_all(&c.dir).unwrap());
 }

@@ -159,7 +159,8 @@ impl Writer<'_> {
             Compute::Unflatten { from, to, .. } => ExprKind::Unflatten { value: one(), from: ident(from), to: sizes(to) },
             Compute::Flatten { from, to, .. } => ExprKind::Flatten { value: one(), from: idents(from), to: ident(to) },
             Compute::Lookup { axis, .. } => ExprKind::Lookup { table: one(), axis: Some(ident(axis)), ids: two() },
-            Compute::Entry { .. } | Compute::Update { .. } | Compute::Repeat { .. } => unreachable!("these are not kept as steps"),
+            Compute::Update { axis, .. } => ExprKind::Update { table: one(), axis: Some(ident(axis)), ids: two(), value: Box::new(read(2)) },
+            Compute::Entry { .. } | Compute::Repeat { .. } => unreachable!("these are not kept as steps"),
         })
     }
 }

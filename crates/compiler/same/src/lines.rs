@@ -66,7 +66,7 @@ impl Lines {
 fn attrs(op: &Op) -> Option<Vec<String>> {
     Some(match op.attrs() {
         [Attr::Axes(over)] if op.mnemonic() == "matmul" => text(over),
-        [Attr::Axis(axis)] if op.mnemonic() == "lookup" => vec![axis.to_string()],
+        [Attr::Axis(axis)] if ["lookup", "update"].contains(&op.mnemonic()) => vec![axis.to_string()],
         [Attr::Renaming { range: Some(_), .. }] => return None,
         [attr] if let Some(Regroup { from, to }) = attr.regroup() => {
             let to = to.iter().map(|(a, n)| n.map_or(a.to_string(), |n| format!("{a}:{n}")));

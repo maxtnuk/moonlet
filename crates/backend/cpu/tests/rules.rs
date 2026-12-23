@@ -75,6 +75,17 @@ fn lookup() {
     assert!(all.len() == 17 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
 }
 
+/// Only the axis of the numbers must be whole: a device has to know all that is written into its rows.
+#[test]
+fn update() {
+    let op: Op = "update table[z, row, hidden], ids[tok], x[tok, z, hidden] axis=row".parse().unwrap();
+    let inputs = [("{z:2, row:6, hidden:4} f64", random(&[2, 6, 4], 1)), ("{tok:3} i32", Tensor::new(vec![3], vec![5.0, 0.0, 2.0])), ("{tok:3, z:2, hidden:4} f64", random(&[3, 2, 4], 2))];
+    let all = check_rules(&op, &inputs.map(|(ty, x)| (ty.parse().unwrap(), x)), &Cpu).unwrap();
+    assert!(all.iter().any(|t| t.axis.as_str() == "row"), "{all:?}");
+    all.iter().for_each(|t| assert_eq!(matches!(t.outcome, Outcome::Refused(_)), t.axis.as_str() == "tok", "{t:?}"));
+    assert!(all.iter().all(|t| matches!(t.outcome, Outcome::Same | Outcome::Refused(_))), "{all:?}");
+}
+
 #[test]
 fn pad() {
     let all = tried("pad x axis=hidden 6→8", &["{tok:4, hidden:6} f64"], &Cpu).unwrap();

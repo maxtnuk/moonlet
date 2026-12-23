@@ -130,6 +130,7 @@ impl<'a> Reader<'a, '_> {
             }
             Compute::Flatten { input, from, to } => ("flatten", [text(from), vec![to.clone()]].concat(), vec![one(input)?]),
             Compute::Lookup { table, axis, ids } => ("lookup", vec![axis.clone()], vec![one(table)?, one(ids)?]),
+            Compute::Update { table, axis, ids, value } => ("update", vec![axis.clone()], vec![one(table)?, one(ids)?, one(value)?]),
             Compute::Entry { input, axis, index } => {
                 if let Some(Held::Layers(all)) = held.get(input.as_str()) {
                     return Ok(vec![Held::One(all[*index])]);
@@ -138,7 +139,6 @@ impl<'a> Reader<'a, '_> {
                 self.origin(id, layer, s.outputs[0].clone(), &s.site, None, Some((axis.clone(), *index)));
                 return Ok(vec![Held::One(id)]);
             }
-            Compute::Update { .. } => return Err(unknown(s, "writing entries of a table")),
             Compute::Repeat { function, axis, first, args } => return Ok(vec![self.repeat(s, function, axis, one(first)?, args, held, types)?]),
         };
         let each = s.outputs.iter().enumerate();

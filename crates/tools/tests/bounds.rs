@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use test_case::test_case;
 
 const ONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
+const TWO_CHIPS: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 const FOUR: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\n";
 const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 
@@ -66,10 +67,15 @@ program train on chip[0..3]
 
 /// Compiles the model once and splits it.
 fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
+    parts_of(name, model, "f", topology, lines)
+}
+
+/// The same for one of several functions.
+fn parts_of(name: &str, model: &str, function: &str, topology: &str, lines: &str) -> PathBuf {
     let dir = folder(&format!("bounds-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("t.topo.moonlet"), topology).unwrap();
-    std::fs::write(dir.join("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+    std::fs::write(dir.join("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace {function} on G:\n{lines}")).unwrap();
     for args in [["compile", "f.place.moonlet", "f.system.moonlet"], ["split", "f.system.moonlet", "parts"]] {
         let (code, _, err) = moonlet(&[args[0], s(&dir.join(args[1])), "-o", s(&dir.join(args[2]))]);
         // the compiler can say that it gathers something
@@ -150,28 +156,110 @@ fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
 }
 
 /// Rows of a table whose number is known when the program starts, as in a cache with room for as many as there are.
-#[test_case("read", ONE, ""; "read")]
-#[test_case("read-parts", FOUR, "  chip: ctx\n"; "read in parts")]
-fn a_table_with_a_bound(name: &str, topology: &str, lines: &str) {
-    let model = "dim ctx: ..10, tok:2, h:2\n\nf(c : {ctx, h} f64, slot : {tok} i32):\n  return c[ctx=slot]\n";
-    let dir = parts(&format!("table-{name}"), model, topology, lines);
+#[test_case("read", "c[ctx=slot]", ONE, ""; "read")]
+#[test_case("read-parts", "c[ctx=slot]", FOUR, "  chip: ctx\n"; "read in parts")]
+#[test_case("write", "c[ctx=slot <- k]", ONE, ""; "written")]
+#[test_case("write-parts", "c[ctx=slot <- k]", FOUR, "  chip: ctx\n"; "written in parts")]
+#[test_case("write-both", "c[ctx=slot <- k]", NODES, "  node: ctx\n  chip: h\n"; "both axes in parts")]
+fn a_table_with_a_bound(name: &str, result: &str, topology: &str, lines: &str) {
+    let written = if result.contains("<-") { ", k : {tok, h} f64" } else { "" };
+    let model = format!("dim ctx: ..10, tok:2, h:2\n\nf(c : {{ctx, h}} f64, slot : {{tok}} i32{written}):\n  return {result}\n");
+    let dir = parts(&format!("table-{name}"), &model, topology, lines);
     build(&dir);
     for n in [2, 5, 8, 10] {
-        let from = inputs(&dir, &format!("in{n}"), &[("c", &[n, 2])]);
+        let from = inputs(&dir, &format!("in{n}"), &[("c", &[n, 2]), ("k", &[2, 2])]);
         let slots = |to: &Path, at: [usize; 2]| npy::write(&to.join("slot.npy"), &Tensor::new(vec![2], at.map(|x| x as f64).to_vec()), &Format::standard("i32")).unwrap();
         slots(&from, [n - 1, 0]);
-        let c = cells(0, &[n, 2]);
+        let (mut c, k) = (cells(0, &[n, 2]), cells(1, &[2, 2]));
         let to = runs(&dir, &from, &n.to_string());
-        let want = [&c[2 * n - 2..], &c[..2]].concat();
+        let want = if !written.is_empty() {
+            c[2 * n - 2..].copy_from_slice(&k[..2]);
+            c[..2].copy_from_slice(&k[2..]);
+            c
+        } else {
+            [&c[2 * n - 2..], &c[..2]].concat()
+        };
         assert_eq!(npy::read(&to.join("f.npy"), &[want.len() / 2, 2], &Format::f64()).unwrap().data(), want, "{n}");
         // the row after the last one
-        let wrong = inputs(&dir, &format!("wrong{n}"), &[("c", &[n, 2])]);
+        let wrong = inputs(&dir, &format!("wrong{n}"), &[("c", &[n, 2]), ("k", &[2, 2])]);
         slots(&wrong, [0, n]);
         for more in [vec![], vec!["--built".to_string(), s(&dir.join("built")).to_string()]] {
             let run = ["run", s(&dir.join("parts")), "--inputs", s(&wrong), "--results", s(&dir.join("none"))].map(|a| a.to_string());
             let (code, _, err) = moonlet(&[&run[..], &more].concat().iter().map(|a| &a[..]).collect::<Vec<_>>());
             assert!(code == 1 && err.contains(&format!("the cell [1] of slot is {n}, which is not a row of the table, which has {n} of them")), "{more:?}: {err}");
         }
+    }
+}
+
+/// Attention over the last 4 tokens. Their keys and values are in a table with 4 places, which are used in turn. `mask` is 0 where a token
+/// may read, and −∞ elsewhere.
+const CACHE: &str = "dim tok: ..7, t: ..7, ctx:4, hidden:4, kv:7, hd:2
+
+kept(x : {tok, hidden} f64, w : {hidden, kv, hd} f64, cache : {ctx, kv, hd} f64, slot : {tok} i32):
+  return cache[ctx=slot <- x *[hidden] w]
+
+step(x : {tok, hidden} f64, wq : {hidden, kv, hd} f64, wk : {hidden, kv, hd} f64, wv : {hidden, kv, hd} f64, kc : {ctx, kv, hd} f64, vc : {ctx, kv, hd} f64,
+     slot : {tok} i32, mask : {tok, ctx} f64):
+  p = softmax(x *[hidden] wq *[hd] kept(x, wk, kc, slot) + mask, over=ctx)
+  return p *[ctx] kept(x, wv, vc, slot)
+
+whole(x : {tok, hidden} f64, wq : {hidden, kv, hd} f64, wk : {hidden, kv, hd} f64, wv : {hidden, kv, hd} f64, mask : {tok, t} f64):
+  p = softmax(x *[hidden] wq *[hd] rename(x *[hidden] wk, tok -> t) + mask, over=t)
+  return p *[t] rename(x *[hidden] wv, tok -> t)
+";
+
+/// All tokens at once, without a table, give the same as 3 of them and then one after the other. The program of a step is compiled once for both.
+/// The program returns one value, so the tables are written by another one.
+#[test_case("one", ONE, ""; "one device")]
+#[test_case("two", TWO_CHIPS, "  chip: kv\n"; "two devices")]
+#[test_case("four", FOUR, "  chip: kv\n"; "four devices")]
+fn one_token_after_the_other(name: &str, topology: &str, lines: &str) {
+    let [whole, step, kept] = ["whole", "step", "kept"].map(|f| {
+        let dir = parts_of(&format!("cache-{name}-{f}"), CACHE, f, topology, lines);
+        build(&dir);
+        dir
+    });
+    let (x, [wq, wk, wv]) = (cells(0, &[7, 4]), [1, 2, 3].map(|seed| cells(seed, &[4, 7, 2])));
+    let folder = |dir: &Path, name: &str, all: &[(&str, &[usize], &[f64])]| {
+        let to = dir.join(name);
+        std::fs::create_dir(&to).unwrap();
+        for (value, shape, x) in all {
+            let format = if *value == "slot" { Format::standard("i32") } else { Format::f64() };
+            npy::write(&to.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), x.to_vec()), &format).unwrap();
+        }
+        to
+    };
+    let read = |to: PathBuf, value: &str, shape: &[usize]| npy::read(&to.join(format!("{value}.npy")), shape, &Format::f64()).unwrap().data().to_vec();
+    let mask = |may: bool| if may { 0.0 } else { f64::NEG_INFINITY };
+    let of_all: Vec<f64> = (0..49).map(|k| mask(k % 7 <= k / 7 && k % 7 + 4 > k / 7)).collect();
+    let weights: [(&str, &[usize], &[f64]); 3] = [("wq", &[4, 7, 2], &wq), ("wk", &[4, 7, 2], &wk), ("wv", &[4, 7, 2], &wv)];
+    let from = folder(&whole, "in", &[&weights[..], &[("x", &[7, 4], &x), ("mask", &[7, 7], &of_all)]].concat());
+    let want = read(runs(&whole, &from, ""), "whole", &[7, 7, 2]);
+
+    // what was in the table before must not matter
+    let mut tables = [vec![100.0; 56], vec![-50.0; 56]];
+    for tokens in [0..3, 3..4, 4..5, 5..6, 6..7] {
+        let (n, last, round) = (tokens.len(), tokens.end - 1, tokens.start.to_string());
+        let x = &x[tokens.start * 4..tokens.end * 4];
+        let slot: Vec<f64> = tokens.clone().map(|t| (t % 4) as f64).collect();
+        // the token in a place is the last one that belongs there
+        let of_step: Vec<f64> = tokens.clone().flat_map(|t| (0..4).map(move |c| mask((0..=t).any(|p| p % 4 == c && p + 4 > last)))).collect();
+        let [kc, vc] = &tables;
+        let given: [(&str, &[usize], &[f64]); 5] = [("x", &[n, 4], x), ("kc", &[4, 7, 2], kc), ("vc", &[4, 7, 2], vc), ("slot", &[n], &slot), ("mask", &[n, 4], &of_step)];
+        let from = folder(&step, &format!("in{round}"), &[&weights[..], &given[..]].concat());
+        let y = read(runs(&step, &from, &round), "step", &[n, 7, 2]);
+        assert!(y.iter().zip(&want[tokens.start * 14..tokens.end * 14]).all(|(a, b)| (a - b).abs() < 1e-12), "{tokens:?}: {y:?}\n{want:?}");
+        for (k, (table, w)) in tables.iter_mut().zip([&wk, &wv]).enumerate() {
+            let round = format!("{round}-{k}");
+            let from = folder(&kept, &format!("in{round}"), &[("x", &[n, 4], x), ("w", &[4, 7, 2], w), ("cache", &[4, 7, 2], table), ("slot", &[n], &slot)]);
+            *table = read(runs(&kept, &from, &round), "kept", &[4, 7, 2]);
+        }
+    }
+    // tokens 4, 5, 6 and 3: K and V in wrong places, but in the same ones, would not show in the results
+    for (table, w) in tables.iter().zip([&wk, &wv]) {
+        let all = product(&x, w, 14);
+        let want: Vec<f64> = [4, 5, 6, 3].iter().flat_map(|t| all[t * 14..t * 14 + 14].to_vec()).collect();
+        assert!(table.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12), "{table:?}\n{want:?}");
     }
 }
 

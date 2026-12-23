@@ -31,7 +31,7 @@ pub use all::Start;
 pub use error::{Error, OptionsError};
 pub use interpret::{interpret, interpret_with, read_folder, write_folder, Parts, Planned};
 pub use moonlet::{Addend, ReduceOp, ReduceOrder};
-pub use moonlet_runtime::{row, Call, Format, Reason, Tensor, Transport};
+pub use moonlet_runtime::{row, Call, Format, Reason, RowsOnce, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, main_sized, round, Device, Program};
 pub use run::{piece, run, Folders, Others, Part};

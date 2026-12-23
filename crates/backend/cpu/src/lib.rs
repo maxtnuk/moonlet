@@ -29,7 +29,7 @@ struct Readme;
 pub mod loops {
     pub use crate::cells::{contracted, one, renamed, two};
     pub use crate::lines::{applied, halves, over, summed, Applied, Lines};
-    pub use crate::lookup::{rows, Lookup};
+    pub use crate::lookup::{rows, written, Lookup, Update};
     pub use crate::plan::{Loop, Plan};
     pub use crate::regroup::regrouped;
     pub use crate::select::{selected, Selected};
@@ -96,6 +96,7 @@ pub fn kernels() -> Kernels {
         all.add(def("flatten"), Same(regroup::regrouped)),
         all.add(def("select"), Loops(select::selected, select::select)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
+        all.add(def("update"), Loops(lookup::written, lookup::update)),
         all.add_fn(def("pad"), padding::pad),
         all.add_fn(def("trim"), padding::trim),
     ];

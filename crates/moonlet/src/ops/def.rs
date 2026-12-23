@@ -58,8 +58,8 @@ pub enum AxisRule {
 pub(crate) enum Elems {
     /// The one of all operands that can be added. If there are none, the line says it.
     Computed,
-    /// The same, for the operands before this one. Those from there on hold only numbers of rows.
-    Before(usize),
+    /// The same, for all operands but this one, which holds only numbers of rows.
+    AllBut(usize),
     /// The one of the only operand. Nothing is computed.
     Kept,
     /// The same, but the axis along which cells share a scale can be another one.

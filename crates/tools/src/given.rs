@@ -22,26 +22,42 @@ pub struct Given {
     /// The inputs that it reads, by name.
     pub inputs: BTreeMap<String, Type>,
     /// See [`ids`].
-    pub ids: BTreeMap<String, usize>,
+    pub ids: BTreeMap<String, Ids>,
 }
 
-/// The inputs that are the `ids` of a `lookup`, and the number of rows of the table, without padding. If there are several
-/// tables, that of the smallest one: a smaller number is a row of all of them.
+/// What the numbers in an input can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ids {
+    /// The number of rows of the table, without padding.
+    pub rows: usize,
+    /// No number is there twice, because `update` writes the rows.
+    pub once: bool,
+}
+
+impl Ids {
+    /// Those that are right for two tables: a smaller number is a row of both.
+    pub fn and(self, other: Ids) -> Ids {
+        Ids { rows: self.rows.min(other.rows), once: self.once || other.once }
+    }
+}
+
+/// The inputs that are the `ids` of a `lookup` or an `update`, and what they can be for all tables that they are used for.
 ///
 /// An input can be padded, renamed, converted, gathered and sent on the way
 /// ([`cells_of`](moonlet::ops::ForTools::cells_of)). If anything else is computed from it, the numbers that arrive
-/// at the `lookup` are not those of the input, and nothing is known about them here.
-fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, usize> {
+/// at the instruction are not those of the input, and nothing is known about them here.
+fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, Ids> {
     // the same line is in the programs of several devices, and says the same in all of them
     let mut origins = Origins::default();
     for (p, s) in programs.clone().flat_map(|p| p.steps.iter().map(move |s| (p, s))) {
         origins.add(p, s.section.as_ref(), &mut vec![], &s.placed.instr);
     }
-    let mut all: BTreeMap<String, usize> = BTreeMap::new();
-    for (table, ids, axis) in &origins.lookups {
+    let mut all: BTreeMap<String, Ids> = BTreeMap::new();
+    for (table, ids, axis, once) in &origins.tables {
         let size = origins.types.get(&origins.find(table)).and_then(|t| t.axes.iter().find(|a| a.name == **axis)).and_then(|a| a.size.actual());
         for (rows, name) in size.into_iter().flat_map(|n| origins.inputs(ids).iter().map(move |name| (n, name))) {
-            all.entry(name.clone()).and_modify(|n| *n = rows.min(*n)).or_insert(rows);
+            let one = Ids { rows, once: *once };
+            all.entry(name.clone()).and_modify(|n| *n = n.and(one)).or_insert(one);
         }
     }
     all
@@ -55,8 +71,8 @@ type Key<'a> = (Option<&'a Name>, Vec<&'a InstrId>, &'a ValueName);
 struct Origins<'a> {
     from: BTreeMap<Key<'a>, Origin<'a>>,
     types: BTreeMap<Key<'a>, &'a Type>,
-    /// The table, the numbers, and the axis of every `lookup`.
-    lookups: Vec<(Key<'a>, Key<'a>, &'a Name)>,
+    /// The table, the numbers, and the axis of every `lookup` and `update`, and whether it is an `update`.
+    tables: Vec<(Key<'a>, Key<'a>, &'a Name, bool)>,
 }
 
 enum Origin<'a> {
@@ -70,8 +86,10 @@ impl<'a> Origins<'a> {
         let path = |loops: &[(&'a InstrId, &'a Rounds)]| loops.iter().map(|l| l.0).collect::<Vec<_>>();
         let here = |v: &'a ValueName| (section, path(loops), v);
         self.types.extend(i.outs().map(|o| (here(&o.name), &o.ty)));
-        if let Some(op) = i.op.computes("lookup") && let (Ok(axis), [table, ids]) = (op.axis("axis"), op.operands()) {
-            self.lookups.push((here(&table.value), here(&ids.value), axis));
+        for (name, once) in [("lookup", false), ("update", true)] {
+            if let Some(op) = i.op.computes(name) && let (Ok(axis), [table, ids, ..]) = (op.axis("axis"), op.operands()) {
+                self.tables.push((here(&table.value), here(&ids.value), axis, once));
+            }
         }
         let source = match i.op.kind() {
             // the sender of a move has lines of other programs, but no loads of them
@@ -149,19 +167,18 @@ impl Given {
     /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1 and then rounded to the element type, whole
     /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
     /// what is in `ids` changes no other input.
-    pub fn random(&self, seed: u64, ids: &BTreeMap<String, usize>, to: &Path) -> Result<(), Error> {
+    pub fn random(&self, seed: u64, ids: &BTreeMap<String, Ids>, to: &Path) -> Result<(), Error> {
         let mut random = Random(seed);
         for (name, ty) in &self.inputs {
             let shape = whole_shape(ty)?;
-            let rows = ids.get(name).map(|n| *n as f64);
             let integer = ty.elem.dtype.precision() == Precision::Whole;
-            let mut cell = || {
-                let x = random.number();
-                // the largest number below 1 can be rounded up to the number of rows
-                rows.map_or(if integer { (x * 128.0).floor() } else { x }, |n| ((x + 1.0) / 2.0 * n).floor().min(n - 1.0))
+            let drawn: Vec<f64> = (0..shape.iter().product()).map(|_| random.number()).collect();
+            let cells = match ids.get(name) {
+                Some(ids) => numbers(&drawn, *ids),
+                None => drawn.into_iter().map(|x| if integer { (x * 128.0).floor() } else { x }).collect(),
             };
             let format = format(ty)?;
-            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect()))?;
+            let x = format.round(Tensor::new(shape, cells))?;
             let file = moonlet_runtime::input(to, name);
             let folder = file.parent().unwrap_or(to);
             std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
@@ -169,6 +186,23 @@ impl Given {
         }
         Ok(())
     }
+}
+
+/// A number of a row for every number between −1 and 1. If they must differ but there are more of them than rows, they begin again.
+fn numbers(drawn: &[f64], ids: Ids) -> Vec<f64> {
+    // the largest number below 1 can be rounded up to n
+    let below = |x: f64, n: usize| ((x + 1.0) / 2.0 * n as f64).floor().min(n as f64 - 1.0) as usize;
+    if !ids.once {
+        return drawn.iter().map(|x| below(*x, ids.rows) as f64).collect();
+    }
+    let mut left: Vec<usize> = vec![];
+    let one = |x: &f64| {
+        if left.is_empty() {
+            left.extend(0..ids.rows);
+        }
+        left.swap_remove(below(*x, left.len())) as f64
+    };
+    drawn.iter().map(one).collect()
 }
 
 /// How the values of a type are stored.
@@ -238,7 +272,7 @@ mod tests {
     }
 
     fn found(test: &str, lines: &str) -> Vec<(String, usize)> {
-        given(test, &format!("{TOP}{lines}")).1.ids.into_iter().collect()
+        given(test, &format!("{TOP}{lines}")).1.ids.into_iter().map(|(name, ids)| (name, ids.rows)).collect()
     }
 
     #[test]
@@ -277,6 +311,30 @@ mod tests {
   return y
 ";
         assert_eq!(found("sum", &format!("{head}{sum}")), []);
+    }
+
+    /// `update` cannot write a row twice, and the same numbers can be used to read another table.
+    #[test]
+    fn ids_of_an_update() {
+        let lines = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^\n  chip:ld2: load B ← ext → B : {line:5, h:4} f64 ^\n  chip:ld3: load i ← ext → i : {t:4} i32 ^
+  chip:e1: lookup B[line, h], i[t] axis=line → b : {t:4, h:4} f64 ^  after(chip:ld2, chip:ld3)
+  chip:e2: update A[row, h], i[t], b[t, h] axis=row → y : {row:7, h:4} f64 ^  after(chip:ld1, chip:ld3, chip:e1)
+  return y
+";
+        let (_, g) = given("update", &format!("{TOP}{lines}"));
+        assert_eq!(g.ids, BTreeMap::from([("i".to_string(), Ids { rows: 5, once: true })]));
+    }
+
+    #[test]
+    fn numbers_that_differ() {
+        let drawn = [-1.0, 0.9999999999999999, 0.0, -0.5, 0.5, -1.0, -1.0];
+        let all = |once, n: usize| numbers(&drawn[..n], Ids { rows: 5, once });
+        assert_eq!(all(false, 4), [0.0, 4.0, 2.0, 1.0]);
+        let mut five = all(true, 5);
+        five.sort_by(f64::total_cmp);
+        assert_eq!(five, [0.0, 1.0, 2.0, 3.0, 4.0]);
+        // more numbers than rows
+        assert!(all(true, 7).iter().all(|x| (0.0..5.0).contains(x)));
     }
 
     /// The two loops use the same names for other values, and in one of them every round loads other numbers.
