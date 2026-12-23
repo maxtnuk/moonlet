@@ -250,11 +250,12 @@ class Expressions(Part):
         if not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes)):
             both = [ax.name for ax in x.axes if ax in y.axes]
             help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'})"
+            outer = f"to multiply each cell of one with each of the other, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)}). A matrix product, dot(…, over=<axis>), needs an axis that both have"
             return self.wrong(
                 f,
                 node,
                 f"{sign} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}",
-                *([help] if both and sign == "*" else []),
+                *([help if both else outer] if sign == "*" else []),
             )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         return self.signed(v, a, sign, b)

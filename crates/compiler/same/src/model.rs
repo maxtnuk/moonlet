@@ -114,7 +114,7 @@ impl<'a> Reader<'a, '_> {
         let elem = s.outputs[0].elem.to_string();
         let (op, attrs, reads) = match &s.compute {
             Compute::Contract { left, right, over } => ("matmul", over.clone(), vec![one(left)?, one(right)?]),
-            Compute::Mul(a, b) => ("mul", vec![], vec![one(a)?, one(b)?]),
+            Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![], vec![one(a)?, one(b)?]),
             Compute::Add(a, b) => ("add", vec![], vec![one(a)?, one(b)?]),
             Compute::Op { def, inputs, attrs } => {
                 let attrs = def.attributes().zip(attrs).map(|((k, _), a)| format!("{k}={a}")).collect();

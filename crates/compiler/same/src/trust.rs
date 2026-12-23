@@ -148,6 +148,7 @@ impl Writer<'_> {
             Compute::Contract { over, .. } => ExprKind::Contract { left: one(), right: two(), over: idents(over) },
             Compute::Mul(..) => ExprKind::Mul(one(), two()),
             Compute::Add(..) => ExprKind::Add(one(), two()),
+            Compute::Outer(..) => ExprKind::Call { function: ident("outer"), args: vec![read(0), read(1)], named: vec![] },
             Compute::Op { def, attrs, .. } if let Some(kind) = arithmetic(def.name(), attrs, one, two) => kind,
             Compute::Op { def, attrs, .. } => {
                 let named = def.attributes().zip(attrs).filter_map(|((key, _), a)| Named::new(key, named(a)?)).collect();
@@ -239,6 +240,7 @@ program
 
     #[test_case("  return x * w + b\n", "  return p * q + r\n"; "a line")]
     #[test_case("  return (x - w) * 0.5 / (b + 2) - 1\n", "  return (p - q) * 0.5 / (r + 2) + -1\n"; "signs and numbers")]
+    #[test_case("  return outer(b[h=0], x[t=0]) + x * w\n", "  return outer(r[h=0], p[t=0]) + p * q\n"; "a product of all cells")]
     #[test_case("  return b + w * x\n", "  return r + q * p\n"; "in the order of the model")]
     #[test_case("  return x * (w + b)\n", "  return p * (q + r)\n"; "parentheses")]
     #[test_case("  s = silu(x * w)\n  return s * s + b\n", "  s = silu(p * q)\n  return s * s + r\n"; "a value that is read twice")]

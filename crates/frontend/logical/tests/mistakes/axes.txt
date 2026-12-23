@@ -86,3 +86,21 @@ f(x : {tok}, w : {n, tok}):
   return repeat g over n (x ; w)
 #                      ^ the number of layers is not known: the size of n is 'N', which is not a number
 #                      help: write a number in the dim line of n
+
+--- a product without a common axis
+dim t:4, h:2
+f(x : {t}, w : {h}):
+  return x * w
+#          ^ * needs one side to have all axes of the other. Left is {t}, right is {h}
+#          help: to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have
+
+--- all cells with all cells, although both have an axis
+dim t:4, h:2
+f(x : {t, h}, w : {h}):
+  y = outer(x, w)
+#     ^ outer needs two values without a common axis, but both have h
+#     help: to multiply matching cells, write a * b; to sum over the axis too, a *[h] b
+  y = outer(x)
+#     ^ outer takes two values and nothing else. It is called as outer(a, b)
+  return outer(x[h=0], w, over=t)
+#        ^ outer takes two values and nothing else. It is called as outer(a, b)

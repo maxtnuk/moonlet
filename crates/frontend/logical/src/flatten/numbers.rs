@@ -171,10 +171,13 @@ mod tests {
         assert!(flat.contains("⊙ 0.25") && flat.contains("⊙ 0.125"), "{flat}");
     }
 
-    #[test]
-    fn a_function_called_size() {
-        let text = "dim t:8\n\nsize(t):\n  return silu(t)\n\nf(x : {t}):\n  return x * size(x)\n";
-        let flat = flatten(&File::parse(text).unwrap(), Options::default()).unwrap().0.to_string();
+    /// What the file defines comes first.
+    #[test_case("size", "x * size(x)"; "size")]
+    #[test_case("sqrt", "x * sqrt(x)"; "sqrt")]
+    #[test_case("outer", "x * outer(x)"; "outer")]
+    fn a_function_of_the_file(name: &str, text: &str) {
+        let text = format!("dim t:8\n\n{name}(t):\n  return silu(t)\n\nf(x : {{t}}):\n  return {text}\n");
+        let flat = flatten(&File::parse(&text).unwrap(), Options::default()).unwrap().0.to_string();
         assert!(flat.contains("silu(x)"), "{flat}");
     }
 }
