@@ -1,9 +1,10 @@
 //! A placement and the model that it names.
 
 use crate::error::Error;
-use crate::logical::mistakes;
+use crate::logical::{mistakes, show_all};
 use crate::{or_print, read};
-use moonlet_compile::Placement;
+use moonlet::Topology;
+use moonlet_compile::{bind, check_sizes, Mistake, Placement, Plan};
 use moonlet_logical::{flatten, File, Flat, Options, Problem};
 use std::path::Path;
 
@@ -37,5 +38,24 @@ impl Sources {
     pub fn flat(&self) -> Result<(Flat, Vec<Problem>), Error> {
         let flat = File::parse(&self.logical_text).and_then(|f| flatten(&f, Options::default()));
         flat.map_err(|all| mistakes(&all, &self.logical, &self.logical_text))
+    }
+
+    pub fn topology(&self) -> Result<Topology, Error> {
+        Ok(Topology::parse(&self.topology, &self.topology_text)?)
+    }
+
+    /// Mistakes that a pass found in these files.
+    pub fn mistakes(&self, all: &[Mistake]) -> Error {
+        Error::Mistakes { shown: show_all(all, |m| m.show((&self.file, &self.text), (&self.logical, &self.logical_text))) }
+    }
+
+    pub fn check_sizes(&self, flat: &Flat) -> Result<(), Error> {
+        check_sizes(&self.placement, flat).map_err(|all| self.mistakes(&all))
+    }
+
+    /// How the placement divides the model, and warnings about that.
+    pub fn plan(&self, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Error> {
+        self.check_sizes(flat)?;
+        bind(&self.placement, flat, topology).map_err(|all| mistakes(&all, &self.file, &self.text))
     }
 }

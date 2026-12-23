@@ -1,11 +1,11 @@
 //! `moonlet compile`.
 
 use crate::error::Error;
-use crate::logical::{mistakes, show, show_all};
+use crate::logical::show;
 use crate::or_print;
 use crate::sources::Sources;
-use moonlet::{System, Topology};
-use moonlet_compile::{bind, check_sizes, Context, Failure, Ir, Mistake, Pipeline};
+use moonlet::System;
+use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_logical::Flat;
 use moonlet_same::{same, Answer};
 use std::path::Path;
@@ -74,19 +74,17 @@ pub fn run() -> Result<bool, Error> {
     let start = std::time::Instant::now();
     let flat = sources.flat();
     let flattened = start.elapsed();
-    let Sources { placement, file, text, logical, logical_text, topology, topology_text } = &sources;
-    let topology = Topology::parse(topology, topology_text).map_err(Error::from);
-    let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(topology)) else { return Ok(false) };
-    let in_files = |all: &[Mistake]| Error::Mistakes { shown: show_all(all, |m| m.show((file, text), (logical, logical_text))) };
+    let Sources { placement, file, text, logical, logical_text, .. } = &sources;
+    let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(sources.topology())) else { return Ok(false) };
     // before the warnings, which would say it again
-    if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(check_sizes(placement, &flat).map_err(|all| in_files(&all))).is_none() {
+    if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(sources.check_sizes(&flat)).is_none() {
         return Ok(false);
     }
     if !warnings.is_empty() {
         eprintln!("{}", show(&warnings, logical, logical_text));
     }
     if asked.check {
-        let Some((plan, warnings)) = or_print(bind(placement, &flat, &topology).map_err(|all| mistakes(&all, file, text))) else { return Ok(false) };
+        let Some((plan, warnings)) = or_print(sources.plan(&flat, &topology)) else { return Ok(false) };
         if !warnings.is_empty() {
             eprintln!("{}", show(&warnings, file, text));
         }
@@ -108,7 +106,7 @@ pub fn run() -> Result<bool, Error> {
         let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement.clone(), topology) };
         let done = pipeline.watch(&cx, flat.clone(), asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
-            Failure::Problems { problems, .. } => in_files(&problems),
+            Failure::Problems { problems, .. } => sources.mistakes(&problems),
             other => Error::file(file)(other),
         });
         let Some(done) = or_print(done) else { return Ok(false) };

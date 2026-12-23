@@ -242,16 +242,17 @@ bus:ar1  all_reduce mlp.p → mlp.s  among core, over bus
              ld2 load up, ld3 load down read only the device's piece of ffn
   needed by  the result mlp must be the complete sum
              on the way, ag1 all_gather passes it on
-$ moonlet why rack.system.moonlet cable:ag1
+$ moonlet why rack.system.moonlet cable:ag1 --place examples/small-mlp/rack.place.moonlet
 cable:ag1  all_gather mlp.s → mlp  among board, over cable
   state      tok:8/board: each board has 1 of 2 pieces of tok
   made by    m1 matmul, e1 silu, m2 matmul keep tok
              ar1 all_reduce passes it on
              ld1 load x reads only the device's piece of tok
   needed by  the result mlp is returned whole
+  begins at  examples/small-mlp/rack.place.moonlet:5: board: tok
 ```
 
-앞의 줄은 core 마다 합의 일부만 있어서, 뒤의 줄은 board 마다 조각만 있어서 있다.
+앞의 줄은 core 마다 합의 일부만 있어서, 뒤의 줄은 board 마다 조각만 있어서 있다. IR 에는 배치가 적혀 있지 않다. `--place` 로 배치를 함께 주면 그렇게 나누라고 한 배치의 줄이 끝에 나온다.
 
 - *sums*, *keeps*, *needs all of* 는 명령의 정의가 축에 주는 규칙 `sum`, `keep`, `whole` 이다 ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)). 그래서 `op` 줄로만 정의한 명령도 똑같이 설명한다.
 - 축의 이름이 바뀌어도 따라간다. `rename`, `flatten`, `unflatten` 을 지나면 `e3 rename keeps tok as t` 처럼 말한다.

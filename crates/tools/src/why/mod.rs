@@ -1,15 +1,19 @@
 //! `moonlet why`: for one line of communication, what the value is like before it, what made it so, and who needs it to be different.
 //!
 //! All of it is from the types, the axis rules of the instructions and which line reads which value ([`trace`]). It says no more than
-//! that: not whether another program would be faster, and also if nobody needs what the line does.
+//! that: not whether another program would be faster, and also if nobody needs what the line does. With the placement, also which line
+//! of it the split goes back to ([`origin`]).
 
+mod origin;
 mod trace;
 
 use crate::error::Error;
 use crate::show::text::{listed, some, value, wrap};
+use crate::sources::Sources;
 use moonlet::ops::Kind;
 use moonlet::verify::{verify_file, State};
 use moonlet::{Axis, Digit, Hop, InstrId, InstrRef, Layer, Name, Placed, SystemFile, Type, ValueName};
+use origin::Origin;
 use std::path::Path;
 use trace::{held, undone, At, End, Held, Lines, Made, Needed, Other, Start, Way};
 
@@ -18,18 +22,24 @@ const NAMED: usize = 5;
 /// What stands before the text of an answer.
 const LABEL: usize = 13;
 
-/// The answer about the line `id`, as `bus:ar1`, in lines that are at most `w` wide if the names allow it.
-pub fn run(file: &str, id: &str, w: usize) -> Result<String, Error> {
+/// The answer about the line `id`, as `bus:ar1`, in lines that are at most `w` wide if the names allow it. `placement` is the one that
+/// the system was made from.
+pub fn run(file: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
     let system = SystemFile::parse(file, &crate::read(Path::new(file))?)?;
-    let lines = answer(system, id, w).map_err(Error::file(file))?;
+    sound(&system).map_err(Error::file(file))?;
+    let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
+    origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));
+    let lines = answer(system, id, w, origin.map(|(o, _)| o)).map_err(Error::file(file))?;
     Ok(lines.into_iter().map(|l| l.trim_end().to_string() + "\n").collect())
 }
 
-fn answer(system: SystemFile, id: &str, w: usize) -> Result<Vec<String>, Error> {
-    let report = verify_file(&system)?;
-    if let Some(first) = report.violations.first() {
-        return Err(Error::WhyBroken { count: report.violations.len(), first: first.clone().into() });
-    }
+/// Without this, the types say nothing.
+fn sound(system: &SystemFile) -> Result<(), Error> {
+    let report = verify_file(system)?;
+    report.violations.first().map_or(Ok(()), |first| Err(Error::WhyBroken { count: report.violations.len(), first: first.clone().into() }))
+}
+
+fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Result<Vec<String>, Error> {
     let looped = every(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
     let system = if system.has_layers() { system.unroll_layers()? } else { system };
     let (section, line) = find(&system, id, looped)?;
@@ -38,7 +48,7 @@ fn answer(system: SystemFile, id: &str, w: usize) -> Result<Vec<String>, Error> 
     let order = system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]);
     let lines = Lines::new(order, s.returns.as_ref(), &levels);
     let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
-    let asked = Asked { section: s.name(), lines, at, w };
+    let asked = Asked { section: s.name(), lines, at, w, origin };
     match line.instr.op.kind() {
         Kind::Send { hops, .. } => Ok(asked.sent(hops)),
         Kind::Move { x, from } => Ok(asked.moved(&system, x, from)),
@@ -136,6 +146,8 @@ struct Asked<'a> {
     lines: Lines<'a>,
     at: usize,
     w: usize,
+    /// The placement, if it was given.
+    origin: Option<Origin<'a>>,
 }
 
 /// What is said about several lines: `m1 matmul, e1 silu keep tok`.
@@ -237,6 +249,7 @@ impl<'a> Asked<'a> {
             lines.extend(self.part("state", vec!["the same before and after: it changes neither a sum nor the pieces that a device has".to_string()]));
             lines.extend(self.part("made by", inputs.iter().take(1).map(|(x, _)| self.line(x.line)).collect()));
             lines.extend(self.part("needed by", vec![self.read_by()]));
+            lines.extend(self.part("begins at", self.origin.iter().map(|_| "no line: nothing is split or summed here".to_string()).collect()));
             return lines;
         }
         let mut states: Vec<String> = states.into_iter().map(|(ds, s)| if s.is_empty() { part_of_sum(&ds) } else { s }).collect();
@@ -245,6 +258,11 @@ impl<'a> Asked<'a> {
         lines.extend(self.part("state", states));
         lines.extend(self.part("made by", self.each(&made, Asked::made)));
         lines.extend(self.part("needed by", self.each(&needed, Asked::needed)));
+        if let Some(o) = &self.origin {
+            let mut begins: Answers<Vec<String>> = vec![];
+            made.iter().for_each(|(ds, m)| ds.iter().for_each(|d| group(&mut begins, d, self.begins(o, m))));
+            lines.extend(self.part("begins at", self.each(&begins, |_, _, texts| texts.clone())));
+        }
         lines
     }
 
@@ -399,6 +417,7 @@ impl<'a> Asked<'a> {
         let maker = self.lines.read_by(self.at, x).map(|v| format!("{} makes {x} there", self.line(v.line)));
         out.extend(self.part("made by", maker.into_iter().collect()));
         out.extend(self.part("needed by", vec![format!("on {to}, {}", self.read_by())]));
+        out.extend(self.part("begins at", self.origin.iter().map(|o| self.groups(o, hops)).collect()));
         out
     }
 

@@ -3,6 +3,7 @@
 use crate::error::IrError;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
+use moonlet_logical::Pos;
 use std::fmt::{self, Display, Formatter};
 
 /// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
@@ -52,6 +53,8 @@ pub(crate) struct Division {
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) pieces: usize,
+    /// Where the line of the placement begins that says it.
+    pub(crate) line: Pos,
     /// The size with padding, if the pieces would not be equal without it. If the axis is bounded: the number that the padded size is a
     /// multiple of.
     pub(crate) padded: Option<usize>,
@@ -64,6 +67,8 @@ pub(crate) struct Layers {
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) blocks: Vec<usize>,
+    /// As in [`Division`].
+    pub(crate) line: Pos,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +99,8 @@ pub struct Blocks {
     pub over: Vec<Digit>,
     /// The number of layers of every group. The first one has the first layers.
     pub sizes: Vec<usize>,
+    /// Where the line of the placement begins that divides them.
+    pub line: Pos,
 }
 
 impl AxisInfo {
@@ -139,7 +146,7 @@ impl Plan {
     /// The layers, if they are divided.
     pub fn blocks(&self) -> Option<Blocks> {
         let l = self.layers.as_ref()?;
-        Some(Blocks { axis: self.axes[l.axis].name.clone(), over: self.names(&l.digits), sizes: l.blocks.clone() })
+        Some(Blocks { axis: self.axes[l.axis].name.clone(), over: self.names(&l.digits), sizes: l.blocks.clone(), line: l.line })
     }
 
     /// The group of devices that computes a layer, as one number for each digit of [`Blocks::over`]. `None` if layers are not divided or
@@ -158,6 +165,20 @@ impl Plan {
     /// How an axis is divided in a value.
     pub(crate) fn division<'a>(&'a self, v: &'a ValueInfo, axis: AxisId) -> Option<&'a Division> {
         v.own.iter().find(|(a, _)| *a == axis).map(|(_, d)| d).or(self.axes[axis].division.as_ref())
+    }
+
+    /// Over which digits an axis is divided, and where the line of the placement begins that says it. `None` if no line does. `input` is one
+    /// of the function that is placed; for any other value, it is what the axis has everywhere. The layers are in [`Plan::blocks`].
+    ///
+    /// ```text
+    /// node: ffn        W.ffn, y.ffn: over node, by the first line
+    /// chip: V.ffn      V.ffn: over chip, by the second one
+    /// ```
+    pub fn divided_by(&self, input: &str, axis: &Name) -> Option<(Vec<Digit>, Pos)> {
+        let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
+        let own = self.functions[FunctionId::FIRST].values.iter().find(|v| v.name == input);
+        let d = own.map_or(self.axes[a].division.as_ref(), |v| self.division(v, a)).filter(|d| !d.digits.is_empty())?;
+        Some((self.names(&d.digits), d.line))
     }
 
     fn type_of(&self, v: &ValueInfo) -> Type {
@@ -253,11 +274,24 @@ impl Display for Plan {
 mod tests {
     use super::*;
     use crate::table::Id;
+    use test_case::test_case;
 
     fn plan(place: &str) -> Plan {
         let model = "dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n";
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\nlevel all = node × 2  ib bw=1\n").unwrap();
         crate::testing::plan(&crate::Context::new(place.parse().unwrap(), topology), model)
+    }
+
+    #[test_case("w", "h" => "node by node: w.h"; "a line for this input")]
+    #[test_case("x", "h" => "chip⟨2⟩ by chip: (t:4 · h:2)"; "an input without one has that of the axis")]
+    #[test_case("computed", "h" => "chip⟨2⟩ by chip: (t:4 · h:2)"; "a value that is not an input too")]
+    #[test_case("x", "t" => "chip⟨4⟩ by chip: (t:4 · h:2)"; "another axis of the line")]
+    #[test_case("x", "layer" => ""; "the layers")]
+    #[test_case("x", "q" => ""; "no such axis")]
+    fn the_line_that_divides(input: &str, axis: &str) -> String {
+        let text = "place f on G:\n  chip: (t:4 · h:2)\n  node: w.h\n";
+        let found = plan(text).divided_by(input, &Name::new(axis).unwrap());
+        found.map_or(String::new(), |(ds, at)| format!("{} by {}", ds.iter().map(Digit::to_string).collect::<Vec<_>>().join(" "), at.line(text).unwrap().1))
     }
 
     /// Every kind of number that points nowhere is found.
@@ -273,7 +307,7 @@ mod tests {
             |p, _| p.axes.ids().rev().for_each(|a| p.axes[a].division.iter_mut().for_each(|d| d.padded = Some(1))),
             |p, a| p.functions[FunctionId::new(1)].values[ValueId::new(0)].axes[0] = a,
             |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].entry = Some((a, 0)),
-            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].own = vec![(a, Division { digits: vec![], pieces: 1, padded: None })],
+            |p, a| p.functions[FunctionId::new(0)].values[ValueId::new(0)].own = vec![(a, Division { digits: vec![], pieces: 1, line: Pos::NONE, padded: None })],
             |p, a| p.layers.as_mut().unwrap().axis = a,
             |p, _| p.layers.as_mut().unwrap().blocks[0] += 1,
         ];

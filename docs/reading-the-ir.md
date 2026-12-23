@@ -242,16 +242,17 @@ bus:ar1  all_reduce mlp.p → mlp.s  among core, over bus
              ld2 load up, ld3 load down read only the device's piece of ffn
   needed by  the result mlp must be the complete sum
              on the way, ag1 all_gather passes it on
-$ moonlet why rack.system.moonlet cable:ag1
+$ moonlet why rack.system.moonlet cable:ag1 --place examples/small-mlp/rack.place.moonlet
 cable:ag1  all_gather mlp.s → mlp  among board, over cable
   state      tok:8/board: each board has 1 of 2 pieces of tok
   made by    m1 matmul, e1 silu, m2 matmul keep tok
              ar1 all_reduce passes it on
              ld1 load x reads only the device's piece of tok
   needed by  the result mlp is returned whole
+  begins at  examples/small-mlp/rack.place.moonlet:5: board: tok
 ```
 
-The first line is there because each core has only a part of a sum, and the second one because each board has only a piece.
+The first line is there because each core has only a part of a sum, and the second one because each board has only a piece. The IR does not name the placement. With `--place`, the answer ends with the line of the placement that asked for the split.
 
 - *Sums*, *keeps* and *needs all of* are the rules `sum`, `keep` and `whole` that the definition of an instruction gives its axes ([SPEC 1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)). So the answer is the same for an instruction that only an `op` line defines.
 - An axis is followed under its other names too, through `rename`, `flatten` and `unflatten`: `e3 rename keeps tok as t`.
