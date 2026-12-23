@@ -359,3 +359,19 @@ program
   chip:e6: add d[tok/chip, hidden], e[tok/chip, hidden] → f.s : {tok:4/chip, hidden:6} f32  after(chip:e4, chip:e5)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e6)
   return f
+=== sums
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:6/chip} f32
+  chip:ld2: load w ← ext → w : {hidden:6/chip} f32
+  chip:ld3: load half ← ext → half : {} f32 ^
+  chip:e1: mul x[tok, hidden/chip], w[hidden/chip] → a : {tok:4, hidden:6/chip} f32  after(chip:ld1, chip:ld2)
+  chip:e2: sum a[tok, hidden/chip] over=hidden → b.p : {tok:4} f32 +chip  after(chip:e1)
+  chip:e3: mul b.p[tok], half[] → c.p : {tok:4} f32 +chip  after(chip:e2, chip:ld3)
+  chip:e4: sum x[tok, hidden/chip] over=hidden → d.p : {tok:4} f32 +chip  after(chip:ld1)
+  chip:e5: add c.p[tok], d.p[tok] → f.p : {tok:4} f32 +chip  after(chip:e3, chip:e4)
+  nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1] → f : {tok:4} f32 ^  after(chip:e5)
+  return f

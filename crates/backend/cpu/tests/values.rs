@@ -344,6 +344,14 @@ fn operands_that_are_cut_when_they_are_read() {
     assert!(e.starts_with("the cell [3] of b is 9, which is not a row"), "{e}");
 }
 
+/// Along the first axis and the last one, also of whole numbers.
+#[test_case("sum x[t, h] over=h", "{t:2} f64", &[6.0, 15.0]; "the last axis")]
+#[test_case("sum x[t, h] over=t", "{h:3} f64", &[5.0, 7.0, 9.0]; "the first axis")]
+fn sum(op: &str, out: &str, want: &[f64]) {
+    assert_eq!(alone(op, &[("x", "{t:2, h:3} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])], out).unwrap(), want);
+    assert_eq!(alone(op, &[("x", "{t:2, h:3} i32", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])], &out.replace("f64", "i32")).unwrap(), want);
+}
+
 /// The squares of the pieces add up to those of the whole.
 #[test]
 fn sumsq() {

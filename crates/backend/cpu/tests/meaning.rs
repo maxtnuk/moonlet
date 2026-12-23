@@ -219,7 +219,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             format!(" contract={}", if both.is_empty() { one.to_string() } else { both[..n].join(",") })
         }
         "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.25".to_string(),
-        "softmax" | "sumsq" => format!(" over={one}"),
+        "softmax" | "sum" | "sumsq" => format!(" over={one}"),
         "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
         "lookup" | "update" => " axis=v".to_string(),
@@ -276,7 +276,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             if taken.iter().any(|t| overlap(t, digit)) {
                 continue;
             }
-            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "sub" | "scale" | "mul" | "matmul" | "copy") { 3 } else { 10 };
+            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "sub" | "scale" | "mul" | "matmul" | "sum" | "copy") { 3 } else { 10 };
             if d.one_in(more) {
                 ty += &format!(" +{digit}");
                 taken.push(digit);
@@ -580,6 +580,7 @@ fn system(text: &str) -> System {
 #[test_case("flatten")]
 #[test_case("lookup")]
 #[test_case("update")]
+#[test_case("sum")]
 #[test_case("sumsq")]
 #[test_case("rmsnorm_apply")]
 #[test_case("pad")]

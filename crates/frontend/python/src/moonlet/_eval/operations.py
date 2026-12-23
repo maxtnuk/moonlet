@@ -71,6 +71,12 @@ class Operations(Part):
         v = Tensor(tuple(z for z in dict.fromkeys(x.axes + y.axes) if z not in gone))
         return Expr(v, concat(a.inside("*["), " *[", join(", ", axes), "] ", b.inside()), "*[")
 
+    def op_sum(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        over = self.b.expressions.has(f, args["over"], t, "the value")
+        v = Tensor(tuple(a for a in t.axes if a is not over))
+        return Expr(v, concat("sum(", x.text, ", over=", Mark(f.d.file, args["over"], over), ")"))
+
     def op_outer(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, a, y, b = self.b.expressions.two(f, args["a"], args["b"])
         return Expr(Tensor(tuple(dict.fromkeys(x.axes + y.axes))), concat("outer(", a.text, ", ", b.text, ")"))

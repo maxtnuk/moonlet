@@ -1135,6 +1135,47 @@ for how in [
     case(f"extremes/{how}", "extremes", extremes, how=how)
 
 
+# sums over the axis that is cut and over the other one
+
+
+def sums(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6)
+    right = (x * w).sum(1) / 2 + x.sum(1)
+    a, sa = piece(x, 1, k, 2)
+    b, sb = piece(w, 0, k, 2)
+    half = torch.tensor(0.5)
+    log.input("x", a, sa)
+    log.input("w", b, sb)
+    log.input("half", half, [])
+    y = (a * b).sum(0 if how == "other axis" else 1, keepdim=how == "kept")
+    if how == "kept":
+        y = y.squeeze(1)
+    if how == "other axis":
+        y = gather(y, 0)[:4]
+    s = a.sum() if how == "all dimensions" else a.sum(-1)
+    y = y * half
+    match how:
+        case "each alone":
+            dist.all_reduce(y)
+            dist.all_reduce(s)
+            y = y + s
+        case "no reduce":
+            y = y + s
+        case "reduced twice":
+            dist.all_reduce(s)
+            y = y + s
+            dist.all_reduce(y)
+        case _:
+            y = y + s
+            dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "kept", "each alone", "no reduce", "reduced twice", "other axis", "all dimensions"]:
+    case(f"sums/{how}", "sums", sums, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

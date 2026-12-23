@@ -45,7 +45,7 @@ The core instructions:
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
-| leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
+| leaf | `sum A[…] over=<axis>`; `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
 | leaf | `position axis=<axis>`: the number of each entry of the axis, from 0. It reads nothing |
 | leaf | `causal_inf S[…], P[…], T[…]`; `causal_zero S[…], P[…], T[…]`: a cell of S where T ≤ P, and −∞ or 0 elsewhere |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
@@ -377,6 +377,7 @@ op cos x{*} → {*}
 op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
+op sum x{*, over} → {*} sum over, linear x
 op sumsq x{*, over} → {*} sum over
 op rotate_half x{*, axis} → {*, axis} whole axis
 op convert x{*} → {*}
@@ -431,6 +432,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | causal_inf s, pos, t; causal_zero s, pos, t | s if t ≤ pos, and otherwise −∞ or 0. With `position` of the axes tok and t, a tok sees only the t up to itself |
 | position axis=a | the number of the cell along a, counted from 0 **in the whole value**: with 8 cells on 2 devices, the second one has 4, 5, 6 and 7 |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
+| sum over=a | Σ x along a |
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a eps=e | x / √(ss / n + e), where n is the size of the whole a in the type of x, without padding |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
@@ -709,7 +711,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 38 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 39 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

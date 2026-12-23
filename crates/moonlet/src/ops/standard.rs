@@ -34,7 +34,7 @@ fn for_tools(name: &str) -> ForTools {
         "matmul" => computed(Muls::PerCombination),
         "mul" | "scale" => computed(Muls::PerCellWritten),
         "sumsq" => computed(Muls::PerCellRead),
-        "add" | "sub" | "offset" | "clamp_min" | "clamp_max" => computed(Muls::None),
+        "add" | "sub" | "sum" | "offset" | "clamp_min" | "clamp_max" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
         "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" | "maximum" | "minimum" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },

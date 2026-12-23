@@ -71,7 +71,7 @@ enum Fill {
 /// What a computation does with the cells of its operands.
 enum Work<'a> {
     /// It adds them up along these axes.
-    Sum(&'a [String]),
+    Sum(Vec<&'a str>),
     Softmax(Vec<&'a str>),
     /// Along these axes it does something that no number leaves unchanged.
     Other(Vec<&'a str>),
@@ -271,7 +271,7 @@ impl<'a> Rewriter<'a> {
 
 fn work(c: &Compute) -> Work<'_> {
     match c {
-        Compute::Contract { over, .. } => Work::Sum(over),
+        Compute::Contract { over, .. } => Work::Sum(over.iter().map(|a| a.as_str()).collect()),
         Compute::Mul(..) | Compute::Add(..) | Compute::Outer(..) | Compute::Convert { .. } | Compute::Position { .. } => Work::Other(vec![]),
         Compute::Op { def, attrs, .. } => {
             let axes = attrs.iter().flat_map(|a| match a {
@@ -279,8 +279,10 @@ fn work(c: &Compute) -> Work<'_> {
                 Attr::Axes(all) => all.iter().map(|a| a.as_str()).collect(),
                 _ => vec![],
             });
+            let is = |name: &str| crate::ops::standard().get(name).is_some_and(|d| d == def);
             match def.rule_of_rest() {
-                _ if crate::ops::standard().get("softmax").is_some_and(|d| d == def) => Work::Softmax(axes.collect()),
+                _ if is("softmax") => Work::Softmax(axes.collect()),
+                _ if is("sum") => Work::Sum(axes.collect()),
                 AxisRule::Keep => Work::Other(axes.collect()),
                 _ => Work::Unknown,
             }
@@ -327,12 +329,16 @@ mod tests {
     /// The lines that fill cells.
     #[test_case("  return softmax(s, over=t)\n", &["causal_inf(s, tok_position, t_position)"]; "before a softmax")]
     #[test_case("  return (exp(s) + 1) *[t] k\n", &["causal_zero(add, tok_position, t_position)"]; "before a sum, after all that is done to the cells")]
+    #[test_case("  return sum(s, over=t)\n", &["causal_zero(s, tok_position, t_position)"]; "before a sum of one value")]
+    #[test_case("  return sum(maximum(s, 1), over=t)\n", &["causal_zero(maximum, tok_position, t_position)"]; "after a 1 was made of the cells")]
+    #[test_case("  return sum(softmax(s, over=t), over=t)\n", &["causal_inf(s, tok_position, t_position)"]; "a softmax gives 0 to a sum of one value")]
     #[test_case("  return softmax(s, over=t) *[t] k\n", &["causal_inf(s, tok_position, t_position)"]; "a softmax gives 0 to a sum")]
     #[test_case("  return (softmax(s, over=t) * 2) *[t] k\n", &["causal_inf(s, tok_position, t_position)"]; "also through a product")]
     #[test_case("  p = softmax(s, over=t)\n  return exp(p) *[t] k\n", &["causal_inf(s, tok_position, t_position)", "causal_zero(exp, tok_position, t_position)"]; "but not through what makes 1 of it")]
     #[test_case("  v = rename(x, tok -> t where t <= slot[tok])\n  return softmax(s, over=t) *[t] v\n", &["causal_inf(s, tok_position, t_position)", "causal_zero(softmax, slot, t_position)"]; "two conditions on one axis")]
     #[test_case("  return rename(s, tok -> u) *[t] rename(a, tok -> t)\n", &["causal_zero(u, u_position, t_position)"]; "another name for the axis that sees")]
     #[test_case("  return s *[tok] a\n", &["causal_zero(s, tok_position, t_position)"]; "a sum over the axis that sees")]
+    #[test_case("  return sum(s, over=tok)\n", &["causal_zero(s, tok_position, t_position)"]; "a sum of one value over the axis that sees")]
     fn filled(body: &str, want: &[&str]) {
         let text = made(body).unwrap();
         let found: Vec<&str> = text.lines().filter_map(|l| l.split_once(" = causal")).map(|(_, c)| c).collect();
@@ -345,6 +351,7 @@ mod tests {
     #[test_case("  return s[t=1]\n", "no number can stand for them"; "an entry")]
     #[test_case("  return x * rename(k, t -> tok)\n", "compares an axis with itself"; "the name of the axis that sees")]
     #[test_case("  return softmax(k, over=t)\n", "no operand has both t and tok"; "before the axes meet")]
+    #[test_case("  return sum(k, over=t)\n", "no operand has both t and tok"; "a sum of one value before the axes meet")]
     #[test_case("  return k *[t] rename(a, tok -> t)\n", "no operand has both t and tok"; "a sum before the axes meet")]
     #[test_case("  r = rename(x, tok -> t where same h(tok, t))\n  return r *[t] r\n", "a rename with same"; "documents")]
     #[test_case("  r = q *[hd] rename(x, tok -> t where t <= slot[tok])\n  return softmax(rename(r, tok -> u), over=t)\n", "t <= slot[tok] is about it"; "another name for the axis of a limit")]

@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (223, 72));
+    assert_eq!((RUNS.len(), matching(true).count()), (230, 74));
 }
 
 /// The system is the one of the run, or the one given.
@@ -133,6 +133,11 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("extremes/only one bound", "sqrt of b, which the system does not compute (torch_runs.py:"; "a bound left out")]
 #[test_case("extremes/no root", "add of c and e, which the system does not compute (torch_runs.py:"; "a root left out")]
 #[test_case("extremes/bounds that are tensors", "unclear: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
+#[test_case("sums/each alone", "all_reduce of c.p, which the system does not do"; "each sum reduced by itself")]
+#[test_case("sums/no reduce", "the result is f.p, before the ranks added up their parts"; "sums that nobody added up")]
+#[test_case("sums/reduced twice", "all_reduce of d.p, which the system does not do"; "one of two sums reduced twice")]
+#[test_case("sums/other axis", "sum of a, but the system does this along other axes (torch_runs.py:"; "a sum over another axis")]
+#[test_case("sums/all dimensions", "sum along several dimensions, which is not understood here (torch_runs.py:"; "a sum over all cells")]
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
@@ -223,7 +228,7 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
     let mut new: Vec<String> = [
         ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
         ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
-        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
+        (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" sum ", " sumsq "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
     ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
     let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 /// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
-const CALLED: [&str; 10] = ["cos", "exp", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt"];
+const CALLED: [&str; 11] = ["cos", "exp", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum"];
 
 /// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
 const WRITTEN: [&str; 6] = ["sub", "div", "scale", "offset", "clamp_min", "clamp_max"];
@@ -79,7 +79,7 @@ pub fn usage(def: &OpDef) -> String {
 /// use moonlet::{ops::known, Attr, Name, OpDef, Type};
 /// use std::sync::Arc;
 ///
-/// let def = Arc::new(OpDef::read_ascii("sum x{*, over} -> {*} sum over", &known()).unwrap());
+/// let def = Arc::new(OpDef::read_ascii("total x{*, over} -> {*} sum over", &known()).unwrap());
 /// let x: Type = "{tok:8, hidden:4} f32 ^".parse().unwrap();
 /// let made = moonlet_logical::ops::results(&def, &[x], vec![Attr::Axis(Name::new("hidden").unwrap())]).unwrap();
 /// assert_eq!(made[0].axes[0].to_string(), "tok:8");

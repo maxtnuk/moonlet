@@ -124,11 +124,11 @@ pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
     all
 }
 
-/// Which values of the system have no numbers because of a root of a negative one. That a tensor of the run is none of these cannot be said.
+/// Which values of the system have no numbers because of a sum, or a root of a negative one. That a tensor of the run is none of these cannot be said.
 pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
     let mut blind: Vec<bool> = vec![];
     for (e, p) in all.iter().zip(points) {
-        blind.push(p.is_none() && (e.op == "sqrt" || e.reads.iter().any(|r| blind[*r])));
+        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "sum") || e.reads.iter().any(|r| blind[*r])));
     }
     blind
 }
@@ -457,13 +457,15 @@ program
         }
     }
 
-    /// `x`, `w` and `u` are `{t:6}`, and `n` is `{}`. `made` is what the system does, up to `y`.
+    /// `x`, `w` and `u` are `{t:6}`, and `n` is `{}`, which is only there if it is read. `made` is what the system does, up to `y`.
     fn rewritten(made: &str, run: &[&str]) -> &'static str {
-        let made: String = made.lines().enumerate().map(|(k, l)| format!("  chip:e{k}: {}  after(chip:ld1, chip:ld2, chip:ld3{})\n", l.trim(), if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
+        // a loaded number can be one in the text of the run, so that less is sure
+        let (number, after) = if made.contains("n[]") { ("  chip:ld4: load n ← ext → n : {} f32\n", ", chip:ld4") } else { ("", "") };
+        let made: String = made.lines().enumerate().map(|(k, l)| format!("  chip:e{k}: {}  after(chip:ld1, chip:ld2, chip:ld3{after}{})\n", l.trim(), if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
-  chip:ld1: load x ← ext → x : {{t:6}} f32\n  chip:ld2: load w ← ext → w : {{t:6}} f32\n  chip:ld3: load u ← ext → u : {{t:6}} f32\n{made}  return y\n");
+  chip:ld1: load x ← ext → x : {{t:6}} f32\n  chip:ld2: load w ← ext → w : {{t:6}} f32\n  chip:ld3: load u ← ext → u : {{t:6}} f32\n{number}{made}  return y\n");
         let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
-        answer(&system, format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0\ninput w %1:float32[6]&1\ninput u %2:float32[6]&2\n{ops}result %9 @ f.py:3\nfinished\n"))
+        answer(&system, format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0\ninput w %1:float32[6]&1\ninput u %2:float32[6]&2\n{}{ops}result %9 @ f.py:3\nfinished\n", if number.is_empty() { "" } else { "input n %8:float32[]&8\n" }))
     }
 
     /// Each is the same formula written in another way, which is no mistake.
@@ -476,6 +478,12 @@ program
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → b : {t:6} f32\nadd b[t], u[t] → y : {t:6} f32", &["mul(self=%0, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %4:float32[6]&4", "div(self=%4, other=%2) -> %5:float32[6]&5", "sqrt(self=%5) -> %6:float32[6]&6", "add(self=%6, other=%2, alpha=1) -> %9:float32[6]&9"] => "unclear"; "another way to the operand of a root")]
     #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["mul(self=%1, other=%2) -> %3:float32[6]&3", "sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "factors of a root in another order")]
     #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %9:float32[6]&9"] => "unclear"; "a root times the last factor")]
+    #[test_case("mul x[t], n[] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "mul(self=%3, other=%8) -> %9:float32[]&9"] => "unclear"; "a factor after a sum")]
+    #[test_case("sum x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a factor before a sum")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "unclear"; "a product and a sum at once")]
+    #[test_case("matmul x[t], w[t] contract=t → y : {} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a product and then a sum")]
+    #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "unclear"; "a number once for each cell")]
+    #[test_case("scale x[t] by=1000000000000 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nscale w[t] by=2 → c : {t:6} f32\nmaximum b[t], c[t] → y : {t:6} f32", &["mul(self=%0, other=1000000000000) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %4:float32[6]&4", "mul(self=%4, other=2) -> %9:float32[6]&9"] => "unclear"; "a maximum of numbers that are too large here")]
     fn other_ways(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }

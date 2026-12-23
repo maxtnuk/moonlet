@@ -98,6 +98,7 @@ pub fn kernels() -> Kernels {
         all.add(def("softmax"), Loops(lines::over, lines::softmax)),
         all.add(def("rmsnorm"), Loops(lines::normed, lines::rmsnorm)),
         all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
+        all.add(def("sum"), Loops(lines::summed, lines::sum)),
         all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
         // the executor rounds to the element type of the result

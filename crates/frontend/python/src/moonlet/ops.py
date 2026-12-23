@@ -34,6 +34,7 @@ __all__ = [
     "softmax",
     "sort",
     "sqrt",
+    "sum",
     "take",
     "top_k",
     "unflatten",
@@ -127,6 +128,11 @@ def sin(x: Tensor) -> Tensor:
     not_run("sin")
 
 
+def sum(x: Tensor, *, over: Any) -> Tensor:
+    """The cells along the axis `over` added up. The result does not have this axis."""
+    not_run("sum")
+
+
 def softmax(x: Tensor, *, over: Any) -> Tensor:
     """Positive numbers that add up to 1 along the axis `over`."""
     not_run("softmax")
@@ -210,6 +216,7 @@ ALL: dict[Callable[..., Any], str] = {
         sqrt,
         cos,
         sin,
+        sum,
         softmax,
         rmsnorm,
         rotate_half,

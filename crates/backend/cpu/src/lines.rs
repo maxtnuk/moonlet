@@ -70,9 +70,13 @@ pub(crate) fn rotate_half(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
     });
 }
 
-/// The loops of `sumsq`.
+/// The loops of `sum` and `sumsq`.
 pub fn summed(c: &Compute) -> Result<Plan<2>, PlanError> {
     Plan::new([reads(c, 0)?, axes(c, c.out)?], std::slice::from_ref(c.op.axis("over")?))
+}
+
+pub(crate) fn sum(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] += x[0][i]);
 }
 
 pub(crate) fn sumsq(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {

@@ -91,6 +91,7 @@ impl Emitters {
             add(&mut computed, name, Writer::Own(|c| regrouped(c).map(drop), |e, s| e.same(s, regrouped)));
         }
         add(&mut computed, "select", Writer::Own(|c| selected(c).map(drop), |e, s| e.select(s)));
+        add(&mut computed, "sum", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a};")));
         add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));
         add(&mut computed, "rmsnorm_apply", Writer::Own(|c| applied(c).map(drop), |e, s| e.rmsnorm_apply(s)));
         add(&mut computed, "softmax", Writer::Own(|c| over(c).map(drop), |e, s| e.softmax(s)));

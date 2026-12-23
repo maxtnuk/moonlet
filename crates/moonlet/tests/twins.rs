@@ -123,7 +123,7 @@ fn programs_made_at_random_are_judged_the_same() {
             let axis = r.one(&["a", "b", "c"]);
             let attrs = match name {
                 "matmul" => format!(" contract={}", r.one(&["a", "b", "c", "a,b"])),
-                "softmax" | "sumsq" => format!(" over={axis}"),
+                "softmax" | "sum" | "sumsq" => format!(" over={axis}"),
                 "rmsnorm" => format!(" over={axis} eps=1e-5"),
                 "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.5".to_string(),
                 "rotate_half" => format!(" axis={axis}"),

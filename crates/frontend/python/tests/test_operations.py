@@ -204,6 +204,16 @@ def test_numbers():
     assert "= x ⊙ 0.25" in _native.flatten(text)[0]
 
 
+def sums[tok, hidden](x: {tok, hidden}):
+    return ops.sum(x * ops.sum(x, over=hidden), over=tok)
+
+
+def test_sums():
+    text = text_of(sums)
+    assert "return sum(x * sum(x, over=hidden), over=tok)" in text
+    assert "sum over hidden (x)" in _native.flatten(text)[0]
+
+
 def extremes[tok, hidden](x: {tok, hidden}, w: {hidden}, *, least: float):
     return minimum(2, sqrt(maximum(x, w)) + maximum(x * 2, least))
 
@@ -273,6 +283,11 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     e = x + p
 #           ^ a tensor is needed here, but this is the weights Mlp
 #           help: it has gate, up, down
+    g = sum(x, over=hidden)
+#       ^^^^^^^^^^^^^^^^^^^ sum can only have plain arguments here
+#       help: from moonlet.ops import sum
+    g = ops.sum(x, over=ffn)
+#                       ^^^ there is no axis ffn in the value {tok, hidden}
     g = maximum(x, p.gate)
 #       ^^^^^^^^^^^^^^^^^^ maximum needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
     g = minimum(x, p)

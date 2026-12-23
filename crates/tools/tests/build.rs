@@ -184,7 +184,7 @@ const SUMS: &str = "f(x : {t:4, h:5}):
   a = softmax(x, over=t)
   b = maximum(a, 1) + silu(x)
   c = rmsnorm(a, over=h)
-  return maximum(c, 1) *[h] rename(b, t -> u)
+  return maximum(c, 1) *[h] rename(b, t -> u) + sum(b, over=h)
 ";
 
 struct Case {
@@ -346,7 +346,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
