@@ -123,7 +123,7 @@ impl Program {
     /// All instructions, also those inside of others, which come directly after the one that they are in.
     pub fn every(&self) -> Vec<&Placed> {
         let mut all = vec![];
-        self.instrs.iter().for_each(|p| p.every(&mut all));
+        self.instrs.iter().for_each(|p| p.collect(&mut all));
         all
     }
 
@@ -293,9 +293,16 @@ impl Placed {
         self
     }
 
-    fn every<'a>(&'a self, all: &mut Vec<&'a Placed>) {
+    /// This instruction and all inside of it, which come directly after the one that they are in.
+    pub fn every(&self) -> Vec<&Placed> {
+        let mut all = vec![];
+        self.collect(&mut all);
+        all
+    }
+
+    fn collect<'a>(&'a self, all: &mut Vec<&'a Placed>) {
         all.push(self);
-        self.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|p| p.every(all));
+        self.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|p| p.collect(all));
     }
 
     /// Reads one instruction line, without the indentation, that can also use the definitions of its file.

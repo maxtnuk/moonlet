@@ -504,7 +504,7 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 
 **Refused because it is not known:** padding other than 0 that goes into a loop or out of one, because the axis may be summed there (PD4), and a value between two stages of a sum that a loop carries (AR4).
 
-**What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. A loop that goes through pieces cannot be written out so, and is refused. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+**What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. A loop that goes through pieces cannot be written out so, and is refused; `SystemFile::unroll_layers` leaves it as it is and writes out the loops around it. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
 
 ### 3.10 Memory (provisional)
 
