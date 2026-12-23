@@ -15,7 +15,7 @@ pub use line::Line;
 pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
-use crate::ops::{Attr, Fate, Kind};
+use crate::ops::{runs, Attr, Fate, Kind};
 use crate::sections::SystemFile;
 use crate::system::{order, Part, Placed, System};
 use crate::topology::Topology;
@@ -418,6 +418,22 @@ impl<'a> Checker<'a> {
                 self.shape(i, rule, &want, &got);
                 Some(want)
             }
+            Some(Expected::Regrouped { mut state, read, made }) => {
+                let new = |s: &State| -> Vec<Axis> { made.iter().filter_map(|n| s.axis(n).cloned()).collect() };
+                let digits = |axes: Vec<Axis>| axes.into_iter().flat_map(|a| a.split).collect::<Vec<_>>();
+                if digits(new(&state)) == digits(new(&got)) {
+                    for a in state.axes.iter_mut().filter(|a| made.contains(&a.name)) {
+                        a.split = got.axis(&a.name).map(|o| o.split.clone()).unwrap_or_default();
+                    }
+                }
+                self.shape(i, rule, &state, &got);
+                for axes in [read, new(&got)] {
+                    if let Err(e) = runs(&axes, &|d| self.levels.count(d)) {
+                        self.bad(i, Rule::L11, format!("every device must have one run of the cells of {}: {e}", join(&axes)));
+                    }
+                }
+                Some(state)
+            }
             Some(Expected::Pad { mut state, may_split }) => {
                 for a in &mut state.axes {
                     let Some(o) = got.axis(&a.name).filter(|o| o.split != a.split) else { continue };
@@ -513,13 +529,15 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let from = match op.attrs() {
-                [Attr::Renaming { from, to, .. }] if a.name == *to => from,
-                _ => &a.name,
+                [Attr::Renaming { from, to, .. }] if a.name == *to => std::slice::from_ref(from),
+                [Attr::Unflatten { from, to }] if to.iter().any(|(n, _)| a.name == *n) => std::slice::from_ref(from),
+                [Attr::Flatten { from, to }] if a.name == *to => from,
+                _ => std::slice::from_ref(&a.name),
             };
             let read: Vec<u64> = made
                 .iter()
                 .flat_map(|t| &t.axes)
-                .filter(|b| b.name == *from)
+                .filter(|b| from.contains(&b.name))
                 .filter_map(|b| if let Size::Padded { value, .. } = b.size { Some(value) } else { None })
                 .collect();
             if !read.is_empty() && !read.contains(&value) {

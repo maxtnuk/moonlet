@@ -16,6 +16,7 @@ pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> S
             }
             return Stored::As(elem);
         }
+        Elems::Regrouped => return super::regroup::elem(op, made[0], t),
         Elems::Computed => made.len(),
         Elems::Before(k) => k,
     };

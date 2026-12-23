@@ -64,6 +64,8 @@ pub(crate) enum Elems {
     Before(usize),
     /// The one of the only operand. Nothing is computed.
     Kept,
+    /// The same, but the axis along which cells share a scale can be another one.
+    Regrouped,
     /// Whatever the line says.
     Written,
 }
@@ -108,6 +110,8 @@ impl AttrKind {
             Attr::Decimal(_) => AttrKind::Decimal,
             Attr::Resize { .. } => AttrKind::Resize,
             Attr::Renaming { .. } => AttrKind::Renaming,
+            Attr::Unflatten { .. } => AttrKind::Unflatten,
+            Attr::Flatten { .. } => AttrKind::Flatten,
             Attr::Group(ReduceGroup::Level(_)) if self == AttrKind::Level => AttrKind::Level,
             Attr::Group(_) => AttrKind::LevelOrStage,
             Attr::Order(_) => AttrKind::Order,
@@ -301,7 +305,7 @@ impl Instruction for OpDef {
             Some(code) => code(op, inputs, t),
             None => rules::infer(self, op, inputs, t),
         };
-        if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. }) = &mut expected {
+        if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. } | Expected::Regrouped { state: s, .. }) = &mut expected {
             s.elem = elem(0);
         }
         t.more.iter_mut().enumerate().for_each(|(k, s)| s.elem = elem(k + 1));

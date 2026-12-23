@@ -1,0 +1,84 @@
+# One axis that becomes several, and several that become one.
+
+dim t:4, hidden:8, head:4
+
+--- sizes with another product
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> head, hd:3)
+#                     ^ hidden has the size 8, but head:4, hd:3 have the product 12
+#                     help: leave out one of the sizes, and it is computed
+
+--- a size that does not divide the axis
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> a:3, b)
+#                     ^ hidden has the size 8, which does not divide by 3: a:3, b
+
+--- two sizes that are left out
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> a, b)
+#                                  ^ only one size can be left out, but there are several: a, b
+
+--- an axis with a size of its own
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> head:2, hd)
+#                               ^ the axis head has two sizes: 4 and 2
+#                               help: write the size once, in a dim line
+
+--- a new axis that the value has
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> t, hd)
+#                               ^ the value has an axis t already: {t, hidden}
+
+--- the axis itself
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> hidden:4, hd)
+#                               ^ the value has an axis hidden already: {t, hidden}
+#                               help: give the new axis another name: an axis has one size in the whole file
+
+--- a new axis twice
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> a:4, a)
+#                                    ^ a is there twice
+
+--- only one new axis
+f(x : {t, hidden}):
+  return unflatten(x, hidden -> a)
+#                               ^ unflatten makes at least two axes
+#                               help: for another name write rename(…, hidden -> a)
+
+--- an axis that is not there
+f(x : {t, hidden}):
+  return unflatten(x, hiden -> head, hd)
+#                     ^ there is no axis hiden in the value {t, hidden}
+#                     help: did you mean hidden?
+
+--- a product with another size
+f(x : {t, head, hd:3}):
+  return flatten(x, head, hd -> hidden)
+#                               ^ head:4, hd:3 have the product 12, but hidden has the size 8
+
+--- one of the axes is not there
+f(x : {t, head}):
+  return flatten(x, head, hd -> hidden)
+#                         ^ there is no axis hd in the value {t, head}
+
+--- one axis twice
+f(x : {t, head}):
+  return flatten(x, head, head -> b)
+#                         ^ head is there twice
+
+--- flattening one axis
+f(x : {t, head}):
+  return flatten(x, head -> b)
+#                   ^ flatten needs at least two axes
+#                   help: for another name write rename(…, head -> b)
+
+--- a flattened axis that the value has
+f(x : {t, head, hd:2}):
+  return flatten(x, head, hd -> t)
+#                               ^ the value has an axis t already: {t, head, hd}
+
+--- no new axis
+f(x : {t, hidden}):
+  return unflatten(x, hidden)
+#                           ^ expected '->', found ')'

@@ -15,7 +15,7 @@ fn rules(f: &[SystemFinding]) -> BTreeSet<String> {
 #[test]
 fn valid_has_no_violation() {
     let rows = rows("valid.tsv");
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 20);
     for r in &rows {
         let got = verify_system(&valid(&r["name"])).unwrap();
         assert_eq!(got.violations, [], "{}", r["name"]);

@@ -6,6 +6,8 @@
 //! Every value gets a name that depends only on the text around it: the calls that led to it, the name to the left of
 //! `=`, and the weight or operation used. So a new line does not rename the others.
 
+mod regroup;
+
 use crate::flat::*;
 use crate::ops;
 use crate::problem::{near, shape, some, Problem, MAX_PROBLEMS};
@@ -247,7 +249,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         ExprKind::Path(_) => vec![],
         ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Add(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
         ExprKind::Call { args, .. } => args.iter().collect(),
-        ExprKind::Rename { value, .. } | ExprKind::Entry { value, .. } => vec![value],
+        ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Entry { value, .. } => vec![value],
         ExprKind::Update { table, ids, value, .. } => vec![table, ids, value],
         ExprKind::Repeat { carried, rest, .. } => carried.iter().chain(rest).collect(),
     }
@@ -900,6 +902,8 @@ impl<'a> Checker<'a> {
             ExprKind::Contract { left, right, over } => self.contract(e, left, right, over, from, b, sc, wish)?,
             ExprKind::Mul(x, y) => self.matching(e, x, y, true, from, b, sc, wish)?,
             ExprKind::Add(x, y) => self.matching(e, x, y, false, from, b, sc, wish)?,
+            ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, from, b, sc, wish)?,
+            ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, from, b, sc, wish)?,
             ExprKind::Rename { value, from: old, to, only } => self.rename(e, value, old, to, only, from, b, sc, wish)?,
             ExprKind::Entry { value, axis, index } => self.select(e, value, axis, *index, from, b, sc, wish)?,
             ExprKind::Lookup { table, axis, ids } => {
@@ -1277,6 +1281,8 @@ impl<'a> Checker<'a> {
             for e in expressions(&s.kind) {
                 walk(e, &mut |e| match &e.kind {
                     ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
+                    ExprKind::Unflatten { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
+                    ExprKind::Flatten { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
                     ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),

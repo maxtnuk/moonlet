@@ -1,0 +1,131 @@
+//! `unflatten` and `flatten` in compiled programs, which run with one process per device: against values that are computed here, and as
+//! executables.
+
+mod common;
+
+use common::*;
+use moonlet_runtime::{npy, Format, Tensor};
+use std::path::Path;
+use std::process::Command;
+use test_case::test_case;
+
+const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+const THREE: &str = "level chip device\nlevel node = chip × 3  nvswitch bw=900\n";
+
+/// Weights with the axis of all heads, so the heads have to be taken apart.
+const ATTENTION: &str = "f(x : {t:3, h:8}, wq : {h, q:8}, wk : {h, k:8}, wv : {h, v:8}, wo : {o:8, y:5}):
+  q = unflatten(x *[h] wq, q -> head:4, hd)
+  k = rename(unflatten(x *[h] wk, k -> head, hd), t -> s)
+  v = rename(unflatten(x *[h] wv, v -> head, hd), t -> s)
+  a = softmax(q *[hd] k, over=s)
+  return flatten(a *[s] v, head, hd -> o) *[o] wo
+";
+/// Cell (t, a, b, c) moves to (t, b, a·c), with axes that are not neighbours.
+const MOVES: &str = "f(x : {t:3, h:12}):
+  y = unflatten(x, h -> a:2, b:3, c)
+  return flatten(y, a, c -> d)
+";
+const PADDED: &str = "f(x : {t:3, head:4, hd:2}):
+  return flatten(silu(x), head, hd -> h)
+";
+
+fn moonlet(args: &[&str]) {
+    let o = Command::new(MOONLET).args(args).env("CARGO_NET_OFFLINE", "true").env("CARGO_TARGET_DIR", Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")).output().unwrap();
+    assert!(o.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+}
+
+fn silu(x: f64) -> f64 {
+    x / (1.0 + (-x).exp())
+}
+
+/// x · w, for matrices with this number of columns.
+fn product(x: &[f64], w: &[f64], columns: usize) -> Vec<f64> {
+    let inner = w.len() / columns;
+    (0..x.len() / inner * columns).map(|n| (0..inner).map(|k| x[n / columns * inner + k] * w[k * columns + n % columns]).sum()).collect()
+}
+
+fn attention(x: &[&[f64]]) -> Vec<f64> {
+    let [q, k, v] = [1, 2, 3].map(|n| product(x[0], x[n], 8));
+    let mut o = vec![0.0; 3 * 8];
+    for (t, head) in (0..3).flat_map(|t| (0..4).map(move |h| (t, h))) {
+        let score: Vec<f64> = (0..3).map(|s| (0..2).map(|d| q[t * 8 + head * 2 + d] * k[s * 8 + head * 2 + d]).sum::<f64>().exp()).collect();
+        let sum: f64 = score.iter().sum();
+        (0..2).for_each(|d| o[t * 8 + head * 2 + d] = (0..3).map(|s| score[s] / sum * v[s * 8 + head * 2 + d]).sum());
+    }
+    product(&o, x[4], 5)
+}
+
+fn moves(x: &[&[f64]]) -> Vec<f64> {
+    // the result is {t:3, d:4, b:3}
+    (0..36).map(|n| (n / 12, n / 3 % 4, n % 3)).map(|(t, d, b)| x[0][t * 12 + d / 2 * 6 + b * 2 + d % 2]).collect()
+}
+
+fn padded(x: &[&[f64]]) -> Vec<f64> {
+    x[0].iter().map(|x| silu(*x)).collect()
+}
+
+#[test_case("attention-heads", ATTENTION, NODES, "node: h\n  chip: wq.q, wk.k, wv.v, wo.o", attention, &[3, 5], true; "heads and hidden")]
+#[test_case("attention-all", ATTENTION, NODES, "node,chip: wq.q", attention, &[3, 5], false; "one weight divided over four devices")]
+#[test_case("moves", MOVES, NODES, "node: t\n  chip: h", moves, &[3, 4, 3], true; "neighbours change")]
+#[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
+fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
+    let dir = folder(&format!("regroup-{name}"));
+    let [place, system, results] = ["f.place.moonlet", "f.system.moonlet", "results"].map(|n| dir.join(n));
+    std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
+    std::fs::write(dir.join("f.topo.moonlet"), topology).unwrap();
+    std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  {lines}\n")).unwrap();
+    moonlet(&["compile", s(&place), "-o", s(&system)]);
+    let text = std::fs::read_to_string(&system).unwrap();
+    let parts = split(&dir, &text);
+    let (inputs, made) = inputs(&dir, &text, 7);
+    // in the order of the model
+    let names: Vec<&str> = model.lines().next().unwrap().split(" : ").map(|p| p.rsplit([' ', '(']).next().unwrap()).collect();
+    let made: Vec<&[f64]> = names.iter().filter_map(|n| made.iter().find(|(m, _)| m == n)).map(|(_, x)| x.data()).collect();
+    let want = want(&made);
+    let check = |folder: &Path| {
+        let y = npy::read(&folder.join("f.npy"), shape, &Format::f64()).unwrap();
+        assert!(y.data().len() == want.len() && y.data().iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12), "{:?} {:?}, not {want:?}\n{text}", y.shape(), y.data());
+    };
+    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
+    check(&results);
+    if build {
+        let (built, again) = (dir.join("built"), dir.join("again"));
+        moonlet(&["build", s(&parts), "-o", s(&built)]);
+        moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
+        check(&again);
+        // both compute the same in the same order
+        assert_eq!(std::fs::read(results.join("f.npy")).unwrap(), std::fs::read(again.join("f.npy")).unwrap());
+    }
+}
+
+const BF16: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, h:8/chip} bf16
+  chip:e1: unflatten x[t, h/chip] h→a:4,b:2 → y : {t:3, a:4/chip, b:2} bf16  after(chip:ld1)
+  chip:e2: silu y[t, a/chip, b] → s : {t:3, a:4/chip, b:2} bf16  after(chip:e1)
+  chip:e3: flatten s[t, a/chip, b] a,b→k → z.s : {t:3, k:8/chip} bf16  after(chip:e2)
+  nvswitch:ag1: all_gather z.s group=chip axis=k order=[0 1] → z : {t:3, k:8} bf16 ^  after(chip:e3)
+  return z
+";
+
+/// Moving cells rounds nothing: only `silu` does.
+#[test]
+fn cells_of_bf16() {
+    let dir = folder("regroup-bf16");
+    let parts = split(&dir, BF16);
+    let (inputs, made) = inputs(&dir, BF16, 3);
+    let format = Format::standard("bf16");
+    let want = format.round(Tensor::new(vec![3, 8], made[0].1.data().iter().map(|x| silu(*x)).collect())).unwrap();
+    assert!(want.data().iter().zip(made[0].1.data()).any(|(y, x)| *y != silu(*x)), "nothing is rounded, so this shows nothing");
+    let [results, built, again] = ["results", "built", "again"].map(|n| dir.join(n));
+    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
+    moonlet(&["build", s(&parts), "-o", s(&built)]);
+    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
+    for folder in [results, again] {
+        assert_eq!(npy::read(&folder.join("z.npy"), &[3, 8], &format).unwrap().data(), want.data(), "{}", folder.display());
+    }
+}

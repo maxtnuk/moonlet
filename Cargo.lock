@@ -62,6 +62,7 @@ name = "moonlet"
 version = "0.1.0"
 dependencies = [
  "test-case",
+ "thiserror",
  "winnow",
 ]
 

@@ -41,7 +41,7 @@ The core instructions:
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
 | leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `silu A[…]` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
-| leaf | `rename A[…] <old axis>→<new axis>`; `lookup E[…], ids[…] axis=<axis>` |
+| leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`; `trim X axis=<axis>` |
@@ -208,7 +208,7 @@ program
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
 - **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
-- **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
+- **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
 - **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send` and `move` are the structure of a program, and there are no others like them.
 - **Errors (F2).** An instruction that nobody defines, two definitions of one name in a file, and a definition of a core instruction, or of one registered in the program that reads the file, that differs from it. The error gives the line and the name, and for an unknown instruction what to do.
 
@@ -274,6 +274,8 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | rmsnorm over=a eps=, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
 | rotate_half axis=a | a is neither split nor padded, and has an even size | same as the input | PM1 PM2 PM3 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
+| unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
+| flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
@@ -299,6 +301,7 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
 | convert | x |
 | rename, pad, trim | x; what `pad` adds is its `value` |
+| unflatten a→b:m,c:n and flatten b,c→a | x. The first axis of the several counts most: cell i of a is cell i div n of b and i mod n of c |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
@@ -338,6 +341,9 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L8 | `+` of inner levels is reduced first | nesting of levels |
 | L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once | level counts, `split` line |
 | L10 | **A note, not a violation.** The links of the binary of a stage join the devices of each of its groups without going through another device. If not, what the group sends passes other devices, which must forward it | the links |
+| L11 | In `unflatten` and `flatten`, every device has **one run** of the cells of the single axis: of the several axes, in the order of the line, each one before the last split one is split into single cells | level counts |
+
+For L11, take `hidden:8` and `head:4, hd:2`. `/chip` with 2 or 4 chips splits `head`. With `/(node·chip)` for 4 nodes of 2 chips, `node` splits `head` into single cells and `chip` splits `hd`. One level of 8 chips would have to split both, which a digit cannot (N1). If only `hd` is split, a device has cells 0, 2, 4 and 6, which is no run, so `flatten` is refused.
 
 For L9, take 8 chips as `chip⟨4⟩ × chip⟨2⟩` and a value with `+chip⟨4⟩ ^chip⟨2⟩`. Chips 0 and 1 hold the same part, so `chip[{0 2 4 6}{1 3 5 7}]` is right and `chip[{0 1 2 3 4 5 6 7}]` gives twice the sum. Without stages, `group=chip` means the first of these.
 
@@ -406,6 +412,7 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 | load | what the line says |
 | convert | what the line says. Its operand can have any |
 | rename, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
+| unflatten, flatten | that of the input. If the groups are along an axis that is taken apart or put together, they are along the one that counts least afterwards, and that must hold whole groups (DT3) |
 | lookup | as for the others below, but only the table counts, not the ids |
 | those of 1.5, for a result with an element type in the definition | that one |
 | all others | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
@@ -422,8 +429,8 @@ The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 71 | the program section alone |
-| L | 10 | the program and the topology |
+| T | 75 | the program section alone |
+| L | 11 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
 
@@ -466,8 +473,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
-| `mistakes/` | 91 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `corpus/valid/`, `corpus/valid.tsv` | 20 programs without mistakes; they cover all 21 core instructions |
+| `mistakes/` | 96 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 

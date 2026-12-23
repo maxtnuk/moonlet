@@ -312,3 +312,14 @@ fn bytes_of_a_type_with_scales() {
     // 4 · 16 cells are 4 groups, and 4 · 128 are 32
     assert_eq!((ag.bytes_in, ag.bytes_out), (4 * 9, 32 * 9));
 }
+
+/// Taking an axis apart and putting axes together only moves cells within the memory of a device.
+#[test]
+fn unflatten_and_flatten_compute_nothing() {
+    let text = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:8/chip} f64\n  chip:e1: unflatten x[h/chip] h→a:4,b:2 → y : {a:4/chip, b:2} f64  after(chip:ld1)\n  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:8/chip} f64  after(chip:e1)\n  return z\n";
+    let found = moonlet_cost::facts(&moonlet::System::parse("t", text).unwrap()).unwrap();
+    for (f, kind) in found[1..].iter().zip(["unflatten", "flatten"]) {
+        let moonlet_cost::Work::Compute(c) = &f.work else { panic!("{f:?}") };
+        assert_eq!((c.kind, c.muls, c.bytes_read, c.bytes_written), (kind, Some(0), 16, 16));
+    }
+}

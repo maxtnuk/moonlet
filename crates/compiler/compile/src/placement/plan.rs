@@ -159,6 +159,11 @@ impl Plan {
         Axis { name: a.name.clone(), size, split: d.map_or(vec![], |d| self.names(&d.digits)) }
     }
 
+    /// How many devices a digit tells apart.
+    pub(crate) fn count(&self, d: &Digit) -> Option<usize> {
+        self.digits.ids().find(|i| self.names(&[*i])[0] == *d).map(|i| self.digits[i].count)
+    }
+
     pub(crate) fn names(&self, all: &[DigitId]) -> Vec<Digit> {
         let one = |d: &DigitInfo| Digit { level: self.levels[d.level].name.clone(), part: d.part.then_some(d.count) };
         all.iter().map(|d| one(&self.digits[*d])).collect()

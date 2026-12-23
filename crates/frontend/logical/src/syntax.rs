@@ -28,7 +28,7 @@ impl PartialEq for Pos {
 impl Eq for Pos {}
 
 /// Words with a meaning in the grammar. They cannot be names.
-pub const RESERVED: [&str; 10] = ["and", "dim", "over", "params", "rename", "repeat", "return", "same", "shift", "where"];
+pub const RESERVED: [&str; 12] = ["and", "dim", "flatten", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
 /// The longest name, in characters.
 pub const MAX_NAME: usize = 128;
@@ -210,6 +210,10 @@ pub enum ExprKind {
     Add(Box<Expr>, Box<Expr>),
     /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation of [`crate::ops`].
     Call { function: Ident, args: Vec<Expr>, named: Vec<Named> },
+    /// `unflatten(x, hidden -> head:4, hd)`: one axis becomes several, the first of which counts most.
+    Unflatten { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
+    /// `flatten(h, head, hd -> hidden)`: the other way round.
+    Flatten { value: Box<Expr>, from: Vec<Ident>, to: Ident },
     /// `rename(k, tok -> t where t <= tok)`
     Rename { value: Box<Expr>, from: Ident, to: Ident, only: Condition },
     /// `x[layer=3]`: one entry of an axis.

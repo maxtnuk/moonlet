@@ -11,14 +11,14 @@ pub enum Rule {
     // 3.2 operands
     O1, O2, O3, O4,
     // 3.3 compute instructions
-    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, CV1, LK1, LK2, LK3,
+    LD1, LD2, MM1, MM2, EW1, EW2, AP1, NM1, NM2, PM1, PM2, PM3, RN1, RN2, UF1, UF2, FL1, FL2, CV1, LK1, LK2, LK3,
     SS1, SS2, RA1, RA2, RA3, PD1, PD2, PD3, PD4, PD5, TR1, TR2,
     // instructions of 1.5, which have no rules of their own
     OP1, OP2,
     // 3.4 communication
     AR1, AR2, AR3, AR4, AR5, AG1, AG2, AG3, AG4, AG5, SD1, SD2, SD3,
     // 3.5 rules that need the topology
-    L1, L2, L3, L4, L5, L6, L7, L8, L9, L10,
+    L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11,
     // Not in the tables of section 3: labels for undecided points of section 6 (6.3, 6.2 and 6.2)
     LD3, RT1, RT2,
     // 3.8 element types

@@ -3,7 +3,7 @@
 use crate::passes::links::{Links, Stage};
 use crate::placement::plan::Plan;
 use crate::table::*;
-use moonlet::verify::{State, Stored};
+use moonlet::verify::{Expected, State, Stored};
 use moonlet_logical::flat::Site;
 use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet};
@@ -269,8 +269,12 @@ impl Divided {
                         let all = reads.iter().chain(makes.iter().map(|(v, _)| v)).all(|v| b.values.has(*v));
                         good(all && makes.iter().flat_map(|(_, p)| p).all(|d| self.plan.digits.has(*d)), &format!("{name}: a value or digit of {op}"))?;
                         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
-                        if let Some(r) = moonlet::verify::transfer(op, &types.iter().collect::<Vec<_>>()).broken.first() {
+                        let done = moonlet::verify::transfer(op, &types.iter().collect::<Vec<_>>());
+                        if let Some(r) = done.broken.first() {
                             return Err(format!("{name}: {op}: {}", r.detail));
+                        }
+                        if let Some(Expected::Regrouped { state, read, made }) = done.expected {
+                            state.regrouped(&read, &made, &|d| self.plan.count(d)).map_err(|e| format!("{name}: {op}: {e}"))?;
                         }
                     }
                     Step::Repeat { function, axis, first, others, uses, makes, .. } => {

@@ -61,6 +61,8 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 | `silu(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
 | `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
+| `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |
+| `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 
@@ -189,7 +191,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
 - **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
-- **Some names are taken:** `and`, `dim`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `where`. The function `rename` can still be called.
+- **Some names are taken:** `and`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `unflatten`, `flatten` and `rename` can still be called.
 
 ### Editors and type checkers
 

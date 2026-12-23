@@ -44,7 +44,7 @@ fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMa
             Kind::Load { source, .. } => From::Input(input_name(p, source)),
             Kind::Send { x, .. } => From::Value((section, x)),
             Kind::Move { x, from } => From::Value((Some(from), x)),
-            _ if matches!(i.op.mnemonic(), "pad" | "trim" | "rename" | "convert" | "all_gather") => From::Value((section, &i.op.operands()[0].value)),
+            _ if matches!(i.op.mnemonic(), "pad" | "trim" | "rename" | "unflatten" | "flatten" | "convert" | "all_gather") => From::Value((section, &i.op.operands()[0].value)),
             _ => continue,
         };
         from.insert((section, &i.out.name), source);

@@ -83,6 +83,10 @@ pub enum Compute {
     /// An operation of [`crate::ops`]. `decimal` is the name of the argument and its value, also if the call did not say it.
     Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)>, decimal: Option<(String, Decimal)> },
     Rename { input: String, from: String, to: String, until: Option<Until>, same: Option<String> },
+    /// The first of the new axes counts most. A size is `None` if it is not known.
+    Unflatten { input: String, from: String, to: Vec<(String, Option<usize>)> },
+    /// The first of the axes counts most.
+    Flatten { input: String, from: Vec<String>, to: String },
     /// One entry of an axis.
     Entry { input: String, axis: String, index: usize },
     Lookup { table: String, axis: String, ids: String },
@@ -162,6 +166,11 @@ impl Display for Step {
                 }
                 write!(f, "}}")?;
             }
+            Compute::Unflatten { input, from, to } => {
+                let to: Vec<_> = to.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect();
+                write!(f, "unflatten {input} {{{from} → {}}}", to.join(", "))?;
+            }
+            Compute::Flatten { input, from, to } => write!(f, "flatten {input} {{{} → {to}}}", from.join(", "))?,
             Compute::Entry { input, axis, index } => write!(f, "{input}[{axis}={index}]")?,
             Compute::Lookup { table, axis, ids } => write!(f, "{table}[{axis} = {ids}]")?,
             Compute::Update { table, axis, ids, value } => write!(f, "{table}[{axis} = {ids} ← {value}]")?,

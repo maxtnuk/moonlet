@@ -2,6 +2,7 @@
 
 import ast
 import dataclasses
+import math
 from types import FunctionType
 from typing import Any
 
@@ -95,6 +96,58 @@ class Operations(Part):
         v = Tensor(tuple(new if a is old else a for a in t.axes))
         where = concat(" where ", join(" and ", only)) if only else ""
         return Expr(v, concat("rename(", x.text, ", ", old, " -> ", Mark(f.d.file, args["to"], new), where, ")"))
+
+    def op_unflatten(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        old = self.b.expressions.has(f, args["axis"], t, "the value")
+        to = self.b.expressions.choose(f, args["to"])
+        names = to.elts if isinstance(to, (ast.Tuple, ast.List)) else [to]
+        if len(names) < 2:
+            return self.wrong(f, to, "unflatten needs at least two new axes", "write to=(head, hd), sizes=(4, ...)")
+        sizes = self.b.expressions.setting(f, args["sizes"], "sizes")
+        if not isinstance(sizes, (tuple, list)) or len(sizes) != len(names):
+            return self.wrong(f, args["sizes"], f"sizes has to have one entry for each of the {len(names)} new axes, not {sizes!r}")
+        for k in sizes:
+            if k is not ... and (not isinstance(k, int) or isinstance(k, bool) or k < 1):
+                return self.wrong(f, args["sizes"], f"a size has to be a number from 1 or ..., not {k!r}")
+        known = math.prod(k for k in sizes if k is not ...)
+        if sizes.count(...) > 1:
+            return self.wrong(f, args["sizes"], "only one size can be ...")
+        if old.size is not None and (old.size % known or (... not in sizes and old.size != known)):
+            return self.wrong(f, args["sizes"], f"{old.name} has the size {old.size}, which is not the product of these sizes")
+        rest = None if old.size is None else old.size // known
+        new: list[Axis] = []
+        written: list[Text] = []
+        for n, k in zip(names, sizes, strict=True):
+            a = self.made(f, n, rest if k is ... else k, (*t.axes, *new))
+            new.append(a)
+            written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
+        v = Tensor(tuple(b for a in t.axes for b in (new if a is old else [a])))
+        return Expr(v, concat("unflatten(", x.text, ", ", old, " -> ", join(", ", written), ")"))
+
+    def op_flatten(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        axes = self.b.expressions.choose(f, args["axes"])
+        nodes = axes.elts if isinstance(axes, (ast.Tuple, ast.List)) else [axes]
+        old = [self.b.expressions.has(f, n, t, "the value") for n in nodes]
+        if len(set(old)) != len(old) or len(old) < 2:
+            return self.wrong(f, axes, "flatten needs at least two axes, each once", "write flatten(x, (head, hd), to=hidden)")
+        sizes = [a.size for a in old if a.size is not None]
+        new = self.made(f, args["to"], math.prod(sizes) if len(sizes) == len(old) else None, t.axes)
+        v = Tensor(tuple(new if a is old[0] else a for a in t.axes if a not in old[1:]))
+        marks: list[Text] = [Mark(f.d.file, n, a) for n, a in zip(nodes, old, strict=True)]
+        return Expr(v, concat("flatten(", x.text, ", ", join(", ", marks), " -> ", Mark(f.d.file, args["to"], new), ")"))
+
+    def made(self, f: Frame, node: ast.expr, size: int | None, others: tuple[Axis, ...]) -> Axis:
+        """An axis of this size that a value gets, which must not be one of the others."""
+        a = self.b.names.new_axis(f, node, size)
+        if a in others:
+            self.wrong(f, node, f"the value has an axis {a.name} already: {shape(others)}")
+            raise Reported
+        if None not in (a.size, size) and a.size != size:
+            self.wrong(f, node, f"{a.name} has the size {a.size}, but here it would have {size}")
+            raise Reported
+        return a
 
     def op_take(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, i, over = self.b.expressions.eval(f, args["x"]), self.b.expressions.eval(f, args["index"]), self.b.names.axis(f, args["over"])

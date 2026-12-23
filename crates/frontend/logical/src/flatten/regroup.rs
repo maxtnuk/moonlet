@@ -1,0 +1,105 @@
+//! `unflatten` and `flatten`: one axis becomes several, or several become one. What is checked here holds for every machine.
+
+use super::*;
+
+impl<'a> Checker<'a> {
+    /// The new axes must be at least two, all different, and not in the value.
+    fn new_axes(&mut self, sc: &Scope, t: &Tensor, gone: &[String], new: &[(&Ident, String)]) -> Res<()> {
+        for (k, (at, a)) in new.iter().enumerate() {
+            if new[..k].iter().any(|(_, b)| a == b) {
+                return Err(self.fail(sc, at.pos, format!("{a} is there twice")));
+            }
+            if t.axes.contains(a) {
+                let p = Problem::error(at.pos, format!("the value has an axis {a} already: {}", shape(&t.axes)));
+                let p = if gone.contains(a) { p.help("give the new axis another name: an axis has one size in the whole file") } else { p };
+                return Err(self.report(p, &sc.calls));
+            }
+        }
+        Ok(())
+    }
+
+    /// `unflatten(x, hidden -> head:4, hd)`
+    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
+    pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
+        let t = self.one(value, from, b, sc)?;
+        let old = sc.axis(axis);
+        if !t.axes.contains(&old) {
+            return Err(self.no_axis(sc, axis, "the value", &t.axes));
+        }
+        let new: Vec<(&Ident, String)> = to.iter().map(|a| (&a.axis, sc.axis(&a.axis))).collect();
+        if new.len() < 2 {
+            let p = Problem::error(to[0].axis.pos, "unflatten makes at least two axes");
+            return Err(self.report(p.help(format!("for another name write rename(…, {axis} -> {})", to[0].axis)), &sc.calls));
+        }
+        self.new_axes(sc, &t, std::slice::from_ref(&old), &new)?;
+        for (a, (at, name)) in to.iter().zip(&new) {
+            if let Some(n) = a.size {
+                self.size(at, name, n)?;
+            }
+        }
+        let sizes: Vec<Option<usize>> = new.iter().map(|(_, a)| self.sizes.get(a).copied()).collect();
+        let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
+        let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");
+        let Some(known) = sizes.iter().flatten().try_fold(1usize, |n, k| n.checked_mul(*k)) else {
+            return Err(self.fail(sc, axis.pos, format!("the product of {} is too large", written())));
+        };
+        match (self.sizes.get(&old).copied(), &open[..]) {
+            (Some(n), []) if n != known => {
+                let p = Problem::error(axis.pos, format!("{old} has the size {n}, but {} have the product {known}", written()));
+                return Err(self.report(p.help("leave out one of the sizes, and it is computed"), &sc.calls));
+            }
+            (Some(n), [_]) if known == 0 || !n.is_multiple_of(known) => {
+                return Err(self.fail(sc, axis.pos, format!("{old} has the size {n}, which does not divide by {known}: {}", written())));
+            }
+            (Some(n), [k]) if !self.symbolic.contains(&new[*k].1) => {
+                self.sizes.insert(new[*k].1.clone(), n / known);
+            }
+            (Some(_), [_, second, ..]) => {
+                return Err(self.fail(sc, new[*second].0.pos, format!("only one size can be left out, but there are several: {}", written())));
+            }
+            (None, []) if !self.symbolic.contains(&old) => {
+                self.sizes.insert(old.clone(), known);
+            }
+            _ => {}
+        }
+        let names: Vec<String> = new.into_iter().map(|(_, a)| a).collect();
+        let axes = t.axes.iter().flat_map(|a| if *a == old { names.clone() } else { vec![a.clone()] }).collect();
+        let to: Vec<_> = names.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect();
+        self.make(b, sc, wish, &names.join("_"), e.pos, axes, vec![t.id], move |_, r| Compute::Unflatten { input: r[0].clone(), from: old.clone(), to: to.clone() })
+    }
+
+    /// `flatten(h, head, hd -> hidden)`. The new axis is where the first of the old ones was.
+    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
+    pub(super) fn flatten(&mut self, e: &Expr, value: &Expr, axes: &[Ident], to: &Ident, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
+        let t = self.one(value, from, b, sc)?;
+        let old: Vec<String> = axes.iter().map(|a| sc.axis(a)).collect();
+        for (k, (at, a)) in axes.iter().zip(&old).enumerate() {
+            if !t.axes.contains(a) {
+                return Err(self.no_axis(sc, at, "the value", &t.axes));
+            }
+            if old[..k].contains(a) {
+                return Err(self.fail(sc, at.pos, format!("{a} is there twice")));
+            }
+        }
+        let new = sc.axis(to);
+        if old.len() < 2 {
+            let p = Problem::error(axes[0].pos, "flatten needs at least two axes");
+            return Err(self.report(p.help(format!("for another name write rename(…, {} -> {to})", axes[0])), &sc.calls));
+        }
+        self.new_axes(sc, &t, &old, &[(to, new.clone())])?;
+        let sizes: Option<Vec<usize>> = old.iter().map(|a| self.sizes.get(a).copied()).collect();
+        if let Some(sizes) = sizes {
+            let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");
+            match (sizes.iter().try_fold(1usize, |n, k| n.checked_mul(*k)), self.sizes.get(&new).copied()) {
+                (None, _) => return Err(self.fail(sc, to.pos, format!("the product of {} is too large", written()))),
+                (Some(n), Some(m)) if n != m => {
+                    return Err(self.fail(sc, to.pos, format!("{} have the product {n}, but {new} has the size {m}", written())));
+                }
+                (Some(n), None) if !self.symbolic.contains(&new) => drop(self.sizes.insert(new.clone(), n)),
+                _ => {}
+            }
+        }
+        let axes = t.axes.iter().filter(|a| !old[1..].contains(a)).map(|a| if *a == old[0] { new.clone() } else { a.clone() }).collect();
+        self.make(b, sc, wish, &new.clone(), e.pos, axes, vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
+    }
+}

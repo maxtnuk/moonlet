@@ -38,6 +38,10 @@ use test_case::test_case;
     change("chip:e2", "ib:ar2", "chip:ld1"),
 ]; "rmsnorm_apply reads a value of another shape as the sum of squares")]
 #[test_case("norm-pad", "RA3", &[change("chip:e2", "n=8", "n=12")]; "rmsnorm_apply divides by the padded size")]
+#[test_case("heads", "UF1", &[change("chip:e1", "head:2,hd:4", "head:2,hd:5")]; "unflatten into sizes with another product")]
+#[test_case("heads", "UF2", &[change("chip:e1", "hd:4/chip} f64", "hd:4} f64 ^chip")]; "unflatten loses the split of an axis")]
+#[test_case("heads", "FL1", &[change("chip:e3", "head,hd→hidden", "head,hd→tok")]; "flatten to an axis that exists")]
+#[test_case("heads", "FL2", &[change("chip:e3", "/(node·chip)}", "/(chip·node)}")]; "flatten gives the levels in another order")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
 }

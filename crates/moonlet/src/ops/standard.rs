@@ -35,6 +35,8 @@ pub(super) fn all() -> Vec<OpDef> {
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
         elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written),
         elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
+        elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
+        elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
         elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept),

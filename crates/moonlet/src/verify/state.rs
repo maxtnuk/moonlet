@@ -47,6 +47,10 @@ pub enum Expected {
     Exact(State),
     /// pad: this state, except that the axis `may_split` can become split on this line (PD5).
     Pad { state: State, may_split: Vec<Name> },
+    /// Axes are taken apart or put together (`unflatten`, `flatten`). The axes `read` of the input, and `made` of the result, must be split so
+    /// that every device has one run of their cells (L11). The first of `made` has all digits here. Which of them belong to which axis
+    /// depends on their counts, so the line says it, or [`State::regrouped`] finds it.
+    Regrouped { state: State, read: Vec<Axis>, made: Vec<Name> },
     /// all_reduce of one stage within a level: `mid` if more stages follow, `last` if this is the last.
     Stage { mid: State, last: State },
     /// Outside the core form, so there is no state rule. Says what causes it.

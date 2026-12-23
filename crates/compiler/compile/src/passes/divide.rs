@@ -102,15 +102,34 @@ pub(crate) fn lines(placement: &crate::Placement, plan: &Plan, axes: &[Extent]) 
     let name = |a: AxisId| plan.axes[a].name.as_str();
     let of = |x: &Extent| {
         let own = placement.divides(name(x.axis));
-        if !own.is_empty() {
+        // a computed value can have an axis that inputs have too, but divided as the axis that it was made from
+        let values = || plan.functions[FunctionId::FIRST].values.iter();
+        let same = |d: &Division| d.digits == x.digits;
+        let as_said = plan.axes[x.axis].division.as_ref().is_some_and(same) || values().any(|v| v.own.iter().any(|(a, d)| *a == x.axis && same(d)));
+        let made = plan.axes[x.axis].division.is_some() || values().any(|v| v.own.iter().any(|(a, _)| *a == x.axis));
+        if !own.is_empty() && (as_said || !made) {
             return own;
         }
         // a rename gave it another name, but it is still divided over the same devices
         let all = plan.axes.ids().filter_map(|a| Some((a, plan.axes[a].division.as_ref()?)));
         let some = plan.functions[FunctionId::FIRST].values.iter().flat_map(|v| v.own.iter().map(|(a, d)| (*a, d)));
-        all.chain(some).filter(|(_, d)| d.digits == x.digits).flat_map(|(a, _)| placement.divides(name(a))).collect()
+        let all: Vec<_> = all.chain(some).collect();
+        let by = |fits: &dyn Fn(&Division) -> bool| -> Vec<Pos> { all.iter().filter(|(_, d)| fits(d)).flat_map(|(a, _)| placement.divides(name(*a))).collect() };
+        let same = by(&|d| d.digits == x.digits);
+        // it is a part of an axis that was taken apart, or several were put together
+        if same.is_empty() { by(&|d| d.digits.iter().any(|d| x.digits.contains(d))) } else { same }
     };
     axes.iter().flat_map(of).collect()
+}
+
+/// The divided axes that are taken apart or put together.
+fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
+    let old = match attrs {
+        [Attr::Unflatten { from, .. }] => std::slice::from_ref(from),
+        [Attr::Flatten { from, .. }] => from,
+        _ => return vec![],
+    };
+    made.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty() && old.contains(&plan.axes[x.axis].name)).cloned().collect()
 }
 
 impl Layers {
@@ -312,7 +331,7 @@ impl<'a> Divider<'a> {
         let meaning = match &s.compute {
             Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
             Compute::Add(..) => Meaning::Sum,
-            Compute::Rename { .. } | Compute::Lookup { .. } => Meaning::Moved,
+            Compute::Rename { .. } | Compute::Unflatten { .. } | Compute::Flatten { .. } | Compute::Lookup { .. } => Meaning::Moved,
             _ => Meaning::Any,
         };
         let (name, reads, attrs): (&str, Vec<&str>, Vec<Attr>) = match &s.compute {
@@ -326,6 +345,16 @@ impl<'a> Divider<'a> {
             Compute::Rename { input, from, to, .. } => {
                 let (Some(from), Some(to)) = (Name::new(from), Name::new(to)) else { return self.fail(w.site, no("the name of an axis"), "") };
                 ("rename", vec![input], vec![Attr::Renaming { from, to, range: None }])
+            }
+            Compute::Unflatten { input, from, to } => {
+                let sizes: Option<Vec<_>> = to.iter().map(|(a, n)| Some((Name::new(a)?, (*n)?))).collect();
+                let (Some(from), Some(to)) = (Name::new(from), sizes) else { return self.fail(w.site, no("an axis whose size is not a number is taken apart"), "") };
+                ("unflatten", vec![input], vec![Attr::Unflatten { from, to }])
+            }
+            Compute::Flatten { input, from, to } => {
+                let all: Option<Vec<_>> = from.iter().map(|a| Name::new(a)).collect();
+                let (Some(from), Some(to)) = (all, Name::new(to)) else { return self.fail(w.site, no("the name of an axis"), "") };
+                ("flatten", vec![input], vec![Attr::Flatten { from, to }])
             }
             Compute::Op { name, input, axis: a, new_axis, decimal } => {
                 let new = new_axis.iter().filter_map(|(n, size)| Some(Attr::NewAxis { name: Name::new(n)?, size: *size }));
@@ -379,6 +408,18 @@ impl<'a> Divider<'a> {
             let attrs: Vec<&Name> = op.named_attrs().filter_map(|(k, _)| op.axes(k).ok()).flatten().collect();
             let any: Vec<Extent> = made.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty()).cloned().collect();
             let whole: Vec<Extent> = any.iter().filter(|x| attrs.contains(&&self.plan.axes[x.axis].name)).cloned().collect();
+            let moved = regrouped(self.plan, op.attrs(), &made);
+            if !moved.is_empty() {
+                let help = match op.attrs() {
+                    [Attr::Unflatten { to, .. }] => {
+                        let (first, n) = to.iter().find(|(_, n)| *n > 1).unwrap_or(&to[0]);
+                        format!("use a number of parts that divides the {n} cells of {first}, or divide another axis")
+                    }
+                    [Attr::Flatten { from, .. }] => format!("divide {} instead, or use a number of parts that needs no padding", from[0]),
+                    _ => String::new(),
+                };
+                return self.fail_divided(w.site, at(format!("the placement does not fit {name}: {needs}")), &help, &moved);
+            }
             let help = if !whole.is_empty() { "divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it" } else { "" };
             // without such an axis, the operands do not fit each other
             let axes = if whole.is_empty() { any } else { whole };
@@ -386,6 +427,13 @@ impl<'a> Divider<'a> {
         }
         let results = match done.expected.take() {
             Some(Expected::Exact(first)) => [first].into_iter().chain(done.more),
+            Some(Expected::Regrouped { state, read, made: new }) => match state.regrouped(&read, &new, &|d| self.plan.count(d)) {
+                Ok(first) => [first].into_iter().chain(done.more),
+                Err(e) => {
+                    let axes = regrouped(self.plan, &attrs, &made);
+                    return self.fail_divided(w.site, at(format!("the placement does not fit {name}: {e}")), &e.help(), &axes);
+                }
+            },
             Some(Expected::Outside(what)) => return self.fail(w.site, at(format!("not supported yet: {what}, for which the IR has no rule")), ""),
             _ => return self.fail(w.site, at(format!("not supported yet: {name} does not say what its result is")), ""),
         };
@@ -398,6 +446,13 @@ impl<'a> Divider<'a> {
             let (a, from) = (self.plan.axes[a].name.clone(), w.body.values[reads[k]].name.clone());
             let message = format!("{name} would add up the cells that padding adds to {a}, and nothing says that they are still 0 in {from}");
             return self.fail_divided(w.site, at(message), &format!("divide {a} into pieces of equal size, or divide another axis"), &axes);
+        }
+        for (v, to) in reads.iter().zip(&made) {
+            if let Some((x, least)) = self.too_long(&w.body.values[*v].shape, to) {
+                let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.map_or(0, |p| p.to));
+                let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", w.body.values[*v].name);
+                return self.fail_divided(w.site, at(message), &format!("divide {a} into pieces of equal size, or divide another axis"), &[x]);
+            }
         }
         for (v, to) in reads.iter_mut().zip(&made) {
             *v = self.padded(w, *v, to);
@@ -473,7 +528,9 @@ impl<'a> Divider<'a> {
     fn zero(&self, op: &Op, made: &[Shape], meaning: Meaning, axis: AxisId) -> bool {
         let name = &self.plan.axes[axis].name;
         let of = |k: usize| {
-            let x = made[k].axes.iter().find(|x| matches!(self.fate(op, k, x.axis), Some(Fate::Stays(to)) if to == *name))?;
+            // several axes can become one, and only one of them has padding
+            let stays = made[k].axes.iter().filter(|x| matches!(self.fate(op, k, x.axis), Some(Fate::Stays(to)) if to == *name));
+            let x = stays.max_by_key(|x| x.padded.is_some())?;
             Some(x.padded.is_some_and(|p| p.zero))
         };
         match meaning {
@@ -482,6 +539,17 @@ impl<'a> Divider<'a> {
             Meaning::Moved => of(0) == Some(true),
             Meaning::Any => false,
         }
+    }
+
+    /// An axis that would be padded from `now` to `to`, but to more cells than the smallest number that can be divided (L3), and that number.
+    /// `flatten` can make such an axis: 4 heads of 2 cells over 3 devices are 6 heads with padding, so 12 cells and not 9.
+    fn too_long(&self, now: &Shape, to: &Shape) -> Option<(Extent, usize)> {
+        now.paddings(to).iter().find_map(|(a, _)| {
+            let x = to.axis(*a)?;
+            let pieces: usize = x.digits.iter().map(|d| self.plan.digits[*d].count).product();
+            let least = self.plan.axes[*a].size?.next_multiple_of(pieces);
+            (x.padded?.to != least).then(|| (x.clone(), least))
+        })
     }
 
     /// The value with the padding of `to`: itself if it has that already.

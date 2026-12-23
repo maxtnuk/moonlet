@@ -218,6 +218,9 @@ fn put_ids(c: &Case, ids: [f64; 12]) {
     npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec()), &Format::f64()).unwrap();
 }
 
+/// An axis is taken apart, and two that are not neighbours are put together.
+const REGROUP: &str = "f(x : {t:3, h:12}):\n  y = unflatten(x, h -> a:2, b:3, c)\n  return flatten(y, a, c -> d)\n";
+
 fn compiled(name: &str, model: &str, lines: &str) -> Case {
     let dir = folder(&format!("build-model-{name}"));
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
@@ -240,6 +243,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         case("ids", IDS),
         case("padded", PADDED),
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
+        compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
     ];
     cases[2..4].iter().for_each(|c| put_ids(c, ROWS));
@@ -251,7 +255,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "lookup", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "lookup", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

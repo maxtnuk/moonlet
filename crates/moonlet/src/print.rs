@@ -177,6 +177,14 @@ impl Display for Attr {
                 list(f, &hops.iter().map(|h| h.to).collect::<Vec<_>>(), "·")
             }
             Attr::Resize { from, to } => write!(f, "{from}→{to}"),
+            Attr::Unflatten { from, to } => {
+                write!(f, "{from}→")?;
+                list(f, &to.iter().map(|(name, size)| format!("{name}:{size}")).collect::<Vec<_>>(), ",")
+            }
+            Attr::Flatten { from, to } => {
+                list(f, from, ",")?;
+                write!(f, "→{to}")
+            }
             Attr::Renaming { from, to, range: None } => write!(f, "{from}→{to}"),
             Attr::Renaming { from, to, range: Some(Range::UpTo(b)) } => write!(f, "{{{from} → {to}:{from} ≤ {b}}}"),
             Attr::Renaming { from, to, range: Some(Range::Where(cs)) } => {

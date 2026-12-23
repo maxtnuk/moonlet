@@ -60,7 +60,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
     let level = Name::new("part").expect("a name");
     let alone = Machine::new(vec![(level.clone(), 1)], vec![])?;
     let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
-    let undivided = results(op, &types)?.map_err(|why| format!("the rules do not allow the undivided inputs: {why}"))?;
+    let undivided = results(op, &types, 1)?.map_err(|why| format!("the rules do not allow the undivided inputs: {why}"))?;
     let want = compute(op, inputs, &types, &undivided, &alone, 0, backend)?;
 
     let mut axes: Vec<(&Name, usize)> = vec![];
@@ -89,7 +89,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
                 *x = extended(x, ty)?;
             }
             let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
-            let outcome = match results(&op, &types)? {
+            let outcome = match results(&op, &types, devices)? {
                 Err(why) => Outcome::Refused(why),
                 Ok(outs) => {
                     let to = padded.map(|to| format!("padded to {to} and ")).unwrap_or_default();
@@ -109,14 +109,18 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
     Ok(tried)
 }
 
-/// The types of the results. The inner error says which condition of the rules is broken.
-fn results(op: &Op, inputs: &[Type]) -> Result<Result<Vec<Type>, String>, String> {
+/// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
+fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>, String>, String> {
     let t = transfer(op, &inputs.iter().collect::<Vec<_>>());
     if let Some(b) = t.broken.into_iter().next() {
         return Ok(Err(b.detail));
     }
     let first = match t.expected {
         Some(Expected::Exact(s) | Expected::Pad { state: s, .. }) => s,
+        Some(Expected::Regrouped { state, read, made }) => match state.regrouped(&read, &made, &|_| Some(devices)) {
+            Ok(s) => s,
+            Err(e) => return Ok(Err(e.to_string())),
+        },
         _ => return Err(format!("there are no rules for {op}")),
     };
     let ty = |s: State| {
