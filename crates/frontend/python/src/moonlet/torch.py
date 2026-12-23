@@ -11,7 +11,8 @@
 
 Then `moonlet follow system.moonlet logs` says whether every rank did what the system says.
 
-Only names, shapes, element types and which tensor is which are written, and no cells. A line is written at once, so a rank that hangs has a
+Only names, shapes, element types and which tensor is which are written, and no cells. `Log("logs", cells=True)` also writes the inputs as
+NumPy files, and `moonlet follow … --inputs <folder>` compares them with the files of the whole inputs. A line is written at once, so a rank that hangs has a
 log too. What is not seen: other threads, what a compiled function does inside, and other libraries that write to the memory of a tensor. After
 `numpy()` nothing is assumed about its cells any more, but only if that was called on it while the log was open.
 
@@ -25,6 +26,7 @@ This module needs PyTorch, which the rest of the package does not. A log has one
 `%2` is a tensor, with its element type, shape and memory where these are new; `!%2` is written to.
 """
 
+import ctypes
 import os
 import sys
 from collections.abc import Iterable, Sequence
@@ -36,7 +38,7 @@ try:
     import torch
     import torch.distributed as dist
     from torch.multiprocessing.reductions import StorageWeakRef
-    from torch.utils._python_dispatch import TorchDispatchMode
+    from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
     from torch.utils.weak import WeakIdKeyDictionary
 except ModuleNotFoundError as e:
     raise ModuleNotFoundError("moonlet.torch needs PyTorch: pip install torch", name=e.name) from e
@@ -67,14 +69,30 @@ def _check_version(version: str) -> None:
 _check_version(torch.__version__)
 
 
+def _save(path: Path, t: torch.Tensor) -> None:
+    """As a file of NumPy, which may not be installed, and does not know bfloat16."""
+    if t.dtype == torch.bfloat16:
+        t = t.float()
+    kinds = {torch.float64: "<f8", torch.float32: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
+    if t.dtype not in kinds:
+        raise TypeError(f"the cells of a tensor of the type {t.dtype} cannot be written")
+    # the comma makes a tuple of one size
+    head = f"{{'descr': '{kinds[t.dtype]}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
+    head += b" " * (63 - (10 + len(head)) % 64) + b"\n"
+    cells = ctypes.string_at(torch._C.TensorBase.data_ptr(t), t.nbytes) if t.numel() else b""
+    path.write_bytes(b"\x93NUMPY\x01\x00" + len(head).to_bytes(2, "little") + head + cells)
+
+
 class Log(TorchDispatchMode):
     """Writes the log of this rank to a folder, which all ranks can share. The process group must be there, if there is one."""
 
     _open: Log | None = None
 
-    def __init__(self, folder: str | os.PathLike[str]) -> None:
+    def __init__(self, folder: str | os.PathLike[str], cells: bool = False) -> None:
         super().__init__()
         self._path = Path(folder)
+        self._cells = cells
+        self._rank = 0
         self._file: TextIO | None = None
         # weak, so that nothing lives longer because of the log. A tensor that is made later never gets the number of one that is gone
         self._numbers = WeakIdKeyDictionary()
@@ -94,6 +112,9 @@ class Log(TorchDispatchMode):
         """
         at = "" if start is None else f" at [{','.join(str(int(s)) for s in start)}]"
         self._write(f"input {name} {self._tensor(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
+        if self._cells:
+            with _disable_current_modes():
+                _save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
 
     def result(self, tensor: torch.Tensor) -> None:
         """Say that `tensor` is what the system returns, or the piece of it that this rank has."""
@@ -103,6 +124,7 @@ class Log(TorchDispatchMode):
         if Log._open is not None:
             raise RuntimeError("another log is open in this process")
         rank, ranks = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
+        self._rank = rank
         self._path.mkdir(parents=True, exist_ok=True)
         self._file = open(self._path / f"rank{rank}.log", "w", encoding="utf-8")
         self._write(f"moonlet log 1\ntorch {torch.__version__}\nrank {rank} of {ranks}")

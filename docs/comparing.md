@@ -104,7 +104,7 @@ different
 
 - **`different`** comes with the ranks and the line of the Python file. It means that a rank does something that the IR does not say: another value, piece, group or reduction, a result used before `wait()`, or ranks that wait for each other. The numbers can be right by chance.
 - **`unclear`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know. The exit code is 0 only for `matches`.
-- **It does not see** cells that were wrong before the log began, or a kernel that computes something wrong. The log has names, shapes and the order of what happened, and no cells.
+- **It does not see** a kernel that computes something wrong, because the log has names, shapes and the order of what happened, and no cells. With `Log(…, cells=True)` and `--inputs <folder>`, the cells of the inputs are compared too, which finds weights that were cut or rounded in another way.
 
 It knows few operations so far ([list](../crates/compiler/follow/README.md)), and works with PyTorch 2.14 to 2.16. The [tools reference](tools-reference.md#following-a-run) describes the log.
 

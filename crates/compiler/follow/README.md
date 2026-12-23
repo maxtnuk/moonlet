@@ -44,7 +44,7 @@ assert_eq!(found[0].to_string(), "rank 1: the result is not y: the pieces of x a
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same.
 - **`Unclear`** is the answer whenever something is not understood. These are: matrix products, `add`, `mul`, `div`, `silu`, `softmax`, `topk`, `cat`, conversions, views, `all_reduce` and `all_gather`. Of the system, those with padding, sizes that are known only later, or other communication are refused.
 
-Not seen: cells of an input that were wrong before the log began; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
+Not seen: cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
 
 ## Tests
 

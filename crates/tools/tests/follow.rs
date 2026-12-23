@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use moonlet_runtime::{npy, Format, Tensor};
 use std::path::Path;
 use test_case::test_case;
 
@@ -21,4 +22,39 @@ fn example(name: &str) -> String {
 fn answers(system: &str, logs: &str, code: i32, first: &str, says: &str) {
     let (c, out, err) = moonlet(&["follow", &example(system), &example(logs)]);
     assert!(c == code && out.starts_with(first) && (out.clone() + &err).contains(says), "{c} {out} {err}");
+}
+
+/// The logs of the right run, with the cells of every rank from the whole inputs, of which one is changed.
+fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
+    let to = folder(name);
+    let (x, w) = (whole("x", &[8, 4]), whole("W", &[4, 16]));
+    for rank in 0..2 {
+        std::fs::copy(example(&format!("examples/followed/right/rank{rank}.log")), to.join(format!("rank{rank}.log"))).unwrap();
+        let mine = 2 * rank..2 * rank + 2;
+        for (input, piece) in [("x", x.block(&[0..8, mine.clone()])), ("W", w.block(&[mine.clone(), 0..16]))] {
+            let (mut piece, file) = (piece, format!("rank{rank}.{input}.npy"));
+            if let Some((_, cell)) = change.filter(|(f, _)| *f == file) {
+                piece.data_mut()[cell] = 0.5;
+            }
+            npy::write(&to.join(file), &piece, &Format::standard("f64")).unwrap();
+        }
+    }
+    to.display().to_string()
+}
+
+fn whole(name: &str, shape: &[usize]) -> Tensor {
+    npy::read(&Path::new(&example("examples/matmul-2-chips.inputs")).join(format!("{name}.npy")), shape, &Format::standard("f64")).unwrap()
+}
+
+#[test_case("follow-cells", None, 0, "matches\n"; "the cells of the files")]
+#[test_case("follow-one-cell", Some(("rank1.W.npy", 19)), 1, "different\n  rank 1: 1 of 32 cells of W are not those of "; "another cell")]
+fn cells(name: &str, change: Option<(&str, usize)>, code: i32, first: &str) {
+    let (c, out, err) = moonlet(&["follow", &example(SYSTEM), &with_cells(name, change), "--inputs", &example("examples/matmul-2-chips.inputs")]);
+    assert!(c == code && out.starts_with(first) && (code == 0 || out.contains("at [hidden 3, ffn 3] 0.5 and not ")), "{c} {out} {err}");
+}
+
+#[test]
+fn cells_that_were_not_written() {
+    let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &example("examples/followed/right"), "--inputs", &example("examples/matmul-2-chips.inputs")]);
+    assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of x. Log(folder, cells=True) does that\n"), "{out}");
 }

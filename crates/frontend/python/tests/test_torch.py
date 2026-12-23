@@ -1,5 +1,6 @@
 """`moonlet.torch`. What is logged is compared with systems by the crate moonlet-follow. Without PyTorch, only what is said then is tested."""
 
+import struct
 import subprocess
 import sys
 
@@ -103,3 +104,26 @@ def test_a_run(name):
     values, logs = run(name)
     assert (values, len(logs)) == ("right", CASES[name][1])
     assert all("waited 0\n" in text or "_wrap_tensor_autograd" in text for text in logs)
+
+
+@with_torch
+@pytest.mark.parametrize(
+    ("dtype", "kind", "code"), [("float64", "<f8", "d"), ("bfloat16", "<f4", "f"), ("float16", "<f2", "e"), ("int32", "<i4", "i")]
+)
+def test_cells(tmp_path, dtype, kind, code):
+    a = torch.arange(6, dtype=getattr(torch, dtype)).view(2, 3)
+    with log.Log(tmp_path, cells=True) as out:
+        out.input("a", a.t())
+    file = (tmp_path / "rank0.a.npy").read_bytes()
+    start = 10 + int.from_bytes(file[8:10], "little")
+    assert (file[:8], start % 64, file[start - 1 : start]) == (b"\x93NUMPY\x01\x00", 0, b"\n")
+    assert eval(file[10:start]) == {"descr": kind, "fortran_order": False, "shape": (3, 2)}
+    assert struct.unpack(f"<6{code}", file[start:]) == (0, 3, 1, 4, 2, 5)
+    # reading the cells is not in the log
+    assert len(lines(tmp_path)) == 3
+
+
+@with_torch
+def test_cells_that_cannot_be_written(tmp_path):
+    with log.Log(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.bool cannot be written"):
+        out.input("a", torch.ones(2, dtype=torch.bool))
