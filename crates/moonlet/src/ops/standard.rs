@@ -1,7 +1,8 @@
 //! The compute instructions that are always there.
 
+use super::for_tools::MOVED;
 use super::rules::append;
-use super::{regroup, Attr, AttrKind, Elems, Fate, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
+use super::{regroup, Attr, AttrKind, Elems, Fate, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
 use crate::types::{Axis, Name, Size, Type};
 use crate::dtype::{DTypes, Precision};
 use crate::parse::Signs;
@@ -18,20 +19,34 @@ fn read(text: &str) -> OpDef {
 /// What a line of `standard.ops` cannot say. Nothing here is about how an axis can be split.
 fn with_the_rest(d: OpDef) -> OpDef {
     match d.name() {
-        "matmul" => OpDef { partial: PartialInputs::Multiplied, muls: Muls::PerCombination, ..d },
-        "mul" => OpDef { partial: PartialInputs::Multiplied, muls: Muls::PerCellWritten, ..d },
-        "add" => OpDef { partial: PartialInputs::Added, muls: Muls::None, ..d },
-        "rmsnorm" => d.with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
-        "rotate_half" => OpDef { also: Some(even), muls: Muls::None, ..d }.with_exact(),
-        "convert" => OpDef { elems: Elems::Written, muls: Muls::None, ..d }.with_cells_of(0),
-        "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, muls: Muls::None, ..d }.with_exact().with_cells_of(0),
+        "matmul" | "mul" => OpDef { partial: PartialInputs::Multiplied, ..d },
+        "add" => OpDef { partial: PartialInputs::Added, ..d },
+        "rotate_half" => OpDef { also: Some(even), ..d },
+        "convert" => OpDef { elems: Elems::Written, ..d },
+        "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..d },
         _ => d,
     }
 }
 
+/// What only tools ask. An instruction that is not here does divisions, roots or exponentials.
+fn for_tools(name: &str) -> ForTools {
+    let computed = |muls| ForTools { muls, ..ForTools::default() };
+    match name {
+        "matmul" => computed(Muls::PerCombination),
+        "mul" => computed(Muls::PerCellWritten),
+        "sumsq" => computed(Muls::PerCellRead),
+        "add" => computed(Muls::None),
+        "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }), ..ForTools::default() },
+        "rotate_half" | "lookup" => ForTools { exact: true, ..computed(Muls::None) },
+        "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
+        "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
+        _ => ForTools::default(),
+    }
+}
+
 /// One with a rule in code. `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
-fn def(text: &str, broken: (Rule, Rule), muls: Muls) -> OpDef {
-    OpDef { broken, muls, ..read(text) }
+fn def(text: &str, broken: (Rule, Rule)) -> OpDef {
+    OpDef { broken, ..read(text) }
 }
 
 /// Adds an attribute that the text of a definition cannot say.
@@ -43,23 +58,21 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 pub(super) fn all() -> Vec<OpDef> {
     use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, SS1, SS2, TR1, TR2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
-    // no number changes, only its place
-    let moved = |d: OpDef| d.with_exact().with_cells_of(0);
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     let coded = vec![
         // the rules say the same, but it is wrong to use this if the axis is not split
-        def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
-        def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
-        moved(elems(def("copy x{*} → {*}", (ME2, ME2), Muls::None).with_code(copy), Elems::Kept)),
-        moved(elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept)),
-        moved(elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped)),
-        moved(elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped)),
-        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)).with_exact(),
-        moved(elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept)),
-        moved(elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept)),
+        def("sumsq x{*, over} → {*} sum over", (SS1, SS2)).with_code(sumsq),
+        def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
+        elems(def("copy x{*} → {*}", (ME2, ME2)).with_code(copy), Elems::Kept),
+        elems(and(def("rename x{*} → {*}", (RN1, RN2)), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
+        elems(and(def("unflatten x{*} → {*}", (UF1, UF2)), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
+        elems(and(def("flatten x{*} → {*}", (FL1, FL2)), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
+        elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
+        elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim).with_fate(trimmed), Elems::Kept),
     ];
     let by_axis_rules = BY_AXIS_RULES.lines().map(|l| with_the_rest(read(l.strip_prefix("op ").expect("a line of standard.ops begins with op"))));
-    by_axis_rules.chain(coded).collect()
+    by_axis_rules.chain(coded).map(|d| (for_tools(d.name()), d)).map(|(t, d)| d.with(t)).collect()
 }
 
 /// An axis that is split or padded breaks OP1, so its size does not matter here.

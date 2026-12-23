@@ -38,11 +38,11 @@ const ROUNDINGS: f64 = 8.0;
 impl Rounding {
     /// The element type with the fewest digits decides, of all that is computed in the two systems. If nothing else is asked for,
     /// the tolerance leaves the same part of its digits as [`TOLERANCE`] does of the 53 of `f64`: 3e-5 for `f32`, 0.8 % for `f16`, 3 %
-    /// for `bf16`. Whole numbers have to be equal. An instruction that rounds nothing ([`exact`](moonlet::ops::Instruction::exact))
+    /// for `bf16`. Whole numbers have to be equal. An instruction that rounds nothing ([`exact`](moonlet::ops::ForTools::exact))
     /// does not count, whatever type it moves.
     fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
         let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| d.program.instrs());
-        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !i.op.def().exact());
+        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !i.op.def().for_tools().exact);
         let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
             Precision::Digits(n) => Some(n.min(DOUBLE)),
             Precision::Whole => None,

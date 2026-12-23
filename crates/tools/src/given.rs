@@ -29,7 +29,7 @@ pub struct Given {
 /// tables, that of the smallest one: a smaller number is a row of all of them.
 ///
 /// An input can be padded, renamed, converted, gathered and sent on the way
-/// ([`cells_of`](moonlet::ops::Instruction::cells_of)). If anything else is computed from it, the numbers that arrive
+/// ([`cells_of`](moonlet::ops::ForTools::cells_of)). If anything else is computed from it, the numbers that arrive
 /// at the `lookup` are not those of the input, and nothing is known about them here.
 fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, usize> {
     // the same line is in the programs of several devices, and says the same in all of them
@@ -94,7 +94,7 @@ impl<'a> Origins<'a> {
                 loops.pop();
                 return;
             }
-            _ => match i.op.def().cells_of().and_then(|k| i.op.operands().get(k)) {
+            _ => match i.op.def().for_tools().cells_of.and_then(|k| i.op.operands().get(k)) {
                 Some(x) => Origin::Value(here(&x.value)),
                 None => return,
             },

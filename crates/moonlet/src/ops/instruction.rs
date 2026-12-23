@@ -1,6 +1,6 @@
 //! What an instruction answers about itself. All other code knows instructions only through these traits.
 
-use super::{keep, Op, OpDef};
+use super::{keep, ForTools, Op, OpDef};
 use crate::error::DefinitionError;
 use crate::rule::Rule;
 use crate::types::{BinaryName, Carry, Coord, Digit, Hop, Name, Rounds, Type, ValueName};
@@ -42,45 +42,10 @@ pub trait Instruction: Send + Sync {
         None
     }
 
-    /// Whether no number of the result is rounded, given what is read: they are only moved, picked or negated. Without another
-    /// answer they are computed. [`Kind::Load`], `Send`, `Move` and `Loop` say what they do, so nobody asks them.
-    ///
-    /// This is about digits: `moonlet compare` leaves room for the rounding of every element type that something is computed in. It is not
-    /// the same as [`cells_of`](Instruction::cells_of): `rotate_half` rounds nothing but changes signs, and `convert` keeps the
-    /// cells but rounds them.
-    fn exact(&self) -> bool {
-        false
+    /// What tools want to know besides. The verifier does not ask.
+    fn for_tools(&self) -> ForTools {
+        ForTools::default()
     }
-
-    /// The operand (counted from 0) whose cells the result has, maybe in other places, fewer of them, converted, or with padding,
-    /// if nothing else decides what is in them. `None` if they are computed, or if another operand has a say, as the ids of a `lookup`.
-    ///
-    /// This is about origin: numbers of rows that arrive here are still those of that operand. As for [`exact`](Instruction::exact),
-    /// `load`, `send`, `move` and `loop` are not asked.
-    fn cells_of(&self) -> Option<usize> {
-        None
-    }
-
-    /// How to compute the same if the axis that it needs whole is split. `None` if that is not possible, or not known.
-    fn in_parts(&self) -> Option<InParts> {
-        None
-    }
-}
-
-/// Two instructions that take the place of one whose axis is split: every device sums up something of its own piece, the partial
-/// sums are reduced, and with the sum every device computes its piece of the result.
-///
-/// `y = rmsnorm x over=a eps=e` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a n=<size of a> eps=e`.
-/// So the first attribute is the axis. `sum` reads the same and has only that attribute. `apply` also reads the sum, and has the
-/// axis, its actual size, and then the other attributes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InParts {
-    pub sum: &'static str,
-    pub apply: &'static str,
-    /// What the name of the sum ends in: `ss` for `y.ss`.
-    pub suffix: &'static str,
-    /// Cells that are 0, such as those that padding adds, add nothing to the sum and are 0 in the result.
-    pub zeros: bool,
 }
 
 /// Who does the work of a line. Tools distinguish these six, and nothing else about an instruction.
@@ -109,11 +74,6 @@ pub trait Local: Send + Sync {
     /// What becomes of an axis of an operand (counted from 0). There is no default: forgetting that an axis is summed would hide
     /// wrong padding values (PD4).
     fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate;
-
-    /// How many multiplications there are, for estimates of time.
-    fn muls(&self) -> Muls {
-        Muls::Unknown
-    }
 }
 
 /// What only instructions that several devices do together answer. What the devices send to each other is not said here but
@@ -161,21 +121,6 @@ pub enum Fate {
     Dropped,
     /// They are still there, under this name.
     Stays(Name),
-}
-
-/// How many multiplications the instruction does, for estimates of time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Muls {
-    /// It also does something else, such as divisions, so a number would not describe it.
-    #[default]
-    Unknown,
-    None,
-    /// One for every cell read.
-    PerCellRead,
-    /// One for every cell of the result.
-    PerCellWritten,
-    /// One for every combination of the axes of all inputs.
-    PerCombination,
 }
 
 /// How a line is written: `<name> <operands> <attributes>`. Reading, printing and comparing need nothing else.

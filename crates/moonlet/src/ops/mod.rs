@@ -36,6 +36,7 @@
 
 mod collective;
 mod def;
+mod for_tools;
 mod instruction;
 mod regroup;
 mod rules;
@@ -43,7 +44,8 @@ mod standard;
 mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
-pub use instruction::{AttrKind, Collective, Def, Fate, InParts, Instruction, Kind, Local, Muls, Party, Syntax};
+pub use for_tools::{ForTools, InParts, Muls};
+pub use instruction::{AttrKind, Collective, Def, Fate, Instruction, Kind, Local, Party, Syntax};
 pub use regroup::{runs, NoRun};
 pub(crate) use def::{Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
