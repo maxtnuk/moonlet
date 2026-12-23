@@ -443,3 +443,25 @@ program
   bus:ar1: all_reduce mlp.p group=core op=sum order=[0 1] → mlp : {tok:8, hidden:8} f32 ^core @board:1  after(core:m2)
   core:e2: add mlp[tok, hidden], x.1[tok, hidden] → y : {tok:8, hidden:8} f32 ^core @board:1  after(bus:ar1, cable:sd2)
   return y
+=== padded
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^
+  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)
+  chip:s1: softmax x.s[tok/chip, h] over=h → p : {tok:5▹6/chip, h:4} f32  after(chip:pd1)
+  nvswitch:ag1: all_gather p group=chip axis=tok order=[0 1] → p.g : {tok:5▹6, h:4} f32 ^  after(chip:s1)
+  chip:tr1: trim p.g axis=tok → y : {tok:5, h:4} f32 ^  after(nvswitch:ag1)
+  return y
+=== padded-piece
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:5, h:4} f32 ^
+  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip, h:4} f32  after(chip:ld1)
+  chip:s1: softmax x.s[tok/chip, h] over=h → y : {tok:5▹6/chip, h:4} f32  after(chip:pd1)
+  return y

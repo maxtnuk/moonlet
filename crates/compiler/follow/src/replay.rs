@@ -48,6 +48,8 @@ pub(crate) struct Open {
     pub(crate) name: String,
     pub(crate) node: usize,
     pub(crate) want: Piece,
+    /// The cells of it along each dimension that are no padding. A run can have only these.
+    pub(crate) kept: Vec<usize>,
 }
 
 impl Node {
@@ -169,8 +171,11 @@ impl Replay<'_> {
         let (Some(run), Some(want)) = (self.of(o.node), self.filled.piece(&o.want)) else { return Verdict::Unknown };
         // dimensions of one cell say nothing
         let long = |c: &Cells| c.shape.iter().copied().filter(|n| *n > 1).collect::<Vec<_>>();
-        if long(&run) != long(&want) {
-            return Verdict::Unknown;
+        let short = || Cells::new(&o.kept, |i| want.at(&i));
+        let Some(want) = [Some(want.clone()), short()].into_iter().flatten().find(|w| long(&run) == long(w)) else { return Verdict::Unknown };
+        if o.kept.contains(&0) && run.cells.iter().all(|c| *c == (0.0, 0.0)) {
+            // this rank has nothing but padding
+            return Verdict::Equal;
         }
         let top = most(&run.cells).max(most(&want.cells));
         let far = |k: &usize| (run.cells[*k].0 - want.cells[*k].0).abs();
@@ -373,6 +378,16 @@ fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) ->
         "copy" if arg("self").tensor()?.dtype == arg("src").tensor()?.dtype => {
             let x = read("src")?;
             Cells::new(shape, |i| x.at(&i))
+        }
+        "constant_pad_nd" => {
+            let (x, Arg::List(pads), Arg::Number(value)) = (read("self")?, arg("pad"), arg("value")) else { return None };
+            // before and after, the last dimension first
+            let mut before = vec![0; shape.len()];
+            for (d, k) in pads.iter().step_by(2).enumerate() {
+                before[shape.len().checked_sub(d + 1)?] = k.whole()?;
+            }
+            let there = |i: &[usize]| i.iter().zip(&before).zip(&x.shape).map(|((i, b), n)| usize::try_from(*i as i64 - b).ok().filter(|k| k < n)).collect::<Option<Vec<_>>>();
+            Cells::new(shape, |i| there(&i).map_or((*value, rounded(*value, digit)), |i| x.at(&i)))
         }
         "embedding" => taken(&read("weight")?, 0, &read("indices")?, budget),
         "index_select" => taken(&read("self")?, dim(&read("self")?)?, &read("index")?, budget),

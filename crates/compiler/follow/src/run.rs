@@ -3,7 +3,7 @@
 use crate::compute::{Computer, elem, is_whole, joined, Known, Lost, Made, only_shapes, only_views, Step};
 use crate::count::{all_is_shown, counted, Sent};
 use crate::fit::{order, Said};
-use crate::ir::{Exchange, Moves, Program};
+use crate::ir::{full, is_padded, Exchange, Moves, Program};
 use crate::linear::Reader;
 use crate::names::unpaired;
 use crate::number::Compared;
@@ -13,6 +13,7 @@ use crate::point::look_equal;
 use crate::replay::{compared, Node, Open, Verdict};
 use crate::views::{Path, Views};
 use crate::{Answer, Error, Finding};
+use moonlet::Type;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -466,8 +467,12 @@ impl<'a> Run<'a> {
         if calls.iter().any(|c| kind(of(c)) != kind(first)) {
             let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {} at {}", c.0, self.describe(of(c)), of(c).call.place)).collect();
             let text = format!("calls that do not fit met, number {} of group {}: {}", first.number, first.group.name, each.join(", "));
-            ranks.iter().for_each(|r| self.say(true, *r, "", text.clone()));
-            return self.finish(calls, |place, _| Err(told(place)));
+            // a list with a place for each piece can have places of several sizes. NCCL does this, and gloo fails
+            let shapes = |all: &[Rc<Tensor>]| all.iter().map(|t| (t.shape.clone(), t.dtype.clone())).collect::<Vec<_>>();
+            let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
+            let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
+            ranks.iter().for_each(|r| self.say(!uneven, *r, "", text.clone()));
+            return self.finish(calls, |place, _| Err(Lost { sure: !uneven, ..told(place) }));
         }
         let Some(moves) = first.moves else {
             // it moves nothing, and every rank waits for all others in the same place
@@ -579,6 +584,8 @@ impl<'a> Run<'a> {
             Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the system", x.line, x.reads)),
             Some(_) => None,
         };
+        // pieces of an axis that is padded are cut in another way if the run does not pad it
+        let padded = line.is_some_and(|(_, x)| x.padded);
         if let Some((k, _)) = line {
             for (r, call) in calls {
                 self.ranks[*r].done.insert(*k);
@@ -586,7 +593,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none(), *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded, *r, place, text.clone()));
         }
     }
 
@@ -644,19 +651,33 @@ impl<'a> Run<'a> {
             return Ok(());
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
-        let want = self.program.piece(*id, ty, r)?;
+        let (want, kept) = (self.program.piece(*id, ty, r)?, self.program.kept(ty, r)?);
+        let padded = is_padded(ty);
+        // where the axis is not divided, the value can be there without the padding
+        let bare = Piece { dims: ty.axes.iter().zip(&kept).map(|(a, n)| full(a.name.as_str(), *n)).collect(), ..want.clone() };
+        let cells = |shape: &[usize]| shape.iter().product::<usize>();
         let node = self.node_of(r, t);
+        let sizes = |ty: &Type| Ok([cells(&self.program.kept(ty, r)?), cells(&self.program.machine.local_shape(ty)?)]);
+        let sizes = all.iter().map(|(_, _, ty)| sizes(ty)).collect::<Result<Vec<_>, Error>>()?;
         let open = |run: &mut Self| match node {
-            Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone() }),
+            Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone(), kept: kept.clone() }),
             None => run.unclear = true,
         };
         match known {
+            // the names of several results can be in another order
+            Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
+                self.say(true, r, place, format!("the result has {} cells, and {name} has {} in the system", cells(&t.shape), cells(&kept)));
+            }
             Err(e) if e.told => open(self),
             Err(e) => {
                 open(self);
                 self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place)));
             }
-            Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&want)) => {}
+            Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
+            Ok(_) if padded => {
+                open(self);
+                self.say_of_value(false, r, place, format!("the result {name} is padded in the system, {ty}, so only its cells are compared"));
+            }
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
@@ -988,6 +1009,60 @@ program
         let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:6/chip, o:2}} {ty}\n  chip:m1: matmul x[h/chip], w[h/chip, o] contract=h → y.p : {{o:2}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{o:2}} {ty} ^  after(chip:m1)\n  return y\n");
         let program = super::Program::of(&moonlet::System::parse("f", &text).unwrap(), &moonlet::ops::known()).unwrap();
         super::Run::new(&program, vec![]).sums()
+    }
+
+    /// Two ranks that have `x : {tok:N, h:2}` whole, and return it padded.
+    fn padded(ty: &str, run: [&str; 2]) -> String {
+        let n = if ty.contains("tok:3") { 3 } else { 1 };
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:{n}, h:2}} f32 ^\n  chip:pd1: pad x axis=tok {n}→{} → y : {ty}  after(chip:ld1)\n  return y\n", n + 1);
+        let log = |(k, run): (usize, &str)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[{n},2]&0 at [0,0]\n{run}result %1 @ f.py:2\nfinished\n"));
+        told(&system, &run.into_iter().enumerate().map(log).collect::<Vec<_>>()).split(" @").next().unwrap().to_string()
+    }
+
+    const SAME: &str = "aten::alias(self=%0) -> %1:float32[3,2]&0 @ f.py:1\n";
+    const ZEROS: &str = "aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %1:float32[4,2]&1 @ f.py:1\n";
+
+    #[test_case(SAME => "matches"; "without the padding")]
+    #[test_case(ZEROS => "looks equal"; "with zeros")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the system, for random inputs"; "with something else")]
+    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the system, for random inputs"; "in front")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the system"; "too much")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the system"; "too little")]
+    fn a_result_that_is_padded(run: &str) -> String {
+        let said = padded("{tok:3▹4, h:2} f32 ^", [run, run]);
+        if said.contains("cell") { said.split("; ").next().unwrap().to_string() } else { said.split(':').next().unwrap().to_string() }
+    }
+
+    /// The second rank has nothing but padding.
+    #[test_case("aten::slice(self=%0, dim=0, start=1, end=2, step=1) -> %1:float32[0,2]&0 @ f.py:1\n" => "looks equal"; "no cells")]
+    #[test_case("aten::zeros(size=[1, 2], dtype=none) -> %1:float32[1,2]&1 @ f.py:1\n" => "looks equal"; "zeros")]
+    #[test_case("aten::slice(self=%0, dim=0, start=0, end=1, step=1) -> %1:float32[1,2]&0 @ f.py:1\n" => "different"; "cells of the other one")]
+    fn a_rank_without_cells(second: &str) -> String {
+        padded("{tok:1▹2/chip, h:2} f32", [&SAME.replace("[3,2]", "[1,2]"), second]).split(':').next().unwrap().to_string()
+    }
+
+    /// The first two ranks have the only token, each with half of its cells, and the others have none. The piece of the system is one of two.
+    #[test]
+    fn a_gather_of_padded_pieces() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:1, h:4} f32 ^\n  chip:pd1: pad x axis=tok 1→2 → x.s : {tok:1▹2/node, h:4} f32 ^chip  after(chip:ld1)\n  chip:e1: silu x.s[tok/node, h/chip] → a : {tok:1▹2/node, h:4/chip} f32  after(chip:pd1)\n  nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → y : {tok:1▹2/node, h:4} f32 ^chip  after(chip:e1)\n  return y\n";
+        let log = |k: usize| {
+            let (n, h, group) = (1 - k / 2, k % 2 * 2, ["a [0,1]", "b [2,3]"][k / 2]);
+            (format!("{k}"), format!("moonlet log 1\nrank {k} of 4\ninput x %0:float32[1,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start=0, end={n}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::slice(self=%1, dim=1, start={h}, end={}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\naten::silu(self=%2) -> %3:float32[{n},2]&3 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%4:float32[{n},2]&4, %5:float32[{n},2]&5]], input_tensors=[%3]) group {group} @ f.py:3\nwaited 0\naten::cat(tensors=[%4, %5], dim=1) -> %6:float32[{n},4]&6 @ f.py:4\nresult %6 @ f.py:4\nfinished\n", h + 2))
+        };
+        let said = told(system, &[0, 1, 2, 3].map(log));
+        assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the system"), "{said}");
+    }
+
+    /// Rank 0 has 3 cells, and rank 1 has 2.
+    #[test_case("[3]", "[2]" => "unclear"; "a place for each size")]
+    #[test_case("[3]", "[3]" => "different"; "places of one size")]
+    fn a_gather_of_several_sizes(a: &str, b: &str) -> String {
+        let system = SYSTEM.replace("tok:8/chip", "tok:5▹6/chip").replace("tok:8}", "tok:5▹6}").replace("load x ← ext → x : {tok:5▹6/chip} f32", "load x ← ext → x : {tok:5} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip} f32  after(chip:ld1)").replace("all_gather x ", "all_gather x.s ").replace("^  after(chip:ld1)", "^  after(chip:pd1)");
+        let log = |k: usize| {
+            let (start, end, n) = (3 * k, if k == 0 { 3 } else { 5 }, 3 - k);
+            (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[5]&0 at [0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2\nwaited 0\naten::cat(tensors=[%2, %3], dim=0) -> %4:float32[5]&4 @ f.py:3\nresult %4 @ f.py:4\nfinished\n"))
+        };
+        told(&system, &[log(0), log(1)]).split(':').next().unwrap().to_string()
     }
 
     #[test]

@@ -308,7 +308,7 @@ impl Table {
         self.cells.at(&own)
     }
 
-    /// The first cells of a piece, as many as `shape` says. It can have more axes than this table.
+    /// The first cells of a piece, as many as `shape` says. It can have more axes than this table, and longer ones: these are padded, with 0.
     pub(crate) fn piece(&self, p: &Piece, shape: &[usize]) -> Option<Cells> {
         let place = |d: &Digit, k: usize| self.axes.iter().position(|(a, _)| *a == d.axis).map(|x| (x, d.inner * k));
         let mut start = vec![0; self.axes.len()];
@@ -322,7 +322,8 @@ impl Table {
                     k /= d.count;
                 }
             }
-            self.cells.at(&own)
+            let there = own.iter().zip(&self.axes).all(|(k, (_, n))| k < n);
+            if there { self.cells.at(&own) } else { (0.0, 0.0) }
         })
     }
 }

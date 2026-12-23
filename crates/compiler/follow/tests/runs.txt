@@ -20433,3 +20433,328 @@ waited 2
 aten::add(self=%10, other=%8, alpha=1) -> %11:float32[8,8]&11 @ torch_runs.py:1497
 result %11 @ torch_runs.py:1498
 finished
+=== padded/right | padded | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/padded first | padded | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %2:float32[6,4]&1 @ torch_runs.py:1528
+aten::slice(self=%2, dim=0, start=0, end=3, step=1) -> %3:float32[3,4]&1 @ torch_runs.py:1528
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[3,4]&2 @ torch_runs.py:1528
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %6:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%7, dim=0, start=0, end=5, step=1) -> %8:float32[5,4]&5 @ torch_runs.py:1535
+result %8 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %9:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %2:float32[6,4]&1 @ torch_runs.py:1528
+aten::slice(self=%2, dim=0, start=3, end=6, step=1) -> %3:float32[3,4]&1 @ torch_runs.py:1528
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[3,4]&2 @ torch_runs.py:1528
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %6:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%5, %6]], input_tensors=[%4], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%5, %6]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %6], dim=0) -> %7:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%7, dim=0, start=0, end=5, step=1) -> %8:float32[5,4]&5 @ torch_runs.py:1535
+result %8 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %9:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/over tok | padded | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=0, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=0, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/backwards | padded | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %4], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%5, %4], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/not trimmed | padded | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+result %6 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %7:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+result %6 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %7:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/trimmed in front | padded | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=1, end=9223372036854775807, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=1, end=9223372036854775807, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded/cells left out | padded | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=2, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=2, end=4, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1526
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1530
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1530
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %4:float32[3,4]&3 @ torch_runs.py:1531
+aten::empty(size=[3, 4], dtype=none, memory_format=none) -> %5:float32[3,4]&4 @ torch_runs.py:1531
+begin 0 c10d::allgather_(output_tensors=[[%4, %5]], input_tensors=[%3], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:1532
+began 0 -> [[[%4, %5]], ?Work]
+waited 0
+aten::cat(tensors=[%4, %5], dim=0) -> %6:float32[6,4]&5 @ torch_runs.py:1533
+aten::slice(self=%6, dim=0, start=0, end=5, step=1) -> %7:float32[5,4]&5 @ torch_runs.py:1535
+result %7 @ torch_runs.py:1536
+aten::_softmax(self=%0, dim=-1, half_to_float=false) -> %8:float32[5,4]&6 @ torch_runs.py:1537
+finished
+=== padded piece/right | padded-piece | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1548
+result %2 @ torch_runs.py:1558
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1548
+result %2 @ torch_runs.py:1558
+finished
+=== padded piece/with zeros | padded-piece | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1548
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1553
+result %3 @ torch_runs.py:1558
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1548
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1553
+result %3 @ torch_runs.py:1558
+finished
+=== padded piece/with other cells | padded-piece | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1548
+aten::constant_pad_nd(self=%1, pad=[0, 0, 0, 0], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1555
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[3,4]&3 @ torch_runs.py:1555
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 0], value=0.0) -> %5:float32[3,4]&4 @ torch_runs.py:1555
+result %4 @ torch_runs.py:1558
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1548
+aten::constant_pad_nd(self=%1, pad=[0, 0, 0, 1], value=0.0) -> %3:float32[3,4]&2 @ torch_runs.py:1555
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[3,4]&3 @ torch_runs.py:1555
+aten::constant_pad_nd(self=%2, pad=[0, 0, 0, 1], value=0.0) -> %5:float32[3,4]&4 @ torch_runs.py:1555
+result %4 @ torch_runs.py:1558
+finished
+=== padded piece/the other piece | padded-piece | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %1:float32[3,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[3,4]&1 @ torch_runs.py:1548
+aten::slice(self=%0, dim=0, start=3, end=9223372036854775807, step=1) -> %3:float32[2,4]&0 @ torch_runs.py:1557
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[2,4]&2 @ torch_runs.py:1557
+result %4 @ torch_runs.py:1558
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+input x %0:float32[5,4]&0 at [0,0]
+aten::slice(self=%0, dim=0, start=3, end=6, step=1) -> %1:float32[2,4]&0 @ torch_runs.py:1547
+aten::_softmax(self=%1, dim=-1, half_to_float=false) -> %2:float32[2,4]&1 @ torch_runs.py:1548
+aten::slice(self=%0, dim=0, start=0, end=3, step=1) -> %3:float32[3,4]&0 @ torch_runs.py:1557
+aten::_softmax(self=%3, dim=-1, half_to_float=false) -> %4:float32[3,4]&2 @ torch_runs.py:1557
+result %4 @ torch_runs.py:1558
+finished
