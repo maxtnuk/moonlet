@@ -1,0 +1,43 @@
+=== rows/right | rows | right
+moonlet log 1
+torch 2.14.0+cu130
+rank 0 of 2
+aten::lift_fresh(self=%0:int64[6]&0) -> %0 @ torch_runs.py:653
+aten::index(self=%1:float32[8,4]&1, indices=[%0]) -> %2:float32[6,4]&2 @ torch_runs.py:654
+input ids %0 at [0]
+input table %3:float32[4,4]&3 at [0,0]
+aten::lt(self=%0, other=0) -> %4:bool[6]&4 @ torch_runs.py:699
+aten::ge(self=%0, other=4) -> %5:bool[6]&5 @ torch_runs.py:699
+aten::bitwise_or(self=%4, other=%5) -> %6:bool[6]&6 @ torch_runs.py:699
+aten::sub(self=%0, other=0, alpha=1) -> %7:int64[6]&7 @ torch_runs.py:700
+aten::lift_fresh(self=%8:int64[]&8, value=0) -> %8 @ torch_runs.py:701
+aten::index_put_(self=!%7, indices=[%6], values=%8, accumulate=false) -> %7 @ torch_runs.py:701
+aten::embedding(weight=%3, indices=%7, padding_idx=-1, scale_grad_by_freq=false, sparse=false) -> %9:float32[6,4]&9 @ torch_runs.py:702
+aten::unsqueeze(self=%6, dim=-1) -> %10:bool[6,1]&6 @ torch_runs.py:703
+aten::masked_fill_(self=!%9, mask=%10, value=0) -> %9 @ torch_runs.py:703
+begin 0 c10d::allreduce_(tensors=[%9], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1) group 0 [0,1] reduce sum @ torch_runs.py:706
+began 0 -> [[%9], ?Work]
+waited 0
+result %9 @ torch_runs.py:707
+finished
+moonlet log 1
+torch 2.14.0+cu130
+rank 1 of 2
+aten::lift_fresh(self=%0:int64[6]&0) -> %0 @ torch_runs.py:653
+aten::index(self=%1:float32[8,4]&1, indices=[%0]) -> %2:float32[6,4]&2 @ torch_runs.py:654
+input ids %0 at [0]
+input table %3:float32[4,4]&3 at [4,0]
+aten::lt(self=%0, other=4) -> %4:bool[6]&4 @ torch_runs.py:699
+aten::ge(self=%0, other=8) -> %5:bool[6]&5 @ torch_runs.py:699
+aten::bitwise_or(self=%4, other=%5) -> %6:bool[6]&6 @ torch_runs.py:699
+aten::sub(self=%0, other=4, alpha=1) -> %7:int64[6]&7 @ torch_runs.py:700
+aten::lift_fresh(self=%8:int64[]&8, value=0) -> %8 @ torch_runs.py:701
+aten::index_put_(self=!%7, indices=[%6], values=%8, accumulate=false) -> %7 @ torch_runs.py:701
+aten::embedding(weight=%3, indices=%7, padding_idx=-1, scale_grad_by_freq=false, sparse=false) -> %9:float32[6,4]&9 @ torch_runs.py:702
+aten::unsqueeze(self=%6, dim=-1) -> %10:bool[6,1]&6 @ torch_runs.py:703
+aten::masked_fill_(self=!%9, mask=%10, value=0) -> %9 @ torch_runs.py:703
+begin 0 c10d::allreduce_(tensors=[%9], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1) group 0 [0,1] reduce sum @ torch_runs.py:706
+began 0 -> [[%9], ?Work]
+waited 0
+result %9 @ torch_runs.py:707
+finished

@@ -55,6 +55,15 @@ fn said(run: &str, system: Option<&str>) -> String {
     }
 }
 
+/// The only one of these programs that PyTorch 2.14 logs in a way that needs a rule: `at[no] = 0` is `index_put_` there. `torch_runs.py` wrote it too.
+#[test]
+fn an_earlier_version_of_pytorch() {
+    let (_, text) = parts(include_str!("torch-2.14.txt")).next().expect("a run");
+    let logs: Vec<String> = text.split(LOG).skip(1).map(|l| format!("{LOG}{l}")).collect();
+    assert!(logs.len() == 2 && logs.iter().all(|l| l.contains("aten::index_put_(")));
+    assert!(matches!(answer(&self::text("rows"), &logs), Ok(Answer::Matches(_))));
+}
+
 fn list(found: &[Finding]) -> String {
     found.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n")
 }

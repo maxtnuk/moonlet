@@ -98,6 +98,19 @@ impl Call {
         self.args.iter().find(|(n, _)| n == name).map_or(&Arg::None, |(_, a)| a)
     }
 
+    /// `x[mask] = 0` is `masked_fill_` from PyTorch 2.16 on, and `index_put_` in 2.14. Of several numbers each goes to another cell, and a mask with
+    /// fewer dimensions counts them from the first one here, and from the last one there.
+    fn renamed(self) -> Call {
+        let (Arg::List(at), Some(value), Some(x)) = (self.arg("indices"), self.arg("values").tensor(), self.arg("self").tensor()) else { return self };
+        let [Arg::Tensor { tensor: mask, .. }] = &at[..] else { return self };
+        let fills = self.op == "aten::index_put_" && *self.arg("accumulate") == Arg::Bool(false);
+        if !fills || mask.dtype != "bool" || mask.shape != x.shape || !value.shape.is_empty() {
+            return self;
+        }
+        let args = ["self", "mask", "value"].iter().zip([self.arg("self"), &at[0], self.arg("values")]).map(|(n, a)| (n.to_string(), a.clone())).collect();
+        Call { op: "aten::masked_fill_".into(), args, place: self.place }
+    }
+
     pub(crate) fn written(&self) -> Vec<&Rc<Tensor>> {
         self.args.iter().flat_map(|(_, a)| a.tensors()).filter(|(_, w)| *w).map(|(t, _)| t).collect()
     }
@@ -240,7 +253,7 @@ impl<'a> Reader<'a, '_> {
                 let (op, args) = self.call()?;
                 self.eat(" -> ")?;
                 let out = self.value()?;
-                Event::Op { call: Call { op, args, place: self.place()? }, out }
+                Event::Op { call: Call { op, args, place: self.place()? }.renamed(), out }
             }
         };
         self.end()?;
@@ -345,6 +358,18 @@ mod tests {
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
         parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+    }
+
+    #[test_case("indices=[%1:bool[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::masked_fill_ self mask value"; "one number for a mask")]
+    #[test_case("indices=[%1:bool[4]&1], values=%2:int64[]&2, accumulate=true" => "aten::index_put_ self indices values accumulate"; "added")]
+    #[test_case("indices=[%1:bool[4]&1], values=%2:int64[3]&2, accumulate=false" => "aten::index_put_ self indices values accumulate"; "several numbers")]
+    #[test_case("indices=[%1:int64[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::index_put_ self indices values accumulate"; "numbers of cells")]
+    #[test_case("indices=[none, %1:bool[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::index_put_ self indices values accumulate"; "a mask of the second dimension")]
+    fn a_mask_in_another_version(rest: &str) -> String {
+        let events = read(&format!("aten::index_put_(self=!%0:int64[4]&0, {rest}) -> %0 @ f.py:1\n")).unwrap();
+        let [Event::Op { call, .. }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!((call.written()[0].id, call.place.as_str()), (0, "f.py:1"));
+        [vec![call.op.as_str()], call.args.iter().map(|a| a.0.as_str()).collect()].concat().join(" ")
     }
 
     #[test_case("result %0:float32[]&0 @ a b.py:3\n" => Some("a b.py:3".to_string()); "with its place")]
