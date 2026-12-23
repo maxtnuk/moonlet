@@ -139,4 +139,4 @@ Such a file can be written by hand and checked. `moonlet run`, `compare` and `ti
 
 ### What it does not find
 
-**It checks that the text fits together, not that it is what you meant.** It does not notice `mul` where `add` was meant, because the types are the same. [`moonlet compare`](comparing.md) can.
+**It checks that the text fits together, not that it is what you meant.** It does not notice `mul` where `add` was meant, because the types are the same. [`moonlet same` and `moonlet compare`](comparing.md) can.

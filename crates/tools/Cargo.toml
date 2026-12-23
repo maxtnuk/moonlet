@@ -20,6 +20,7 @@ moonlet-device.workspace = true
 moonlet-codegen.workspace = true
 moonlet-logical.workspace = true
 moonlet-compile.workspace = true
+moonlet-same.workspace = true
 
 [dev-dependencies]
 moonlet-tcp.workspace = true

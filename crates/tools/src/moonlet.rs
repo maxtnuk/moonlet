@@ -7,6 +7,7 @@
 //! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
+//! moonlet same <placement> <system file>
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -22,6 +23,8 @@
 //! compile: makes a system file from a placement and the logical file and topology that it names.
 //! With `--check`, it only prints how every axis is divided. `--print-after` shows the program on the way, on standard error;
 //! `--stop-after` gives it as the result.
+//! same: says without running anything whether a system file computes what the model of a placement says: `same`, `different` or
+//! `unclear`, with the reason. Exit code 0 only if it is the same.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -45,6 +48,8 @@ mod given;
 mod json;
 mod logical;
 mod run;
+mod same;
+mod sources;
 mod time;
 
 use error::Error;
@@ -62,6 +67,7 @@ const USAGE: &str = "usage:
   moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
   moonlet compile --check <placement>
   moonlet compile --list-passes
+  moonlet same <placement> <system file>
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -328,6 +334,7 @@ fn topo() -> Result<bool, Error> {
 fn main() {
     let r = match std::env::args().nth(1).as_deref() {
         Some("compile") => compile::run(),
+        Some("same") => same::run(),
         Some("split") => split(),
         Some("join") => join(),
         Some("build") => build(),

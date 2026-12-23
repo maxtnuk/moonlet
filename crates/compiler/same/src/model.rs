@@ -1,0 +1,162 @@
+//! The model as expressions: layers are written out, and every expression remembers the line of the model that it comes from.
+
+use crate::expr::{text, Expr, Exprs, Id};
+use crate::Unclear;
+use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Step, Value};
+use std::collections::HashMap;
+
+/// Where an expression is in the model.
+#[derive(Debug, Clone)]
+pub(crate) struct Origin {
+    /// `q_proj@2` in layer 2.
+    pub(crate) name: String,
+    pub(crate) site: Site,
+}
+
+pub(crate) struct Model<'a> {
+    pub(crate) flat: &'a Flat,
+    pub(crate) function: &'a FlatFunction,
+    /// The first line that computes each expression.
+    pub(crate) origins: HashMap<Id, Origin>,
+    pub(crate) named: HashMap<String, Id>,
+    pub(crate) returned: Id,
+    /// The value that is returned, for its axes.
+    pub(crate) result: Value,
+}
+
+/// A value while the model is read: a tensor, or the results of all layers.
+#[derive(Clone)]
+enum Held {
+    One(Id),
+    Layers(Vec<Id>),
+}
+
+struct Reader<'a, 'b> {
+    exprs: &'b mut Exprs,
+    flat: &'a Flat,
+    origins: HashMap<Id, Origin>,
+    named: HashMap<String, Id>,
+}
+
+pub(crate) fn input(name: &str, elem: String) -> Expr {
+    Expr { op: "input".into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
+}
+
+/// One entry of an axis. The entry of a layer is this too, whoever takes it.
+pub(crate) fn select(of: Id, axis: &str, index: usize, elem: String) -> Expr {
+    Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
+}
+
+pub(crate) fn read<'a>(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Result<Model<'a>, Unclear> {
+    let f = flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
+    let mut r = Reader { exprs, flat, origins: HashMap::new(), named: HashMap::new() };
+    let mut given = vec![];
+    for i in &f.inputs {
+        let id = r.exprs.add(input(&i.value.name, i.value.elem.to_string()));
+        r.origin(id, i.value.name.clone(), &i.site);
+        given.push(Held::One(id));
+    }
+    let Held::One(returned) = r.function(f, given, "")? else { return Err(unknown(f, "a result with all layers")) };
+    let values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
+    let result = values.into_iter().find(|v| f.returns.first() == Some(&v.name)).expect("a flat program returns one of its values").clone();
+    Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned, result })
+}
+
+fn unknown(at: impl ToString, what: &str) -> Unclear {
+    Unclear::Unknown { at: at.to_string().trim_end().to_string(), what: what.into() }
+}
+
+impl<'a> Reader<'a, '_> {
+    fn origin(&mut self, id: Id, name: String, site: &Site) {
+        self.named.entry(name.clone()).or_insert(id);
+        self.origins.entry(id).or_insert_with(|| Origin { name, site: site.clone() });
+    }
+
+    /// `layer`: what follows the names, such as `@2`.
+    fn function(&mut self, f: &'a FlatFunction, given: Vec<Held>, layer: &str) -> Result<Held, Unclear> {
+        let mut held: HashMap<&str, Held> = f.inputs.iter().map(|i| i.value.name.as_str()).zip(given).collect();
+        let mut types: HashMap<&str, &Value> = f.inputs.iter().map(|i| (i.value.name.as_str(), &i.value)).collect();
+        for s in &f.steps {
+            let made = self.step(s, &held, &types, layer)?;
+            for (o, h) in s.outputs.iter().zip(made) {
+                held.insert(&o.name, h);
+                types.insert(&o.name, o);
+            }
+        }
+        match &f.returns[..] {
+            [one] => Ok(held[one.as_str()].clone()),
+            _ => Err(unknown(&f.name, "a function with several results")),
+        }
+    }
+
+    fn step(&mut self, s: &'a Step, held: &HashMap<&str, Held>, types: &HashMap<&str, &Value>, layer: &str) -> Result<Vec<Held>, Unclear> {
+        let one = |n: &String| match held.get(n.as_str()) {
+            Some(Held::One(id)) => Ok(*id),
+            Some(Held::Layers(_)) => Err(unknown(s, "the results of all layers in one computation")),
+            None => Err(Unclear::Unread { at: s.to_string(), value: n.clone() }),
+        };
+        let elem = s.outputs[0].elem.to_string();
+        let (op, attrs, reads) = match &s.compute {
+            Compute::Contract { left, right, over } => ("matmul", over.clone(), vec![one(left)?, one(right)?]),
+            Compute::Mul(a, b) => ("mul", vec![], vec![one(a)?, one(b)?]),
+            Compute::Add(a, b) => ("add", vec![], vec![one(a)?, one(b)?]),
+            Compute::Op { def, inputs, attrs } => {
+                let attrs = def.attributes().zip(attrs).map(|((k, _), a)| format!("{k}={a}")).collect();
+                (def.name(), attrs, inputs.iter().map(one).collect::<Result<_, _>>()?)
+            }
+            // the element type is a part of every expression
+            Compute::Convert { input, .. } => ("convert", vec![], vec![one(input)?]),
+            Compute::Rename { input, from, to, until: None, same: None } => ("rename", vec![from.clone(), to.clone()], vec![one(input)?]),
+            Compute::Rename { .. } => return Err(unknown(s, "a rename with a condition")),
+            Compute::Unflatten { input, from, to } => {
+                let to = to.iter().map(|(a, n)| n.map(|n| format!("{a}:{n}")).ok_or_else(|| unknown(s, "a size that is not a number")));
+                ("unflatten", [Ok(from.clone())].into_iter().chain(to).collect::<Result<_, _>>()?, vec![one(input)?])
+            }
+            Compute::Flatten { input, from, to } => ("flatten", [text(from), vec![to.clone()]].concat(), vec![one(input)?]),
+            Compute::Lookup { table, axis, ids } => ("lookup", vec![axis.clone()], vec![one(table)?, one(ids)?]),
+            Compute::Entry { input, axis, index } => {
+                if let Some(Held::Layers(all)) = held.get(input.as_str()) {
+                    return Ok(vec![Held::One(all[*index])]);
+                }
+                let id = self.exprs.add(select(one(input)?, axis, *index, elem));
+                self.origin(id, format!("{}{layer}", s.outputs[0].name), &s.site);
+                return Ok(vec![Held::One(id)]);
+            }
+            Compute::Update { .. } => return Err(unknown(s, "writing entries of a table")),
+            Compute::Repeat { function, axis, first, args } => return Ok(vec![self.repeat(s, function, axis, one(first)?, args, held, types)?]),
+        };
+        let mut made = vec![];
+        for (result, o) in s.outputs.iter().enumerate() {
+            let id = self.exprs.add(Expr { op: op.into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.elem.to_string() });
+            self.origin(id, format!("{}{layer}", o.name), &s.site);
+            made.push(Held::One(id));
+        }
+        Ok(made)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "all fields of a repeat, and what the step can read")]
+    fn repeat(&mut self, s: &Step, function: &str, axis: &str, first: Id, args: &[String], held: &HashMap<&str, Held>, types: &HashMap<&str, &Value>) -> Result<Held, Unclear> {
+        let layers = self.flat.sizes.iter().find(|(a, _)| a == axis).map(|x| x.1).ok_or_else(|| unknown(s, "a number of layers that is not known"))?;
+        let f = self.flat.functions.iter().find(|f| f.name == function).ok_or_else(|| Unclear::NoFunction { name: function.into() })?;
+        let (mut last, mut all) = (first, vec![]);
+        for l in 0..layers {
+            let mut given = vec![Held::One(last)];
+            for a in args {
+                let ty = types.get(a.as_str()).ok_or_else(|| Unclear::Unread { at: s.to_string(), value: a.clone() })?;
+                given.push(match &held[a.as_str()] {
+                    Held::One(id) if ty.axes.iter().any(|(x, _)| x == axis) => {
+                        let entry = self.exprs.add(select(*id, axis, l, ty.elem.to_string()));
+                        self.origin(entry, format!("{a}@{l}"), &s.site);
+                        Held::One(entry)
+                    }
+                    Held::Layers(each) => Held::One(each[l]),
+                    one => one.clone(),
+                });
+            }
+            let Held::One(id) = self.function(f, given, &format!("@{l}"))? else { return Err(unknown(s, "layers inside of layers")) };
+            last = id;
+            all.push(id);
+        }
+        Ok(Held::Layers(all))
+    }
+}

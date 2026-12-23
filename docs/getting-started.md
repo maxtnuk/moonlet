@@ -269,6 +269,7 @@ The compiler does not repair a placement. It says what is wrong and stops.
 | `moonlet run` | run such programs, one process per device, or one device alone ([more](running.md#running-the-programs)) |
 | `moonlet build` | make an executable from each such program ([more](running.md#executables)) |
 | `moonlet compare` | run a changed IR file and its reference, and compare the results ([more](comparing.md)) |
+| `moonlet same` | check without running anything that an IR file computes what its model says ([more](comparing.md#does-it-compute-what-the-model-says)) |
 | `moonlet time` | measure how long each instruction takes, on this computer ([more](comparing.md#where-the-time-goes)) |
 | `moonlet-cost` | count bytes, multiplications and links per instruction, and estimate times with a model that you supply ([more](../crates/compiler/cost/README.md)) |
 

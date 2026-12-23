@@ -25,7 +25,7 @@
 
 ## 검증기
 
-- **글이 서로 맞는지를 볼 뿐 의도는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다 ([SPEC 4](../../SPEC.md#4-what-can-be-judged-and-by-what)). 맞는 판이 있고 backend 가 둘 다 돌릴 수 있으면 [`moonlet compare`](comparing.md) 가 알아챈다.
+- **글이 서로 맞는지를 볼 뿐 의도는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다 ([SPEC 4](../../SPEC.md#4-what-can-be-judged-and-by-what)). 모델이 있으면 [`moonlet same`](comparing.md#모델이-말하는-것을-계산하는가) 이 알아챈다. 맞는 판이 있고 backend 가 둘 다 돌릴 수 있으면 [`moonlet compare`](comparing.md) 가 알아챈다.
 
 ## 실행
 

@@ -362,6 +362,7 @@ crates/
     python/   logical 파일을 쓰는 Python 패키지
   compiler/   장치의 프로그램 만들기
     compile/  모델, 토폴로지, 배치 → 시스템
+    same/     시스템이 모델이 말하는 것을 계산하는가
     split/    시스템 → 장치마다 프로그램 하나
     cost/     명령마다의 사실, 어림한 시간
   runtime/    장치 하나의 프로세스
@@ -376,7 +377,7 @@ crates/
 
 `crates/backend/cpu` 의 패키지 이름은 `moonlet-cpu` 이고 나머지도 같다. `crates/tools` 는 `moonlet-tools` 다. 이들을 둘러싼 폴더는 crate 가 아니라, 무엇이 함께 있는지만 말한다.
 
-`moonlet` 은 다른 crate 를 모른다. `moonlet-logical` 은 이름, 수, 원소 타입을 `moonlet` 에서 가져오고, 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
+`moonlet` 은 다른 crate 를 모른다. `moonlet-logical` 은 이름, 수, 원소 타입을 `moonlet` 에서 가져오고, 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-same` 도 그 둘을 쓰지만 컴파일러는 쓰지 않는다. 컴파일러의 잘못을 찾는 것이기 때문이다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
 
 crate 를 더하는 법:
 

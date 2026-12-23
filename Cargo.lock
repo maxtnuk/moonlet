@@ -175,6 +175,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moonlet-same"
+version = "0.1.0"
+dependencies = [
+ "moonlet",
+ "moonlet-compile",
+ "moonlet-logical",
+ "test-case",
+ "thiserror",
+]
+
+[[package]]
 name = "moonlet-split"
 version = "0.1.0"
 dependencies = [
@@ -205,6 +216,7 @@ dependencies = [
  "moonlet-device",
  "moonlet-logical",
  "moonlet-runtime",
+ "moonlet-same",
  "moonlet-split",
  "moonlet-tcp",
  "test-case",

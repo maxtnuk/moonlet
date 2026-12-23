@@ -363,6 +363,7 @@ crates/
     python/   the Python package, which writes logical files
   compiler/   making the programs of the devices
     compile/  model, topology and placement → system
+    same/     does a system compute what its model says?
     split/    system → one program for each device
     cost/     facts per instruction, estimated times
   runtime/    the process of a device
@@ -377,7 +378,7 @@ crates/
 
 The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; that of `crates/tools` is `moonlet-tools`. The folders around them are not crates: they only say what belongs together.
 
-`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
+`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-same` needs these two as well, but not the compiler, whose mistakes it finds. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
 
 To add a crate:
 

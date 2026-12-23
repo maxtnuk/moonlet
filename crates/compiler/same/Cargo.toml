@@ -1,0 +1,23 @@
+[package]
+name = "moonlet-same"
+description = "Checks without running anything that a Moonlet system IR computes what its model says"
+readme = "README.md"
+keywords = ["ir", "compiler", "tensor", "distributed", "verifier"]
+categories = ["compilers"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+moonlet.workspace = true
+moonlet-logical.workspace = true
+
+[dev-dependencies]
+moonlet-compile.workspace = true
+test-case.workspace = true
+
+[lints]
+workspace = true
