@@ -1,5 +1,6 @@
 //! Calls of operations. What one takes and gives is asked of its definition, with the function that the verifier uses.
 
+use super::values::all_axes;
 use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
 use crate::flat::Compute;
 use crate::ops;
@@ -75,20 +76,15 @@ impl<'a> Checker<'a> {
         self.make(w, "position", name.pos, (vec![axis.clone()], moonlet::dtype::i32()), vec![], move |_, _| Compute::Position { axis: axis.clone() })
     }
 
-    /// `outer(a, b)`: each cell of `a` with each of `b`. It has a name of its own, because `*` for this is mostly a forgotten axis.
+    /// `outer(a, b)`: each cell of `a` with each of `b` that matches it along the axes that both have. It has a name of its own, because `*` for this is mostly a forgotten axis.
     pub(super) fn outer(&mut self, name: &Ident, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let ([a, b], []) = (args, named) else {
             return Err(self.fail(sc, name.pos, "outer takes two values and nothing else. It is called as outer(a, b)"));
         };
         let (x, y) = (self.one(a, w)?, self.one(b, w)?);
-        let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
-        if !both.is_empty() {
-            let p = Problem::error(name.pos, format!("outer needs two values without a common axis, but both have {}", both.join(", ")));
-            return Err(self.report(p.help(format!("to multiply matching cells, write a * b; to sum over the axis too, a *[{}] b", both.join(", "))), &sc.calls));
-        }
         let elem = self.computed(sc, name.pos, &[&x, &y])?;
-        self.make(w, "outer", name.pos, ([x.axes, y.axes].concat(), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
+        self.make(w, "outer", name.pos, (all_axes(&x, &y), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
     }
 
     /// What the call says by name, in the order of the definition.
@@ -192,6 +188,18 @@ mod tests {
             assert!(made.contains(line), "{made}");
         }
         assert_eq!(flat(&made), made);
+    }
+
+    /// The axes of the first value, then the others of the second one.
+    #[test_case("x : {t}", "w : {h}" => "{t, h}"; "no common axis")]
+    #[test_case("x : {t, h}", "w : {t, k}" => "{t, h, k}"; "matching along one")]
+    #[test_case("x : {h, t, l}", "w : {k, l, t}" => "{h, t, l, k}"; "matching along two in another order")]
+    #[test_case("x : {t}", "w : {h, t}" => "{t, h}"; "one has all axes of the other")]
+    #[test_case("x : {t, h}", "w : {h, t}" => "{t, h}"; "the same axes")]
+    fn axes_of_all_cells(x: &str, w: &str) -> String {
+        let f = crate::flatten(&read(&format!("dim t:8, h:4, k:3, l:2\n\nf({x}, {w}):\n  return outer(x, w)\n")), crate::Options::default()).unwrap().0;
+        let made = &f.functions[0].steps[0].outputs[0];
+        format!("{{{}}}", made.axes.iter().map(|a| a.0.as_str()).collect::<Vec<_>>().join(", "))
     }
 
     /// The order is that of the definition, and what is not said has its usual value.

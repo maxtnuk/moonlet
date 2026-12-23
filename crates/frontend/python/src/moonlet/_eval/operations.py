@@ -73,15 +73,7 @@ class Operations(Part):
 
     def op_outer(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         x, a, y, b = self.b.expressions.two(f, args["a"], args["b"])
-        if both := [ax.name for ax in x.axes if ax in y.axes]:
-            p, q = ast.unparse(args["a"]), ast.unparse(args["b"])
-            return self.wrong(
-                f,
-                node,
-                f"outer needs two values without a common axis, but both have {', '.join(both)}",
-                f"to multiply matching cells, write {p} * {q}; to sum over an axis too, dot({p}, {q}, over={both[0]})",
-            )
-        return Expr(Tensor(x.axes + y.axes), concat("outer(", a.text, ", ", b.text, ")"))
+        return Expr(Tensor(tuple(dict.fromkeys(x.axes + y.axes))), concat("outer(", a.text, ", ", b.text, ")"))
 
     def op_position(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         a = self.b.names.axis(f, args["axis"])

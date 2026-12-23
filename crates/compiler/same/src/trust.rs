@@ -244,6 +244,7 @@ program
     #[test_case("  return x * w + b\n", "  return p * q + r\n"; "a line")]
     #[test_case("  return (x - w) * 0.5 / (b + 2) - 1\n", "  return (p - q) * 0.5 / (r + 2) + -1\n"; "signs and numbers")]
     #[test_case("  return outer(b[h=0], x[t=0]) + x * w\n", "  return outer(r[h=0], p[t=0]) + p * q\n"; "a product of all cells")]
+    #[test_case("  return outer(x, rename(b, h -> k))[k=1] * w\n", "  return outer(p, rename(r, h -> k))[k=1] * q\n"; "a product of all cells that match along an axis")]
     #[test_case("  return x * w + outer(convert(position(t), to=f32), w) + b\n", "  return p * q + outer(convert(position(t), to=f32), q) + r\n"; "the numbers of an axis")]
     #[test_case("  return b + w * x\n", "  return r + q * p\n"; "in the order of the model")]
     #[test_case("  return x * (w + b)\n", "  return p * (q + r)\n"; "parentheses")]

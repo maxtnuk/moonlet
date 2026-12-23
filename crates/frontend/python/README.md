@@ -61,7 +61,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `dot(a, b, over=hidden)` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`. The matrix product. |
 | `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
 | `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | One side can be a number or a setting. `1 / x` is not possible yet. |
-| `outer(a, b)` | Each cell of `a` with each of `b`, which have no axis in common. |
+| `outer(a, b)` | Each cell of `a` with each of `b`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. |
 | `position(tok)` | The number of each entry of an axis, from 0, as whole numbers: `convert(position(tok), to=f32)`. The axis must exist already. |
 | `silu(x)`, `exp(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
 | `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
@@ -244,7 +244,7 @@ examples/mistakes.py:18:25: there is no axis hiden in model
 examples/mistakes.py:13:21: * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
   | return dot(silu(x * p.gate), p.down, over=ffn)
   |                 ^^^^^^^^^^
-  help: to multiply matrices, write dot(x, p.gate, over=hidden)
+  help: to multiply matrices, write dot(x, p.gate, over=hidden). To multiply without a sum, matching along hidden, write outer(x, p.gate)
   in mlp, called in examples/mistakes.py:19: return x + mlp(x, p)
 ```
 
