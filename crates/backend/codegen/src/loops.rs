@@ -5,13 +5,18 @@
 use crate::bounds::{nums, span, Num};
 use crate::emit::{line, plain, product, Cases, Emit};
 use crate::Error;
-use moonlet_cpu::loops::{applied, halves, one, over, rows, selected, written, Lines, Loop, Lookup, Plan, Update};
+use moonlet_cpu::loops::{applied, halves, joined, one, over, rows, written, Lines, Loop, Lookup, Plan, Selected, Update};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
 /// What the operands are called. In the arrays of a plan the result comes after them.
 const OPERANDS: [&str; 3] = ["a", "b", "c"];
+
+/// Only `join` has more than three.
+fn operand(k: usize) -> String {
+    OPERANDS.get(k).map_or_else(|| format!("x{k}"), |name| name.to_string())
+}
 
 /// One loop in the source.
 struct Written<const N: usize> {
@@ -71,8 +76,9 @@ impl<'a> Emit<'a> {
         Ok(())
     }
 
-    pub(crate) fn select(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, selected, false, |e, plans| {
+    /// Some cells of the operand, as `select` and `cut` take them.
+    pub(crate) fn select(&mut self, s: &Step, plan: fn(&Compute) -> Result<Selected, PlanError>) -> Result<(), Error> {
+        self.computed(s, plan, false, |e, plans| {
             let first = e.regroup(plans, |all| Num(all.iter().map(|p| p.first).collect()));
             if first.iter().any(|(_, n)| n.largest() > 0) {
                 e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
@@ -82,6 +88,22 @@ impl<'a> Emit<'a> {
             let depth = e.open(1, &loops);
             e.line(depth, &format!("{} = {};", cell("y", &loops, 1), cell("a", &loops, 0)));
             e.close(1, depth);
+            Ok(())
+        })
+    }
+
+    /// The cells of every operand, one after the other.
+    pub(crate) fn join(&mut self, s: &Step) -> Result<(), Error> {
+        self.computed(s, joined, false, |e, plans| {
+            for k in 0..plans[0].1[0].len() {
+                let first = e.regroup(plans, |all| Num(all.iter().map(|p| p[k].first).collect()));
+                e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
+                e.line(1, "let part = &mut y[first..];");
+                let loops = e.write_loops(plans, |p| &p[k].cells.0)?;
+                let depth = e.open(1, &loops);
+                e.line(depth, &format!("{} = {};", cell("part", &loops, 0), cell(&operand(k), &loops, 1)));
+                e.close(1, depth);
+            }
             Ok(())
         })
     }
@@ -251,8 +273,10 @@ impl<'a> Emit<'a> {
             e.bring(cuts)?;
             match inputs.len() {
                 1 => e.line(1, "let a = in0.data();"),
-                2 => e.line(1, "let (a, b) = (in0.data(), in1.data());"),
-                _ => e.line(1, "let (a, b, c) = (in0.data(), in1.data(), in2.data());"),
+                n => {
+                    let (names, data): (Vec<_>, Vec<_>) = (0..n).map(|k| (operand(k), format!("in{k}.data()"))).unzip();
+                    e.line(1, &format!("let ({}) = ({});", names.join(", "), data.join(", ")));
+                }
             }
             e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&product(&shape))?));
             body(e, &plans)?;

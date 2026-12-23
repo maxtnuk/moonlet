@@ -68,6 +68,8 @@ fn cells_by_themselves(op: &str, inputs: &[&str]) {
 #[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
 #[test_case("sum x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sum")]
 #[test_case("sumsq x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sumsq")]
+#[test_case("cut x[tok, hidden, z] hidden→h:3 from=2", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "cut")]
+#[test_case("join x[tok, a, z], y[z, tok, b] a,b→h", &["{tok:4, a:3, z:2} f64", "{z:2, tok:4, b:2} f64"], &["a", "b"]; "join")]
 fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
     every_split(op, inputs, whole);
 }

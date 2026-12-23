@@ -11,6 +11,8 @@ pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> S
         Elems::Written => return Stored::Any,
         Elems::Kept => return Stored::As(made[0].elem.clone()),
         Elems::Regrouped => return super::regroup::elem(op, made[0], t),
+        Elems::Cut => return super::cut::elem_of_cut(op, made[0], t),
+        Elems::Joined => return super::cut::elem_of_join(op, made, t),
         Elems::Computed => &[][..],
         Elems::AllBut(numbers) => numbers,
     };

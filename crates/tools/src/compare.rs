@@ -538,6 +538,7 @@ mod tests {
     /// `x` has the type `bf16` here. The rest is computed in `f64`.
     #[test_case("copy x[t, h] → y : {t:4, h:4} bf16 ^ in scratch" => TOLERANCE; "copy")]
     #[test_case("select x[t, h] axis=t index=1 → y : {h:4} bf16 ^" => TOLERANCE; "select")]
+    #[test_case("cut x[t, h] t→a:2 from=1 → y : {a:2, h:4} bf16 ^" => TOLERANCE; "cut")]
     #[test_case("unflatten x[t, h] t→a:2,b:2 → y : {a:2, b:2, h:4} bf16 ^" => TOLERANCE; "unflatten")]
     #[test_case("lookup x[t, h], i[q] axis=t → y : {q:3, h:4} bf16 ^" => TOLERANCE; "lookup")]
     #[test_case("silu x[t, h] → y : {t:4, h:4} bf16 ^" => TOLERANCE.powf(8.0 / 53.0); "a function is computed")]

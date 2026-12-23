@@ -44,7 +44,7 @@ The core instructions:
 | leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `cos A[…]`; `sin A[…]` |
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
-| leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
+| leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `cut A[…] <axis>→<axis>:<size> from=<k>`; `join A[…], B[…], … <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
 | leaf | `sum A[…] over=<axis>`; `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
 | leaf | `position axis=<axis>`: the number of each entry of the axis, from 0. It reads nothing |
 | leaf | `causal_inf S[…], P[…], T[…]`; `causal_zero S[…], P[…], T[…]`: a cell of S where T ≤ P, and −∞ or 0 elsewhere |
@@ -225,7 +225,7 @@ program
 - **Partial sums.** Without a clause, no operand can be one (O3). `linear a`: `a` can be a partial sum over a digit d, and the results are partial sums over d then. The other operands must be the same for all numbers of d: neither split by d nor partial over it. `linear (a, b)`: both together, and not one of them alone. So `mul` is `linear a, linear b`, and `add` is `linear (a, b)`. An operand can be in several clauses, as in `op fused a{*}, b{*}, c{*} → {*} linear (a, c), linear (b, c)` for a · b + c.
 - **Padding of an axis that is kept** stays in the type. Every backend must leave 0 in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
 - **The order of the axes** of a result is not that of the definition, but that of OP2 (3.3); a new axis is in the place of the old one.
-- **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `update`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
+- **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `update`, `rename`, `unflatten`, `flatten`, `cut`, `join` or `pad`. A program in Rust can register those with code for their rule (`moonlet::ops`).
 - **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send`, `move` and `loop` are the structure of a program, and there are no others like them.
 - **Errors (F2).** An instruction that nobody defines, two definitions of one name in a file, and a definition of a core instruction, or of one registered in the program that reads the file, that differs from it. The error gives the line and the name, and for an unknown instruction what to do.
 
@@ -246,7 +246,7 @@ pad x axis=tok ..4096→×8                                   makes the second f
 - **Where n comes from.** From the inputs that have the axis, which must agree. `rename` gives the new axis the size of the old one. A program does not start if an input has more cells than the bound, or none.
 - **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. A run uses only what the size at hand needs.
 - **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
-- **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1).
+- **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1), and `cut` and `join` along it (CT1, JN1).
 - **What runs them:** `moonlet run`, and the executables of `moonlet build`. `moonlet compare` and `moonlet time` refuse them so far.
 
 ### 1.7 Loops (provisional)
@@ -403,6 +403,8 @@ The definition cannot say these things: PM3 and SL1; that `sqrt` refuses whole n
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
+| cut a→b:n from=k | a exists, b does not; a is neither split nor padded, and has the cells k to k + n − 1, counted from 0; n is at least 1 | b, with n cells, takes the place of a | CT1 CT2 | T |
+| join a,b,…→c | two or more values, and for each one the name of an axis of it; the names can be the same. These axes are neither split nor padded. No value has c. All other axes are in all values, with the same size and split; their order can differ | the axes of the first value, with c in the place of a. The size of c is the sum | JN1 JN2 | T |
 | lookup axis=a | a is an axis of the table and not of the ids; an axis that both have has the same size and split in both; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | update axis=a | a is an axis of the table, and neither of the ids nor of x. x has the axes of the ids and the remaining axes of the table; an axis that several have has the same size and split in all of them. An axis that only the ids and x have is not split; the element type of the ids is one of whole numbers | the type of the table. **A digit that splits a stays**: a device writes the rows that it holds, and so it has to know all ids and all of x along their own axes | UD1 UD2 UD3 | T |
 | causal_inf s, pos, t; causal_zero s, pos, t | as for `op causal_inf s{*}, pos{*}, t{*} → {*}` and `op causal_zero s{*}, pos{*}, t{*} → {*} linear s`. The element types of pos and t are ones of whole numbers. That of s is none of these in `causal_inf`, because they have no −∞ | as for these lines, with the element type of s | OP1 OP2 DT5 | T |
@@ -440,6 +442,8 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | rename, pad, trim | x; what `pad` adds is 0 |
 | unflatten a→b:m,c:n and flatten b,c→a | x. The first axis of the several counts most: cell i of a is cell i div n of b and i mod n of c |
 | select axis=a index=k | x at entry k of a. Every second entry of a is `unflatten` into b:n,c:2 and then `select axis=c index=0` |
+| cut a→b:n from=k | cell i of b is cell k + i of a. Cells that no `cut` takes are not used, and that is no mistake |
+| join a,b,…→c | the cells of the first value along a, then those of the second one along b, and so on, in the order of the line |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 | update axis=a | the table, but the row whose number along a is an id has the cells of x that belong to this id. It is a new value: the table that was read does not change |
 
@@ -577,6 +581,8 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 | causal_inf, causal_zero | that of s |
 | rename, select, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
 | unflatten, flatten | that of the input. If the groups are along an axis that is taken apart or put together, they are along the one that counts least afterwards, and that must hold whole groups (DT3) |
+| cut | that of the input. If the groups are along the axis that is cut, they are along the new one, and the first cell is the first of a group (DT3) |
+| join | that of all operands, which must be the same, also if its values cannot be added. Groups along the axes that are joined are along the new one. A type with a scale for all cells is refused, because the operands can have different scales |
 | lookup, update | as for the others below, but the ids do not count |
 | those of 1.5, for a result with an element type in the definition | that one |
 | sqrt | that of the input, which cannot be one of whole numbers: a root need not be whole |

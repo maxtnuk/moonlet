@@ -133,7 +133,7 @@ impl Plan<2> {
 }
 
 /// The distance of neighbouring cells along an axis of an array in row-major order.
-fn step(array: &[Axis], name: &Name) -> usize {
+pub(crate) fn step(array: &[Axis], name: &Name) -> usize {
     let at = array.iter().position(|a| a.name == *name);
     at.map_or(0, |k| array[k + 1..].iter().map(|a| a.cells.len()).product())
 }

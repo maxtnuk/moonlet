@@ -35,6 +35,7 @@
 //!   [`OpDef::with_code`], or another implementation of [`Instruction`]. The repository has a collective made like that in `examples/reduce-scatter`.
 
 mod collective;
+mod cut;
 mod def;
 mod for_tools;
 mod instruction;
@@ -99,6 +100,10 @@ pub enum Attr {
     Unflatten { from: Name, to: Vec<(Name, usize)> },
     /// `head,hd→hidden`, the axis that counts most first. Only in `flatten`.
     Flatten { from: Vec<Name>, to: Name },
+    /// `mix→post:4`: the axis that is cut, and the one that the cells have in the result. Only in `cut`.
+    Cut { from: Name, to: Name, size: usize },
+    /// `win,pick→at`: an axis for every operand, and the one that they are together. Only in `join`.
+    Join { from: Vec<Name>, to: Name },
     /// `group=chip`, or a stage `group=chip[{0 1}{2 3}]`.
     Group(ReduceGroup),
     /// `order=[0 1]`: device numbers within the group, one per piece.
@@ -129,7 +134,7 @@ impl Op {
     /// Like [`Op::new`], for an instruction that a file defines.
     pub fn of(def: Def, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
-        let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a) && !matches!(a, Attr::Decimal(n) if !n.fits(d.key)));
+        let fits = s.takes(operands.len()) && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a) && !matches!(a, Attr::Decimal(n) if !n.fits(d.key)));
         if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
             return Err(OpError::Misfit { definition: def.to_string() });
         }
@@ -294,7 +299,8 @@ impl Op {
     pub(crate) fn key_of(&self, axis: &Name) -> &'static str {
         let named = |a: &Attr| match a {
             Attr::Axis(n) => n == axis,
-            Attr::Axes(ns) => ns.contains(axis),
+            Attr::Axes(ns) | Attr::Join { from: ns, .. } => ns.contains(axis),
+            Attr::Cut { from, .. } => from == axis,
             _ => false,
         };
         self.named_attrs().find(|(_, a)| named(a)).map_or(REST, |(k, _)| k)

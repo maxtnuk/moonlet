@@ -41,6 +41,7 @@ pub enum PlanError {
     #[error("the axis {axis} must {}be in the result", if *.made { "not " } else { "" })]
     Result { axis: Name, made: bool },
 
+    /// Of `unflatten`, `flatten`, `cut` or `join`.
     #[error("{attribute} does not say which axes belong together")]
     NoRegrouping { attribute: String },
     #[error("there is no axis {axis}")]
@@ -50,6 +51,9 @@ pub enum PlanError {
     OtherCells { axis: Name, cells: Range<usize>, several: Vec<Name> },
     #[error("{axis} has {entries} entries here, so there is no {index}, counted from 0")]
     NoEntry { axis: Name, entries: usize, index: usize },
+
+    #[error("{axis} has {cells} cells, but the operands have {together} together")]
+    Together { axis: Name, cells: usize, together: usize },
 
     #[error("the table has no axis {axis}")]
     NoTableAxis { axis: Name },

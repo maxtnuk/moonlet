@@ -80,6 +80,8 @@ fn attrs(i: &Instr) -> Option<Vec<String>> {
         [Attr::Axes(over)] if op.mnemonic() == "matmul" => text(over),
         [Attr::Axis(axis)] if ["lookup", "update"].contains(&op.mnemonic()) => vec![axis.to_string()],
         [Attr::Renaming { range: Some(_), .. }] => return None,
+        [Attr::Cut { from, to, size }, Attr::Number(first)] => vec![from.to_string(), format!("{to}:{size}"), format!("from={first}")],
+        [Attr::Join { from, to }] => from.iter().chain([to]).map(|a| a.to_string()).collect(),
         [attr] if let Some(Regroup { from, to }) = attr.regroup() => {
             let to = to.iter().map(|(a, n)| n.map_or(a.to_string(), |n| format!("{a}:{n}")));
             from.iter().map(|a| a.to_string()).chain(to).collect()

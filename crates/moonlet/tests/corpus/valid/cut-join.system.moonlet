@@ -1,0 +1,11 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load m ← ext → m : {tok:8/chip, mix:10} f64
+  chip:e1: cut m[tok/chip, mix] mix→pre:4 from=0 → a : {tok:8/chip, pre:4} f64  after(chip:ld1)
+  chip:e2: cut m[tok/chip, mix] mix→comb:3 from=7 → b : {tok:8/chip, comb:3} f64  after(chip:ld1)
+  chip:e3: join b[tok/chip, comb], a[tok/chip, pre], b[tok/chip, comb], a[tok/chip, pre] comb,pre,comb,pre→at → y.s : {tok:8/chip, at:14} f64  after(chip:e1, chip:e2)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1] → y : {tok:8, at:14} f64 ^  after(chip:e3)
+  return y

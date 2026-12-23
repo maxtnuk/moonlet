@@ -48,6 +48,10 @@ use test_case::test_case;
 #[test_case("heads", "UF2", &[change("chip:e1", "hd:4/chip} f64", "hd:4} f64 ^chip")]; "unflatten loses the split of an axis")]
 #[test_case("heads", "FL1", &[change("chip:e3", "head,hd→hidden", "head,hd→tok")]; "flatten to an axis that exists")]
 #[test_case("heads", "FL2", &[change("chip:e3", "/(node·chip)}", "/(chip·node)}")]; "flatten gives the levels in another order")]
+#[test_case("cut-join", "CT1", &[change("chip:e2", "from=7", "from=8")]; "cut past the end of the axis")]
+#[test_case("cut-join", "CT2", &[change("chip:e2", "{tok:8/chip, comb:3}", "{tok:8/chip, comb:4}")]; "cut gives more cells than the line takes")]
+#[test_case("cut-join", "JN1", &[change("chip:e3", "→at", "→tok")]; "join to an axis that exists")]
+#[test_case("cut-join", "JN2", &[change("chip:e3", "at:14", "at:15"), change("nvswitch:ag1", "at:14", "at:15")]; "join gives more cells than the operands have")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
 }

@@ -6,7 +6,7 @@ mod common;
 
 use common::*;
 use moonlet::dtype::Elem;
-use moonlet::ops::Kind;
+use moonlet::ops::{Attr, Kind};
 use moonlet::{Name, Size, SystemFile};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
@@ -41,7 +41,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "join", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -218,6 +218,21 @@ impl Store for Memory<'_> {
                         places[r * n..].iter().zip(cells).for_each(|(p, x)| made[*p] = *x);
                     }
                 }
+                made
+            }
+            "join" => {
+                let Attr::Join { from, to } = c.op.attr("")? else { unreachable!("the attribute of a join") };
+                let rest = || y.axes.iter().filter(|a| a.name != *to).cloned();
+                let at = y.axes.iter().find(|a| a.name == *to).unwrap().clone();
+                let mut cells = vec![];
+                for (k, axis) in from.iter().enumerate() {
+                    let own = x[k].axes.iter().find(|a| a.name == *axis).unwrap().clone();
+                    cells.extend(over(k, &[own].into_iter().chain(rest()).collect::<Vec<_>>())?);
+                }
+                let first: Vec<Along> = [at].into_iter().chain(rest()).collect();
+                let places = View::whole(Buffer(0), y.axes.iter().map(|a| (a.name.clone(), a.size))).over(&first)?.places();
+                let mut made = vec![0.0; y.cells()];
+                places.into_iter().zip(cells).for_each(|(p, x)| made[p] = x);
                 made
             }
             other => unreachable!("{other}"),

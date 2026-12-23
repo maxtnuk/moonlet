@@ -1,5 +1,6 @@
 //! The compute instructions that are always there.
 
+use super::cut;
 use super::for_tools::MOVED;
 use super::rules::append;
 use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, Syntax};
@@ -36,9 +37,9 @@ fn for_tools(name: &str) -> ForTools {
         "sumsq" => computed(Muls::PerCellRead),
         "add" | "sub" | "sum" | "offset" | "clamp_min" | "clamp_max" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
-        "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" | "maximum" | "minimum" => ForTools { exact: true, ..computed(Muls::None) },
+        "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" | "maximum" | "minimum" | "join" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
-        "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
+        "copy" | "rename" | "unflatten" | "flatten" | "select" | "cut" | "pad" | "trim" => MOVED,
         _ => ForTools::default(),
     }
 }
@@ -55,17 +56,20 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 }
 
 pub(super) fn all() -> Vec<OpDef> {
-    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UD1, UD2, UF1, UF2};
+    use Rule::{CT1, CT2, FL1, FL2, JN1, JN2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UD1, UD2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
     let filling = |text, also| OpDef { also: Some(also), ..elems(read(text), Elems::AllBut(&[1, 2])) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
+    let several = |d: OpDef| OpDef { syntax: d.syntax.or_more(), ..d };
     let coded = vec![
         def("rmsnorm_apply x{*, over}, sum{*} eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
         elems(def("copy x{*} → {*} linear x", (ME2, ME2)), Elems::Kept),
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
+        elems(and(and(def("cut x{*} → {*}", (CT1, CT2)), "", AttrKind::Cut), "from", AttrKind::Number).with_code(cut::cut), Elems::Cut),
+        elems(several(and(def("join a{*}, b{*} → {*}", (JN1, JN2)), "", AttrKind::Join)).with_code(cut::join), Elems::Joined),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::AllBut(&[1])),
         elems(def("update table{*, axis}, ids{*}, value{*} → {*, axis} keep axis", (UD1, UD2)).with_code(update), Elems::AllBut(&[1])),
         filling("causal_inf s{*}, pos{*}, t{*} → {*}", |_, made, t| {
