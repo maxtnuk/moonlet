@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 12] = ["input", "matmul", "mul", "add", "div", "silu", "softmax", "top_k", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 14] = ["input", "matmul", "mul", "add", "div", "silu", "softmax", "top_k", "rmsnorm", "lookup", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
@@ -55,6 +55,8 @@ pub(crate) struct Program {
     pub(crate) returns: (Id, ValueName, Type),
     /// Whether everything that it computes is known by the name that PyTorch has for it.
     pub(crate) understood: bool,
+    /// Whether it loads a value without axes, which can be a number that a program writes in its text.
+    pub(crate) has_numbers: bool,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
@@ -84,6 +86,7 @@ impl Program {
             exchanges: vec![],
             returns: (0, system.returns.clone(), system.program.instrs[0].instr.out.ty.clone()),
             understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())),
+            has_numbers: false,
             names: HashMap::new(),
             before: HashMap::new(),
             views: HashMap::new(),
@@ -112,6 +115,7 @@ impl Program {
             let moves = match (i.op.kind(), i.op.mnemonic()) {
                 (Kind::Load { source, .. }, _) => {
                     let id = p.whole.value(&i.out.name).expect("a load is an expression");
+                    p.has_numbers |= i.out.ty.axes.is_empty();
                     p.loads.entry(source.to_string()).or_default().push((id, i.out.ty.clone()));
                     continue;
                 }

@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (58, 24));
+    assert_eq!((RUNS.len(), matching(true).count()), (105, 36));
 }
 
 /// The system is the one of the run, or the one given.
@@ -97,6 +97,14 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("ffn cut along ffn/up for down", "matmul of wide and up, which the system does not compute"; "a weight with the same shape")]
 #[test_case("ffn cut along hidden/joined backwards", "the pieces of mlp.s are joined in the order [1, 0]"; "backwards")]
 #[test_case("ffn on four/other group", "all_reduce of mlp.p over the ranks [0, 2], which have different pieces of it; bus:ar1 of the system is over the ranks [0, 1]"; "another group")]
+#[test_case("norm/another eps", "different: rank 0 1, torch_runs.py:"; "another eps, and it is known where")]
+#[test_case("norm/another eps", "rmsnorm of x over=hidden eps=0.01, and the system has eps=0.1 (torch_runs.py:"; "another eps")]
+#[test_case("norm/eps outside the root", "unclear: rank 0 1, torch_runs.py:"; "the eps in another place")]
+#[test_case("norm/mean over tok", "a part of an rmsnorm that is used for something else"; "a mean over another axis")]
+#[test_case("norm in bf16/all in bf16", "unclear: rank 0 1, torch_runs.py:"; "rounded at every step")]
+#[test_case("embedding/one table twice", " and y_lookup, which the system does not compute"; "the wrong table")]
+#[test_case("attention/repeat", "matmul of q and k, but the system does this along other axes"; "repeated in another order")]
+#[test_case("attention/sdpa with its own scale", "with its own scale 1/√d, which is not understood here"; "a scale that the system does not have")]
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
@@ -154,7 +162,7 @@ fn a_mistake_in_the_system() {
         }
     }
     assert_eq!(slipped.join("\n"), "");
-    assert!(tried > 75, "{tried}");
+    assert!(tried > 175, "{tried}");
 }
 
 fn right() -> impl Iterator<Item = (&'static String, &'static Run)> {
@@ -166,6 +174,7 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
     let mut new: Vec<String> = [
         ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
         ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
+        ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
     ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
     let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };
@@ -222,6 +231,15 @@ fn a_mistake_in_a_log() {
                 one(format!("killed at {line}"), log[..=k].iter().map(|l| l.to_string()).collect());
                 one(format!("max in {line}"), exchanged(&log, k, "reduce sum", "reduce max"));
             }
+            // every number and every choice that says what an operation computes. Views and `scale` have theirs also in the shape
+            for name in ["exponent", "other", "alpha", "beta", "scale", "dropout_p"] {
+                let Some((before, rest)) = line.split_once(&format!(" {name}=")).filter(|(_, r)| r.starts_with(|c: char| c.is_ascii_digit() || c == '-')) else { continue };
+                let after = &rest[rest.find([',', ')']).unwrap()..];
+                one(format!("another {name} in {line}"), exchanged(&log, k, line, &format!("{before} {name}=0.75{after}")));
+            }
+            one(format!("causal in {line}"), exchanged(&log, k, "is_causal=false", "is_causal=true"));
+            one(format!("a sum in {line}"), exchanged(&log, k, "aten::mean(", "aten::sum("));
+            one(format!("a root in {line}"), exchanged(&log, k, "aten::rsqrt(", "aten::sqrt("));
             if let Some(rest) = line.strip_prefix("input ") {
                 // a value that is not cut has only one piece
                 let cut = rest.split(" at ").nth(1).is_some_and(|at| at.contains(|c: char| c.is_ascii_digit() && c != '0'));

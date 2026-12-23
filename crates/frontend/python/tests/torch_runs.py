@@ -262,6 +262,237 @@ for how in ["right", "by hand", "over the other axis"]:
     case(f"softmax/{how}", "softmax", normed, how=how)
 
 
+# an rmsnorm, which PyTorch computes in several steps. The eps is large, so that a mistake with it shows in the values
+
+
+def rms(x: torch.Tensor, how: str) -> torch.Tensor:
+    match how:
+        case "function":
+            return F.rms_norm(x, (6,), eps=0.1)
+        case "root and division":
+            return x / torch.sqrt((x * x).mean(-1, keepdim=True) + 0.1)
+        case "power":
+            return (0.1 + x.pow(2).mean(dim=1, keepdim=True)) ** -0.5 * x
+        case "eps outside the root":
+            return x / (x.pow(2).mean(-1, keepdim=True).sqrt() + 0.1)
+        case "eps outside the inverse root":
+            return x * (torch.rsqrt(x.pow(2).mean(-1, keepdim=True)) + 0.1)
+        case "another eps":
+            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 0.01)
+        case "no eps":
+            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True))
+        case "eps twice":
+            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 0.1 + 0.1)
+        case "sum":
+            return x * torch.rsqrt(x.pow(2).sum(-1, keepdim=True) + 0.1)
+        case "mean over tok":
+            return x * torch.rsqrt(x.pow(2).mean(0, keepdim=True) + 0.1)
+        case "mean over both":
+            return x * torch.rsqrt(x.pow(2).mean((0, 1), keepdim=True) + 0.1)
+        case "mean of halves":
+            return torch.cat([rms(half, "") for half in x.chunk(2, 1)], 1)
+        case "no root":
+            return x / (x.pow(2).mean(-1, keepdim=True) + 0.1)
+        case "multiplied by the root":
+            return x * torch.sqrt(x.pow(2).mean(-1, keepdim=True) + 0.1)
+        case "cubes":
+            return x * torch.rsqrt(x.pow(3).mean(-1, keepdim=True).abs() + 0.1)
+        case "without the mean":
+            return x * torch.rsqrt(x.pow(2) + 0.1)
+        case _:
+            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 0.1)
+
+
+def norm(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6)
+    right = x / (x.square().mean(1, keepdim=True) + 0.1).sqrt() * w
+    a, sa = piece(x, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", w, [0])
+    if how == "of the weights":
+        y = a * torch.rsqrt(w.expand(2, 6).pow(2).mean(-1, keepdim=True) + 0.1) * w
+    elif how == "no weights":
+        y = rms(a, "")
+    else:
+        y = rms(a, how) * w
+    y = gather(y, 0)
+    log.result(y)
+    return y, right
+
+
+def norm_bf16(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6).bfloat16(), rand(2, 6).bfloat16()
+    right = rms(x.float(), "").bfloat16() * w
+    a, sa = piece(x, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", w, [0])
+    match how:
+        case "all in bf16":
+            y = rms(a, "") * w
+        case "squares in bf16":
+            y = a.float() * torch.rsqrt(a.pow(2).float().mean(-1, keepdim=True) + 0.1)
+            y = y.bfloat16() * w
+        case "mean in f64":
+            y = a.float() * torch.rsqrt(a.float().pow(2).mean(-1, keepdim=True, dtype=torch.float64) + 0.1).float()
+            y = y.bfloat16() * w
+        case "weights in f32":
+            y = F.rms_norm(a, (6,), w, 0.1)
+        case _:
+            y = rms(a.float(), "").to(a.dtype) * w
+    y = gather(y, 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "function",
+    "root and division",
+    "power",
+    "eps outside the root",
+    "eps outside the inverse root",
+    "another eps",
+    "no eps",
+]:
+    case(f"norm/{how}", "norm", norm, how=how)
+for how in [
+    "eps twice",
+    "sum",
+    "mean over tok",
+    "mean over both",
+    "mean of halves",
+    "no root",
+    "multiplied by the root",
+    "cubes",
+    "without the mean",
+]:
+    case(f"norm/{how}", "norm", norm, how=how)
+for how in ["of the weights", "no weights"]:
+    case(f"norm/{how}", "norm", norm, how=how)
+for how in ["right", "all in bf16", "squares in bf16", "mean in f64", "weights in f32"]:
+    case(f"norm in bf16/{how}", "norm-bf16", norm_bf16, how=how)
+
+
+# rows of two tables with the same shape
+
+
+def embedding(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    ids, a, b = torch.tensor([3, 1, 4, 1, 5, 9, 2, 6]), rand(1, 10, 6), rand(2, 10, 6)
+    right = F.silu(a[ids]) * b[ids]
+    mine, start = piece(ids, 0, k, 2)
+    log.input("ids", mine, start)
+    log.input("a", a, [0, 0])
+    log.input("b", b, [0, 0])
+    match how:
+        case "index":
+            y = F.silu(a[mine]) * b[mine]
+        case "index_select":
+            y = F.silu(a.index_select(0, mine)) * torch.index_select(b, 0, mine)
+        case "one table twice":
+            y = F.silu(F.embedding(mine, a)) * F.embedding(mine, a)
+        case "the next rows":
+            y = F.silu(F.embedding(mine, a)) * F.embedding((mine + 1) % 10, b)
+        case "half of a table":
+            y = F.silu(F.embedding(mine % 5, a[:5])) * F.embedding(mine, b)
+        case "columns":
+            y = F.silu(F.embedding(mine, a)) * b.index_select(1, mine % 6)[:4, :1]
+        case "shorter rows":
+            y = F.silu(F.embedding(mine, a, max_norm=1.0)) * F.embedding(mine, b)
+        case _:
+            y = F.silu(F.embedding(mine, a)) * F.embedding(mine, b)
+    y = gather(y, 0)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "index", "index_select", "one table twice", "the next rows", "half of a table", "columns", "shorter rows"]:
+    case(f"embedding/{how}", "embedding", embedding, how=how)
+
+
+# attention in which two heads share a key and a value. As many heads share one as there are keys, so a mistake with the order fits
+
+
+def shared(k: torch.Tensor, how: str) -> torch.Tensor:
+    """{t, kv, hd} → {kv · g, t, hd}"""
+    k = k.transpose(0, 1)
+    match how:
+        case "repeat_interleave":
+            return k.repeat_interleave(2, dim=0)
+        case "repeat":
+            return k.repeat(2, 1, 1)
+        case "expanded in front":
+            return k[None].expand(2, 2, 4, 3).reshape(4, 4, 3)
+        case "repeated along t":
+            return k.repeat_interleave(2, dim=1).view(4, 4, 3)
+        case _:
+            return k[:, None].expand(2, 2, 4, 3).reshape(4, 4, 3)
+
+
+def attention(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    q, k, v = rand(1, 8, 2, 2, 3), rand(2, 4, 2, 3), rand(3, 4, 2, 3)
+    right = torch.einsum("akgt,tkd->akgd", torch.einsum("akgd,tkd->akgt", q, k).softmax(-1), v)
+    mine, start = piece(q, 0, rank, 2)
+    log.input("q", mine, start)
+    log.input("k", k, [0, 0, 0])
+    log.input("v", v, [0, 0, 0])
+    if how == "broadcast":
+        y = mine.permute(1, 2, 0, 3) @ k.permute(1, 2, 0)[:, None]
+        y = y.softmax(-1) @ v.permute(1, 0, 2)[:, None]
+        y = gather(y.permute(2, 0, 1, 3), 0)
+        log.result(y)
+        return y, right
+    heads = mine.reshape(4, 4, 3).transpose(0, 1)
+    keys, values = shared(k, how), shared(v, "" if how == "only keys repeated" else how)
+    if how == "only keys repeated":
+        keys = shared(k, "repeat")
+    if how == "keys for values":
+        keys, values = values, keys
+    match how:
+        case "sdpa":
+            y = F.scaled_dot_product_attention(heads, keys, values, scale=1.0)
+        case "sdpa with its own scale":
+            y = F.scaled_dot_product_attention(heads, keys, values)
+        case "sdpa, causal":
+            y = F.scaled_dot_product_attention(heads, keys, values, is_causal=True, scale=1.0)
+        case "sdpa with a mask":
+            y = F.scaled_dot_product_attention(heads, keys, values, attn_mask=torch.eye(4), scale=1.0)
+        case "sdpa, keys for values":
+            y = F.scaled_dot_product_attention(heads, values, keys, scale=1.0)
+        case "softmax over tok":
+            y = (heads @ keys.transpose(1, 2)).softmax(1) @ values
+        case "summed over the repeats":
+            y = (heads @ keys.transpose(1, 2)).softmax(-1) @ values
+            y = y.view(2, 2, 4, 3).sum(1, keepdim=True).expand(2, 2, 4, 3).reshape(4, 4, 3)
+        case _:
+            y = (heads @ keys.transpose(1, 2)).softmax(-1) @ values
+    y = gather(y.transpose(0, 1).reshape(4, 2, 2, 3), 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "repeat_interleave",
+    "broadcast",
+    "sdpa",
+    "repeat",
+    "expanded in front",
+    "repeated along t",
+    "only keys repeated",
+    "keys for values",
+]:
+    case(f"attention/{how}", "attention", attention, how=how)
+for how in [
+    "sdpa with its own scale",
+    "sdpa, causal",
+    "sdpa with a mask",
+    "sdpa, keys for values",
+    "softmax over tok",
+    "summed over the repeats",
+]:
+    case(f"attention/{how}", "attention", attention, how=how)
+
+
 # the examples in examples/reported-bugs. The system is always the right one
 
 
