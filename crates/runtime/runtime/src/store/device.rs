@@ -1,10 +1,8 @@
 //! The interface for kinds of devices with memory of their own.
 
+use super::{Share, View};
 use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, Error, Exchange, Format, Reason, Tensor};
-use moonlet::topology::MemoryLine;
 use moonlet::{DType, Name, Op, Type};
-use moonlet_split::DeviceProgram;
-use std::ops::Range;
 
 /// A kind of device, as the executor sees it. Every [`Backend`] is one; implement this trait instead if the values are to stay in
 /// a memory of the device, such as that of a GPU.
@@ -140,39 +138,6 @@ pub(crate) fn sum(mut a: Tensor, b: &Tensor, format: &Format) -> Result<Tensor, 
     format.round(a)
 }
 
-/// What one device may use of a memory of the topology. The devices of a group share a memory `of` that group, and each gets the same part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Share<'a> {
-    pub memory: &'a MemoryLine,
-    /// How many devices share it.
-    pub devices: usize,
-}
-
-impl<'a> Share<'a> {
-    /// The shares of a device that runs `program`, in the order of its `memory` lines.
-    pub fn all(program: &'a DeviceProgram) -> Vec<Share<'a>> {
-        program.memories.iter().map(|memory| Share { memory, devices: program.machine.sharing(&memory.of) }).collect()
-    }
-
-    /// The share of the memory with this name, or of the default memory, as in [`Room::memory`].
-    pub fn find(shares: &[Share<'a>], memory: Option<&Name>) -> Option<Share<'a>> {
-        shares.iter().find(|s| memory.map_or(s.memory.from.is_none(), |m| s.memory.name == *m)).copied()
-    }
-
-    /// The bytes of this device.
-    pub fn bytes(&self) -> u64 {
-        self.memory.bytes() / self.devices as u64
-    }
-
-    /// Whether so many bytes more have room while `used` are taken.
-    pub fn room(&self, used: u64, more: u64) -> Result<(), Error> {
-        if used.checked_add(more).is_some_and(|all| all <= self.bytes()) {
-            return Ok(());
-        }
-        Err(Error::NoRoom { memory: Box::new(self.memory.clone()), devices: self.devices, bytes: self.bytes(), used, more })
-    }
-}
-
 /// A place in the memory of a [`Store`], which gives it its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer(pub u32);
@@ -188,100 +153,11 @@ pub struct Room<'a> {
     pub memory: Option<&'a Name>,
 }
 
-/// Cells of a buffer. The cell (i, j, …) is at `start + i · axes[0].step + j · axes[1].step + …`, counted in cells.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct View {
-    pub buffer: Buffer,
-    pub start: usize,
-    pub axes: Vec<Along>,
-}
-
-/// One axis of a [`View`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Along {
-    pub name: Name,
-    pub size: usize,
-    /// How far apart neighbouring cells are.
-    pub step: usize,
-}
-
-impl View {
-    /// All cells of a buffer in row-major order.
-    pub fn whole(buffer: Buffer, axes: impl IntoIterator<Item = (Name, usize)>) -> View {
-        let mut axes: Vec<Along> = axes.into_iter().map(|(name, size)| Along { name, size, step: 1 }).collect();
-        for k in (1..axes.len()).rev() {
-            axes[k - 1].step = axes[k].step * axes[k].size;
-        }
-        View { buffer, start: 0, axes }
-    }
-
-    pub fn shape(&self) -> Vec<usize> {
-        self.axes.iter().map(|a| a.size).collect()
-    }
-
-    /// The number of cells.
-    pub fn cells(&self) -> usize {
-        self.axes.iter().map(|a| a.size).product()
-    }
-
-    /// Whether the cells are neighbours in row-major order.
-    pub fn is_dense(&self) -> bool {
-        let mut step = 1;
-        self.axes.iter().rev().all(|a| {
-            let fits = a.size < 2 || a.step == step;
-            step *= a.size;
-            fits
-        })
-    }
-
-    /// Where the cells are, in row-major order.
-    pub fn places(&self) -> Vec<usize> {
-        self.axes.iter().fold(vec![self.start], |all, a| all.iter().flat_map(|p| (0..a.size).map(move |i| p + i * a.step)).collect())
-    }
-
-    /// The same cells for loops over other axes, of which only the names and sizes count. One that this view does not have gets the
-    /// step 0: the same cell is used again. An error if an axis has another size there, or is missing.
-    pub fn over(&self, axes: &[Along]) -> Result<View, Error> {
-        if let Some(a) = self.axes.iter().find(|a| !axes.iter().any(|b| b.name == a.name && b.size == a.size)) {
-            return Err(Error::Loops { axis: a.name.clone(), size: a.size, loops: axes.iter().map(|b| format!("{}:{}", b.name, b.size)).collect() });
-        }
-        let step = |b: &Along| self.axes.iter().find(|a| a.name == b.name).map_or(0, |a| a.step);
-        Ok(View { axes: axes.iter().map(|b| Along { step: step(b), ..b.clone() }).collect(), ..*self })
-    }
-
-    /// Only the cells of a block, given as one range per axis. Panics if it is not inside the view.
-    pub fn part(&self, block: &[Range<usize>]) -> View {
-        assert!(block.len() == self.axes.len() && block.iter().zip(&self.axes).all(|(r, a)| r.start <= r.end && r.end <= a.size), "{block:?} is not inside {:?}", self.shape());
-        let start = self.start + self.axes.iter().zip(block).map(|(a, r)| a.step * r.start).sum::<usize>();
-        View { buffer: self.buffer, start, axes: self.axes.iter().zip(block).map(|(a, r)| Along { size: r.len(), ..a.clone() }).collect() }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
     use test_case::test_case;
-
-    /// 16 GiB for the 4 cores of a chip, and 512 KiB for each.
-    #[test]
-    fn shares_of_a_program() {
-        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 4\nmemory scratch of core  scratchpad size=512KiB  from dram\nmemory dram of chip  dram size=16GiB\n\nprogram\n  core:ld1: load x ← ext → x : {a:4} f32 ^\n  return x\n";
-        let p = DeviceProgram::parse("t", text).unwrap();
-        let shares = Share::all(&p);
-        assert_eq!(shares.iter().map(|s| (s.memory.name.as_str(), s.devices, s.bytes())).collect::<Vec<_>>(), [("scratch", 1, 512 << 10), ("dram", 4, 4 << 30)]);
-        let found = |name: Option<&str>| Share::find(&shares, name.map(|n| Name::new(n).unwrap()).as_ref()).map(|s| s.memory.name.to_string());
-        assert_eq!([found(None), found(Some("scratch")), found(Some("l1"))], [Some("dram".to_string()), Some("scratch".to_string()), None]);
-    }
-
-    #[test_case("core", 1000, 24 => ""; "just enough")]
-    #[test_case("core", 1000, 25 => "m has no room: a value needs 25 bytes, and 1000 of 1024 are taken. The topology says: memory m of core  dram size=1KiB"; "one byte too many")]
-    #[test_case("chip", 0, 342 => "m has no room: a value needs 342 bytes, and 0 of the 341 that each of 3 devices has are taken. The topology says: memory m of chip  dram size=1KiB"; "a part of a shared one, rounded down")]
-    #[test_case("core", 1, u64::MAX => "m has no room: a value needs 18446744073709551615 bytes, and 1 of 1024 are taken. The topology says: memory m of core  dram size=1KiB"; "more than a number can say")]
-    fn room_for_a_value(of: &str, used: u64, more: u64) -> String {
-        let memory = MemoryLine::read_with(&format!("memory m of {of} dram size=1KiB"), &moonlet::ops::known()).unwrap();
-        let share = Share { memory: &memory, devices: if of == "core" { 1 } else { 3 } };
-        share.room(used, more).map_or_else(|e| e.to_string(), |()| String::new())
-    }
 
     /// A store that has only what every store needs.
     struct Least(Vec<f64>);
@@ -315,31 +191,5 @@ mod tests {
 
     fn view(axes: &[(&str, usize)]) -> View {
         View::whole(Buffer(0), axes.iter().map(|(n, size)| (Name::new(n).unwrap(), *size)))
-    }
-
-    #[test]
-    fn places_are_those_of_a_part() {
-        let x = view(&[("a", 2), ("b", 3), ("c", 4)]);
-        assert_eq!(x.places(), (0..24).collect::<Vec<_>>());
-        let part = x.part(&[1..2, 0..2, 1..3]);
-        assert_eq!((part.shape(), part.places()), (vec![1, 2, 2], vec![13, 14, 17, 18]));
-    }
-
-    #[test_case(&[0..2, 0..3], true; "all")]
-    #[test_case(&[1..2, 0..3], true; "one row")]
-    #[test_case(&[0..2, 0..2], false; "rows with a gap")]
-    #[test_case(&[1..2, 1..2], true; "one cell")]
-    fn neighbours(block: &[Range<usize>], dense: bool) {
-        assert_eq!(view(&[("a", 2), ("b", 3)]).part(block).is_dense(), dense);
-    }
-
-    #[test]
-    fn loops_over_other_axes() {
-        let x = view(&[("a", 2), ("b", 3)]);
-        let loops = view(&[("b", 3), ("z", 2), ("a", 2)]).axes;
-        assert_eq!(x.over(&loops).unwrap().places(), [0, 3, 0, 3, 1, 4, 1, 4, 2, 5, 2, 5]);
-        // an axis with another size, and one that is missing
-        assert!(x.over(&view(&[("a", 2), ("b", 4)]).axes).is_err());
-        assert!(x.over(&view(&[("a", 2)]).axes).is_err());
     }
 }

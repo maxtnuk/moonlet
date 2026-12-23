@@ -1,8 +1,7 @@
 //! The interface for kinds of devices.
 
-use crate::held::whole;
-use crate::moves::operand;
-use crate::place::{actual, block, cells, Block};
+use crate::pieces::{actual, block, cells, Block};
+use crate::store::{operand, whole};
 use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{DType, Instr, InstrRef, Op, Operand, Type, Value, ValueName};

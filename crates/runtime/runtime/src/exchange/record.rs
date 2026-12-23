@@ -3,7 +3,6 @@
 //! The folder of a device, `device1`, has one `.npy` file per communication instruction that gave it a value
 //! (`nvswitch.ar1.npy`; `nvswitch.ar1#2.npy` for the second value of the same one), and `recording.txt`, which is written last and therefore only there if the run finished.
 
-use crate::execute::file_name;
 use crate::{npy, Call, Error, NpyError, Reason, Tensor, Transport};
 use moonlet::{InstrRef, ReduceOp, ReduceOrder};
 use moonlet_split::Fingerprint;
@@ -147,6 +146,11 @@ impl Transport for Replay {
     }
 
     fn stop(&mut self, _: &str) {}
+}
+
+/// The name of an instruction as a file name: `nvswitch.ar1` for `nvswitch:ar1`, `train.pcie.mv1` for `train/pcie:mv1`.
+fn file_name(id: &InstrRef) -> String {
+    id.to_string().replace(['/', ':'], ".")
 }
 
 #[cfg(test)]

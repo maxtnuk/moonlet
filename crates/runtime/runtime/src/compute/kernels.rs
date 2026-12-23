@@ -1,6 +1,6 @@
 //! A backend made of one entry per instruction.
 
-use crate::codec::Codecs;
+use crate::tensor::Codecs;
 use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, EntryError, Error, Exchange, Reason, Tensor};
 use moonlet::ops::Def;
 use moonlet::{DType, Op};

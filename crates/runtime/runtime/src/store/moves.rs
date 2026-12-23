@@ -1,8 +1,7 @@
 //! Instructions that only move cells, as views of the same or of another place.
 
-use crate::store::{Along, View};
-use crate::place::whole_shape;
-use crate::{Compute, Error, PlaceError};
+use super::{Along, View};
+use crate::{whole_shape, Compute, Error, PlaceError};
 use moonlet::ops::{self, Attr};
 use moonlet::{Name, Size, Type};
 use std::ops::Range;

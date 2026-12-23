@@ -1,6 +1,6 @@
 //! What the devices of a group send to each other for one line.
 
-use crate::backend::format;
+use crate::compute::format;
 use crate::{block, Device, Block, Call, Error, OpTable, Reason, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Values};

@@ -1,7 +1,7 @@
 //! Compares the axis rules of a definition with what is computed.
 
-use crate::place::{block, whole_shape};
-use crate::{held, Compute, Device, Error, PlaceError, RuleError, Tensor};
+use crate::store::{once, supports};
+use crate::{block, whole_shape, Compute, Device, Error, PlaceError, RuleError, Tensor};
 use moonlet::verify::{transfer, Expected, State, Stored};
 use moonlet::ops::Kind;
 use moonlet::dtype::{Elem, Precision};
@@ -212,9 +212,9 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], ma
     let id = InstrRef { section: None, binary: BinaryName::new("test").expect("a name"), id: InstrId { name: Name::new(op.mnemonic()).expect("a name"), layer: None } };
     let c = Compute { id, op, inputs: values.iter().collect(), out: &outs[0], more: outs[1..].iter().collect(), machine, device };
     let Some(host) = backend.backend() else {
-        held::supports(backend, &c).map_err(RuleError::Backend)?;
+        supports(backend, &c).map_err(RuleError::Backend)?;
         let pieces = pieces(inputs, types, machine, device)?;
-        return held::once(backend, &c, pieces).map_err(RuleError::Backend);
+        return once(backend, &c, pieces).map_err(RuleError::Backend);
     };
     host.supports(&c).map_err(RuleError::Backend)?;
     let pieces = pieces(inputs, types, machine, device)?;

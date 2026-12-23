@@ -3,8 +3,9 @@
 //! A value is written in the smallest type of NumPy that holds its element type ([`Codec::numpy`](crate::Codec::numpy)): `bf16`, which NumPy does not
 //! have, as `<f4`. A file that is read can have any of `<f2`, `<f4`, `<f8`, `<i4` and `<i8`, if every number is one of the element type.
 
-use crate::tensor::runs;
-use crate::{Format, NpyError, NpyReason, NumPy, Tensor};
+use super::dense::runs;
+use super::{Format, NumPy, Tensor};
+use crate::{NpyError, NpyReason};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;

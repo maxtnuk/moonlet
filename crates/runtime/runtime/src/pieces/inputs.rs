@@ -1,10 +1,12 @@
 //! Where a device gets its inputs from.
 
-use crate::{block, input, loads, npy, whole_shape, Block, Error, Format, Tensor};
+use super::{block, whole_shape, Block};
+use crate::execute::{source, Round};
+use crate::{npy, Error, Format, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{Sizes, Type};
+use moonlet::{Instr, Sizes, Type, ValueName};
 use moonlet_split::DeviceProgram;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The inputs of a run.
 #[derive(Clone, Copy)]
@@ -65,6 +67,54 @@ pub fn pieces(program: &DeviceProgram, device: usize, sizes: &Sizes) -> Result<V
         }
     }
     Ok(all)
+}
+
+/// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type. A `load` in a
+/// loop has the place of the loop, and is there once for every input that its rounds read.
+pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
+    fn add<'a>(i: &'a Instr, rounds: &[Round<'a>], found: &mut Vec<(ValueName, &'a Type)>) {
+        match i.op.kind() {
+            Kind::Load { source: v, .. } => {
+                let v = source(v, rounds);
+                if !found.iter().any(|f| f.0 == v) {
+                    found.push((v, &i.out.ty));
+                }
+            }
+            Kind::Loop { rounds: r, .. } => {
+                for number in r.first..r.first + r.count {
+                    let rounds = [rounds, &[Round { line: &i.id, name: &r.name, number }]].concat();
+                    i.bodies.iter().flat_map(|b| &b.lines).for_each(|p| add(&p.instr, &rounds, found));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut all = vec![];
+    for (k, s) in program.steps.iter().enumerate() {
+        let mut found = vec![];
+        if s.placed.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Load { .. })) {
+            add(&s.placed.instr, &[], &mut found);
+        }
+        all.extend(found.into_iter().map(|(v, ty)| (k, input_name(program, &v), ty)));
+    }
+    all
+}
+
+/// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.
+pub fn check_inputs<'a>(folder: &Path, loads: impl Iterator<Item = (&'a str, &'a [usize])>) -> Result<(), Error> {
+    let wrong: Vec<_> = loads.filter_map(|(value, shape)| npy::check(&input(folder, value), shape).err()).collect();
+    if wrong.is_empty() { Ok(()) } else { Err(Error::Inputs { wrong }) }
+}
+
+/// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
+/// named program are in a folder of their own.
+pub fn input_name(program: &DeviceProgram, source: &ValueName) -> String {
+    program.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
+}
+
+/// The file of an input.
+pub fn input(folder: &Path, value: &str) -> PathBuf {
+    folder.join(format!("{value}.npy"))
 }
 
 #[cfg(test)]

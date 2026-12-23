@@ -1,16 +1,18 @@
 //! Executes a device program, one line after the other.
 
-use crate::backend::format;
-use crate::held::{self, Held, Memories};
-use crate::{block, npy, whole_shape, Inputs, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Share, Tensor, Transport, Unsupported, Watch};
-use moonlet::memory::Piece;
+use super::checks::refused;
+use super::line::{moved, Line};
+use super::rounds::{self, Around, Round};
+use super::steps::carried as stays_here;
+use super::uses::{last_uses, Uses};
+use super::Watch;
+use crate::compute::format;
+use crate::store::{Held, Memories};
+use crate::{block, check_inputs, input_name, loads, whole_shape, Block, Call, Compute, Device, Error, Format, Inputs, Meeting, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
-use crate::rounds::{self, source, Around, Round, Uses};
-use crate::steps::carried as stays_here;
-use moonlet::{Instr, InstrRef, Placed, Type, Value, ValueName};
-use moonlet_split::{carried, DeviceProgram, Machine, Step, Values};
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use moonlet::{Instr, Type, Value, ValueName};
+use moonlet_split::{carried, DeviceProgram, Machine, Values};
+use std::path::Path;
 
 /// A device program that has passed all checks that are possible before it starts.
 pub struct Ready<'a> {
@@ -39,142 +41,6 @@ pub(crate) fn prepare_without<'a>(program: &'a DeviceProgram, device: usize, bac
         check_inputs(folder, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
     }
     Ok(Ready { program, values, device, backend, inputs })
-}
-
-/// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type. A `load` in a
-/// loop has the place of the loop, and is there once for every input that its rounds read.
-pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
-    fn add<'a>(i: &'a Instr, rounds: &[Round<'a>], found: &mut Vec<(ValueName, &'a Type)>) {
-        match i.op.kind() {
-            Kind::Load { source: v, .. } => {
-                let v = source(v, rounds);
-                if !found.iter().any(|f| f.0 == v) {
-                    found.push((v, &i.out.ty));
-                }
-            }
-            Kind::Loop { rounds: r, .. } => {
-                for number in r.first..r.first + r.count {
-                    let rounds = [rounds, &[Round { line: &i.id, name: &r.name, number }]].concat();
-                    i.bodies.iter().flat_map(|b| &b.lines).for_each(|p| add(&p.instr, &rounds, found));
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut all = vec![];
-    for (k, s) in program.steps.iter().enumerate() {
-        let mut found = vec![];
-        if s.placed.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Load { .. })) {
-            add(&s.placed.instr, &[], &mut found);
-        }
-        all.extend(found.into_iter().map(|(v, ty)| (k, input_name(program, &v), ty)));
-    }
-    all
-}
-
-/// The instructions that `device` cannot execute, each with the reason. The backend decides about those that are computed and
-/// about collectives.
-pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
-    refused(program, &program.values(), device, backend)
-}
-
-fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
-    let around = Around { machine: &program.machine, values, rounds: &[] };
-    program.steps.iter().flat_map(|s| refused_line(program, Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }, around, device, backend)).collect()
-}
-
-/// The line itself, or those inside of it. Whether a line is supported is the same in every round.
-fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
-    let i = line.instr;
-    let supported = || -> Result<(), Reason> {
-        i.reads().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| around.values.get(v)).try_for_each(|v| reachable(v, backend))?;
-        i.outs().try_for_each(|v| storable(v, backend))?;
-        i.outs().try_for_each(|v| fits(v, program, around.machine, backend))?;
-        match i.op.kind() {
-            Kind::Load { .. } => {
-                whole_shape(&i.out.ty)?;
-                around.machine.local_shape(&i.out.ty)?;
-            }
-            Kind::Send { .. } | Kind::Move { .. } => drop(line.group(program, device, around.values)?),
-            Kind::Loop { .. } => i.outs().try_for_each(|v| around.machine.local_shape(&v.ty).map(drop))?,
-            Kind::Collective(_) => {
-                backend.exchange(&i.op)?.supports(&i.op)?;
-                line.group(program, device, around.values)?;
-            }
-            Kind::Compute => {
-                let c = Compute::line(around.machine, line.id.clone(), i, program.local(device)?, |v| around.values.get(v))?;
-                if backend.backend().is_some() { backend.supports(&c)? } else { held::supports(backend, &c)? }
-            }
-        }
-        Ok(())
-    };
-    if let Err(reason) = supported() {
-        return vec![Unsupported { line: line.id, instruction: i.op.mnemonic().to_string(), reason }];
-    }
-    let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
-    let (carried, machine) = (carried(i), around.machine.in_round(&rounds.name, rounds.count, 0));
-    let values = around.values.inside(i, &carried);
-    let around = Around { machine: &machine, values: &values, ..around };
-    body.lines.iter().flat_map(|p| refused_line(program, Line::inside(program, p), around, device, backend)).collect()
-}
-
-/// Whether the device has the memory that a value is in, or imitates it.
-fn reachable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
-    if backend.backend().is_some_and(|b| b.imitates_memories()) {
-        return Ok(());
-    }
-    let known = backend.memories();
-    let Some(memory) = v.ty.memory.as_ref().filter(|m| !known.contains(m)) else { return Ok(()) };
-    let (value, memory) = (v.name.clone(), memory.clone());
-    Err(if known.is_empty() { Error::Memory { value, memory } } else { Error::OtherMemory { value: value.into(), memory, known: known.into() } })
-}
-
-/// Whether a value alone has room in its memory. Whether all values together have is found when the program runs: only the device knows how many
-/// places it needs. A memory that is only imitated has room for everything.
-fn fits(v: &Value, program: &DeviceProgram, machine: &Machine, backend: &dyn Device) -> Result<(), Error> {
-    let shares = if backend.backend().is_some() { vec![] } else { Share::all(program) };
-    // a shape that is not known is the matter of others
-    let (Some(share), Ok(shape)) = (Share::find(&shares, v.ty.memory.as_ref()), machine.local_shape(&v.ty)) else { return Ok(()) };
-    let piece = Piece { axes: v.ty.axes.iter().zip(shape).map(|(a, n)| (&a.name, n as u64)).collect(), elem: &v.ty.elem };
-    share.room(0, piece.bytes())
-}
-
-/// Whether the backend knows the element type of a value, and that has a 0 if there are padded cells.
-fn storable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
-    let format = format(backend, &v.ty)?;
-    if v.ty.axes.iter().any(|a| a.size.is_padded()) {
-        // one group of cells that share a scale
-        let block = v.ty.elem.dtype.block();
-        let cells = v.ty.axes.iter().map(|a| if v.ty.elem.along.as_ref() == Some(&a.name) { block } else { 1 }).collect();
-        format.check(&Tensor::full(cells, 0.0)).map_err(|_| Error::NoZero { value: v.name.clone(), dtype: v.ty.elem.to_string() })?;
-    }
-    Ok(())
-}
-
-/// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.
-pub fn check_inputs<'a>(folder: &Path, loads: impl Iterator<Item = (&'a str, &'a [usize])>) -> Result<(), Error> {
-    let wrong: Vec<_> = loads.filter_map(|(value, shape)| npy::check(&input(folder, value), shape).err()).collect();
-    if wrong.is_empty() { Ok(()) } else { Err(Error::Inputs { wrong }) }
-}
-
-/// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
-/// named program are in a folder of their own.
-pub fn input_name(program: &DeviceProgram, source: &ValueName) -> String {
-    program.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
-}
-
-/// What `device` gives away in a `move` that it sends: the number of every receiver, and the block of the whole value for it.
-/// The sender is the only device of its program, so it has the whole value.
-pub fn moved(program: &DeviceProgram, s: &Step, device: usize) -> Result<Vec<(usize, Block)>, Error> {
-    let group = program.members(s, device)?.ok_or(Error::NotCommunication)?;
-    let to = program.crew(s.section.as_ref().ok_or(moonlet_split::Error::Unnamed)?)?;
-    let receivers = to.devices.iter().enumerate().filter(|(_, d)| group[1..].contains(d));
-    receivers.map(|(k, d)| Ok((*d, block(&to.machine, &s.placed.instr.out.ty, k)?))).collect()
-}
-
-/// The file of an input.
-pub fn input(folder: &Path, value: &str) -> PathBuf {
-    folder.join(format!("{value}.npy"))
 }
 
 impl<'a> Ready<'a> {
@@ -342,31 +208,6 @@ impl<'a> Ready<'a> {
     }
 }
 
-/// A line of the program, or of a loop in it.
-struct Line<'a> {
-    id: InstrRef,
-    instr: &'a Instr,
-    /// Only outside of loops: in a loop there is no `send` and no `move` (LP5).
-    step: Option<&'a Step>,
-}
-
-impl<'a> Line<'a> {
-    fn inside(program: &DeviceProgram, p: &'a Placed) -> Line<'a> {
-        Line { id: InstrRef { section: program.section.clone(), binary: p.binary.clone(), id: p.instr.id.clone() }, instr: &p.instr, step: None }
-    }
-
-    fn group(&self, program: &DeviceProgram, device: usize, values: &Values) -> Result<Option<Vec<usize>>, moonlet_split::Error> {
-        match self.step {
-            Some(s) => program.members_with(s, device, values),
-            None => program.group_with(self.instr, device, values),
-        }
-    }
-
-    fn receives(&self) -> bool {
-        self.step.is_some_and(|s| s.receives)
-    }
-}
-
 /// Stores what a line has made.
 fn keep<'a>(i: &'a Instr, made: Vec<Tensor>, machine: &Machine, held: &mut Held<'a>) -> Result<(), Reason> {
     for (out, x) in i.outs().zip(made) {
@@ -379,34 +220,10 @@ fn keep<'a>(i: &'a Instr, made: Vec<Tensor>, machine: &Machine, held: &mut Held<
     Ok(())
 }
 
-/// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
-/// a line after the end for the returned values.
-pub fn last_uses(p: &DeviceProgram) -> HashMap<&ValueName, usize> {
-    let mut last = HashMap::new();
-    for (k, s) in p.steps.iter().enumerate() {
-        // the output of a line of another program is not on this device, and its name can mean something else here
-        let own = s.placed.instr.outs().map(|o| &o.name).filter(|_| s.section == p.section);
-        last.extend(s.reads().into_iter().chain(own).map(|v| (v, k)));
-    }
-    last.extend(p.returns.iter().map(|v| (v, p.steps.len())));
-    last
-}
-
-/// The same for the values that belong to one round of the loop `i`, which are those that its lines make and those that it carries: the number of the last
-/// line inside of it that uses each. That is the number of lines for a yielded value.
-pub fn last_uses_inside(i: &Instr) -> HashMap<&ValueName, usize> {
-    let (Kind::Loop { carry, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return HashMap::new() };
-    Uses::of(body, carry).own
-}
-
-/// The name of an instruction as a file name: `nvswitch.ar1` for `nvswitch:ar1`, `train.pcie.mv1` for `train/pcie:mv1`.
-pub(crate) fn file_name(id: &InstrRef) -> String {
-    id.to_string().replace(['/', ':'], ".")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::unsupported;
     use crate::Kernels;
     use moonlet::Name;
     use test_case::test_case;
@@ -481,16 +298,6 @@ program
         let p = DeviceProgram::parse("t", &text).unwrap();
         let e = prepare(&p, 0, &Own, Path::new("")).unwrap().run(&mut Together::default()).unwrap_err();
         assert!(e.to_string().ends_with("dram 1024, l1 1024"), "{e}");
-    }
-
-    #[test]
-    fn values_are_dropped_after_their_last_use() {
-        let files = moonlet_split::split(include_str!("../../../../examples/matmul-2-chips.system.moonlet")).unwrap();
-        let p = DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-        let mut last: Vec<_> = last_uses(&p).into_iter().map(|(v, k)| (v.to_string(), k)).collect();
-        last.sort();
-        let want = [("W", 2), ("x", 2), ("y", 4), ("y.p", 3)];
-        assert_eq!(last, want.map(|(v, k)| (v.to_string(), k)));
     }
 
     /// Keeps which devices get one message together.

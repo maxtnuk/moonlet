@@ -1,8 +1,8 @@
 //! Runs a program again and again, with values that stay on the device.
 
-use crate::execute::{loads, prepare_without};
-use crate::held::Memories;
-use crate::{CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
+use super::ready::prepare_without;
+use crate::store::Memories;
+use crate::{loads, CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Sizes, Type, ValueName};
 use moonlet_split::DeviceProgram;

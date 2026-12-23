@@ -1,9 +1,8 @@
 //! What the lines inside of a loop see in one round: which pieces the digit of the loop means, which values there are, and which names the
 //! round gives to files and messages.
 
-use moonlet::{Body, Carry, Digit, InstrId, InstrRef, Layer, Name, Type, ValueName};
+use moonlet::{Digit, InstrId, InstrRef, Layer, Name, Type, ValueName};
 use moonlet_split::{Machine, Values};
-use std::collections::{HashMap, HashSet};
 
 /// What a line sees: outside of all loops, or in a round of one.
 #[derive(Clone, Copy)]
@@ -48,31 +47,6 @@ pub(crate) fn name(id: &InstrRef, rounds: &[Round]) -> InstrRef {
         text += &format!("{}{layer}_{}_", r.line.name, r.number);
     }
     InstrRef { id: InstrId { name: Name::new(&format!("{text}{}", id.id.name)).expect("names and numbers"), layer: id.id.layer.as_ref().map(|l| number(l, rounds)) }, ..id.clone() }
-}
-
-/// When the values of a round are read for the last time.
-pub(crate) struct Uses<'a> {
-    /// The values that belong to the round, which are those that the lines make and those that the loop carries: the number of the last line that uses
-    /// each, or the number of lines if it is yielded.
-    pub own: HashMap<&'a ValueName, usize>,
-    /// The values from outside that the lines read. Every round needs them.
-    pub outside: HashSet<&'a ValueName>,
-}
-
-impl<'a> Uses<'a> {
-    pub fn of(body: &'a Body, carry: &'a [Carry]) -> Uses<'a> {
-        let mut own: HashMap<_, _> = carry.iter().map(|c| (&c.name, 0)).collect();
-        own.extend(body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (&o.name, k))));
-        let mut outside = HashSet::new();
-        let reads = body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.reads().into_iter().map(move |v| (v, k)));
-        for (v, k) in reads.chain(body.yields.iter().map(|v| (v, body.lines.len()))) {
-            match own.get_mut(v) {
-                Some(last) => *last = k.max(*last),
-                None => drop(outside.insert(v)),
-            }
-        }
-        Uses { own, outside }
-    }
 }
 
 /// Along which axes the pieces that the rounds of the loop `name` make of a value are put together. None if they are parts of a sum.

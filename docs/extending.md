@@ -255,7 +255,7 @@ In a test, "the same program" would be the test. Use `run_all_with` there, and `
 
 ## A backend
 
-A *backend* computes on one kind of device. It is a crate that implements [`moonlet_runtime::Backend`](../crates/runtime/runtime/src/backend.rs): its name, whether it can execute an instruction, and the execution. Its `main` is one line, `moonlet_device::interpret(&MyBackend)`.
+A *backend* computes on one kind of device. It is a crate that implements [`moonlet_runtime::Backend`](../crates/runtime/runtime/src/compute/backend.rs): its name, whether it can execute an instruction, and the execution. Its `main` is one line, `moonlet_device::interpret(&MyBackend)`.
 
 Every backend must leave 0 in the padded cells of a result, because later instructions rely on it ([SPEC 3.3](../SPEC.md#33-compute-instructions-input-state--output-state)). No run checks this, but `check_rules` does with small values.
 
@@ -263,7 +263,7 @@ Give the program to `moonlet run` with `--device-program <kind>=<file>` ([Runnin
 
 ### A backend with memory of its own
 
-A `Backend` gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../crates/runtime/runtime/src/store.rs) instead. Its `open` gives a `Store`, the memory for one run:
+A `Backend` gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../crates/runtime/runtime/src/store/device.rs) instead. Its `open` gives a `Store`, the memory for one run:
 
 | Function | What it does |
 |---|---|
@@ -276,7 +276,7 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 | `add` | adds one place to another and rounds, for the sums of a [loop](running.md#loops-over-pieces). Without it, they go through the host |
 | `over` | the operands whose place the result can take. Without it, every result gets a new place |
 
-The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
+The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store/device.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
 - **padding**: the views have only the actual cells, and the executor writes the 0s with `clear`;
 - **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order. `join` is a copy for each operand;
@@ -318,7 +318,7 @@ Not yet possible: communication without the host.
 
 ## A transport
 
-A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/transport.rs). The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
+A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/exchange/transport.rs). The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
 
 ## A compiler pass
 

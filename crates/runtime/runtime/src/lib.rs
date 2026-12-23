@@ -26,48 +26,21 @@
 //!   value in and out, until the traits can speak about values that stay on the device.
 //! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.
 
-mod axis_lines;
-mod backend;
-mod codec;
+mod compute;
 mod error;
 mod exchange;
 mod execute;
-mod extremes;
-mod held;
-mod inputs;
-mod kernels;
-mod moves;
-pub mod npy;
-mod place;
-mod record;
-mod rules;
-mod result;
-mod rounds;
-mod steps;
+mod pieces;
 mod store;
 mod tensor;
-mod transport;
-mod watch;
 
-pub use axis_lines::AxisLines;
-pub use backend::{Backend, Compute, Shapes};
-pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
+pub use compute::{check_rules, random, Backend, Compute, Kernel, Kernels, OpTable, Outcome, Shapes, Tried};
 pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
-pub use exchange::{standard_exchange, Exchange, Meeting};
-pub use execute::{check_inputs, input, input_name, last_uses, last_uses_inside, loads, moved, prepare, unsupported, Ready};
-pub use extremes::{largest, maximum, minimum};
-pub use inputs::{pieces, Inputs, Needed, Piece};
-pub use kernels::{Kernel, Kernels, OpTable};
-pub use moves::{pad_cells, trim_cells};
-pub use place::{block, row, whole_shape, Block, RowsOnce};
-pub use record::{Record, Replay};
-pub use result::assemble;
-pub use rules::{check_rules, random, Outcome, Tried};
-pub use steps::{Carry, Steps};
-pub use store::{Along, Buffer, Device, Room, Share, Store, View};
-pub use tensor::Tensor;
-pub use transport::{Call, Transport};
-pub use watch::Watch;
+pub use exchange::{standard_exchange, Call, Exchange, Meeting, Record, Replay, Transport};
+pub use execute::{last_uses, last_uses_inside, moved, prepare, unsupported, Carry, Ready, Steps, Watch};
+pub use pieces::{assemble, block, check_inputs, input, input_name, loads, pieces, row, whole_shape, Block, Inputs, Needed, Piece, RowsOnce};
+pub use store::{pad_cells, trim_cells, Along, Buffer, Device, Room, Share, Store, View};
+pub use tensor::{largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
