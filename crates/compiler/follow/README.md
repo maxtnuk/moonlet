@@ -1,6 +1,6 @@
 # moonlet-follow
 
-Says whether a run in PyTorch did what a system IR says. Every rank writes a log with the Python module `moonlet.torch`: its operations, its collectives, and which tensors are the inputs and the result. This crate needs no PyTorch.
+Says whether a run in PyTorch did what a system IR says. Every rank writes a log with [`moonlet.torch`](../../frontend/python/src/moonlet/torch.py): its operations, its collectives, and which tensors are the inputs and the result. This crate needs no PyTorch.
 
 ```rust
 use moonlet_follow::{follow, Answer};
@@ -48,7 +48,7 @@ Not seen: cells of an input that were wrong before the log began; kernels that c
 
 ## Tests
 
-[`tests/runs.txt`](tests/runs.txt) has the logs of small programs, right and wrong ones, from `torch_runs.py` of the Python package. So these tests need no PyTorch. After a change of that file, or of what is logged:
+[`tests/runs.txt`](tests/runs.txt) has the logs of small programs, right and wrong ones, from [`torch_runs.py`](../../frontend/python/tests/torch_runs.py). So these tests need no PyTorch. After a change of that file, or of what is logged:
 
 ```bash
 python crates/frontend/python/tests/torch_runs.py crates/compiler/follow/tests/runs.txt

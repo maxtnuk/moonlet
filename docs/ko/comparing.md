@@ -77,6 +77,37 @@ chain at chip:c1
 
 모델에서 그 값을 내는 데 필요한 것을 명령이 읽지 않으면 답은 `different` 다. 같은 명령이 두 가지를 계산해야 하면 `unclear` 다. 한 층에서만 `k` 와 `v` 를 바꾼 것이 그런 예다.
 
+## PyTorch 프로그램이 IR 이 말하는 대로 했는가
+
+사람이 `torch.distributed` 로 쓴 프로그램을 따라가 볼 수 있다. [`examples/followed/matmul.py`](../../examples/followed/matmul.py) 는 어느 텐서가 입력인지, 그 조각이 어디서 시작하는지, 어느 것이 결과인지 말한다.
+
+```python
+with Log(sys.argv[1]) as log:
+    log.input("x", x, start=[0, 2 * rank])
+    log.input("W", W, start=[2 * rank, 0])
+    y = x @ W
+    dist.all_reduce(y)
+    if sys.argv[1] == "twice":
+        dist.all_reduce(y)
+    log.result(y)
+```
+
+rank 마다 기록을 하나씩 쓴다. PyTorch 의 어느 backend 에서도 된다. `moonlet follow` 는 그 기록을 IR 파일과 맞대고, PyTorch 가 필요 없다.
+
+```console
+$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/right
+matches, if the inputs have the cells that the run says
+$ moonlet follow examples/matmul-2-chips.system.moonlet examples/followed/twice
+different
+  rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole, so it is counted 2 times
+```
+
+- **`different`** 는 어느 rank 가 Python 파일의 어느 줄에서 다른지 함께 알려 준다. IR 에 없는 일을 했다는 뜻이다. 다른 값 · 조각 · 그룹 · 줄이는 방법, `wait()` 하기 전에 쓴 결과, 서로 기다리는 rank 가 그렇다. 수는 우연히 맞을 수 있다.
+- **`unclear`** 는 기록에 모르는 것이 있다는 뜻이다. `moonlet follow` 가 모르는 연산이 그렇다. 종료 코드는 `matches` 일 때만 0 이다.
+- **보지 못하는 것**: 기록을 시작하기 전에 이미 틀린 칸, 틀리게 계산하는 kernel. 기록에는 이름과 모양과 일어난 차례만 있고 칸은 없다.
+
+아직 아는 연산이 적고 ([목록, 영어](../../crates/compiler/follow/README.md)), PyTorch 2.14 부터 2.16 까지에서 된다. 기록의 꼴은 [도구 참고 (영어)](../tools-reference.md#following-a-run) 에 있다.
+
 ## 시간이 어디로 가는가
 
 `moonlet time` 은 시스템을 10 번 돌려 장치마다 명령마다 걸린 시간을 알려 준다. 마지막 줄은 같은 수와 더 자세한 수를 담은 JSON 인데 여기서는 뺐다.
