@@ -52,7 +52,7 @@ fn pieces_and_shapes() {
 
     // padding: 16 cells on 2 · 3 devices are extended to 18, 3 on each
     let six = Machine::new(vec![(name("node"), 2), (name("chip"), 3)], vec![]).unwrap();
-    let padded = ty("{ffn:16▹18{0}/(node·chip), tok:8} f64");
+    let padded = ty("{ffn:16▹18/(node·chip), tok:8} f64");
     assert_eq!(six.local_shape(&padded).unwrap(), [3, 8]);
     assert_eq!(six.piece(&padded.axes[0].split, 5).unwrap(), 5);
 }

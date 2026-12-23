@@ -25,8 +25,8 @@ value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.t
 layer      = number, or the name of a loop (1.7)            e.g. 3, l
 type       = "{" [axis (", " axis)*] "}" " " element tail [" in " memory]        the memory that it is in (3.10), e.g. in scratch
 element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
-axis       = name [":" size ["▹" padded "{0}"]] ["/" split]
-           | name ":.." bound ["▹×" parts "{0}"] ["/" split]        an upper bound (1.6), e.g. tok:..4096▹×8{0}/chip
+axis       = name [":" size ["▹" padded]] ["/" split]
+           | name ":.." bound ["▹×" parts] ["/" split]              an upper bound (1.6), e.g. tok:..4096▹×8/chip
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
 digit      = level  or  level "⟨" number "⟩"                e.g. node, chip⟨4⟩
 tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
@@ -46,7 +46,7 @@ The core instructions:
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
-| leaf | `pad X axis=<axis> <actual>→<padded> value=0`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
+| leaf | `pad X axis=<axis> <actual>→<padded>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
@@ -233,12 +233,12 @@ An axis can have an upper bound in the place of its size. The size is then found
 
 ```
 {tok:..4096, hidden:4}                                     at most 4096 cells
-{tok:..4096▹×8{0}/chip, hidden:4}                          padded to a multiple of 8, and split
-pad x axis=tok ..4096→×8 value=0                           makes the second from the first
+{tok:..4096▹×8/chip, hidden:4}                             padded to a multiple of 8, and split
+pad x axis=tok ..4096→×8                                   makes the second from the first
 ```
 
 - **Padding.** `▹×8` pads to the smallest multiple of 8 that fits. For n cells this is ⌈n / 8⌉ · 8, the same formula as for a size that is known before (L3). If n is a multiple of 8 already, nothing is added.
-- **Meaning.** For each n, the program is the one with n in the place of the bound: `tok:..4096▹×8{0}/chip` stands for `tok:5▹8{0}/chip`, and for 8 cells for `tok:8/chip`.
+- **Meaning.** For each n, the program is the one with n in the place of the bound: `tok:..4096▹×8/chip` stands for `tok:5▹8/chip`, and for 8 cells for `tok:8/chip`.
 - **Where n comes from.** From the inputs that have the axis, which must agree. `rename` gives the new axis the size of the old one. A program does not start if an input has more cells than the bound, or none.
 - **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. A run uses only what the size at hand needs.
 - **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
@@ -288,7 +288,7 @@ Here every round multiplies one piece of `x` with a state that goes from round t
     yield s.n, y.i
 ```
 
-If the axis does not divide by the number of rounds, `pad` fills up the last one, as it does for devices: `tok:250▹256{0}/i` with 4 rounds of 64 cells (L3).
+If the axis does not divide by the number of rounds, `pad` fills up the last one, as it does for devices: `tok:250▹256/i` with 4 rounds of 64 cells (L3).
 
 A loop does not say that its rounds can run at the same time, and there is no way to stop it early. The rules are in 3.9.
 
@@ -307,7 +307,7 @@ With `+a ^b`, devices that differ only in b hold the **same part** of the sum. I
 
 The size of the piece on one device = padded size (or actual size, if not padded) ÷ the product of the counts of the digits in the split. The number of the piece is the mixed-radix number in the order written: with `/(node·chip)`, device (n, c) holds piece n·C + c; with `/(chip·node)`, piece c·N + n. Where the digits `chip⟨4⟩` and `chip⟨2⟩` sit inside the device number is stated by the line of 1.3 (see 6.7).
 
-Padding `ffn:16▹18{0}` means that the axis has 16 actual cells, extended to 18 with cells that hold 0. Padded cells are always 0 (PD3).
+Padding `ffn:16▹18` means that the axis has 16 actual cells, extended to 18 with cells that hold 0. Padded cells are always 0, so no text says it (PD3).
 
 ## 3. Rules
 
@@ -388,8 +388,8 @@ The definition cannot say four things: PM3 and SL1; that `matmul`, `mul` and `ad
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
-| pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m{0}`, or `..n▹×k{0}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
-| padding, in every type and in `value=` | 0, the identity of the sum | — | PD3 | T |
+| pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m`, or `..n▹×k`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
+| padding, in every type and in `pad` | the cells are 0, the identity of the sum. Nothing is written for it, and a text with a number, such as `18{1}` or `value=1`, cannot be read | — | PD3 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
 
 A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`.
@@ -644,7 +644,7 @@ Except for 5, 6 and 8, which have been decided and keep their numbers, these poi
 2. **Final values.** May the returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
-5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). A text that says another number cannot be read.
+5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). So the number is not written, and a text with one cannot be read.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).

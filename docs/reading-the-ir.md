@@ -57,8 +57,8 @@ The type of a value says what each device has of it. There are four marks:
 - With several levels, a value can have a mark for each: `{tok:8/node, ffn:16} f64 +chip` is divided over the nodes, and within a node it is a partial sum.
 - `^chip` is a copy on every chip of a node. A single `^` means every device.
 - `hidden:4/(node·chip)` divides one axis over both levels. The first one counts most: node 0 has the first half.
-- `ffn:16▹18{0}` is an axis with 16 entries, padded with zeros to 18 so that it can be divided by 3.
-- `tok:..4096` is an axis with at most 4096 entries. The size is found in the inputs when the program starts. `tok:..4096▹×8{0}` is the same axis, padded with zeros to a multiple of 8 ([SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
+- `ffn:16▹18` is an axis with 16 entries, padded with zeros to 18 so that it can be divided by 3.
+- `tok:..4096` is an axis with at most 4096 entries. The size is found in the inputs when the program starts. `tok:..4096▹×8` is the same axis, padded with zeros to a multiple of 8 ([SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
 
 The marks follow from the instruction and its inputs. [SPEC 3.3](../SPEC.md#33-compute-instructions-input-state--output-state) has the table, and also what every instruction computes.
 

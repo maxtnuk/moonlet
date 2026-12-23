@@ -105,17 +105,17 @@ const LAYERS_IN_PIECES: &str = "  core:ld1: load x ← ext → x : {t:8} f32 ^
 /// Five rows in a place for eight: one round has padding, and the last one nothing else.
 const PADDED: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
   core:ld2: load W ← ext → W : {h:4, o:3} f32 ^
-  core:pd1: pad x axis=t 5→8 value=0 → x.p : {t:5▹8{0}, h:4} f32 ^  after(core:ld1)
-  core:m1: matmul x.p[t, h], W[h, o] contract=h → y.p : {t:5▹8{0}, o:3} f32 ^  after(core:pd1, core:ld2)
+  core:pd1: pad x axis=t 5→8 → x.p : {t:5▹8, h:4} f32 ^  after(core:ld1)
+  core:m1: matmul x.p[t, h], W[h, o] contract=h → y.p : {t:5▹8, o:3} f32 ^  after(core:pd1, core:ld2)
   core:tr1: trim y.p axis=t → y : {t:5, o:3} f32 ^  after(core:m1)
   return y
 ";
 
 const PADDED_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
   core:ld2: load W ← ext → W : {h:4, o:3} f32 ^
-  core:pd1: pad x axis=t 5→8 value=0 → x.p : {t:5▹8{0}, h:4} f32 ^  after(core:ld1)
-  core:lp1: loop i:4 → y.p : {t:5▹8{0}, o:3} f32 ^  after(core:ld2, core:pd1)
-    core:m1: matmul x.p[t/i, h], W[h, o] contract=h → y.i : {t:5▹8{0}/i, o:3} f32 ^core
+  core:pd1: pad x axis=t 5→8 → x.p : {t:5▹8, h:4} f32 ^  after(core:ld1)
+  core:lp1: loop i:4 → y.p : {t:5▹8, o:3} f32 ^  after(core:ld2, core:pd1)
+    core:m1: matmul x.p[t/i, h], W[h, o] contract=h → y.i : {t:5▹8/i, o:3} f32 ^core
     yield y.i
   core:tr1: trim y.p axis=t → y : {t:5, o:3} f32 ^  after(core:lp1)
   return y
@@ -124,9 +124,9 @@ const PADDED_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
 /// Every round fills up its own piece.
 const PADDED_IN_ROUNDS: &str = "  core:ld1: load x ← ext → x : {t:5, h:4} f32 ^
   core:ld2: load W ← ext → W : {h:4, o:3} f32 ^
-  core:lp1: loop i:3 → y.p : {t:5▹6{0}, o:3} f32 ^  after(core:ld1, core:ld2)
-    core:pd1: pad x axis=t 5→6 value=0 → x.i : {t:5▹6{0}/i, h:4} f32 ^core
-    core:m1: matmul x.i[t/i, h], W[h, o] contract=h → y.i : {t:5▹6{0}/i, o:3} f32 ^core  after(core:pd1)
+  core:lp1: loop i:3 → y.p : {t:5▹6, o:3} f32 ^  after(core:ld1, core:ld2)
+    core:pd1: pad x axis=t 5→6 → x.i : {t:5▹6/i, h:4} f32 ^core
+    core:m1: matmul x.i[t/i, h], W[h, o] contract=h → y.i : {t:5▹6/i, o:3} f32 ^core  after(core:pd1)
     yield y.i
   core:tr1: trim y.p axis=t → y : {t:5, o:3} f32 ^  after(core:lp1)
   return y

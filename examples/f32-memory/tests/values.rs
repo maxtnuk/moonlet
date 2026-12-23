@@ -132,14 +132,14 @@ program
   core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
   core:ld2: load w ← ext → w : {h:8, m:12} f32 ^
   core:ld3: load b ← ext → b : {m:12} f32 ^
-  core:pd1: pad x axis=t 5→6 value=0 → x.s : {t:5▹6{0}, h:8} f32 ^ in scratch  after(core:ld1)
+  core:pd1: pad x axis=t 5→6 → x.s : {t:5▹6, h:8} f32 ^ in scratch  after(core:ld1)
   core:cp1: copy w[h, m] → w.s : {h:8, m:12} f32 ^ in scratch  after(core:ld2)
   core:cp2: copy b[m] → b.s : {m:12} f32 ^ in scratch  after(core:ld3)
-  core:m1: matmul x.s[t/core, h], w.s[h, m] contract=h → y.s : {t:5▹6{0}/core, m:12} f32 in scratch  after(core:pd1, core:cp1)
-  core:e1: add y.s[t/core, m], b.s[m] → z.s : {t:5▹6{0}/core, m:12} f32 in scratch  after(core:m1, core:cp2)
-  core:cp3: copy z.s[t/core, m] → z : {t:5▹6{0}/core, m:12} f32  after(core:e1)
-  core:e2: silu z[t/core, m] → r.p : {t:5▹6{0}/core, m:12} f32  after(core:cp3)
-  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6{0}, m:12} f32 ^  after(core:e2)
+  core:m1: matmul x.s[t/core, h], w.s[h, m] contract=h → y.s : {t:5▹6/core, m:12} f32 in scratch  after(core:pd1, core:cp1)
+  core:e1: add y.s[t/core, m], b.s[m] → z.s : {t:5▹6/core, m:12} f32 in scratch  after(core:m1, core:cp2)
+  core:cp3: copy z.s[t/core, m] → z : {t:5▹6/core, m:12} f32  after(core:e1)
+  core:e2: silu z[t/core, m] → r.p : {t:5▹6/core, m:12} f32  after(core:cp3)
+  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6, m:12} f32 ^  after(core:e2)
   core:tr1: trim r.g axis=t → r : {t:5, m:12} f32 ^  after(noc:ag1)
   return r
 ";
@@ -150,11 +150,11 @@ program
   core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
   core:ld2: load w ← ext → w : {h:8, m:12} f32 ^
   core:ld3: load b ← ext → b : {m:12} f32 ^
-  core:pd1: pad x axis=t 5→6 value=0 → x.s : {t:5▹6{0}, h:8} f32 ^  after(core:ld1)
-  core:m1: matmul x.s[t/core, h], w[h, m] contract=h → y : {t:5▹6{0}/core, m:12} f32  after(core:pd1, core:ld2)
-  core:e1: add y[t/core, m], b[m] → z : {t:5▹6{0}/core, m:12} f32  after(core:m1, core:ld3)
-  core:e2: silu z[t/core, m] → r.p : {t:5▹6{0}/core, m:12} f32  after(core:e1)
-  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6{0}, m:12} f32 ^  after(core:e2)
+  core:pd1: pad x axis=t 5→6 → x.s : {t:5▹6, h:8} f32 ^  after(core:ld1)
+  core:m1: matmul x.s[t/core, h], w[h, m] contract=h → y : {t:5▹6/core, m:12} f32  after(core:pd1, core:ld2)
+  core:e1: add y[t/core, m], b[m] → z : {t:5▹6/core, m:12} f32  after(core:m1, core:ld3)
+  core:e2: silu z[t/core, m] → r.p : {t:5▹6/core, m:12} f32  after(core:e1)
+  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6, m:12} f32 ^  after(core:e2)
   core:tr1: trim r.g axis=t → r : {t:5, m:12} f32 ^  after(noc:ag1)
   return r
 ";

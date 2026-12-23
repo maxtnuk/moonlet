@@ -85,7 +85,7 @@ impl Random {
         let (mut axes, mut read) = (vec![], vec![]);
         for _ in 0..1 + self.below(3) {
             let name = names.remove(self.below(names.len()));
-            let size = self.one(&["4", "4", "4", "4", "4", "4", "3▹4{0}", "..4", "..4▹×2{0}", "3"]);
+            let size = self.one(&["4", "4", "4", "4", "4", "4", "3▹4", "..4", "..4▹×2", "3"]);
             let split = self.one(&["", "", "", "", "/chip", "/node"]);
             axes.push(format!("{name}:{size}{split}"));
             // now and then a piece of a value that is not split

@@ -5,15 +5,15 @@ topology
 
 program
   chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
-  chip:pd1: pad x axis=hidden 6→8 value=0 → x.pd : {tok:8, hidden:6▹8{0}/(node·chip)} f32  after(chip:ld1)
+  chip:pd1: pad x axis=hidden 6→8 → x.pd : {tok:8, hidden:6▹8/(node·chip)} f32  after(chip:ld1)
   chip:ld2: load w ← ext → w : {hidden:6} f32 ^
-  chip:pd2: pad w axis=hidden 6→8 value=0 → w.pd : {hidden:6▹8{0}/(node·chip)} f32  after(chip:ld2)
+  chip:pd2: pad w axis=hidden 6→8 → w.pd : {hidden:6▹8/(node·chip)} f32  after(chip:ld2)
   chip:e1: sumsq x.pd[tok, hidden/(node·chip)] over=hidden → xn.ss.p : {tok:8} f32 +node +chip  after(chip:pd1)
   nvswitch:ar1: all_reduce xn.ss.p group=chip op=sum → xn.ss.c1 : {tok:8} f32 +node ^chip  after(chip:e1)
   ib:ar2: all_reduce xn.ss.c1 group=node op=sum → xn.ss : {tok:8} f32 ^  after(nvswitch:ar1)
-  chip:e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 eps=1e-5 → xn : {tok:8, hidden:6▹8{0}/(node·chip)} f32  after(chip:pd1, ib:ar2)
-  chip:e3: mul xn[tok, hidden/(node·chip)], w.pd[hidden/(node·chip)] → norm.s : {tok:8, hidden:6▹8{0}/(node·chip)} f32  after(chip:e2, chip:pd2)
-  nvswitch:ag1: all_gather norm.s group=chip axis=hidden order=[0 1] → norm.g1 : {tok:8, hidden:6▹8{0}/node} f32 ^chip  after(chip:e3)
-  ib:ag2: all_gather norm.g1 group=node axis=hidden order=[0 1] → norm.g2 : {tok:8, hidden:6▹8{0}} f32 ^  after(nvswitch:ag1)
+  chip:e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 eps=1e-5 → xn : {tok:8, hidden:6▹8/(node·chip)} f32  after(chip:pd1, ib:ar2)
+  chip:e3: mul xn[tok, hidden/(node·chip)], w.pd[hidden/(node·chip)] → norm.s : {tok:8, hidden:6▹8/(node·chip)} f32  after(chip:e2, chip:pd2)
+  nvswitch:ag1: all_gather norm.s group=chip axis=hidden order=[0 1] → norm.g1 : {tok:8, hidden:6▹8/node} f32 ^chip  after(chip:e3)
+  ib:ag2: all_gather norm.g1 group=node axis=hidden order=[0 1] → norm.g2 : {tok:8, hidden:6▹8} f32 ^  after(nvswitch:ag1)
   chip:tr1: trim norm.g2 axis=hidden → norm : {tok:8, hidden:6} f32 ^  after(ib:ag2)
   return norm

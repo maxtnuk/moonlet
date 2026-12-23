@@ -139,7 +139,7 @@ mod tests {
     /// Padding is left out of the loops, and the cells of a result start as 0.
     #[test]
     fn padding() {
-        let ty = "{t:3▹4{0}/chip} f64";
+        let ty = "{t:3▹4/chip} f64";
         let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[t/chip] → y : {ty}  after(chip:ld1)\n");
         let p = DeviceProgram::parse("t", &text).unwrap();
         // chip 1 has cells 2 and 3, and only the first is no padding

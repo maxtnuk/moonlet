@@ -362,7 +362,7 @@ fn sums_over_padding() {
     assert!(s.contains("sumsq silu[t, h/chip] over=h → f.ss.p : {t:8} f32 +chip"), "{s}");
     // x.h alone is divided, so w has to be padded before a piece of it can be read
     let one = program("  chip: x.h\n", "f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n");
-    assert!(one.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pad1 : {h:6▹8{0}/chip, o:3} f32"), "{one}");
+    assert!(one.contains("chip:pd2: pad w axis=h 6→8 → w.pad1 : {h:6▹8/chip, o:3} f32"), "{one}");
     // layers that each read what the one before made
     let layers = "layer(x : {t:8, h:6}, w : {h}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return silu(a)\n\nf(x : {t:8, h:6}, all : {n:3, h}):\n  return repeat layer over n (x ; all)\n";
     assert!(program("  chip: h\n", layers).contains("pad all@2"));
@@ -442,7 +442,7 @@ fn divided_layers() {
 
     // the devices of one level divided among layers and an axis
     let s = program(&model.replace("n:3", "n:2"), "level node = chip × 6  nvswitch bw=900\n", "  chip: (n:2 · t:3)\n");
-    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9{0}/chip⟨3⟩, h:4} f32 ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
+    assert!(s.contains("send layer@0 group=chip⟨2⟩ from=0 to=1 → layer@0.to1 : {t:8▹9/chip⟨3⟩, h:4} f32 ^chip⟨2⟩ @chip⟨2⟩:1"), "{s}");
 }
 
 /// Two values go from layer to layer, so the layers are written out one by one. They are divided all the same.

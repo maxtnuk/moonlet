@@ -4,7 +4,7 @@ use super::*;
 use test_case::test_case;
 
 #[test_case("ffn-chip-3", "PD1", &[
-    add("chip:pd2: pad W.pd axis=ffn 16→18 value=0 → W.pd2 : {hidden:4, ffn:16▹18{0}/chip} f64  after(chip:pd1)"),
+    add("chip:pd2: pad W.pd axis=ffn 16→18 → W.pd2 : {hidden:4, ffn:16▹18/chip} f64  after(chip:pd1)"),
     change("chip:m1", "W.pd[", "W.pd2["),
     change("chip:m1", "chip:pd1", "chip:pd2"),
 ]; "pad of an axis that is padded already")]
@@ -18,7 +18,7 @@ use test_case::test_case;
     line("chip:tr1: trim y.s axis=ffn → y.g : {tok:8, ffn:16/chip} f64  after(chip:m1)"),
     line("nvswitch:ag1: all_gather y.g group=chip axis=ffn order=[0 1 2] → y : {tok:8, ffn:16} f64 ^  after(chip:tr1)"),
 ]; "trim before the pieces are gathered")]
-#[test_case("ffn-chip-3", "TR2", &[change("chip:tr1", "ffn:16}", "ffn:16▹18{0}}")]; "the type is still padded after trim")]
+#[test_case("ffn-chip-3", "TR2", &[change("chip:tr1", "ffn:16}", "ffn:16▹18}")]; "the type is still padded after trim")]
 // axes with an upper bound
 #[test_case("tok-bound", "N2", &[change("chip:tr1", "tok:..10,", "tok:10,")]; "a size in the place of an upper bound")]
 #[test_case("tok-bound", "N3", &[everywhere("→×4", "→×1"), everywhere("▹×4", "▹×1")]; "a multiple of 1, which adds nothing")]
@@ -28,10 +28,10 @@ fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
 }
 
-#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "what pad writes")]
-#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "▹18{0}", "▹18{1}")]; "what a type says")]
-#[test_case("tok-bound", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "what pad writes up to a bound")]
-#[test_case("tok-bound", "PD3", &[change("chip:pd1", "▹×4{0}", "▹×4{1}")]; "what a type with a bound says")]
+#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "16→18", "16→18 value=1")]; "what pad writes")]
+#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "▹18", "▹18{1}")]; "what a type says")]
+#[test_case("tok-bound", "PD3", &[change("chip:pd1", "→×4", "→×4 value=1")]; "what pad writes up to a bound")]
+#[test_case("tok-bound", "PD3", &[change("chip:pd1", "▹×4", "▹×4{1}")]; "what a type with a bound says")]
 fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).cannot_be_read(rule);
 }

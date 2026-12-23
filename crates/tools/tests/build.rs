@@ -42,7 +42,7 @@ topology
 
 program
   chip:ld1: load table ← ext → table : {row:5, h:4} f64 ^
-  chip:pd1: pad table axis=row 5→6 value=0 → table.pd : {row:5▹6{0}/chip, h:4} f64  after(chip:ld1)
+  chip:pd1: pad table axis=row 5→6 → table.pd : {row:5▹6/chip, h:4} f64  after(chip:ld1)
   chip:ld2: load ids ← ext → ids : {z:3, t:4} i32 ^
   chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} f64 +chip  after(chip:ld2, chip:pd1)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} f64 ^  after(chip:e1)
@@ -58,11 +58,11 @@ topology
 program
   chip:ld1: load table ← ext → table : {h:4, row:5} f64 ^
   chip:ld2: load ids ← ext → ids : {z:3, t:4} i32 ^
-  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4} i32  after(chip:ld2)
-  chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4{0}/chip, t:4, h:4} f64  after(chip:ld1, chip:pd1)
-  chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4{0}/chip, u:4, h:4} f64  after(chip:e1)
-  chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4{0}/chip, t:4, u:4} f64  after(chip:e1, chip:e2)
-  nvswitch:ag1: all_gather y.s group=chip axis=z order=[0 1] → y.g : {z:3▹4{0}, t:4, u:4} f64 ^  after(chip:m1)
+  chip:pd1: pad ids axis=z 3→4 → ids.pd : {z:3▹4/chip, t:4} i32  after(chip:ld2)
+  chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4/chip, t:4, h:4} f64  after(chip:ld1, chip:pd1)
+  chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4/chip, u:4, h:4} f64  after(chip:e1)
+  chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4/chip, t:4, u:4} f64  after(chip:e1, chip:e2)
+  nvswitch:ag1: all_gather y.s group=chip axis=z order=[0 1] → y.g : {z:3▹4, t:4, u:4} f64 ^  after(chip:m1)
   chip:tr1: trim y.g axis=z → y : {z:3, t:4, u:4} f64 ^  after(nvswitch:ag1)
   return y
 ";
@@ -75,11 +75,11 @@ topology
 
 program
   chip:ld1: load x ← ext → x : {h:5} f64 ^
-  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {h:5▹8{0}/chip} f64  after(chip:ld1)
+  chip:pd1: pad x axis=h 5→8 → x.pd : {h:5▹8/chip} f64  after(chip:ld1)
   chip:ld2: load b ← ext → b : {t:2, h:5} f64 ^
-  chip:pd2: pad b axis=h 5→8 value=0 → b.pd : {t:2, h:5▹8{0}/chip} f64  after(chip:ld2)
-  chip:e1: add b.pd[t, h/chip], x.pd[h/chip] → a : {t:2, h:5▹8{0}/chip} f64  after(chip:pd1, chip:pd2)
-  chip:e2: softmax a[t, h/chip] over=t → y : {t:2, h:5▹8{0}/chip} f64  after(chip:e1)
+  chip:pd2: pad b axis=h 5→8 → b.pd : {t:2, h:5▹8/chip} f64  after(chip:ld2)
+  chip:e1: add b.pd[t, h/chip], x.pd[h/chip] → a : {t:2, h:5▹8/chip} f64  after(chip:pd1, chip:pd2)
+  chip:e2: softmax a[t, h/chip] over=t → y : {t:2, h:5▹8/chip} f64  after(chip:e1)
   return y
 ";
 
@@ -91,7 +91,7 @@ topology
 
 program
   chip:ld1: load x ← ext → x : {h:3} f64 ^
-  chip:pd1: pad x axis=h 3→4 value=0 → y : {h:3▹4{0}/chip} f64  after(chip:ld1)
+  chip:pd1: pad x axis=h 3→4 → y : {h:3▹4/chip} f64  after(chip:ld1)
   return y
 ";
 

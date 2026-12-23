@@ -8,16 +8,16 @@ topology
 
 program
   core:ld1: load x ← ext → x : {tok:5, h:64} f32 ^
-  core:pd1: pad x axis=tok 5→6 value=0 → x.l2 : {tok:5▹6{0}/core, h:64} f32 in l2  after(core:ld1)
-  core:cp1: copy x.l2[tok/core, h] → x.l1 : {tok:5▹6{0}/core, h:64} f32 in l1  after(core:pd1)
-  core:lp1: loop l:3 carry h@l=x.l1 → r@2 : {tok:5▹6{0}/core, h:64} f32 in l1  after(core:cp1)
+  core:pd1: pad x axis=tok 5→6 → x.l2 : {tok:5▹6/core, h:64} f32 in l2  after(core:ld1)
+  core:cp1: copy x.l2[tok/core, h] → x.l1 : {tok:5▹6/core, h:64} f32 in l1  after(core:pd1)
+  core:lp1: loop l:3 carry h@l=x.l1 → r@2 : {tok:5▹6/core, h:64} f32 in l1  after(core:cp1)
     core:ld2@l: load w@l ← ext → w@l : {h:64} f32 ^
     core:cp2@l: copy w@l[h] → w@l.l2 : {h:64} f32 ^ in l2  after(core:ld2@l)
     core:cp3@l: copy w@l.l2[h] → w@l.l1 : {h:64} f32 ^ in l1  after(core:cp2@l)
-    core:e1@l: mul h@l[tok/core, h], w@l.l1[h] → r@l : {tok:5▹6{0}/core, h:64} f32 in l1  after(core:cp3@l)
+    core:e1@l: mul h@l[tok/core, h], w@l.l1[h] → r@l : {tok:5▹6/core, h:64} f32 in l1  after(core:cp3@l)
     yield r@l
-  core:cp4: copy r@2[tok/core, h] → r.l2 : {tok:5▹6{0}/core, h:64} f32 in l2  after(core:lp1)
-  core:cp5: copy r.l2[tok/core, h] → r.p : {tok:5▹6{0}/core, h:64} f32  after(core:cp4)
-  noc:ag1: all_gather r.p group=core axis=tok order=[0 1] → r.g : {tok:5▹6{0}, h:64} f32 ^  after(core:cp5)
+  core:cp4: copy r@2[tok/core, h] → r.l2 : {tok:5▹6/core, h:64} f32 in l2  after(core:lp1)
+  core:cp5: copy r.l2[tok/core, h] → r.p : {tok:5▹6/core, h:64} f32  after(core:cp4)
+  noc:ag1: all_gather r.p group=core axis=tok order=[0 1] → r.g : {tok:5▹6, h:64} f32 ^  after(core:cp5)
   core:tr1: trim r.g axis=tok → r : {tok:5, h:64} f32 ^  after(noc:ag1)
   return r

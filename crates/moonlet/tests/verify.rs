@@ -60,7 +60,7 @@ fn halves_need_an_even_size(ty: &str, axis: &str, rules: &[&str]) {
 /// The halves would be those of the padded axis.
 #[test]
 fn padding_to_an_even_size_does_not_help() {
-    let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} f64 ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} f64 ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} f64 ^  after(chip:pd1)\n");
+    let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} f64 ^\npd1: pad x axis=h 5→6 → x.pd : {tok:4, h:5▹6} f64 ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6} f64 ^  after(chip:pd1)\n");
     assert_eq!(v, ["OP1"]);
 }
 
@@ -281,7 +281,7 @@ fn gathers_are_right_if_the_cells_are() {
             [d] => format!("/{}", d.0),
             _ => format!("/({})", ds.iter().map(|d| d.0).collect::<Vec<_>>().join("·")),
         };
-        let written = if to == size { size.to_string() } else { format!("{size}▹{to}{{0}}") };
+        let written = if to == size { size.to_string() } else { format!("{size}▹{to}") };
         let marks = if rest.is_empty() { " ^" } else { "" };
         let link = if group == "chip" { "pcie" } else { "ib" };
         let mut text = "topology\n  level chip device\n  level node = chip × 12  pcie bw=64\n  level pod = node × 2  ib bw=9\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨4⟩\n".to_string();
@@ -289,7 +289,7 @@ fn gathers_are_right_if_the_cells_are() {
             text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}{}}} f64\n", name(&split));
             ("x", "chip:ld1")
         } else {
-            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} f64 ^\n  chip:pd1: pad x axis=h {size}→{to} value=0 → x.pd : {{h:{written}{}}} f64  after(chip:ld1)\n", name(&split));
+            text += &format!("  chip:ld1: load x ← ext → x : {{h:{size}}} f64 ^\n  chip:pd1: pad x axis=h {size}→{to} → x.pd : {{h:{written}{}}} f64  after(chip:ld1)\n", name(&split));
             ("x.pd", "chip:pd1")
         };
         let order = order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(" ");

@@ -23,7 +23,7 @@ f(x : {t:4, hidden:12}):
 
 f(x : {t:4, hidden:6}):
   return unflatten(x, hidden -> head:2, hd)
-#        ^ f: the placement does not fit unflatten: the pieces of hidden:6▹8{0}/chip do not hold whole cells of head, which are 3 cells of hidden each, in 'f = unflatten x {hidden → head:2, hd:3}'
+#        ^ f: the placement does not fit unflatten: the pieces of hidden:6▹8/chip do not hold whole cells of head, which are 3 cells of hidden each, in 'f = unflatten x {hidden → head:2, hd:3}'
 #        help: use a number of parts that divides the 2 cells of head, or divide another axis
 #        divided in: chip: hidden
 
@@ -52,7 +52,7 @@ f(h : {t:4, head:4, hd:4}):
 
 f(h : {t:4, head:4, hd:3}):
   return flatten(h, head, hd -> hidden)
-#        ^ f: the placement does not fit flatten: the padding of hd:3▹4{0}/chip would be between the cells of hidden, and not at the end, in 'f = flatten h {head, hd → hidden}'
+#        ^ f: the placement does not fit flatten: the padding of hd:3▹4/chip would be between the cells of hidden, and not at the end, in 'f = flatten h {head, hd → hidden}'
 #        help: divide head instead, or use a number of parts that needs no padding
 #        divided in: chip: hd
 

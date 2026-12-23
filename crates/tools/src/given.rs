@@ -245,10 +245,10 @@ mod tests {
     fn ids_are_found_through_padding_renaming_and_gathering() {
         let lines = "  chip:ld1: load E ← ext → E : {row:5, h:4} f64 ^
   chip:ld2: load i ← ext → i : {t:3} i64 ^
-  chip:pd1: pad E axis=row 5→6 value=0 → E.pd : {row:5▹6{0}/chip, h:4} f64  after(chip:ld1)
-  chip:pd2: pad i axis=t 3→4 value=0 → i.pd : {t:3▹4{0}/chip} i64  after(chip:ld2)
-  chip:e1: rename i.pd[t/chip] t→q → r : {q:3▹4{0}/chip} i64  after(chip:pd2)
-  nvswitch:ag1: all_gather r group=chip axis=q order=[0 1] → r.g : {q:3▹4{0}} i64 ^  after(chip:e1)
+  chip:pd1: pad E axis=row 5→6 → E.pd : {row:5▹6/chip, h:4} f64  after(chip:ld1)
+  chip:pd2: pad i axis=t 3→4 → i.pd : {t:3▹4/chip} i64  after(chip:ld2)
+  chip:e1: rename i.pd[t/chip] t→q → r : {q:3▹4/chip} i64  after(chip:pd2)
+  nvswitch:ag1: all_gather r group=chip axis=q order=[0 1] → r.g : {q:3▹4} i64 ^  after(chip:e1)
   chip:tr1: trim r.g axis=q → r.t : {q:3} i64 ^  after(nvswitch:ag1)
   chip:c1: convert r.t[q] → n : {q:3} i32 ^  after(chip:tr1)
   chip:e2: lookup E.pd[row/chip, h], n[q] axis=row → y.p : {q:3, h:4} f64 +chip  after(chip:pd1, chip:c1)

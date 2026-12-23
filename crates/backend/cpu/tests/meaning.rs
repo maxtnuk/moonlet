@@ -121,7 +121,7 @@ impl Drawn {
     }
 
     fn text(&self) -> String {
-        let padded = self.padded.map(|to| format!("▹{to}{{0}}")).unwrap_or_default();
+        let padded = self.padded.map(|to| format!("▹{to}")).unwrap_or_default();
         format!("{}:{}{padded}{}", self.name, self.size, cut(&self.split))
     }
 }
@@ -222,7 +222,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             format!(" {one}→p:{first},q:{}", axis.size.div_ceil(first))
         }
         "flatten" => format!(" {}→{}", inputs[0].iter().map(|a| a.name).collect::<Vec<_>>().join(","), d.of(&["z", "z", "z", "a"])),
-        "pad" => format!(" axis={one} {}→{} value=0", axis.size, axis.size.next_multiple_of([2, 4, 3, 6][d.below(4)])),
+        "pad" => format!(" axis={one} {}→{}", axis.size, axis.size.next_multiple_of([2, 4, 3, 6][d.below(4)])),
         "all_reduce" | "switch_reduce" => format!(" group={} op=sum", d.of(&["chip", "chip", "node"])),
         "all_gather" => {
             let level = d.of(&["chip", "chip", "node"]);

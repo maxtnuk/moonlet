@@ -119,9 +119,9 @@ fn groups_are_not_cut() {
     let cut = |n: usize| format!("{}  chip:ld2: load w ← ext → w : {{h:{n}/chip}} f32\n  chip:m1: mul x[t, h/chip], w[h/chip] → y : {{t:4, h:{n}/chip}} f32  after(chip:ld1, chip:ld2)\n", load(&format!("{{t:4, h:{n}}} four(h) ^")));
     rule(&cut(8), &cut(4), "DT3", "h:4/chip gives it 2");
     let pad = |to: usize| {
-        format!("  chip:ld1: load x ← ext → x : {{h:5}} f32 ^\n  chip:pd1: pad x axis=h 5→{to} value=0 → x.pd : {{h:5▹{to}{{0}}/chip}} f32  after(chip:ld1)\n  chip:e1: convert x.pd[h/chip] → y : {{h:5▹{to}{{0}}/chip}} four(h)  after(chip:pd1)\n")
+        format!("  chip:ld1: load x ← ext → x : {{h:5}} f32 ^\n  chip:pd1: pad x axis=h 5→{to} → x.pd : {{h:5▹{to}/chip}} f32  after(chip:ld1)\n  chip:e1: convert x.pd[h/chip] → y : {{h:5▹{to}/chip}} four(h)  after(chip:pd1)\n")
     };
-    assert!(broken("", &pad(6)).iter().any(|v| v.starts_with("DT3") && v.contains("h:5▹6{0}/chip gives it 3")));
+    assert!(broken("", &pad(6)).iter().any(|v| v.starts_with("DT3") && v.contains("h:5▹6/chip gives it 3")));
 }
 
 /// DT4.
@@ -172,9 +172,9 @@ fn values_that_are_only_moved_keep_their_format() {
     rule(&rename("{t:4, k:8} four(k) ^"), &rename("{t:4, k:8} four(t) ^"), "DT5", "must be four(k), found four(t)");
     let gather = |out| one("{t:4/chip, h:8} both(h)", "nvswitch:ag1: all_gather x group=chip axis=t order=[0 1]", out);
     rule(&gather("{t:4, h:8} both(h) ^"), &gather("{t:4, h:8} f32 ^"), "DT5", "must be both(h), found f32");
-    let pad = |out| one("{t:3, h:8} four(h) ^", "chip:pd1: pad x axis=t 3→4 value=0", out);
-    rule(&pad("{t:3▹4{0}/chip, h:8} four(h)"), &pad("{t:3▹4{0}/chip, h:8} f32"), "DT5", "must be four(h), found f32");
-    let trim = |out: &str| format!("  chip:ld1: load x ← ext → x : {{t:3, h:8}} f32 ^\n  chip:pd1: pad x axis=t 3→4 value=0 → p : {{t:3▹4{{0}}, h:8}} f32 ^  after(chip:ld1)\n  chip:tr1: trim p axis=t → y : {{t:3, h:8}} {out} ^  after(chip:pd1)\n");
+    let pad = |out| one("{t:3, h:8} four(h) ^", "chip:pd1: pad x axis=t 3→4", out);
+    rule(&pad("{t:3▹4/chip, h:8} four(h)"), &pad("{t:3▹4/chip, h:8} f32"), "DT5", "must be four(h), found f32");
+    let trim = |out: &str| format!("  chip:ld1: load x ← ext → x : {{t:3, h:8}} f32 ^\n  chip:pd1: pad x axis=t 3→4 → p : {{t:3▹4, h:8}} f32 ^  after(chip:ld1)\n  chip:tr1: trim p axis=t → y : {{t:3, h:8}} {out} ^  after(chip:pd1)\n");
     rule(&trim("f32"), &trim("f16"), "DT5", "must be f32, found f16");
     let reduce = |out: &str| format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} f16\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} f16 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{}} {out} ^  after(chip:e1)\n");
     rule(&reduce("f16"), &reduce("f32"), "DT5", "must be f16, found f32");

@@ -57,8 +57,8 @@ chip      :  m1   :  matmul x[…], W[…] contract=hidden  →  y.p   :  {tok:8
 - level 이 여럿이면 저마다 표시가 있을 수 있다. `{tok:8/node, ffn:16} f64 +chip` 은 node 들에 나뉘어 있고 node 안에서는 부분합이다.
 - `^chip` 은 node 안의 모든 chip 에 사본이 있다는 뜻이다. `^` 만 있으면 모든 장치다.
 - `hidden:4/(node·chip)` 은 축 하나를 두 level 에 나눈다. 앞의 것이 크게 센다: node 0 이 앞 절반을 갖는다.
-- `ffn:16▹18{0}` 은 16 개짜리 축을 3 으로 나눌 수 있게 0 을 덧대어 18 개로 늘린 것이다.
-- `tok:..4096` 은 많아야 4096 개인 축이다. 진짜 크기는 프로그램이 시작할 때 입력에서 읽는다. `tok:..4096▹×8{0}` 은 같은 축에 0 을 덧대어 8 의 배수로 늘린 것이다 ([SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
+- `ffn:16▹18` 은 16 개짜리 축을 3 으로 나눌 수 있게 0 을 덧대어 18 개로 늘린 것이다.
+- `tok:..4096` 은 많아야 4096 개인 축이다. 진짜 크기는 프로그램이 시작할 때 입력에서 읽는다. `tok:..4096▹×8` 은 같은 축에 0 을 덧대어 8 의 배수로 늘린 것이다 ([SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
 
 표시는 명령과 입력에서 정해진다. [SPEC 3.3](../../SPEC.md#33-compute-instructions-input-state--output-state) 에 그 표가 있고, 명령마다 무엇을 계산하는지도 있다.
 

@@ -360,7 +360,7 @@ mod tests {
         let p = over_chips();
         let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some(8))]) };
         let ty = p.shape_type(&s);
-        assert_eq!(ty.to_string(), "{t:8, h:7▹8{0}/chip} f32 +node");
+        assert_eq!(ty.to_string(), "{t:8, h:7▹8/chip} f32 +node");
         assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(s.clone()));
         // an axis that the plan does not know, and a size that is not that of the plan
         let mut other = State::of(&ty);

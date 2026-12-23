@@ -11,15 +11,15 @@ program
   core:ld2: load W ← ext → W : {h:64/core, o:64} f32
   core:cp1: copy W[h/core, o] → W.l2 : {h:64/core, o:64} f32 in l2  after(core:ld2)
   core:cp2: copy W.l2[h/core, o] → W.l1 : {h:64/core, o:64} f32 in l1  after(core:cp1)
-  core:lp1: loop i:4 → product.p : {tok:250▹256{0}, o:64} f32 +core  after(core:ld1, core:cp2)
-    core:pd1: pad x axis=tok 250→256 value=0 → x.l2 : {tok:250▹256{0}/i, h:64/core} f32 in l2
-    core:lp2: loop j:8 → product.l2 : {tok:250▹256{0}/i, o:64} f32 +core in l2  after(core:pd1)
-      core:cp3: copy x.l2[tok/(i·j), h/core] → x.l1 : {tok:250▹256{0}/(i·j), h:64/core} f32 in l1
-      core:m1: matmul x.l1[tok/(i·j), h/core], W.l1[h/core, o] contract=h → product.l1 : {tok:250▹256{0}/(i·j), o:64} f32 +core in l1  after(core:cp3)
-      core:cp4: copy product.l1[tok/(i·j), o] → product.j : {tok:250▹256{0}/(i·j), o:64} f32 +core in l2  after(core:m1)
+  core:lp1: loop i:4 → product.p : {tok:250▹256, o:64} f32 +core  after(core:ld1, core:cp2)
+    core:pd1: pad x axis=tok 250→256 → x.l2 : {tok:250▹256/i, h:64/core} f32 in l2
+    core:lp2: loop j:8 → product.l2 : {tok:250▹256/i, o:64} f32 +core in l2  after(core:pd1)
+      core:cp3: copy x.l2[tok/(i·j), h/core] → x.l1 : {tok:250▹256/(i·j), h:64/core} f32 in l1
+      core:m1: matmul x.l1[tok/(i·j), h/core], W.l1[h/core, o] contract=h → product.l1 : {tok:250▹256/(i·j), o:64} f32 +core in l1  after(core:cp3)
+      core:cp4: copy product.l1[tok/(i·j), o] → product.j : {tok:250▹256/(i·j), o:64} f32 +core in l2  after(core:m1)
       yield product.j
-    core:cp5: copy product.l2[tok/i, o] → product.i : {tok:250▹256{0}/i, o:64} f32 +core  after(core:lp2)
+    core:cp5: copy product.l2[tok/i, o] → product.i : {tok:250▹256/i, o:64} f32 +core  after(core:lp2)
     yield product.i
-  noc:ar1: all_reduce product.p group=core op=sum → product.w : {tok:250▹256{0}, o:64} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce product.p group=core op=sum → product.w : {tok:250▹256, o:64} f32 ^  after(core:lp1)
   core:tr1: trim product.w axis=tok → product : {tok:250, o:64} f32 ^  after(noc:ar1)
   return product

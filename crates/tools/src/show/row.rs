@@ -183,7 +183,7 @@ fn axis(a: &Axis, here: u64) -> String {
     if here == whole { format!("{}:{here}", a.name) } else { format!("{}:{here}({whole})", a.name) }
 }
 
-/// The size as the IR writes it, without the `{0}` of padding.
+/// The size as the IR writes it.
 fn whole(s: Size) -> String {
     match s {
         Size::Unknown => "?".to_string(),
@@ -216,9 +216,9 @@ mod tests {
         last(&format!("  chip:ld1: load x ← ext → x : {ty}\n"))
     }
 
-    #[test_case("6", "6→8", "6▹8{0}/chip" => ("a:2(6▹8)".to_string(), 8, vec!["a 2..3 of 6▹8".to_string()]); "a known size")]
-    #[test_case("..10", "..10→×4", "..10▹×4{0}/chip" => ("a:..3(..10▹×4)".to_string(), 12, vec!["a piece 1 of 4".to_string()]); "an upper bound")]
+    #[test_case("6", "6→8", "6▹8/chip" => ("a:2(6▹8)".to_string(), 8, vec!["a 2..3 of 6▹8".to_string()]); "a known size")]
+    #[test_case("..10", "..10→×4", "..10▹×4/chip" => ("a:..3(..10▹×4)".to_string(), 12, vec!["a piece 1 of 4".to_string()]); "an upper bound")]
     fn a_piece_with_padding(from: &str, how: &str, to: &str) -> (String, u64, Vec<String>) {
-        last(&format!("  chip:ld1: load r ← ext → r : {{a:{from}}} f32 ^\n  chip:pd1: pad r axis=a {how} value=0 → x : {{a:{to}}} f32  after(chip:ld1)\n"))
+        last(&format!("  chip:ld1: load r ← ext → r : {{a:{from}}} f32 ^\n  chip:pd1: pad r axis=a {how} → x : {{a:{to}}} f32  after(chip:ld1)\n"))
     }
 }

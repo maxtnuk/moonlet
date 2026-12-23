@@ -350,8 +350,8 @@ mod tests {
 
     /// Nothing is divided by the count.
     #[test_case("{tok:4/chip⟨0⟩} f64"; "of a size")]
-    #[test_case("{tok:4▹6{0}/chip⟨0⟩} f64"; "of a padded size")]
-    #[test_case("{tok:..4▹×2{0}/chip⟨0⟩} f64"; "of a size that is known later")]
+    #[test_case("{tok:4▹6/chip⟨0⟩} f64"; "of a padded size")]
+    #[test_case("{tok:..4▹×2/chip⟨0⟩} f64"; "of a size that is known later")]
     fn a_digit_of_which_there_are_none(ty: &str) {
         let said = said(TOP, &format!("  split chip = chip⟨0⟩ × chip⟨2⟩\n{X}{ty}"));
         assert!(said.iter().any(|s| s.starts_with("L2 ")), "{said:?}");

@@ -192,12 +192,15 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
 }
 
-/// What is in padded cells.
-fn zero(i: &mut &str) -> Res<()> {
-    let at = *i;
-    match num::<u64>(i)? {
-        0 => Ok(()),
-        n => not(at, Rule::PD3, format!("padded cells are always 0, not {n}")),
+/// Padded cells are 0, and no text says so. A number after `start`, as `{0}` in a type or `value=0` after `pad`, is an error of its own.
+fn no_value<'a>(start: &'static str, end: &'static str) -> impl Parser<&'a str, (), ErrMode<Fail>> {
+    move |i: &mut &'a str| {
+        let at = i.trim_start();
+        match opt(delimited(start, num::<u64>, end)).parse_next(&mut &**i)? {
+            None => Ok(()),
+            Some(0) => not(at, Rule::F1, format!("padded cells are always 0, so leave out {}0{end}", start.trim_start())),
+            Some(n) => not(at, Rule::PD3, format!("padded cells are always 0, not {n}")),
+        }
     }
 }
 
@@ -279,14 +282,13 @@ fn split(i: &mut &str) -> Res<Vec<Digit>> {
 }
 
 fn axis(i: &mut &str) -> Res<Axis> {
-    let fill = |i: &mut &str| delimited(text("{"), zero, text("}")).parse_next(i);
-    let bounded = preceded("..", (num, after("▹×", (positive, fill)))).map(|(max, padded)| match padded {
+    let bounded = preceded("..", (num, after("▹×", terminated(positive, no_value("{", "}"))))).map(|(max, padded)| match padded {
         None => Size::UpTo(max),
-        Some((parts, ())) => Size::PaddedUpTo { max, parts },
+        Some(parts) => Size::PaddedUpTo { max, parts },
     });
-    let known = (num, after("▹", (num, fill))).map(|(actual, padded)| match padded {
+    let known = (num, after("▹", terminated(num, no_value("{", "}")))).map(|(actual, padded)| match padded {
         None => Size::Exact(actual),
-        Some((to, ())) => Size::Padded { actual, to },
+        Some(to) => Size::Padded { actual, to },
     });
     let size = after(":", alt((bounded, known))).map(|s| s.unwrap_or(Size::Unknown));
     (axis_name, size, split).map(|(name, size, split)| Axis { name, size, split }).parse_next(i)
@@ -414,7 +416,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Resize => {
             let bounded = preceded("..", (num, text("→×"), positive)).map(|(max, _, parts)| Attr::ResizeUpTo { max, parts });
             let known = (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to });
-            terminated(alt((bounded, known)), (text(" value="), zero)).parse_next(i)
+            terminated(alt((bounded, known)), no_value(" value=", "")).parse_next(i)
         }
         AttrKind::Renaming => renaming(i),
         AttrKind::Unflatten => {
@@ -646,10 +648,10 @@ mod tests {
     /// Columns count characters, not bytes: `←`, `→`, `▹` and `⟨` before the error count as one each.
     #[test]
     fn columns_count_characters() {
-        let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip⟨4⟩, ffn:16▹18{0}/chip⟨2}";
+        let line = "  chip:ld1: load W ← ext → W : {hidden:4/chip⟨4⟩, ffn:16▹18/chip⟨2}";
         let text = format!("topology\n  level chip device\n  level node = chip × 8  nvswitch\n\nprogram\n{line}\n  return W\n");
         let e = System::parse("x.system.moonlet", &text).unwrap_err();
-        assert_eq!(e.to_string(), "x.system.moonlet:6:70: expected '⟩', found '}'");
+        assert_eq!(e.to_string(), "x.system.moonlet:6:67: expected '⟩', found '}'");
         assert_eq!(line.chars().nth(e.column - 1), Some('}'));
     }
 

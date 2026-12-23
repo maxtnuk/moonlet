@@ -27,6 +27,6 @@ dim t: ..8, h:4
 
 f(x : {t, h}):
   return softmax(x, over=t)
-#        ^ f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:..8▹×4{0}/chip, h:4} f32, in 'f = softmax over t (x)'
+#        ^ f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:..8▹×4/chip, h:4} f32, in 'f = softmax over t (x)'
 #        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
 #        divided in: chip: t

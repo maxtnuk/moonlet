@@ -459,7 +459,7 @@ mod tests {
         log
     }
 
-    const PADDED: &str = "  chip:ld1: load x ← ext → x : {b:2, a:3} f64 ^\n  chip:pd1: pad x axis=a 3→4 value=0 → y : {b:2, a:3▹4{0}} f64 ^  after(chip:ld1)";
+    const PADDED: &str = "  chip:ld1: load x ← ext → x : {b:2, a:3} f64 ^\n  chip:pd1: pad x axis=a 3→4 → y : {b:2, a:3▹4} f64 ^  after(chip:ld1)";
 
     #[test]
     fn padding_is_written_after_the_cells() {
@@ -470,7 +470,7 @@ mod tests {
     #[test_case(false => "make #2, make #3, copy #1 → #3, make #4, run #3 → #4, copy #4 → #2, free #3, free #4, write #2, free #1"; "through copies")]
     #[test_case(true => "make #2, run #1 → #2, write #2, free #1"; "directly")]
     fn a_result_with_padding_is_made(strided: bool) -> String {
-        let (log, z) = run(&Diary { strided, ..Diary::default() }, &format!("{PADDED}\n  chip:e1: silu y[b, a] → z : {{b:2, a:3▹4{{0}}}} f64 ^  after(chip:pd1)"));
+        let (log, z) = run(&Diary { strided, ..Diary::default() }, &format!("{PADDED}\n  chip:e1: silu y[b, a] → z : {{b:2, a:3▹4}} f64 ^  after(chip:pd1)"));
         assert_eq!(z, [2.0, 3.0, 4.0, 0.0, 5.0, 6.0, 7.0, 0.0]);
         log.split_once("free #0, ").unwrap().1.to_string()
     }
@@ -478,7 +478,7 @@ mod tests {
     /// Chip 1 has only padding.
     #[test]
     fn a_device_is_not_asked_to_make_nothing() {
-        let ty = "{a:1▹2{0}/chip} f64";
+        let ty = "{a:1▹2/chip} f64";
         let (log, y) = run(&Diary::default(), &format!("  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[a/chip] → y : {ty}  after(chip:ld1)"));
         assert_eq!((log.as_str(), y), ("make #1, write #1, free #0", vec![0.0]));
     }
@@ -527,8 +527,8 @@ mod tests {
     }
 
     /// `pad` and `trim` may read in one memory and write in another. Without padding, `trim` keeps all cells, and still has to bring them there.
-    #[test_case("pad x axis=a 3→4 value=0 → y : {a:3▹4{0}} f64 ^ in l1", "{a:3}" => ("make #1 in l1, copy #0 → #1, write #1, free #0".to_string(), vec![1.0, 2.0, 3.0, 0.0]); "pad")]
-    #[test_case("trim x axis=a → y : {a:3} f64 ^ in l1", "{a:3▹4{0}}" => ("make #1 in l1, copy #0 → #1, free #0".to_string(), vec![1.0, 2.0, 3.0]); "trim")]
+    #[test_case("pad x axis=a 3→4 → y : {a:3▹4} f64 ^ in l1", "{a:3}" => ("make #1 in l1, copy #0 → #1, write #1, free #0".to_string(), vec![1.0, 2.0, 3.0, 0.0]); "pad")]
+    #[test_case("trim x axis=a → y : {a:3} f64 ^ in l1", "{a:3▹4}" => ("make #1 in l1, copy #0 → #1, free #0".to_string(), vec![1.0, 2.0, 3.0]); "trim")]
     fn padding_on_the_way_into_another_memory(line: &str, ty: &str) -> (String, Vec<f64>) {
         run(&Diary::default(), &format!("  chip:ld1: load x ← ext → x : {ty} f64 ^\n  chip:e1: {line}  after(chip:ld1)"))
     }

@@ -150,8 +150,8 @@ fn padded_size() {
         &["level chip device", "level node = chip × 3  nvswitch bw=900"],
         &[
             "chip:ld1: load y ← ext → y : {tok:2, ffn:16} f64 ^",
-            "chip:pd1: pad y axis=ffn 16→18 value=0 → y.s : {tok:2, ffn:16▹18{0}/chip} f64  after(chip:ld1)",
-            "nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:2, ffn:16▹18{0}} f64 ^  after(chip:pd1)",
+            "chip:pd1: pad y axis=ffn 16→18 → y.s : {tok:2, ffn:16▹18/chip} f64  after(chip:ld1)",
+            "nvswitch:ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:2, ffn:16▹18} f64 ^  after(chip:pd1)",
             "chip:tr1: trim y.g axis=ffn → y.t : {tok:2, ffn:16} f64 ^  after(nvswitch:ag1)",
             "return y.t",
         ],
@@ -379,8 +379,8 @@ fn an_upper_bound_counts_as_the_size() {
     let topology = ["level chip device", "level node = chip × 4  nvswitch bw=900"];
     let bound = system(&topology, &[
         "chip:ld1: load x ← ext → x : {t:..10, h:4} f64 ^",
-        "chip:pd1: pad x axis=t ..10→×4 value=0 → x.pd : {t:..10▹×4{0}/chip, h:4} f64  after(chip:ld1)",
-        "chip:e1: silu x.pd[t/chip, h] → y : {t:..10▹×4{0}/chip, h:4} f64  after(chip:pd1)",
+        "chip:pd1: pad x axis=t ..10→×4 → x.pd : {t:..10▹×4/chip, h:4} f64  after(chip:ld1)",
+        "chip:e1: silu x.pd[t/chip, h] → y : {t:..10▹×4/chip, h:4} f64  after(chip:pd1)",
         "return y",
     ]);
     let want = ComputeFacts { kind: "silu", bytes_read: 3 * 4 * 8, bytes_written: 3 * 4 * 8, muls: None };

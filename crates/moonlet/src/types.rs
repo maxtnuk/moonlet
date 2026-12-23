@@ -167,11 +167,11 @@ pub enum Size {
     Unknown,
     /// `ffn:16`.
     Exact(usize),
-    /// `ffn:16▹18{0}`: the actual size 16 padded to 18. Padded cells are always 0.
+    /// `ffn:16▹18`: the actual size 16 padded to 18. Padded cells are always 0.
     Padded { actual: usize, to: usize },
     /// `tok:..4096`: known when the program starts, and at most 4096.
     UpTo(usize),
-    /// `tok:..4096▹×8{0}`: like [`Size::UpTo`], padded to the smallest multiple of 8 that fits.
+    /// `tok:..4096▹×8`: like [`Size::UpTo`], padded to the smallest multiple of 8 that fits.
     PaddedUpTo { max: usize, parts: usize },
 }
 
