@@ -8,14 +8,19 @@ use crate::placement::plan::Plan;
 use crate::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
 use moonlet::verify::{State, Stored};
 use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
-use moonlet_logical::flat::Site;
+use moonlet_logical::flat::{self, Flat, FlatFunction};
 
-/// A model that is divided over the devices. The pass `divide` makes it.
+/// The function that is placed. Only it has layers, and values of its own devices.
+pub(crate) const TOP: FunctionId = FunctionId::FIRST;
+
+/// A model that is divided over the devices. The pass `divide` makes it, and `locate` and `loops` add to it.
 ///
 /// [`Display`](std::fmt::Display) writes for every value what a device has of it, and which rule says so. Other crates can read it with
 /// [`Divided::values`]; to change a program, work on [`crate::Flat`] or [`moonlet::System`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct Divided {
+    /// The program that it was made from.
+    pub(crate) model: Flat,
     pub(crate) plan: Plan,
     pub(crate) links: Links,
     /// The same functions as in the plan. The inputs are the first values of each.
@@ -26,9 +31,8 @@ pub struct Divided {
 pub(crate) struct Body {
     pub(crate) values: Table<ValueId, Value>,
     pub(crate) steps: Vec<Step>,
-    /// Where the model has each step, and the `return`.
-    pub(crate) sites: Vec<Site>,
-    pub(crate) end: Site,
+    /// The step of the model that each step comes from, by its number in the function. See [`Divided::origin`].
+    pub(crate) origins: Vec<usize>,
     pub(crate) returned: ValueId,
     /// The levels over which axes of the returned value are gathered at the end, in this order.
     pub(crate) gathered: Vec<(LevelId, AxisId)>,
@@ -58,9 +62,9 @@ pub(crate) struct Place {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Why {
-    /// No layers are divided.
+    /// No layers are divided, or `locate` did not run yet.
     #[default]
-    Undivided,
+    Open,
     /// It is part of this layer.
     Layer(usize),
     /// It is computed from this value, which only they have.
@@ -185,7 +189,19 @@ pub(crate) enum Step {
     /// Every layer of `axis` calls the function with the result of the one before.
     Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>,
         /// The inputs that a layer reads, by their number, in this order.
-        uses: Vec<usize>, makes: ValueId },
+        uses: Vec<usize>, makes: ValueId,
+        /// The loops that all layers are written as. Empty: one by one.
+        loops: Vec<Run> },
+}
+
+/// Layers that follow each other on the same devices: one loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Run {
+    pub(crate) first: usize,
+    pub(crate) count: usize,
+    pub(crate) group: Option<usize>,
+    /// Among the loops of the program, from 1.
+    pub(crate) number: usize,
 }
 
 /// What the layers read beyond the value that they pass on.
@@ -195,6 +211,24 @@ pub(crate) enum Argument {
     Shared(ValueId),
     /// Each its own entry of an input.
     Entry(ValueId),
+}
+
+impl Argument {
+    pub(crate) fn value(self) -> ValueId {
+        match self {
+            Argument::Shared(v) | Argument::Entry(v) => v,
+        }
+    }
+}
+
+impl Step {
+    /// The results, which are made together and by the same devices.
+    pub(crate) fn makes(&self) -> Vec<ValueId> {
+        match self {
+            Step::Pad { makes, .. } | Step::Repeat { makes, .. } => vec![*makes],
+            Step::Compute { makes, .. } => makes.iter().map(|(v, _)| *v).collect(),
+        }
+    }
 }
 
 impl Divided {
@@ -213,6 +247,47 @@ impl Divided {
 
     fn type_of(&self, v: &Value) -> Type {
         Type { owner: self.plan.owner(v.place.group), ..self.plan.shape_type(&v.shape) }
+    }
+
+    /// The function of the model that a body was made from.
+    pub(crate) fn function(&self, f: FunctionId) -> &FlatFunction {
+        let name = &self.plan.functions[f].name;
+        self.model.functions.iter().find(|m| m.name == *name).expect("the plan has functions of this program")
+    }
+
+    /// The computation of the model that a step comes from. Padding comes from the one that needs it.
+    pub(crate) fn origin(&self, f: FunctionId, step: usize) -> &flat::Step {
+        &self.function(f).steps[self.bodies[f].origins[step]]
+    }
+
+    /// The layer that a step belongs to, see [`Plan::layer`]. Padding belongs to none: steps of other
+    /// layers can read it too.
+    pub(crate) fn layer(&self, f: FunctionId, step: usize) -> Option<usize> {
+        if let Step::Pad { .. } = self.bodies[f].steps[step] {
+            return None;
+        }
+        self.plan.layer(self.origin(f, step))
+    }
+
+    /// The group of devices for each layer of a repeat in the function that is placed.
+    pub(crate) fn groups(&self, repeat: &Step) -> Vec<Option<usize>> {
+        let Step::Repeat { axis, layers, makes, .. } = repeat else { return vec![] };
+        let all = self.bodies[TOP].values[*makes].place.group;
+        (0..*layers).map(|l| if self.plan.divides_layers(*axis) { self.plan.group(l) } else { all }).collect()
+    }
+
+    /// The group that loads an input, or its entry for a layer, which is where the layer is.
+    pub(crate) fn loaded_by(&self, v: ValueId, layer: Option<usize>) -> Option<usize> {
+        let divided = self.stack(v).is_some_and(|axis| self.plan.divides_layers(axis));
+        layer.filter(|_| divided).map_or(self.bodies[TOP].values[v].place.group, |l| self.plan.group(l))
+    }
+
+    /// The axis of the layers, if each reads an entry of its own of this input.
+    pub(crate) fn stack(&self, v: ValueId) -> Option<AxisId> {
+        self.bodies[TOP].steps.iter().find_map(|s| match s {
+            Step::Repeat { axis, others, .. } if others.contains(&Argument::Entry(v)) => Some(*axis),
+            _ => None,
+        })
     }
 
     /// The axis of layers, if they are divided and `v` has an entry for each.

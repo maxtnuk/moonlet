@@ -6,10 +6,8 @@ mod sends;
 
 use super::names::Series;
 use super::template::{Line, Source, Template};
-use super::TOP;
-use crate::passes::divided::{local, Argument, Divided, Step};
+use crate::passes::divided::{local, Argument, Divided, Run, Step, TOP};
 use crate::table::{FunctionId, Id, Table, ValueId};
-use loops::Run;
 use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
@@ -46,6 +44,8 @@ struct Call<'a> {
     layers: usize,
     /// The group of devices for each layer.
     groups: Vec<Option<usize>>,
+    /// Empty if the layers are written one by one.
+    loops: &'a [Run],
 }
 
 /// Puts templates together.
@@ -65,22 +65,17 @@ pub(super) struct Linker<'a> {
     sent: HashMap<(ValueName, usize), Made>,
     /// What makes the value that is returned: the line, which of its results, the function and the layer. `None` if it is an input.
     result: Option<(usize, usize, FunctionId, Which)>,
-    /// The functions whose layers are written as loops.
-    loops: HashMap<FunctionId, Vec<Run>>,
     /// What stands for the layer in the names inside of a loop.
     round: Name,
-    /// The functions whose layers are written one by one although loops are asked for, and why.
-    one_by_one: Vec<(FunctionId, &'static str)>,
 }
 
 impl<'a> Linker<'a> {
-    pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions, loops: bool) -> Linker<'a> {
+    pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions) -> Linker<'a> {
         let mut calls = HashMap::new();
         let mut entries: HashMap<ValueId, usize> = HashMap::new();
         for s in &ir.bodies[TOP].steps {
-            let Step::Repeat { function, axis, layers, first, others, makes, .. } = s else { continue };
-            let group = |l| if ir.plan.divides_layers(*axis) { ir.plan.group(l) } else { ir.bodies[TOP].values[*makes].place.group };
-            calls.insert(*function, Call { first: *first, others, layers: *layers, groups: (0..*layers).map(group).collect() });
+            let Step::Repeat { function, layers, first, others, loops, .. } = s else { continue };
+            calls.insert(*function, Call { first: *first, others, layers: *layers, groups: ir.groups(s), loops });
             others.iter().for_each(|a| if let Argument::Entry(v) = a { entries.insert(*v, *layers); });
         }
         // values with and without a layer are counted by themselves
@@ -113,15 +108,12 @@ impl<'a> Linker<'a> {
         // the name of a loop must not be that of a level
         let round = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(|n| ir.plan.levels.ids().all(|l| ir.plan.levels[l].name.as_str() != n));
         let round = Name::new(&round.expect("there are more names than levels")).expect("letters and digits");
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None, loops: HashMap::new(), round, one_by_one: vec![] };
-        if loops {
-            l.find_loops();
-        }
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None, round };
         l.result = l.origin(l.templates[TOP].returned);
         for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
             let (name, _) = l.source(s);
             let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer.clone() };
-            let level = ir.plan.digits[ir.plan.hops(s.from, s.to)[0].0].level;
+            let level = ir.plan.crosses(s.from, s.to);
             let binary = BinaryName::new(ir.links.joint(level).link.kind.as_str()).expect("the kind of a link is a name");
             let mut to = name.clone();
             to.suffix.push(Name::new(&format!("to{}", s.to)).expect("letters and digits"));
@@ -168,9 +160,9 @@ impl<'a> Linker<'a> {
         let mut at = 0;
         for (line, f) in &self.templates[TOP].calls {
             all.push(Job::Lines(at, *line));
-            match self.loops.get(f) {
-                Some(runs) => all.extend((0..runs.len()).map(|k| Job::Loop(*f, k))),
-                None => all.extend((0..self.calls[f].layers).map(|l| Job::Layer(*f, l))),
+            match self.calls[f].loops {
+                [] => all.extend((0..self.calls[f].layers).map(|l| Job::Layer(*f, l))),
+                runs => all.extend((0..runs.len()).map(|k| Job::Loop(*f, k))),
             }
             at = *line;
         }
@@ -187,7 +179,7 @@ impl<'a> Linker<'a> {
                 (a..b).map(|l| self.line(l, TOP, Which::Top, t.groups[l])).collect()
             }
             Job::Layer(f, layer) => (0..self.templates[f].lines.len()).map(|l| self.line(l, f, Which::Layer(layer), self.calls[&f].groups[layer])).collect(),
-            Job::Loop(f, k) => vec![self.looped(f, self.loops[&f][k])],
+            Job::Loop(f, k) => vec![self.looped(f, self.calls[&f].loops[k])],
         }
     }
 
@@ -240,8 +232,7 @@ impl<'a> Linker<'a> {
     fn made(&self, line: usize, result: usize, f: FunctionId, copy: Which) -> Made {
         let l = &self.templates[f].lines[line];
         // what the last layer of a loop makes is the result of the loop, and nobody else reads what a single layer makes
-        if let (Which::Layer(n), Some(runs)) = (copy, self.loops.get(&f)) {
-            let run = runs.iter().find(|r| n < r.first + r.count).expect("every layer is in a loop");
+        if let Which::Layer(n) = copy && let Some(run) = self.calls[&f].loops.iter().find(|r| n < r.first + r.count) {
             return (self.name(line, result, f, copy), self.loop_id(run));
         }
         (self.name(line, result, f, copy), InstrRef { section: None, binary: l.binary.clone(), id: self.id(l, f, copy) })

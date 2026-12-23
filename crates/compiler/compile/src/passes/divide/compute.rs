@@ -1,8 +1,8 @@
 //! What an instruction makes of divided operands. Only its rules are asked.
 
-use super::blame::regrouped;
 use super::padding::{pad, Meaning};
 use super::{Divider, Res, Work};
+use crate::passes::blame::regrouped;
 use crate::passes::divided::{Extent, Place, Shape, Step, Value};
 use crate::table::ValueId;
 use moonlet::ops::InParts;

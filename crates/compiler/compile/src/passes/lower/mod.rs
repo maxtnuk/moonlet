@@ -10,9 +10,8 @@ mod padding;
 mod template;
 
 use crate::error::LowerError;
-use crate::mistake::Mistake;
-use crate::pass::{Context, Pass};
-use crate::passes::divided::Divided;
+use crate::pass::{Context, Outcome};
+use crate::passes::divided::{Divided, TOP};
 use crate::passes::jobs::in_order;
 use crate::table::{FunctionId, Table};
 use linker::Linker;
@@ -24,45 +23,31 @@ use std::sync::Arc;
 use template::Maker;
 
 /// See [`System`].
-pub(crate) struct Lower;
-
-impl Pass for Lower {
-    type From = Divided;
-    type To = System;
-
-    fn name(&self) -> &str {
-        "lower"
-    }
-
-    fn run(&self, cx: &Context, ir: Divided) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
-        let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
-        let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
-        let maker = Maker { cx, ir: &ir, levels: &levels };
-        let ids: Vec<FunctionId> = ir.bodies.ids().collect();
-        let mut templates = Table::new();
-        let mut problems = vec![];
-        for t in in_order(cx.threads, ids, |f| maker.template(f)) {
-            match t {
-                Ok(t) => {
-                    let _: FunctionId = templates.add(t);
-                }
-                Err(e) => problems.push(*e),
+pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
+    let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
+    let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
+    let maker = Maker { cx, ir: &ir, levels: &levels };
+    let ids: Vec<FunctionId> = ir.bodies.ids().collect();
+    let mut templates = Table::new();
+    let mut problems = vec![];
+    for t in in_order(cx.threads, ids, |f| maker.template(f)) {
+        match t {
+            Ok(t) => {
+                let _: FunctionId = templates.add(t);
             }
+            Err(e) => problems.push(*e),
         }
-        if !problems.is_empty() {
-            return Err(problems);
-        }
-        let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions, cx.loops);
-        let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
-        let returns = l.outer(l.templates[TOP].returned).0;
-        let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
-        system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
-        Ok((system, l.warnings()))
     }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
+    let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
+    let returns = l.outer(l.templates[TOP].returned).0;
+    let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
+    system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
+    Ok((system, vec![]))
 }
-
-/// The function that is placed.
-const TOP: FunctionId = FunctionId::FIRST;
 
 /// Those that a file has to bring, because not every program knows them.
 fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, DefinitionError> {
@@ -95,8 +80,8 @@ mod tests {
         let topology = |level: &str| Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 4  nvswitch bw=900\n")).unwrap();
         for (axis, line) in [("h", 2), ("t", 3)] {
             let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology("chip"));
-            let (divided, _) = crate::passes::divide::Divide.run(&cx, model.clone()).unwrap();
-            let all = Lower.run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
+            let (divided, _) = crate::passes::divide::run(&cx, model.clone()).unwrap();
+            let all = run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
             assert_eq!(all.len(), 1);
             assert!(all[0].within == Within::Model && all[0].problem.message.contains("no link of the topology"), "{all:?}");
             assert_eq!(all[0].problem.pos.place(text).unwrap().line, line);

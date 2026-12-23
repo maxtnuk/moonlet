@@ -1,9 +1,8 @@
 //! What one group of devices sends to another one.
 
 use super::{Linker, Made};
-use crate::passes::divided::Send;
+use crate::passes::divided::{Send, TOP};
 use crate::passes::lower::template::Source;
-use crate::passes::lower::TOP;
 use moonlet::{Attr, Hop, Instr, Op, Operand, Placed, Value};
 
 impl<'a> Linker<'a> {

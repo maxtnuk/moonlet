@@ -1,47 +1,32 @@
 //! The instructions that load the inputs and pad them.
 
 use super::{Linker, Made, Which};
-use crate::passes::divided::{local, Argument, Step};
+use crate::passes::divided::{local, Argument, TOP};
 use crate::passes::lower::names::{named, Series, PADDED};
 use crate::passes::lower::padding::paddings;
 use crate::passes::lower::template::bare;
-use crate::passes::lower::TOP;
-use crate::table::{AxisId, FunctionId, ValueId};
+use crate::table::{FunctionId, ValueId};
 use moonlet::{Attr, Instr, InstrId, InstrRef, Op, Operand, Placed, Type, Value, ValueName};
 
 impl<'a> Linker<'a> {
     pub(super) fn load(&self) -> Vec<Placed> {
         let mut all = vec![];
         for v in self.ir.plan.functions[TOP].values.ids() {
-            if self.loops.keys().any(|f| self.entries(*f).contains(&v)) {
+            if self.calls.iter().any(|(f, c)| !c.loops.is_empty() && self.entries(*f).contains(&v)) {
                 continue; // every round loads its own
             }
             for copy in self.loads[&v].1.map_or(vec![Which::Top], |n| (0..n).map(Which::Layer).collect()) {
                 let layer = if let Which::Layer(l) = copy { Some(l) } else { None };
-                self.load_one(v, copy, self.place(v, layer), &mut all);
+                self.load_one(v, copy, self.ir.loaded_by(v, layer), &mut all);
             }
         }
         all
     }
 
-    /// The group that loads an input, or its entry for a layer, which is where the layer is.
-    pub(super) fn place(&self, v: ValueId, layer: Option<usize>) -> Option<usize> {
-        let divided = self.stack(v).is_some_and(|axis| self.ir.plan.divides_layers(axis));
-        layer.filter(|_| divided).map_or(self.ir.bodies[TOP].values[v].place.group, |l| self.ir.plan.group(l))
-    }
-
-    /// The axis of the layers, if each reads an entry of its own of this input.
-    fn stack(&self, v: ValueId) -> Option<AxisId> {
-        self.ir.bodies[TOP].steps.iter().find_map(|s| match s {
-            Step::Repeat { axis, others, .. } if others.contains(&Argument::Entry(v)) => Some(*axis),
-            _ => None,
-        })
-    }
-
     /// Loads an input and pads it.
     pub(super) fn load_one(&self, v: ValueId, copy: Which, group: Option<usize>, all: &mut Vec<Placed>) {
         let mut shape = self.ir.bodies[TOP].values[v].shape.clone();
-        if let Some(axis) = self.stack(v) {
+        if let Some(axis) = self.ir.stack(v) {
             shape.axes.retain(|x| x.axis != axis);
         }
         let whole = shape.unpadded();

@@ -21,7 +21,7 @@
 //! }
 //! let mut p = Pipeline::standard();
 //! p.insert_before("divide", Count).unwrap();
-//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["count", "divide", "lower"]);
+//! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["count", "divide", "locate", "loops", "lower"]);
 //! // Count cannot read what divide makes
 //! assert!(p.insert_after("divide", Count).unwrap_err().to_string().contains("reads the logical IR"));
 //! ```
@@ -30,13 +30,14 @@ use crate::error::{Failure, IrError, PipelineError};
 use crate::passes::divided::Divided;
 use crate::mistake::Mistake;
 use crate::placement::Placement;
-use crate::passes::{divide::Divide, lower::Lower};
+use crate::passes::{divide, locate, loops, lower};
 use moonlet::ops::Instructions;
 use moonlet::{System, Topology};
 use moonlet_logical::flat::Compute;
 use moonlet_logical::{Flat, Problem};
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -236,6 +237,45 @@ pub trait Pass: Send + Sync {
     fn run(&self, cx: &Context, ir: Self::From) -> Result<(Self::To, Vec<Problem>), Vec<Mistake>>;
 }
 
+/// What [`Pass::run`] gives.
+pub(crate) type Outcome<T> = Result<(T, Vec<Problem>), Vec<Mistake>>;
+
+/// A pass that is only a function, with the name that the pipeline has for it.
+///
+/// ```
+/// use moonlet_compile::{pass::from_fn, Context, Flat, Pipeline};
+///
+/// let count = from_fn("count", |_: &Context, ir: Flat| {
+///     println!("{} functions", ir.functions.len());
+///     Ok((ir, vec![]))
+/// });
+/// let mut p = Pipeline::standard();
+/// p.insert_before("divide", count).unwrap();
+/// assert_eq!(p.passes()[0].name, "count");
+/// ```
+pub fn from_fn<A: Stage, B: Stage>(name: &str, run: impl Fn(&Context, A) -> Result<(B, Vec<Problem>), Vec<Mistake>> + Send + Sync) -> impl Pass<From = A, To = B> {
+    Function { name: name.to_string(), run, of: PhantomData }
+}
+
+struct Function<A, B, F> {
+    name: String,
+    run: F,
+    of: PhantomData<fn(A) -> B>,
+}
+
+impl<A: Stage, B: Stage, F: Fn(&Context, A) -> Outcome<B> + Send + Sync> Pass for Function<A, B, F> {
+    type From = A;
+    type To = B;
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn run(&self, cx: &Context, ir: A) -> Outcome<B> {
+        (self.run)(cx, ir)
+    }
+}
+
 /// A [`Pass`] of any type.
 trait AnyPass: Send + Sync {
     fn info(&self) -> PassInfo;
@@ -295,7 +335,10 @@ impl Pipeline {
     /// From the logical IR to the system IR.
     pub fn standard() -> Pipeline {
         let mut p = Pipeline::new();
-        p.push(Divide).and_then(|()| p.push(Lower)).expect("they fit");
+        p.push(from_fn("divide", divide::run)).expect("it is the first");
+        p.push(from_fn("locate", locate::run)).expect("it reads what divide makes");
+        p.push(from_fn("loops", loops::run)).expect("it reads what locate makes");
+        p.push(from_fn("lower", lower::run)).expect("it reads what loops makes");
         p
     }
 
