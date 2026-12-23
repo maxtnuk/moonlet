@@ -1,18 +1,35 @@
 //! What a file declares: axes, types and weights.
 
-use super::{leaves, map, quoted, Checker, Reported, Res, Scope, Tensor, Val, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use super::{expressions, leaves, map, quoted, walk, Checker, Reported, Res, Scope, Tensor, Val, MAX_AXES, MAX_GROUPS, MAX_WORK};
 use crate::ops;
 use crate::problem::Problem;
-use crate::syntax::{DimSize, Function, Ident, ItemKind, Layers, Pos, StatementKind, Type};
+use crate::syntax::{DimSize, ExprKind, File, Function, Ident, ItemKind, Layers, NamedValue, Pos, StatementKind, Type};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+
+/// The axes that the bodies of the functions make.
+fn made(file: &File) -> HashSet<&str> {
+    let mut all = HashSet::new();
+    for s in file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(&g.body) } else { None }).flatten() {
+        for e in expressions(&s.kind) {
+            walk(e, &mut |e| match &e.kind {
+                ExprKind::Unflatten { to, .. } => all.extend(to.iter().map(|a| a.axis.as_str())),
+                ExprKind::Flatten { to, .. } | ExprKind::Rename { to, .. } => drop(all.insert(to.as_str())),
+                ExprKind::Call { named, .. } => all.extend(named.iter().filter_map(|n| if let NamedValue::NewAxis { axis, .. } = &n.value { Some(axis.as_str()) } else { None })),
+                _ => {}
+            });
+        }
+    }
+    all
+}
 
 impl<'a> Checker<'a> {
     /// What can be checked without following calls.
     pub(super) fn declarations(&mut self) {
         let file = self.file;
-        let mut types = vec![];
+        // the types of weights and inputs, and those that functions say of the values they make
+        let (mut types, mut said) = (vec![], vec![]);
         for i in &file.items {
             match &i.kind {
                 ItemKind::Dims(all) => {
@@ -55,7 +72,8 @@ impl<'a> Checker<'a> {
                         self.warn(g.name.pos, format!("{} is also an operation. In this file it means this function", g.name));
                     }
                     self.distinct(g.inputs.iter().map(|x| &x.name), "inputs");
-                    types.extend(g.inputs.iter().filter_map(|x| x.ty.as_ref()).chain(&g.returns));
+                    types.extend(g.inputs.iter().filter_map(|x| x.ty.as_ref()));
+                    said.extend(g.returns.iter().chain(g.body.iter().filter_map(|s| if let StatementKind::Let { ty, .. } = &s.kind { ty.as_ref() } else { None })));
                     self.returns_last(g);
                 }
                 ItemKind::Storage(pos, _) => self.warn(*pos, "this describes how weights are stored. It has no effect".to_string()),
@@ -66,15 +84,16 @@ impl<'a> Checker<'a> {
                 self.report(Problem::error(*pos, format!("there is also a function {}, so a call could mean either", def.name())).help("choose another name for one of them"), &[]);
             }
         }
-        for g in file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }) {
-            types.extend(g.body.iter().filter_map(|s| if let StatementKind::Let { ty, .. } = &s.kind { ty.as_ref() } else { None }));
-        }
-        for t in &types {
+        for t in types.iter().chain(&said) {
             if let Type::Shape(_, axes, _) = t {
                 axes.iter().filter_map(|a| Some((&a.axis, a.size?))).for_each(|(a, n)| drop(self.size(a, a.as_str(), n)));
             }
         }
-        // all sizes are known now, so the types themselves can be checked, also those that nothing uses
+        // An axis that a body makes has no size yet. What a function says of its values is looked at again when they are there.
+        let made = made(file);
+        said.retain(|t| !matches!(t, Type::Shape(_, axes, _) if axes.iter().any(|a| made.contains(a.axis.as_str()) && !self.known(a.axis.as_str()))));
+        types.extend(said);
+        // all other sizes are known now, so the types themselves can be checked, also those that nothing uses
         let sc = self.scope("");
         for t in types {
             if self.val(t, &sc, 0).is_err() && self.work > MAX_WORK {
@@ -290,6 +309,21 @@ mod tests {
         let sc = c.scope("f");
         let last = Layers { axis: Ident::new("layer").unwrap(), range: Some((3, 3)) };
         assert_eq!(ok(c.range(&last, &sc)), (3, 3));
+    }
+
+    const TOP: &str = "op top x{*, over} -> {*, k} whole over, k <= over";
+
+    /// What a function says of its values can have an axis that a body makes, whose size is in no `dim` line.
+    #[test_case("f(x : {t, h}) -> {t, a, b}:\n  return unflatten(x, h -> a:2, b)"; "unflatten")]
+    #[test_case("f(x : {t, h}) -> {all}:\n  return flatten(x, t, h -> all)"; "flatten")]
+    #[test_case("f(x : {t, h}) -> {t, g}:\n  return rename(x, h -> g)"; "rename")]
+    #[test_case("f(x : {t, h}) -> {t, best}:\n  return top(x, over=h, k=best:2)"; "an operation of the file")]
+    #[test_case("f(x : {t, h}):\n  y : {t, g} = rename(silu(x), h -> g)\n  return y"; "a line")]
+    #[test_case("f(x) -> {t, g}:\n  return rename(x, h -> g)\nmain(x : {t, h}) -> {t, g}:\n  return f(x)"; "a function that is called")]
+    fn axes_that_a_body_makes(text: &str) {
+        let file = read(&format!("dim t:8, h:4\n{TOP}\n{text}\n"));
+        let (_, warnings) = crate::flatten::flatten(&file, Default::default()).unwrap();
+        assert_eq!(warnings, []);
     }
 
     /// The first type in the head of a function `f`, with all paths, axes and the axes that have only some entries.
