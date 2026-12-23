@@ -63,6 +63,37 @@ class Definition:
         """What a call says by name: `axis`, `new axis`, `number` or `decimal`, in the order of the line, and the operands
         that must have the axis."""
 
+type Array = tuple[str, list[int], bytes]
+"""The format as `memoryview` calls it, the shape, and the bytes of the cells."""
+
+@final
+class Running:
+    def __new__(
+        cls,
+        system: str,
+        folder: str,
+        program: str,
+        before: list[str],
+        first: list[tuple[str, Array]],
+        carry: list[tuple[str, str]] | None,
+        limit: float,
+    ) -> Running:
+        """Starts the devices of a system. `folder` does not exist yet, and is needed only until this returns. `program` is what
+        starts Python, and `before` are its arguments up to those for `device`. Without `carry`, the names say which results stay."""
+    @property
+    def inputs(self) -> list[str]: ...
+    @property
+    def returns(self) -> list[str]: ...
+    @property
+    def processes(self) -> list[int]: ...
+    def run(self, inputs: list[tuple[str, Array]]) -> list[tuple[str, list[int], bytearray]]: ...
+    def read(self, input: str) -> tuple[str, list[int], bytearray]: ...
+    def close(self) -> None:
+        """Ends the devices. What another thread waits for fails then."""
+
+def device(args: list[str]) -> int:
+    """Is one device, with the arguments of `moonlet run`. Returns the exit code."""
+
 def flatten(text: str) -> tuple[str | None, list[Problem]]:
     """Checks a logical program. Gives it with one computation in each line, or `None` if there are mistakes; and all
     mistakes or warnings."""

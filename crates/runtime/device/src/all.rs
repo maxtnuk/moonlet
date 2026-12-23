@@ -19,6 +19,9 @@ pub enum Start {
     /// The program that runs now ([`std::env::current_exe`]), once more, with these options after those that every device gets. Its
     /// `main` function has to call [`interpret`](crate::interpret) or [`interpret_with`](crate::interpret_with) then.
     Myself(Vec<String>),
+    /// The same if the program that runs now is not a file of its own, but a library in an interpreter such as Python: `file` with the
+    /// arguments `before`, and after them those of the device. It has to call [`interpret_args`](crate::interpret_args) with the same backend.
+    Through { file: PathBuf, before: Vec<String> },
     /// Another program that calls one of these, or takes the same arguments. Only that program knows what its backend can do, so
     /// nothing is checked for it before it starts.
     Program(PathBuf),
@@ -28,7 +31,7 @@ pub enum Start {
 
 /// A file to start.
 pub(crate) enum Process {
-    Interpreter { file: PathBuf, more: Vec<String> },
+    Interpreter { file: PathBuf, before: Vec<String>, more: Vec<String> },
     Executable { file: PathBuf },
 }
 
@@ -94,7 +97,7 @@ impl Parts {
         let built = Built(backend);
         for (device, (d, start)) in parts.devices.iter().zip(&starts).enumerate() {
             let backend: &dyn Device = match start {
-                Start::Myself(_) => backend,
+                Start::Myself(_) | Start::Through { .. } => backend,
                 Start::Program(_) => continue,
                 Start::Built(_) => &built,
             };
@@ -158,8 +161,9 @@ pub(crate) fn whole_file(folders: &Folders, v: &Value) -> PathBuf {
 
 pub(crate) fn process(d: &Planned, start: Start) -> Result<Process, Error> {
     Ok(match start {
-        Start::Myself(more) => Process::Interpreter { file: std::env::current_exe().map_err(|error| Error::Myself { error })?, more },
-        Start::Program(file) => Process::Interpreter { file, more: vec![] },
+        Start::Myself(more) => Process::Interpreter { file: std::env::current_exe().map_err(|error| Error::Myself { error })?, before: vec![], more },
+        Start::Through { file, before } => Process::Interpreter { file, before, more: vec![] },
+        Start::Program(file) => Process::Interpreter { file, before: vec![], more: vec![] },
         Start::Built(folder) => {
             // the folder is made absolute, so that a name without a slash is not searched for elsewhere
             let folder = folder.canonicalize().map_err(|error| Error::Io { path: folder, error })?;
@@ -217,12 +221,12 @@ impl Drop for Started {
 fn run(dir: &str, system: Fingerprint, folders: &Folders, processes: &[Process], started: impl FnOnce(&[u32])) -> Result<(), Error> {
     let start = |device: usize, at: &str, out: Stdio| {
         let source = system.to_string();
-        let (file, first, more) = match &processes[device] {
-            Process::Interpreter { file, more } => (file, ["run", dir], &more[..]),
-            Process::Executable { file } => (file, [SOURCE, &source], &[][..]),
+        let (file, before, first, more) = match &processes[device] {
+            Process::Interpreter { file, before, more } => (file, &before[..], ["run", dir], &more[..]),
+            Process::Executable { file } => (file, &[][..], [SOURCE, &source], &[][..]),
         };
         let mut c = Command::new(file);
-        c.args(first).args(["--device", &device.to_string(), "--join", at, "--timeout", &folders.limit.as_secs().to_string()]);
+        c.args(before).args(first).args(["--device", &device.to_string(), "--join", at, "--timeout", &folders.limit.as_secs().to_string()]);
         c.arg("--inputs").arg(&folders.inputs).arg("--results").arg(&folders.results).args(more);
         if let Some(r) = &folders.record {
             c.arg("--record").arg(r);
@@ -300,8 +304,8 @@ mod tests {
     #[test]
     fn a_program_is_named_as_it_was_given() {
         // so one without a slash is looked up in PATH
-        assert!(matches!(process(&planned(), Start::Program("mine".into())), Ok(Process::Interpreter { file, more }) if file == Path::new("mine") && more.is_empty()));
+        assert!(matches!(process(&planned(), Start::Program("mine".into())), Ok(Process::Interpreter { file, more, .. }) if file == Path::new("mine") && more.is_empty()));
         let me = std::env::current_exe().unwrap();
-        assert!(matches!(process(&planned(), Start::Myself(vec!["--x".into()])), Ok(Process::Interpreter { file, more }) if file == me && more == ["--x"]));
+        assert!(matches!(process(&planned(), Start::Myself(vec!["--x".into()])), Ok(Process::Interpreter { file, more, .. }) if file == me && more == ["--x"]));
     }
 }

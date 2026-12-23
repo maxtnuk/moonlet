@@ -1,6 +1,6 @@
 //! A device that interprets its program, with any backend.
 
-use crate::options::{exit, named, Ended, CALLER};
+use crate::options::{code, exit, named, Ended, CALLER};
 use crate::{options, output, run, serve, Error, Folders, OptionsError, Others, Part, Returned, Start, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
@@ -165,6 +165,11 @@ pub fn interpret(backend: &dyn Device) -> ExitCode {
 /// Like [`interpret`], with another table of instructions than the default one.
 pub fn interpret_with(backend: &dyn Device, known: &Instructions) -> ExitCode {
     exit(start(std::env::args().skip(1), backend, known))
+}
+
+/// Like [`interpret_with`], for a program that gets its arguments in another way: the first one is `run`. Returns the exit code.
+pub fn interpret_args(args: impl IntoIterator<Item = String>, backend: &dyn Device, known: &Instructions) -> u8 {
+    code(start(args.into_iter(), backend, known))
 }
 
 fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Ended {

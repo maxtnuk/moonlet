@@ -1,0 +1,286 @@
+"""Devices that stay, each a process of its own."""
+
+import math
+import os
+import random
+import signal
+import subprocess
+import sys
+import threading
+import time
+from array import array
+from pathlib import Path
+
+import decode
+import pytest
+
+from moonlet.dtypes import bf16, f16, f64, i32, i64
+from moonlet.model import System, UpTo, build
+from moonlet.ops import convert, dot, silu
+
+ROOT = Path(__file__).parents[1]
+ONE = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n"
+SIZES = {"tok": UpTo(5), "head": 4, "h": 3, "ctx": 8}
+PIECES = decode.PLACEMENT
+
+
+def compiled(devices: int) -> System:
+    if devices == 1:
+        return build(decode.decode, SIZES).compile(ONE)
+    return build(decode.decode, SIZES).compile(decode.TOPOLOGY.replace("× 2", f"× {devices}"), PIECES)
+
+
+def numbers(*shape: int, seed: int):
+    r = random.Random(seed)
+    make = lambda s: [make(s[1:]) for _ in range(s[0])] if s else r.randrange(-8, 9) / 8
+    return make(shape)
+
+
+X, W = numbers(5, 3, seed=1), numbers(4, 3, seed=2)
+EMPTY = [[[0] * 3] * 4] * 8
+
+
+def at_once() -> list:
+    """What decode computes for all tokens, without moonlet."""
+    k = [[[a * b for a, b in zip(x, w)] for w in W] for x in X]
+    out = []
+    for t, x in enumerate(X):
+        out.append([])
+        for head in range(4):
+            seen = [k[s][head] for s in range(t + 1)]
+            weights = [math.exp(sum(a * b for a, b in zip(x, row))) for row in seen]
+            out[-1].append([sum(p * row[h] for p, row in zip(weights, seen)) / sum(weights) for h in range(3)])
+    return out
+
+
+def alive(process: int) -> bool:
+    try:
+        return Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def until_busy(process: int) -> None:
+    """Waits until it has computed for a second."""
+    start = time.monotonic()
+    while sum(map(int, Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()[11:13])) < 100:
+        assert time.monotonic() - start < 60, "the device does not compute"
+        time.sleep(0.01)
+
+
+linux = pytest.mark.skipif(sys.platform != "linux", reason="looks into /proc")
+
+
+# ---------------- values ----------------
+
+
+@pytest.mark.parametrize("devices", [1, 2, 4])
+@pytest.mark.parametrize("runs", [[1, 1, 1, 1, 1], [3, 1, 1], [5]])
+def test_token_by_token_is_the_same_as_all_at_once(devices, runs):
+    found, first = [], 0
+    with compiled(devices).start(w=W, cache=EMPTY) as p:
+        assert (p.inputs, p.returns, len(p.processes)) == (("cache", "slot", "w", "x"), ("y",), devices)
+        assert p.read("cache").tolist() == EMPTY
+        for n in runs:
+            y = p.run({"x": X[first : first + n]}, slot=[*range(first, first + n)])
+            assert y.shape == (n, 4, 3)
+            found += y.tolist()
+            first += n
+        cache = p.read("cache").tolist()
+    assert cache == [[[a * b for a, b in zip(x, w)] for w in W] for x in X] + EMPTY[5:]
+    far = max(abs(a - b) for t, u in zip(found, at_once(), strict=True) for h, i in zip(t, u) for a, b in zip(h, i))
+    assert far < 1e-6
+
+
+def two[a](x: {a} @ bf16, y: {a} @ f16, z: {a} @ i32):
+    a64 = convert(x, to=f64)
+    b16 = convert(y, to=bf16)
+    c16 = convert(x, to=f16)
+    d64 = convert(z, to=i64)
+    e32 = convert(d64, to=i32)
+    return a64, b16, c16, d64, e32
+
+
+def test_element_types():
+    with build(two, {"a": 2}).compile(ONE).start() as p:
+        x, y, z = array("f", [1.5, -2]), memoryview(array("f", [0.5, 3])), memoryview(array("q", [7, -(2**31)]))
+        out = p.run(x=x, y=y, z=z)
+        # 4 bytes for each cell
+        again = p.run(x=x, y=y, z=array("i", [7, -(2**31)]))
+    assert [r.format for r in out] == ["d", "f", "e", "q", "i"]
+    assert [r.tolist() for r in out[:2]] == [[1.5, -2], [0.5, 3]]
+    assert bytes(out[2]) == b"\x00\x3e\x00\xc0"
+    assert [r.tolist() for r in out[3:]] == [[7, -(2**31)]] * 2
+    assert [bytes(r) for r in again] == [bytes(r) for r in out]
+    assert not out[0].readonly
+
+
+def named[a](k: {a}, q: {a}):
+    new = k + q
+    both = k * q
+    return new, both
+
+
+def test_carry_with_other_names():
+    system = build(named, {"a": 1}).compile(ONE)
+    with system.start(k=[1], carry={"new": "k"}) as p:
+        assert [p.run(q=[q]).tolist() for q in (1, 2, 3)] == [[1], [4], [12]]
+        assert p.read("k").tolist() == [7]
+    with system.start(k=[1]) as p:
+        assert [[x.tolist() for x in p.run(q=[q])] for q in (1, 2)] == [[[2], [1]], [[3], [2]]]
+
+
+def test_arrays_of_numpy():
+    np = pytest.importorskip("numpy")
+    with compiled(2).start(w=np.array(W, "f4"), cache=np.zeros((8, 4, 3), "f4")) as p:
+        # an array that is not in one piece
+        x = np.asfortranarray(np.array(X, "f4"))
+        y = np.asarray(p.run(x=x, slot=np.arange(5)))
+    assert y.dtype == np.float32 and y.flags.writeable
+    assert np.abs(y - at_once()).max() < 1e-6
+
+
+# ---------------- mistakes ----------------
+
+
+@pytest.mark.parametrize(
+    "first, options, says",
+    [
+        ({"w": W, "cahce": EMPTY}, {}, "there is no input cahce. The inputs are cache, slot, w, x"),
+        ({"w": W}, {}, "cache.new is the next cache, but the first run needs cache too"),
+        ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], the program needs \[4, 3\]"),
+        ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result cache.old. The results are y, cache.new"),
+        ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
+    ],
+)
+def test_a_wrong_start(first, options, says):
+    with pytest.raises(ValueError, match=says):
+        compiled(2).start(first, **options)
+
+
+class Strange:
+    pass
+
+
+def test_after_a_wrong_input_the_devices_go_on():
+    with compiled(2).start(w=W, cache=EMPTY) as p:
+        for given, kind, says in [
+            ({}, ValueError, "these inputs are missing: slot, x"),
+            ({"x": X[:1], "slot": [0], "w": W}, ValueError, "w was given at the start, and stays on the devices"),
+            ({"x": X[:1], "slot": [0.5]}, ValueError, "slot: "),
+            ({"x": [[0.1] * 3], "slot": [0]}, ValueError, "x: .*0.1"),
+            ({"x": [[1, 2], [3]], "slot": [0]}, ValueError, "x: lists that stand side by side"),
+            ({"x": X[:1], "slot": [2**53 + 1]}, ValueError, "slot: 9007199254740993 is too large"),
+            ({"x": Strange(), "slot": [0]}, TypeError, "x is a Strange, and not an array"),
+            ({"x": X[:1], "slot": array("H", [0])}, TypeError, "slot has cells of the format 'H'"),
+        ]:
+            with pytest.raises(kind, match=says):
+                p.run(given)
+        with pytest.raises(TypeError, match="given twice: x"):
+            p.run({"x": X[:1]}, x=X[:1])
+        with pytest.raises(ValueError, match="x does not stay on the devices"):
+            p.read("x")
+        assert p.run(x=X[:1], slot=[0]).shape == (1, 4, 3)
+
+
+# ---------------- the end ----------------
+
+
+@linux
+def test_a_run_that_fails():
+    p = compiled(2).start(w=W, cache=EMPTY)
+    with pytest.raises(RuntimeError, match=r"device \d: chip:\w+: .* is 8, which is not a row") as e:
+        p.run(x=X[:1], slot=[8])
+    assert not any(map(alive, p.processes))
+    with pytest.raises(RuntimeError) as again:
+        p.run(x=X[:1], slot=[0])
+    assert str(again.value) == f"the devices were stopped: {e.value}"
+
+
+@linux
+def test_close():
+    with compiled(2).start(w=W, cache=EMPTY) as p:
+        assert all(map(alive, p.processes))
+    assert not any(map(alive, p.processes))
+    p.close()
+    with pytest.raises(RuntimeError, match="the devices have ended, because close was called"):
+        p.read("cache")
+    # without with
+    q = compiled(2).start(w=W, cache=EMPTY)
+    processes = q.processes
+    del q
+    assert not any(map(alive, processes))
+
+
+def long[a, b, c](x: {a, b}, w: {b, c}):
+    return silu(dot(x, w, over=b))
+
+
+def long_run():
+    n = 3000
+    zeros = memoryview(bytearray(4 * n * n)).cast("f", (n, n))
+    return build(long, {"a": n, "b": n, "c": n}).compile(ONE).start(w=zeros), zeros
+
+
+@linux
+def test_close_while_another_thread_waits():
+    p, x = long_run()
+    said = []
+
+    def run():
+        try:
+            p.run(x=x)
+        except RuntimeError as e:
+            said.append(str(e))
+
+    t = threading.Thread(target=run)
+    t.start()
+    # this thread runs meanwhile
+    until_busy(p.processes[0])
+    start = time.monotonic()
+    p.close()
+    t.join()
+    assert time.monotonic() - start < 2 and said == ["the devices were stopped on request, and what they kept is lost"]
+    assert not any(map(alive, p.processes))
+
+
+CALLER = """
+import signal, sys
+# a shell makes what it runs in the background ignore Ctrl-C
+signal.signal(signal.SIGINT, signal.default_int_handler)
+sys.path.insert(0, "tests")
+from test_running import alive, long_run
+p, x = long_run()
+print(*p.processes, flush=True)
+try:
+    p.run(x=x)
+except KeyboardInterrupt:
+    print("interrupted", any(map(alive, p.processes)), flush=True)
+"""
+
+
+@linux
+@pytest.mark.parametrize("how, says", [(signal.SIGINT, "interrupted False\n"), (signal.SIGKILL, "")])
+def test_the_caller_is_stopped(how, says):
+    path = os.pathsep.join([str(ROOT / "examples"), *sys.path])
+    caller = subprocess.Popen(
+        [sys.executable, "-c", CALLER], cwd=ROOT, env=os.environ | {"PYTHONPATH": path}, stdout=subprocess.PIPE, text=True
+    )
+    processes = [int(p) for p in caller.stdout.readline().split()]
+    (device,) = processes
+    until_busy(device)
+    start = time.monotonic()
+    caller.send_signal(how)
+    assert caller.stdout.read() == says
+    caller.wait()
+    while any(map(alive, processes)):
+        assert time.monotonic() - start < 10, "devices are left"
+        time.sleep(0.01)
+    assert time.monotonic() - start < 10
+
+
+def test_the_example():
+    r = subprocess.run([sys.executable, "examples/decode.py"], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
+    first, second, third, cache = r.stdout.splitlines()
+    assert first == "0 [[1.0, 0.0], [3.0, 0.0]]"
+    assert cache == "[[[1.0, 0.0], [3.0, 0.0]], [[0.0, 2.0], [0.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]], [[0.0, 0.0], [0.0, 0.0]]]"

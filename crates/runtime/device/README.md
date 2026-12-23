@@ -43,6 +43,7 @@ let kc = all.read("kc")?;
 - A wrong input is an error, and the devices go on. If a device fails, all are stopped, and the caches are lost.
 - No device outlives the program that started it, however that ends. A device shows a random key, so no other program can take its place.
 - Executables of `moonlet build` cannot stay yet.
+- [From Python](../../frontend/python/README.md#running-it-for-every-token) it is `system.start(…)`.
 
 - From a text to its result: [`from-text.rs`](../../../examples/reduce-scatter/examples/from-text.rs).
 - With an instruction added: [`sort-top-k`](../../../examples/sort-top-k/src/main.rs).

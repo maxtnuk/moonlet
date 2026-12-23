@@ -171,8 +171,12 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "moonlet-compile",
+ "moonlet-cpu",
+ "moonlet-device",
  "moonlet-logical",
+ "moonlet-runtime",
  "moonlet-same",
+ "moonlet-split",
  "pyo3",
 ]
 

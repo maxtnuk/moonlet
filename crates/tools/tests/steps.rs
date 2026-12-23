@@ -6,7 +6,7 @@ use common::*;
 use moonlet::sizes::Given;
 use moonlet::{Sizes, Type};
 use moonlet_cpu::Cpu;
-use moonlet_device::{read_folder, Parts, Running, Start};
+use moonlet_device::{read_folder, Parts, Running, Start, StepsError};
 use moonlet_runtime::{assemble, npy, pieces, whole_shape, Carry, Format, Inputs, Kernels, Steps, Tensor};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Caller, Key, Message, TcpError};
@@ -376,6 +376,29 @@ fn a_busy_device_is_ended() {
     });
     assert_eq!(said, "device 0: its process has ended (signal: 9 (SIGKILL))");
     assert!(!runs_now(&ids[1]));
+}
+
+/// As Ctrl-C does it.
+#[cfg(target_os = "linux")]
+#[test]
+fn stopped_from_another_thread() {
+    let (mut all, inputs) = long_run(&folder("steps-stopped"));
+    let ids: Vec<String> = all.processes().iter().map(|p| p.to_string()).collect();
+    let stopper = all.stopper().unwrap();
+    let start = Instant::now();
+    let took = std::thread::scope(|s| {
+        let stopped = s.spawn(|| {
+            while computed(&ids[1]) < 200 && start.elapsed() < Duration::from_secs(60) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stopper.stop();
+            Instant::now()
+        });
+        assert!(matches!(all.run(&inputs), Err(moonlet_device::Error::Steps(StepsError::Stopped))));
+        stopped.join().unwrap().elapsed()
+    });
+    assert!(took < Duration::from_secs(1) && !ids.iter().any(|p| runs_now(p)), "{took:?}");
+    assert!(matches!(all.run(&inputs), Err(moonlet_device::Error::Steps(StepsError::Stopped))));
 }
 
 const VICTIM: &str = "MOONLET_TEST_CALLER";

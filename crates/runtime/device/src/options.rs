@@ -31,9 +31,13 @@ pub(crate) type Ended = Result<Result<(), String>, OptionsError>;
 
 /// The end of every `main` function: says what is wrong. The exit code is 1 if the run failed and 2 for wrong usage.
 pub(crate) fn exit(ended: Ended) -> ExitCode {
-    let Some((code, fault)) = fault(ended) else { return ExitCode::SUCCESS };
+    ExitCode::from(code(ended))
+}
+
+pub(crate) fn code(ended: Ended) -> u8 {
+    let Some((code, fault)) = fault(ended) else { return 0 };
     eprintln!("{fault}");
-    ExitCode::from(code)
+    code
 }
 
 fn fault(ended: Ended) -> Option<(u8, String)> {

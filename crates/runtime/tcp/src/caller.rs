@@ -6,7 +6,7 @@ use crate::TcpError;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::fs::File;
 use std::io::Read;
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
@@ -171,12 +171,27 @@ impl Talk {
         read().map_err(|f| self.fault(&f))
     }
 
+    /// Ends the connection from another thread, while this one waits in [`Talk::hear`] or [`Talk::tell`].
+    pub fn closer(&self) -> Result<Closer, TcpError> {
+        Ok(Closer(self.stream.try_clone()?))
+    }
+
     fn fault(&self, f: &Fault) -> TcpError {
         match (self.device, f) {
             (Some(device), f) => crate::gone(device, f),
             (None, Fault::Wrong(what)) => TcpError::FromCaller { what },
             (None, _) => TcpError::CallerGone,
         }
+    }
+}
+
+/// Made by [`Talk::closer`].
+pub struct Closer(TcpStream);
+
+impl Closer {
+    pub fn close(&self) {
+        // an error means that it is closed already
+        let _ = self.0.shutdown(Shutdown::Both);
     }
 }
 
@@ -255,6 +270,20 @@ mod tests {
             let mut all = caller.wait::<TcpError>(1, LIMIT, || Ok(())).unwrap();
             assert_eq!(all[0].hear(soon()).unwrap(), say("me", ""));
         });
+    }
+
+    #[test]
+    fn closed_while_it_waits() {
+        let caller = Caller::bind().unwrap();
+        let mut device = Talk::join(caller.address().unwrap(), caller.key(), 0, LIMIT).unwrap();
+        let mut talk = caller.wait::<TcpError>(1, LIMIT, || Ok(())).unwrap().remove(0);
+        let closer = talk.closer().unwrap();
+        std::thread::scope(|s| {
+            let heard = s.spawn(move || talk.hear(soon()));
+            closer.close();
+            assert!(matches!(heard.join().unwrap(), Err(TcpError::Closed { device: 0 })));
+        });
+        assert!(matches!(device.hear(soon()), Err(TcpError::CallerGone)));
     }
 
     #[test]

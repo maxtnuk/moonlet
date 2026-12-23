@@ -1,11 +1,13 @@
 """A compiled model, and the texts besides the model that it is made from."""
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import _native
 from ..errors import Place, Problem, shown
+from ..running import Running, Value, joined
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,23 @@ class System:
     def save(self, path: str | os.PathLike[str]) -> None:
         # the same bytes on every system
         Path(path).write_text(self.text, encoding="utf-8", newline="\n")
+
+    def start(
+        self, first: Mapping[str, Value] | None = None, /, *, carry: Mapping[str, str] | None = None, limit: float = 30, **more: Value
+    ) -> Running:
+        """Starts a process on this computer for each device, which computes on the CPU. They wait for `Running.run`.
+
+            with system.start(weights, kc=zeros, vc=zeros) as p:
+                for t, x in enumerate(tokens):
+                    y = p.run(x=x, slot=[t])
+
+        The inputs that are given here stay on the devices, and every run has them, such as weights. A result `kc.new` stays there
+        too, and is the input `kc` of the next run. If the names are others, `carry` says all such pairs, as in `{"k": "kc"}` for the
+        result `k` and the input `kc`; `{}` is none. These inputs need a first value here.
+
+        `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
+        `ValueError` or `TypeError`."""
+        return Running(self.text, joined(first, more), carry, limit)
 
 
 @dataclass(frozen=True)
