@@ -46,4 +46,31 @@ impl Parts {
         let devices = plan.devices.into_iter().map(device).collect::<Result<_, Error>>()?;
         Ok(Parts { source, devices, returns })
     }
+
+    /// Whether there is a device of each of these kinds. For who starts other programs for some kinds, and got their names from a user.
+    pub fn has_kinds<'a>(&self, kinds: impl IntoIterator<Item = &'a str>) -> Result<(), Error> {
+        match kinds.into_iter().find(|k| self.devices.iter().all(|d| d.kind.as_str() != *k)) {
+            Some(kind) => Err(Error::NoSuchKind { kind: kind.to_string() }),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case(&[] => None; "none")]
+    #[test_case(&["cpu", "chip"] => None; "both that there are")]
+    #[test_case(&["chip", "gpu"] => Some("no device of this run is a gpu".into()); "the second is not there")]
+    #[test_case(&["Chip"] => Some("no device of this run is a Chip".into()); "large letters")]
+    fn kinds(named: &[&str]) -> Option<String> {
+        let device = |kind: &str| {
+            let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 1\n\nprogram\n  chip:l: load x ← ext → x : {a:2} f32 ^\n  return x\n";
+            Planned { kind: Name::new(kind).unwrap(), name: Name::new("p").unwrap(), program: DeviceProgram::parse("p", text).unwrap() }
+        };
+        let parts = Parts { source: Fingerprint::of(""), devices: vec![device("chip"), device("cpu")], returns: vec![] };
+        parts.has_kinds(named.iter().copied()).err().map(|e| e.to_string())
+    }
 }

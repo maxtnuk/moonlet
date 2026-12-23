@@ -83,6 +83,8 @@ pub enum Error {
     Steps(#[from] StepsError),
 
     // all devices on this computer
+    #[error("no device of this run is a {kind}")]
+    NoSuchKind { kind: String },
     #[error("device {device}: {error}")]
     Device { device: usize, error: Box<Error> },
     #[error("cannot find this program: {error}")]

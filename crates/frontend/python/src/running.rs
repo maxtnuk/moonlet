@@ -9,6 +9,7 @@ use pyo3::prelude::*;
 use pyo3::pybacked::PyBackedBytes;
 use pyo3::types::PyByteArray;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{Builder, scope};
@@ -106,17 +107,22 @@ impl Running {
 #[pymethods]
 impl Running {
     /// Starts the devices of a system. `folder` does not exist yet, and is needed only until this returns. `program` is what starts Python,
-    /// and `before` are its arguments up to those for `device`. Without `carry`, the names say which results stay.
+    /// and `before` are its arguments up to those for `device`. `others` has another program for some kinds of devices. Without `carry`, the
+    /// names say which results stay.
     #[new]
     #[allow(clippy::too_many_arguments)]
-    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, limit: f64) -> PyResult<Running> {
+    fn new(py: Python, system: &str, folder: &str, program: &str, before: Vec<String>, others: BTreeMap<String, PathBuf>, first: Vec<(String, Given)>, carry: Option<Vec<(String, String)>>, limit: f64) -> PyResult<Running> {
         let limit = Duration::try_from_secs_f64(limit).map_err(|e| PyValueError::new_err(format!("limit: {e}")))?;
         let files = moonlet_split::split(system).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let start = || {
             moonlet_device::write_folder(folder, &files)?;
             let parts = Parts::read(folder, &files)?;
             let carry = carry.map(|c| c.into_iter().map(|(result, input)| Carry { input, result }).collect()).unwrap_or_else(|| parts.carried());
-            let how = |_: &moonlet_device::Planned| Start::Through { file: program.into(), before: before.clone() };
+            parts.has_kinds(others.keys().map(String::as_str))?;
+            let how = |d: &moonlet_device::Planned| match others.get(d.kind.as_str()) {
+                Some(file) => Start::Program(file.clone()),
+                None => Start::Through { file: program.into(), before: before.clone() },
+            };
             parts.start(folder, &Cpu, how, tensors(&first)?, carry, limit)
         };
         let all = waiting(py, start, || ())?.map_err(error)?;

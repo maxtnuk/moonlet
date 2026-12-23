@@ -4,7 +4,7 @@
 use crate::USAGE;
 use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
-use moonlet::{InstrRef, Name, Type};
+use moonlet::{InstrRef, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -78,8 +78,6 @@ pub enum Error {
     Miscompiled { shown: String },
 
     // running a system
-    #[error("no device of this run is a {kind}")]
-    NoSuchKind { kind: Name },
     #[error("there is no such device; there are {devices}")]
     NoDevice { devices: usize },
 

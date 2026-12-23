@@ -1,6 +1,7 @@
 """Devices that stay: a program that is started once, and run for every token."""
 
 import math
+import os
 import sys
 import tempfile
 from array import array
@@ -31,14 +32,23 @@ class Running:
 
     Use it in a `with` statement, or call `close`. The devices end with this process at the latest."""
 
-    def __init__(self, system: str, first: Mapping[str, Value], carry: Mapping[str, str] | None, limit: float) -> None:
+    def __init__(
+        self,
+        system: str,
+        first: Mapping[str, Value],
+        carry: Mapping[str, str] | None,
+        limit: float,
+        device_programs: Mapping[str, str | os.PathLike[str]] | None = None,
+    ) -> None:
         if not sys.executable:
             raise RuntimeError("the devices are started as Python programs, but sys.executable does not say where Python is")
         given = [(name, _given(name, x)) for name, x in first.items()]
         with tempfile.TemporaryDirectory(prefix="moonlet-") as folder:
             before = ["-I", "-c", _DEVICE, _native.__file__]
             pairs = None if carry is None else list(carry.items())
-            self._all = _native.Running(system, str(Path(folder) / "parts"), sys.executable, before, given, pairs, limit)
+            self._all = _native.Running(
+                system, str(Path(folder) / "parts"), sys.executable, before, dict(device_programs or {}), given, pairs, limit
+            )
 
     @property
     def inputs(self) -> tuple[str, ...]:

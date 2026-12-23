@@ -1,5 +1,6 @@
 """Written in Rust, in `src/lib.rs`."""
 
+import os
 from typing import final
 
 type Place = tuple[int, int, int]
@@ -74,12 +75,14 @@ class Running:
         folder: str,
         program: str,
         before: list[str],
+        others: dict[str, str | os.PathLike[str]],
         first: list[tuple[str, Array]],
         carry: list[tuple[str, str]] | None,
         limit: float,
     ) -> Running:
         """Starts the devices of a system. `folder` does not exist yet, and is needed only until this returns. `program` is what
-        starts Python, and `before` are its arguments up to those for `device`. Without `carry`, the names say which results stay."""
+        starts Python, and `before` are its arguments up to those for `device`. `others` has another program for some kinds of
+        devices. Without `carry`, the names say which results stay."""
     @property
     def inputs(self) -> list[str]: ...
     @property

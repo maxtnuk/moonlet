@@ -57,9 +57,16 @@ class System:
         Path(path).write_text(self.text, encoding="utf-8", newline="\n")
 
     def start(
-        self, first: Mapping[str, Value] | None = None, /, *, carry: Mapping[str, str] | None = None, limit: float = 30, **more: Value
+        self,
+        first: Mapping[str, Value] | None = None,
+        /,
+        *,
+        carry: Mapping[str, str] | None = None,
+        limit: float = 30,
+        device_programs: Mapping[str, str | os.PathLike[str]] | None = None,
+        **more: Value,
     ) -> Running:
-        """Starts a process on this computer for each device, which computes on the CPU. They wait for `Running.run`.
+        """Starts a process on this computer for each device, which computes on the CPU if `device_programs` does not say otherwise. They wait for `Running.run`.
 
             with system.start(weights, kc=zeros, vc=zeros) as p:
                 for t, x in enumerate(tokens):
@@ -69,9 +76,12 @@ class System:
         too, and is the input `kc` of the next run. If the names are others, `carry` says all such pairs, as in `{"k": "kc"}` for the
         result `k` and the input `kc`; `{}` is none. These inputs need a first value here.
 
+        `device_programs` has the program to start for a kind of device, as in `{"chip": "./my-device"}`. It is the option
+        `--device-program` of `moonlet run`. If that program cannot compute an instruction, the first run says so.
+
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""
-        return Running(self.text, joined(first, more), carry, limit)
+        return Running(self.text, joined(first, more), carry, limit, device_programs)
 
 
 @dataclass(frozen=True)
