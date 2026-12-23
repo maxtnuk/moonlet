@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (236, 83));
+    assert_eq!((RUNS.len(), matching(true).count()), (239, 85));
 }
 
 /// The system is the one of the run, or the one given.
@@ -112,6 +112,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("chains/a number less after", "the result is mul, and f in the system"; "a number that does not come after the exchange")]
 #[test_case("chains/large numbers in between", "as in the system, but computed in steps that can lose digits"; "digits that are lost")]
 #[test_case("angles/no mask", "softmax of probs_mul, which the system does not compute"; "no mask")]
+#[test_case("angles/no minus", "unclear: rank 0 1, torch_runs.py:"; "a rotation without a minus")]
 #[test_case("angles/another scale", "different: rank 0 1, torch_runs.py:"; "another scale before a mask")]
 #[test_case("angles/keys from 1", "different: rank 0 1, torch_runs.py:"; "keys that are one token off")]
 #[test_case("products/a number too early", "scale by=0.3 of s_mul, which the system does not compute"; "a number of only one term")]

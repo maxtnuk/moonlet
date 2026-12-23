@@ -203,7 +203,7 @@ impl Tables {
         Some(t.cells.at(&last).0)
     }
 
-    /// Every value that has these cells.
+    /// Every value that has these cells, and every half of a table for an axis that is rotated.
     pub(crate) fn find(&self, program: &Program, cells: &Cells, elem: &str) -> Vec<Piece> {
         let mut found = vec![];
         for (id, t) in &self.values {
@@ -220,8 +220,27 @@ impl Tables {
                 }
             }
         }
+        for (id, t) in &self.values {
+            let own = &program.whole.all()[*id].elem;
+            let Some((half, n)) = t.axes.iter().find_map(|(a, n)| Some((program.halves.get(a)?, *n))) else { continue };
+            if own != elem || t.cells.cells.len() != 2 * cells.cells.len() {
+                continue;
+            }
+            // the cells before and after the digit that says which half
+            let rest = [Digit::new(&half.axis, 2 * half.inner, n / (2 * half.inner)), Digit::new(&half.axis, 1, half.inner)];
+            let others = t.axes.iter().filter(|(a, n)| *a != half.axis && *n > 1).map(|(a, n)| Digit::new(a, 1, *n));
+            for order in orders(others.chain(rest).filter(|d| d.count > 1).collect()) {
+                for k in 0..2 {
+                    let row = Piece { of: *id, dims: vec![order.clone()], fixed: [(half.clone(), k)].into(), sums: vec![] };
+                    let Some(p) = row.viewed(&cells.shape) else { continue };
+                    if self.cells(&p).is_some_and(|own| cells.is(&own, elem)) {
+                        found.push(p);
+                    }
+                }
+            }
+        }
         // the order of a map is another one each time
-        found.sort_by(|a, b| a.of.cmp(&b.of).then_with(|| a.dims.cmp(&b.dims)));
+        found.sort_by(|a, b| a.of.cmp(&b.of).then_with(|| a.dims.cmp(&b.dims)).then_with(|| a.fixed.cmp(&b.fixed)));
         found
     }
 

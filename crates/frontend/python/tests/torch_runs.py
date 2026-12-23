@@ -800,6 +800,17 @@ def neighbours(x: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
     return x * angle.cos() + torch.stack([-b, a], -1).flatten(-2) * angle.sin()
 
 
+def pieces(x: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    """Each half by itself, with the angles of one of them."""
+    (a, b), t = x.chunk(2, -1), angle[:, :2]
+    return torch.cat([a * t.cos() - b * t.sin(), b * t.cos() + a * t.sin()], -1)
+
+
+def backwards(x: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    a, b = x.chunk(2, -1)
+    return x * angle.cos() - torch.cat([b, -a], -1) * angle.sin()
+
+
 def twice(steps: torch.Tensor, start: int = 0) -> torch.Tensor:
     t = (torch.arange(6) + start)[:, None] * steps
     return torch.cat([t, t], -1)
@@ -822,7 +833,10 @@ ROPES: dict[str, dict[str, tuple[Angles, Rope, Mask]]] = {
         "numbers compared": (EXP, halves, lambda s: torch.where(torch.arange(6)[None] <= torch.arange(6)[:, None], s, -math.inf)),
         "a number in a tensor": (EXP, halves, lambda s: torch.where(torch.ones(6, 6).tril().bool(), s, torch.tensor(-math.inf))),
         "filled with a tensor": (EXP, halves, lambda s: s.masked_fill(torch.ones(6, 6).triu(1).bool(), torch.tensor(-math.inf))),
+        "a minus before the sine": (EXP, backwards, dropped),
+        "by halves": (EXP, pieces, dropped),
         # these are wrong
+        "by halves with the other sign": (EXP, lambda x, a: pieces(x, -a), dropped),
         "a large number in a tensor": (EXP, halves, lambda s: torch.where(torch.ones(6, 6).tril().bool(), s, torch.tensor(-1.0))),
         "no minus": (EXP, lambda x, a: x * a.cos() + torch.cat([x[..., 2:], x[..., :2]], -1) * a.sin(), dropped),
         "the minus on the other half": (EXP, lambda x, a: x * a.cos() + torch.cat([x[..., 2:], -x[..., :2]], -1) * a.sin(), dropped),
