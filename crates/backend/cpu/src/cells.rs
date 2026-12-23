@@ -11,7 +11,11 @@ pub fn contracted(c: &Compute) -> Result<Plan<3>, PlanError> {
 }
 
 pub(crate) fn matmul(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
-    p.each(|[a, b, k]| y[k] += x[0][a] * x[1][b]);
+    p.rows(|[a, b, k], n, step| match step {
+        // one number of the left side times neighbouring cells of the right side
+        [0, 1, 1] => y[k..k + n].iter_mut().zip(&x[1][b..b + n]).for_each(|(y, b)| *y += x[0][a] * b),
+        [i, j, l] => (0..n).for_each(|m| y[k + m * l] += x[0][a + m * i] * x[1][b + m * j]),
+    });
 }
 
 /// The loops over the cells of two operands. One that does not have an axis has the same value everywhere along it.

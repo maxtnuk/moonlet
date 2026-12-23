@@ -98,14 +98,22 @@ impl<const N: usize> Plan<N> {
 
     /// Calls `f` with the places of the cells that belong together, one in each array.
     pub(crate) fn each(&self, mut f: impl FnMut([usize; N])) {
-        nest(&self.0, [0; N], &mut f);
+        self.rows(|at, n, step| (0..n).for_each(|m| f(std::array::from_fn(|k| at[k] + m * step[k]))));
+    }
+
+    /// The same for a whole innermost loop at once: `f` gets the places of its first cells, their number, and the steps to the next ones.
+    pub(crate) fn rows(&self, mut f: impl FnMut([usize; N], usize, [usize; N])) {
+        match self.0.split_last() {
+            Some((last, outer)) => nest(outer, [0; N], &mut |at| f(at, last.count, last.step)),
+            None => f([0; N], 1, [0; N]),
+        }
     }
 }
 
 fn nest<const N: usize>(loops: &[Loop<N>], mut at: [usize; N], f: &mut impl FnMut([usize; N])) {
     let Some((outer, inner)) = loops.split_first() else { return f(at) };
     for _ in 0..outer.count {
-        if inner.is_empty() { f(at) } else { nest(inner, at, f) }
+        nest(inner, at, f);
         at.iter_mut().zip(outer.step).for_each(|(a, s)| *a += s);
     }
 }
