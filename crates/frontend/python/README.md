@@ -64,6 +64,7 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. |
+| `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.

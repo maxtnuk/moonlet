@@ -15,7 +15,7 @@ from models import Mlp, Net, mlp, step
 from moonlet import _native
 from moonlet.errors import ModelError
 from moonlet.model import Model, System, build
-from moonlet.ops import dot, silu, softmax
+from moonlet.ops import dot, flatten, silu, softmax, take, unflatten
 
 ROOT = Path(__file__).parents[1]
 CRATE = ROOT.parents[1] / "compiler" / "compile"
@@ -78,6 +78,23 @@ def test_without_a_placement_nothing_is_divided():
     assert "/chip" not in whole.text
     assert "all_reduce" not in whole.text
     assert "all_reduce" in model_of(net).compile(CHIPS, "place net on G:\n  chip: ffn\n").text
+
+
+def every_second[tok, hidden, j, r, cell](x: {tok, hidden}):
+    y = unflatten(x, tok, to=(j, r), sizes=(..., 2))
+    z = take(y, 0, over=r)
+    return flatten(z, (j, hidden), to=cell)
+
+
+def test_axes_that_are_made_on_the_way():
+    model = build(every_second, {"tok": 8, "hidden": 4})
+    text = model.compile(CHIPS, "place every_second on G:\n  chip: tok\n").text
+    for line in (
+        "unflatten x[tok/chip, hidden] tok→j:4,r:2 → y : {j:4/chip, r:2, hidden:4}",
+        "select y[j/chip, r, hidden] axis=r index=0 → z : {j:4/chip, hidden:4}",
+        "flatten z[j/chip, hidden] j,hidden→cell → every_second.s : {cell:16/chip}",
+    ):
+        assert line in text
 
 
 def test_the_example():
