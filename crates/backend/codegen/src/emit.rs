@@ -134,6 +134,8 @@ pub(crate) struct Emit<'a> {
     /// The devices that run the program.
     runs: &'a [usize],
     names: HashMap<&'a ValueName, String>,
+    /// The last line that uses a value, as the interpreter counts it.
+    last: HashMap<&'a ValueName, usize>,
     /// The values that the source sets.
     set: HashSet<String>,
     functions: Functions,
@@ -176,13 +178,13 @@ impl<'a> Emit<'a> {
         // the output of a line of another program is not on this device
         let own = program.steps.iter().filter(|s| s.section == program.section);
         let names = names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name));
-        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
+        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: last_uses(program), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
     fn file(mut self, name: &str, devices: usize, returns: &Value) -> Result<String, Error> {
         let p = self.program;
         let mut last: HashMap<usize, Vec<&ValueName>> = HashMap::new();
-        last_uses(p).into_iter().for_each(|(v, k)| last.entry(k).or_default().push(v));
+        self.last.iter().for_each(|(v, k)| last.entry(*k).or_default().push(*v));
         let (mut calls, mut code) = (String::new(), String::new());
         for (n, steps) in p.steps.chunks(LINES).enumerate() {
             let part = self.aside(|e| {
@@ -297,6 +299,12 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     /// The call of a function with the body that `write` writes. The operands are there as `in0`, `in1`, …, and a collective also
     /// has `net` and `call`.
     pub(crate) fn function(&mut self, s: &Step, returns: &str, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<String, Error> {
+        self.function_over(s, None, returns, write)
+    }
+
+    /// Like [`function`](Emit::function), and the operand `over`, by its number, belongs to the function, which can change it. If nobody reads it later, under
+    /// any name, that copies nothing. Otherwise it is copied before the first change.
+    pub(crate) fn function_over(&mut self, s: &Step, over: Option<usize>, returns: &str, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<String, Error> {
         let op = &s.placed.instr.op;
         let body = self.aside(write)?;
         let mut inputs: Vec<(String, String)> = vec![];
@@ -304,7 +312,14 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             inputs.push(("net: &mut dyn Transport".to_string(), "&mut *d.net".to_string()));
             inputs.push(("call: &Call".to_string(), self.call(s)));
         }
-        inputs.extend(op.operands().iter().enumerate().map(|(k, o)| (format!("in{k}: &Tensor"), format!("&v.{}", self.names[&o.value]))));
+        inputs.extend(op.operands().iter().enumerate().map(|(k, o)| {
+            let v = &self.names[&o.value];
+            if over != Some(k) {
+                return (format!("in{k}: &Tensor"), format!("&v.{v}"));
+            }
+            let done = self.last[&o.value] == self.at && op.operands().iter().filter(|x| x.value == o.value).count() == 1;
+            (format!("mut in{k}: Tensor"), format!("v.{v}.{}()", if done { "take" } else { "clone" }))
+        }));
         if body.numbered {
             self.numbered = true;
             inputs.push(("device: usize".to_string(), "device".to_string()));

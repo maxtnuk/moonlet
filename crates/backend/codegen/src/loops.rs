@@ -148,15 +148,36 @@ impl<'a> Emit<'a> {
         self.computed(s, rows, true, |e, plans| e.by_number(s, plans, None, ["a", "y"], |table, y| format!("{y} = {table};")))
     }
 
+    /// The rows are written into the table itself, as in the interpreter, or into a copy if the table has other cells than the result.
     pub(crate) fn update(&mut self, s: &Step) -> Result<(), Error> {
+        let (id, shape) = self.site(s)?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(written(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+        let (inputs, mut cuts) = self.reads(s)?;
+        let cells = product(&shape);
+        let stays = |all: &Versions<Update>| all.iter().zip(&cells.0).all(|(p, n)| p.kept.keeps_places(*n));
+        if inputs[0] == shape && cuts.iter().all(|(k, _)| *k != 0) && plans.iter().all(|(_, all)| stays(all)) {
+            let call = self.function_over(s, Some(0), "Result<Tensor, Error>", |e| {
+                e.bring(std::mem::take(&mut cuts))?;
+                e.line(1, "let (y, b, c) = (in0.data_mut(), in1.data(), in2.data());");
+                e.rows_written(s, &plans)?;
+                e.line(1, "Ok(in0)");
+                Ok(())
+            })?;
+            self.put(s, &format!("{call}?"));
+            return Ok(());
+        }
         self.computed(s, written, true, |e, plans: &Cases<Versions<Update>>| {
             let kept = e.write_loops(plans, |p| &p.kept.0)?;
             let depth = e.open(1, &kept);
             e.line(depth, &format!("{} = {};", cell("y", &kept, 1), cell("a", &kept, 0)));
             e.close(1, depth);
-            let rows = plans.iter().map(|(d, all)| (d.clone(), all.iter().map(|p| p.written.clone()).collect())).collect();
-            e.by_number(s, &rows, Some(&plans[0].1[0].beside), ["y", "c"], |table, x| format!("{table} = {x};"))
+            e.rows_written(s, plans)
         })
+    }
+
+    fn rows_written(&mut self, s: &Step, plans: &Cases<Versions<Update>>) -> Result<(), Error> {
+        let rows = plans.iter().map(|(d, all)| (d.clone(), all.iter().map(|p| p.written.clone()).collect())).collect();
+        self.by_number(s, &rows, Some(&plans[0].1[0].beside), ["y", "c"], |table, x| format!("{table} = {x};"))
     }
 
     /// Goes through the numbers in `b`, and writes what `each` makes of the cells of the two `arrays`: that of the table, in the row with

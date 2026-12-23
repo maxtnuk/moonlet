@@ -83,6 +83,42 @@ program
   return y
 ";
 
+/// A whole table, which the executable writes into: first a copy, because `x` is read later under another name, then the place of `a`,
+/// and then a copy, because `b` is read later.
+const WRITTEN_TWICE: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {row:5, h:4/chip} f32
+  chip:ld2: load k ← ext → k : {t:3, h:4/chip} f32
+  chip:ld3: load ids ← ext → ids : {t:3} i32 ^
+  chip:e1: rename x[row, h/chip] h→g → r : {row:5, g:4/chip} f32  after(chip:ld1)
+  chip:e2: update x[row, h/chip], ids[t], k[t, h/chip] axis=row → a : {row:5, h:4/chip} f32  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e3: scale k[t, h/chip] by=3 → k3 : {t:3, h:4/chip} f32  after(chip:ld2)
+  chip:e4: update a[row, h/chip], ids[t], k3[t, h/chip] axis=row → b : {row:5, h:4/chip} f32  after(chip:e2, chip:e3, chip:ld3)
+  chip:e5: rename r[row, g/chip] g→h → old : {row:5, h:4/chip} f32  after(chip:e1)
+  chip:e7: update b[row, h/chip], ids[t], k[t, h/chip] axis=row → d : {row:5, h:4/chip} f32  after(chip:e4, chip:ld2, chip:ld3)
+  chip:e6: sub b[row, h/chip], old[row, h/chip] → c : {row:5, h:4/chip} f32  after(chip:e4, chip:e5)
+  chip:e8: add c[row, h/chip], d[row, h/chip] → y : {row:5, h:4/chip} f32  after(chip:e6, chip:e7)
+  return y
+";
+
+/// Each device has the whole table and makes only its part of the new one, so it cannot write into the table.
+const WRITTEN_IN_PART: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {row:6, h:4} f64 ^
+  chip:ld2: load k ← ext → k : {t:3, h:4} f64 ^
+  chip:ld3: load ids ← ext → ids : {t:3} i32 ^
+  chip:e1: update x[row/chip, h], ids[t], k[t, h] axis=row → y : {row:6/chip, h:4} f64  after(chip:ld1, chip:ld2, chip:ld3)
+  return y
+";
+
 /// The result still has its padding, where the formulas would give 1/2. One device has nothing else.
 const PADDED: &str = "\
 topology
@@ -283,9 +319,12 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("causal", CAUSAL, "  node,chip: t\n"),
         compiled("positions", POSITIONS, "  node,chip: t\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
+        case("written-twice", WRITTEN_TWICE),
+        case("written-in-part", WRITTEN_IN_PART),
     ];
-    cases[2..4].iter().for_each(|c| put_ids(c, &[3, 4], &ROWS));
-    put_ids(&cases[4], &[3], &[4.0, 0.0, 3.0]);
+    let named = |name: &str| cases.iter().find(|c| c.name == name).unwrap();
+    ["table", "ids"].iter().for_each(|c| put_ids(named(c), &[3, 4], &ROWS));
+    ["written", "written-twice", "written-in-part"].iter().for_each(|c| put_ids(named(c), &[3], &[4.0, 0.0, 3.0]));
     let mut all = String::new();
     for c in &cases {
         let built = c.build();
@@ -298,11 +337,16 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
-    let y = npy::read(&cases[5].dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
+    let y = npy::read(&named("padded").dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
     assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");
 
+    // the function can write into each table. The cells of x have another name that is read later, so they are copied then
+    let source = std::fs::read_to_string(Path::new(&named("written-twice").path("built")).join("rust-source/src/p0.rs")).unwrap();
+    let calls: Vec<&str> = source.lines().filter_map(|l| l.split_once("round(update_")?.1.split_once('(')?.1.split_once(',')).map(|x| x.0).collect();
+    assert_eq!(calls, ["v.x.take()", "v.a.take()", "v.b.clone()"]);
+
     // an id that is no row: both say the same, also about the place in the whole value
-    let c = &cases[3];
+    let c = named("ids");
     let mut ids = ROWS;
     ids[9] = 5.0;
     put_ids(c, &[3, 4], &ids);
@@ -311,7 +355,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(e.contains("chip:e1: the cell [2, 1] of ids.pd is 5, which is not a row of the table, which has 5 of them, counted from 0"), "{e}");
     }
     // the same for a row that would be written twice, although each device has only some of the rows
-    let c = &cases[4];
+    let c = named("written");
     put_ids(c, &[3], &[4.0, 0.0, 4.0]);
     for more in [&[][..], &["--built", &c.path("built")]] {
         let e = c.run("wrong", more).unwrap_err();
