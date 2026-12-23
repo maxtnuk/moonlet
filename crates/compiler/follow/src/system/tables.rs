@@ -155,18 +155,18 @@ impl Tables {
     }
 
     /// The whole causal masks of which these can be the rows of `span`, written as they are: `True` for what is hidden, or for what is seen, and −∞ for
-    /// what is hidden. The rows that a device does not have are those of the system.
+    /// what is hidden. The rows that a device does not have are those of the system. If there are more columns, all of them are hidden.
     pub(crate) fn whole_masks(&self, rows: &Cells, elem: &str, dim: usize, span: &Span) -> Vec<Cells> {
         let long: Vec<usize> = (0..rows.shape.len()).filter(|k| *k != dim && rows.shape[*k] > 1).collect();
         let [other] = long[..] else { return vec![] };
         let (mut all, mut few) = (rows.shape.clone(), rows.shape.clone());
         (all[dim], few[dim]) = (span.size, span.end() - span.start);
-        let mut masks: Vec<(&Id, &Table)> = self.masks.iter().filter(|(_, t)| matches!(&t.axes[..], [a, b] if (a.1, b.1) == (span.size, rows.shape[other]))).collect();
+        let mut masks: Vec<(&Id, &Table)> = self.masks.iter().filter(|(_, t)| matches!(&t.axes[..], [a, b] if a.1 == span.size && b.1 <= rows.shape[other])).collect();
         masks.sort_by_key(|m| m.0);
         let forms: &[(f64, f64)] = if elem == "bool" { &[(1.0, 0.0), (0.0, 1.0)] } else { &[(f64::NEG_INFINITY, 0.0)] };
         let mut found: Vec<Cells> = vec![];
         for ((_, t), (hidden, seen)) in masks.into_iter().flat_map(|m| forms.iter().map(move |f| (m, f))) {
-            let cell = |row: usize, i: &[usize]| if t.cells.at(&[row, i[other]]).0 != 0.0 { *hidden } else { *seen };
+            let cell = |row: usize, i: &[usize]| if i[other] >= t.axes[1].1 || t.cells.at(&[row, i[other]]).0 != 0.0 { *hidden } else { *seen };
             if indices(&few).all(|i| rows.at(&i).0 == cell(span.start + i[dim], &i)) {
                 let whole = Cells::new(&all, |i| (cell(i[dim], &i), 0.0));
                 // many layers have the same one

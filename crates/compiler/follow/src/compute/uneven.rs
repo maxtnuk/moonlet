@@ -15,9 +15,9 @@
 //!
 //! Sums and products that go over the rows are in [`super::added`]. Numbers that a run makes for some rows only are looked up in [`super::made`].
 //!
-//! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later.
+//! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later. If a mask
+//! hides them, see [`super::hidden`].
 
-use crate::cells::indices;
 use crate::compute::{Computer, Known, Lost, Made, Step};
 use crate::log::{Arg, Call, Tensor};
 use crate::piece::Piece;
@@ -35,12 +35,14 @@ pub(crate) struct Span {
     pub(crate) size: usize,
     /// Whether all cells of the padding are 0. True without padding.
     pub(crate) zero: bool,
+    /// Whether all cells of the padding are −∞, which a softmax over the rows makes 0.
+    pub(super) low: bool,
 }
 
 impl Span {
     pub(crate) fn new(start: usize, len: usize, size: usize, zero: bool) -> Span {
         let start = if len == 0 { size } else { start.min(size) };
-        Span { start, len, size, zero: zero || start + len <= size }
+        Span { start, len, size, zero: zero || start + len <= size, low: false }
     }
 
     /// The end of the rows that are no padding.
@@ -51,6 +53,11 @@ impl Span {
     /// Whatever is in the padding.
     pub(crate) fn same_rows(&self, other: &Span) -> bool {
         (self.start, self.len, self.size) == (other.start, other.len, other.size)
+    }
+
+    /// Whether these are all rows, and maybe padding.
+    pub(super) fn is_all(&self) -> bool {
+        self.start == 0 && self.end() == self.size
     }
 
     fn is_padded(&self) -> bool {
@@ -129,6 +136,11 @@ impl Uneven {
         Made::Step(Step::Uneven(Box::new(self)))
     }
 
+    /// Whether the tensor with all rows is a value of the system. It can have padding along another axis.
+    fn is_value(&self) -> bool {
+        self.whole.as_ref().map_or_else(|s| matches!(&**s, Step::Uneven(u) if u.is_value()), |_| true)
+    }
+
     /// The axis of the rows, as each piece calls it.
     pub(crate) fn axis<'p>(&self, p: &'p Piece) -> Option<&'p str> {
         match &p.dims[self.dim][..] {
@@ -166,7 +178,7 @@ impl Uneven {
 
     /// With this number of rows after it, of zeros or of something else.
     fn padded(mut self, n: usize, zeros: bool) -> Option<Uneven> {
-        let Span { start, len, size, zero } = self.span;
+        let Span { start, len, size, zero, .. } = self.span;
         (n == 0 || self.span.end() == size).then(|| {
             self.span = Span::new(start, len + n, size, zero && zeros);
             self
@@ -218,7 +230,7 @@ impl Computer<'_> {
     }
 
     /// What a tensor is, if that is known.
-    fn same(&self, t: &Tensor) -> Option<Made> {
+    pub(super) fn same(&self, t: &Tensor) -> Option<Made> {
         (self.step)(t).map(Made::Step).or_else(|| Some(Made::Value(Ok(self.known(t).ok()?))))
     }
 
@@ -234,8 +246,10 @@ impl Computer<'_> {
             "cat" => self.rows_joined(outs[0]).or_else(|| self.each_row(op, outs)),
             "constant_pad_nd" => self.rows_padded(outs[0]),
             "masked_fill" => self.rows_hidden(outs[0]).or_else(|| self.each_row(op, outs)),
+            "softmax" | "_softmax" | "_safe_softmax" => self.rows_weighed(outs).or_else(|| self.each_row(op, outs)),
             "sum" => self.rows_added(outs).or_else(|| self.each_row(op, outs)),
             "mm" | "mv" | "bmm" | "dot" => self.rows_multiplied(op, outs).or_else(|| self.each_row(op, outs)),
+            _ if is_attention(op) => self.hidden_keys(outs).or_else(|| self.each_row(op, outs)),
             _ => self.each_row(op, outs),
         }
     }
@@ -329,26 +343,6 @@ impl Computer<'_> {
         Some(vec![Uneven::joined(rows)?.padded(after, true)?.plain()])
     }
 
-    /// `masked_fill` with 0 of all cells of the padding, and of no other.
-    fn rows_hidden(&self, out: &Tensor) -> Option<Vec<Made>> {
-        let x = self.call.arg("self").tensor()?;
-        let mask = self.cells(self.call.arg("mask").tensor()?)?;
-        if self.number("value") != Some(0.0) || x.shape != out.shape || x.dtype != out.dtype || mask.shape.len() > x.shape.len() {
-            return None;
-        }
-        let Some(mut u) = self.uneven_of(x) else {
-            return mask.cells.iter().all(|c| *c == (0.0, 0.0)).then(|| self.same(x)).flatten().map(|m| vec![m]);
-        };
-        // a mask with one cell along the rows hides all of them, or none
-        let hides = |i: &[usize]| mask.at(i) != (0.0, 0.0);
-        let shape: Vec<usize> = x.shape.iter().enumerate().map(|(d, n)| if d == u.dim || (d + mask.shape.len()).checked_sub(x.shape.len()).is_some_and(|k| mask.shape[k] > 1) { *n } else { 1 }).collect();
-        let right = indices(&shape).all(|i| hides(&i) == (u.span.start + i[u.dim] >= u.span.size));
-        right.then(|| {
-            u.span.zero = true;
-            vec![u.plain()]
-        })
-    }
-
     /// What this operation makes of the tensors that have all rows. `at`: the dimension of the results that has the rows.
     pub(super) fn of_the_whole(&self, outs: &[&Tensor], at: Option<usize>, uneven: &dyn Fn(&Tensor) -> Option<Uneven>) -> Vec<Made> {
         let rows = self.call.args.iter().flat_map(|(_, a)| a.tensors()).find_map(|(t, _)| uneven(t)).map_or(0, |u| u.span.size);
@@ -377,10 +371,14 @@ impl Computer<'_> {
     /// An operation that does the same to every row.
     fn each_row(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
-        let uneven: Vec<Rows> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        let mut uneven: Vec<Rows> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        // some queries and all keys, which have padding: the queries come first, and what they make has the padding of the keys
+        if uneven.iter().any(|(_, u)| !u.span.is_all()) {
+            uneven.retain(|(_, u)| !u.span.is_all());
+        }
         let all = self.with_made_rows(op, &tensors, uneven);
         let is_value = |made: &Vec<Made>| match made.first() {
-            Some(Made::Step(Step::Uneven(u))) => u.whole.is_ok(),
+            Some(Made::Step(Step::Uneven(u))) => u.is_value(),
             made => matches!(made, Some(Made::Value(Ok(_)))),
         };
         let mut made = all.iter().filter_map(|uneven| self.each_row_of(op, outs, &tensors, uneven));
@@ -391,7 +389,7 @@ impl Computer<'_> {
     /// The same if the tensors in `uneven` are these rows.
     fn each_row_of(&self, op: &str, outs: &[&Tensor], tensors: &[&Rc<Tensor>], uneven: &[Rows]) -> Option<Vec<Made>> {
         let (_, first) = uneven.first()?;
-        if uneven.iter().any(|(_, u)| !u.span.same_rows(&first.span) || matches!(&u.whole, Err(s) if matches!(**s, Step::Uneven(_)))) {
+        if uneven.iter().any(|(_, u)| !u.span.same_rows(&first.span) || matches!(&u.whole, Err(s) if matches!(&**s, Step::Uneven(u) if !u.span.is_all()))) {
             return None;
         }
         let at = self.rows_of_the_result(op, tensors, uneven, outs[0])?;
@@ -400,14 +398,15 @@ impl Computer<'_> {
             return None;
         }
         let zero = uneven.iter().all(|(_, u)| u.span.zero) && (!first.span.is_padded() || self.keeps_zeros(op, tensors.len() == uneven.len()));
+        let low = self.hides_the_padding(uneven, outs[0].shape.len() - at);
         let made = self.of_the_whole(outs, Some(at), &|t| uneven.iter().find(|(o, _)| o.id == t.id).map(|(_, u)| u.clone())).into_iter().map(|m| {
             let whole = match m {
                 Made::Value(Ok(all)) => Ok(all),
-                Made::Step(Step::Uneven(_)) => return Made::Value(Err(first.why.clone())),
+                Made::Step(Step::Uneven(u)) if !u.span.is_all() => return Made::Value(Err(first.why.clone())),
                 Made::Step(s) => Err(Box::new(s)),
                 Made::Value(Err(e)) => return Made::Value(Err(Lost { sure: false, ..e })),
             };
-            Uneven { whole, dim: at, span: Span { zero, ..first.span }, why: first.why.clone() }.plain()
+            Uneven { whole, dim: at, span: Span { zero, low, ..first.span }, why: first.why.clone() }.plain()
         });
         Some(made.collect())
     }
