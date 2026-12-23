@@ -10,7 +10,7 @@
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
 //! moonlet same <placement> <system file> [--assume <instruction>] …
-//! moonlet follow <system file> <folder with logs>
+//! moonlet follow <system file> <folder with logs> [--inputs <folder>]
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -35,6 +35,7 @@
 //! have for the value of the model with the same name, and prints what the instruction must compute for that.
 //! follow: says whether a run in PyTorch did what a system file says: `matches`, `different` or `unclear`, and which rank does something
 //! else at which line of its source. The logs are written by `moonlet.torch` of the Python package. Exit code 0 only if it matches.
+//! --inputs: also compares the cells of the inputs with the files of the whole inputs.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -84,7 +85,7 @@ const USAGE: &str = "usage:
   moonlet compile --check <placement>
   moonlet compile --list-passes
   moonlet same <placement> <system file> [--assume <instruction>] …
-  moonlet follow <system file> <folder with logs>
+  moonlet follow <system file> <folder with logs> [--inputs <folder>]
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]

@@ -1,6 +1,7 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
 use crate::compute::{elem, joined, only_views, Computer, Known, Lost};
+use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Piece, Unreduced};
@@ -183,8 +184,7 @@ impl<'a> Run<'a> {
         for (id, ty) in p.loads.get(name).into_iter().flatten() {
             let own: Vec<&str> = ty.axes.iter().map(|a| a.name.as_str()).collect();
             let given: Vec<&str> = axes.as_ref().map_or(own.clone(), |a| a.iter().map(|a| a.as_str()).collect());
-            let order = given.iter().map(|a| own.iter().position(|b| a == b)).collect::<Option<Vec<_>>>().filter(|o| o.len() == own.len() && o.iter().collect::<HashSet<_>>().len() == own.len());
-            let Some(order) = order else {
+            let Some(order) = order(ty, axes.as_deref()) else {
                 self.say(true, r, "", format!("the input {name} has the axes {} in the system, and {} in the run", own.join(", "), given.join(", ")));
                 continue;
             };
