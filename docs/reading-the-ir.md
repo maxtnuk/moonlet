@@ -135,6 +135,35 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
+`moonlet show` has the lines of one round between two rules, and says if the rounds need different memory:
+
+```console
+$ moonlet show examples/matmul-4-cores-rounds.system.moonlet --device 1
+device 1  core:1      16 steps, the same on devices 0-3
+its cells: h 128..255 of 512
+step               makes      shape here(whole)         bytes   dram ×4  scratch
+ld1    load        x          tok:256 h:128(512)      128 KiB   512 KiB        0
+ld2    load        W          h:128(512) o:512        256 KiB  1536 KiB        0
+cp1    copy        W.s        h:128(512) o:512        256 KiB  1536 KiB  256 KiB
+lp1    loop        product.p  tok:256 o:512           512 KiB
+       └ product.p is the product.i of all rounds, one after the other along tok
+-- i = 0..3: these 3 steps 4 times, the same bytes each time -------------------
+  cp2  copy        x.s        tok:64(256) h:128(512)   32 KiB  2688 KiB  288 KiB
+       └ reads only tok:64(256) of x, another piece in every round of i
+  m1   matmul      product.s  tok:64(256) o:512       128 KiB  2560 KiB  416 KiB
+  cp3  copy        product.i  tok:64(256) o:512       128 KiB  3072 KiB  384 KiB
+--------------------------------------------------------------------------------
+ar1    all_reduce  product    tok:256 o:512           512 KiB  4096 KiB        0
+       └ with 0 2 3, over noc
+returns product
+most in dram: 4 MiB of 16 GiB for 4 devices, at ar1: product.p 2 MiB,
+    product 2 MiB
+most in scratch: 416 KiB of 512 KiB, at m1 in round 0 of i: W.s 256 KiB,
+    product.s 128 KiB, x.s 32 KiB
+```
+
+`tok:64(256)` is the piece of a round, and `h:128(512)` that of a core. The text below `cp2` says which one is which.
+
 Such a file can be written by hand and checked. `moonlet run`, `compare` and `time` do the rounds one after the other ([more](running.md#loops-over-pieces)). `moonlet compile` does not write one yet. The rules are in [SPEC 1.7](../SPEC.md#17-loops-provisional).
 
 ### What it does not find

@@ -253,8 +253,6 @@ pub enum UnrollError {
 pub enum FilledError {
     #[error(transparent)]
     Group(#[from] GroupError),
-    #[error("the program has loops, but what is in the memories is only given for each line of one without them")]
-    Loops,
     #[error("{at}: {reason}")]
     Line { at: Box<InstrRef>, reason: String },
 }

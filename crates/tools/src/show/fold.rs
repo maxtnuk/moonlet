@@ -83,7 +83,8 @@ impl<'a> Fold<'a> {
     pub fn parts(&self) -> Vec<Part> {
         let at: HashMap<_, usize> = self.lines.iter().enumerate().map(|(k, l)| ((&l.step.section, &l.step.placed.binary, &l.step.placed.instr.id), k)).collect();
         let next = |k: usize| {
-            let l = &self.lines[k];
+            // what the lines inside of a loop read is not compared
+            let l = Some(&self.lines[k]).filter(|l| l.rest.bodies.is_empty())?;
             let id = InstrId { layer: Some(Layer::Number(l.round? + 1)), ..l.step.placed.instr.id.clone() };
             at.get(&(&l.step.section, &l.step.placed.binary, &id)).copied().filter(|n| *n > k)
         };
@@ -101,7 +102,7 @@ impl<'a> Fold<'a> {
     /// How often `n` lines from `start` on are repeated.
     fn times(&self, start: usize, n: usize) -> usize {
         let round = self.lines[start].round;
-        if self.lines[start..start + n].iter().any(|l| l.round != round) {
+        if self.lines[start..start + n].iter().any(|l| l.round != round || !l.rest.bodies.is_empty()) {
             return 1;
         }
         let mut times = 1;

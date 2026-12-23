@@ -135,6 +135,35 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 {"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
+`moonlet show` 는 한 바퀴의 줄들을 두 선 사이에 적고, 바퀴마다 필요한 메모리가 다르면 그렇다고 말한다:
+
+```console
+$ moonlet show examples/matmul-4-cores-rounds.system.moonlet --device 1
+device 1  core:1      16 steps, the same on devices 0-3
+its cells: h 128..255 of 512
+step               makes      shape here(whole)         bytes   dram ×4  scratch
+ld1    load        x          tok:256 h:128(512)      128 KiB   512 KiB        0
+ld2    load        W          h:128(512) o:512        256 KiB  1536 KiB        0
+cp1    copy        W.s        h:128(512) o:512        256 KiB  1536 KiB  256 KiB
+lp1    loop        product.p  tok:256 o:512           512 KiB
+       └ product.p is the product.i of all rounds, one after the other along tok
+-- i = 0..3: these 3 steps 4 times, the same bytes each time -------------------
+  cp2  copy        x.s        tok:64(256) h:128(512)   32 KiB  2688 KiB  288 KiB
+       └ reads only tok:64(256) of x, another piece in every round of i
+  m1   matmul      product.s  tok:64(256) o:512       128 KiB  2560 KiB  416 KiB
+  cp3  copy        product.i  tok:64(256) o:512       128 KiB  3072 KiB  384 KiB
+--------------------------------------------------------------------------------
+ar1    all_reduce  product    tok:256 o:512           512 KiB  4096 KiB        0
+       └ with 0 2 3, over noc
+returns product
+most in dram: 4 MiB of 16 GiB for 4 devices, at ar1: product.p 2 MiB,
+    product 2 MiB
+most in scratch: 416 KiB of 512 KiB, at m1 in round 0 of i: W.s 256 KiB,
+    product.s 128 KiB, x.s 32 KiB
+```
+
+`tok:64(256)` 은 한 바퀴의 조각이고, `h:128(512)` 는 core 하나의 조각이다. 어느 쪽인지는 `cp2` 밑의 글이 말한다.
+
 이런 파일은 손으로 적고 검사할 수 있다. `moonlet run`, `compare`, `time` 은 차례를 하나씩 돈다 ([더 보기](running.md#조각을-도는-반복)). `moonlet compile` 은 아직 적어 주지 않는다. 규칙은 [SPEC 1.7](../../SPEC.md#17-loops-provisional) 에 있다.
 
 ### 찾지 못하는 것

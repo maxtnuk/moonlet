@@ -359,11 +359,86 @@ pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> 
 /// let [all] = &filled.of(1)[..] else { panic!() };
 /// assert_eq!((all.memory, &all.bytes[..], all.most), (None, &[16, 32, 32][..], 1));
 /// ```
+///
+/// Every round of a loop has its own bytes. [`FilledLine::step`] says where they are:
+///
+/// ```
+/// # let text = "\
+/// # topology
+/// #   level chip device
+/// #   level node = chip × 2  nvswitch bw=900
+/// #
+/// # program
+/// #   chip:ld1: load x ← ext → x : {h:4} f32 ^
+/// #   chip:lp1: loop i:2 → y : {h:4} f32 ^  after(chip:ld1)
+/// #     chip:e1: silu x[h/i] → y.i : {h:4/i} f32 ^chip
+/// #     yield y.i
+/// #   return y
+/// # ";
+/// // chip:lp1: loop i:2 → y : {h:4} f32 ^
+/// //   chip:e1: silu x[h/i] → y.i : {h:4/i} f32 ^chip
+/// # let system = moonlet::SystemFile::parse("x", text).unwrap();
+/// let filled = system.filled(0).unwrap();
+/// let e1 = &filled.lines()[1];
+/// assert_eq!((e1.id.to_string(), e1.loops[0].rounds.count), ("chip:e1".to_string(), 2));
+/// assert_eq!((e1.step(&[0]), e1.step(&[1])), (1, 2));
+/// ```
 pub struct Filled<'a> {
     topology: &'a Topology,
     levels: Levels,
-    lines: Vec<InstrRef>,
+    lines: Vec<FilledLine>,
     spans: Spans<'a>,
+}
+
+/// A line of a [`Filled`] program that is not a loop, and when it is done.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilledLine {
+    pub id: InstrRef,
+    /// The step at which it is done for the first time.
+    pub first: usize,
+    /// The loops that it is in, the outermost first.
+    pub loops: Vec<FilledLoop>,
+}
+
+/// A loop around a [`FilledLine`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilledLoop {
+    pub id: InstrRef,
+    pub rounds: Rounds,
+    /// How many steps one round has.
+    pub steps: usize,
+}
+
+impl FilledLine {
+    /// The step at which it is done in these rounds of [`FilledLine::loops`], each counted from 0.
+    pub fn step(&self, rounds: &[usize]) -> usize {
+        self.first + self.loops.iter().zip(rounds).map(|(l, k)| l.steps * k).sum::<usize>()
+    }
+
+    /// The rounds in which it is done at a step, or `None` if another line is.
+    fn rounds(&self, step: usize) -> Option<Vec<usize>> {
+        let mut left = step.checked_sub(self.first)?;
+        let rounds = self.loops.iter().map(|l| {
+            let k = left / l.steps;
+            left -= k * l.steps;
+            k
+        }).collect::<Vec<_>>();
+        (left == 0 && self.loops.iter().zip(&rounds).all(|(l, k)| *k < l.rounds.count)).then_some(rounds)
+    }
+}
+
+/// The lines in `p`, where `first` is the step at which it begins and `full` makes the full name of a line. Returns the step after it.
+fn lay(p: &Placed, first: usize, loops: &mut Vec<FilledLoop>, full: &impl Fn(&Placed) -> InstrRef, out: &mut Vec<FilledLine>) -> usize {
+    let (Kind::Loop { rounds, .. }, Some(body)) = (p.instr.op.kind(), p.instr.bodies.first()) else {
+        out.push(FilledLine { id: full(p), first, loops: loops.clone() });
+        return first + 1;
+    };
+    let (start, depth) = (out.len(), loops.len());
+    loops.push(FilledLoop { id: full(p), rounds: rounds.clone(), steps: 0 });
+    let end = in_block(p.binary.as_str(), &body.lines).into_iter().fold(first, |at, k| lay(&body.lines[k], at, loops, full, out));
+    loops.pop();
+    out[start..].iter_mut().for_each(|l| l.loops[depth].steps = end - first);
+    first + (end - first) * rounds.count
 }
 
 /// One memory of a [`Filled`] program.
@@ -373,30 +448,25 @@ pub struct Use<'a> {
     pub memory: Option<&'a MemoryLine>,
     /// How many devices share it. All that they have is counted.
     pub devices: usize,
-    /// What is in it during every line of [`Filled::lines`].
+    /// What is in it during every step: a line of [`Filled::lines`], once for every round of the loops that it is in.
     pub bytes: Vec<u64>,
-    /// The first line during which that is most.
+    /// The first step during which that is most.
     pub most: usize,
     /// What is there then, the largest first.
     pub values: Vec<Held>,
 }
 
 impl SystemFile {
-    /// Counts what is in the memories while program number `section` runs. The file must have no violations and no loops;
-    /// [`SystemFile::unroll`] writes these out.
+    /// Counts what is in the memories while program number `section` runs. The file must have no violations.
     pub fn filled(&self, section: usize) -> Result<Filled<'_>, FilledError> {
-        if self.has_loops() {
-            return Err(FilledError::Loops);
-        }
         let s = &self.sections[section];
         let levels = self.levels(section)?;
         let reads = |p: &Placed| matches!(p.instr.op.kind(), Kind::Move { from, .. } if Some(from) == s.name());
         let order = self.order().into_iter().map(|(k, i)| (k, &self.sections[k].program.instrs[i]));
         let here: Vec<(usize, &Placed)> = order.filter(|(k, p)| *k == section || reads(p)).collect();
         let full = |k: usize, at: InstrRef| InstrRef { section: self.sections[k].name().cloned(), ..at };
-        let lines = here.iter().map(|(k, p)| full(*k, named(p))).collect();
         let mut w = Walk::new(&self.topology, &levels, 0);
-        for (line, (k, p)) in here.into_iter().enumerate() {
+        for (line, (k, p)) in here.iter().copied().enumerate() {
             let s = Step { line, text: p, round: p };
             match p.instr.op.kind() {
                 Kind::Move { x, .. } if k != section => w.taken(s, x),
@@ -404,14 +474,23 @@ impl SystemFile {
             }
         }
         let (_, spans) = w.end(s.returns.as_ref());
+        // counted before, so the number of steps is not too large
+        let mut lines = vec![];
+        here.into_iter().fold(0, |at, (k, p)| lay(p, at, &mut vec![], &|p| full(k, named(p)), &mut lines));
         Ok(Filled { topology: &self.topology, levels, lines, spans })
     }
 }
 
 impl Filled<'_> {
-    /// The lines of the program, of all its devices, and every `move` that takes a value from it, in canonical order.
-    pub fn lines(&self) -> &[InstrRef] {
+    /// The lines of the program, of all its devices, and every `move` that takes a value from it, in canonical order. The lines of a
+    /// loop are in the place of the loop.
+    pub fn lines(&self) -> &[FilledLine] {
         &self.lines
+    }
+
+    /// What is done at a step: the line, and the round of each of its loops, counted from 0.
+    pub fn at(&self, step: usize) -> Option<(&FilledLine, Vec<usize>)> {
+        self.lines.iter().find_map(|l| Some((l, l.rounds(step)?)))
     }
 
     /// The memories that a device uses and the program fills, in the order of the `memory` lines. `device` is its number within
@@ -701,7 +780,7 @@ program
 ";
         let file = SystemFile::parse("x", &format!("{TOP}{send}")).unwrap();
         let filled = file.filled(0).unwrap();
-        assert_eq!(filled.lines().iter().map(|l| l.to_string()).collect::<Vec<_>>(), ["core:ld1", "ib:s1", "core:cp1", "core:cp2"]);
+        assert_eq!(filled.lines().iter().map(|l| l.id.to_string()).collect::<Vec<_>>(), ["core:ld1", "ib:s1", "core:cp1", "core:cp2"]);
         let of = |device| filled.of(device).into_iter().map(|u| (u.memory.unwrap().name.to_string(), u.devices, u.bytes, u.most)).collect::<Vec<_>>();
         // the part that cp1 reads is there once more, on two cores
         let dram = ("dram".to_string(), 4, vec![512, 1024, 768, 512], 1);
@@ -720,14 +799,41 @@ program
         let of = |section: usize| {
             let filled = file.filled(section).unwrap();
             let [u] = &filled.of(0)[..] else { panic!("one place for all values") };
-            (filled.lines().iter().map(|l| l.to_string()).collect::<Vec<_>>().join(" "), u.memory.is_none(), u.bytes.clone())
+            (filled.lines().iter().map(|l| l.id.to_string()).collect::<Vec<_>>().join(" "), u.memory.is_none(), u.bytes.clone())
         };
         assert_eq!(of(0), ("prep/cpu:ld1 prep/cpu:ld2 prep/cpu:m1 train/pcie:mv1".to_string(), true, vec![384, 576, 832, 256]));
         assert_eq!(of(1).2, [128, 384, 1408, 2048]);
     }
 
+    /// Every step of the rounds, and the most is what the check of the memories finds.
+    #[test_case(include_str!("../../tests/corpus/memory/two-memories.system.moonlet"), "core:cp3" => (4 + 4 * 26 + 2, 4 + 26 + 1 + 2 * 3, vec![1, 2]); "a loop in a loop")]
+    #[test_case(include_str!("../../tests/corpus/memory/rounds.system.moonlet"), "core:m1" => (3 + 4 * 3 + 1, 3 + 3 + 1, vec![1]); "a loop")]
+    fn rounds_over_pieces(text: &str, id: &str) -> (usize, usize, Vec<usize>) {
+        let file = SystemFile::parse("x", text).unwrap();
+        let filled = file.filled(0).unwrap();
+        for p in verify_file(&file).unwrap().peaks {
+            let u = filled.of(0).into_iter().find(|u| u.memory.unwrap().name == p.memory).unwrap();
+            assert_eq!((u.bytes[u.most], &u.values, filled.at(u.most).unwrap().0.id.to_string()), (p.bytes, &p.values, p.round.to_string()));
+        }
+        let line = filled.lines().iter().find(|l| l.id.to_string() == id).unwrap();
+        let rounds: Vec<usize> = (1..=line.loops.len()).collect();
+        let step = line.step(&rounds);
+        let (found, at) = filled.at(step).unwrap();
+        assert_eq!(found.id, line.id);
+        assert_eq!(filled.at(filled.of(0)[0].bytes.len()), None);
+        (filled.of(0)[0].bytes.len(), step, at)
+    }
+
+    /// What goes from round to round is there twice, but not in the first one, whose value somebody else reads too.
+    #[test]
+    fn rounds_that_differ() {
+        let program = "  core:ld1: load x ← ext → x : {h:4} f32 ^\n  core:lp1: loop l:3 carry a=x → y : {h:4} f32 ^  after(core:ld1)\n    core:e1: silu a[h] → b : {h:4} f32 ^\n    yield b\n  core:e2: silu x[h] → z : {h:4} f32 ^  after(core:ld1)\n  return y\n";
+        let file = SystemFile::parse("x", &format!("{TOP}{program}")).unwrap();
+        // on four cores, 16 bytes each
+        assert_eq!(file.filled(0).unwrap().of(0)[0].bytes, [64, 128, 192, 192, 192]);
+    }
+
     #[test_case("  core:ld1: load x ← ext → x : {h} f32 ^\n  return x\n" => "core:ld1: the bytes of x : {h} f32 ^ cannot be counted: axis h has no size, or too large a one"; "no size")]
-    #[test_case("  core:ld1: load x ← ext → x : {h:4} f32 ^\n  core:lp1: loop l:2 carry a@l=x → y : {h:4} f32 ^  after(core:ld1)\n    core:e1@l: silu a@l[h] → b@l : {h:4} f32 ^\n    yield b@l\n  return y\n" => "the program has loops, but what is in the memories is only given for each line of one without them"; "a loop")]
     fn what_cannot_be_counted(program: &str) -> String {
         let file = SystemFile::parse("x", &format!("{TOP}{program}")).unwrap();
         file.filled(0).err().unwrap().to_string()
