@@ -246,3 +246,17 @@ pub enum UnrollError {
     #[error("{line} does not have the lines of one round")]
     Body { line: Box<InstrRef> },
 }
+
+/// Why nobody can say what is in the memories during every line ([`crate::verify::Filled`]).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum FilledError {
+    #[error(transparent)]
+    Topology(#[from] TopologyError),
+    #[error(transparent)]
+    Group(#[from] GroupError),
+    #[error("the program has loops, but what is in the memories is only given for each line of one without them")]
+    Loops,
+    #[error("{at}: {reason}")]
+    Line { at: Box<InstrRef>, reason: String },
+}

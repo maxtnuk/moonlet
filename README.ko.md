@@ -45,6 +45,25 @@ $ grep -E ':m2:|:ar1:' mlp.system.moonlet
 - `+chip`: chip 마다 제 조각만 더했다. 그래서 모든 chip 의 값을 아직 더해야 한다.
 - `all_reduce … ^`: 연결이 그것을 더하고, 그 뒤에는 모든 chip 이 온전한 같은 값을 갖는다.
 
+`moonlet show` 는 같은 것을 장치 하나의 자리에서 말한다: 실제 모양 (괄호 안은 전체 크기), 들고 있는 바이트, 누구와 통신하는지.
+
+```console
+$ moonlet show --device 1 mlp.system.moonlet
+device 1  chip:1      7 steps, the same on devices 0 1
+its cells: ffn 8..15 of 16
+step              from     makes     shape here(whole)   bytes  held
+ld1   load                 x         tok:8 hidden:4        128   128
+ld2   load                 up        hidden:4 ffn:8(16)    128   256
+ld3   load                 down      ffn:8(16) hidden:4    128   384
+m1    matmul      ld1 ld2  wide_dot  tok:8 ffn:8(16)       256   640
+e1    silu        m1       wide      tok:8 ffn:8(16)       256   640
+m2    matmul      e1 ld3   mlp.p     tok:8 hidden:4        128   512
+ar1   all_reduce  m2       mlp       tok:8 hidden:4        128   256
+      └ with 0, over nvswitch
+returns mlp
+most held: 640, at m1: wide_dot 256, x 128, up 128, down 128
+```
+
 이제 chip 마다 프로세스 하나로 돌리고, 모델을 나누지 않고 계산한 NumPy 의 값과 맞댄다.
 
 ```console
