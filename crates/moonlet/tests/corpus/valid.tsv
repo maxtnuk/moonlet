@@ -21,4 +21,4 @@ convert	weights in bf16, converted to the f32 of the input
 heads	unflatten and flatten; the levels of hidden go to head and to hd
 every-second	select after unflatten: every second entry of an axis
 tok-bound	an axis with an upper bound: pad to a multiple, all_gather, trim
-numbers	sub, div, scale and offset; partial sums pass through three of them
+numbers	sub, div, scale and offset, and partial sums that pass through three of them; exp, cos and sin

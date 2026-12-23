@@ -1,6 +1,7 @@
 //! What the instructions compute, against numbers worked out by hand and not by this crate; and that no padded cell gets into
 //! a result.
 
+use std::f64::consts::{E, FRAC_PI_2, FRAC_PI_3, FRAC_PI_6};
 use moonlet::ops::Kind;
 use moonlet_cpu::{Cpu, PlanError};
 use moonlet::OpDef;
@@ -129,6 +130,14 @@ fn silu() {
     // 1 / (1 + e⁻¹) = 0.7310585786300049, −2 / (1 + e²) = −0.2384058440442351
     let y = alone("silu x[t]", &[("x", "{t:4} f64", &[0.0, 1.0, -2.0, -1000.0])], "{t:4} f64").unwrap();
     near(&y, &[0.0, 0.7310585786300049, -0.2384058440442351, 0.0]);
+}
+
+/// In radians. At π/6, π/3 and −π/2.
+#[test_case("exp", [1.0, E, 0.0], [0.0, 1.0, -1000.0]; "exp")]
+#[test_case("cos", [0.8660254037844386, 0.5, 0.0], [FRAC_PI_6, FRAC_PI_3, -FRAC_PI_2]; "cos")]
+#[test_case("sin", [0.5, 0.8660254037844386, -1.0], [FRAC_PI_6, FRAC_PI_3, -FRAC_PI_2]; "sin")]
+fn functions_of_a_cell(op: &str, want: [f64; 3], x: [f64; 3]) {
+    near(&alone(&format!("{op} x[t]"), &[("x", "{t:3} f64", &x)], "{t:3} f64").unwrap(), &want);
 }
 
 #[test]
@@ -272,6 +281,9 @@ fn sumsq() {
 #[test_case("offset x.pd[t, h/chip] by=3"; "offset")] // would be 3
 #[test_case("softmax x.pd[t, h/chip] over=t"; "softmax")] // would be 1/2
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
+#[test_case("exp x.pd[t, h/chip]"; "exp")] // would be 1
+#[test_case("cos x.pd[t, h/chip]"; "cos")]
+#[test_case("sin x.pd[t, h/chip]"; "sin")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]
 #[test_case("rotate_half x.pd[t, h/chip] axis=t"; "rotate_half")]
 #[test_case("rmsnorm_apply x.pd[t, h/chip], b[t] over=h eps=1e-5"; "rmsnorm_apply")]

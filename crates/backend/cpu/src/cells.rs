@@ -1,4 +1,4 @@
-//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `silu` and `rename`.
+//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `silu`, `exp`, `cos`, `sin` and `rename`.
 
 use crate::plan::{axes, reads, Plan};
 use crate::PlanError;
@@ -55,6 +55,18 @@ pub(crate) fn scale((p, by): &(Plan<2>, f64), x: &[&[f64]], y: &mut [f64]) {
 
 pub(crate) fn offset((p, by): &(Plan<2>, f64), x: &[&[f64]], y: &mut [f64]) {
     p.each(|[i, k]| y[k] = x[0][i] + by);
+}
+
+pub(crate) fn exp(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i].exp());
+}
+
+pub(crate) fn cos(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i].cos());
+}
+
+pub(crate) fn sin(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i].sin());
 }
 
 pub(crate) fn silu(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {

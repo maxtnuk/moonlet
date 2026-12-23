@@ -48,6 +48,9 @@ fn matmul() {
 #[test_case("scale x[tok, hidden] by=-0.3", &["{tok:4, hidden:6} f64"]; "scale")]
 #[test_case("offset x[tok, hidden] by=0.3", &["{tok:4, hidden:6} f64"]; "offset")]
 #[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "silu")]
+#[test_case("exp x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "exp")]
+#[test_case("cos x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "cos")]
+#[test_case("sin x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "sin")]
 #[test_case("copy x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "copy")]
 #[test_case("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6} f64"]; "rename")]
 fn cells_by_themselves(op: &str, inputs: &[&str]) {

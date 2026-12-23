@@ -101,7 +101,7 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   c = softmax(a + b, over=k)
   d = rotate_half(c * a, axis=k)
   e = rmsnorm(d + b, over=k, eps=1e-6)
-  return e * b - a / (c + 2) * 0.3
+  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c)
 ";
 
 /// Sums over `h`, which is padded, after instructions that make something else than 0 out of 0.
@@ -262,7 +262,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
