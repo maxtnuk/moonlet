@@ -121,7 +121,7 @@ impl<'a> Ready<'a> {
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
             let failed = |reason| Error::Line { line: s.id(), reason };
-            match self.step(s, &mut values, transport).map_err(failed)? {
+            match self.step((k, s), &last, &mut values, transport).map_err(failed)? {
                 Some(made) => {
                     watch.after(k, &made).map_err(Error::Watch)?;
                     for (out, x) in s.placed.instr.outs().zip(made) {
@@ -145,7 +145,7 @@ impl<'a> Ready<'a> {
 
     /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are in the memory of the
     /// device already.
-    fn step(&self, s: &'a Step, values: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
+    fn step(&self, (k, s): (usize, &'a Step), last: &HashMap<&ValueName, usize>, values: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
         let (op, out) = (&s.placed.instr.op, &s.placed.instr.out);
         let machine = &self.program.machine;
         let form = |ty: &'a Type| -> Result<Format<'a>, Error> { Ok(format(self.backend, ty)?) };
@@ -168,7 +168,7 @@ impl<'a> Ready<'a> {
                 let c = Compute::new(self.program, s, self.device)?;
                 let (backend, all) = match values {
                     Held::Host(backend, all) => (backend, all),
-                    Held::Device(stored) => return stored.run(&c, s.placed.instr.outs()).map(|()| None),
+                    Held::Device(stored) => return stored.run(&c, s.placed.instr.outs(), |v| last[v] == k).map(|()| None),
                 };
                 let value = |v: &ValueName| all.get(v).ok_or_else(|| Error::NotHere { value: v.clone() });
                 let inputs = c.inputs.iter().map(|v| value(&v.name)).collect::<Result<Vec<_>, _>>()?;

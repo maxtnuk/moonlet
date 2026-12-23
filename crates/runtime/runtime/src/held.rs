@@ -47,18 +47,20 @@ impl<'a> Held<'a> {
     pub fn retain(&mut self, keep: impl Fn(&ValueName) -> bool) {
         match self {
             Held::Host(_, all) => all.retain(|v, _| keep(v)),
-            Held::Device(Stored { store, views, .. }) => views.retain(|v, x| {
-                let keep = keep(v);
-                if !keep {
-                    store.free(x.buffer);
+            Held::Device(Stored { store, views, .. }) => {
+                let dead: Vec<_> = views.extract_if(|v, _| !keep(v)).map(|(_, x)| x.buffer).collect();
+                for (k, b) in dead.iter().enumerate() {
+                    // several values can look at one place
+                    if !dead[..k].contains(b) && views.values().all(|x| x.buffer != *b) {
+                        store.free(*b);
+                    }
                 }
-                keep
-            }),
+            }
         }
     }
 }
 
-/// Values in the memory of the device.
+/// Values in the memory of the device. Several can look at the same place, because no cell of a value changes as long as somebody can read it.
 pub(crate) struct Stored<'a> {
     store: Box<dyn Store + 'a>,
     machine: &'a Machine,
@@ -72,22 +74,59 @@ impl<'a> Stored<'a> {
         Ok(View { buffer, ..y })
     }
 
-    /// Executes one instruction. `outs` are its results.
-    pub fn run(&mut self, c: &Compute, outs: impl Iterator<Item = &'a Value>) -> Result<(), Reason> {
+    /// Executes one instruction. `outs` are its results, and `done` says whether nobody needs a value after it.
+    pub fn run(&mut self, c: &Compute, outs: impl Iterator<Item = &'a Value>, done: impl Fn(&ValueName) -> bool) -> Result<(), Reason> {
         let held = c.inputs.iter().map(|v| Ok(self.views.get(&v.name).ok_or_else(|| Error::NotHere { value: v.name.clone() })?.clone())).collect::<Result<Vec<_>, Error>>()?;
+        let mut outs = outs.peekable();
         let mut made = vec![];
-        for v in outs {
-            made.push((v, self.make(&v.ty)?));
-        }
-        match moves(c, &held[0], &made[0].1)? {
-            Some(Move { from, to }) => self.store.copy(&from, &to)?,
-            None => self.compute(c, &held, &made)?,
+        let first = outs.peek().ok_or(Error::Results { found: 0, expected: 1 })?;
+        let y = whole(self.machine, &first.ty)?;
+        match moves(c, &held[0], &y)? {
+            // the result is nothing but cells of the operand
+            Some(Move { from, to }) if to == y => {
+                self.views.insert(&first.name, from);
+                return Ok(());
+            }
+            Some(Move { from, to }) => {
+                let y = self.make(&first.ty)?;
+                self.store.copy(&from, &View { buffer: y.buffer, ..to })?;
+                made.push((*first, y));
+            }
+            None => {
+                let mut over = self.over(c, &held, &y, done)?;
+                for v in outs {
+                    made.push((v, match over.take() {
+                        Some(y) => y,
+                        None => self.make(&v.ty)?,
+                    }));
+                }
+                self.compute(c, &held, &made)?;
+            }
         }
         for (v, y) in made {
             self.pad(c, &v.ty, &y)?;
             self.views.insert(&v.name, y);
         }
         Ok(())
+    }
+
+    /// The place of an operand, if the first result can be written there. `y` is all of that, in a new place.
+    fn over(&self, c: &Compute, held: &[View], y: &View, done: impl Fn(&ValueName) -> bool) -> Result<Option<View>, Reason> {
+        let inputs = held.iter().enumerate().map(|(k, x)| operand(c, k, x)).collect::<Result<Vec<_>, _>>()?;
+        for k in self.store.over(c) {
+            let (Some(x), Some(v)) = (held.get(k), c.inputs.get(k)) else { continue };
+            let y = View { buffer: x.buffer, start: x.start, axes: y.axes.clone() };
+            // nobody reads the old cells after this line, under this name or another one
+            let alone = done(&v.name) && self.views.values().filter(|o| o.buffer == x.buffer).count() == 1;
+            // every cell of the result comes to the place of the same cell of the operand
+            let same = *x == y && v.ty.elem == c.out.elem && inputs[k] == y.part(&c.actual(c.out)?);
+            // the other operands that are the same value are read in the same way
+            let others = inputs.iter().filter(|o| o.buffer == x.buffer).all(|o| *o == inputs[k]);
+            if alone && same && others {
+                return Ok(Some(y));
+            }
+        }
+        Ok(None)
     }
 
     fn compute(&mut self, c: &Compute, held: &[View], made: &[(&Value, View)]) -> Result<(), Reason> {
@@ -168,6 +207,7 @@ pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Res
         stored.store.write(&y, &x)?;
         stored.views.insert(&v.name, y);
     }
-    stored.run(c, outs.iter())?;
+    // nobody needs the inputs again, so this also tries what the device says in `Store::over`
+    stored.run(c, outs.iter(), |_| true)?;
     outs.iter().map(|v| stored.store.read(&stored.views[&v.name])).collect()
 }

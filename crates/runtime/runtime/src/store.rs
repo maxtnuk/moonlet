@@ -95,6 +95,14 @@ pub trait Store {
         self.write(to, &x)
     }
 
+    /// The operands, by number, whose place the first result can take: [`Store::run`] can write a cell of the result where the same cell of
+    /// that operand is, because it does not read that one again. So `add` can say `[0, 1]`, and `matmul` none.
+    ///
+    /// The executor takes the first that nobody reads later, under any name, and that has the same type and shape.
+    fn over(&self, _: &Compute) -> Vec<usize> {
+        vec![]
+    }
+
     /// Whether [`Store::run`] can use views for this instruction whose cells are not neighbours. If not, the executor copies them first.
     fn strided(&self, _: &Compute) -> bool {
         false
