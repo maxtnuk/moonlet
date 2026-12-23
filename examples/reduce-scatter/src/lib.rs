@@ -13,7 +13,7 @@
 
 use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Kind, Party, Syntax};
 use moonlet::verify::{Expected, Line, Rule, State, Transfer};
-use moonlet::{Digit, Op, Type};
+use moonlet::{Op, Type};
 use moonlet_codegen::{Emitters, Site};
 use moonlet_runtime::{Exchange, Kernels, Meeting, Reason, Tensor, Transport};
 
@@ -31,8 +31,9 @@ impl Instruction for ReduceScatter {
     /// The partial sum over the level is gone, and the axis is split over the same digits.
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         let (level, axis) = (op.level()?, op.axis("axis").ok()?);
-        let digits = partial(inputs[0], op);
-        let mut s = t.reduced(State::of(inputs[0]), level)?;
+        let x = State::of(inputs[0]);
+        let digits = x.partial_over(level);
+        let mut s = t.reduced(x, level)?;
         let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
             t.bad(Rule::OP2, format!("the input has no axis {axis}"));
             return None;
@@ -44,17 +45,12 @@ impl Instruction for ReduceScatter {
 
 impl Collective for ReduceScatter {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(partial(inputs[0], op))
+        Party::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
     }
-}
-
-/// The digits of `group=` over which the input is a partial sum.
-fn partial(x: &Type, op: &Op) -> Vec<Digit> {
-    State::of(x).partial.into_iter().filter(|d| Some(&d.level) == op.level()).collect()
 }
 
 /// The first device adds up all values, in the order of the group, and gives every device its piece.

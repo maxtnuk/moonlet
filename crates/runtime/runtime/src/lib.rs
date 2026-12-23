@@ -25,6 +25,7 @@
 //!   value in and out, until the traits can speak about values that stay on the device.
 //! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.
 
+mod axis_lines;
 mod backend;
 mod codec;
 mod error;
@@ -43,6 +44,7 @@ mod tensor;
 mod transport;
 mod watch;
 
+pub use axis_lines::AxisLines;
 pub use backend::{Backend, Compute};
 pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
 pub use error::{AssembleError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};

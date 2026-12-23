@@ -5,6 +5,7 @@ use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error,
 use moonlet::ops::Kind;
 use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step};
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// A kind of device: executes compute instructions on the values of one device.
@@ -138,6 +139,26 @@ impl<'a> Compute<'a> {
         Ok(made)
     }
 
+    /// The cells of operand `k` that this device reads, from the `inputs` that [`Backend::run`] gets: all of the local piece, or a copy
+    /// of a part of it. See [`Compute::reads`]. Gives the same kind of error as a kernel does. Panics if there is no such operand.
+    ///
+    /// ```
+    /// use moonlet_runtime::{Compute, Kernels, Reason, Tensor};
+    ///
+    /// /// The kernel of an instruction `negate x{*} → {*}`.
+    /// fn negate(c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+    ///     let x = c.read(0, inputs)?;
+    ///     c.fill_padding(vec![Tensor::new(x.shape().to_vec(), x.data().iter().map(|x| -x).collect())])
+    /// }
+    ///
+    /// let mut backend = Kernels::new("mine");
+    /// backend.add_fn("negate x{*} → {*}".parse::<moonlet::OpDef>()?, negate)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn read<'t>(&self, k: usize, inputs: &[&'t Tensor]) -> Result<Cow<'t, Tensor>, Reason> {
+        Ok(inputs[k].part(&self.reads(&self.op.operands()[k])?))
+    }
+
     /// The part of the local piece that an operand reads: `x[hidden/chip]` reads all of a piece that is split like that, and
     /// this device's part of an axis that is whole on the device.
     pub fn reads(&self, x: &Operand) -> Result<Vec<Range<usize>>, Error> {
@@ -149,5 +170,33 @@ impl<'a> Compute<'a> {
             false => Err(Error::AlreadySplit { axis: held.name.clone() }),
         });
         axes.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CUT: &str = "topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, h:4} f64 ^
+  chip:e1: silu x[t, h/chip] → y : {t:3, h:4/chip} f64  after(chip:ld1)
+  chip:e2: silu y[t, h/chip] → z : {t:3, h:4/chip} f64  after(chip:e1)
+  return z
+";
+
+    #[test]
+    fn a_device_reads_its_part_of_a_whole_value() {
+        let files = moonlet_split::split(CUT).unwrap();
+        let p = DeviceProgram::parse("test", &files["p0.prog"]).unwrap();
+        let line = |name: &str, device| Compute::new(&p, p.steps.iter().find(|s| s.placed.instr.out.name.to_string() == name).unwrap(), device).unwrap();
+        let x = Tensor::new(vec![3, 4], (0..12).map(f64::from).collect());
+        assert_eq!(line("y", 1).read(0, &[&x]).unwrap().data(), [2.0, 3.0, 6.0, 7.0, 10.0, 11.0]);
+        // the value is split already, so the piece is read as it is
+        let piece = x.block(&[0..3, 0..2]);
+        assert!(matches!(line("z", 1).read(0, &[&piece]).unwrap(), Cow::Borrowed(y) if std::ptr::eq(y, &piece)));
     }
 }

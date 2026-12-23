@@ -31,7 +31,7 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::DType;
-use moonlet_runtime::{Codec, CodecError, Kernels, Tensor};
+use moonlet_runtime::{AxisLines, Codec, CodecError, Kernels, Tensor};
 
 /// The cells that share a scale.
 pub const BLOCK: usize = 16;
@@ -123,9 +123,8 @@ fn block(x: &[f64; BLOCK], whole: f64) -> (u8, [u8; BLOCK]) {
 fn blocks(shape: &[usize], along: Option<usize>) -> Result<impl Iterator<Item = [usize; BLOCK]> + use<>, CodecError> {
     let along = along.filter(|a| shape.get(*a).is_some_and(|n| n.is_multiple_of(BLOCK)));
     let along = along.ok_or_else(|| CodecError::Other(format!("nvfp4 needs an axis whose entries make blocks of {BLOCK}, but the shape is {shape:?}")))?;
-    let (length, step) = (shape[along], shape[along + 1..].iter().product::<usize>());
-    let lines = (0..shape[..along].iter().product::<usize>()).flat_map(move |o| (0..step).map(move |i| o * length * step + i));
-    Ok(lines.flat_map(move |first| (0..length / BLOCK).map(move |b| std::array::from_fn(|k| first + (b * BLOCK + k) * step))))
+    let lines = AxisLines::new(shape, along);
+    Ok(lines.starts().flat_map(move |first| (0..lines.length / BLOCK).map(move |b| std::array::from_fn(|k| first + (b * BLOCK + k) * lines.step))))
 }
 
 impl Codec for Nvfp4 {

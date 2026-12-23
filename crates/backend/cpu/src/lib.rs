@@ -103,7 +103,7 @@ impl<P, R: Outcome> Kernel for Loops<P, R> {
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         let plan = self.0(c)?;
-        let read = c.op.operands().iter().zip(inputs).map(|(o, x)| Ok(x.part(&c.reads(o)?))).collect::<Result<Vec<_>, PlanError>>()?;
+        let read = (0..c.op.operands().len()).map(|k| c.read(k, inputs)).collect::<Result<Vec<_>, Reason>>()?;
         let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), 0.0);
         self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
         Ok(vec![y])
@@ -123,7 +123,7 @@ impl Kernel for Same {
         if !self.0(c)?.keeps_places(shape.iter().product()) {
             return Loops(self.0, cells::copy).run(c, inputs);
         }
-        Ok(vec![inputs[0].part(&c.reads(&c.op.operands()[0])?).reshaped(shape)])
+        Ok(vec![c.read(0, inputs)?.reshaped(shape)])
     }
 }
 

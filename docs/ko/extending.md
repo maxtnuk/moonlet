@@ -30,7 +30,7 @@ pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
 /// The CPU backend, with `sort` and `top_k` added.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&*c.read(0, x)?, over(c.op)?)])).expect("a new name");
     …
     all
 }
@@ -41,6 +41,8 @@ fn main() -> std::process::ExitCode {
     moonlet_device::interpret(&sort_top_k::backend())
 }
 ```
+
+`Compute` 는 이 장치가 그 줄에서 할 일을 말해 준다. `c.read(0, x)` 는 첫 피연산자에서 이 장치가 읽는 칸을 주고, `c.fill_padding` 은 덧댄 칸에 0 을 쓴다. `moonlet_runtime::AxisLines` 는 앞뒤에 어떤 축이 있든 한 축을 따라 놓인 칸을 찾는다.
 
 **3. 정의를 시험한다.** `moonlet_runtime::check_rules` 는 작은 무작위 입력의 축을 하나씩 나누어 조각마다 따로 계산하고, 나누지 않은 결과와 맞댄다. 덧댄 축도 시험한다: 결과의 덧댄 칸은 0 이어야 하고, `fill_padding` 이 그렇게 만든다. `keep over` 라고 잘못 적은 `sort` 는 여기서 잡힌다 ([`tests/values.rs`](../../examples/sort-top-k/tests/values.rs)). 틀린 정의를 알아챌 수 있는 도구는 이것뿐이다.
 
@@ -127,8 +129,9 @@ impl Instruction for ReduceScatter {
     /// The partial sum over the level is gone, and the axis is split over the same digits.
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         let (level, axis) = (op.level()?, op.axis("axis").ok()?);
-        let digits = partial(inputs[0], op);
-        let mut s = t.reduced(State::of(inputs[0]), level)?;
+        let x = State::of(inputs[0]);
+        let digits = x.partial_over(level);
+        let mut s = t.reduced(x, level)?;
         let Some(a) = s.axes.iter_mut().find(|a| a.name == *axis) else {
             t.bad(Rule::OP2, format!("the input has no axis {axis}"));
             return None;
@@ -140,7 +143,7 @@ impl Instruction for ReduceScatter {
 
 impl Collective for ReduceScatter {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(partial(inputs[0], op))
+        Party::Pieces(op.level().map_or(vec![], |l| State::of(inputs[0]).partial_over(l)))
     }
 
     fn check_topology(&self, line: &Line, t: &mut Transfer) {

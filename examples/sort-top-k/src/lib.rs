@@ -10,9 +10,9 @@
 //! and where they were, and of equal values the one with the lower index first. The definition says that the indices are `i32`, whatever
 //! the operand is.
 
-use moonlet::OpDef;
+use moonlet::{Op, OpDef};
 use moonlet_codegen::{Emitters, Site};
-use moonlet_runtime::{Compute, Kernels, Reason, Tensor};
+use moonlet_runtime::{AxisLines, Kernels, Reason, Tensor};
 
 /// Every line along `over` needs all its cells, so `over` is whole. All other axes can be split.
 pub const SORT: &str = "sort x{*, over} → {*, over} whole over";
@@ -26,21 +26,17 @@ fn def(text: &str) -> OpDef {
 /// The CPU backend, with `sort` and `top_k` added. Padded cells must stay 0, and the index of the largest of some zeros is not.
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
-    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
-    all.add_fn(def(TOP_K), |c, x| c.fill_padding(top_k(&read(c, x)?, over(c)?, c.op.new_axis("k")?.1))).expect("a new name");
+    all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&*c.read(0, x)?, over(c.op)?)])).expect("a new name");
+    all.add_fn(def(TOP_K), |c, x| c.fill_padding(top_k(&*c.read(0, x)?, over(c.op)?, c.op.new_axis("k")?.1))).expect("a new name");
     all
 }
 
-/// The cells of the operand that this device reads.
-fn read(c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
-    Ok(inputs[0].block(&c.reads(&c.op.operands()[0])?))
+/// The position of the axis `over` in the operand.
+fn over(op: &Op) -> Result<usize, Reason> {
+    let over = op.axis("over")?;
+    op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}").into())
 }
 
-/// The position of the axis `over`.
-fn over(c: &Compute) -> Result<usize, Reason> {
-    let over = c.op.axis("over")?;
-    c.op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}").into())
-}
 
 /// Sorts along an axis, ascending. NaN comes last.
 pub fn sort(x: &Tensor, axis: usize) -> Tensor {
@@ -67,14 +63,13 @@ pub fn top_k(x: &Tensor, axis: usize, k: usize) -> Vec<Tensor> {
 
 /// Replaces every line along `axis` by the `n` cells that `f` makes of it.
 fn along(x: &Tensor, axis: usize, n: usize, f: impl Fn(&[f64]) -> Vec<f64>) -> Tensor {
-    let (len, step) = (x.shape()[axis], x.shape()[axis + 1..].iter().product::<usize>());
-    let outer: usize = x.shape()[..axis].iter().product();
     let mut shape = x.shape().to_vec();
     shape[axis] = n;
-    let mut y = vec![0.0; outer * n * step];
-    for (o, s) in (0..outer).flat_map(|o| (0..step).map(move |s| (o, s))) {
-        let line: Vec<f64> = (0..len).map(|i| x.data()[(o * len + i) * step + s]).collect();
-        f(&line).into_iter().enumerate().for_each(|(i, v)| y[(o * n + i) * step + s] = v);
+    let (from, to) = (AxisLines::new(x.shape(), axis), AxisLines::new(&shape, axis));
+    let mut y = vec![0.0; shape.iter().product()];
+    for (a, b) in from.starts().zip(to.starts()) {
+        let line: Vec<f64> = from.cells(a).map(|i| x.data()[i]).collect();
+        to.cells(b).zip(f(&line)).for_each(|(i, v)| y[i] = v);
     }
     Tensor::new(shape, y)
 }
@@ -87,16 +82,14 @@ pub fn emitters() -> Emitters {
     all
 }
 
-/// The lines along an axis: how many are outside of it, its length, and the distance of two cells.
-fn lines(s: &Site) -> Result<[usize; 3], Reason> {
-    let over = s.op.axis("over")?;
-    let axis = s.op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}"))?;
-    let x = &s.inputs[0];
-    Ok([x[..axis].iter().product(), x[axis], x[axis + 1..].iter().product()])
+/// The lines along `over`.
+fn lines(s: &Site) -> Result<AxisLines, Reason> {
+    Ok(AxisLines::new(&s.inputs[0], over(s.op)?))
 }
 
+
 fn write_sort(s: &Site) -> Result<String, Reason> {
-    let ([outer, n, step], shape) = (lines(s)?, &s.outputs[0]);
+    let (AxisLines { outer, length: n, step }, shape) = (lines(s)?, &s.outputs[0]);
     Ok(format!(
         "let mut y = in0.data().to_vec();
 for o in 0..{outer} {{
@@ -113,7 +106,7 @@ Tensor::new(vec!{shape:?}, y)"
 }
 
 fn write_top_k(s: &Site) -> Result<String, Reason> {
-    let ([outer, n, step], shape, k) = (lines(s)?, &s.outputs[0], s.op.new_axis("k")?.1);
+    let (AxisLines { outer, length: n, step }, shape, k) = (lines(s)?, &s.outputs[0], s.op.new_axis("k")?.1);
     let cells = outer * k * step;
     Ok(format!(
         "let x = in0.data();

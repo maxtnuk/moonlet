@@ -6,7 +6,7 @@
 
 use moonlet::ops::Attr;
 use moonlet::DType;
-use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
+use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
 
 /// The kind of device.
 pub struct Single;
@@ -94,10 +94,10 @@ impl Store for Memory {
             "softmax" => {
                 let name = c.op.axis("over")?;
                 let at = y.axes.iter().position(|a| a.name == *name).ok_or("the result has no such axis")?;
-                let (n, step) = (y.axes[at].size, y.axes[at + 1..].iter().map(|a| a.size).product::<usize>());
+                let lines = AxisLines::new(&y.shape(), at);
                 let mut cells = over(0, &y.axes)?;
-                for first in (0..cells.len()).filter(|i| i / step % n == 0) {
-                    let line = || (0..n).map(|i| first + i * step);
+                for start in lines.starts() {
+                    let line = || lines.cells(start);
                     let largest = line().map(|i| cells[i]).fold(f32::NEG_INFINITY, f32::max);
                     line().for_each(|i| cells[i] = (cells[i] - largest).exp());
                     let sum: f32 = line().map(|i| cells[i]).sum();
