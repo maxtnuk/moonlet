@@ -1,4 +1,4 @@
-//! The values that a device has during a run.
+//! The values that a device has during a run, and those that stay for the next one.
 
 use crate::moves::{moves, operand, Move};
 use crate::store::{sum, Buffer, Device, Room, Share, Store, View};
@@ -13,12 +13,65 @@ pub(crate) enum Held<'a> {
     Device(Stored<'a>),
 }
 
-impl<'a> Held<'a> {
-    pub fn new(device: &'a dyn Device, shares: &[Share<'a>]) -> Result<Held<'a>, Reason> {
-        Ok(match device.backend() {
-            Some(b) => Held::Host(b, HashMap::new()),
-            None => Held::Device(Stored { store: device.open(shares)?, views: HashMap::new(), aimed: HashMap::new() }),
+/// What stays when a run ends: the memories of the device, and the values in them that the next run begins with.
+pub(crate) struct Memories<'s> {
+    device: &'s dyn Device,
+    /// `None` if the values are in the memory of the host.
+    store: Option<Box<dyn Store + 's>>,
+    kept: Vec<(ValueName, Kept)>,
+}
+
+pub(crate) enum Kept {
+    Host(Tensor),
+    Device(View),
+}
+
+impl<'s> Memories<'s> {
+    /// Opens the memories, which are empty.
+    pub fn open(device: &'s dyn Device, shares: &[Share<'s>]) -> Result<Memories<'s>, Reason> {
+        let store = if device.backend().is_some() { None } else { Some(device.open(shares)?) };
+        Ok(Memories { device, store, kept: vec![] })
+    }
+
+    /// The values that a run begins with: those that [`Memories::keep`] was given.
+    pub fn held<'a>(&'a mut self, names: &[&'a ValueName]) -> Result<Held<'a>, Error> {
+        let mut kept = std::mem::take(&mut self.kept);
+        let mut take = |v: &ValueName| kept.iter().position(|(k, _)| k == v).map(|k| kept.swap_remove(k).1).ok_or_else(|| Error::NotHere { value: v.clone() });
+        let (mut host, mut views) = (HashMap::new(), HashMap::new());
+        for v in names {
+            match take(v)? {
+                Kept::Host(x) => drop(host.insert(*v, x)),
+                Kept::Device(x) => drop(views.insert(*v, x)),
+            }
+        }
+        Ok(match (&mut self.store, self.device.backend()) {
+            (Some(store), _) => Held::Device(Stored { store: &mut **store, views, aimed: HashMap::new() }),
+            (None, Some(b)) => Held::Host(b, host),
+            (None, None) => return Err(Error::HostOnly { backend: self.device.name().to_string() }),
         })
+    }
+
+    pub fn keep(&mut self, kept: Vec<(ValueName, Kept)>) {
+        self.kept = kept;
+    }
+
+    /// Copies a kept value to the host.
+    pub fn read(&mut self, v: &ValueName) -> Result<Tensor, Reason> {
+        match (self.kept.iter().find(|(k, _)| k == v), &mut self.store) {
+            (Some((_, Kept::Host(x))), _) => Ok(x.clone()),
+            (Some((_, Kept::Device(x))), Some(store)) => store.read(x),
+            _ => Err(Error::NotHere { value: v.clone() }.into()),
+        }
+    }
+}
+
+impl<'a> Held<'a> {
+    /// All values, for [`Memories::keep`].
+    pub fn end(self) -> Vec<(ValueName, Kept)> {
+        match self {
+            Held::Host(_, all) => all.into_iter().map(|(v, x)| (v.clone(), Kept::Host(x))).collect(),
+            Held::Device(s) => s.views.into_iter().map(|(v, x)| (v.clone(), Kept::Device(x))).collect(),
+        }
     }
 
     pub fn get(&mut self, v: &ValueName) -> Result<Tensor, Reason> {
@@ -134,7 +187,7 @@ impl<'a> Held<'a> {
 
 /// Values in the memory of the device. Several can look at the same place, because no cell of a value changes as long as somebody can read it.
 pub(crate) struct Stored<'a> {
-    store: Box<dyn Store + 'a>,
+    store: &'a mut (dyn Store + 'a),
     views: HashMap<&'a ValueName, View>,
     /// Where the line that makes a value has to write it, see [`Held::aim`].
     aimed: HashMap<&'a ValueName, View>,
@@ -294,7 +347,8 @@ pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
 pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
     let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
     let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
-    let mut stored = Stored { store: device.open(&[])?, views: HashMap::new(), aimed: HashMap::new() };
+    let mut store = device.open(&[])?;
+    let mut stored = Stored { store: &mut *store, views: HashMap::new(), aimed: HashMap::new() };
     for (v, x) in c.inputs.iter().zip(inputs) {
         let y = stored.make(&v.ty, c.machine)?;
         stored.store.write(&y, &x)?;
@@ -443,7 +497,8 @@ mod tests {
     /// Returns what the device was asked after that, and the last value.
     fn run(device: &Diary, lines: &str) -> (String, Vec<f64>) {
         let p = program(lines);
-        let mut held = Held::new(device, &[]).unwrap();
+        let mut memory = Memories::open(device, &[]).unwrap();
+        let mut held = memory.held(&[]).unwrap();
         let last = &p.steps.last().unwrap().placed.instr.out.name;
         let mut log = vec![];
         for (k, step) in p.steps.iter().enumerate() {
@@ -693,11 +748,11 @@ mod tests {
     /// A device that can write a result over its operand. It must not do that to a value that the next round reads, and a piece goes to its place.
     #[test_case(1, "loop i:2 carry s=x → y : {a:4} f64 ^  after(chip:ld1)
     chip:e1: add s[a], x[a] → n : {a:4} f64 ^
-    yield n" => ("make #1, run #0 #0 → #1, make #2, run #1 #0 → #2, free #1, free #0".into(), vec![5.0, 8.0, 11.0, 14.0]); "a value from outside")]
+    yield n" => ("make #1, run #0 #0 → #1, make #2, run #1 #0 → #2, free #1, free #0, free #2".into(), vec![5.0, 8.0, 11.0, 14.0]); "a value from outside")]
     #[test_case(0, "loop i:2 → y : {a:4} f64 ^  after(chip:ld1)
     chip:e1: silu x[a/i] → q : {a:4/i} f64 ^chip
     chip:e2: silu q[a/i] → p : {a:4/i} f64 ^chip  after(chip:e1)
-    yield p" => ("make #1, make #2, run #0 → #2, run #2 → #1, free #2, make #3, run #0 → #3, run #3 → #1, free #3, free #0".into(), vec![3.0, 4.0, 5.0, 6.0]); "a piece")]
+    yield p" => ("make #1, make #2, run #0 → #2, run #2 → #1, free #2, make #3, run #0 → #3, run #3 → #1, free #3, free #0, free #1".into(), vec![3.0, 4.0, 5.0, 6.0]); "a piece")]
     fn a_loop_and_places_of_operands(over: usize, lines: &str) -> (String, Vec<f64>) {
         whole_run(&Diary { able: true, strided: true, over: vec![over], ..Diary::default() }, &[4], &format!("{LOADED}  chip:lp1: {lines}\n  return y"))
     }

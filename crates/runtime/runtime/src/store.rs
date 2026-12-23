@@ -28,7 +28,7 @@ pub trait Device {
         &[]
     }
 
-    /// What the device has for one run: all its memories, which are empty. `shares` are those of the topology, with what this device may use of
+    /// What the device has for one run, or for all runs of [`Steps`](crate::Steps): all its memories, which are empty. `shares` are those of the topology, with what this device may use of
     /// each, and nothing if the topology does not say. The device keeps to them: [`Share::room`] says whether a value has room, and is the
     /// error if not. It also keeps to what it really has, if that is less.
     fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason>;
@@ -75,7 +75,7 @@ impl<B: Backend> Device for B {
     }
 }
 
-/// The memory of a device during one run, and what the device computes in it.
+/// The memory of a device during one run, or during all runs of [`Steps`](crate::Steps), and what the device computes in it.
 ///
 /// Work can be left to the device: only [`Store::read`] has to wait for it. What is given back with [`Store::free`] can still be in use by
 /// work that has not ended.

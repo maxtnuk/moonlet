@@ -256,27 +256,31 @@ pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Devi
 
 /// The same, and `watch` gives what looks at the lines of a device.
 pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
+    on_threads(programs, |device, connect| {
+        let ready = prepare(&programs[device], device, backend, inputs)?;
+        Ok(ready.watched(&mut wrap(device, connect()?), &mut watch(device))?)
+    })
+}
+
+/// Calls `f` for every device on a thread of its own, with a function that connects it to the others.
+pub fn on_threads<R: Send>(programs: &[DeviceProgram], f: impl Fn(usize, &mut dyn FnMut() -> Result<Tcp, Reason>) -> R + Sync) -> Vec<R> {
     let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(60));
     let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let at = host.address().unwrap();
-    let mut host = Some(host);
-    let (wrap, watch) = (&wrap, &watch);
+    let (mut host, f) = (Some(host), &f);
     std::thread::scope(|s| {
-        let threads: Vec<_> = programs
-            .iter()
-            .enumerate()
-            .map(|(device, p)| {
-                let host = host.take();
-                s.spawn(move || {
-                    let ready = prepare(p, device, backend, inputs)?;
-                    let net = match host {
+        let start = |device| {
+            let mut host = host.take();
+            s.spawn(move || {
+                f(device, &mut || {
+                    Ok(match host.take() {
                         Some(h) => h.meet(run, limit)?,
                         None => join(at, run, device, limit)?,
-                    };
-                    Ok(ready.watched(&mut wrap(device, net), &mut watch(device))?)
+                    })
                 })
             })
-            .collect();
+        };
+        let threads: Vec<_> = (0..programs.len()).map(start).collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     })
 }

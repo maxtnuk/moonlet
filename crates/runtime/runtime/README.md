@@ -2,6 +2,8 @@
 
 Runs the program of one device, line by line. What computes and what communicates are traits, `Backend` and `Transport`, so both can be replaced. A backend with memory of its own implements `Device` instead of `Backend`.
 
+`Steps` runs a program again and again. A result such as the cache `kc.new` stays in the memory of the device and is the input `kc` of the next run. Nothing is copied. Weights can stay there too. `moonlet run` does not use it yet.
+
 `check_rules` tests a new instruction: it splits small random inputs, computes the pieces alone, and compares with the undivided result.
 
 ```rust
