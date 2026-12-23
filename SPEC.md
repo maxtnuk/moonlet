@@ -246,7 +246,7 @@ pad x axis=tok ..4096→×8 value=0                           makes the second f
 
 > **This syntax is provisional and may change or go away.**
 
-Layers that do the same work can be written once:
+A loop does the same lines several times. It writes layers that do the same work once, and it goes through a large value piece by piece, so that a small memory has to hold only one of them:
 
 ```
 loop line  = id ": loop " name ":" rounds [" carry " value "=" value (", " value "=" value)*]
@@ -268,18 +268,30 @@ The leaf executes a loop line. Its body follows it, with every line indented by 
 - **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`.
 - **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. The first yielded values and results are those of what the loop carries, in the same order.
 - **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked.
-- **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: they are added in the order of the rounds, and rounded to the element type after each one. A yielded value with neither is an error, because only that of the last round would remain.
+- **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: it starts as the value of the first round, the others are added in their order, and it is rounded to the element type after each one. So its last digits can differ from those of the same sum without a loop. A yielded value with neither is an error, because only that of the last round would remain.
+- **Pieces and changing values.** A line can read a piece together with a value that is another one in every round, such as `s` below. It cannot cut such a value with the same loop, because the pieces would be those of different values (LP7). A loop inside of the round can cut it.
 - **What the body sees.** Its own values, those that the loop carries, and all values around the loop. What the body makes is not seen outside; only results are.
 - **`after`** in the body names only lines of the same body. The loop line waits for everything that its body reads from outside, and lines outside wait for the loop.
 - **Order.** The canonical order of 1.2 applies to every body by itself. In the lines around it, a loop is one instruction of the leaf.
 - **Devices.** The devices of the result do every round, all of them, so a body can communicate within groups. A pipeline has a loop for each stage and a `send` between them.
 - **Names** in a body differ from those around it. Two loops next to each other can use the same ones.
 
+Here every round multiplies one piece of `x` with a state that goes from round to round. `y` is all the pieces, and `s8` the last state:
+
+```
+  chip:lp1: loop i:8 carry s=h0 → s8 : {h:4} f32 ^, y : {t:8, h:4} f32 ^  after(chip:ld1, chip:ld2)
+    chip:e1: mul x[t/i, h], s[h] → y.i : {t:8/i, h:4} f32 ^chip
+    chip:e2: silu s[h] → s.n : {h:4} f32 ^
+    yield s.n, y.i
+```
+
+If the axis does not divide by the number of rounds, `pad` fills up the last one, as it does for devices: `tok:250▹256{0}/i` with 4 rounds of 64 cells (L3).
+
 A loop does not say that its rounds can run at the same time, and there is no way to stop it early. The rules are in 3.9.
 
 ## 2. What a state means
 
-For every digit, a value is in one of four states:
+For every digit of a level, a value is in one of four states. The name of a loop is a digit for the first two (1.7): its rounds take the place of the group.
 
 | Written | Meaning |
 |---|---|
@@ -396,8 +408,8 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 
 | Rule | Content | Needs |
 |---|---|---|
-| L1 | Names of digits and groups are levels of the topology | level names |
-| L2 | The (padded) size divides by the product of the counts in the split. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
+| L1 | Names of digits and groups are levels of the topology. A digit in `/` and `+` can also be a loop that the line is in (LP2) | level names |
+| L2 | The (padded) size divides by the product of the counts in the split. The count of a loop is its number of rounds. With an upper bound, only a padded axis can be split, and k of `▹×k` divides by that product | level counts |
 | L3 | The padded size is the **smallest** multiple of that product that fits. With an upper bound: k of `▹×k` is that product. If loops split the axis too, no loop has more rounds than the actual cells need instead: see below | level counts |
 | L4 | Owner numbers, from and to are below the count | level counts |
 | L5 | The instruction is in the right binary: compute in the leaf, communication in the link of its group, `send` in the link of the first digit where from and to differ, `switch_reduce` in a switch that joins the level | levels ↔ links and switches |
@@ -592,7 +604,7 @@ Except for 6 and 8, which have been decided and keep their numbers, these points
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
 2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
-3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3).
+3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
 5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. A sample of PD3 in `padding.rs` does this.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).

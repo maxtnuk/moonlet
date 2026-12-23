@@ -448,6 +448,8 @@ fn samples() {
     assert_eq!(need("product"), [4 * (262144 + 32768), 262144 + 131072 + 32768]);
     // x and W, and the result of the loop on every core; in a round a piece of x, of the sum, and what the copy reads of x
     assert_eq!(need("rounds"), [4 * (524288 / 4 + 1048576 / 4 + 524288 + 131072), 1048576 / 4 + 131072 / 4 + 131072]);
+    // both sums at the all_reduce; W.l1 and a piece of 8 rows of x and of the sum; both pieces of 64 rows and a piece of 8 of the sum
+    assert_eq!(need("two-memories"), [2 * 4 * 256 * 64 * 4, (16 * 64 + 8 * 16 + 8 * 64) * 4, 4 * (64 * 16 + 64 * 64 + 8 * 64) * 4]);
     assert_eq!(need("layers"), [2 * (6 + 5) * 64 * 4, (3 + 3 + 1) * 64 * 4, 2 * 3 * 64 * 4]);
 }
 

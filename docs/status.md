@@ -7,7 +7,7 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), the memory of a device ([3.10](../SPEC.md#310-memory-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: 22 core instructions, `move` between programs, and `loop` for layers that do the same work. Cache updates, several return values and mixture-of-experts routing are missing.
+- **The instruction set** covers what was needed for transformer inference: 22 core instructions, `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Cache updates, several return values and mixture-of-experts routing are missing.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
 ## The compiler
@@ -19,7 +19,8 @@ This is an early version. What does not work is listed here, by part.
 - **It reads more than it can compile.** A model that returns several values can be written and checked, but `moonlet compile` stops at it. It says so.
 - The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. It has not been run.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry. `rmsnorm` over it works only if it is not divided.
-- **Layers are written one by one** unless `--loops` is given, and the tools write loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
+- **Layers are written one by one** unless `--loops` is given, and the tools write such loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
+- **It writes no loops over the pieces of a value.** They can be written by hand and checked, but `split`, `run` and `moonlet-cost` refuse them so far ([more](reading-the-ir.md#piece-by-piece)).
 - **It leaves every value in the default memory** and writes no `copy`. If the topology says that an instruction is computed only in another one, it stops.
 
 ## The verifier
