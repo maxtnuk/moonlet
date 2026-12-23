@@ -28,6 +28,8 @@ pub struct OpDef {
     pub(crate) elems: Elems,
     pub(crate) parts: Option<InParts>,
     pub(crate) muls: Muls,
+    pub(crate) exact: bool,
+    pub(crate) cells_of: Option<usize>,
     /// The rules of SPEC to report: for the inputs, and for the results.
     pub(crate) broken: (Rule, Rule),
 }
@@ -170,6 +172,17 @@ impl OpDef {
         OpDef { muls, ..self }
     }
 
+    /// Says that no number is rounded ([`Instruction::exact`]). The text of a definition cannot say it.
+    pub fn with_exact(self) -> OpDef {
+        OpDef { exact: true, ..self }
+    }
+
+    /// Says that the cells of the result are those of this operand, counted from 0 ([`Instruction::cells_of`]). The text of a
+    /// definition cannot say it.
+    pub fn with_cells_of(self, operand: usize) -> OpDef {
+        OpDef { cells_of: Some(operand), ..self }
+    }
+
     /// The rule of an axis, given by its attribute or `*`. An axis without a rule is whole.
     pub(crate) fn rule_of(&self, key: &str) -> AxisRule {
         let written = self.clauses.iter().find_map(|c| match c {
@@ -228,6 +241,8 @@ impl OpDef {
             partial: PartialInputs::Refused,
             elems: Elems::Computed,
             muls: Muls::Unknown,
+            exact: false,
+            cells_of: None,
             broken: (Rule::OP1, Rule::OP2),
         };
         def.consistent(&vars, &new)?;
@@ -326,6 +341,14 @@ impl Instruction for OpDef {
 
     fn in_parts(&self) -> Option<InParts> {
         self.parts
+    }
+
+    fn exact(&self) -> bool {
+        self.exact
+    }
+
+    fn cells_of(&self) -> Option<usize> {
+        self.cells_of
     }
 
     fn definition(&self) -> Option<&OpDef> {

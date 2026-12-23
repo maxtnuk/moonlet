@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use moonlet::{ops, System};
-use moonlet_runtime::{npy, whole_shape, Format, Tensor};
+use moonlet_runtime::{npy, standard_codec, whole_shape, Format, Tensor};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use test_case::test_case;
@@ -320,6 +320,41 @@ program
     let name = |k: usize| format!("{}-{k}", this_test());
     compare(&name(1), &with(whole, a), &with(&divided, b), &["--random", "1,2"]).is((result != "same") as i32, result);
     compare(&name(2), &with(whole, a), &with(whole, b), &["--random", "1"]).is((result != "same") as i32, result);
+}
+
+/// Weights that are half a percent off, behind an instruction that only moves the `bf16` cells of an input. All that is computed is
+/// `f64`, so there is no room for that.
+#[test_case("{a:8, h:4}", "rename x[a, h] a→t"; "rename")]
+#[test_case("{a:4, b:2, h:4}", "flatten x[a, b, h] a,b→t"; "flatten")]
+fn moving_few_digits_leaves_no_room_for_mistakes(x: &str, line: &str) {
+    let system = |sum: &str| {
+        format!(
+            "topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {x} bf16 ^
+  chip:ld2: load W ← ext → W : {{h:4, o:3}} f64 ^
+  chip:ld3: load off ← ext → off : {{h:4, o:3}} f64 ^
+  chip:e1: {line} → x.t : {{t:8, h:4}} bf16 ^  after(chip:ld1)
+  chip:e2: convert x.t[t, h] → x.f : {{t:8, h:4}} f64 ^  after(chip:e1)
+  chip:a1: add W[h, o], {sum}[h, o] → V : {{h:4, o:3}} f64 ^  after(chip:ld2, chip:ld3)
+  chip:m1: matmul x.f[t, h], V[h, o] contract=h → y : {{t:8, o:3}} f64 ^  after(chip:e2, chip:a1)
+  return y
+"
+        )
+    };
+    let dir = folder(&format!("compare-inputs-{}", this_test()));
+    let write = |name: &str, shape: &[usize], cell: &dyn Fn(usize) -> f64| {
+        npy::write(&dir.join(name), &Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(cell).collect()), &Format::f64()).unwrap();
+    };
+    write("W.npy", &[4, 3], &some);
+    write("off.npy", &[4, 3], &|k| 1.01 * some(k));
+    let ty: moonlet::Type = format!("{x} bf16").parse().unwrap();
+    let cells = Tensor::new(whole_shape(&ty).unwrap(), (0..32).map(some).collect());
+    npy::write(&dir.join("x.npy"), &cells, &Format::new(&ty, standard_codec(&*ty.elem.dtype).unwrap())).unwrap();
+    compare(&this_test(), &system("W"), &system("off"), &["--inputs", s(&dir)]).is(1, "different");
 }
 
 /// `check` reads another form of a number, and says how the line should be.

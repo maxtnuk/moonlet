@@ -42,6 +42,25 @@ pub trait Instruction: Send + Sync {
         None
     }
 
+    /// Whether no number of the result is rounded, given what is read: they are only moved, picked or negated. Without another
+    /// answer they are computed. [`Kind::Load`], `Send`, `Move` and `Loop` say what they do, so nobody asks them.
+    ///
+    /// This is about digits: `moonlet compare` leaves room for the rounding of every element type that something is computed in. It is not
+    /// the same as [`cells_of`](Instruction::cells_of): `rotate_half` rounds nothing but changes signs, and `convert` keeps the
+    /// cells but rounds them.
+    fn exact(&self) -> bool {
+        false
+    }
+
+    /// The operand (counted from 0) whose cells the result has, maybe in other places, fewer of them, converted, or with padding,
+    /// if nothing else decides what is in them. `None` if they are computed, or if another operand has a say, as the ids of a `lookup`.
+    ///
+    /// This is about origin: numbers of rows that arrive here are still those of that operand. As for [`exact`](Instruction::exact),
+    /// `load`, `send`, `move` and `loop` are not asked.
+    fn cells_of(&self) -> Option<usize> {
+        None
+    }
+
     /// How to compute the same if the axis that it needs whole is split. `None` if that is not possible, or not known.
     fn in_parts(&self) -> Option<InParts> {
         None
