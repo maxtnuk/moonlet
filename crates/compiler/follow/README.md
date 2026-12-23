@@ -1,6 +1,6 @@
 # moonlet-follow
 
-Says whether a run in PyTorch did what a system IR says. Every rank writes a log with [`moonlet.torch`](../../frontend/python/src/moonlet/torch.py): its operations, its collectives, and which tensors are the inputs and the result. This crate needs no PyTorch.
+Says whether a run in PyTorch did what a system IR says. Every rank writes a log with [`moonlet.torch`](../../frontend/python/src/moonlet/torch): its operations, its collectives, and which tensors are the inputs and the result. This crate needs no PyTorch.
 
 ```rust
 use moonlet_follow::{follow, Answer};
