@@ -119,12 +119,13 @@ fn more_is_carried_than_yielded() {
     assert!(found.iter().any(|f| f.detail.contains("it carries 2, yields 1 and has 1 results")), "{}", shown(&found));
 }
 
-/// Until the rounds are counted as they are, a program whose memories have a size stops.
-#[test]
-fn a_memory_with_a_size() {
-    let edit = ("noc bw=64\n", "noc bw=64\n  memory dram of chip  dram size=16GiB\n");
-    let all = verify_system(&System::parse("x", &changed("pieces/joined", &[edit])).unwrap()).unwrap().violations;
-    assert!(all.len() == 1 && all[0].rule.to_string() == "ME4" && all[0].detail.contains("make pieces of a value"), "{}", shown(&all));
+/// One round is in the memory of a core: 256 KiB for a piece of W, 128 KiB for one of the sum, and 32 KiB for one of x.
+#[test_case("415KiB", Some("scratch holds 415 KiB, but this line needs 416 KiB there: W.s 256 KiB, product.s 128 KiB, x.s 32 KiB"); "too small for a round")]
+#[test_case("416KiB", None; "large enough for a round")]
+fn a_memory_with_a_size(size: &str, why: Option<&str>) {
+    let r = verify_system(&System::parse("x", &changed("memory/rounds", &[("512KiB", size)])).unwrap()).unwrap();
+    assert_eq!(r.violations.len(), usize::from(why.is_some()), "{}", shown(&r.violations));
+    assert!(why.is_none_or(|w| r.violations[0].rule.to_string() == "ME4" && r.violations[0].detail.contains(w)), "{}", shown(&r.violations));
 }
 
 #[test]

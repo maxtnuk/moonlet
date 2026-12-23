@@ -5,6 +5,7 @@ use test_case::test_case;
 
 #[test_case("product"; "a product in the memory of each device")]
 #[test_case("layers"; "two memories one behind the other, padding on the way, and a loop")]
+#[test_case("rounds"; "a product in rounds, each with a piece of the input")]
 fn right(base: &str) {
     nothing_found(&format!("memory/{base}"));
 }

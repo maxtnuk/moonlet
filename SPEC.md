@@ -526,7 +526,7 @@ A topology can say which memories a device has (1.2). A type that ends with `in 
 
 A value that a loop carries stays in one memory (LP4).
 
-**What ME4 counts.** *A program with loops needs what the same program needs when its loops are written out.* So this says what a program without loops needs, and nothing else has to be counted. The lines are those that `moonlet split` makes from the loops (3.9), in canonical order (1.2).
+**What ME4 counts.** The lines are counted *as they are done*: first the loops over layers are written out as `moonlet split` does it (3.9), and the lines are taken in canonical order (1.2). A loop that is left goes through pieces. Its lines are done round by round, all lines of a round before the next one. If the loops over layers cannot be written out, because two lines would have one name or there would be too many, every loop is gone through round by round.
 
 1. **When.** A value is there from the line that makes it to the last line that reads it, both included. If no line reads it, it is there during the line that makes it. The value of `return` is there until the last line. So the inputs and the results of a line are there together.
 2. **How much.** On one device, the cells of a piece are, for each axis, the size divided by the product of the counts of the digits in its split, rounded up. The size is the padded one if there is padding. An upper bound counts as the size, for `▹×k` rounded up to a multiple of k. The bytes are those that the element type needs for so many cells (3.8), rounded up to a multiple of `align`. A kind of memory that a program adds can say otherwise.
@@ -536,14 +536,24 @@ A value that a loop carries stays in one memory (LP4).
 
 The bytes needed are the most at any line. The rule is broken if they are more than the size.
 
-What follows for a loop:
+For a loop that is gone through round by round, "the last line that reads it" of rule 1 means the following. The loop line and `yield` are no lines of their own.
 
-- What a round begins with and what it yields are there together during a line that makes one from the other. The next round begins with what this one yielded, and the result is what the last one yielded, so neither takes more room.
-- A value from outside that the body reads is there until the last round has read it.
-- The first value that a loop carries is there until the first round has read it, and longer only if something else reads it too.
-- Any other value of the body is gone after the last line of its round that reads it.
+- **What it puts together.** A result that the loop does not carry is there from the first line of the first round, with all its cells.
+- **What is yielded** is there until the last line of its round, also if no line reads it. So a piece counts in addition to the result that it becomes a part of. A backend can write it there directly, but it does not have to.
+- **What it carries.** The name stands for the first value in the first round, and in every other one for what the round before yielded. These are read like any other value, and no copy is made. The result is what the last round yielded.
+- **What is around it.** A value from outside that the body reads by its name is there until the last line of the last round. The first value of what a loop carries is not, unless the body also reads it by its own name.
+- **Everything else** is gone after the last line of its round that reads it, and every round makes it anew.
+- **Loops inside of a round** are lines of that round, and the same holds for them. For rule 2, the count of a digit that is a loop is its number of rounds.
 
-A loop that cannot be written out, because two lines would have one name or there would be too many (3.9), breaks ME4 if the topology has memory lines: nobody could say what it needs.
+For example, with 2 rounds, `r` of 64 cells and `p` of 32, the memory has `x` (64), `r` (64), the cut part of `x` (32) and `p` (32):
+
+```
+  core:lp1: loop i:2 → r : {h:64} f32 ^  after(core:ld1)
+    core:e1: silu x[h/i] → p : {h:64/i} f32 ^core
+    yield p
+```
+
+A program that does more than 1000000 lines with all rounds is not counted, which breaks ME4 if the topology has memory lines.
 
 **What ME4 does not say.** Only values are counted, not what an instruction needs for itself while it computes. Free places can also be too small one by one. So a program that breaks ME4 does not fit, but one that keeps it may still not. A backend decides the places before it starts, and stops if there are none. Nothing is counted for a memory that the hardware fills.
 

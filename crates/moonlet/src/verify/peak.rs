@@ -1,14 +1,15 @@
 //! Whether the values that exist at one moment fit into every memory (ME4).
 //!
-//! The lines are followed in the order of the text, without loops: what a program with loops needs is by definition what the same
-//! program needs when they are written out ([`crate::unroll`]). SPEC 3.10 says what is counted.
+//! The lines are followed as they are done: loops over layers are written out before ([`crate::unroll`]), and the rounds of every other
+//! loop are gone through one after the other. SPEC 3.10 says what is counted.
 
 use super::{Levels, Rule, SystemFinding};
 use crate::memory::{FilledBy, Piece};
-use crate::system::Part;
+use crate::ops::Kind;
+use crate::system::{in_block, Part, Placed};
 use crate::topology::{MemoryLine, Topology};
-use crate::types::{Axis, Coord, Digit, InstrId, InstrRef, Name, Type, ValueName};
-use crate::unroll;
+use crate::types::{Axis, Body, Carry, Coord, Digit, InstrRef, Name, Rounds, Type, Value, ValueName};
+use crate::unroll::{self, Flat, Origin};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
@@ -100,56 +101,161 @@ struct Span<'a> {
     owner: usize,
 }
 
-/// The peak of every memory that the program fills. The program has no other violations, and its first line is `first`.
-pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<Vec<Peak>, Box<SystemFinding>> {
-    let bad = |line, at, detail| Box::new(SystemFinding { rule: Rule::ME4, line, at, detail });
-    let start = first + part.program.splits.len();
-    let flat = unroll::flat(levels.leaf.as_str(), part.program, part.returns);
-    let flat = flat.map_err(|e| bad(first - 1, None, format!("what the memories need cannot be counted: {e}")))?;
-    let (at, lines): (Vec<_>, Vec<_>) = flat.lines.into_iter().unzip();
-    let named = |i: usize, id: &InstrId| InstrRef { section: None, binary: lines[i].binary.clone(), id: id.clone() };
-    let there = |i: usize| (start + at[i].line, named(i, &at[i].id));
+/// A line that is done, once for every round.
+#[derive(Clone, Copy)]
+struct Step<'a> {
+    /// The line of the text, counted from 0 at the first instruction, and what stands there.
+    line: usize,
+    text: &'a Placed,
+    /// The same with the number of the round in its name.
+    round: &'a Placed,
+}
 
-    let mut owners: Vec<&[Coord]> = vec![];
-    let mut spans: Vec<Span> = vec![];
-    let mut made: HashMap<&ValueName, (usize, &Type)> = HashMap::new();
-    for (i, ins) in lines.iter().map(|p| &p.instr).enumerate() {
-        let room = |v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]| {
-            let memory = t.memories.iter().position(|m| ty.memory.as_ref().map_or(m.from.is_none(), |n| *n == m.name));
-            let fits = memory.ok_or("there is no such memory".to_string()).and_then(|m| Ok((m, room(&t.memories[m], ty, axes, levels)?)));
-            fits.map_err(|why| {
-                let (line, at) = there(i);
-                bad(line, Some(at), format!("the bytes of {v} : {ty} cannot be counted: {why}"))
-            })
+/// More steps than this are not counted, so that a check does not take long.
+const MOST: usize = 1_000_000;
+
+/// Goes through the lines as they are done, and keeps what is there from when to when.
+struct Walk<'a> {
+    topology: &'a Topology,
+    levels: &'a Levels,
+    /// The line of the first instruction.
+    start: usize,
+    /// The loops around the lines.
+    loops: Vec<&'a Rounds>,
+    steps: Vec<Step<'a>>,
+    owners: Vec<&'a [Coord]>,
+    spans: Vec<Span<'a>>,
+    /// What the names mean now: the place in `spans`, and the type.
+    made: HashMap<&'a ValueName, (usize, &'a Type)>,
+}
+
+type Failed = Box<SystemFinding>;
+
+impl<'a> Walk<'a> {
+    fn bad(&self, s: Step, detail: String) -> Failed {
+        Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(named(s.text)), detail })
+    }
+
+    /// The memory of a value and its bytes there, with these splits of its axes.
+    fn room(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Failed> {
+        let count = |d: &Digit| match self.loops.iter().find(|r| r.name == d.level) {
+            Some(r) => Some(r.count),
+            None => self.levels.count(d),
         };
-        let owner = owners.iter().position(|o| *o == ins.out.ty.owner).unwrap_or(owners.len());
-        if owner == owners.len() {
-            owners.push(&ins.out.ty.owner);
+        let memory = self.topology.memories.iter().position(|m| ty.memory.as_ref().map_or(m.from.is_none(), |n| *n == m.name));
+        let fits = memory.ok_or("there is no such memory".to_string()).and_then(|m| Ok((m, room(&self.topology.memories[m], ty, axes, &count)?)));
+        fits.map_err(|why| self.bad(s, format!("the bytes of {v} : {ty} cannot be counted: {why}")))
+    }
+
+    fn owner(&mut self, of: &'a [Coord]) -> usize {
+        self.owners.iter().position(|o| *o == of).unwrap_or_else(|| {
+            self.owners.push(of);
+            self.owners.len() - 1
+        })
+    }
+
+    /// A value is there from step `i` on.
+    fn make(&mut self, s: Step, i: usize, o: &'a Value) -> Result<usize, Failed> {
+        let axes: Vec<_> = o.ty.axes.iter().map(|a| (a, &a.split[..])).collect();
+        let (memory, each) = self.room(s, &o.name, &o.ty, &axes)?;
+        let owner = self.owner(&o.ty.owner);
+        self.spans.push(Span { value: &o.name, cut: false, from: i, to: i, each, memory, owner });
+        Ok(self.spans.len() - 1)
+    }
+
+    /// These values are still there at the last step so far.
+    fn keep(&mut self, all: impl IntoIterator<Item = usize>) {
+        let now = self.steps.len() - 1;
+        all.into_iter().for_each(|k| self.spans[k].to = now);
+    }
+
+    fn line(&mut self, s: Step<'a>) -> Result<(), Failed> {
+        let ins = &s.round.instr;
+        if let (Kind::Loop { rounds, carry }, Some(body)) = (ins.op.kind(), ins.bodies.first()) {
+            return self.rounds(s, rounds, carry, body);
         }
-        for v in ins.op.inputs() {
-            if let Some((k, _)) = made.get(v) {
-                spans[*k].to = i;
-            }
+        if self.steps.len() == MOST {
+            return Err(self.bad(s, format!("what the memories need cannot be counted: with all rounds of its loops, the program does more than {MOST} lines")));
         }
+        let i = self.steps.len();
+        self.steps.push(s);
+        let read: Vec<usize> = ins.op.inputs().into_iter().filter_map(|v| self.made.get(v)).map(|(k, _)| *k).collect();
+        self.keep(read);
         for x in ins.op.written_axes() {
-            let Some((_, ty)) = made.get(&x.value) else { continue };
+            let Some((_, ty)) = self.made.get(&x.value).copied() else { continue };
             let read = |a: &Axis| x.axes.iter().find(|r| r.name == a.name).map(|r| &r.split[..]);
             let axes: Vec<_> = ty.axes.iter().map(|a| (a, read(a).unwrap_or(&a.split))).collect();
             if axes.iter().any(|(a, split)| a.split != *split) {
-                let (memory, each) = room(&x.value, ty, &axes)?;
-                spans.push(Span { value: &x.value, cut: true, from: i, to: i, each, memory, owner });
+                let (memory, each) = self.room(s, &x.value, ty, &axes)?;
+                let owner = self.owner(&ins.out.ty.owner);
+                self.spans.push(Span { value: &x.value, cut: true, from: i, to: i, each, memory, owner });
             }
         }
         for o in ins.outs() {
-            let axes: Vec<_> = o.ty.axes.iter().map(|a| (a, &a.split[..])).collect();
-            let (memory, each) = room(&o.name, &o.ty, &axes)?;
-            made.insert(&o.name, (spans.len(), &o.ty));
-            spans.push(Span { value: &o.name, cut: false, from: i, to: i, each, memory, owner });
+            let k = self.make(s, i, o)?;
+            self.made.insert(&o.name, (k, &o.ty));
         }
+        Ok(())
     }
-    if let Some((k, _)) = flat.returns.as_ref().and_then(|r| made.get(r)) {
-        spans[*k].to = lines.len() - 1;
+
+    /// All rounds of the loop on the line `s`.
+    fn rounds(&mut self, s: Step<'a>, rounds: &'a Rounds, carry: &'a [Carry], body: &'a Body) -> Result<(), Failed> {
+        // what is put together out of the rounds has its place from the first line on
+        let first = self.steps.len();
+        let joined: Vec<&'a Value> = s.round.instr.outs().skip(carry.len()).collect();
+        let places = joined.iter().map(|o| self.make(s, first, o)).collect::<Result<Vec<_>, _>>()?;
+        let around: Vec<usize> = body.reads(carry).into_iter().filter_map(|v| self.made.get(v)).map(|(k, _)| *k).collect();
+
+        let texts = s.text.instr.bodies.first().map_or(&[][..], |b| &b.lines);
+        let mut at = s.line + 1;
+        let lines: Vec<Step> = in_block(s.text.binary.as_str(), texts).into_iter().map(|k| {
+            let step = Step { line: at, text: &texts[k], round: &body.lines[k] };
+            at += texts[k].instr.height();
+            step
+        }).collect();
+
+        self.loops.push(rounds);
+        let mut now: Vec<_> = carry.iter().filter_map(|c| self.made.get(&c.first).copied()).collect();
+        for _ in 0..rounds.count {
+            self.made.extend(carry.iter().map(|c| &c.name).zip(now));
+            lines.iter().try_for_each(|l| self.line(*l))?;
+            now = body.yields.iter().filter_map(|v| self.made.get(v).copied()).collect();
+            // what is yielded is read at the end of the round
+            self.keep(now.iter().map(|(k, _)| *k).collect::<Vec<_>>());
+        }
+        self.loops.pop();
+        self.keep(around.into_iter().chain(places.iter().copied()));
+        let carried = s.round.instr.outs().take(carry.len()).zip(now).map(|(o, (k, _))| (&o.name, (k, &o.ty)));
+        self.made.extend(carried.chain(joined.into_iter().zip(places).map(|(o, k)| (&o.name, (k, &o.ty)))));
+        Ok(())
     }
+}
+
+fn named(p: &Placed) -> InstrRef {
+    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
+}
+
+/// The peak of every memory that the program fills. The program has no other violations, and its first line is `first`.
+pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<Vec<Peak>, Failed> {
+    let leaf = levels.leaf.as_str();
+    // loops over layers that cannot be written out are gone through as they are
+    let flat = unroll::flat(leaf, part.program, part.returns).unwrap_or_else(|_| {
+        let all = &part.program.instrs;
+        let mut line = 0;
+        let lines = in_block(leaf, all).into_iter().map(|k| {
+            let at = Origin { line, of: &all[k] };
+            line += all[k].instr.height();
+            (at, all[k].clone())
+        });
+        Flat { lines: lines.collect(), returns: part.returns.cloned() }
+    });
+    let start = first + part.program.splits.len();
+    let mut w = Walk { topology: t, levels, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() };
+    flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
+    if let Some((k, _)) = flat.returns.as_ref().and_then(|r| w.made.get(r)).copied() {
+        w.keep([k]);
+    }
+    let Walk { steps, owners, spans, .. } = w;
 
     let mut all = vec![];
     for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
@@ -159,28 +265,27 @@ pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> 
         // the first of the memories that need most, at the first line
         let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
         for (devices, k) in sharing {
-            let (i, bytes) = highest(&here, &devices, lines.len());
+            let (i, bytes) = highest(&here, &devices, steps.len());
             if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
                 most = Some((bytes, i, devices, k));
             }
         }
-        let Some((bytes, i, devices, k)) = most.filter(|_| !lines.is_empty()) else { continue };
+        let Some((bytes, i, devices, k)) = most.filter(|_| !steps.is_empty()) else { continue };
         let held = here.iter().filter(|s| s.from <= i && i <= s.to && devices[s.owner] > 0);
         let mut values: Vec<Held> = held.map(|s| Held { value: s.value.clone(), cut: s.cut, each: s.each, devices: devices[s.owner] }).collect();
         values.sort_by_key(|h| std::cmp::Reverse(h.bytes()));
-        let (line, at) = there(i);
         let of = if alike { vec![] } else { coords(levels, &memory.of, k) };
-        all.push(Peak { memory: memory.name.clone(), size: memory.bytes(), bytes, line, at, round: named(i, &lines[i].instr.id), of, values });
+        all.push(Peak { memory: memory.name.clone(), size: memory.bytes(), bytes, line: start + steps[i].line, at: named(steps[i].text), round: named(steps[i].round), of, values });
     }
     Ok(all)
 }
 
 /// The bytes that one device needs for the cells that these splits of the axes leave to it.
-fn room(m: &MemoryLine, ty: &Type, axes: &[(&Axis, &[Digit])], levels: &Levels) -> Result<u64, String> {
+fn room(m: &MemoryLine, ty: &Type, axes: &[(&Axis, &[Digit])], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<u64, String> {
     let mut piece = Piece { axes: vec![], elem: &ty.elem };
     for (a, split) in axes {
         let cells = a.size.most().ok_or_else(|| format!("axis {} has no size, or too large a one", a.name))?;
-        let parts = levels.product(*split).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
+        let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
         piece.axes.push((&a.name, cells.div_ceil(parts) as u64));
     }
     m.kind.room(m, &piece).map_err(|e| e.to_string())
@@ -299,12 +404,83 @@ program
         r.violations.into_iter().map(|v| v.detail).collect()
     }
 
+    /// The names in the body are the same in every round, so there is no text without the loops.
     #[test]
-    fn a_loop_that_cannot_be_written_out() {
-        let r = checked("  core:ld1: load x ← ext → x : {h:4} f32 ^\n  core:lp1: loop l:2 carry a=x → y : {h:4} f32 ^  after(core:ld1)\n    core:e1: silu a[h] → b@l : {h:4} f32 ^\n    yield b@l\n  return y\n");
-        let [f] = &r.violations[..] else { panic!("{:?}", r.violations) };
-        assert_eq!((f.rule, f.line, r.peaks.len()), (Rule::ME4, 9, 0));
-        assert!(f.detail.starts_with("what the memories need cannot be counted: without loops, several instructions would have the name core:e1;"), "{}", f.detail);
+    fn loops_that_cannot_be_written_out() {
+        let program = "  core:ld1: load x ← ext → x : {h:64} f32 ^
+  core:lp1: loop l:2 carry a=x → y : {h:64} f32 ^  after(core:ld1)
+    core:lp2: loop m:3 carry b=a → c : {h:64} f32 ^
+      core:e1: silu b[h] → d : {h:64} f32 ^
+      core:e2: silu d[h] → e : {h:64} f32 ^  after(core:e1)
+      yield e
+    core:e3: add a[h], c[h] → f : {h:64} f32 ^  after(core:lp2)
+    yield f
+  return y
+";
+        let r = checked(program);
+        assert_eq!(r.violations, []);
+        // a stays for e3, and in the first round b is the same value: with d and e that is 3, first at e2
+        let dram = &r.peaks[0];
+        assert_eq!((dram.bytes, dram.line, dram.at.to_string()), (3 * 1024, 14, "core:e2".to_string()));
+    }
+
+    /// The names of a loop over pieces are those of the text, also inside of a loop over layers, whose number the first round has.
+    #[test]
+    fn the_line_of_a_piece() {
+        let program = "  core:ld1: load x ← ext → x : {h:64} f32 ^
+  core:lp1: loop l:2 carry a=x → y : {h:64} f32 ^  after(core:ld1)
+    core:lp2@l: loop i:2 → b@l : {h:64} f32 ^
+      core:cp1@l: copy a[h/i] → p : {h:64/i} f32 ^core ^chip in l2
+      core:cp2: copy p[h/i] → q : {h:64/i} f32 ^core ^chip  after(core:cp1@l)
+      yield q
+    yield b@l
+  return y
+";
+        let r = checked(program);
+        assert_eq!(r.violations, []);
+        let l2 = &r.peaks[1];
+        assert_eq!((l2.bytes, l2.line, l2.at.to_string(), l2.round.to_string()), (256, 13, "core:cp1@l".to_string(), "core:cp1@0".to_string()));
+        assert_eq!((r.peaks[0].bytes, r.peaks[0].line), (2560, 13));
+    }
+
+    /// A line after a loop, in a body and in the program, and a second loop with the name of the first and other rounds.
+    #[test]
+    fn lines_after_a_loop() {
+        let program = "  core:ld1: load x ← ext → x : {h:64} f32 ^
+  core:lp1: loop i:2 → y : {h:64} f32 ^  after(core:ld1)
+    core:lp2: loop j:2 → p : {h:64/i} f32 ^core ^chip
+      core:e1: silu x[h/(i·j)] → q : {h:64/(i·j)} f32 ^core ^chip
+      yield q
+    core:cp1: copy p[h/i] → r : {h:64/i} f32 ^core ^chip in l2  after(core:lp2)
+    core:cp2: copy r[h/i] → s : {h:64/i} f32 ^core ^chip  after(core:cp1)
+    yield s
+  core:lp3: loop i:4 → z : {h:64} f32 ^  after(core:lp1)
+    core:cp3: copy y[h/i] → t : {h:64/i} f32 ^core ^chip in l2
+    core:cp4: copy t[h/i] → u : {h:64/i} f32 ^core ^chip in l1  after(core:cp3)
+    core:cp5: copy u[h/i] → w : {h:64/i} f32 ^core ^chip in l2  after(core:cp4)
+    core:cp6: copy w[h/i] → v : {h:64/i} f32 ^core ^chip  after(core:cp5)
+    yield v
+  return z
+";
+        let r = checked(program);
+        assert_eq!(r.violations, []);
+        assert_eq!(r.peaks.iter().map(|p| (p.bytes, p.line, p.at.to_string())).skip(1).collect::<Vec<_>>(), [(256, 15, "core:cp1".to_string()), (100, 20, "core:cp4".to_string())]);
+        // the same where the layers cannot be written out, because b is made in every round
+        let layers = "  core:ld1: load x ← ext → x : {h:64} f32 ^
+  core:lp1: loop l:2 carry a=x → y : {h:64} f32 ^  after(core:ld1)
+    core:e1: silu a[h] → b : {h:64} f32 ^
+    yield b
+  core:cp1: copy y[h] → z : {h:64} f32 ^ in l2  after(core:lp1)
+  return x
+";
+        assert_eq!(checked(layers).peaks[1].line, 14);
+    }
+
+    #[test_case(999_999, None; "as many as are counted")]
+    #[test_case(1_000_000, Some("what the memories need cannot be counted: with all rounds of its loops, the program does more than 1000000 lines"); "one more")]
+    fn many_rounds(rounds: usize, why: Option<&str>) {
+        let r = checked(&format!("  core:ld1: load x ← ext → x : {{h:4}} f32 ^\n  core:lp1: loop l:{rounds} carry a=x → y : {{h:4}} f32 ^  after(core:ld1)\n    core:e1: silu a[h] → b : {{h:4}} f32 ^\n    yield b\n  return y\n"));
+        assert_eq!(r.violations.iter().map(|v| (v.line, v.detail.as_str())).collect::<Vec<_>>(), why.map(|w| (12, w)).into_iter().collect::<Vec<_>>());
     }
 
     /// The memory is named that needs most, and the first one of several. Only what it has is listed.
