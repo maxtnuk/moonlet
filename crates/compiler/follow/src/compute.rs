@@ -11,6 +11,7 @@ use crate::linear::{Linear, Numbers, Reader};
 use crate::made::Cells;
 use crate::norm;
 use crate::number::Compared;
+use crate::point::Other;
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use crate::rotate;
 use crate::rows;
@@ -26,6 +27,8 @@ pub(crate) struct Lost {
     pub(crate) sure: bool,
     /// Whether this was already said.
     pub(crate) told: bool,
+    /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
+    pub(crate) way: bool,
 }
 
 /// What a tensor is: a piece of each of these, which are the same up to the names of the axes.
@@ -70,6 +73,8 @@ pub(crate) enum Step {
     Constant(f64),
     /// Made without any input, and nothing that the system has.
     Made(Cells),
+    /// Something else, or a value of the system written in another way.
+    Other(Other),
 }
 
 impl Step {
@@ -80,9 +85,10 @@ impl Step {
             Step::Rows(r) => r.what().into(),
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
-        Lost { why, place: place.into(), sure: false, told: false }
+        Lost { why, place: place.into(), sure: false, told: false, way: false }
     }
 }
 
@@ -94,6 +100,7 @@ pub(crate) fn only_shapes(op: &str) -> bool {
 pub(crate) struct Computer<'a> {
     pub(crate) program: &'a Program,
     pub(crate) call: &'a Call,
+    pub(crate) rank: usize,
     /// What is known of a tensor.
     pub(crate) get: &'a dyn Fn(&Tensor) -> Known,
     /// What a tensor is that is only a step on the way to a value.
@@ -108,7 +115,7 @@ pub(crate) enum Made {
 
 impl Computer<'_> {
     pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
-        Lost { why: why.into(), place: self.call.place.clone(), sure, told: false }
+        Lost { why: why.into(), place: self.call.place.clone(), sure, told: false, way: false }
     }
 
     fn unknown(&self, what: &str) -> Lost {
@@ -145,6 +152,12 @@ impl Computer<'_> {
             && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
         {
             return vec![Made::Step(step)];
+        }
+        if let ([out], [Err(why)]) = (outs, &values[..])
+            && (!why.sure || why.way)
+            && let Some(other) = self.other(out, why)
+        {
+            return vec![Made::Step(Step::Other(other))];
         }
         values.into_iter().map(Made::Value).collect()
     }
@@ -686,9 +699,12 @@ impl Computer<'_> {
         let turned = |p: &&Piece| rotate::rotates(self, p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
         // numbers can be put together in another order: (x ⊙ cos) ⊙ 2 and x ⊙ (cos ⊙ 2)
         let made = reads.iter().any(|p| self.program.tables.cells(p).is_some());
-        let part = part || made || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
+        // a rank can compute a sum in two steps
+        let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
+        let part = part || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
         let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
-        self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
+        let way = !self.program.whole.all().iter().any(|e| near(&e));
+        Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }
     }
 }
 

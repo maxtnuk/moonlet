@@ -14,6 +14,7 @@ use crate::compute::{elem, is_whole, Computer, Step};
 use crate::ir::{full, Program};
 use crate::log::{Arg, Tensor};
 use crate::piece::{Digit, Piece};
+use crate::point::NEAR;
 use moonlet_same::{Expr, Id};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -77,6 +78,11 @@ impl Cells {
     /// The number, if it is only one.
     pub(crate) fn number(&self) -> Option<f64> {
         if let ([], [(n, _)]) = (&self.shape[..], &self.cells[..]) { Some(*n) } else { None }
+    }
+
+    /// The last cell, if it is known well enough to say that another number is another one.
+    pub(crate) fn last(&self) -> Option<f64> {
+        self.cells.last().filter(|(v, e)| *e <= NEAR / 2.0 * v.abs()).map(|c| c.0)
     }
 
     fn is_known(&self, whole: bool) -> bool {
@@ -184,6 +190,18 @@ impl Tables {
         if p.sums.is_empty() { self.values.get(&p.of)?.piece(p, &p.shape()) } else { None }
     }
 
+    /// The last cell of a value. It stays the last one in every view.
+    pub(crate) fn last(&self, id: Id) -> Option<f64> {
+        self.values.get(&id)?.cells.last()
+    }
+
+    /// The last cell of the other half, if `half` says which half it is.
+    pub(crate) fn last_but(&self, id: Id, half: &Digit) -> Option<f64> {
+        let t = self.values.get(&id)?;
+        let last: Vec<usize> = t.axes.iter().map(|(a, n)| n - 1 - if *a == half.axis { half.inner } else { 0 }).collect();
+        Some(t.cells.at(&last).0)
+    }
+
     /// Every value that has these cells.
     pub(crate) fn find(&self, program: &Program, cells: &Cells, elem: &str) -> Vec<Piece> {
         let mut found = vec![];
@@ -267,7 +285,7 @@ fn both(op: &str, digit: f64, shape: &[usize], x: &Cells, y: &Cells) -> Option<C
 
 impl Computer<'_> {
     /// The cells of a tensor that no input is in.
-    fn cells(&self, t: &Tensor) -> Option<Cells> {
+    pub(crate) fn cells(&self, t: &Tensor) -> Option<Cells> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
             Some(Step::Constant(n)) => Cells::new(&t.shape, |_| (n, 0.0)),
@@ -517,11 +535,12 @@ program
     #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "sub(self=%1, other=2, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "another start that is taken off")]
     #[test_case(&["arange(start=5, end=-1, step=-1, dtype=none) -> %1:float32[6]", "rsub(self=%1, other=5, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "steps back")]
     #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "add(self=%1, other=3, alpha=1) -> %2:float32[3]", "stack(tensors=[%1, %2], dim=0) -> %9:float32[2,3]"] => "matches"; "rows that are stacked")]
-    #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "add(self=%1, other=3, alpha=1) -> %2:float32[3]", "stack(tensors=[%2, %1], dim=0) -> %9:float32[2,3]"] => "unclear"; "rows that are stacked in another order")]
+    #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "add(self=%1, other=3, alpha=1) -> %2:float32[3]", "stack(tensors=[%2, %1], dim=0) -> %9:float32[2,3]"] => "different"; "rows that are stacked in another order")]
     #[test_case(&["arange(end=12, dtype=none) -> %1:float32[12]", "slice(self=%1, dim=0, start=0, end=12, step=2) -> %2:float32[6]", "div(self=%2, other=2) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "every second one")]
     #[test_case(&[FLOATS, "add(self=%1, other=100000000.0, alpha=1) -> %2:float32[6]", "sub(self=%2, other=100000000.0, alpha=1) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "digits that are lost")]
+    #[test_case(&[FLOATS, "add(self=%1, other=100000000.0, alpha=1) -> %2:float32[6]", "sub(self=%2, other=100000003.0, alpha=1) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "other numbers with digits that are lost")]
     #[test_case(&[FLOATS, "mul(self=%1, other=0.1) -> %2:float32[6]", "ge(self=%2, other=0.3) -> %3:bool[6]", "where(condition=%3, self=%1, other=%1) -> %4:float32[6]", "view(self=%4, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "a comparison that rounding decides")]
-    #[test_case(&[FLOATS, "exp(self=%1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "other numbers")]
+    #[test_case(&[FLOATS, "exp(self=%1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "different"; "other numbers")]
     #[test_case(&["arange(end=262145, dtype=none) -> %1:float32[262145]", "slice(self=%1, dim=0, start=0, end=6, step=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "a tensor that is too large")]
     #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "arange(end=2, dtype=none) -> %2:float32[2]", "mul(self=%2, other=3) -> %3:float32[2]", "unsqueeze(self=%3, dim=1) -> %4:float32[2,1]", "add(self=%4, other=%1, alpha=1) -> %9:float32[2,3]"] => "matches"; "numbers of rows and of columns")]
     fn numbers(lines: &[&str]) -> &'static str {

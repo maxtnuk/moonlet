@@ -60,11 +60,13 @@ What is understood, of the operations that PyTorch does:
 | `position`, and what is computed from nothing else | numbers that the program makes without an input: `torch.arange`, `full`, `10000 ** -(k / 4)`, `cos`, `outer`, `cat`, `triu`, … |
 | `causal_inf` | such numbers in `s + torch.full((n, n), -math.inf).triu(1)`, `s.masked_fill(hidden, -math.inf)`, `torch.where(seen, s, -math.inf)`, `is_causal=True` or an `attn_mask` |
 
-A wrong number is a mistake for sure only where nothing can change it any more: in a `softmax`, in an exchange, or in the result. Before a product it is `unclear`, because a factor can still come after it.
+A wrong number is a mistake for sure only where nothing can change it any more: in a `softmax`, in an exchange, or in the result. Before a product nothing is said yet, because a factor can still come after it.
+
+So a tensor that is no value of the system is still followed. Every input gets a few random numbers, and both sides are computed with them. Where a `softmax`, a `silu` or the result reads other numbers than anywhere in the system, no other way to write the formula makes the run right, and it is `different`. Equal numbers prove nothing: `x @ (m ⊙ w).T` for `(x ⊙ w) @ m.T` is `unclear`. These numbers do not show which cells a mask hides, the order of cells, and angles that only differ in where they are used.
 
 Numbers that are made without an input are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. A table or a mask that the system does not have is `unclear`.
 
-A step of an `rmsnorm` that is used for something else, attention with another mask, a factor in another place than in the system, an entry that is taken after a product and not before it, and a number in the text of the program where the system loads one are `unclear`.
+A step of an `rmsnorm` that is used for something else, attention with another mask, an entry that is taken after a product and not before it, and a number in the text of the program where the system loads one are `unclear`.
 
 Not seen: cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
 
