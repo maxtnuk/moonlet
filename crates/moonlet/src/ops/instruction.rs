@@ -71,8 +71,8 @@ pub enum Kind<'a> {
 
 /// What only instructions answer that every device computes by itself.
 pub trait Local: Send + Sync {
-    /// What becomes of an axis of an operand (counted from 0). There is no default: forgetting that an axis is summed would hide
-    /// wrong padding values (PD4).
+    /// What becomes of an axis of an operand (counted from 0). There is no default. The compiler asks it which padded axes
+    /// are summed, and whether their padded cells are still 0 there.
     fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate;
 }
 

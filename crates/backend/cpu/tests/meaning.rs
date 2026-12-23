@@ -7,9 +7,9 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet::verify::{transfer, verify_system, Expected, State, Stored};
-use moonlet::{Axis, Coord, Digit, Instr, Op, Size, System, Type};
+use moonlet::{Axis, Coord, Digit, Instr, Op, System, Type};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{block, fill_value, random, whole_shape, Backend, Compute, Tensor};
+use moonlet_runtime::{block, random, whole_shape, Backend, Compute, Tensor};
 use moonlet_split::{DeviceProgram, Machine};
 use std::collections::{BTreeMap, BTreeSet};
 use test_case::test_case;
@@ -75,7 +75,7 @@ struct Drawn {
     name: &'static str,
     size: usize,
     split: Vec<&'static str>,
-    padded: Option<(usize, u8)>,
+    padded: Option<usize>,
 }
 
 fn overlap(a: &str, b: &str) -> bool {
@@ -117,11 +117,11 @@ impl Drawn {
         let pieces: usize = self.split.iter().map(|s| count(s, place)).product();
         // an axis that is whole can have the padding for a line that cuts it
         let pieces = if pieces == 1 && d.one_in(6) { 2 } else { pieces };
-        self.padded = (!self.size.is_multiple_of(pieces)).then(|| (self.size.next_multiple_of(pieces), u8::from(d.one_in(8))));
+        self.padded = (!self.size.is_multiple_of(pieces)).then(|| self.size.next_multiple_of(pieces));
     }
 
     fn text(&self) -> String {
-        let padded = self.padded.map(|(to, fill)| format!("▹{to}{{{fill}}}")).unwrap_or_default();
+        let padded = self.padded.map(|to| format!("▹{to}{{0}}")).unwrap_or_default();
         format!("{}:{}{padded}{}", self.name, self.size, cut(&self.split))
     }
 }
@@ -222,7 +222,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             format!(" {one}→p:{first},q:{}", axis.size.div_ceil(first))
         }
         "flatten" => format!(" {}→{}", inputs[0].iter().map(|a| a.name).collect::<Vec<_>>().join(","), d.of(&["z", "z", "z", "a"])),
-        "pad" => format!(" axis={one} {}→{} value={}", axis.size, axis.size.next_multiple_of([2, 4, 3, 6][d.below(4)]), u8::from(d.one_in(6))),
+        "pad" => format!(" axis={one} {}→{} value=0", axis.size, axis.size.next_multiple_of([2, 4, 3, 6][d.below(4)])),
         "all_reduce" | "switch_reduce" => format!(" group={} op=sum", d.of(&["chip", "chip", "node"])),
         "all_gather" => {
             let level = d.of(&["chip", "chip", "node"]);
@@ -314,17 +314,12 @@ fn result(d: &mut Draw, place: &Place, op: &Op, inputs: &[&Type], machine: &Mach
     if d.one_in(4) && !s.axes.is_empty() {
         let k = d.below(s.axes.len());
         let other = digit(d.of(place.digits));
-        match d.below(6) {
+        match d.below(5) {
             0 => s.owner.push(Coord { digit: other, index: d.below(2) }),
             1 => s.axes[k].split = vec![other],
             2 => s.axes[k].split.clear(),
             3 => drop(s.partial.pop()),
-            4 => drop(s.owner.pop()),
-            _ => {
-                if let Size::Padded { value, .. } = &mut s.axes[k].size {
-                    *value = 1 - *value;
-                }
-            }
+            _ => drop(s.owner.pop()),
         }
     }
     // only another memory is a reason to copy
@@ -383,14 +378,14 @@ fn sum<'a>(mut all: impl Iterator<Item = &'a Tensor>) -> Tensor {
     y
 }
 
-/// A whole value of the type, whose padded cells are what it says.
+/// A whole value of the type, whose padded cells are 0.
 fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     let actual: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().unwrap()).collect();
     let mut x = random(&actual, seed);
     if ty.elem.dtype.precision() == Precision::Whole {
         x.data_mut().iter_mut().for_each(|v| *v = ((*v + 1.0) / 2.0 * rows as f64).floor().min(rows as f64 - 1.0));
     }
-    let mut y = Tensor::full(whole_shape(ty).unwrap(), fill_value(ty).unwrap());
+    let mut y = Tensor::full(whole_shape(ty).unwrap(), 0.0);
     y.put(&vec![0; actual.len()], &x);
     y
 }
@@ -399,13 +394,12 @@ fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
 fn pieces(m: &Machine, ty: &Type, whole: &Tensor, seed: u64) -> Vec<Option<Tensor>> {
     let partial = State::of(ty).partial;
     let parts = m.pieces(&partial).unwrap();
-    let fill = fill_value(ty).unwrap();
     let mut shares: Vec<Tensor> = (1..parts).map(|k| value(ty, seed + k as u64, 1)).collect();
     let mut last = whole.clone();
     shares.iter().for_each(|s| last.data_mut().iter_mut().zip(s.data()).for_each(|(a, b)| *a -= b));
-    // the padded cells of every part are what the type says too
+    // the padded cells of every part are 0 too
     let cells: Vec<_> = ty.axes.iter().map(|a| 0..a.size.actual().unwrap()).collect();
-    let mut padded = Tensor::full(whole.shape().to_vec(), fill);
+    let mut padded = Tensor::full(whole.shape().to_vec(), 0.0);
     padded.put(&vec![0; cells.len()], &last.block(&cells));
     shares.push(padded);
     let of = |d| Some(shares[m.piece(&partial, d).unwrap()].block(&block(m, ty, d).unwrap()));
@@ -473,9 +467,6 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         return None;
     }
     let shown = format!("{} ({}) → {out}", op, line.inputs.join(", "));
-    if types.iter().copied().chain([&out]).any(|t| fill_value(t).is_err()) {
-        return Some((shown, Found::Refused("padding with another value than 0 beside 0".to_string())));
-    }
     let p = device_program(place, &text);
     let whole: Vec<Tensor> = types.iter().enumerate().map(|(k, t)| {
         let rows = types[0].axes.iter().find(|a| a.name.as_str() == "v").and_then(|a| a.size.actual()).unwrap_or(4);
@@ -504,14 +495,13 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         Err(found) => return Some((shown, found)),
     };
     let partial = State::of(&out).partial;
-    let fill = fill_value(&out).unwrap();
     for (device, piece) in made.iter().enumerate().filter_map(|(d, x)| Some((d, x.as_ref()?))) {
         let cells = block(&p.machine, &out, device).unwrap();
         let mut rest = piece.clone();
         let own = actual(piece, &out, &cells);
-        rest.put(&vec![0; cells.len()], &Tensor::full(own.shape().to_vec(), fill));
-        if rest.data().iter().any(|v| *v != fill) {
-            return Some((shown, Found::Wrong(format!("the padded cells on device {device} are not {fill}"))));
+        rest.put(&vec![0; cells.len()], &Tensor::full(own.shape().to_vec(), 0.0));
+        if rest.data().iter().any(|v| *v != 0.0) {
+            return Some((shown, Found::Wrong(format!("the padded cells on device {device} are not 0"))));
         }
         let parts: Vec<Tensor> = p.machine.group(&partial, device).unwrap().iter().map(|d| actual(made[*d].as_ref().unwrap(), &out, &cells)).collect();
         let (got, want) = (sum(parts.iter()), actual(&want.block(&cells), &out, &cells));
@@ -526,14 +516,12 @@ fn system(text: &str) -> System {
     System::parse("test", text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
-/// The name of a gap in the rules: a line that is accepted and has no meaning. Empty for what only this backend does not do. An error
-/// for what is not known here.
+/// The name of a gap in the rules: a line that is accepted and has no meaning. An error for what is
+/// not known here.
 fn gap(name: &str, found: &Found) -> Result<&'static str, String> {
     match (name, found) {
-        (_, Found::Refused(why)) if why.contains("another value than 0") => Ok(""),
         ("lookup", Found::Refused(why)) if why.contains("is also one of the ids") => Ok("the axis that is looked up is in the ids too"),
         ("lookup", Found::Refused(why)) if why.contains("the pieces do not fit together") => Ok("other pieces of an axis that both have"),
-        ("all_reduce" | "switch_reduce", Found::Wrong(why)) if why.starts_with("the padded cells") => Ok("a sum of padding that is not 0"),
         _ => Err(format!("{found:?}")),
     }
 }
@@ -557,8 +545,8 @@ fn gap(name: &str, found: &Found) -> Result<&'static str, String> {
 #[test_case("rmsnorm_apply" => ""; "rmsnorm_apply")]
 #[test_case("pad" => ""; "pad")]
 #[test_case("trim" => ""; "trim")]
-#[test_case("all_reduce" => "a sum of padding that is not 0"; "all_reduce")]
-#[test_case("switch_reduce" => "a sum of padding that is not 0"; "switch_reduce")]
+#[test_case("all_reduce" => ""; "all_reduce")]
+#[test_case("switch_reduce" => ""; "switch_reduce")]
 #[test_case("all_gather" => ""; "all_gather")]
 #[test_case("send" => ""; "send")]
 fn what_is_accepted_has_a_meaning(name: &str) -> String {
@@ -571,6 +559,5 @@ fn what_is_accepted_has_a_meaning(name: &str) -> String {
         }
     }
     assert!(right > LINES / 100, "only {right} lines were accepted and computed");
-    gaps.remove("");
     gaps.into_iter().collect::<Vec<_>>().join(", ")
 }

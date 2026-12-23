@@ -109,9 +109,9 @@ impl AxisInfo {
         match (self.size, padded) {
             (None, _) => Size::Unknown,
             (Some(max), None) if self.bounded => Size::UpTo(max),
-            (Some(max), Some(parts)) if self.bounded => Size::PaddedUpTo { max, parts, value: 0 },
+            (Some(max), Some(parts)) if self.bounded => Size::PaddedUpTo { max, parts },
             (Some(n), None) => Size::Exact(n),
-            (Some(actual), Some(to)) => Size::Padded { actual, to, value: 0 },
+            (Some(actual), Some(to)) => Size::Padded { actual, to },
         }
     }
 }

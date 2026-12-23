@@ -195,14 +195,14 @@ fn regrouped(c: &Op, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], ru
     // sizes that are not known stay so
     let sizes: Vec<Option<usize>> = to.iter().map(|t| t.1.or(actual)).collect();
     let mut new: Vec<Axis> = to.iter().zip(&sizes).map(|(t, n)| Axis { name: t.0.clone(), size: n.map_or(Size::Unknown, Size::Exact), split: vec![] }).collect();
-    if let (Size::Padded { value, .. }, Some(cells)) = (read[first].size, cells) {
+    if let (Size::Padded { .. }, Some(cells)) = (read[first].size, cells) {
         let k = carrier(&sizes);
         let one = product(sizes[k + 1..].iter().copied())?;
         if cells % one != 0 {
             t.bad(rule, format!("the pieces of {old} do not hold whole cells of {}, which are {one} cells of {} each", new[k].name, old.name));
             return None;
         }
-        new[k].size = Size::Padded { actual: sizes[k]?, to: cells / one, value };
+        new[k].size = Size::Padded { actual: sizes[k]?, to: cells / one };
     }
     new[0].split = read.iter().flat_map(|a| a.split.clone()).collect();
     Some(new)

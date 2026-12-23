@@ -1,6 +1,6 @@
 //! The interface for kinds of devices.
 
-use crate::place::{actual, block, cells, fill_value, Block};
+use crate::place::{actual, block, cells, Block};
 use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{DType, Instr, InstrRef, Op, Operand, Type, Value, ValueName};
@@ -142,7 +142,7 @@ impl<'a> Compute<'a> {
         Ok(actual(ty, &self.block(ty)?))
     }
 
-    /// Writes into the padded cells of all results what their types say, normally 0. Most kernels end with this, so it gives the
+    /// Writes into the padded cells of all results 0. Most kernels end with this, so it gives the
     /// same kind of error as they do.
     pub fn fill_padding(&self, mut made: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         for (x, ty) in made.iter_mut().zip([self.out].into_iter().chain(self.more.iter().copied())) {
@@ -151,7 +151,7 @@ impl<'a> Compute<'a> {
                 return Err(Error::ResultShape { found: x.shape().to_vec(), expected: shape, ty: ty.clone().into() }.into());
             }
             if cells.iter().zip(&shape).any(|(r, n)| r.len() < *n) {
-                let mut filled = Tensor::full(shape.clone(), fill_value(ty)?);
+                let mut filled = Tensor::full(shape.clone(), 0.0);
                 filled.put(&vec![0; shape.len()], &x.block(&cells));
                 *x = filled;
             }

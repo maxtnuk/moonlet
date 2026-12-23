@@ -119,9 +119,9 @@ fn pieces_of_every_device() {
             let pieces: usize = axis.split.iter().map(count).product();
             let full = match axis.size {
                 Size::Exact(n) => n,
-                Size::Padded { actual, to, value } => {
+                Size::Padded { actual, to } => {
                     padded += 1;
-                    assert_eq!((actual, value), (*size, 0));
+                    assert_eq!(actual, *size);
                     assert!(to > actual && to - actual < pieces, "{place}");
                     to
                 }

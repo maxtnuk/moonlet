@@ -25,8 +25,8 @@ value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.t
 layer      = number, or the name of a loop (1.7)            e.g. 3, l
 type       = "{" [axis (", " axis)*] "}" " " element tail [" in " memory]        the memory that it is in (3.10), e.g. in scratch
 element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
-axis       = name [":" size ["▹" padded "{" fill "}"]] ["/" split]
-           | name ":.." bound ["▹×" parts "{" fill "}"] ["/" split]        an upper bound (1.6), e.g. tok:..4096▹×8{0}/chip
+axis       = name [":" size ["▹" padded "{0}"]] ["/" split]
+           | name ":.." bound ["▹×" parts "{0}"] ["/" split]        an upper bound (1.6), e.g. tok:..4096▹×8{0}/chip
 split      = digit  or  "(" digit ("·" digit)+ ")"          most significant digit first
 digit      = level  or  level "⟨" number "⟩"                e.g. node, chip⟨4⟩
 tail       = [" ^" or (" +" digit or " ^" digit)+] (" @" digit ":" number)*
@@ -46,7 +46,7 @@ The core instructions:
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
-| leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
+| leaf | `pad X axis=<axis> <actual>→<padded> value=0`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
 | link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
@@ -219,7 +219,7 @@ program
 - **Element types.** A result can have one, as the numbers of `top_k` above: `{*, k} i32`. It is one whose values can be added. A result without one follows the rule for all instructions that compute (3.8). If all results have one, the operands need not have the same.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
-- **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
+- **Padding of an axis that is kept** stays in the type. Every backend must leave 0 in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
 - **The order of the axes** of a result is not that of the definition, but that of OP2 (3.3); a new axis is in the place of the old one.
 - **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
 - **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send`, `move` and `loop` are the structure of a program, and there are no others like them.
@@ -307,7 +307,7 @@ With `+a ^b`, devices that differ only in b hold the **same part** of the sum. I
 
 The size of the piece on one device = padded size (or actual size, if not padded) ÷ the product of the counts of the digits in the split. The number of the piece is the mixed-radix number in the order written: with `/(node·chip)`, device (n, c) holds piece n·C + c; with `/(chip·node)`, piece c·N + n. Where the digits `chip⟨4⟩` and `chip⟨2⟩` sit inside the device number is stated by the line of 1.3 (see 6.7).
 
-Padding `ffn:16▹18{0}` means that the axis has 16 actual cells, extended to 18 with cells that hold 0.
+Padding `ffn:16▹18{0}` means that the axis has 16 actual cells, extended to 18 with cells that hold 0. Padded cells are always 0 (PD3).
 
 ## 3. Rules
 
@@ -330,7 +330,6 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | N3 | The padded size is larger than the actual size. With an upper bound: `▹×k` has a k of at least 2 | T |
 | N4 | A digit that splits an axis or is a partial sum is not marked `^` | T |
 | N5 | Every replicated digit is marked `^d` (or a single `^` if all are) | U (6.1) |
-| N6 | The fill `{v}` of a padded axis is the one of the value read | T |
 
 ### 3.2 Operands
 
@@ -389,8 +388,8 @@ The definition cannot say four things: PM3 and SL1; that `matmul`, `mul` and `ad
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
-| pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m{v}`, or `..n▹×k{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
-| pad value | value = the `{v}` in the type = 0, the identity of the sum | — | PD3 PD4 | T |
+| pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m{0}`, or `..n▹×k{0}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
+| padding, in every type and in `value=` | 0, the identity of the sum | — | PD3 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
 
 A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`.
@@ -410,7 +409,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | rmsnorm_apply over=a n= eps=e | x / √(ss / n + e) |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
 | convert | x |
-| rename, pad, trim | x; what `pad` adds is its `value` |
+| rename, pad, trim | x; what `pad` adds is 0 |
 | unflatten a→b:m,c:n and flatten b,c→a | x. The first axis of the several counts most: cell i of a is cell i div n of b and i mod n of c |
 | select axis=a index=k | x at entry k of a. Every second entry of a is `unflatten` into b:n,c:2 and then `select axis=c index=0` |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
@@ -420,7 +419,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 
-PD4 asks for 0 because padded cells either enter a sum or are thrown away. Whether cells that are thrown away (`trim`, table lookup) must be 0 too is undecided (6.5).
+PD3 asks for 0 everywhere because it is the only number that a sum keeps. `all_reduce` adds the padded cells of all parts, and 1 on each of two devices would become 2 (6.5). So an element type without a 0 cannot have padding: `moonlet run` refuses it before it starts.
 
 ### 3.4 Communication instructions
 
@@ -492,7 +491,7 @@ The other rules apply to each program, with its own levels and devices. In a nam
 
 The F8 of a `move` is about the sender: the instruction that makes the value must be named in `after`, or be an ancestor of one that is.
 
-**Refused because it is not supported yet**, always with a violation and never silently: a `move` from a program on several devices (MV1), communication between devices of an added kind (MV5), `return` in several programs (RT3), `split` lines in a named program (SP1), a value with padding other than 0 that goes to another program (PD4), and devices in groups that an overridden `level` line or an `insert` without a link makes (GR2). There is no way to write that a program runs repeatedly, or that two programs overlap in time.
+**Refused because it is not supported yet**, always with a violation and never silently: a `move` from a program on several devices (MV1), communication between devices of an added kind (MV5), `return` in several programs (RT3), `split` lines in a named program (SP1), and devices in groups that an overridden `level` line or an `insert` without a link makes (GR2). There is no way to write that a program runs repeatedly, or that two programs overlap in time.
 
 ### 3.8 Element types
 
@@ -553,7 +552,7 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 | LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
 | LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
 
-**Refused because it is not known:** padding other than 0 that goes into a loop or out of one, because the axis may be summed there (PD4), and a value between two stages of a sum that a loop carries (AR4).
+**Refused because it is not known:** a value between two stages of a sum that a loop carries (AR4).
 
 **What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. A loop that goes through pieces cannot be written out so, and is refused; `SystemFile::unroll_layers` leaves it as it is and writes out the loops around it. This is what `moonlet split` does: such a loop is one instruction of a device program, with its body. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
 
@@ -637,13 +636,13 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 
 ## 6. Open questions
 
-Except for 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
+Except for 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
 2. **Final values.** May the returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
-5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. A sample of PD3 in `padding.rs` does this.
+5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). A text that says another number cannot be read.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
@@ -661,10 +660,10 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | What | Content |
 |---|---|
 | `corpus/valid/`, `corpus/valid.tsv` | 22 programs without mistakes; they cover all 22 core instructions |
-| `mistakes/` | 105 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
-| `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
+| `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
-| `mistakes/loops.rs` | 36 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
+| `mistakes/loops.rs` | 35 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
 | `corpus/loops/` | 2 files with loops (1.7), without mistakes |
 | `mistakes/memory.rs` | 21 more, made from the files of `corpus/memory/`: at least one for each rule of 3.10 |
 | `corpus/memory/` | 2 files with values in several memories (3.10), without mistakes |

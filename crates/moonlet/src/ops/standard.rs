@@ -69,7 +69,7 @@ pub(super) fn all() -> Vec<OpDef> {
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
-        elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
+        elems(bare(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim).with_fate(trimmed), Elems::Kept),
     ];
     let by_axis_rules = BY_AXIS_RULES.lines().map(|l| with_the_rest(read(l.strip_prefix("op ").expect("a line of standard.ops begins with op"))));
@@ -159,10 +159,10 @@ fn looked_up(c: &Op, operand: usize, axis: &Name) -> Fate {
 }
 
 fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let (axis, value) = (c.axis("axis").ok()?, c.number("value").ok()?);
+    let axis = c.axis("axis").ok()?;
     let (before, after) = match *c.attr("").ok()? {
-        Attr::Resize { from, to } => (Size::Exact(from), Size::Padded { actual: from, to, value }),
-        Attr::ResizeUpTo { max, parts } => (Size::UpTo(max), Size::PaddedUpTo { max, parts, value }),
+        Attr::Resize { from, to } => (Size::Exact(from), Size::Padded { actual: from, to }),
+        Attr::ResizeUpTo { max, parts } => (Size::UpTo(max), Size::PaddedUpTo { max, parts }),
         _ => return None,
     };
     let mut s = State::of(made[0]);

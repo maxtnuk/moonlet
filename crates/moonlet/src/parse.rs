@@ -192,6 +192,15 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
 }
 
+/// What is in padded cells.
+fn zero(i: &mut &str) -> Res<()> {
+    let at = *i;
+    match num::<u64>(i)? {
+        0 => Ok(()),
+        n => not(at, Rule::PD3, format!("padded cells are always 0, not {n}")),
+    }
+}
+
 /// The number of parts that padding is for.
 fn positive(i: &mut &str) -> Res<usize> {
     let at = *i;
@@ -270,14 +279,14 @@ fn split(i: &mut &str) -> Res<Vec<Digit>> {
 }
 
 fn axis(i: &mut &str) -> Res<Axis> {
-    let fill = |i: &mut &str| delimited(text("{"), num, text("}")).parse_next(i);
+    let fill = |i: &mut &str| delimited(text("{"), zero, text("}")).parse_next(i);
     let bounded = preceded("..", (num, after("▹×", (positive, fill)))).map(|(max, padded)| match padded {
         None => Size::UpTo(max),
-        Some((parts, value)) => Size::PaddedUpTo { max, parts, value },
+        Some((parts, ())) => Size::PaddedUpTo { max, parts },
     });
     let known = (num, after("▹", (num, fill))).map(|(actual, padded)| match padded {
         None => Size::Exact(actual),
-        Some((to, value)) => Size::Padded { actual, to, value },
+        Some((to, ())) => Size::Padded { actual, to },
     });
     let size = after(":", alt((bounded, known))).map(|s| s.unwrap_or(Size::Unknown));
     (axis_name, size, split).map(|(name, size, split)| Axis { name, size, split }).parse_next(i)
@@ -402,8 +411,11 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::NewAxis => (axis_name, text(":"), num).map(|(name, _, size)| Attr::NewAxis { name, size }).parse_next(i),
         AttrKind::Number => num.map(Attr::Number).parse_next(i),
         AttrKind::Decimal => decimal.map(Attr::Decimal).parse_next(i),
-        AttrKind::Resize if i.starts_with("..") => (text(".."), num, text("→×"), positive).map(|(_, max, _, parts)| Attr::ResizeUpTo { max, parts }).parse_next(i),
-        AttrKind::Resize => (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to }).parse_next(i),
+        AttrKind::Resize => {
+            let bounded = preceded("..", (num, text("→×"), positive)).map(|(max, _, parts)| Attr::ResizeUpTo { max, parts });
+            let known = (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to });
+            terminated(alt((bounded, known)), (text(" value="), zero)).parse_next(i)
+        }
         AttrKind::Renaming => renaming(i),
         AttrKind::Unflatten => {
             let one = |i: &mut _| (axis_name, text(":"), num).map(|(name, _, size)| (name, size)).parse_next(i);

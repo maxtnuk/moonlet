@@ -120,7 +120,7 @@ impl Sizes {
             };
             let size = match a.size {
                 Size::UpTo(max) => Size::Exact(of(max)?),
-                Size::PaddedUpTo { max, parts, value } => of(max).map(|n| Size::Padded { actual: n, to: n.next_multiple_of(parts), value })?,
+                Size::PaddedUpTo { max, parts } => of(max).map(|n| Size::Padded { actual: n, to: n.next_multiple_of(parts) })?,
                 known => known,
             };
             Ok(Axis { size, ..a.clone() })

@@ -83,18 +83,6 @@ fn partial_through_linear_ops_is_open(op: &str, tail: &str, violations: &[&str],
     }
 }
 
-/// SPEC 6.5: the value of padding that is thrown away is undecided; if it is summed, it must be 0.
-#[test]
-fn pad_value_matters_only_when_summed() {
-    let head = "ld1: load x ← ext → x : {tok:4, h:4} f64 ^\nld2: load W ← ext → W : {h2:6, f:2} f64 ^\npd1: pad x axis=h 4→6 value=1 → x.pd : {tok:4, h:4▹6{1}} f64 ^  after(chip:ld1)\n";
-    let (v, n) = hits(&format!("{head}tr1: trim x.pd axis=h → y : {{tok:4, h:4}} f64 ^  after(chip:pd1)\n"));
-    assert_eq!((v, n), (vec![], vec!["PD4".to_string()]));
-    let (v, n) = hits(&format!(
-        "{head}e1: rename x.pd[tok, h] h→k → r : {{tok:4, k:4▹6{{1}}}} f64 ^  after(chip:pd1)\ne2: silu r[tok, k] → q : {{tok:4, k:4▹6{{1}}}} f64 ^  after(chip:e1)\nm1: matmul q[tok, k], q[tok, k] contract=k → y : {{tok:4}} f64 ^  after(chip:e2)\n"
-    ));
-    assert_eq!((v, n), (vec!["PD4".to_string()], vec![]));
-}
-
 /// Cutting a whole axis so that one digit splits two axes is N1.
 #[test]
 fn cutting_twice_by_one_digit() {

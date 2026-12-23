@@ -18,8 +18,6 @@ pub enum PlanError {
     Runtime(#[from] moonlet_runtime::Error),
 
     /// Not implemented.
-    #[error("padding with another value than 0 is not implemented: {axis}")]
-    Padding { axis: String },
     /// Not implemented.
     #[error("a range condition on the new axis is not implemented")]
     Range,

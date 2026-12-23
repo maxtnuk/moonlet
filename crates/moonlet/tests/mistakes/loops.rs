@@ -61,20 +61,6 @@ fn breaks_another_rule(base: &str, rule: &str, edits: &[(&str, &str)]) {
     found(&format!("loops/{base}"), rule, edits);
 }
 
-/// Padding that a loop reads or yields could be summed there, so only 0 is sure to be right.
-#[test_case("0", None; "zero")]
-#[test_case("1", Some("PD4"); "another value")]
-fn padding_that_goes_into_a_loop(value: &str, rule: Option<&str>) {
-    let ty = format!("{{h:3▹4{{{value}}}/chip}} f64");
-    let text = format!(
-        "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:3}} f64 ^\n  \
-         chip:pd1: pad x axis=h 3→4 value={value} → x.pd : {ty}  after(chip:ld1)\n  chip:lp1: loop l:2 carry a=x.pd → y : {ty}  after(chip:pd1)\n    \
-         chip:e1: silu a[h/chip] → b : {ty}\n    yield b\n  return y\n"
-    );
-    let found = verify_system(&System::parse("pad", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap().violations;
-    assert_eq!(rules(&found), rule.map(String::from).into_iter().collect(), "{}", shown(&found));
-}
-
 /// A value between two stages of a sum has some shares already added.
 #[test]
 fn a_loop_does_not_carry_a_value_between_stages() {

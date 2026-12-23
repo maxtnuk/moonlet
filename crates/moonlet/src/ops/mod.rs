@@ -88,9 +88,9 @@ pub enum Attr {
     Number(u64),
     /// `eps=1e-5`.
     Decimal(Decimal),
-    /// `16→18`, only in `pad`.
+    /// `16→18 value=0`, only in `pad`.
     Resize { from: usize, to: usize },
-    /// `..4096→×8`: from a size of which only an upper bound is known, to the smallest multiple of 8 that fits. Only in `pad`.
+    /// `..4096→×8 value=0`: from a size of which only an upper bound is known, to the smallest multiple of 8 that fits. Only in `pad`.
     ResizeUpTo { max: usize, parts: usize },
     /// `tok→t`, optionally with a condition that limits the range of the new axis. Only in `rename`.
     Renaming { from: Name, to: Name, range: Option<Range> },

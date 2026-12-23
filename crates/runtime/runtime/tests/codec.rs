@@ -3,9 +3,10 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::{ops, DType, InstrRef, ReduceOp};
-use moonlet_runtime::{npy, prepare, Backend, Call, Codec, CodecError, Format, Kernels, Reason, Tensor, Transport};
+use moonlet_runtime::{npy, prepare, unsupported, Backend, Call, Codec, CodecError, Format, Kernels, Reason, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
+use test_case::test_case;
 
 /// Two neighbours share the scale of the larger one: whole numbers from −7 to 7 times a power of two.
 struct Pairs;
@@ -99,6 +100,53 @@ fn a_type_with_shared_scales_can_be_added() {
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &Format::f64()).unwrap().same_bits(&y));
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &format).unwrap().same_bits(&y));
     assert!(npy::read(&inputs.join("x.npy"), &[2, 4], &format).unwrap_err().to_string().contains("the cell [0, 2] is 0.3, which pairs4 cannot hold"));
+}
+
+/// Powers of two from 1/8 to 16, so without a 0.
+struct Powers;
+
+impl DType for Powers {
+    fn name(&self) -> &str {
+        "powers"
+    }
+    fn bytes(&self, cells: u64) -> u64 {
+        cells
+    }
+    fn adds(&self) -> bool {
+        false
+    }
+    fn precision(&self) -> Precision {
+        Precision::Digits(1)
+    }
+}
+
+impl Codec for Powers {
+    fn encode(&self, x: &Tensor, _: Option<usize>) -> Result<Vec<u8>, CodecError> {
+        Ok(x.data().iter().map(|x| x.log2().round().clamp(-3.0, 4.0) as i8 as u8).collect())
+    }
+    fn decode(&self, bytes: &[u8], shape: &[usize], _: Option<usize>) -> Result<Tensor, CodecError> {
+        Ok(Tensor::new(shape.to_vec(), bytes.iter().map(|b| 2f64.powi(*b as i8 as i32)).collect()))
+    }
+}
+
+/// Without the check, the padded cells of `powers` would be 1/8, and a later sum would add them.
+#[test_case("powers", false => ""; "nothing is padded")]
+#[test_case("powers", true => "chip:pd1: pad: x is padded with 0, which powers cannot hold"; "a type without 0")]
+#[test_case("pairs4(h)", true => ""; "a type whose cells share a scale")]
+fn a_type_with_padding_needs_a_0(dtype: &str, padded: bool) -> String {
+    let mut known = Instructions::standard();
+    known.dtypes_mut().add(Powers).unwrap();
+    known.dtypes_mut().add(Pairs).unwrap();
+    let load = format!("  chip:ld1: load w ← ext → w : {{h:2}} {dtype} ^\n");
+    let pad = format!("  chip:pd1: pad w axis=h 2→4 value=0 → x : {{h:2▹4{{0}}}} {dtype} ^  after(chip:ld1)\n");
+    let lines = if padded { format!("{load}{pad}  return x\n") } else { format!("{load}  return w\n") };
+    let files = moonlet_split::split_with(&format!("{}program\n{lines}", TEXT.split_once("program\n").unwrap().0), &known).unwrap();
+    let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &known).unwrap();
+    let mut backend = Kernels::new("test");
+    backend.add_fn(ops::find("pad").unwrap(), |_, x| Ok(vec![x[0].clone()])).unwrap();
+    backend.add_codec(Powers, Powers).unwrap();
+    backend.add_codec(Pairs, Pairs).unwrap();
+    unsupported(&p, 0, &backend).iter().map(|u| u.to_string()).collect()
 }
 
 /// A transport of which only `send` and `recv` are written must round the sum itself.

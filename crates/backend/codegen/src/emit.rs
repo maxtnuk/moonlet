@@ -6,7 +6,7 @@ use crate::{Error, Refused, Sources};
 use moonlet::ops::{self, Instructions, Kind};
 use moonlet::{dtype, Axis, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
 use moonlet_cpu::{pad_cells, trim_cells};
-use moonlet_runtime::{block, fill_value, input_name, last_uses, moved, unsupported, whole_shape, Compute, Unsupported};
+use moonlet_runtime::{block, input_name, last_uses, moved, unsupported, whole_shape, Compute, Unsupported};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, Values, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
@@ -583,7 +583,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         Ok(())
     }
 
-    /// Writes the value of the type into the padded cells of a result. The code for it cannot, because it does not know the device.
+    /// Writes 0 into the padded cells of a result. The code for it cannot, because it does not know the device.
     fn fill(&mut self, s: &Step, ty: &Type, y: &str, shape: &[usize]) -> Result<(), Error> {
         if !ty.axes.iter().any(|a| matches!(a.size, Size::Padded { .. })) {
             return Ok(());
@@ -591,7 +591,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         let cells = self.cases(|d| Ok(Compute::with(self.program, s, d, &self.values)?.actual(ty)?))?;
         self.line(1, &format!("let {y} = {{"));
         self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
-        self.line(2, &format!("let mut y = Tensor::full(vec!{shape:?}, {:?});", fill_value(ty)?));
+        self.line(2, &format!("let mut y = Tensor::full(vec!{shape:?}, 0.0);"));
         self.line(2, &format!("y.put(&{:?}, &{y}.block(&cells));", vec![0; shape.len()]));
         self.line(2, "y");
         self.line(1, "};");
@@ -618,7 +618,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             Ok((d, all))
         });
         let cells = cells.collect::<Result<_, Error>>()?;
-        self.copy(s, &from, &shape, &cells, &format!("{:?}", c.number("value")? as f64))
+        self.copy(s, &from, &shape, &cells)
     }
 
     pub(crate) fn trim(&mut self, s: &Step) -> Result<(), Error> {
@@ -634,17 +634,17 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;
         let text = |all: Vec<Span>| all.iter().map(|[from, to]| Ok([self.formulas.num(from)?, self.formulas.num(to)?])).collect::<Result<Vec<_>, Error>>();
         let cells = cells.into_iter().map(|(d, all)| Ok((d, text(all)?))).collect::<Result<_, Error>>()?;
-        self.copy(s, &from, &shape, &cells, "0.0")
+        self.copy(s, &from, &shape, &cells)
     }
 
-    /// Copies a block of cells of the operand to the start of a new value that is filled with `fill`. Every axis has a first cell and an end.
-    fn copy(&mut self, s: &Step, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
-        let call = self.function(s, "Tensor", |e| e.copied(from, shape, cells, fill))?;
+    /// Copies a block of cells of the operand to the start of a new value, whose other cells are 0. Every axis has a first cell and an end.
+    fn copy(&mut self, s: &Step, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>) -> Result<(), Error> {
+        let call = self.function(s, "Tensor", |e| e.copied(from, shape, cells))?;
         self.put(s, &call);
         Ok(())
     }
 
-    fn copied(&mut self, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
+    fn copied(&mut self, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>) -> Result<(), Error> {
         self.line(1, "let x = in0.data();");
         let (mut ranges, mut read, mut write) = (vec![], vec![], vec![]);
         for axis in 0..from.len() {
@@ -665,7 +665,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             });
             ranges.push(range);
         }
-        self.line(1, &format!("let mut y = vec![{fill}; {}];", self.formulas.num(&product(shape))?));
+        self.line(1, &format!("let mut y = vec![0.0; {}];", self.formulas.num(&product(shape))?));
         for (axis, r) in ranges.iter().enumerate() {
             self.line(1 + axis, &format!("for i{axis} in {r} {{"));
         }

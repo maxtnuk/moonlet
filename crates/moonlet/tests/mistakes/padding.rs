@@ -1,4 +1,4 @@
-//! `pad`, `trim`, and the value of padded cells.
+//! `pad` and `trim`. Padded cells are always 0.
 
 use super::*;
 use test_case::test_case;
@@ -9,21 +9,6 @@ use test_case::test_case;
     change("chip:m1", "chip:pd1", "chip:pd2"),
 ]; "pad of an axis that is padded already")]
 #[test_case("ffn-chip-3", "PD2", &[change("chip:pd1", "16→18", "16→21")]; "the fields of pad and the type give different sizes")]
-// the results do not show it
-#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "another value than the type says, in cells that are trimmed")]
-// the other side multiplies it by 0, so the results do not show it
-#[test_case("hidden-ffn-rack3", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "another value than the type says, on one side of a contraction")]
-// the results are wrong
-#[test_case("hidden-ffn-rack3", "PD3", &[
-    change("chip:pd1", "value=0", "value=1"),
-    change("chip:pd3", "value=0", "value=1"),
-]; "another value than the type says, on both sides of a contraction")]
-#[test_case("hidden-ffn-rack3", "PD4", &[
-    change("chip:pd1", "value=0", "value=1"),
-    change("chip:pd1", "▹6{0}", "▹6{1}"),
-    change("chip:pd3", "value=0", "value=1"),
-    change("chip:pd3", "▹6{0}", "▹6{1}"),
-]; "the type says the value too, but it does not vanish in a sum")]
 #[test_case("ffn-chip-3", "PD5", &[
     change("chip:pd1", "hidden:4,", "hidden:4/chip,"),
     change("chip:m1", "W.pd[hidden,", "W.pd[hidden/chip,"),
@@ -41,4 +26,12 @@ use test_case::test_case;
 #[test_case("tok-bound", "PD2", &[change("chip:pd1", "→×4", "→×8")]; "pad and the type give different multiples")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
+}
+
+#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "what pad writes")]
+#[test_case("ffn-chip-3", "PD3", &[change("chip:pd1", "▹18{0}", "▹18{1}")]; "what a type says")]
+#[test_case("tok-bound", "PD3", &[change("chip:pd1", "value=0", "value=1")]; "what pad writes up to a bound")]
+#[test_case("tok-bound", "PD3", &[change("chip:pd1", "▹×4{0}", "▹×4{1}")]; "what a type with a bound says")]
+fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
+    broken(base, edits).cannot_be_read(rule);
 }

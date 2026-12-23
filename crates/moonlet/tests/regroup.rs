@@ -69,7 +69,6 @@ fn unflatten(x: &str, op: &str, y: &str) -> String {
 #[test_case("{a:4/chip, b:2} f64 ^node", "flatten x[a/chip, b] a,b→h", "{h:8/chip} f64 ^node" => ""; "the first axis")]
 #[test_case("{a:4/chip, t:3, b:2/node} f64", "flatten x[a/chip, t, b/node] a,b→h", "{h:8/(chip·node), t:3} f64" => ""; "both, and not neighbours")]
 #[test_case("{a:3▹4{0}/chip, b:2} f64 ^node", "flatten x[a/chip, b] a,b→h", "{h:6▹8{0}/chip} f64 ^node" => ""; "padding stays at the end")]
-#[test_case("{a:3▹4{1}/chip, b:2} f64 ^node", "flatten x[a/chip, b] a,b→h", "{h:6▹8{0}/chip} f64 ^node" => "N6"; "the padding value changes")]
 #[test_case("{a:1, b:8/chip} f64 ^node", "flatten x[a, b/chip] a,b→h", "{h:8/chip} f64 ^node" => ""; "an axis of one cell")]
 #[test_case("{a:2, b:4/chip} f64 ^node", "flatten x[a, b/chip] a,b→h", "{h:8/chip} f64 ^node" => "L11"; "only the inner axis")]
 #[test_case("{a:4/node, b:4/chip} f64", "flatten x[a/node, b/chip] a,b→h", "{h:16/(node·chip)} f64" => "L11"; "the outer axis is not used up")]
@@ -95,12 +94,4 @@ fn flatten(x: &str, op: &str, y: &str) -> String {
 #[test_case("{a:4, b:4} four(b) ^", "select x[a, b] axis=a index=1", "{b:4} four(b) ^" => ""; "groups along another axis")]
 fn select(x: &str, op: &str, y: &str) -> String {
     broken(x, op, y)
-}
-
-/// Padding that goes through both is still followed to a sum.
-#[test]
-fn padding_is_followed() {
-    let text = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:14} f64 ^\n  chip:pd1: pad x axis=h 14→16 value=1 → x.pd : {h:14▹16{1}/chip} f64  after(chip:ld1)\n  chip:e1: unflatten x.pd[h/chip] h→a:7,b:2 → y : {a:7▹8{1}/chip, b:2} f64  after(chip:pd1)\n  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:14▹16{1}/chip} f64  after(chip:e1)\n  chip:e3: sumsq z[k/chip] over=k → s.p : {} f64 +chip  after(chip:e2)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {} f64 ^  after(chip:e3)\n  return s\n";
-    let all = verify_system(&System::parse("t", text).unwrap()).unwrap().violations;
-    assert_eq!(all.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>(), ["PD4"]);
 }

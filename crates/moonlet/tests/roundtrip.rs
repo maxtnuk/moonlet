@@ -88,6 +88,6 @@ fn fields_land_where_they_should() {
 
     let i: Instr = LINES[16].parse().unwrap();
     let ffn = &i.out.ty.axes[1];
-    assert_eq!(ffn.size, Size::Padded { actual: 16, to: 18, value: 0 });
+    assert_eq!(ffn.size, Size::Padded { actual: 16, to: 18 });
     assert_eq!(ffn.split[0].level.as_str(), "chip");
 }
