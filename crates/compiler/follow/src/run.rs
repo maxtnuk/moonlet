@@ -1,6 +1,6 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
-use crate::compute::{elem, joined, only_views, Computer, Known, Lost, Made};
+use crate::compute::{elem, is_whole, joined, only_shapes, only_views, Computer, Known, Lost, Made};
 use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
@@ -209,7 +209,7 @@ impl<'a> Run<'a> {
             let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
             if piece.shape() != t.shape {
                 self.say(true, r, "", format!("the input {name} has the shape {:?}, and {:?} in the system", t.shape, piece.shape()));
-            } else if elem(&t.dtype) != ty.elem.to_string() {
+            } else if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
             } else if start.as_ref().is_some_and(|s| *s != want) {
                 self.say(true, r, "", format!("its piece of {name} begins at {:?}, and at {want:?} in the system", start.as_ref().expect("it was there")));
@@ -233,10 +233,12 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let of = call.args.first().and_then(|a| a.1.tensor()).and_then(|t| rank.states.get(&t.id)).cloned();
         if let Some(State::Waiting(k)) = of
-            && call.op.split_once("::").is_some_and(|(_, op)| only_views(op))
+            && let Some((_, op)) = call.op.split_once("::")
+            && (only_views(op) || only_shapes(op))
         {
-            // nothing is read yet
-            out.tensors().into_iter().for_each(|(t, _)| rank.put(t, State::Waiting(k)));
+            // nothing is read yet, and what will come has the shape from before
+            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(lost(false, format!("{} before it is waited for", call.op), &call.place)) };
+            out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
             return;
         }
         let rank = &self.ranks[r];
@@ -251,7 +253,7 @@ impl<'a> Run<'a> {
             return;
         }
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
-        for t in &written {
+        for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
             for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
                 if s.moves.is_some() && s.sent.iter().chain(&s.targets).any(|x| x.memory == t.memory) {
                     let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
@@ -467,7 +469,9 @@ impl<'a> Run<'a> {
         match known {
             Err(e) if e.told => {}
             Err(e) => self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place))),
-            Ok(all) if all.contains(&want) => {}
+            Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&want)) => {}
+            // `flatten` and `view` keep the order, and a system has names for axes and not a shape
+            Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
@@ -638,10 +642,8 @@ impl Rank {
             return Err(e.clone());
         }
         match self.states.get(&t.id) {
-            Some(State::Is(all)) => {
-                debug_assert!(all.iter().all(|p| p.shape() == t.shape), "{} {t:?}", program.name(&all[0]));
-                Ok(all.clone())
-            }
+            Some(State::Is(all)) if all.iter().all(|p| p.shape() == t.shape) => Ok(all.clone()),
+            Some(State::Is(all)) => Err(lost(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
             Some(State::Lost(e)) => Err(e.clone()),
             Some(State::Step(_)) => Err(lost(false, "a part of an rmsnorm that is used for something else", place)),
             Some(State::Waiting(k)) => {

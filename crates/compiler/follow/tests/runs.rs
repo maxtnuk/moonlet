@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (126, 41));
+    assert_eq!((RUNS.len(), matching(true).count()), (134, 45));
 }
 
 /// The system is the one of the run, or the one given.
@@ -105,6 +105,8 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("embedding/one table twice", " and y_lookup, which the system does not compute"; "the wrong table")]
 #[test_case("attention/repeat", "matmul of q and k, but the system does this along other axes"; "repeated in another order")]
 #[test_case("attention/sdpa with its own scale", "scale by=0.5773502691896258 of p_dot, which the system does not compute"; "a scale that the system does not have")]
+#[test_case("last/the one before", "matmul of x and w, which the system does not compute"; "another entry")]
+#[test_case("last/after the product", "unclear: rank 0 1, torch_runs.py:"; "an entry that is taken later")]
 #[test_case("scaled/by the square root of t", "scale of p_dot by=0.5, and by=0.5773502691896258 in the system"; "another number")]
 #[test_case("scaled/before the product", "unclear: rank 0 1, torch_runs.py:"; "a factor in another place")]
 #[test_case("numbers/the other way round", "sub of y_div and y_mul, but the system has them the other way round"; "a difference the other way round")]
@@ -224,7 +226,8 @@ fn a_mistake_in_a_log() {
         for (k, line) in log.iter().enumerate().filter(|(k, l)| *k > after || l.starts_with("input ")) {
             // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
             let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
-            if !nothing {
+            // the cells that are sent stay the same, and nothing else uses this tensor
+            if !nothing && !(line.starts_with("aten::squeeze_(") && name.ends_with("while it is sent")) {
                 one(format!("without {line}"), without(&log, k, 1));
             }
             if line.starts_with("begin ") {

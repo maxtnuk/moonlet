@@ -40,15 +40,25 @@ pub(crate) fn elem(dtype: &str) -> &str {
     }
 }
 
+/// Whether this type has whole numbers. A run can have them in another of these types than the system.
+pub(crate) fn is_whole(elem: &str) -> bool {
+    matches!(elem, "i64" | "i32")
+}
+
 /// Operations that give the same cells with another shape.
-const VIEWS: [&str; 17] = [
-    "view", "_unsafe_view", "reshape", "t", "transpose", "permute", "unsqueeze", "squeeze", "clone", "contiguous", "detach", "alias", "flatten", "lift_fresh", "_reshape_alias", "wait_tensor",
+const VIEWS: [&str; 19] = [
+    "view", "_unsafe_view", "reshape", "t", "transpose", "permute", "unsqueeze", "unsqueeze_", "squeeze", "squeeze_", "clone", "contiguous", "detach", "alias", "flatten", "lift_fresh", "_reshape_alias", "wait_tensor",
     "_wrap_tensor_autograd",
 ];
 
 /// Whether an operation only makes another tensor for cells, so that it does not matter when they are written.
 pub(crate) fn only_views(op: &str) -> bool {
     matches!(op, "view" | "_unsafe_view" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "detach" | "alias" | "_reshape_alias" | "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "expand")
+}
+
+/// Whether an operation changes the shape of its tensor. PyTorch says that it writes to it, but the cells stay.
+pub(crate) fn only_shapes(op: &str) -> bool {
+    matches!(op, "squeeze_" | "unsqueeze_")
 }
 
 pub(crate) struct Computer<'a> {
@@ -142,9 +152,13 @@ impl Computer<'_> {
                 vec![self.read("src")]
             }
             "_to_copy" if same_type("self") => vec![self.read("self")],
-            // the same numbers, if they fit
-            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| matches!(elem(&t.dtype), "i64" | "i32")) => {
-                vec![self.unary("convert", outs[0], None).map_err(|e| Lost { sure: false, ..e })]
+            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| is_whole(elem(&t.dtype))) => {
+                let mut all = self.read("self")?;
+                let own = self.unary("convert", outs[0], None).unwrap_or_default();
+                // the same numbers, if they fit
+                all.retain(|p| elem(&outs[0].dtype) == "i64" || self.program.whole.all()[p.of].elem == "i32");
+                all.extend(own);
+                vec![if all.is_empty() { Err(self.unknown(" to smaller numbers")) } else { Ok(all) }]
             }
             "_to_copy" => vec![self.unary("convert", outs[0], None)],
             "mul" | "div" | "add" | "sub" | "rsub" if let Some(steps) = self.with_number(plain) => {
@@ -263,7 +277,7 @@ impl Computer<'_> {
 
     /// The rows of a table with these numbers, or its cells along another dimension.
     fn lookup(&self, table: &str, ids: &Arg, dim: i64, out: &Tensor) -> Known {
-        let numbers = ids.tensor().filter(|t| matches!(elem(&t.dtype), "i64" | "i32")).ok_or_else(|| self.unknown(" without numbers of cells"))?;
+        let numbers = ids.tensor().filter(|t| is_whole(elem(&t.dtype))).ok_or_else(|| self.unknown(" without numbers of cells"))?;
         let (tables, numbers) = (self.read(table)?, self.known(numbers)?);
         self.whole_sums("lookup", &tables)?;
         self.whole_sums("lookup", &numbers)?;
@@ -514,7 +528,9 @@ impl Computer<'_> {
         };
         // a softmax can be written with exp, and a rotation in many ways
         let part = matches!(name, "exp" | "cos" | "sin") || norm::can_begin(self, name, reads);
-        let sure = self.program.understood && !part;
+        // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
+        let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
+        let sure = self.program.understood && !part && !self.program.whole.all().iter().any(later);
         self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }
 }
@@ -690,21 +706,55 @@ program
   return d
 ";
 
-    /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
-    #[test_case("mul" => "matches"; "a factor")]
-    #[test_case("add" => "different: rank 0 1, f.py:3: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
-    fn a_number_and_a_part_of_a_sum(op: &str) -> String {
+    /// What is said of both ranks if they do this with their part of the sum, `%2`.
+    fn sum(run: &str) -> String {
         let log = |r: usize| {
             let text = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
-aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\naten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
-begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\nfinished\n", 2 * r);
+aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
             (format!("rank{r}.log"), text)
         };
-        let system = moonlet::System::parse("s", SUM).unwrap();
-        match crate::follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+        said(SUM, &[log(0), log(1)])
+    }
+
+    fn said(system: &str, logs: &[(String, String)]) -> String {
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches".into(),
-            crate::Answer::Different(f) => format!("different: {}", f[0]),
-            crate::Answer::Unclear(f) => format!("unclear: {}", f[0]),
+            crate::Answer::Different(f) => format!("different: {}", f[0].text),
+            crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
         }
+    }
+
+    /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
+    #[test_case("mul" => "matches"; "a factor")]
+    #[test_case("add" => "different: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
+    fn a_number_and_a_part_of_a_sum(op: &str) -> String {
+        sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
+    }
+
+    /// An exchange writes to a tensor that got another shape after it began.
+    #[test]
+    fn another_shape_before_the_wait() {
+        let said = sum("aten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:2\naten::unsqueeze(self=%3, dim=0) -> %4:float32[1,6]&3 @ f.py:3\n\
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::squeeze_(self=!%4, dim=0) -> %4:float32[6]&3 @ f.py:5\nwaited 0\nresult %4 @ f.py:6\n");
+        assert!(said.starts_with("unclear: ") && said.contains("aten::squeeze_ before it is waited for"), "{said}");
+    }
+
+    /// Rows of a table for numbers of the type `system`, and what a run with other numbers says.
+    fn rows(system: &str, run: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load ids ← ext → ids : {{tok:3}} {system}\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32  after(chip:ld1, chip:ld2)\n  return y\n");
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
+        said(&text, &[("r".into(), log)])
+    }
+
+    #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
+    #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
+    #[test_case("i64", "int64", "int32" => "unclear: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
+    #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the system"; "numbers that are not whole")]
+    fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
+        rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
     }
 }

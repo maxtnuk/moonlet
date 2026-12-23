@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 20] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "lookup", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 21] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
@@ -47,8 +47,22 @@ pub(crate) struct Exchange {
     pub(crate) bytes: usize,
 }
 
-/// Expressions with the same cells as another one, and which digits of that one are which of theirs.
-type Views = Vec<(Id, Vec<(Digit, Digit)>)>;
+/// An expression with the same cells as another one.
+struct View {
+    of: Id,
+    /// Which digits of the other one are which of this.
+    table: Vec<(Digit, Digit)>,
+    entry: Entry,
+}
+
+/// Entry 3 of `tok` is a piece of a value with the axis `tok`, and all of another value, `select … axis=tok index=3`.
+enum Entry {
+    None,
+    /// Only the piece with this number of the digit is in this view, which does not have the axis.
+    Only(Digit, usize),
+    /// In this view it is the piece with this number.
+    Is(Digit, usize),
+}
 
 pub(crate) struct Program {
     pub(crate) whole: Whole,
@@ -67,7 +81,7 @@ pub(crate) struct Program {
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
     /// What an expression is with its axes renamed, taken apart or joined, and back.
-    views: HashMap<Id, Views>,
+    views: HashMap<Id, Vec<View>>,
 }
 
 fn unsupported(at: impl ToString, what: impl ToString) -> Error {
@@ -187,15 +201,27 @@ impl Program {
         self.before.get(b).is_some_and(|all| all.contains(a))
     }
 
-    fn all_views(&self) -> HashMap<Id, Views> {
-        let mut views: HashMap<Id, Views> = HashMap::new();
+    fn all_views(&self) -> HashMap<Id, Vec<View>> {
+        let mut views: HashMap<Id, Vec<View>> = HashMap::new();
         for (id, e) in self.whole.all().iter().enumerate() {
             let [of] = e.reads[..] else { continue };
+            if let Some((digit, k)) = self.entry(e, of) {
+                views.entry(id).or_default().push(View { of, table: vec![], entry: Entry::Is(digit.clone(), k) });
+                views.entry(of).or_default().push(View { of: id, table: vec![], entry: Entry::Only(digit, k) });
+            }
             let Some(table) = self.table(e, of) else { continue };
-            views.entry(id).or_default().push((of, table.iter().map(|(a, b)| (b.clone(), a.clone())).collect()));
-            views.entry(of).or_default().push((id, table));
+            views.entry(id).or_default().push(View { of, table: table.iter().map(|(a, b)| (b.clone(), a.clone())).collect(), entry: Entry::None });
+            views.entry(of).or_default().push(View { of: id, table, entry: Entry::None });
         }
         views
+    }
+
+    /// Which cells of what it reads a `select` is.
+    fn entry(&self, e: &Expr, of: Id) -> Option<(Digit, usize)> {
+        let ("select", [axis, index]) = (e.op.as_str(), &e.attrs[..]) else { return None };
+        let axis = axis.strip_prefix("axis=")?;
+        let size = self.axes(of).iter().find(|(a, _)| *a == axis)?.1;
+        Some((Digit::new(axis, 1, size), index.strip_prefix("index=")?.parse().ok()?))
     }
 
     /// Which digit of what `e` reads is which digit of `e`. `None` if it does something with the cells.
@@ -223,8 +249,13 @@ impl Program {
         let mut seen: HashSet<Piece> = pieces.iter().cloned().collect();
         let (mut all, mut next) = (vec![], VecDeque::from(pieces));
         while let Some(p) = next.pop_front() {
-            for (id, table) in self.views.get(&p.of).into_iter().flatten() {
-                if let Some(other) = p.renamed(*id, table)
+            for view in self.views.get(&p.of).into_iter().flatten() {
+                let piece = match &view.entry {
+                    Entry::None => Some(p.clone()),
+                    Entry::Only(digit, k) => p.without(digit, *k),
+                    Entry::Is(digit, k) => Some(p.with(digit, *k)),
+                };
+                if let Some(other) = piece.and_then(|p| p.renamed(view.of, &view.table))
                     && seen.len() < VIEWS
                     && seen.insert(other.clone())
                 {

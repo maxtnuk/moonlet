@@ -168,3 +168,15 @@ program
   chip:e9: offset neg[tok/chip, hidden] by=1 → f.s : {tok:4/chip, hidden:6} f32  after(chip:e8)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e9)
   return f
+=== last
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:6} f32 ^
+  chip:ld2: load w ← ext → w : {vocab:8/chip, hidden:6} f32
+  chip:e1: select x[tok, hidden] axis=tok index=3 → at : {hidden:6} f32 ^  after(chip:ld1)
+  chip:m1: matmul at[hidden], w[vocab/chip, hidden] contract=hidden → y.s : {vocab:8/chip} f32  after(chip:e1, chip:ld2)
+  nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1] → y : {vocab:8} f32 ^  after(chip:m1)
+  return y

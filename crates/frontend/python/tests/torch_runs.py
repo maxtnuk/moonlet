@@ -594,6 +594,58 @@ for how in [
     case(f"numbers/{how}", "numbers", numbers, how=how)
 
 
+# the last token, whose scores are all that a model needs
+
+
+def last(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 8, 6)
+    right = x[-1:] @ w.T if how in ("with a batch", "a slice") else x[-1] @ w.T
+    mine, start = piece(w, 0, rank, 2)
+    log.input("x", x, [0, 0])
+    log.input("w", mine, start)
+    match how:
+        case "with a batch":
+            y = F.linear(x[None][:, -1], mine)
+        case "a slice":
+            y = x[-1:] @ mine.T
+        case "after the product":
+            y = (x @ mine.T)[-1]
+        case "the first":
+            y = x[0] @ mine.T
+        case "the one before":
+            y = x[-2] @ mine.T
+        case "another shape while it is sent":
+            # squeeze_ does not write to the cells that are sent
+            y = (x[-1] @ mine.T)[None].contiguous()
+            out = torch.empty(2, 4)
+            work = dist.all_gather_into_tensor(out, y, async_op=True)
+            y.squeeze_(0)
+            work.wait()
+            y = out.view(-1)
+            log.result(y)
+            return y, right
+        case "two of them":
+            y = x[-2:] @ mine.T
+        case _:
+            y = x[-1] @ mine.T
+    y = gather(y, y.dim() - 1)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "with a batch",
+    "a slice",
+    "after the product",
+    "the first",
+    "the one before",
+    "two of them",
+    "another shape while it is sent",
+]:
+    case(f"last/{how}", "last", last, how=how)
+
+
 # the examples in examples/reported-bugs. The system is always the right one
 
 
