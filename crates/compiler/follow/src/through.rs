@@ -161,6 +161,14 @@ mod tests {
         said("f32", &[&format!("clamp_{name} x[t] by=-0.5 → y : {{t:6}}")], run)
     }
 
+    /// It is no bound of 0.
+    #[test_case("min", "clamp(self=%0, min=-inf, max=none)" => "different"; "no lower bound")]
+    #[test_case("max", "clamp(self=%0, min=none, max=inf)" => "different"; "no upper bound")]
+    #[test_case("min", "clamp(self=%0, min=0, max=none)" => "matches"; "the bound")]
+    fn a_bound_that_is_infinite(name: &str, run: &str) -> &'static str {
+        said("f32", &[&format!("clamp_{name} x[t] by=0 → y : {{t:6}}")], &[&format!("{run} -> %9:T[6]&9")])
+    }
+
     #[test_case("clamp(self=%3, min=0, max=2)" => "matches"; "both bounds")]
     #[test_case("clamp(self=%3, min=0, max=1)" => "different"; "one bound without the factor")]
     fn both_bounds(clamp: &str) -> &'static str {
