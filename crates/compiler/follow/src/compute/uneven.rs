@@ -13,7 +13,7 @@
 //! An operation that does the same to every row can come before the cut or after it. So what it makes is asked for the whole tensor, as for any
 //! other, and the rows stay. An operation that is not known to be of this kind makes nothing known.
 //!
-//! Sums and products that go over the rows are in [`super::added`].
+//! Sums and products that go over the rows are in [`super::added`]. Numbers that a run makes for some rows only are looked up in [`super::made`].
 //!
 //! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later.
 
@@ -68,6 +68,9 @@ impl Span {
     }
 }
 
+/// A tensor of the run with what is known of its rows.
+pub(super) type Rows<'t> = (&'t Rc<Tensor>, Uneven);
+
 /// Some rows of a tensor. `dim` is the dimension of the rows.
 #[derive(Debug, Clone)]
 pub(crate) struct Uneven {
@@ -95,6 +98,20 @@ impl Uneven {
             _ => return None,
         };
         Some(Uneven { whole: Ok(vec![whole]), dim, span: Span::new(start, len, size, true), why: why.clone() })
+    }
+
+    /// The same rows, which are also those of the other one.
+    pub(crate) fn or(mut self, other: Uneven) -> Uneven {
+        if let (true, Ok(all), Ok(more)) = (self.span == other.span, &mut self.whole, other.whole) {
+            all.extend(more.into_iter().filter(|p| !all.contains(p)).collect::<Vec<_>>());
+        }
+        self
+    }
+
+    /// Even pieces as rows of the axis that this one has rows of. It can have several names, before and after a rename.
+    pub(crate) fn even(&self, all: &[Piece], why: &Lost) -> Option<Uneven> {
+        let axes: Vec<&str> = self.whole.as_ref().ok()?.iter().filter_map(|p| self.axis(p)).collect();
+        all.iter().flat_map(|p| axes.iter().filter_map(|a| Uneven::of(p, self.dim, a, self.span.size, why))).reduce(Uneven::or)
     }
 
     /// The same, or the value that it is if it has all rows, or an equal part of them.
@@ -186,10 +203,14 @@ impl Program {
 }
 
 /// Operations that do the same to each cell, or to two cells in the same place.
-const CELLWISE: [&str; 29] = [
+pub(super) const CELLWISE: [&str; 31] = [
     "silu", "relu", "exp", "log", "cos", "sin", "sqrt", "abs", "neg", "square", "pow", "rsqrt", "reciprocal", "mul", "div", "add", "sub", "rsub", "maximum", "minimum", "clamp", "clamp_min", "clamp_max",
-    "_to_copy", "clone", "contiguous", "detach", "alias", "lift_fresh",
+    "masked_fill", "where", "_to_copy", "clone", "contiguous", "detach", "alias", "lift_fresh",
 ];
+
+pub(super) fn is_attention(op: &str) -> bool {
+    op.starts_with("_scaled_dot_product_") && !op.ends_with("backward")
+}
 
 impl Computer<'_> {
     pub(super) fn uneven_of(&self, t: &Tensor) -> Option<Uneven> {
@@ -212,7 +233,7 @@ impl Computer<'_> {
             "slice" | "narrow" | "split" | "split_with_sizes" => self.rows_taken(outs).or_else(|| self.each_row(op, outs)),
             "cat" => self.rows_joined(outs[0]).or_else(|| self.each_row(op, outs)),
             "constant_pad_nd" => self.rows_padded(outs[0]),
-            "masked_fill" => self.rows_hidden(outs[0]),
+            "masked_fill" => self.rows_hidden(outs[0]).or_else(|| self.each_row(op, outs)),
             "sum" => self.rows_added(outs).or_else(|| self.each_row(op, outs)),
             "mm" | "mv" | "bmm" | "dot" => self.rows_multiplied(op, outs).or_else(|| self.each_row(op, outs)),
             _ => self.each_row(op, outs),
@@ -247,32 +268,29 @@ impl Computer<'_> {
         made.collect()
     }
 
-    /// A tensor as rows of an axis. An even piece does not say of itself how many rows there are after it.
-    fn as_rows(&self, t: &Tensor, dim: usize, like: Option<(&str, usize)>) -> Option<Uneven> {
+    /// A tensor as rows of an axis. An even piece does not say of itself how many rows there are after it, but `like` can: another tensor that goes on
+    /// along this axis.
+    fn as_rows(&self, t: &Tensor, dim: usize, like: Option<&Uneven>) -> Option<Uneven> {
         if let Some(u) = self.uneven_of(t) {
             return (u.dim == dim).then_some(u);
         }
         let all = self.known(t).ok()?;
         let why = self.lost(false, format!("some cells of {}", self.program.name(&all[0])));
+        if let Some(like) = like {
+            return like.even(&all, &why);
+        }
         let each = all.iter().filter_map(|p| {
-            let (axis, size) = like.or_else(|| {
-                // a single row does not say of which axis it is
-                let one = || p.fixed.keys().filter(|d| d.inner == 1 && self.program.uneven.iter().any(|(u, size)| (&u.axis, *size) == (&d.axis, d.count))).collect::<Vec<_>>();
-                let axis = match (&p.dims[dim][..], &one()[..]) {
-                    ([d, ..], _) => &d.axis,
-                    ([], [d]) => &d.axis,
-                    _ => return None,
-                };
-                self.program.axes(p.of).into_iter().find(|a| a.0 == axis)
-            })?;
+            // a single row does not say of which axis it is
+            let one = || p.fixed.keys().filter(|d| d.inner == 1 && self.program.uneven.iter().any(|(u, size)| (&u.axis, *size) == (&d.axis, d.count))).collect::<Vec<_>>();
+            let axis = match (&p.dims[dim][..], &one()[..]) {
+                ([d, ..], _) => &d.axis,
+                ([], [d]) => &d.axis,
+                _ => return None,
+            };
+            let (axis, size) = self.program.axes(p.of).into_iter().find(|a| a.0 == axis)?;
             Uneven::of(p, dim, axis, size, &why)
         });
-        each.reduce(|mut a, b| {
-            if let (true, Ok(all), Ok(more)) = (a.span == b.span, &mut a.whole, b.whole) {
-                all.extend(more);
-            }
-            a
-        })
+        each.reduce(Uneven::or)
     }
 
     /// `F.pad` at the end of one dimension.
@@ -300,7 +318,6 @@ impl Computer<'_> {
             return None;
         }
         let first = all.iter().find_map(|t| self.uneven_of(t).filter(|u| u.dim == dim));
-        let like = first.as_ref().and_then(|u| Some((u.axis(u.whole.as_ref().ok()?.first()?)?, u.span.size)));
         let zeros = |t: &Tensor| match (self.step)(t) {
             Some(Step::Constant(n)) => n == 0.0,
             Some(Step::Made(c)) => c.cells.iter().all(|c| *c == (0.0, 0.0)),
@@ -308,7 +325,7 @@ impl Computer<'_> {
         };
         let last = all.iter().rposition(|t| !zeros(t))?;
         let after = all[last + 1..].iter().map(|t| t.shape[dim]).sum();
-        let rows = all[..=last].iter().map(|t| self.as_rows(t, dim, like)).collect::<Option<Vec<_>>>()?;
+        let rows = all[..=last].iter().map(|t| self.as_rows(t, dim, first.as_ref())).collect::<Option<Vec<_>>>()?;
         Some(vec![Uneven::joined(rows)?.padded(after, true)?.plain()])
     }
 
@@ -337,7 +354,7 @@ impl Computer<'_> {
         let rows = self.call.args.iter().flat_map(|(_, a)| a.tensors()).find_map(|(t, _)| uneven(t)).map_or(0, |u| u.span.size);
         let long = |t: &Tensor, dim: Option<usize>| {
             let mut t = t.clone();
-            dim.into_iter().for_each(|d| t.shape[d] = rows);
+            dim.and_then(|d| t.shape.get_mut(d)).into_iter().for_each(|n| *n = rows);
             t
         };
         let call = Call { args: self.call.args.iter().map(|(n, a)| (n.clone(), a.mapped(&|t| long(t, uneven(t).map(|u| u.dim))))).collect(), ..self.call.clone() };
@@ -360,17 +377,30 @@ impl Computer<'_> {
     /// An operation that does the same to every row.
     fn each_row(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
         let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
-        let uneven: Vec<(&Rc<Tensor>, Uneven)> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        let uneven: Vec<Rows> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        let all = self.with_made_rows(op, &tensors, uneven);
+        let is_value = |made: &Vec<Made>| match made.first() {
+            Some(Made::Step(Step::Uneven(u))) => u.whole.is_ok(),
+            made => matches!(made, Some(Made::Value(Ok(_)))),
+        };
+        let mut made = all.iter().filter_map(|uneven| self.each_row_of(op, outs, &tensors, uneven));
+        let first = made.next()?;
+        if is_value(&first) { Some(first) } else { made.find(is_value).or(Some(first)) }
+    }
+
+    /// The same if the tensors in `uneven` are these rows.
+    fn each_row_of(&self, op: &str, outs: &[&Tensor], tensors: &[&Rc<Tensor>], uneven: &[Rows]) -> Option<Vec<Made>> {
         let (_, first) = uneven.first()?;
         if uneven.iter().any(|(_, u)| !u.span.same_rows(&first.span) || matches!(&u.whole, Err(s) if matches!(**s, Step::Uneven(_)))) {
             return None;
         }
-        let at = self.rows_of_the_result(op, &tensors, &uneven, outs[0])?;
-        if outs.iter().any(|o| o.shape.get(at) != Some(&first.span.len)) {
+        let at = self.rows_of_the_result(op, tensors, uneven, outs[0])?;
+        // the other results of an attention are not looked at
+        if outs.iter().take(if is_attention(op) { 1 } else { outs.len() }).any(|o| o.shape.get(at) != Some(&first.span.len)) {
             return None;
         }
         let zero = uneven.iter().all(|(_, u)| u.span.zero) && (!first.span.is_padded() || self.keeps_zeros(op, tensors.len() == uneven.len()));
-        let made = self.of_the_whole(outs, Some(at), &|t| self.uneven_of(t)).into_iter().map(|m| {
+        let made = self.of_the_whole(outs, Some(at), &|t| uneven.iter().find(|(o, _)| o.id == t.id).map(|(_, u)| u.clone())).into_iter().map(|m| {
             let whole = match m {
                 Made::Value(Ok(all)) => Ok(all),
                 Made::Step(Step::Uneven(_)) => return Made::Value(Err(first.why.clone())),
@@ -383,7 +413,7 @@ impl Computer<'_> {
     }
 
     /// The dimension of the result that has the rows, if the operation does the same to each of them.
-    fn rows_of_the_result(&self, op: &str, tensors: &[&Rc<Tensor>], uneven: &[(&Rc<Tensor>, Uneven)], out: &Tensor) -> Option<usize> {
+    fn rows_of_the_result(&self, op: &str, tensors: &[&Rc<Tensor>], uneven: &[Rows], out: &Tensor) -> Option<usize> {
         let (x, u) = &uneven[0];
         let (n, dim) = (x.shape.len(), u.dim);
         let is = |name: &str| self.call.arg(name).tensor().is_some_and(|t| t.id == x.id);
@@ -400,7 +430,7 @@ impl Computer<'_> {
                 out.shape.len().checked_sub(far + 1).filter(|_| fits)
             }
             "softmax" | "_softmax" | "_safe_softmax" => (self.dimension("dim", n)? != dim).then_some(dim),
-            "sum" | "amax" => {
+            "sum" | "amax" | "mean" => {
                 let (gone, keep) = self.removed(out).ok()?;
                 (gone != dim).then_some(if !keep && gone < dim { dim - 1 } else { dim })
             }
@@ -426,9 +456,16 @@ impl Computer<'_> {
             }
             "expand" if alone => out.shape.len().checked_sub(after(x, dim) + 1),
             "mm" if alone => (is("self") && dim == 0 || is("mat2") && dim == 1).then_some(dim),
+            "addmm" if alone => (is("mat1") && dim == 0 && self.call.arg("self").tensor().is_some_and(|b| b.shape.len() < 2 || b.shape[0] == 1)).then_some(0),
             "mv" if alone => (is("self") && dim == 0).then_some(0),
             "bmm" if alone => (is("self") && dim == 1 || is("mat2") && dim == 2).then_some(dim),
             "embedding" if alone => is("indices").then_some(dim),
+            // each row of the queries for itself. The mask of `is_causal` begins at the first row
+            _ if is_attention(op) => {
+                let others = ["key", "value"].iter().any(|a| self.call.arg(a).tensor().is_none_or(|t| uneven.iter().any(|(o, _)| o.id == t.id)));
+                let first = *self.call.arg("is_causal") != Arg::Bool(true) || u.span.start == 0;
+                (is("query") && dim + 2 == n && !others && first).then_some(dim)
+            }
             _ => None,
         }
     }
@@ -437,7 +474,7 @@ impl Computer<'_> {
     fn keeps_zeros(&self, op: &str, all: bool) -> bool {
         let number = |a: &str| self.number(a).filter(|n| n.is_finite());
         match op {
-            "relu" | "silu" | "neg" | "abs" | "sqrt" | "square" | "_to_copy" | "clone" | "contiguous" | "detach" | "alias" | "lift_fresh" | "sum" | "amax" | "cat" | "expand" | "mm" | "mv" | "bmm" => true,
+            "relu" | "silu" | "neg" | "abs" | "sqrt" | "square" | "_to_copy" | "clone" | "contiguous" | "detach" | "alias" | "lift_fresh" | "sum" | "amax" | "mean" | "cat" | "expand" | "mm" | "mv" | "bmm" => true,
             "slice" | "narrow" | "split" | "split_with_sizes" | "select" | "unbind" | "t" | "transpose" | "permute" => true,
             "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "flatten" | "_reshape_alias" => true,
             // 0 times infinity is no number
@@ -630,6 +667,54 @@ mod tests {
     fn padding_that_is_not_0_and_a_factor() {
         let run = ["constant_pad_nd(self=%3, pad=[0, 0, 0, «M»], value=1.0) -> %4:float32[3,4]&4", "mul(self=%4, other=2) -> %5:float32[3,4]&5"];
         assert_eq!(word(said("scale x.s[t/chip, h] by=2", true, &[&[OWN], &run[..], &SUM, &[END]].concat())), "different");
+    }
+
+    /// The first rows on the first rank can have `is_causal`, whose mask begins at the first row. `start`: which rank has that. Every rank needs all
+    /// keys, and not only those of its own rows, `own`, which has no mask.
+    #[test_case(0, false => "matches"; "the first rows")]
+    #[test_case(3, false => "different"; "the others")]
+    #[test_case(5, true => "different"; "own keys and values")]
+    fn attention_of_some_rows(start: usize, own: bool) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load q ← ext → q : {h:2, tok:5, d:4} f32 ^\n  chip:ld2: load k ← ext → k : {h:2, t:5, d:4} f32 ^\n  chip:ld3: load v ← ext → v : {h:2, t:5, d:4} f32 ^\n  \
+            chip:pd1: pad q axis=tok 5→6 → q.s : {h:2, tok:5▹6/chip, d:4} f32  after(chip:ld1)\n  chip:m1: matmul q.s[h, tok/chip, d], k[h, t, d] contract=d → a : {h:2, tok:5▹6/chip, t:5} f32  after(chip:pd1, chip:ld2)\n  chip:e1: scale a[h, tok/chip, t] by=0.5 → b : {h:2, tok:5▹6/chip, t:5} f32  after(chip:m1)\n  \
+            chip:e2: position axis=tok → p : {tok:5▹6/chip} i32\n  chip:e3: position axis=t → r : {t:5} i32 ^\n  chip:e4: causal_inf b[h, tok/chip, t], p[tok/chip], r[t] → c : {h:2, tok:5▹6/chip, t:5} f32  after(chip:e1, chip:e2, chip:e3)\n  chip:e5: softmax c[h, tok/chip, t] over=t → e : {h:2, tok:5▹6/chip, t:5} f32  after(chip:e4)\n  \
+            chip:m2: matmul e[h, tok/chip, t], v[h, t, d] contract=t → y : {h:2, tok:5▹6/chip, d:4} f32  after(chip:e5, chip:ld3)\n  return y\n";
+        let all_seen = system.replace("chip:e4: causal_inf b[h, tok/chip, t], p[tok/chip], r[t] →", "chip:e4: scale b[h, tok/chip, t] by=1 →").replace("after(chip:e1, chip:e2, chip:e3)", "after(chip:e1)");
+        let system = if own { &all_seen } else { system };
+        // each rank has a mask of its own, but for the one that begins at `start`
+        let log = |r: usize| {
+            let (a, n) = (3 * r, 3 - r);
+            let slice = |x: usize, y: usize| format!("aten::slice(self=%{x}, dim=1, start={a}, end={}, step=1) -> %{y}:float32[2,{n},4]&{x} @ f.py:1\n", a + n);
+            let cut = if own { slice(1, 11) + &slice(2, 12) } else { String::new() };
+            let (key, value) = if own { (11, 12) } else { (1, 2) };
+            let hidden = if own { "attn_mask=none, dropout_p=0.0, is_causal=false".to_string() } else if a == start { "attn_mask=none, dropout_p=0.0, is_causal=true".into() } else { "attn_mask=%8, dropout_p=0.0, is_causal=false".into() };
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput q %0:float32[2,5,4]&0 at [0,0,0]\ninput k %1:float32[2,5,4]&1 at [0,0,0]\ninput v %2:float32[2,5,4]&2 at [0,0,0]\naten::slice(self=%0, dim=1, start={a}, end={}, step=1) -> %3:float32[2,{n},4]&0 @ f.py:1\n\
+                aten::arange(start={a}, end={}, step=1, dtype=none) -> %4:int64[{n}]&4 @ f.py:1\naten::unsqueeze(self=%4, dim=1) -> %5:int64[{n},1]&4 @ f.py:1\naten::arange(end=5, dtype=none) -> %6:int64[5]&6 @ f.py:1\naten::le(self=%6, other=%5) -> %8:bool[{n},5]&8 @ f.py:1\n{cut}\
+                aten::_scaled_dot_product_flash_attention_for_cpu(query=%3, key=%{key}, value=%{value}, {hidden}, scale=none) -> [%9:float32[2,{n},4]&9, %10:float32[]&10] @ f.py:2\nresult %9 @ f.py:3\nfinished\n", a + n, a + n))
+        };
+        match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    /// A bias of `addmm` has the same cells for every row, or it is some rows of something itself.
+    #[test_case("[4]" => "matches"; "the same for every row")]
+    #[test_case("[3,4]" => "unclear"; "a row for each")]
+    fn a_product_with_a_bias(shape: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:5, h:4} f32 ^\n  chip:pd1: pad x axis=t 5→6 → x.s : {t:5▹6/chip, h:4} f32  after(chip:ld1)\n  chip:ld2: load v ← ext → v : {h:4, k:4} f32 ^\n  chip:ld3: load w ← ext → w : {k:4} f32 ^\n  \
+            chip:m1: matmul x.s[t/chip, h], v[h, k] contract=h → a : {t:5▹6/chip, k:4} f32  after(chip:pd1, chip:ld2)\n  chip:e1: add a[t/chip, k], w[k] → y : {t:5▹6/chip, k:4} f32  after(chip:m1, chip:ld3)\n  return y\n";
+        let bias = if shape == "[4]" { "%1".to_string() } else { format!("%7:float32{shape}&7") };
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\ninput w %1:float32[4]&1 at [0]\ninput v %2:float32[4,4]&2 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{n},4]&0 @ f.py:1\n\
+            aten::addmm(self={bias}, mat1=%3, mat2=%2, beta=1, alpha=1) -> %9:float32[{n},4]&9 @ f.py:2\nresult %9 @ f.py:3\nfinished\n", 3 * r, 3 + 2 * r, n = 3 - r));
+        match follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches".into(),
+            Answer::Different(f) => format!("different: {}", f[0]),
+            Answer::LooksEqual(_) => "looks equal".into(),
+            Answer::Unclear(_) => "unclear".into(),
+        }
     }
 
     /// The sum of the rows of `x` that the ranks divide. `of`: which piece each rank takes.

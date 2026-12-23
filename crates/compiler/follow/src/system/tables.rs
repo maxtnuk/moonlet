@@ -4,8 +4,9 @@ use moonlet_same::{Expr, Id};
 use std::collections::HashMap;
 use crate::cells::{Cell, Cells, indices, rounding};
 use crate::cells::number::{is_whole, number_of};
+use crate::compute::uneven::Span;
 use crate::piece::Piece;
-use crate::piece::digit::Digit;
+use crate::piece::digit::{Digit, Fixed};
 use crate::system::Program;
 
 /// A value of the system with its axes.
@@ -90,42 +91,88 @@ impl Tables {
 
     /// Every value that has these cells, and every half of a table for an axis that is rotated.
     pub(crate) fn find(&self, program: &Program, cells: &Cells, elem: &str) -> Vec<Piece> {
+        self.like(program, &cells.shape, elem, None, &|own| cells.is(own, elem))
+    }
+
+    /// The same for the piece that this device has of a divided axis: a program can make the numbers of its own tokens only.
+    pub(crate) fn find_part(&self, program: &Program, cells: &Cells, elem: &str, device: usize) -> Vec<Piece> {
+        // a single number does not say of which axis it is
+        if cells.cells.len() < 2 {
+            return vec![];
+        }
+        program.own[device].iter().flat_map(|part| self.like(program, &cells.shape, elem, Some(part), &|own| cells.is(own, elem))).collect()
+    }
+
+    /// Every value that has these cells in the rows of `span`. The cells of the padding can be anything.
+    pub(crate) fn find_rows(&self, program: &Program, cells: &Cells, elem: &str, dim: usize, span: &Span) -> Vec<Piece> {
+        let (mut all, mut few) = (cells.shape.clone(), cells.shape.clone());
+        (all[dim], few[dim]) = (span.size, span.end() - span.start);
+        let Some(mine) = Cells::new(&few, |i| cells.at(&i)) else { return vec![] };
+        let same = |own: &Cells| {
+            Cells::new(&few, |mut i| {
+                i[dim] += span.start;
+                own.at(&i)
+            }).is_some_and(|own| mine.is(&own, elem))
+        };
+        let mut found = self.like(program, &all, elem, None, &same);
+        found.retain(|p| matches!(&p.dims[dim][..], [d] if d.inner == 1 && d.count == span.size && !d.is_copy()));
+        found
+    }
+
+    /// Every value with this shape whose cells are the `same`, or if a `part` of an axis is given, those that have only that part of it.
+    fn like(&self, program: &Program, shape: &[usize], elem: &str, part: Option<(&Digit, &usize)>, same: &dyn Fn(&Cells) -> bool) -> Vec<Piece> {
         let mut found = vec![];
+        let count: usize = shape.iter().product();
         for (id, t) in &self.values {
             let own = &program.whole.all()[*id].elem;
-            if own != elem && !(is_whole(own) && is_whole(elem)) || t.cells.cells.len() != cells.cells.len() {
+            let Some((axes, start)) = t.divided(part) else { continue };
+            let cells: usize = axes.iter().map(|a| a.1).product();
+            if own != elem && !(is_whole(own) && is_whole(elem)) {
                 continue;
             }
-            let long: Vec<Digit> = t.axes.iter().filter(|a| a.1 > 1).map(|(a, n)| Digit::new(a, 1, *n)).collect();
-            for order in orders(long) {
-                let row = Piece { of: *id, dims: vec![order], fixed: Default::default(), sums: vec![] };
-                let Some(p) = row.viewed(&cells.shape) else { continue };
-                if self.cells(&p).is_some_and(|own| cells.is(&own, elem)) {
-                    found.push(p);
-                }
+            let mut add = |order: Vec<Digit>, fixed: Fixed| {
+                let row = Piece { of: *id, dims: vec![order], fixed, sums: vec![] };
+                found.extend(row.viewed(shape).filter(|p| self.cells(p).is_some_and(|own| same(&own))));
+            };
+            if cells == count {
+                let long: Vec<Digit> = axes.iter().filter(|a| a.1 > 1).map(|(a, n)| Digit::new(a, 1, *n)).collect();
+                orders(long).into_iter().for_each(|order| add(order, start.clone()));
             }
-        }
-        for (id, t) in &self.values {
-            let own = &program.whole.all()[*id].elem;
-            let Some((half, n)) = t.axes.iter().find_map(|(a, n)| Some((program.halves.get(a)?, *n))) else { continue };
-            if own != elem || t.cells.cells.len() != 2 * cells.cells.len() {
+            let Some((half, n)) = axes.iter().find_map(|(a, n)| Some((program.halves.get(a)?, *n))) else { continue };
+            if own != elem || cells != 2 * count || start.keys().any(|d| d.axis == half.axis) {
                 continue;
             }
             // the cells before and after the digit that says which half
             let rest = [Digit::new(&half.axis, 2 * half.inner, n / (2 * half.inner)), Digit::new(&half.axis, 1, half.inner)];
-            let others = t.axes.iter().filter(|(a, n)| *a != half.axis && *n > 1).map(|(a, n)| Digit::new(a, 1, *n));
+            let others = axes.iter().filter(|(a, n)| *a != half.axis && *n > 1).map(|(a, n)| Digit::new(a, 1, *n));
             for order in orders(others.chain(rest).filter(|d| d.count > 1).collect()) {
-                for k in 0..2 {
-                    let row = Piece { of: *id, dims: vec![order.clone()], fixed: [(half.clone(), k)].into(), sums: vec![] };
-                    let Some(p) = row.viewed(&cells.shape) else { continue };
-                    if self.cells(&p).is_some_and(|own| cells.is(&own, elem)) {
-                        found.push(p);
-                    }
-                }
+                (0..2).for_each(|k| add(order.clone(), start.iter().map(|(d, k)| (d.clone(), *k)).chain([(half.clone(), k)]).collect()));
             }
         }
         // the order of a map is another one each time
         found.sort_by(|a, b| a.of.cmp(&b.of).then_with(|| a.dims.cmp(&b.dims)).then_with(|| a.fixed.cmp(&b.fixed)));
+        found
+    }
+
+    /// The whole causal masks of which these can be the rows of `span`, written as they are: `True` for what is hidden, or for what is seen, and −∞ for
+    /// what is hidden. The rows that a device does not have are those of the system.
+    pub(crate) fn whole_masks(&self, rows: &Cells, elem: &str, dim: usize, span: &Span) -> Vec<Cells> {
+        let long: Vec<usize> = (0..rows.shape.len()).filter(|k| *k != dim && rows.shape[*k] > 1).collect();
+        let [other] = long[..] else { return vec![] };
+        let (mut all, mut few) = (rows.shape.clone(), rows.shape.clone());
+        (all[dim], few[dim]) = (span.size, span.end() - span.start);
+        let mut masks: Vec<(&Id, &Table)> = self.masks.iter().filter(|(_, t)| matches!(&t.axes[..], [a, b] if (a.1, b.1) == (span.size, rows.shape[other]))).collect();
+        masks.sort_by_key(|m| m.0);
+        let forms: &[(f64, f64)] = if elem == "bool" { &[(1.0, 0.0), (0.0, 1.0)] } else { &[(f64::NEG_INFINITY, 0.0)] };
+        let mut found: Vec<Cells> = vec![];
+        for ((_, t), (hidden, seen)) in masks.into_iter().flat_map(|m| forms.iter().map(move |f| (m, f))) {
+            let cell = |row: usize, i: &[usize]| if t.cells.at(&[row, i[other]]).0 != 0.0 { *hidden } else { *seen };
+            if indices(&few).all(|i| rows.at(&i).0 == cell(span.start + i[dim], &i)) {
+                let whole = Cells::new(&all, |i| (cell(i[dim], &i), 0.0));
+                // many layers have the same one
+                found.extend(whole.filter(|w| found.iter().all(|f| f.cells != w.cells)));
+            }
+        }
         found
     }
 
@@ -154,6 +201,22 @@ fn orders(all: Vec<Digit>) -> Vec<Vec<Digit>> {
 }
 
 impl Table {
+    /// The axes with the cells that are left of them, and the pieces that these are. `None` if this has no such part.
+    fn divided(&self, part: Option<(&Digit, &usize)>) -> Option<(Vec<(String, usize)>, Fixed)> {
+        let mut axes = self.axes.clone();
+        let Some((d, k)) = part else { return Some((axes, Fixed::new())) };
+        let (_, size) = axes.iter_mut().find(|a| a.0 == d.axis)?;
+        // without its padding, a piece can still be an equal part: the last of 5 rows is a fifth
+        let start = k * d.inner;
+        let own = size.checked_sub(start)?.min(d.inner);
+        if own == 0 || own == *size || !size.is_multiple_of(own) || !start.is_multiple_of(own) {
+            return None;
+        }
+        let count = *size / own;
+        *size = own;
+        Some((axes, [(Digit::new(&d.axis, own, count), start / own)].into()))
+    }
+
     /// The cell where the axes in `axes` have these numbers.
     pub(crate) fn named(&self, axes: &[(String, usize)], index: &[usize]) -> Cell {
         let own: Vec<usize> = self.axes.iter().map(|(a, _)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| index[k])).collect();
@@ -180,3 +243,73 @@ impl Table {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::System;
+    use test_case::test_case;
+
+    /// `n[tok, k]` is `tok · 2 + k`, and `m` hides the later tokens.
+    fn program(chips: usize, tokens: usize) -> Program {
+        let all = tokens.div_ceil(chips) * chips;
+        let (tok, x) = if all == tokens { (format!("{tokens}/chip"), format!("tok:{tokens}/chip")) } else { (format!("{tokens}▹{all}/chip"), format!("tok:{tokens}")) };
+        let pad = if all == tokens { String::new() } else { format!("  chip:pd1: pad x axis=tok {tokens}→{all} → x.s : {{tok:{tok}, k:2}} f32  after(chip:ld1)\n") };
+        let after = if pad.is_empty() { "chip:ld1" } else { "chip:pd1" };
+        let (read, copy) = if pad.is_empty() { ("x", "") } else { ("x.s", " ^") };
+        let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{{x}, k:2}} f32{copy}\n{pad}  \
+            chip:e1: position axis=tok → p : {{tok:{tok}}} i32\n  chip:e2: position axis=k → q : {{k:2}} i32 ^\n  chip:e3: scale p[tok/chip] by=2 → r : {{tok:{tok}}} i32  after(chip:e1)\n  chip:e4: add r[tok/chip], q[k] → n : {{tok:{tok}, k:2}} i32  after(chip:e3, chip:e2)\n  \
+            chip:e5: causal_inf {read}[tok/chip, k], p[tok/chip], q[k] → m : {{tok:{tok}, k:2}} f32  after({after}, chip:e1, chip:e2)\n  return m, n\n");
+        Program::of(&System::parse("s", &text).unwrap(), &moonlet::ops::known()).unwrap()
+    }
+
+    fn cells(shape: &[usize], all: &[f64]) -> Cells {
+        Cells::of(shape.to_vec(), all.iter().map(|n| (*n, 0.0)).collect())
+    }
+
+    /// Which part of `n` a device has: its first row, if the device made just these rows.
+    #[test_case((2, 6), 1, &[6., 7., 8., 9., 10., 11.] => vec![3]; "the second half")]
+    #[test_case((2, 6), 1, &[0., 1., 2., 3., 4., 5.] => Vec::<usize>::new(); "the half of another device")]
+    #[test_case((2, 5), 1, &[6., 7., 8., 9.] => Vec::<usize>::new(); "no equal part")]
+    #[test_case((3, 4), 1, &[4., 5., 6., 7.] => vec![2]; "a half without the padding")]
+    #[test_case((3, 4), 2, &[] => Vec::<usize>::new(); "no rows")]
+    #[test_case((3, 5), 2, &[8., 9.] => vec![4]; "a single row")]
+    #[test_case((3, 7), 2, &[12., 13.] => vec![6]; "a single row where others have three")]
+    fn parts_of_a_table((chips, tokens): (usize, usize), device: usize, all: &[f64]) -> Vec<usize> {
+        let p = program(chips, tokens);
+        p.tables.find_part(&p, &cells(&[all.len() / 2, 2], all), "i64", device).iter().flat_map(|p| p.fixed.iter().map(|(d, k)| d.inner * k)).collect()
+    }
+
+    #[test]
+    fn a_single_number_is_no_part() {
+        let p = program(6, 6);
+        assert!(p.tables.find_part(&p, &cells(&[1], &[3.0]), "i64", 3).is_empty());
+    }
+
+    /// Two of 5 tokens, with a row of padding.
+    #[test_case(3, &[6., 7., 8., 9., 10., 11.] => 1; "with the next numbers")]
+    #[test_case(3, &[6., 7., 8., 9., 0., 0.] => 1; "with zeros")]
+    #[test_case(3, &[6., 7., 8., 10., 0., 0.] => 0; "another number in the last row")]
+    #[test_case(2, &[6., 7., 8., 9., 10., 11.] => 0; "other rows")]
+    #[test_case(5, &[1., 1., 1., 1., 1., 1.] => 1; "nothing but padding")]
+    fn rows_of_a_table(start: usize, all: &[f64]) -> usize {
+        let p = program(2, 5);
+        p.tables.find_rows(&p, &cells(&[3, 2], all), "i64", 0, &Span::new(start, 3, 5, false)).len()
+    }
+
+    const INF: f64 = f64::NEG_INFINITY;
+
+    /// Row 0 of the mask hides the second cell, and the others hide nothing.
+    #[test_case("bool", 0, &[0., 1., 0., 0., 0., 0.] => vec![vec![0., 1., 0., 0., 0., 0., 0., 0., 0., 0.]]; "what is hidden")]
+    #[test_case("bool", 0, &[1., 0., 1., 1., 1., 1.] => vec![vec![1., 0., 1., 1., 1., 1., 1., 1., 1., 1.]]; "what is seen")]
+    #[test_case("f32", 0, &[0., INF, 0., 0., 0., 0.] => vec![vec![0., INF, 0., 0., 0., 0., 0., 0., 0., 0.]]; "minus infinity")]
+    #[test_case("f32", 0, &[0., 1., 0., 0., 0., 0.] => Vec::<Vec<f64>>::new(); "a number that is added")]
+    #[test_case("bool", 0, &[0., 0., 0., 0., 0., 0.] => Vec::<Vec<f64>>::new(); "nothing is hidden")]
+    #[test_case("bool", 3, &[0., 0., 0., 0., 1., 1.] => vec![vec![0., 1., 0., 0., 0., 0., 0., 0., 0., 0.]]; "the last rows and padding")]
+    #[test_case("bool", 5, &[0., 0., 0., 0., 0., 0.] => vec![vec![0., 1., 0., 0., 0., 0., 0., 0., 0., 0.], vec![1., 0., 1., 1., 1., 1., 1., 1., 1., 1.]]; "nothing but padding")]
+    fn masks_from_some_rows(elem: &str, start: usize, all: &[f64]) -> Vec<Vec<f64>> {
+        let p = program(2, 5);
+        let masks = p.tables.whole_masks(&cells(&[3, 2], all), elem, 0, &Span::new(start, 3, 5, false));
+        masks.iter().map(|m| m.cells.iter().map(|c| c.0).collect()).collect()
+    }
+}

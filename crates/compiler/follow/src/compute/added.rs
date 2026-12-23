@@ -47,11 +47,10 @@ impl Computer<'_> {
         let mut found: Vec<Piece> = vec![];
         for p in wholes[0] {
             let axis = u.axis(p)?;
-            // of the other operand only the pieces with the same axis
+            // with the same axis, the product finds the other operand by itself
             let one = |t: &Tensor| {
                 let (k, (_, own)) = all.iter().enumerate().find(|(_, (x, _))| x.id == t.id)?;
-                let fits = wholes[k].iter().filter(|q| if k == 0 { *q == p } else { q.dims[own.dim] == p.dims[u.dim] });
-                Some(Uneven { whole: Ok(fits.cloned().collect()), ..own.clone() }).filter(|o| o.whole.as_ref().is_ok_and(|all| !all.is_empty()))
+                Some(Uneven { whole: Ok(if k == 0 { vec![p.clone()] } else { wholes[k].clone() }), ..own.clone() })
             };
             let Some(Made::Value(Ok(sums))) = self.of_the_whole(outs, None, &one).pop() else { continue };
             for s in sums {
@@ -75,7 +74,13 @@ impl Computer<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::compute::tests::said;
+    use crate::compute::uneven::Span;
+    use crate::compute::{Known, Lost};
+    use crate::log::{Event, Log};
+    use crate::piece::digit::Digit;
+    use crate::system::Program;
     use test_case::test_case;
 
     /// `matmul x[t, k], w[k, h]` over the rows of `k`, which the ranks divide. In `run`, `%2` and `%3` are the rows that a rank has of `x` and `w`,
@@ -121,6 +126,43 @@ mod tests {
             }
             let said = product(rows, ranks, h, |from| from.saturating_sub(1), OWN);
             assert!(said == "different" || h > 3 && said == "unclear", "other rows of w: {said}");
+        }
+    }
+
+    /// `k` is also called `m`, so every operand has two names here. A sum over `k` has a part for each piece of `k`, and not of `m`.
+    #[test_case(&["matmul k", "matmul m"], "mm(self=%0:float32[2,2]&0, mat2=%1:float32[2,3]&1)"; "a product")]
+    #[test_case(&["sum over=k", "sum over=m"], "sum(self=%0:float32[2,2]&0, dim=[1], keepdim=false, dtype=none)"; "a sum")]
+    fn rows_that_have_two_names(lines: &[&str], op: &str) {
+        let program = "  chip:ld1: load x ← ext → x : {t:2, k:5} f32 ^\n  chip:pd1: pad x axis=k 5→6 → x.s : {t:2, k:5▹6/chip} f32  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {k:5, h:3} f32 ^\n  chip:pd2: pad w axis=k 5→6 → w.s : {k:5▹6/chip, h:3} f32  after(chip:ld2)\n  \
+            chip:e1: rename x.s[t, k/chip] k→m → x.m : {t:2, m:5▹6/chip} f32  after(chip:pd1)\n  chip:e2: rename w.s[k/chip, h] k→m → w.m : {m:5▹6/chip, h:3} f32  after(chip:pd2)\n  chip:m1: matmul x.s[t, k/chip], w.s[k/chip, h] contract=k → y.p : {t:2, h:3} f32 +chip  after(chip:pd1, chip:pd2)\n  \
+            nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, h:3} f32 ^  after(chip:m1)\n  chip:m2: matmul x.m[t, m/chip], w.m[m/chip, h] contract=m → z.p : {t:2, h:3} f32 +chip  after(chip:e1, chip:e2)\n  nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1] → z : {t:2, h:3} f32 ^  after(chip:m2)\n  \
+            chip:s1: sum x.s[t, k/chip] over=k → u.p : {t:2} f32 +chip  after(chip:pd1)\n  nvswitch:ar3: all_reduce u.p group=chip op=sum order=[0 1] → u : {t:2} f32 ^  after(chip:s1)\n  chip:s2: sum x.m[t, m/chip] over=m → v.p : {t:2} f32 +chip  after(chip:e1)\n  nvswitch:ar4: all_reduce v.p group=chip op=sum order=[0 1] → v : {t:2} f32 ^  after(chip:s2)\n  return y, z, u, v\n";
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n{program}");
+        let program = Program::of(&moonlet::System::parse("s", &system).unwrap(), &moonlet::ops::known()).unwrap();
+        let shape = if op.starts_with("mm") { "2,3" } else { "2" };
+        let log = Log::parse("r", &format!("moonlet log 1\nrank 1 of 2\naten::{op} -> %2:float32[{shape}]&2 @ f.py:1\nfinished\n")).unwrap();
+        let Some(Event::Op { call, .. }) = log.events.first() else { panic!() };
+        let why = Lost::new(false, "", "");
+        // the names in both orders
+        let named = |axes: [&str; 2], names: [&str; 2], dim: usize| {
+            let of = |name: &str| (0..program.whole.all().len()).find(|id| program.axes(*id).iter().map(|a| a.0).eq(axes.map(|a| if a == "k" { name } else { a }))).unwrap();
+            let whole = names.iter().map(|n| Piece { of: of(n), dims: program.axes(of(n)).iter().map(|(a, size)| Digit::all(a, *size)).collect(), fixed: Fixed::new(), sums: vec![] });
+            Uneven { whole: Ok(whole.collect()), dim, span: Span::new(3, 2, 5, true), why: why.clone() }
+        };
+        let (get, step) = (|_: &Tensor| -> Known { Err(why.clone()) }, |_: &Tensor| None);
+        let computer = Computer { program: &program, call, rank: 1, get: &get, step: &step, weighs: false };
+        let x = call.arg("self").tensor().unwrap();
+        let out = Tensor { shape: if op.starts_with("mm") { vec![2, 3] } else { vec![2] }, ..(**x).clone() };
+        for names in [["k", "m"], ["m", "k"]] {
+            let mut all = vec![(x, named(["t", "k"], ["k", "m"], 1))];
+            all.extend(call.arg("mat2").tensor().map(|w| (w, named(["k", "h"], names, 0))));
+            let made = computer.part_of_a_sum(&[&out], "sum", &all).unwrap();
+            let [Made::Value(Ok(all))] = &made[..] else { panic!("not known") };
+            let line = |p: &Piece| (format!("{} {}", program.whole.all()[p.of].op, program.whole.all()[p.of].attrs[0]), p.sums[0].keys().next().unwrap().axis.clone());
+            let mut over: Vec<(String, String)> = all.iter().map(line).collect();
+            over.sort_unstable();
+            over.dedup();
+            assert_eq!(over, [(lines[0].to_string(), "k".to_string()), (lines[1].to_string(), "m".into())]);
         }
     }
 

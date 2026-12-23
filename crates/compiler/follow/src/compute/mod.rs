@@ -143,7 +143,10 @@ impl Computer<'_> {
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
         let cells = if let [out] = outs { self.made(out).map(|c| (c, elem(&out.dtype))) } else { None };
         if let Some((cells, elem)) = &cells {
-            let found = self.program.tables.find(self.program, cells, elem);
+            let mut found = self.program.tables.find(self.program, cells, elem);
+            if found.is_empty() {
+                found = self.program.tables.find_part(self.program, cells, elem, self.rank);
+            }
             if !found.is_empty() {
                 return vec![Made::Value(Ok(self.program.alike(found)))];
             }

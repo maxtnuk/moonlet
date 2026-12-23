@@ -4,7 +4,8 @@
 use moonlet::ops::Instructions;
 use moonlet::System;
 use moonlet_follow::{follow, Answer, Finding};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::LazyLock;
 use test_case::test_case;
 
@@ -75,7 +76,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (305, 108));
+    assert_eq!((RUNS.len(), matching(true).count()), (310, 110));
 }
 
 /// The system is the one of the run, or the one given.
@@ -119,6 +120,11 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("padded piece/right", "matches"; "a piece without its padding")]
 #[test_case("padded piece/with zeros", "matches"; "a piece with its padding")]
 #[test_case("padded piece/with other cells", "of y is 0.25, and 0 in the system"; "padding that is not 0")]
+#[test_case("layer/right", "matches"; "a layer whose tokens are divided unevenly")]
+#[test_case("layer/padded, sdpa", "matches"; "a layer whose tokens are padded, with attention in one operation")]
+#[test_case("layer/positions from 0", "different: rank 0 1, torch_runs.py:"; "a layer in which each rank counts from 0")]
+#[test_case("layer/mask one further", "different: rank 0 1, torch_runs.py:"; "a layer in which a token sees the next one")]
+#[test_case("layer/padding is seen", "different: rank 0 1, torch_runs.py:"; "a layer in which padding is seen")]
 #[test_case("stages/one more", "unclear: rank 0, torch_runs.py:"; "a message too many")]
 #[test_case("stages/in two parts", "unclear: rank 0, torch_runs.py:"; "a value in two messages")]
 #[test_case("stages/in one message", "looks equal: "; "two values in one message")]
@@ -243,30 +249,38 @@ fn numbers_in_another_way() {
 /// The runs that match, once more with one mistake in the system: in one line, whatever `moonlet check` lets through.
 #[test]
 fn a_mistake_in_the_system() {
-    let (mut tried, mut slipped) = (0, vec![]);
+    let mut all: Vec<(&str, String, String)> = vec![];
     // all of these runs are the same but for the angles and the masks, which are none of the mistakes here
     let one = |n: &str| !n.starts_with("angles/") || matches!(n, "angles/with exp" | "angles/is_causal");
     for (name, run) in right().filter(|(n, _)| one(n)) {
         let system = text(&run.system);
         let (head, body) = system.split_once("\nprogram\n").unwrap();
         let lines: Vec<&str> = body.lines().collect();
-        let mut seen = std::collections::BTreeSet::from([body.trim_end().to_string()]);
+        let mut seen = BTreeSet::from([body.trim_end().to_string()]);
         for (k, line) in lines.iter().enumerate() {
             for new in broken(line, &lines) {
                 let changed = [&lines[..k], &[new.as_str()], &lines[k + 1..]].concat().join("\n");
-                let text = format!("{head}\nprogram\n{changed}\n");
-                if !seen.insert(changed) || !System::parse("s", &text).is_ok_and(|s| s.verify().is_ok_and(|v| v.violations.is_empty())) {
-                    continue;
-                }
-                tried += 1;
-                if !matches!(answer(&text, &run.logs), Ok(Answer::Different(_) | Answer::LooksEqual(_) | Answer::Unclear(_)) | Err(_)) {
-                    slipped.push(format!("{name}: {}", new.trim()));
+                if seen.insert(changed.clone()) {
+                    all.push((name, new, format!("{head}\nprogram\n{changed}\n")));
                 }
             }
         }
     }
+    // there are thousands of them, so each thread takes the next one
+    let (next, tried) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let slips = || {
+        let mine = std::iter::from_fn(|| all.get(next.fetch_add(1, Ordering::Relaxed)));
+        let valid = mine.filter(|(_, _, text)| System::parse("s", text).is_ok_and(|s| s.verify().is_ok_and(|v| v.violations.is_empty())));
+        let matching = valid.inspect(|_| { tried.fetch_add(1, Ordering::Relaxed); }).filter(|(name, _, text)| matches!(answer(text, &RUNS[*name].logs), Ok(Answer::Matches(_))));
+        matching.map(|(name, new, _)| format!("{name}: {}", new.trim())).collect::<Vec<_>>()
+    };
+    let slipped: Vec<String> = std::thread::scope(|s| {
+        let threads: Vec<_> = (0..std::thread::available_parallelism().map_or(1, |n| n.get())).map(|_| s.spawn(slips)).collect();
+        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
     assert_eq!(slipped.join("\n"), "");
-    assert!(tried > 175, "{tried}");
+    let tried = tried.into_inner();
+    assert!(tried > 3000, "{tried}");
 }
 
 fn right() -> impl Iterator<Item = (&'static String, &'static Run)> {
