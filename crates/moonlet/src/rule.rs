@@ -24,7 +24,7 @@ pub enum Rule {
     // 3.8 element types
     DT1, DT2, DT3, DT4, DT5, DT6,
     // 3.6 split and return lines
-    RT3, SP1,
+    RT3, RT4, SP1,
     // 3.7 several programs in one file (provisional)
     GR1, GR2, GR3, GR4, GR5, GR6, MV1, MV2, MV3, MV4, MV5,
     // 3.9 loops (provisional)

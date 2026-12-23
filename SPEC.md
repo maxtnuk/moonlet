@@ -433,6 +433,7 @@ One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary 
 | Rule | Content | Class |
 |---|---|---|
 | RT3 | Some instruction makes the value named by `return` | T |
+| RT4 | That value is not a partial sum. No device has the sum, so an `all_reduce` must come first. It can be split or padded (see 6.2) | T |
 | SP1 | The level of a `split` line exists in the topology, each level has at most one line, names of digits do not repeat, and the product of the counts is the count of the level (provisional, 1.3) | L |
 
 Topology lines that do not fit together (a missing level or element) are a read error, not a rule violation.
@@ -605,7 +606,7 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 Except for 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
-2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
+2. **Final values.** May the returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
 5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. A sample of PD3 in `padding.rs` does this.
@@ -626,7 +627,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | What | Content |
 |---|---|
 | `corpus/valid/`, `corpus/valid.tsv` | 22 programs without mistakes; they cover all 22 core instructions |
-| `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `mistakes/` | 105 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 | `mistakes/loops.rs` | 36 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |

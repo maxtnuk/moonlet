@@ -170,9 +170,10 @@ fn return_must_be_made() {
     let f = &r.violations[0];
     assert_eq!((r.violations.len(), f.rule, f.line, &f.at), (1, Rule::RT3, 10, &None));
     assert_eq!(f.to_string(), "RT3  (line 10): some instruction must make the returned value z");
-    // returns the partial sum and drops y: there is no rule, so it is only noted
+    // returns the partial sum and drops y
     let r = run("return y.p");
-    assert_eq!((r.violations.len(), rules(&r.notes)), (0, BTreeSet::from(["RT1".to_string(), "RT2".to_string()])));
+    let f = &r.violations[0];
+    assert_eq!((r.violations.len(), f.rule, f.line, rules(&r.notes)), (1, Rule::RT4, 10, BTreeSet::from(["RT1".to_string()])));
 }
 
 /// Line numbers are those of the one file.

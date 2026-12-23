@@ -292,8 +292,8 @@ mod tests {
     #[test]
     fn an_axis_that_is_cut_where_it_is_read_must_divide() {
         let sum = "{} f64 +chip  after(chip:ld1)";
-        assert_eq!(rules(&format!("{X}{{tok:4}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "LD3 RT2");
-        assert_eq!(rules(&format!("{X}{{tok:3}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "L2 LD3 RT2");
+        assert_eq!(rules(&format!("{X}{{tok:4}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "RT4 LD3");
+        assert_eq!(rules(&format!("{X}{{tok:3}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "L2 RT4 LD3");
     }
 
     #[test_case("  chip:ld1: load x ← ext at=rack:0 → x : {tok:4} f64 ^"; "the place of a load")]
