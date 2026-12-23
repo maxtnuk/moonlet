@@ -25,6 +25,17 @@ use std::ops::Range;
 pub(crate) struct Num(pub Vec<usize>);
 
 impl Num {
+    /// Lists of the same length, one per version, as one list of numbers.
+    pub fn all(versions: &[Vec<usize>]) -> Vec<Num> {
+        (0..versions[0].len()).map(|k| Num(versions.iter().map(|v| v[k]).collect())).collect()
+    }
+
+    /// The number of cells of a shape.
+    pub fn product(shape: &[Num]) -> Num {
+        let versions = (0..shape.first().map_or(1, |n| n.0.len())).map(|v| shape.iter().map(|n| n.0[v]).product());
+        Num(versions.collect())
+    }
+
     /// The number, if it is the same in every version.
     pub fn fixed(&self) -> Option<usize> {
         self.0.iter().all(|n| *n == self.0[0]).then_some(self.0[0])
@@ -48,22 +59,47 @@ impl Num {
     }
 }
 
-/// The first and the last number of every version, as two numbers of the source. The end is not a part of it.
-pub(crate) type Span = [Num; 2];
-
-pub(crate) fn span(all: impl Iterator<Item = Range<usize>> + Clone) -> Span {
-    [Num(all.clone().map(|r| r.start).collect()), Num(all.map(|r| r.end).collect())]
+/// The first cell of every version and the end, as two numbers of the source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub from: Num,
+    /// Not a part of it.
+    pub to: Num,
 }
 
-/// Lists of the same length, one per version, as one list of numbers.
-pub(crate) fn nums(versions: &[Vec<usize>]) -> Vec<Num> {
-    (0..versions[0].len()).map(|k| Num(versions.iter().map(|v| v[k]).collect())).collect()
-}
+impl Span {
+    pub fn new(versions: impl Iterator<Item = Range<usize>> + Clone) -> Span {
+        Span { from: Num(versions.clone().map(|r| r.start).collect()), to: Num(versions.map(|r| r.end).collect()) }
+    }
 
-/// The same for the cells of a value.
-pub(crate) fn spans(versions: &[Vec<Range<usize>>]) -> Vec<Span> {
-    (0..versions[0].len()).map(|k| span(versions.iter().map(|v| v[k].clone()))).collect()
+    /// Blocks of cells, one per version, as one block.
+    pub fn all(versions: &[Vec<Range<usize>>]) -> Vec<Span> {
+        (0..versions[0].len()).map(|k| Span::new(versions.iter().map(|v| v[k].clone()))).collect()
+    }
+
+    /// The number of cells.
+    pub fn len(&self) -> Num {
+        self.to.less(&self.from)
+    }
 }
 
 /// How a formula writes a class: n for `None`, and ⌈n/k⌉ for k.
 type Variable = (usize, Option<usize>);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_number_for_all_versions() {
+        let [a, b] = &Num::all(&[vec![1, 3], vec![4, 3]])[..] else { panic!("two numbers") };
+        assert_eq!((a.fixed(), a.largest(), b.fixed()), (None, 4, Some(3)));
+        assert_eq!((Num::product(&[a.clone(), b.clone()]), Num::product(&[])), (Num(vec![3, 12]), Num(vec![1])));
+    }
+
+    #[test]
+    fn cells_of_all_versions() {
+        let all = Span::all(&[vec![0..2, 1..2], vec![0..2, 3..6]]);
+        assert_eq!(all.iter().map(Span::len).collect::<Vec<_>>(), [Num(vec![2, 2]), Num(vec![1, 3])]);
+    }
+}

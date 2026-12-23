@@ -66,7 +66,7 @@ True
 
 A backend that does not have an instruction refuses the program before the run, with a list of what is missing.
 
-- **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `sources_with`, as the example does.
+- **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `Sources::with`, as the example does.
 - **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
 
 - **What happens to the numbers**: without an answer, they count as computed. `OpDef::with` tells tools more, in a `ForTools`: `exact` says that none is rounded, as in `sort`, so that `moonlet compare` allows no more than it needs to, and `cells_of: Some(0)` that the cells are those of the first operand. An instruction that is a type of its own answers `Instruction::for_tools`. The verifier reads none of this.
@@ -225,7 +225,7 @@ fn definition() -> ReduceScatter {
 | `check` | `System::parse_with`, then `moonlet::verify::verify_system` |
 | `split` | `moonlet_split::split_with`, then `moonlet_device::write_folder` |
 | `run` | `Parts::run_all`, or the device program itself |
-| `build` | `moonlet_codegen::sources_from`, then `moonlet_codegen::build` |
+| `build` | `moonlet_codegen::Sources::with_table`, then `Sources::build` |
 
 From a text to its result ([`from-text.rs`](../examples/reduce-scatter/examples/from-text.rs)):
 

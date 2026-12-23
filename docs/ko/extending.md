@@ -66,7 +66,7 @@ True
 
 명령을 모르는 backend 는 실행하기 전에, 없는 명령의 목록을 내고 거절한다.
 
-- **실행 파일.** `moonlet build` 는 기본 명령만 안다. 다른 명령은 소스를 내는 함수를 `moonlet_codegen::Emitters` 에 더하고 `sources_with` 를 부르는 프로그램을 직접 짜면 된다. 예에 들어 있다.
+- **실행 파일.** `moonlet build` 는 기본 명령만 안다. 다른 명령은 소스를 내는 함수를 `moonlet_codegen::Emitters` 에 더하고 `Sources::with` 를 부르는 프로그램을 직접 짜면 된다. 예에 들어 있다.
 - **`op` 줄로 적을 수 없는 규칙** (`lookup`, `pad` 같은 명령) 은 Rust 함수로 단다: `OpDef::with_code` 와 `moonlet::ops::register`. 이때는 파일을 읽는 프로그램마다 등록해야 하고, `moonlet` 명령으로는 읽을 수 없다.
 - **숫자에 일어나는 일**: 답하지 않으면 계산하는 명령으로 본다. `OpDef::with` 에 `ForTools` 를 주어 도구에 더 알릴 수 있다. `exact` 는 `sort` 처럼 아무 수도 반올림되지 않는다는 뜻이고, 그러면 `moonlet compare` 가 쓸데없이 넓은 차이를 허용하지 않는다. `cells_of: Some(0)` 은 결과의 칸이 첫 피연산자의 칸이라는 뜻이다. Rust 타입으로 만든 명령은 `Instruction::for_tools` 로 답한다. 검증기는 이것을 읽지 않는다.
 
@@ -224,7 +224,7 @@ fn definition() -> ReduceScatter {
 | `check` | `System::parse_with` 다음에 `moonlet::verify::verify_system` |
 | `split` | `moonlet_split::split_with` 다음에 `moonlet_device::write_folder` |
 | `run` | `Parts::run_all`, 또는 장치 프로그램 자신 |
-| `build` | `moonlet_codegen::sources_from` 다음에 `moonlet_codegen::build` |
+| `build` | `moonlet_codegen::Sources::with_table` 다음에 `Sources::build` |
 
 글에서 결과까지는 이렇다 ([`from-text.rs`](../../examples/reduce-scatter/examples/from-text.rs)).
 

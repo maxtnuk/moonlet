@@ -10,12 +10,44 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Axes that always have the same size, because `rename` makes one from the other.
 pub(super) struct Class {
-    pub(super) axes: BTreeSet<Name>,
-    pub(super) max: usize,
+    pub axes: BTreeSet<Name>,
+    pub max: usize,
     /// The numbers of pieces that they are padded for.
-    pub(super) parts: BTreeSet<usize>,
+    pub parts: BTreeSet<usize>,
     /// The name in the source.
-    pub(super) name: String,
+    pub name: String,
+}
+
+impl Class {
+    /// Adds it to others, together with those that have an axis of it.
+    fn join(mut self, classes: &mut Vec<Class>) {
+        let (same, others): (Vec<_>, Vec<_>) = std::mem::take(classes).into_iter().partition(|c| !c.axes.is_disjoint(&self.axes));
+        for c in same {
+            self.axes.extend(c.axes);
+            self.parts.extend(c.parts);
+            self.max = self.max.min(c.max);
+        }
+        *classes = others;
+        classes.push(self);
+    }
+
+    /// The sizes that are tried: those that the proof above needs, and more where mistakes are likely.
+    pub fn versions(classes: &[Class]) -> Vec<Vec<usize>> {
+        let most: Vec<usize> = classes.iter().map(|c| c.max).collect();
+        let mut all = vec![vec![1; classes.len()]];
+        for (k, c) in classes.iter().enumerate() {
+            let mut sizes: BTreeSet<usize> = [1, 2, 3, 5, 7, c.max - 1].into();
+            c.parts.iter().for_each(|p| sizes.extend([p - 1, *p, p + 1, 2 * p + 1, c.max / p * p]));
+            sizes.retain(|n| (1..c.max).contains(n));
+            all.extend(sizes.into_iter().map(|n| {
+                let mut one = most.clone();
+                one[k] = n;
+                one
+            }));
+        }
+        all.push(most);
+        all
+    }
 }
 
 /// All sizes that a system finds when it starts.
@@ -39,10 +71,10 @@ impl Bounded {
         for a in instrs.iter().flat_map(|i| i.outs()).flat_map(|v| &v.ty.axes) {
             let Some(max) = a.size.bound() else { continue };
             let one = Class { axes: [a.name.clone()].into(), max, parts: if let Size::PaddedUpTo { parts, .. } = a.size { [parts].into() } else { [].into() }, name: String::new() };
-            join(&mut classes, one);
+            one.join(&mut classes);
         }
         for r in &renamed {
-            join(&mut classes, Class { axes: [r.from.clone(), r.to.clone()].into(), max: r.max, parts: [].into(), name: String::new() });
+            Class { axes: [r.from.clone(), r.to.clone()].into(), max: r.max, parts: [].into(), name: String::new() }.join(&mut classes);
         }
         if classes.is_empty() {
             return Ok(Bounded::default());
@@ -56,7 +88,7 @@ impl Bounded {
         }
         let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
         let inputs: BTreeMap<String, Type> = programs.flat_map(loads).filter(|(_, _, ty)| bounded(ty)).map(|(_, v, ty)| (v, ty.clone())).collect();
-        let at = versions(&classes);
+        let at = Class::versions(&classes);
         let size = |sizes: &[usize], name: &Name| classes.iter().position(|c| c.axes.contains(name)).map(|c| sizes[c]);
         let of = |sizes: &Vec<usize>| {
             let given: Vec<_> = inputs.iter().map(|(v, ty)| Given { name: v.clone(), ty, shape: ty.axes.iter().map(|a| size(sizes, &a.name).unwrap_or(1)).collect() }).collect();
@@ -92,36 +124,6 @@ impl Bounded {
     }
 }
 
-/// Adds a class, together with those that have an axis of it.
-fn join(classes: &mut Vec<Class>, mut one: Class) {
-    let (same, others): (Vec<_>, Vec<_>) = std::mem::take(classes).into_iter().partition(|c| !c.axes.is_disjoint(&one.axes));
-    for c in same {
-        one.axes.extend(c.axes);
-        one.parts.extend(c.parts);
-        one.max = one.max.min(c.max);
-    }
-    *classes = others;
-    classes.push(one);
-}
-
-/// The sizes that are tried: those that the proof above needs, and more where mistakes are likely.
-pub(super) fn versions(classes: &[Class]) -> Vec<Vec<usize>> {
-    let most: Vec<usize> = classes.iter().map(|c| c.max).collect();
-    let mut all = vec![vec![1; classes.len()]];
-    for (k, c) in classes.iter().enumerate() {
-        let mut sizes: BTreeSet<usize> = [1, 2, 3, 5, 7, c.max - 1].into();
-        c.parts.iter().for_each(|p| sizes.extend([p - 1, *p, p + 1, 2 * p + 1, c.max / p * p]));
-        sizes.retain(|n| (1..c.max).contains(n));
-        all.extend(sizes.into_iter().map(|n| {
-            let mut one = most.clone();
-            one[k] = n;
-            one
-        }));
-    }
-    all.push(most);
-    all
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,7 +133,7 @@ mod tests {
     fn the_versions_tell_products_apart() {
         for max in 1..40 {
             let class = Class { axes: [Name::new("t").unwrap()].into(), max, parts: [2, 3, 4, 6, 9, 30].into(), name: "t".to_string() };
-            let at: Vec<usize> = versions(&[class]).into_iter().map(|v| v[0]).collect();
+            let at: Vec<usize> = Class::versions(&[class]).into_iter().map(|v| v[0]).collect();
             let all: Vec<[usize; 3]> = [1, 2, 3, 4, 6, 9, 30].into_iter().flat_map(|a| [1, 3, 4, 9, 30].map(|b| [a, b])).flat_map(|[a, b]| [1, 2].map(|c| [a, b, c])).collect();
             let value = |[a, b, c]: &[usize; 3], n: usize| n.div_ceil(*a) * n.div_ceil(*b) * c;
             for (p, q) in all.iter().flat_map(|p| all.iter().map(move |q| (p, q))) {

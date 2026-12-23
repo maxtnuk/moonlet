@@ -1,6 +1,6 @@
 //! Code that somebody else wrote for an instruction.
 
-use super::{strings, Emit};
+use super::Emit;
 use crate::numbers::Num;
 use crate::source::{Emitter, Site};
 use crate::Error;
@@ -25,8 +25,7 @@ impl Emit<'_> {
         let (types, id) = (tuple(vec!["Tensor".to_string(); outs.len()]), s.id());
         if collective {
             let groups = self.groups(s)?;
-            let same = groups.iter().all(|g| g.1.len() == groups[0].1.len());
-            self.choose(1, "group", &strings(groups, |g| if same { format!("{g:?}") } else { format!("vec!{g:?}") }));
+            self.choose_group(groups);
         }
         let call = self.function(s, &if collective { format!("Result<{types}, Reason>") } else { types }, |e| {
             e.bring(cuts)?;
@@ -61,7 +60,7 @@ impl Emit<'_> {
         }
         let cells = self.cases(|d| Ok(Compute::with(self.program, s, d, &self.values)?.actual(ty)?))?;
         self.line(1, &format!("let {y} = {{"));
-        self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
+        self.choose(2, "cells", &cells.map(|c| format!("{c:?}")));
         self.line(2, &format!("let mut y = Tensor::full(vec!{shape:?}, 0.0);"));
         self.line(2, &format!("y.put(&{:?}, &{y}.block(&cells));", vec![0; shape.len()]));
         self.line(2, "y");

@@ -1,17 +1,21 @@
 //! The programs of a folder → the source of each, or a list of what has none.
+//!
+//! `emitters` is the table of what can be written, and `package` makes executables of the sources.
 
 mod emitters;
+mod package;
 
 pub use emitters::{Emitter, Emitters, Site};
+pub use package::Library;
 pub(crate) use emitters::Writer;
 
 use crate::emit::Emit;
 use crate::numbers::Bounded;
 use crate::{Error, Refused};
 use moonlet::ops::{self, Instructions, Kind};
-use moonlet::{SystemFile, Type};
+use moonlet::SystemFile;
 use moonlet_runtime::Unsupported;
-use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, PLAN, PROGRAM};
+use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashSet};
 
 /// The Rust source of every program, by the name of the program.
@@ -22,78 +26,64 @@ pub struct Sources {
     pub programs: BTreeMap<String, String>,
 }
 
-/// Writes the source of every program of a folder that `moonlet split` wrote. Checks the folder like [`moonlet_split::join`].
-/// If there are instructions that cannot be built, the error lists all of them.
-pub fn sources(files: &Files) -> Result<Sources, Error> {
-    sources_with(files, &Emitters::standard())
-}
-
-/// Like [`sources`], with the instructions that `emitters` knows.
-pub fn sources_with(files: &Files, emitters: &Emitters) -> Result<Sources, Error> {
-    sources_from(files, emitters, &ops::known())
-}
-
-/// Like [`sources_with`], with another table of instructions than the default one.
-pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, Error> {
-    let text = moonlet_split::join_with(files, known)?;
-    let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known)?;
-    if system.sections.iter().all(|s| s.returns.is_empty()) {
-        return Err(Error::NothingReturned);
+impl Sources {
+    /// Writes the source of every program of a folder that `moonlet split` wrote. Checks the folder like [`moonlet_split::join`].
+    /// If there are instructions that cannot be built, the error lists all of them.
+    pub fn of(files: &Files) -> Result<Sources, Error> {
+        Sources::with(files, &Emitters::standard())
     }
-    let plan = RunPlan::parse(PLAN, &files[PLAN])?;
-    let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
-    for line in &plan.devices {
-        let name = line.program.to_string();
-        if !programs.contains_key(&name) {
-            let file = format!("{name}{PROGRAM}");
-            programs.insert(name.clone(), (DeviceProgram::parse_with(&file, &files[&file], known)?, vec![]));
+
+    /// Like [`Sources::of`], with the instructions that `emitters` knows.
+    pub fn with(files: &Files, emitters: &Emitters) -> Result<Sources, Error> {
+        Sources::with_table(files, emitters, &ops::known())
+    }
+
+    /// Like [`Sources::with`], with another table of instructions than the default one.
+    pub fn with_table(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, Error> {
+        let text = moonlet_split::join_with(files, known)?;
+        let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known)?;
+        if system.sections.iter().all(|s| s.returns.is_empty()) {
+            return Err(Error::NothingReturned);
         }
-        programs.get_mut(&name).expect("just inserted").1.push(line.device);
+        let plan = RunPlan::parse(PLAN, &files[PLAN])?;
+        let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
+        for line in &plan.devices {
+            let name = line.program.to_string();
+            if !programs.contains_key(&name) {
+                let file = format!("{name}{PROGRAM}");
+                programs.insert(name.clone(), (DeviceProgram::parse_with(&file, &files[&file], known)?, vec![]));
+            }
+            programs.get_mut(&name).expect("just inserted").1.push(line.device);
+        }
+        let bounded = Bounded::of(programs.values().map(|(p, _)| p))?;
+        let mut versions = BTreeMap::new();
+        for (name, (p, _)) in &programs {
+            versions.insert(name, bounded.versions(p)?);
+        }
+        let mut refused = vec![];
+        for (name, (p, runs)) in &programs {
+            // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
+            let mut seen = HashSet::new();
+            // what the sizes change is only a number in the reason, so each line is there once
+            let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| Unsupported::of(p, *d, emitters)));
+            let all = loops(p).chain(emitters.given_sizes(p)).chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
+            refused.extend(all.map(|line| Refused { program: name.clone(), line }));
+        }
+        if !refused.is_empty() {
+            return Err(Error::Unsupported { lines: refused });
+        }
+        let source = |(name, (p, runs)): (&String, &(DeviceProgram, Vec<usize>))| {
+            let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len()).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
+            Ok::<_, Error>((name.clone(), text))
+        };
+        Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
     }
-    let bounded = Bounded::of(programs.values().map(|(p, _)| p))?;
-    let mut versions = BTreeMap::new();
-    for (name, (p, _)) in &programs {
-        versions.insert(name, bounded.versions(p)?);
-    }
-    let mut refused = vec![];
-    for (name, (p, runs)) in &programs {
-        // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
-        let mut seen = HashSet::new();
-        // what the sizes change is only a number in the reason, so each line is there once
-        let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| Unsupported::of(p, *d, emitters)));
-        let all = loops(p).chain(given_sizes(p, emitters)).chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
-        refused.extend(all.map(|line| Refused { program: name.clone(), line }));
-    }
-    if !refused.is_empty() {
-        return Err(Error::Unsupported { lines: refused });
-    }
-    let source = |(name, (p, runs)): (&String, &(DeviceProgram, Vec<usize>))| {
-        let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len()).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
-        Ok::<_, Error>((name.clone(), text))
-    };
-    Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
 }
 
 /// The loops, which have no source yet.
 fn loops(p: &DeviceProgram) -> impl Iterator<Item = Unsupported> {
     let loops = p.steps.iter().filter(|s| matches!(s.placed.instr.op.kind(), Kind::Loop { .. }));
     loops.map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::Loop.into() })
-}
-
-/// The lines with an axis whose size is known only when the program starts, for which somebody else writes the code.
-fn given_sizes(p: &DeviceProgram, emitters: &Emitters) -> Vec<Unsupported> {
-    let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
-    let values = p.values();
-    let given = |s: &&Step| {
-        let i = &s.placed.instr;
-        let writer = match i.op.kind() {
-            Kind::Compute => emitters.computed(&i.op),
-            Kind::Collective(_) => emitters.collective(&i.op),
-            _ => return false,
-        };
-        matches!(writer, Ok(Writer::Given(_))) && (i.outs().any(|v| bounded(&v.ty)) || i.op.inputs().into_iter().filter_map(|v| values.get(v)).any(|v| bounded(&v.ty)))
-    };
-    p.steps.iter().filter(given).map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::GivenSizes.into() }).collect()
 }
 
 #[cfg(test)]
@@ -119,7 +109,7 @@ program
   chip:h2: hop y[tok] → z : {tok:3} f64 ^  after(chip:h1)
   return z
 ";
-        let e = sources(&split(text)).unwrap_err().to_string();
+        let e = Sources::of(&split(text)).unwrap_err().to_string();
         assert!(e.starts_with("2 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented; there are matmul, mul, add,"), "{e}");
         assert!(e.contains("\n  p0.prog: chip:h2: hop: not implemented"), "{e}");
     }
@@ -130,8 +120,8 @@ program
         let mut emitters = Emitters::standard();
         let hop: moonlet::ops::OpDef = "hop x{*} → {*}".parse().unwrap();
         emitters.add_fn(hop, |_| Ok("in0.clone()".to_string())).unwrap();
-        assert!(sources_with(&split(&text("3")), &emitters).unwrap().programs["p0"].contains("in0.clone()"));
-        let e = sources_with(&split(&text("..3")), &emitters).unwrap_err().to_string();
+        assert!(Sources::with(&split(&text("3")), &emitters).unwrap().programs["p0"].contains("in0.clone()"));
+        let e = Sources::with(&split(&text("..3")), &emitters).unwrap_err().to_string();
         assert!(e.starts_with("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
@@ -157,7 +147,7 @@ program
     /// not longer ones. What computes is there once.
     #[test]
     fn more_layers_make_no_function_longer() {
-        let [few, many] = [40, 80].map(|n| sources(&split(&model(n))).unwrap().programs.remove("p0").unwrap());
+        let [few, many] = [40, 80].map(|n| Sources::of(&split(&model(n))).unwrap().programs.remove("p0").unwrap());
         let (few, many) = (functions(&few), functions(&many));
         assert_eq!(few.values().max(), many.values().max());
         let computes = |all: &BTreeMap<&str, usize>| all.keys().filter(|n| n.contains('_')).map(|n| n.to_string()).collect::<Vec<_>>();
@@ -170,7 +160,7 @@ program
     #[test]
     fn values_are_dropped_after_their_last_use() {
         let files = split(include_str!("../../../../../examples/matmul-2-chips.system.moonlet"));
-        let text = sources(&files).unwrap().programs.remove("p0").unwrap();
+        let text = Sources::of(&files).unwrap().programs.remove("p0").unwrap();
         let lines = text.lines().map(str::trim).filter_map(|l| l.strip_prefix("// chip:").or(l.strip_prefix("// nvswitch:")).map(|l| l.split(':').next().unwrap()).or(l.ends_with(".clear();").then_some(l)));
         assert_eq!(lines.collect::<Vec<_>>(), ["ld1", "ld2", "m1", "v.W.clear();", "v.x.clear();", "ar1", "v.y_p.clear();"]);
     }
@@ -179,6 +169,6 @@ program
     fn the_folder_is_checked() {
         let mut files = split(include_str!("../../../../../examples/matmul-2-chips.system.moonlet"));
         files.remove("p0.prog");
-        assert!(sources(&files).unwrap_err().to_string().contains("p0.prog, which is missing"));
+        assert!(Sources::of(&files).unwrap_err().to_string().contains("p0.prog, which is missing"));
     }
 }

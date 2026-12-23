@@ -1,15 +1,15 @@
 //! Instructions that need all cells along one axis.
 
-use super::loops::{cell_of, float, Distance, Versions};
-use super::{line, product, Cases, Emit};
+use super::loops::{cell_of, float, Distance, Find};
+use super::Emit;
 use crate::numbers::Num;
 use crate::Error;
 use moonlet_cpu::loops::{Best, Lines};
 use moonlet_split::Step;
 
 impl Emit<'_> {
-    pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), Error> {
-        self.lines_along(s, Lines::over, |e, depth, [i, n], [a, y]| {
+    pub(crate) fn softmax(&mut self, s: &Step, plan: Find<Lines>) -> Result<(), Error> {
+        self.lines_along(s, plan, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let largest = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| m.max({a}));"));
             e.line(depth, &format!("let sum = (0..{n}).fold(0.0, |s, {i}| s + ({a} - largest).exp());"));
             e.line(depth, &format!("for {i} in 0..{n} {{"));
@@ -18,25 +18,24 @@ impl Emit<'_> {
         })
     }
 
-    pub(crate) fn amax(&mut self, s: &Step) -> Result<(), Error> {
-        self.lines_along(s, Lines::extreme, |e, depth, [i, n], [a, y]| {
+    pub(crate) fn amax(&mut self, s: &Step, plan: Find<Lines>) -> Result<(), Error> {
+        self.lines_along(s, plan, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("{y} = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| maximum(m, {a}));"));
         })
     }
 
-    pub(crate) fn topk(&mut self, s: &Step) -> Result<(), Error> {
-        let (id, shape) = self.site(s)?;
-        let plans: Cases<Versions<Best>> = self.cases(|d| self.versions(|p, s| Ok(Best::of(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+    pub(crate) fn topk(&mut self, s: &Step, plan: Find<Best>) -> Result<(), Error> {
+        let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         let (_, cuts) = self.reads(s)?;
         let call = self.function(s, "(Tensor, Tensor)", |e| {
             e.bring(cuts)?;
             e.line(1, "let a = in0.data();");
-            let (cells, shape) = (e.formulas.num(&product(&shape))?, e.formulas.list(&shape)?);
+            let (cells, shape) = (e.formulas.num(&Num::product(&shape))?, e.formulas.list(&shape)?);
             e.line(1, &format!("let (mut y, mut at) = (vec![0.0; {cells}], vec![0.0; {cells}]);"));
             let others = e.write_loops(&plans, |p| &p.others.0)?;
             let depth = e.open(1, &others);
             // both axes are the same on all devices: neither is split or padded, or has only an upper bound
-            let one = &plans[0].1;
+            let one = plans.first();
             let from = e.distance(Num(one.iter().map(|p| p.line.step[0]).collect()))?;
             let to = e.distance(Num(one.iter().map(|p| p.places.step[0]).collect()))?;
             let at = |array, k: usize, i: &str, step: &Distance| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k].clone())).chain([(i.to_string(), step.clone())]));
@@ -52,9 +51,9 @@ impl Emit<'_> {
         Ok(())
     }
 
-    pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), Error> {
+    pub(crate) fn rmsnorm(&mut self, s: &Step, plan: Find<Lines>) -> Result<(), Error> {
         let eps = s.placed.instr.op.decimal("eps")?;
-        self.lines_along(s, Lines::over, |e, depth, [i, n], [a, y]| {
+        self.lines_along(s, plan, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is the same on all devices
             e.line(depth, &format!("let size = (squares / {} + {eps:?}).sqrt();", float(n)));
@@ -64,11 +63,11 @@ impl Emit<'_> {
         })
     }
 
-    pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, Lines::halves, false, |e, plans| {
+    pub(crate) fn rotate_half(&mut self, s: &Step, plan: Find<Lines>) -> Result<(), Error> {
+        self.computed(s, plan, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             // an axis with an upper bound is not cut into halves
-            let half = e.formulas.num(&Num(plans[0].1.iter().map(|p| p.line.count / 2).collect()))?;
+            let half = e.formulas.num(&Num(plans.first().iter().map(|p| p.line.count / 2).collect()))?;
             let depth = e.open(1, &others);
             let at = |array, k: usize, variable: String| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k].clone())).chain([(variable, line.step[k].clone())]));
             let (first, second) = (line.variable.clone(), format!("({} + {half})", line.variable));

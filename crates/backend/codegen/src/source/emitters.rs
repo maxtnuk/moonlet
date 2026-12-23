@@ -1,13 +1,14 @@
 //! What writes the source of each instruction.
 
+use crate::emit::loops::Find;
 use crate::emit::Emit;
 use crate::Error;
-use moonlet::ops::{self, Def};
+use moonlet::ops::{self, Def, Kind};
 use moonlet::{DType, Op, Type};
 use moonlet_cpu::loops::{Applied, Best, Lines, Lookup, Plan, Selected, Update};
 use moonlet_cpu::PlanError;
-use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
-use moonlet_split::Step;
+use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport, Unsupported};
+use moonlet_split::{DeviceProgram, Step};
 
 /// What code for an instruction can know: the sizes on one device.
 pub struct Site<'a> {
@@ -47,12 +48,27 @@ impl<F: Fn(&Site) -> Result<String, Reason> + Send + Sync> Emitter for Function<
     }
 }
 
-type Supports = fn(&Compute) -> Result<(), PlanError>;
+/// Whether a line can be written.
+type Supports = Box<dyn Fn(&Compute) -> Result<(), PlanError> + Send + Sync>;
+/// Writes a line.
+type Write = Box<dyn Fn(&mut Emit, &Step) -> Result<(), Error> + Send + Sync>;
 
 pub(crate) enum Writer {
     /// Writes to the source itself, and knows about the devices.
-    Own(Supports, for<'a> fn(&mut Emit<'a>, &Step) -> Result<(), Error>),
+    Own { supports: Supports, write: Write },
     Given(Box<dyn Emitter>),
+}
+
+impl Writer {
+    /// `plan` finds the loops, or why there are none, and `write` writes them.
+    fn own<P: 'static>(plan: Find<P>, write: fn(&mut Emit, &Step, Find<P>) -> Result<(), Error>) -> Writer {
+        Writer::Own { supports: Box::new(move |c| plan(c).map(drop)), write: Box::new(move |e, s| write(e, s, plan)) }
+    }
+
+    /// Needs no loops of `moonlet-cpu`.
+    fn alone(write: fn(&mut Emit, &Step) -> Result<(), Error>) -> Writer {
+        Writer::Own { supports: Box::new(|_| Ok(())), write: Box::new(write) }
+    }
 }
 
 /// The instructions that can be built. Without an entry, a program is refused before anything is written.
@@ -66,49 +82,50 @@ impl Emitters {
     pub fn standard() -> Emitters {
         let (mut computed, mut collective) = (OpTable::default(), OpTable::default());
         let add = |to: &mut OpTable<_>, name, writer| to.add(ops::find(name).expect("a standard instruction"), writer).expect("different names");
-        add(&mut computed, "matmul", Writer::Own(|c| Plan::contracted(c).map(drop), |e, s| e.cells(s, Plan::contracted, "{y} += {a} * {b};")));
-        add(&mut computed, "mul", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = {a} * {b};")));
-        add(&mut computed, "add", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = {a} + {b};")));
-        add(&mut computed, "sub", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = {a} - {b};")));
-        add(&mut computed, "div", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = {a} / {b};")));
-        add(&mut computed, "scale", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("{x} * {by}"))));
-        add(&mut computed, "offset", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("{x} + {by}"))));
-        add(&mut computed, "maximum", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = maximum({a}, {b});")));
-        add(&mut computed, "minimum", Writer::Own(|c| Plan::two(c).map(drop), |e, s| e.cells(s, Plan::two, "{y} = minimum({a}, {b});")));
-        add(&mut computed, "clamp_min", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("maximum({x}, {by})"))));
-        add(&mut computed, "clamp_max", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("minimum({x}, {by})"))));
-        add(&mut computed, "sqrt", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a}.sqrt();")));
-        add(&mut computed, "exp", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a}.exp();")));
-        add(&mut computed, "log", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a}.ln();")));
-        add(&mut computed, "cos", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a}.cos();")));
-        add(&mut computed, "sin", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a}.sin();")));
-        add(&mut computed, "causal_inf", Writer::Own(|c| Plan::three(c).map(drop), |e, s| e.cells(s, Plan::three, "{y} = if {c} <= {b} { {a} } else { f64::NEG_INFINITY };")));
-        add(&mut computed, "causal_zero", Writer::Own(|c| Plan::three(c).map(drop), |e, s| e.cells(s, Plan::three, "{y} = if {c} <= {b} { {a} } else { 0.0 };")));
-        add(&mut computed, "silu", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.cells(s, Plan::one, "{y} = {a} / (1.0 + (-{a}).exp());")));
-        add(&mut computed, "convert", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.same(s, Plan::one)));
-        add(&mut computed, "copy", Writer::Own(|c| Plan::one(c).map(drop), |e, s| e.same(s, Plan::one)));
-        add(&mut computed, "rename", Writer::Own(|c| Plan::renamed(c).map(drop), |e, s| e.same(s, Plan::renamed)));
+        let mut own = |name, writer| add(&mut computed, name, writer);
+        own("matmul", Writer::own(Plan::contracted, |e, s, p| e.cells(s, p, "{y} += {a} * {b};")));
+        own("mul", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} * {b};")));
+        own("add", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} + {b};")));
+        own("sub", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} - {b};")));
+        own("div", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = {a} / {b};")));
+        own("scale", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("{x} * {by}"))));
+        own("offset", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("{x} + {by}"))));
+        own("maximum", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = maximum({a}, {b});")));
+        own("minimum", Writer::own(Plan::two, |e, s, p| e.cells(s, p, "{y} = minimum({a}, {b});")));
+        own("clamp_min", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("maximum({x}, {by})"))));
+        own("clamp_max", Writer::own(Plan::one, |e, s, p| e.with_number(s, p, |x, by| format!("minimum({x}, {by})"))));
+        own("sqrt", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.sqrt();")));
+        own("exp", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.exp();")));
+        own("log", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.ln();")));
+        own("cos", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.cos();")));
+        own("sin", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a}.sin();")));
+        own("causal_inf", Writer::own(Plan::three, |e, s, p| e.cells(s, p, "{y} = if {c} <= {b} { {a} } else { f64::NEG_INFINITY };")));
+        own("causal_zero", Writer::own(Plan::three, |e, s, p| e.cells(s, p, "{y} = if {c} <= {b} { {a} } else { 0.0 };")));
+        own("silu", Writer::own(Plan::one, |e, s, p| e.cells(s, p, "{y} = {a} / (1.0 + (-{a}).exp());")));
+        own("convert", Writer::own(Plan::one, |e, s, p| e.same(s, p)));
+        own("copy", Writer::own(Plan::one, |e, s, p| e.same(s, p)));
+        own("rename", Writer::own(Plan::renamed, |e, s, p| e.same(s, p)));
         for name in ["unflatten", "flatten"] {
-            add(&mut computed, name, Writer::Own(|c| Plan::regrouped(c).map(drop), |e, s| e.same(s, Plan::regrouped)));
+            own(name, Writer::own(Plan::regrouped, |e, s, p| e.same(s, p)));
         }
-        add(&mut computed, "select", Writer::Own(|c| Selected::entry(c).map(drop), |e, s| e.select(s, Selected::entry)));
-        add(&mut computed, "cut", Writer::Own(|c| Selected::cut(c).map(drop), |e, s| e.select(s, Selected::cut)));
-        add(&mut computed, "join", Writer::Own(|c| Selected::joined(c).map(drop), |e, s| e.join(s)));
-        add(&mut computed, "amax", Writer::Own(|c| Lines::extreme(c).map(drop), |e, s| e.amax(s)));
-        add(&mut computed, "topk", Writer::Own(|c| Best::of(c).map(drop), |e, s| e.topk(s)));
-        add(&mut computed, "sum", Writer::Own(|c| Plan::summed(c).map(drop), |e, s| e.cells(s, Plan::summed, "{y} += {a};")));
-        add(&mut computed, "sumsq", Writer::Own(|c| Plan::summed(c).map(drop), |e, s| e.cells(s, Plan::summed, "{y} += {a} * {a};")));
-        add(&mut computed, "rmsnorm_apply", Writer::Own(|c| Applied::of(c).map(drop), |e, s| e.rmsnorm_apply(s)));
-        add(&mut computed, "softmax", Writer::Own(|c| Lines::over(c).map(drop), |e, s| e.softmax(s)));
-        add(&mut computed, "rmsnorm", Writer::Own(|c| Lines::over(c).map(drop), |e, s| e.rmsnorm(s)));
-        add(&mut computed, "rotate_half", Writer::Own(|c| Lines::halves(c).map(drop), |e, s| e.rotate_half(s)));
-        add(&mut computed, "lookup", Writer::Own(|c| Lookup::of(c).map(drop), |e, s| e.lookup(s)));
-        add(&mut computed, "update", Writer::Own(|c| Update::of(c).map(drop), |e, s| e.update(s)));
-        add(&mut computed, "position", Writer::Own(|_| Ok(()), |e, s| e.position(s)));
-        add(&mut computed, "pad", Writer::Own(|_| Ok(()), |e, s| e.pad(s)));
-        add(&mut computed, "trim", Writer::Own(|_| Ok(()), |e, s| e.trim(s)));
-        add(&mut collective, "all_reduce", Writer::Own(|_| Ok(()), |e, s| e.all_reduce(s)));
-        add(&mut collective, "all_gather", Writer::Own(|_| Ok(()), |e, s| e.all_gather(s)));
+        own("select", Writer::own(Selected::entry, |e, s, p| e.select(s, p)));
+        own("cut", Writer::own(Selected::cut, |e, s, p| e.select(s, p)));
+        own("join", Writer::own(Selected::joined, |e, s, p| e.join(s, p)));
+        own("amax", Writer::own(Lines::extreme, |e, s, p| e.amax(s, p)));
+        own("topk", Writer::own(Best::of, |e, s, p| e.topk(s, p)));
+        own("sum", Writer::own(Plan::summed, |e, s, p| e.cells(s, p, "{y} += {a};")));
+        own("sumsq", Writer::own(Plan::summed, |e, s, p| e.cells(s, p, "{y} += {a} * {a};")));
+        own("rmsnorm_apply", Writer::own(Applied::of, |e, s, p| e.rmsnorm_apply(s, p)));
+        own("softmax", Writer::own(Lines::over, |e, s, p| e.softmax(s, p)));
+        own("rmsnorm", Writer::own(Lines::over, |e, s, p| e.rmsnorm(s, p)));
+        own("rotate_half", Writer::own(Lines::halves, |e, s, p| e.rotate_half(s, p)));
+        own("lookup", Writer::own(Lookup::of, |e, s, p| e.lookup(s, p)));
+        own("update", Writer::own(Update::of, |e, s, p| e.update(s, p)));
+        own("position", Writer::alone(|e, s| e.position(s)));
+        own("pad", Writer::alone(|e, s| e.pad(s)));
+        own("trim", Writer::alone(|e, s| e.trim(s)));
+        add(&mut collective, "all_reduce", Writer::alone(|e, s| e.all_reduce(s)));
+        add(&mut collective, "all_gather", Writer::alone(|e, s| e.all_gather(s)));
         Emitters { computed, collective }
     }
 
@@ -134,6 +151,22 @@ impl Emitters {
     pub(crate) fn collective(&self, op: &Op) -> Result<&Writer, EntryError> {
         self.collective.get(op)
     }
+
+    /// The lines with an axis whose size is known only when the program starts, for which somebody else writes the code.
+    pub(super) fn given_sizes(&self, p: &DeviceProgram) -> Vec<Unsupported> {
+        let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
+        let values = p.values();
+        let given = |s: &&Step| {
+            let i = &s.placed.instr;
+            let writer = match i.op.kind() {
+                Kind::Compute => self.computed(&i.op),
+                Kind::Collective(_) => self.collective(&i.op),
+                _ => return false,
+            };
+            matches!(writer, Ok(Writer::Given(_))) && (i.outs().any(|v| bounded(&v.ty)) || i.op.inputs().into_iter().filter_map(|v| values.get(v)).any(|v| bounded(&v.ty)))
+        };
+        p.steps.iter().filter(given).map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::GivenSizes.into() }).collect()
+    }
 }
 
 /// Stands for an exchange of which there is only the source.
@@ -157,7 +190,7 @@ impl Backend for Emitters {
 
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         match self.computed.get(c.op)? {
-            Writer::Own(supports, _) => Ok(supports(c)?),
+            Writer::Own { supports, .. } => Ok(supports(c)?),
             Writer::Given(e) => e.supports(c),
         }
     }

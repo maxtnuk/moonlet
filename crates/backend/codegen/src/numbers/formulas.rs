@@ -88,7 +88,7 @@ impl<'a> Formulas<'a> {
 
     /// `[0..3, part_tok_4..2 * part_tok_4]`
     pub fn block(&self, all: &[Span]) -> Result<String, Error> {
-        let one = |[from, to]: &Span| Ok(format!("{}..{}", self.num(from)?, self.num(to)?));
+        let one = |s: &Span| Ok(format!("{}..{}", self.num(&s.from)?, self.num(&s.to)?));
         Ok(format!("[{}]", all.iter().map(one).collect::<Result<Vec<_>, Error>>()?.join(", ")))
     }
 
@@ -101,14 +101,14 @@ impl<'a> Formulas<'a> {
     /// How many of the cells of an axis that a device has are not padding.
     pub fn count(&self, axis: &Name, cells: &Span, count: &Num) -> Result<String, Error> {
         let Some((size, name)) = self.size(axis) else { return self.num(count) };
-        if cells[0].fixed() == Some(0) && *count == size {
+        if cells.from.fixed() == Some(0) && *count == size {
             return Ok(name);
         }
-        let here = cells[1].less(&cells[0]);
-        if size.zip(&cells[0], |n, from| n.saturating_sub(from)).zip(&here, usize::min) != *count {
+        let here = cells.len();
+        if size.zip(&cells.from, |n, from| n.saturating_sub(from)).zip(&here, usize::min) != *count {
             return Err(Error::NoFormula { numbers: count.0.clone() });
         }
-        let after = if cells[0].fixed() == Some(0) { name } else { format!("{name}.saturating_sub({})", self.num(&cells[0])?) };
+        let after = if cells.from.fixed() == Some(0) { name } else { format!("{name}.saturating_sub({})", self.num(&cells.from)?) };
         Ok(format!("{after}.min({})", self.num(&here)?))
     }
 
@@ -143,7 +143,7 @@ impl<'a> Formulas<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::bounded::{versions, Class};
+    use super::super::bounded::Class;
     use super::*;
 
     fn axis(name: &str) -> Name {
@@ -154,7 +154,7 @@ mod tests {
     fn two() -> Bounded {
         let class = |axes: &[&str], max, parts: &[usize]| Class { axes: axes.iter().map(|a| axis(a)).collect(), max, parts: parts.iter().copied().collect(), name: axes[0].to_string() };
         let classes = vec![class(&["t", "tok"], 100, &[4, 6, 8]), class(&["lat"], 9, &[2, 16])];
-        Bounded { at: versions(&classes), classes, ..Bounded::default() }
+        Bounded { at: Class::versions(&classes), classes, ..Bounded::default() }
     }
 
     fn num(b: &Bounded, f: impl Fn(usize, usize) -> usize) -> Num {
@@ -204,13 +204,13 @@ mod tests {
         let f = Formulas::new(&b);
         let count = |from: fn(usize) -> usize, to: fn(usize) -> usize| {
             let count = num(&b, |n, _| n.clamp(from(n), to(n)) - from(n));
-            f.count(&axis("tok"), &[num(&b, |n, _| from(n)), num(&b, |n, _| to(n))], &count).unwrap()
+            f.count(&axis("tok"), &Span { from: num(&b, |n, _| from(n)), to: num(&b, |n, _| to(n)) }, &count).unwrap()
         };
         assert_eq!(count(|_| 0, |n| n), "size_t");
         assert_eq!(count(|_| 0, |n| n.next_multiple_of(8)), "size_t");
         assert_eq!(count(|_| 0, |n| n.div_ceil(4)), "size_t.min(part_t_4)");
         assert_eq!(count(|n| 3 * n.div_ceil(4), |n| 4 * n.div_ceil(4)), "size_t.saturating_sub(3 * part_t_4).min(part_t_4)");
-        let wrong = f.count(&axis("tok"), &[num(&b, |_, _| 0), num(&b, |n, _| n.div_ceil(4))], &num(&b, |n, _| n.div_ceil(4) - n / 100));
+        let wrong = f.count(&axis("tok"), &Span { from: num(&b, |_, _| 0), to: num(&b, |n, _| n.div_ceil(4)) }, &num(&b, |n, _| n.div_ceil(4) - n / 100));
         assert!(wrong.is_err());
     }
 

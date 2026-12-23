@@ -1,17 +1,15 @@
 //! Instructions that compute or copy every cell by itself.
 
-use super::loops::{cell, float, operand, OPERANDS};
-use super::{line, product, Emit};
+use super::loops::{cell, float, operand, Find, OPERANDS};
+use super::Emit;
 use crate::numbers::Num;
 use crate::Error;
 use moonlet_cpu::loops::{Applied, Plan, Selected};
-use moonlet_cpu::PlanError;
-use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
 impl Emit<'_> {
     /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
-    pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, PlanError>, each: &str) -> Result<(), Error> {
+    pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: Find<Plan<N>>, each: &str) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             let loops = e.write_loops(plans, |p| &p.0)?;
             let depth = e.open(1, &loops);
@@ -26,12 +24,11 @@ impl Emit<'_> {
     }
 
     /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
-    pub(crate) fn same(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<2>, PlanError>) -> Result<(), Error> {
-        let (id, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+    pub(crate) fn same(&mut self, s: &Step, plan: Find<Plan<2>>) -> Result<(), Error> {
+        let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         // for every size
-        let cells = product(&shape);
-        if !plans.iter().flat_map(|(_, all)| all.iter().zip(&cells.0)).all(|(p, n)| p.keeps_places(*n)) {
+        let cells = Num::product(&shape);
+        if !plans.values().flat_map(|all| all.iter().zip(&cells.0)).all(|(p, n)| p.keeps_places(*n)) {
             return self.cells(s, plan, "{y} = {a};");
         }
         let (_, cuts) = self.reads(s)?;
@@ -45,11 +42,11 @@ impl Emit<'_> {
     }
 
     /// Some cells of the operand, as `select` and `cut` take them.
-    pub(crate) fn select(&mut self, s: &Step, plan: fn(&Compute) -> Result<Selected, PlanError>) -> Result<(), Error> {
+    pub(crate) fn select(&mut self, s: &Step, plan: Find<Selected>) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
-            let first = e.regroup(plans, |all| Num(all.iter().map(|p| p.first).collect()));
-            if first.iter().any(|(_, n)| n.largest() > 0) {
-                e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
+            let first = plans.part(|all| Num(all.iter().map(|p| p.first).collect()));
+            if first.values().any(|n| n.largest() > 0) {
+                e.choose(1, "first", &first.try_map(|n| e.formulas.num(&n))?);
                 e.line(1, "let a = &a[first..];");
             }
             let loops = e.write_loops(plans, |p| &p.cells.0)?;
@@ -61,11 +58,11 @@ impl Emit<'_> {
     }
 
     /// The cells of every operand, one after the other.
-    pub(crate) fn join(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, Selected::joined, false, |e, plans| {
-            for k in 0..plans[0].1[0].len() {
-                let first = e.regroup(plans, |all| Num(all.iter().map(|p| p[k].first).collect()));
-                e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
+    pub(crate) fn join(&mut self, s: &Step, plan: Find<Vec<Selected>>) -> Result<(), Error> {
+        self.computed(s, plan, false, |e, plans| {
+            for k in 0..plans.first()[0].len() {
+                let first = plans.part(|all| Num(all.iter().map(|p| p[k].first).collect()));
+                e.choose(1, "first", &first.try_map(|n| e.formulas.num(&n))?);
                 e.line(1, "let part = &mut y[first..];");
                 let loops = e.write_loops(plans, |p| &p[k].cells.0)?;
                 let depth = e.open(1, &loops);
@@ -77,20 +74,20 @@ impl Emit<'_> {
     }
 
     /// A cell and the number on the line, such as for `scale`. `of` writes what is made of the two.
-    pub(crate) fn with_number(&mut self, s: &Step, of: fn(&str, &str) -> String) -> Result<(), Error> {
+    pub(crate) fn with_number(&mut self, s: &Step, plan: Find<Plan<2>>, of: fn(&str, &str) -> String) -> Result<(), Error> {
         let by = s.placed.instr.op.decimal("by")?;
         let by = match by {
             f64::INFINITY => "f64::INFINITY".to_string(),
             f64::NEG_INFINITY => "f64::NEG_INFINITY".to_string(),
             by => format!("{by:?}"),
         };
-        self.cells(s, Plan::one, &format!("{{y}} = {};", of("{a}", &by)))
+        self.cells(s, plan, &format!("{{y}} = {};", of("{a}", &by)))
     }
 
-    pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, Applied::of, false, |e, plans| {
+    pub(crate) fn rmsnorm_apply(&mut self, s: &Step, plan: Find<Applied>) -> Result<(), Error> {
+        self.computed(s, plan, false, |e, plans| {
             // the same on all devices
-            let first = &plans[0].1;
+            let first = plans.first();
             let (n, eps) = (e.formulas.num(&Num(first.iter().map(|p| p.count).collect()))?, first[0].eps);
             let loops = e.write_loops(plans, |p| &p.cells.0)?;
             let depth = e.open(1, &loops);

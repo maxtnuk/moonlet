@@ -1,7 +1,7 @@
 //! `position`, `pad` and `trim`, which are about the cells that a device has of an axis.
 
-use super::{fits, lens, product, strings, Cases, Emit};
-use crate::numbers::{spans, Formulas, Num, Span};
+use super::{Cases, Emit};
+use crate::numbers::{Num, Span};
 use crate::Error;
 use moonlet::Axis;
 use moonlet_split::Step;
@@ -10,7 +10,7 @@ use std::ops::Range;
 impl Emit<'_> {
     /// The numbers of the cells that a device holds, counted in the whole value.
     pub(crate) fn position(&mut self, s: &Step) -> Result<(), Error> {
-        let (_, shape) = self.site(s)?;
+        let shape = self.shape()?;
         // those that are not padding, and the piece that they are a part of
         let cells = self.cases(|d| {
             let each = self.versions(|p, s| {
@@ -20,13 +20,13 @@ impl Emit<'_> {
                 Ok((piece.iter().zip(&c.out.axes).map(counted).collect(), piece))
             })?;
             let (cells, pieces): (Vec<_>, Vec<_>) = each.into_iter().unzip();
-            Ok((spans(&cells), spans(&pieces)))
+            Ok((Span::all(&cells), Span::all(&pieces)))
         })?;
         let axis = &s.placed.instr.op.axis("axis")?;
-        let range = |f: &Formulas, (cells, piece): &(Vec<Span>, Vec<Span>)| Ok(format!("{}..{}", f.least(axis, &piece[0][0], &cells[0][0])?, f.least(axis, &piece[0][1], &cells[0][1])?));
         let call = self.function(s, "Tensor", |e| {
             // here, so that the function gets the sizes that they need
-            e.choose(1, "cells", &e.texts(cells, range)?);
+            let range = |(cells, piece): (Vec<Span>, Vec<Span>)| Ok(format!("{}..{}", e.formulas.least(axis, &piece[0].from, &cells[0].from)?, e.formulas.least(axis, &piece[0].to, &cells[0].to)?));
+            e.choose(1, "cells", &cells.try_map(range)?);
             e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&shape[0])?));
             e.line(1, "for (y, k) in y.iter_mut().zip(cells) {");
             e.line(2, "*y = k as f64;");
@@ -40,7 +40,7 @@ impl Emit<'_> {
 
     pub(crate) fn pad(&mut self, s: &Step) -> Result<(), Error> {
         let c = &s.placed.instr.op;
-        let (_, shape) = self.site(s)?;
+        let shape = self.shape()?;
         let from = self.shape_of(&c.operands()[0].value)?;
         // the cells that are copied, and the piece of the result that they are a part of
         let cells = self.cases(|d| {
@@ -49,31 +49,26 @@ impl Emit<'_> {
                 Ok((c.pad_cells(&p.local_shape(&c.inputs[0].ty)?)?, c.block(c.out)?))
             })?;
             let (copied, pieces): (Vec<_>, Vec<_>) = each.into_iter().unzip();
-            Ok(spans(&copied).into_iter().zip(spans(&pieces)).collect::<Vec<_>>())
+            Ok(Span::all(&copied).into_iter().zip(Span::all(&pieces)).collect::<Vec<_>>())
         })?;
         let axes = &s.placed.instr.out.ty.axes;
-        let cells = cells.into_iter().map(|(d, all)| {
-            let one = |(axis, (cells, piece)): (&Axis, (Span, Span))| Ok([0, 1].map(|end| self.formulas.least(&axis.name, &piece[end], &cells[end])));
-            let all = axes.iter().zip(all).map(one).map(|r: Result<_, Error>| r.and_then(|[from, to]| Ok([from?, to?]))).collect::<Result<Vec<_>, _>>()?;
-            Ok((d, all))
-        });
-        let cells = cells.collect::<Result<_, Error>>()?;
+        let one = |(axis, (cells, piece)): (&Axis, (Span, Span))| Ok([self.formulas.least(&axis.name, &piece.from, &cells.from)?, self.formulas.least(&axis.name, &piece.to, &cells.to)?]);
+        let cells = cells.try_map(|all| axes.iter().zip(all).map(one).collect::<Result<_, Error>>())?;
         self.copy(s, &from, &shape, &cells)
     }
 
     pub(crate) fn trim(&mut self, s: &Step) -> Result<(), Error> {
         let c = &s.placed.instr.op;
-        let (id, shape) = self.site(s)?;
+        let shape = self.shape()?;
         let (axis, from) = (c.axis("axis")?, self.shape_of(&c.operands()[0].value)?);
         let cells = self.cases(|d| {
-            Ok(spans(&self.versions(|p, s| {
+            Ok(Span::all(&self.versions(|p, s| {
                 let c = p.compute(s, d)?;
                 Ok(c.trim_cells(axis, &p.local_shape(&c.inputs[0].ty)?))
             })?))
         })?;
-        cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;
-        let text = |all: Vec<Span>| all.iter().map(|[from, to]| Ok([self.formulas.num(from)?, self.formulas.num(to)?])).collect::<Result<Vec<_>, Error>>();
-        let cells = cells.into_iter().map(|(d, all)| Ok((d, text(all)?))).collect::<Result<_, Error>>()?;
+        cells.values().try_for_each(|c| self.fits(s, &c.iter().map(Span::len).collect::<Vec<_>>(), &shape))?;
+        let cells = cells.try_map(|all| all.iter().map(|c| Ok([self.formulas.num(&c.from)?, self.formulas.num(&c.to)?])).collect::<Result<_, Error>>())?;
         self.copy(s, &from, &shape, &cells)
     }
 
@@ -88,12 +83,12 @@ impl Emit<'_> {
         self.line(1, "let x = in0.data();");
         let (mut ranges, mut read, mut write) = (vec![], vec![], vec![]);
         for axis in 0..from.len() {
-            let each = self.regroup(cells, |c| c[axis].clone());
+            let each = cells.part(|c| c[axis].clone());
             read.push(format!("i{axis}"));
-            let (range, start) = match &each[..] {
-                [(_, [start, end])] => (format!("{start}..{end}"), start.clone()),
+            let (range, start) = match each.one() {
+                Some([start, end]) => (format!("{start}..{end}"), start.clone()),
                 _ => {
-                    self.choose(1, &format!("(from{axis}, to{axis})"), &strings(each, |[start, end]| format!("({start}, {end})")));
+                    self.choose(1, &format!("(from{axis}, to{axis})"), &each.map(|[start, end]| format!("({start}, {end})")));
                     (format!("from{axis}..to{axis}"), format!("from{axis}"))
                 }
             };
@@ -105,7 +100,7 @@ impl Emit<'_> {
             });
             ranges.push(range);
         }
-        self.line(1, &format!("let mut y = vec![0.0; {}];", self.formulas.num(&product(shape))?));
+        self.line(1, &format!("let mut y = vec![0.0; {}];", self.formulas.num(&Num::product(shape))?));
         for (axis, r) in ranges.iter().enumerate() {
             self.line(1 + axis, &format!("for i{axis} in {r} {{"));
         }
@@ -113,7 +108,7 @@ impl Emit<'_> {
         self.line(1 + from.len(), &format!("y[{}] = x[{}];", index(&write, &texts(shape)?), index(&read, &texts(from)?)));
         (1..1 + from.len()).rev().for_each(|n| self.line(n, "}"));
         self.line(1, &format!("Tensor::new(vec!{}, y)", self.formulas.list(shape)?));
-                Ok(())
+        Ok(())
     }
 }
 

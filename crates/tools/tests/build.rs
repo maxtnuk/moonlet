@@ -461,7 +461,7 @@ fn wrong_source_is_noticed() {
         let (_, sources) = cases.entry(name).or_insert_with(|| {
             let c = Case::new(name);
             let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
-            (c, moonlet_codegen::sources(&texts).unwrap())
+            (c, Sources::of(&texts).unwrap())
         });
         let text = &sources.programs["p0"];
         assert!(text.contains(right), "{name} has no '{right}':\n{text}");
@@ -470,8 +470,8 @@ fn wrong_source_is_noticed() {
     }
     // all in one package: one call of cargo
     let dir = folder("build-wrong");
-    moonlet_codegen::write(all.as_ref().unwrap(), &Library::find(None).unwrap(), &dir.join("package")).unwrap();
-    moonlet_codegen::compile(all.as_ref().unwrap(), &dir.join("package"), &dir, Some(&work())).unwrap();
+    all.as_ref().unwrap().write(&Library::find(None).unwrap(), &dir.join("package")).unwrap();
+    all.as_ref().unwrap().compile(&dir.join("package"), &dir, Some(&work())).unwrap();
     for (k, (name, _, mistake)) in wrong.iter().enumerate() {
         let (c, _) = &cases[name];
         let (built, out) = (dir.join(format!("built{k}")), format!("out{k}"));
@@ -491,14 +491,14 @@ fn wrong_blocks_for_another_program_are_noticed() {
     let _g = alone();
     let c = case("prep-train", PREP_TRAIN);
     let texts = files(s(&c.parts)).into_iter().map(|(f, text)| (f, String::from_utf8(text).unwrap())).collect();
-    let mut sources = moonlet_codegen::sources(&texts).unwrap();
+    let mut sources = Sources::of(&texts).unwrap();
     let prep = sources.programs.get_mut("p1").unwrap();
     let wrong = prep.replace("[0..8, 0..2]", "@").replace("[0..8, 2..4]", "[0..8, 0..2]").replace('@', "[0..8, 2..4]");
     assert_ne!(*prep, wrong);
     *prep = wrong;
     let built = c.dir.join("built");
-    moonlet_codegen::write(&sources, &Library::find(None).unwrap(), &built.join("package")).unwrap();
-    moonlet_codegen::compile(&sources, &built.join("package"), &built, Some(&work())).unwrap();
+    sources.write(&Library::find(None).unwrap(), &built.join("package")).unwrap();
+    sources.compile(&built.join("package"), &built, Some(&work())).unwrap();
     c.run("out", &["--built", s(&built)]).unwrap();
     assert!(c.is_the_product("out").unwrap_err().contains("the undivided product has"));
 }

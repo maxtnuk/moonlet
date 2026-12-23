@@ -2,8 +2,8 @@
 //!
 //! The axis `tok` has the variable `i_tok`. The operands are `a`, `b` and `c`, and the result is `y`.
 
-use super::{line, plain, product, Cases, Emit};
-use crate::numbers::{span, Num};
+use super::{plain, Cases, Emit};
+use crate::numbers::{Num, Span};
 use crate::Error;
 use moonlet_cpu::loops::{Lines, Loop};
 use moonlet_cpu::PlanError;
@@ -33,13 +33,13 @@ pub(super) struct Distance {
     pub largest: usize,
 }
 
-/// What a plan is in every version of the program.
-pub(super) type Versions<P> = Vec<P>;
+/// What finds the loops of a line on one device.
+pub(crate) type Find<P> = fn(&Compute) -> Result<P, PlanError>;
 
 impl<'a> Emit<'a> {
     /// Lets `body` write what happens to every line along an axis. It gets the depth, the variable along the line and its end,
     /// and the cells of `a` and `y`.
-    pub(super) fn lines_along(&mut self, s: &Step, plan: fn(&Compute) -> Result<Lines, PlanError>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), Error> {
+    pub(super) fn lines_along(&mut self, s: &Step, plan: Find<Lines>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), Error> {
         self.computed(s, plan, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             let depth = e.open(1, &others);
@@ -50,11 +50,15 @@ impl<'a> Emit<'a> {
         })
     }
 
+    /// The loops of a line on every device, in every version.
+    pub(super) fn plans<P: PartialEq>(&self, s: &Step, plan: Find<P>) -> Result<Cases<Vec<P>>, Error> {
+        self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| e.at(s.id()))
+    }
+
     /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it. With
     /// `fails`, `body` can end with an error.
-    pub(super) fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, fails: bool, body: impl FnOnce(&mut Self, &Cases<Versions<P>>) -> Result<(), Error>) -> Result<(), Error> {
-        let (id, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+    pub(super) fn computed<P: PartialEq>(&mut self, s: &Step, plan: Find<P>, fails: bool, body: impl FnOnce(&mut Self, &Cases<Vec<P>>) -> Result<(), Error>) -> Result<(), Error> {
+        let (shape, plans) = (self.shape()?, self.plans(s, plan)?);
         let (inputs, cuts) = self.reads(s)?;
         let call = self.function(s, if fails { "Result<Tensor, Error>" } else { "Tensor" }, |e| {
             e.bring(cuts)?;
@@ -65,7 +69,7 @@ impl<'a> Emit<'a> {
                     e.line(1, &format!("let ({}) = ({});", names.join(", "), data.join(", ")));
                 }
             }
-            e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&product(&shape))?));
+            e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&Num::product(&shape))?));
             body(e, &plans)?;
             let made = format!("Tensor::new(vec!{}, y)", e.formulas.list(&shape)?);
             e.line(1, &if fails { format!("Ok({made})") } else { made });
@@ -77,20 +81,19 @@ impl<'a> Emit<'a> {
 
     /// The loops of all devices. They have the same axes and steps, since the shapes are the same, but they can end at different
     /// cells where there is padding.
-    pub(super) fn write_loops<P, const N: usize>(&mut self, plans: &Cases<Versions<P>>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Result<Vec<Written<N>>, Error> {
+    pub(super) fn write_loops<P, const N: usize>(&mut self, plans: &Cases<Vec<P>>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Result<Vec<Written<N>>, Error> {
         let mut all: Vec<Written<N>> = vec![];
-        for (k, l) in loops(&plans[0].1[0]).iter().enumerate() {
+        for (k, l) in loops(&plans.first()[0]).iter().enumerate() {
             let name = format!("i_{}", plain(&l.name));
             let free = |n: &String| all.iter().all(|w| w.variable != *n);
             // only names with other letters than those of ASCII can be the same
             let variable = std::iter::once(name.clone()).chain((2..).map(|k| format!("{name}_{k}"))).find(free).expect("endless");
-            let each = |p: &Versions<P>, of: &dyn Fn(&Loop<N>) -> usize| Num(p.iter().map(|p| of(&loops(p)[k])).collect());
-            let counts = self.regroup(plans, |p| (span(p.iter().map(|p| loops(p)[k].cells.clone())), each(p, &|l| l.count)));
+            let each = |p: &Vec<P>, of: &dyn Fn(&Loop<N>) -> usize| Num(p.iter().map(|p| of(&loops(p)[k])).collect());
+            let counts = plans.part(|p| (Span::new(p.iter().map(|p| loops(p)[k].cells.clone())), each(p, &|l| l.count)));
             // devices can have different cells but the same number of them
-            let counts = self.texts(counts, |f, (cells, count)| f.count(&l.name, cells, count))?;
-            let counts = self.regroup(&counts, |n| n.clone());
-            let count = match &counts[..] {
-                [(_, n)] if !n.contains('.') => n.clone(),
+            let counts = counts.try_map(|(cells, count)| self.formulas.count(&l.name, &cells, &count))?.part(|n| n.clone());
+            let count = match counts.one() {
+                Some(n) if !n.contains('.') => n.clone(),
                 _ => {
                     let end = variable.replacen("i_", "n_", 1);
                     self.choose(1, &end, &counts);
@@ -99,7 +102,7 @@ impl<'a> Emit<'a> {
             };
             let mut step = vec![];
             for array in 0..N {
-                step.push(self.distance(each(&plans[0].1, &|l| l.step[array]))?);
+                step.push(self.distance(each(plans.first(), &|l| l.step[array]))?);
             }
             all.push(Written { variable, count, step: step.try_into().unwrap_or_else(|_| unreachable!("one for every array")) });
         }
@@ -111,9 +114,9 @@ impl<'a> Emit<'a> {
     }
 
     /// The loops over the other axes, and the one along the line.
-    pub(super) fn write_lines(&mut self, plans: &Cases<Versions<Lines>>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
+    pub(super) fn write_lines(&mut self, plans: &Cases<Vec<Lines>>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
         let one = |p: &Lines| -> Vec<Loop<2>> { p.others.0.iter().chain([&p.line]).cloned().collect() };
-        let joined: Cases<Versions<Vec<Loop<2>>>> = plans.iter().map(|(d, all)| (d.clone(), all.iter().map(one).collect())).collect();
+        let joined = plans.part(|all| all.iter().map(one).collect::<Vec<_>>());
         let mut all = self.write_loops(&joined, |p| p)?;
         let line = all.pop().expect("the line is the last of them");
         Ok((all, line))

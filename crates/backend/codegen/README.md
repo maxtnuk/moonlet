@@ -14,7 +14,7 @@ program
   return y
 ";
 let files = moonlet_split::split(system).unwrap();
-let sources = moonlet_codegen::sources(&files).unwrap();
+let sources = moonlet_codegen::Sources::of(&files).unwrap();
 assert!(sources.programs["p0"].contains("// chip:e1: silu x[tok/chip] → y"));
 ```
 
