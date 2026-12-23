@@ -375,3 +375,23 @@ program
   chip:e5: add c.p[tok], d.p[tok] → f.p : {tok:4} f32 +chip  after(chip:e3, chip:e4)
   nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1] → f : {tok:4} f32 ^  after(chip:e5)
   return f
+=== largest
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load q ← ext → q : {h:2/chip, tok:6, hd:4} f32
+  chip:ld2: load k ← ext → k : {h:2/chip, tok:6, hd:4} f32
+  chip:ld3: load x ← ext → x : {e:4/chip, tok:6} f32
+  nvswitch:ag1: all_gather x group=chip axis=e order=[0 1] → x.whole1 : {e:4, tok:6} f32 ^  after(chip:ld3)
+  chip:e1: rename k[h/chip, tok, hd] tok→t → s_t : {h:2/chip, t:6, hd:4} f32  after(chip:ld2)
+  chip:m1: matmul q[h/chip, tok, hd], s_t[h/chip, t, hd] contract=hd → s : {h:2/chip, tok:6, t:6} f32  after(chip:ld1, chip:e1)
+  chip:e2: position axis=tok → tok_position : {tok:6} i32 ^
+  chip:e3: position axis=t → t_position : {t:6} i32 ^
+  chip:e4: causal_inf s[h/chip, tok, t], tok_position[tok], t_position[t] → s_causal : {h:2/chip, tok:6, t:6} f32  after(chip:m1, chip:e2, chip:e3)
+  chip:e5: amax s_causal[h/chip, tok, t] over=t → y_amax : {h:2/chip, tok:6} f32  after(chip:e4)
+  chip:e6: amax x.whole1[e, tok] over=e → y_amax_2 : {tok:6} f32 ^  after(nvswitch:ag1)
+  chip:e7: add y_amax[h/chip, tok], y_amax_2[tok] → f.s : {h:2/chip, tok:6} f32  after(chip:e5, chip:e6)
+  nvswitch:ag2: all_gather f.s group=chip axis=h order=[0 1] → f : {h:2, tok:6} f32 ^  after(chip:e7)
+  return f

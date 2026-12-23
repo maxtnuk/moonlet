@@ -232,7 +232,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             format!(" contract={}", if both.is_empty() { one.to_string() } else { both[..n].join(",") })
         }
         "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.25".to_string(),
-        "softmax" | "sum" | "sumsq" => format!(" over={one}"),
+        "softmax" | "amax" | "sum" | "sumsq" => format!(" over={one}"),
         "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
         "lookup" | "update" => " axis=v".to_string(),
@@ -600,6 +600,7 @@ fn system(text: &str) -> System {
 #[test_case("join")]
 #[test_case("lookup")]
 #[test_case("update")]
+#[test_case("amax")]
 #[test_case("sum")]
 #[test_case("sumsq")]
 #[test_case("rmsnorm_apply")]

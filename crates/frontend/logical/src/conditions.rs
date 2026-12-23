@@ -1,8 +1,8 @@
 //! Conditions of renames as computations, so that a compiler needs no rule for them.
 //!
 //! After `k = rename(x, tok -> t where t <= tok)`, the cells of `k` that a `tok` does not see do not exist for it. Nothing has to happen
-//! until a computation puts cells together along `t`. Just before that, they get the number that changes nothing: −∞ before a `softmax`, 0
-//! before a sum. So it does not matter what was computed for each cell in between, such as `x + 1`, which makes a 1 out of a 0.
+//! until a computation puts cells together along `t`. Just before that, they get the number that changes nothing: −∞ before a `softmax`
+//! or an `amax`, 0 before a sum. So it does not matter what was computed for each cell in between, such as `x + 1`, which makes a 1 out of a 0.
 //!
 //! ```
 //! let text = "\
@@ -73,6 +73,8 @@ enum Work<'a> {
     /// It adds them up along these axes.
     Sum(Vec<&'a str>),
     Softmax(Vec<&'a str>),
+    /// It takes the largest along these axes.
+    Amax(Vec<&'a str>),
     /// Along these axes it does something that no number leaves unchanged.
     Other(Vec<&'a str>),
     /// Along all axes.
@@ -119,7 +121,7 @@ impl<'a> Rewriter<'a> {
         for v in &f.returns {
             if let Some((c, _)) = self.of(v).iter().find(|(_, zero)| !zero) {
                 let message = format!("not supported yet: the result of {} still has the cells that {} leaves out, and nothing says what is in them", f.name, c.text());
-                return Err(Box::new(Problem { calls: f.site.calls.to_vec(), ..Problem::error(f.site.pos, message) }.help(format!("a softmax or a sum over {} needs only the cells that are there", c.axis))));
+                return Err(Box::new(Problem { calls: f.site.calls.to_vec(), ..Problem::error(f.site.pos, message) }.help(format!("a softmax, a sum or amax over {} needs only the cells that are there", c.axis))));
             }
         }
         Ok(FlatFunction { steps: self.steps, ..f.clone() })
@@ -188,12 +190,12 @@ impl<'a> Rewriter<'a> {
             let on = |axis: &str| axis == c.axis || axis == c.seer();
             let fill = match work(&s.compute) {
                 Work::Sum(over) if over.iter().any(|a| on(a)) => Fill::Zero,
-                Work::Softmax(over) if over.iter().any(|a| on(a)) => Fill::Inf,
+                Work::Softmax(over) | Work::Amax(over) if over.iter().any(|a| on(a)) => Fill::Inf,
                 Work::Other(axes) if !axes.iter().any(|a| on(a)) => {
                     left.push((c, zero && keeps_zero(&s.compute)));
                     continue;
                 }
-                Work::Sum(_) => {
+                Work::Sum(_) | Work::Amax(_) => {
                     left.push((c, zero));
                     continue;
                 }
@@ -203,7 +205,7 @@ impl<'a> Rewriter<'a> {
                 }
                 Work::Other(_) | Work::Unknown => {
                     let why = format!("not supported yet: {} leaves out cells here, and no number can stand for them", c.text());
-                    return Err(self.stop(s, &why, "only a softmax and a sum are possible over an axis with a condition"));
+                    return Err(self.stop(s, &why, "only a softmax, a sum and amax are possible over an axis with a condition"));
                 }
             };
             if fill == Fill::Inf || !zero {
@@ -215,7 +217,8 @@ impl<'a> Rewriter<'a> {
                 let filled = self.fill(s, &c, fill, &value);
                 replace(&mut s.compute, &value, &filled);
             }
-            if fill == Fill::Inf {
+            // what adds up or takes the largest leaves no axis for the condition to be about
+            if matches!(work(&s.compute), Work::Softmax(_)) {
                 left.push((c, true));
             }
         }
@@ -282,6 +285,7 @@ fn work(c: &Compute) -> Work<'_> {
             let is = |name: &str| crate::ops::standard().get(name).is_some_and(|d| d == def);
             match def.rule_of_rest() {
                 _ if is("softmax") => Work::Softmax(axes.collect()),
+                _ if is("amax") => Work::Amax(axes.collect()),
                 _ if is("sum") => Work::Sum(axes.collect()),
                 AxisRule::Keep => Work::Other(axes.collect()),
                 _ => Work::Unknown,
@@ -339,6 +343,11 @@ mod tests {
     #[test_case("  return rename(s, tok -> u) *[t] rename(a, tok -> t)\n", &["causal_zero(u, u_position, t_position)"]; "another name for the axis that sees")]
     #[test_case("  return s *[tok] a\n", &["causal_zero(s, tok_position, t_position)"]; "a sum over the axis that sees")]
     #[test_case("  return sum(s, over=tok)\n", &["causal_zero(s, tok_position, t_position)"]; "a sum of one value over the axis that sees")]
+    #[test_case("  return amax(s, over=t)\n", &["causal_inf(s, tok_position, t_position)"]; "before the largest")]
+    #[test_case("  return amax(s, over=tok)\n", &["causal_inf(s, tok_position, t_position)"]; "the largest over the axis that sees")]
+    #[test_case("  return softmax(amax(s, over=t), over=tok)\n", &["causal_inf(s, tok_position, t_position)"]; "after the largest nothing is left out")]
+    #[test_case("  return amax(softmax(s, over=t), over=t)\n", &["causal_inf(s, tok_position, t_position)", "causal_inf(softmax, tok_position, t_position)"]; "a 0 is not left out of the largest")]
+    #[test_case("  p = softmax(outer(s, convert(position(h), to=f32)), over=t)\n  return sum(amax(p, over=h), over=t)\n", &["causal_inf(p_outer, tok_position, t_position)"]; "the largest of several 0 is a 0 for a sum")]
     fn filled(body: &str, want: &[&str]) {
         let text = made(body).unwrap();
         let found: Vec<&str> = text.lines().filter_map(|l| l.split_once(" = causal")).map(|(_, c)| c).collect();

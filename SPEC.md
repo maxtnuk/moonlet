@@ -45,7 +45,7 @@ The core instructions:
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `cut A[…] <axis>→<axis>:<size> from=<k>`; `join A[…], B[…], … <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
-| leaf | `sum A[…] over=<axis>`; `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
+| leaf | `amax A[…] over=<axis>`; `sum A[…] over=<axis>`; `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
 | leaf | `position axis=<axis>`: the number of each entry of the axis, from 0. It reads nothing |
 | leaf | `causal_inf S[…], P[…], T[…]`; `causal_zero S[…], P[…], T[…]`: a cell of S where T ≤ P, and −∞ or 0 elsewhere |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
@@ -377,6 +377,7 @@ op cos x{*} → {*}
 op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
+op amax x{*, over} → {*} whole over
 op sum x{*, over} → {*} sum over, linear x
 op sumsq x{*, over} → {*} sum over
 op rotate_half x{*, axis} → {*, axis} whole axis
@@ -434,6 +435,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | causal_inf s, pos, t; causal_zero s, pos, t | s if t ≤ pos, and otherwise −∞ or 0. With `position` of the axes tok and t, a tok sees only the t up to itself |
 | position axis=a | the number of the cell along a, counted from 0 **in the whole value**: with 8 cells on 2 devices, the second one has 4, 5, 6 and 7 |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
+| amax over=a | the largest x along a, as `maximum` compares: NaN if one of them is NaN, and −∞ if there are none |
 | sum over=a | Σ x along a |
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a eps=e | x / √(ss / n + e), where n is the size of the whole a in the type of x, without padding |
@@ -450,7 +452,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
 - **Element types.** Everything is computed in `f64`, and each result is then rounded once to its element type, to the nearest number that the type has; of two that are equally near, the one whose last digit is even. What is too large becomes infinite. A whole-number type is not rounded to: a result with a fraction, or outside of its range, stops the run. `moonlet run` holds every number as an `f64`, so an `i64` of 2⁵³ or more stops it too.
 - **Numbers on a line.** There is one form for each: x / 2 is `scale` with `by=0.5`, and x − 1 is `offset` with `by=-1`. The larger one of x and a number is `clamp_min`, the smaller one `clamp_max`. So x / 3 is x times the `f64` that is nearest to 1/3, which can differ from the quotient in the last digit of an `f64`. A division by 0 gives an infinity or NaN and does not stop the run.
-- **Why two instructions fill cells.** −∞ before a `softmax` and 0 before a sum leave the cells out. A partial sum can be filled with 0, but −∞ of several devices would be added to what the others have. A `softmax` over nothing but −∞ gives NaN.
+- **Why two instructions fill cells.** −∞ before a `softmax` or an `amax` and 0 before a sum leave the cells out. A partial sum can be filled with 0, but −∞ of several devices would be added to what the others have. A `softmax` over nothing but −∞ gives NaN, and an `amax` −∞.
 - **An id** must be an integer and the number of an actual row, not of a padded one. The ids of an `update` must differ, or it would not be clear which cells of x stay; along an axis that the table has too, only those at the same place. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 
@@ -717,7 +719,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 39 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 40 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

@@ -1196,6 +1196,49 @@ for how in ["right", "kept", "each alone", "no reduce", "reduced twice", "other 
     case(f"sums/{how}", "sums", sums, how=how)
 
 
+# the largest cell along an axis: where a condition hides some, and where the axis is cut
+
+
+def largest(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    qs, ks, xs = rand(1, 2, 6, 4), rand(2, 2, 6, 4), rand(3, 4, 6)
+    hidden = torch.ones(6, 6, dtype=torch.bool).triu(1)
+    right = (qs @ ks.mT).masked_fill(hidden, -math.inf).amax(-1) + xs.amax(0)
+    q, sq = piece(qs, 0, k, 2)
+    c, sc = piece(ks, 0, k, 2)
+    x, sx = piece(xs, 0, k, 2)
+    log.input("q", q, sq)
+    log.input("k", c, sc)
+    log.input("x", x, sx)
+    s = q @ c.mT
+    if how != "no mask":
+        s = s + torch.full((6, 6), -math.inf).triu(1)
+    match how:
+        case "max":
+            m = s.max(-1).values
+        case "kept":
+            m = s.amax(-1, keepdim=True).squeeze(-1)
+        case "the smallest":
+            m = s.amin(-1)
+        case "over tok":
+            m = s.amax(-2)
+        case _:
+            m = s.amax(-1)
+    if how == "a piece each":
+        top = x.amax(0)
+        dist.all_reduce(top, dist.ReduceOp.MAX)
+    elif how == "only its piece":
+        top = x.amax(0)
+    else:
+        top = gather(x, 0).amax(0)
+    y = gather(m + top, 0)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "max", "kept", "a piece each", "only its piece", "no mask", "the smallest", "over tok"]:
+    case(f"largest/{how}", "largest", largest, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

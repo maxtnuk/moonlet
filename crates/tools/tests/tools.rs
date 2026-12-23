@@ -23,7 +23,7 @@ fn run(args: &[&str]) -> (i32, String) {
     (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
 }
 
-/// split → join gives back the system text. The corpus covers all 39 core instructions, digits, stages, owners and padding.
+/// split → join gives back the system text. The corpus covers all 40 core instructions, digits, stages, owners and padding.
 #[test]
 fn split_and_join_round_trip() {
     for row in text(&corpus().join("valid.tsv")).lines().skip(1) {

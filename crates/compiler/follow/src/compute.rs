@@ -254,6 +254,9 @@ impl Computer<'_> {
             "relu" => vec![self.clamped(&self.read("self")?, &[("clamp_min", 0.0)], outs[0])],
             "clamp" | "clamp_min" | "clamp_max" => vec![self.clamp(outs[0])],
             "sum" => vec![self.sum(outs[0])],
+            "amax" => vec![self.largest(outs[0])],
+            // the second result says where they are
+            "max" if outs.len() == 2 => vec![self.largest(outs[0]), Err(self.unknown(", of which this is not the first result"))],
             "silu" | "sqrt" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.top_k(outs),
@@ -676,6 +679,41 @@ impl Computer<'_> {
 
     /// Along one dimension. Of a rank that has only a piece of the axis, the result is a part of the sum.
     fn sum(&self, out: &Tensor) -> Known {
+        let (dim, keep) = self.removed(out)?;
+        let (all, mut found) = (self.read("self")?, vec![]);
+        for p in &all {
+            let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
+            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
+                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
+                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
+                found.extend(new.filter(|p| !found.contains(p)));
+            }
+        }
+        if found.is_empty() { Err(self.not_there("sum", &[&all[0]], out, 0)) } else { Ok(found) }
+    }
+
+    /// The largest cell along one dimension.
+    fn largest(&self, out: &Tensor) -> Known {
+        let (dim, keep) = self.removed(out)?;
+        let all = self.read("self")?;
+        self.whole_sums("amax", &all)?;
+        let axes: Vec<_> = all.iter().filter_map(|p| Some((p, self.axis(p, dim as i64)?))).collect();
+        if axes.is_empty() {
+            // the ranks can still put the largest of each piece together
+            return Err(self.lost(false, format!("amax of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
+        }
+        let mut found = vec![];
+        for (p, axis) in axes {
+            let e = Expr { op: "amax".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
+            let mut dims = p.dims.clone();
+            if keep { dims[dim].clear() } else { drop(dims.remove(dim)) }
+            found.extend(self.program.whole.find(e).map(|of| Piece { of, dims, ..p.clone() }));
+        }
+        if found.is_empty() { Err(self.not_there("amax", &[&all[0]], out, 0)) } else { Ok(found) }
+    }
+
+    /// The only dimension that `sum` or `amax` goes over, and whether the result keeps it with one cell.
+    fn removed(&self, out: &Tensor) -> Result<(usize, bool), Lost> {
         let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
         if x.dtype != out.dtype {
             return Err(self.unknown(" in another element type"));
@@ -687,17 +725,7 @@ impl Computer<'_> {
             n => n.whole(),
         };
         let dim = dim.ok_or_else(|| self.unknown(" along several dimensions"))?.rem_euclid(x.shape.len().max(1) as i64) as usize;
-        let keep = *self.call.arg("keepdim") == Arg::Bool(true);
-        let (all, mut found) = (self.read("self")?, vec![]);
-        for p in &all {
-            let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
-            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
-                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
-                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
-                found.extend(new.filter(|p| !found.contains(p)));
-            }
-        }
-        if found.is_empty() { Err(self.not_there("sum", &[&all[0]], out, 0)) } else { Ok(found) }
+        Ok((dim, *self.call.arg("keepdim") == Arg::Bool(true)))
     }
 
     /// PyTorch does both bounds at once, first the lower one. The other order is the same unless they are the wrong way round.
@@ -850,9 +878,9 @@ impl Computer<'_> {
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
         // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, and the
-        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x
+        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x, and so the largest
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
-        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum") || norm::can_begin(self, name, reads);
+        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum" | "amax") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
