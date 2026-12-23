@@ -231,3 +231,77 @@ def turn_kernel(a, cs, sn, c, N, sag, sam, sbg, sbm, sdg, sdm, scg, scm, BN: gl.
             gl.float32
         )
         gl.store(y0 + n, z.to(c.dtype.element_ty), mask=ok)
+
+
+@gluon.jit
+def causal_attention_kernel(
+    q,
+    k,
+    v,
+    o,
+    M,
+    K,
+    sqg,
+    sqm,
+    skg,
+    skk,
+    svg,
+    svk,
+    sog,
+    som,
+    BM: gl.constexpr,
+    BN: gl.constexpr,
+    D: gl.constexpr,
+    BUF: gl.constexpr,
+    num_warps: gl.constexpr,
+):
+    """o[g, m, :] = softmax over k of (q[g, m, :] · k[g, k, :]), only for k <= m, · v[g, k, :]. Not an instruction of Moonlet.
+
+    The scores never leave the chip. After FlashAttention (Dao et al., 2022), for mma_v2.
+    """
+    dt: gl.constexpr = q.dtype.element_ty
+    kw: gl.constexpr = 32 // dt.primitive_bitwidth
+    mma: gl.constexpr = gl.NVMMADistributedLayout(version=[2, 0], warps_per_cta=[num_warps, 1], instr_shape=[16, 8])
+    lhs: gl.constexpr = gl.DotOperandLayout(parent=mma, operand_index=0, k_width=kw)
+    rhs: gl.constexpr = gl.DotOperandLayout(parent=mma, operand_index=1, k_width=kw)
+    row: gl.constexpr = gl.BlockedLayout([1, 4 * kw], [4, 8], [num_warps, 1], [1, 0])
+    sm: gl.constexpr = gl.SwizzledSharedLayout(vec=4 * kw, per_phase=1, max_phase=8, order=[1, 0])
+    m0 = gl.program_id(0) * BM
+    g = gl.program_id(1)
+    d = gl.arange(0, D, gl.SliceLayout(0, row))
+    qr = m0 + gl.arange(0, BM, gl.SliceLayout(1, row))
+    kr = gl.arange(0, BN, gl.SliceLayout(1, row))
+    x = gl.convert_layout(gl.load(q + g * sqg + qr[:, None] * sqm + d[None, :], mask=(qr < M)[:, None], other=0.0), lhs)
+    k_smem = gl.allocate_shared_memory(dt, [BUF, BN, D], sm)
+    v_smem = gl.allocate_shared_memory(dt, [BUF, BN, D], sm)
+    k0 = k + g * skg + kr[:, None] * skk + d[None, :]
+    v0 = v + g * svg + kr[:, None] * svk + d[None, :]
+    top = gl.full([BM], float("-inf"), gl.float32, gl.SliceLayout(1, mma))
+    total = gl.zeros([BM], gl.float32, gl.SliceLayout(1, mma))
+    acc = gl.zeros([BM, D], gl.float32, mma)
+    mr = m0 + gl.arange(0, BM, gl.SliceLayout(1, mma))
+    nc = gl.arange(0, BN, gl.SliceLayout(0, mma))
+    blocks = gl.cdiv(gl.minimum(m0 + BM, K), BN)
+    for i in gl.static_range(BUF - 1):
+        ok = ((i * BN + kr < K) & (i < blocks))[:, None]
+        cp.async_load(k_smem.index(i), k0 + i * BN * skk, mask=ok)
+        cp.async_load(v_smem.index(i), v0 + i * BN * svk, mask=ok)
+        cp.commit_group()
+    for i in range(blocks):
+        cp.wait_group(BUF - 2)
+        s = mma_v2(x, k_smem.index(i % BUF).permute((1, 0)).load(rhs), gl.zeros([BM, BN], gl.float32, mma))
+        n = i * BN + nc
+        s = gl.where((n[None, :] <= mr[:, None]) & (n < K)[None, :], s, float("-inf"))
+        new = gl.maximum(top, gl.max(s, axis=1))
+        old = gl.exp(top - new)
+        p = gl.exp(s - new[:, None])
+        total = total * old + gl.sum(p, axis=1)
+        acc = mma_v2(gl.convert_layout(p.to(dt), lhs), v_smem.index(i % BUF).load(rhs), acc * old[:, None])
+        top = new
+        j = i + BUF - 1
+        ok = ((j * BN + kr < K) & (j < blocks))[:, None]
+        cp.async_load(k_smem.index(j % BUF), k0 + j * BN * skk, mask=ok)
+        cp.async_load(v_smem.index(j % BUF), v0 + j * BN * svk, mask=ok)
+        cp.commit_group()
+    dc = gl.arange(0, D, gl.SliceLayout(0, mma))
+    gl.store(o + g * sog + mr[:, None] * som + dc[None, :], (acc / total[:, None]).to(dt), mask=(mr < M)[:, None])

@@ -15,8 +15,8 @@ import kernels
 TYPES = {"bf16": "bf16", "f16": "fp16", "f32": "fp32"}
 PRODUCT = {"m": "in x0 y", "n": "in x1 y", "k": "in x0 x1", "g": "rest"}
 CELLS = {"n": "rest", "m": "rest", "g": "rest"}
-OPERANDS = {"a": "x0", "b": "x1", "cs": "x1", "sn": "x2", "c": "y"}
-LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y"}  # in the names of the steps
+OPERANDS = {"a": "x0", "b": "x1", "cs": "x1", "sn": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}
+LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}  # in the names of the steps
 
 
 def value(arg: str, transposed: bool) -> str:
@@ -102,6 +102,12 @@ def main() -> None:
             needs = {"step x0 k": 1, "step x1 k" if transposed else "step x1 n": 1, "step y n": 1}
             grid = [("m", 64), ("n", 64), ("g", 1)]
             add(f"matmul {t}{name}", kernels.matmul_kernel, "matmul", t, shape, 4, PRODUCT, grid, needs, aligned, transposed)
+        # a program defines it: op causal_attention q{*, tok, d}, k{*, past, d}, v{*, past, d} → {*, tok, d} whole tok, whole past, whole d
+        loops = {"m": "in x0 y", "k": "in x1 x2", "d": "attr d", "g": "rest"}
+        needs = {"size d": 64, **{f"step {x} d": 1 for x in ("x0", "x1", "x2", "y")}}
+        sizes, grid = {"BM": 128, "BN": 64, "D": 64, "BUF": 2}, [("m", 128), ("g", 1)]
+        steps = ("q", "k", "v", "o", "sqg", "sqm", "skg", "skk", "svg", "svk", "sog", "som")
+        add(f"causal attention {t}", kernels.causal_attention_kernel, "causal_attention", t, sizes, 4, loops, grid, needs, steps)
     add(
         "matmul f32",
         kernels.matmul_f32_kernel,

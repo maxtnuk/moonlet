@@ -72,7 +72,14 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 | `in x0 y` | those that exactly these have, and no other operand |
 | `rest` | any of those that belong to no other loop |
 
-So `matmul` has `"m": "in x0 y"`, `"n": "in x1 y"`, `"k": "in x0 x1"` and `"g": "rest"`. The device knows no instruction by its name: one that a program defines with an `op` line, with any number of operands, needs only an entry here. `turn` in `build.py` is an example with three.
+So `matmul` has `"m": "in x0 y"`, `"n": "in x1 y"`, `"k": "in x0 x1"` and `"g": "rest"`. The device knows no instruction by its name: one that a program defines with an `op` line, with any number of operands, needs only an entry here. Two such kernels are in `build.py`, both with three operands: `turn` turns vectors by an angle, and `causal_attention` computes scores, mask, softmax and sum at once:
+
+```
+op turn x{*, axis}, cos{*, axis}, sin{*, axis} → {*, axis} whole axis
+op causal_attention q{*, tok, d}, k{*, past, d}, v{*, past, d} → {*, tok, d} whole tok, whole past, whole d
+```
+
+The `op` line says only how the axes behave. What is computed stands in the kernel, and nothing checks that the two agree: compare the result with that of separate lines, as `tests/values.rs` does.
 
 Neighbouring axes become one loop if their steps allow it, in every operand. If there are more axes than loops, the device starts the kernel once for each index of those that are left. It does not do that for an axis that the result does not have, or one in an attribute: these must be one loop, and the device copies the operands if they are not.
 
