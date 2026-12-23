@@ -1,6 +1,6 @@
 //! The results of an instruction, from the rules of its definition.
 
-use super::{Attr, AttrKind, AxisRule, Elems, Op, OpDef, PartialInputs, REST};
+use super::{AttrKind, AxisRule, Elems, Op, OpDef, PartialInputs, REST};
 use crate::rule::Rule;
 use crate::types::{Axis, Operand, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
@@ -9,13 +9,7 @@ use crate::verify::{Expected, State, Stored, Transfer};
 pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
     let computes = match which {
         Elems::Written => return Stored::Any,
-        Elems::Kept => {
-            let mut elem = made[0].elem.clone();
-            if let [Attr::Renaming { from, to, .. }] = op.attrs() {
-                elem.along.iter_mut().filter(|a| *a == from).for_each(|a| *a = to.clone());
-            }
-            return Stored::As(elem);
-        }
+        Elems::Kept => return Stored::As(made[0].elem.clone()),
         Elems::Regrouped => return super::regroup::elem(op, made[0], t),
         Elems::Computed => made.len(),
         Elems::Before(k) => k,
