@@ -49,7 +49,17 @@ pub(crate) fn can_begin(computer: &Computer, name: &str, reads: &[&Piece]) -> bo
 }
 
 fn before(computer: &Computer, t: &Tensor) -> Option<Step> {
-    if let Some(compute::Step::Norm(s)) = (computer.step)(t) { Some(s) } else { None }
+    if let Some(step) = (computer.step)(t) {
+        return if let compute::Step::Norm(s) = step { Some(s) } else { None };
+    }
+    // the system can have the squares as a value too
+    let square = |p: &Piece| {
+        let e = &computer.program.whole.all()[p.of];
+        let of = *e.reads.first().filter(|x| e.op == "mul" && e.reads == [**x, **x])?;
+        (p.sums.is_empty() && read_by_norm(computer, of)).then(|| (Piece { of, ..p.clone() }, String::new()))
+    };
+    let x: Vec<(Piece, String)> = computer.known(t).ok()?.iter().filter_map(square).collect();
+    (!x.is_empty() && matches!(elem(&t.dtype), "f32" | "f64")).then_some(Step { x, stage: Stage::Squares, eps: None })
 }
 
 /// The step that this operation makes, if it is one.

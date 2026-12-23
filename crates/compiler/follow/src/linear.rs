@@ -32,35 +32,75 @@ pub(crate) struct Linear {
     rounds: usize,
     /// A step went where numbers end, such as `x * 1e-40 * 1e40`.
     wild: bool,
+    /// A size that some cells of x have for sure, or all are less: that of its bound. Digits that are small next to it are not missed.
+    size: f64,
 }
 
 impl Linear {
-    pub(crate) const X: Linear = Linear { by: 1.0, plus: 0.0, most: (1.0, 0.0), rounds: 0, wild: false };
+    pub(crate) const X: Linear = Linear { by: 1.0, plus: 0.0, most: (1.0, 0.0), rounds: 0, wild: false, size: 0.0 };
 
     pub(crate) fn scaled(self, n: f64) -> Linear {
         let exact = n.abs().log2().fract() == 0.0;
-        Linear { by: self.by * n, plus: self.plus * n, most: (self.most.0 * n.abs(), self.most.1 * n.abs()), rounds: self.rounds + usize::from(!exact), wild: self.wild }.checked()
+        Linear { by: self.by * n, plus: self.plus * n, most: (self.most.0 * n.abs(), self.most.1 * n.abs()), rounds: self.rounds + usize::from(!exact), ..self }.checked()
     }
 
     pub(crate) fn offset(self, n: f64) -> Linear {
-        self.and(Linear { by: 0.0, plus: n, most: (0.0, n.abs()), rounds: 0, wild: false })
+        self.and(Linear { by: 0.0, plus: n, most: (0.0, n.abs()), ..Linear::X })
     }
 
     /// The sum of both, for the same x.
     pub(crate) fn and(self, other: Linear) -> Linear {
         let (by, plus) = (self.by + other.by, self.plus + other.plus);
         let most = (self.most.0.max(other.most.0).max(by.abs()), self.most.1.max(other.most.1).max(plus.abs()));
-        Linear { by, plus, most, rounds: self.rounds + other.rounds + 1, wild: self.wild || other.wild }.checked()
+        Linear { by, plus, most, rounds: self.rounds + other.rounds + 1, wild: self.wild || other.wild, size: self.size.max(other.size) }.checked()
     }
 
     /// The product of both, if nothing is added in either.
     pub(crate) fn times(self, other: Linear) -> Linear {
-        Linear { by: self.by * other.by, plus: 0.0, most: (self.most.0 * other.most.0, 0.0), rounds: self.rounds + other.rounds, wild: self.wild || other.wild }.checked()
+        Linear { by: self.by * other.by, plus: 0.0, most: (self.most.0 * other.most.0, 0.0), rounds: self.rounds + other.rounds, wild: self.wild || other.wild, size: 0.0 }.checked()
     }
 
     /// What `other` has to be multiplied by for this, if nothing is added in either.
     pub(crate) fn over(self, other: Linear) -> Linear {
         self.times(Linear { wild: other.wild, rounds: other.rounds, ..Linear::X.scaled(1.0 / other.by) })
+    }
+
+    /// The f with f(own) = this, for the same x. None if nothing of x is left in `own`.
+    pub(crate) fn after(self, own: Linear) -> Option<Linear> {
+        if own == Linear::X {
+            return Some(self);
+        }
+        if own.by == 0.0 || self.by == 0.0 {
+            return None;
+        }
+        let by = self.over(own);
+        let most = self.most.1.max((by.by * own.plus).abs());
+        Some(Linear { plus: rest(self.plus, by.by * own.plus), most: (by.most.0, most), ..by })
+    }
+
+    /// This of `x · a + b`.
+    pub(crate) fn of_line(self, inner: Linear) -> Linear {
+        if inner == Linear::X {
+            return self;
+        }
+        let most = (self.most.0 * inner.most.1).max(self.most.1);
+        Linear { plus: self.by * inner.plus + self.plus, most: (self.most.0 * inner.most.0, most), ..self.times(inner) }
+    }
+
+    /// The x for which this is `n`.
+    pub(crate) fn back(&self, n: f64) -> f64 {
+        rest(n, self.plus) / self.by
+    }
+
+    /// For `sqrt(x · by)` the factor of `sqrt(x)`.
+    pub(crate) fn root(self) -> Linear {
+        let by = self.by.sqrt();
+        Linear { by, most: (self.most.0.sqrt(), 0.0), rounds: self.rounds + usize::from(by.log2().fract() != 0.0), ..self }
+    }
+
+    /// The same for an x that has a bound of this size.
+    pub(crate) fn next_to(self, bound: f64) -> Linear {
+        Linear { size: bound.abs(), ..self }
     }
 
     /// Whether this can be taken out of a product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`.
@@ -83,7 +123,7 @@ impl Linear {
     fn is_exact(&self, elem: &str) -> bool {
         // a smaller type loses more with every step
         let steps = matches!(elem, "f32" | "f64" | "i64" | "i32") || self.rounds <= 1;
-        steps && !self.wild && self.most.0 <= 4.0 * self.by.abs() && self.most.1 <= 4.0 * self.plus.abs()
+        steps && !self.wild && self.most.0 <= 4.0 * self.by.abs() && self.most.1 <= 4.0 * self.plus.abs().max(self.by.abs() * self.size)
     }
 
     /// Whether cells of this type can tell the two apart.
@@ -101,6 +141,11 @@ impl Linear {
             _ => Compared::Near,
         }
     }
+}
+
+/// a − b, and 0 if only the last digits are left.
+fn rest(a: f64, b: f64) -> f64 {
+    if (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) { 0.0 } else { a - b }
 }
 
 /// Whether a number can be taken out of an operation in this type without another result. In `f16` a product can be too large without it.
@@ -294,6 +339,34 @@ mod tests {
         a.compared(elem, &b)
     }
 
+    /// f(own) = l, and f of `own` is l again.
+    #[test_case(X.scaled(2.0).offset(1.0), X.scaled(4.0) => Some((0.5, 1.0)); "a factor")]
+    #[test_case(X.scaled(2.0).offset(1.0), X.offset(3.0) => Some((2.0, -5.0)); "a number")]
+    #[test_case(X.scaled(0.1).offset(0.3), X.scaled(0.1).offset(0.3) => Some((1.0, 0.0)); "the same")]
+    #[test_case(X, X.scaled(0.0).offset(3.0) => None; "nothing is left of x")]
+    fn after_another(l: Linear, own: Linear) -> Option<(f64, f64)> {
+        let f = l.after(own)?;
+        assert_ne!(f.of_line(own).compared("f32", &l), Compared::Different);
+        Some((f.by, f.plus))
+    }
+
+    #[test]
+    fn a_bound_with_numbers() {
+        assert_eq!(X.scaled(-2.0).offset(1.0).back(5.0), -2.0);
+        assert_eq!(X.offset(0.1).back(0.1), 0.0);
+        let far = X.offset(1e6);
+        assert_eq!(far.next_to(1e6).offset(-1e6).compared("f32", &X), Compared::Same);
+        assert_eq!(far.next_to(0.5).offset(-1e6).compared("f32", &X), Compared::Near);
+    }
+
+    #[test_case(4.0 => (2.0, Compared::Same); "a power of 4")]
+    #[test_case(2.0 => (2f64.sqrt(), Compared::Near); "a root that rounds")]
+    fn roots(by: f64) -> (f64, Compared) {
+        let root = X.scaled(by).root();
+        // in bf16 a second number that rounds is seen
+        (root.by, root.scaled(0.3).compared("bf16", &X.scaled(by.sqrt() * 0.3)))
+    }
+
     #[test]
     fn values_without_numbers() {
         let e = |op: &str, by: &str, reads: &[usize]| Expr { op: op.into(), attrs: if by.is_empty() { vec![] } else { vec![format!("by={by}")] }, reads: reads.to_vec(), result: 0, elem: "f32".into() };
@@ -353,7 +426,7 @@ program
     }
 
     /// The system has `sqrt(x + 0.25) ⊙ w`. A factor of all that a root reads can be taken out behind it.
-    #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=1, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "unclear"; "all of it times 4")]
+    #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=1, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "matches"; "all of it times 4")]
     #[test_case("aten::add(self=%0, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a wrong factor behind the root")]
     #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a part of it times 4")]
     #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "another sign")]

@@ -20,6 +20,7 @@ mod piece;
 mod point;
 mod rotate;
 mod rows;
+mod through;
 mod run;
 
 pub use inputs::{inputs, Input};

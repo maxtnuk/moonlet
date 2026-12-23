@@ -8,6 +8,7 @@ use crate::linear::Reader;
 use crate::number::Compared;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
+use crate::point::look_equal;
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -423,13 +424,12 @@ impl<'a> Run<'a> {
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
-        // the numbers can come after the exchange, and what comes then is compared
-
-        let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
+        // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
+        let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of) || look_equal(p, a.of, x.of) == Some(true)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
         let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
         let line = line.or(later.as_ref());
         let text = match line {
-            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which has other numbers", moves.name(), p.name(&given[0][0]), x.reads)),
+            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
             None if lines().next().is_some() => Some(format!("{} of {} once more than in the system", moves.name(), p.name(&given[0][0]))),
             None => Some(format!("{} of {}, which the system does not do", moves.name(), p.name(&given[0][0]))),
             Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the system", x.line, x.groups[ranks[0]])),
@@ -512,7 +512,9 @@ impl<'a> Run<'a> {
                 });
                 // the program can only have named its results in another order
                 let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
-                self.say(!same && !returned, r, place, text);
+                // and two formulas can be the same
+                let equal = all.iter().any(|p| p.of != *id && look_equal(self.program, p.of, *id) != Some(false));
+                self.say(!same && !returned && !equal, r, place, text);
             }
         }
         Ok(())
