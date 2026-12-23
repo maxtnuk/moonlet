@@ -212,6 +212,23 @@ def position_kernel(c, first, N, scn, BN: gl.constexpr, num_warps: gl.constexpr)
 
 
 @gluon.jit
+def lookup_kernel(
+    a, b, c, first, A, N, sag, saa, san, sbg, sbi, sbn, scg, sci, scn, ROWS: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr
+):
+    """c[g, i, n] = a[g, b[g, i, n] - first, n] if a has that row, of which it has `A`, and 0 if it does not. ROWS is as in `update_kernel`."""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    i = gl.program_id(1)
+    g = gl.program_id(2)
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    if ROWS:
+        r = gl.load(b + g * sbg + i * sbi) - first
+    else:
+        r = gl.load(b + g * sbg + i * sbi + n * sbn, mask=n < N, other=0) - first
+    x = gl.load(a + g * sag + r * saa + n * san, mask=(n < N) & (r >= 0) & (r < A), other=0)
+    gl.store(c + g * scg + i * sci + n * scn, x, mask=n < N)
+
+
+@gluon.jit
 def update_kernel(
     b, d, c, first, A, N, sbg, sbi, sbn, sdg, sdi, sdn, scg, sca, scn, ROWS: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr
 ):

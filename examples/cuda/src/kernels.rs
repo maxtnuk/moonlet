@@ -58,11 +58,12 @@ pub struct Kernel {
     pub rows: Option<Rows>,
 }
 
-/// The cells of an operand are numbers of cells of the result along one axis, and the kernel writes there.
+/// The cells of an operand are numbers of cells of another one, or of the result, along one axis. The kernel reads or writes there.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rows {
     pub operand: usize,
+    pub of: Of,
     /// The attribute that names the axis.
     pub axis: String,
 }
@@ -157,13 +158,14 @@ pub enum Value {
     Size(At),
     Step(Of, At),
     Attr(String),
-    /// The number, in the whole value, of the first cell of the result that is here, along the axis in this attribute.
-    First(String),
+    /// The number, in the whole value, of the first cell of an operand or of the result that is here, along the axis in this attribute.
+    First(Of, String),
     Null,
 }
 
 /// An operand, or the result.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(try_from = "String")]
 pub enum Of {
     X(usize),
     Y,
@@ -189,6 +191,14 @@ impl Of {
     }
 }
 
+impl TryFrom<String> for Of {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Of, String> {
+        Of::parse(&text).ok_or_else(|| format!("'{text}' is not an operand, such as x0, and not y"))
+    }
+}
+
 impl TryFrom<String> for Value {
     type Error = String;
 
@@ -199,7 +209,7 @@ impl TryFrom<String> for Value {
             ["size", l] => At::parse(l).map(Value::Size),
             ["step", of, l] => Of::parse(of).zip(At::parse(l)).map(|(of, l)| Value::Step(of, l)),
             ["attr", key] => Some(Value::Attr(key.to_string())),
-            ["first", "y", key] => Some(Value::First(key.to_string())),
+            ["first", of, key] => Of::parse(of).map(|of| Value::First(of, key.to_string())),
             [of] => Of::parse(of).map(Value::Cells),
             _ => None,
         };
@@ -236,7 +246,7 @@ impl Kernel {
         }
         let known = |of: &Of| matches!(of, Of::Y) || matches!(of, Of::X(k) if *k < inputs);
         for value in self.args.iter().map(|a| &a.value).chain(self.needs.keys()) {
-            if let Value::Cells(of) | Value::Step(of, _) = value && !known(of) {
+            if let Value::Cells(of) | Value::Step(of, _) | Value::First(of, _) = value && !known(of) {
                 return Err(self.error(format!("there is no operand {of:?}")));
             }
         }
@@ -245,7 +255,7 @@ impl Kernel {
                 Value::Cells(_) => a.ty == Type::Ptr,
                 Value::Size(_) | Value::Step(..) => matches!(a.ty, Type::I32 | Type::I64),
                 Value::Attr(_) => a.ty != Type::Ptr && a.multiple == 1,
-                Value::First(_) => matches!(a.ty, Type::I32 | Type::I64) && a.multiple == 1,
+                Value::First(..) => matches!(a.ty, Type::I32 | Type::I64) && a.multiple == 1,
                 Value::Null => true,
             };
             if !fits || a.multiple == 0 {
@@ -261,7 +271,7 @@ impl Kernel {
         if self.grid.is_empty() || self.grid.len() > 3 || self.grid.iter().any(|g| g.by == 0) {
             return Err(self.error("`grid` needs one to three loops, each divided by 1 or more"));
         }
-        if self.keeps.iter().chain(self.rows.iter().map(|r| &r.operand)).any(|k| *k >= inputs) {
+        if self.keeps.iter().chain(self.rows.iter().map(|r| &r.operand)).any(|k| *k >= inputs) || self.rows.iter().any(|r| !known(&r.of)) {
             return Err(self.error("`keeps` or `rows` names an operand that there is not"));
         }
         if let Some(v) = self.args.iter().map(|a| &a.value).chain(self.needs.keys()).find(|v| matches!(v, Value::Cells(of) | Value::Step(of, _) if self.is_kept(*of))) {
@@ -269,7 +279,7 @@ impl Kernel {
         }
         // if there are too many cells for one start, the others are started from another first cell
         let moves = |key: &String| self.grid.iter().skip(1).any(|g| self.loops.get(&g.at) == Some(&Over::Attr(key.clone())));
-        if self.args.iter().any(|a| matches!(&a.value, Value::First(key) if moves(key))) {
+        if self.args.iter().any(|a| matches!(&a.value, Value::First(_, key) if moves(key))) {
             return Err(self.error("the loop of a `first` can only be the first of the `grid`"));
         }
         let said = |v: &Value| self.args.iter().any(|a| a.value == *v) || self.needs.contains_key(v);
@@ -434,7 +444,10 @@ mod tests {
     #[test_case(|k| k["args"][5]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop k, and does not start once for each of its cells"; "a sum without an end")]
     #[test_case(|k| k["over"] = json!([2]) => "the kernel 'p': `over` names an operand that there is not"; "over nothing")]
     #[test_case(|k| k["keeps"] = json!(2) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "keeps nothing")]
-    #[test_case(|k| k["rows"] = json!({ "operand": 5, "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "numbers in nothing")]
+    #[test_case(|k| k["rows"] = json!({ "operand": 5, "of": "y", "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "numbers in nothing")]
+    #[test_case(|k| k["rows"] = json!({ "operand": 1, "of": "x2", "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "rows of nothing")]
+    #[test_case(|k| k["rows"] = json!({ "operand": 1, "of": "z", "axis": "axis" }) => "'z' is not an operand, such as x0, and not y"; "rows of a word")]
+    #[test_case(|k| k["args"][6]["value"] = json!("first x2 axis") => "the kernel 'p': there is no operand x2"; "the first cell of nothing")]
     #[test_case(|k| k["keeps"] = json!(0) => "the kernel 'p': the result has the cells that it `keeps` already, so 'Cells(x0)' says nothing"; "a kept operand that is read")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][5]["value"]) = (json!("attr axis"), json!(0), json!("first y axis")) => "the kernel 'p': the type or `multiple` of 'size k' does not fit its value"; "a first cell with a multiple")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][6]["value"], k["args"][6]["multiple"]) = (json!("attr axis"), json!(0), json!("first y axis"), json!(1)) => "the kernel 'p': the loop of a `first` can only be the first of the `grid`"; "a first cell that would move")]

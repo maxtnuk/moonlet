@@ -34,16 +34,16 @@ NUMBERS = {"eps": "attr eps", "by": "attr by"}  # f32
 LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}  # in the names of the steps
 
 
-def value(arg: str, transposed: bool) -> str:
+def value(arg: str, transposed: bool, table: str) -> str:
     """Where the device finds an argument, in the words of README.md."""
     if arg in OPERANDS:
         return OPERANDS[arg]
+    if arg == "first":
+        return f"first {table} axis"
     if len(arg) == 1:
         return f"size {arg.lower()}"
     if arg in NUMBERS:
         return NUMBERS[arg]
-    if arg == "first":
-        return "first y axis"
     operand, loop = LETTERS[arg[1]], arg[2]
     if loop == "o":
         loop = "n" if transposed else "k"
@@ -88,7 +88,12 @@ def main() -> None:
         file = f"{name.replace(' ', '_')}.cubin"
         (given.folder / file).write_bytes(c.asm["cubin"])
         said = [
-            {"name": a, "type": "ptr" if a in OPERANDS else "f32" if a in NUMBERS else "i32", "value": value(a, transposed)} for a in args
+            {
+                "name": a,
+                "type": "ptr" if a in OPERANDS else "f32" if a in NUMBERS else "i32",
+                "value": value(a, transposed, more.get("rows", {}).get("of", "y")),
+            }
+            for a in args
         ]
         for a in said:
             if a["name"] in multiple:
@@ -178,12 +183,19 @@ def main() -> None:
     loops, grid = {"a": "attr axis", "i": "in x1 x2", "n": "rest", "g": "rest"}, [("n", 1024), ("i", 1), ("g", 1)]
     for t in NAMES:
         # the result begins as x0, so the kernel does not get x0
-        table = {"own": {"b": "i32"}, "types": {"x0": t}, "over": (0,), "keeps": 0, "rows": {"operand": 1, "axis": "axis"}}
+        table = {"own": {"b": "i32"}, "types": {"x0": t}, "over": (0,), "keeps": 0, "rows": {"operand": 1, "of": "y", "axis": "axis"}}
         numbers = {"step x1 a": 0, "step x2 a": 0}  # neither has the axis
         needs = {**numbers, "step x1 n": 0, "step x2 n": 1, "step y n": 1}
         row, wide = {"ROWS": True, "BN": 1024, "sbn": 0, "sdn": 1, "scn": 1}, ("d", "c", "N", "sdg", "sdi", "scg", "sca")
         add(f"update {t} lines", kernels.update_kernel, "update", t, row, 4, loops, grid, needs, wide, **table)
         add(f"update {t}", kernels.update_kernel, "update", t, {"ROWS": False, "BN": 1024}, 4, loops, grid, numbers, **table)
+        # the axis is only in the table
+        loops_of, table = {**loops, "i": "in x1 y"}, {"own": {"b": "i32"}, "rows": {"operand": 1, "of": "x0", "axis": "axis"}}
+        numbers = {"step x1 a": 0, "step y a": 0}
+        needs = {**numbers, "step x0 n": 1, "step x1 n": 0, "step y n": 1}
+        row, wide = {"ROWS": True, "BN": 1024, "san": 1, "sbn": 0, "scn": 1}, ("a", "c", "N", "sag", "saa", "scg", "sci")
+        add(f"lookup {t} lines", kernels.lookup_kernel, "lookup", t, row, 4, loops_of, grid, needs, wide, **table)
+        add(f"lookup {t}", kernels.lookup_kernel, "lookup", t, {"ROWS": False, "BN": 1024}, 4, loops_of, grid, numbers, **table)
     (given.folder / "kernels.json").write_text(json.dumps({"format": 1, "kernels": entries}, indent=2) + "\n")
     print(f"{len(entries)} kernels in {given.folder}")
 

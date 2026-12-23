@@ -228,10 +228,34 @@ fn rows_that_are_written(op: &str, types: &[&str], rows: usize) {
         // once more with a table that is needed later, so that the result gets a place of its own
         let later = if dtype == "i32" { None } else { Some(format!("{}  chip:e2: sub z[{1}], a[{1}] → y : {2} ^  after(chip:e1)\n", line.replace("→ y", "→ z"), op.split(['[', ']']).nth(1).unwrap(), types[0])) };
         for (k, lines) in [Some(line), later].into_iter().flatten().enumerate() {
-            let run = |d: &dyn Device, name: &str| with(d, &format!("{dtype} {k} {name} {}", op.replace(['[', ']', ','], " ") + &types[0]), &types.each_ref().map(|t| &**t), &lines, &own).unwrap();
+            let run = |d: &dyn Device, name: &str| with(d, &format!("{dtype} {k} {name} {}", op.replace(['[', ']', ','], " ") + &types.concat()), &types.each_ref().map(|t| &**t), &lines, &own).unwrap();
             assert_eq!(run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"), "{dtype} {k}");
             assert_eq!(device.allocated(), 0, "memory is left");
         }
+    }
+}
+
+const READ: &str = "lookup a[row, h], b[tok] axis=row";
+
+/// A row can be read more than once.
+#[test_case(READ, &["{row:9, h:50}", "{tok:14}"], "{tok:14, h:50}"; "rows of any size")]
+#[test_case(READ, &["{row:9, h:2064}", "{tok:14}"], "{tok:14, h:2064}"; "rows of a multiple of 16")]
+#[test_case("lookup a[h, row], b[tok] axis=row", &["{h:50, row:9}", "{tok:14}"], "{tok:14, h:50}"; "columns")]
+#[test_case("lookup a[heads, row, h], b[u, v] axis=row", &["{heads:3, row:9, h:32}", "{u:2, v:3}"], "{u:2, v:3, heads:3, h:32}"; "rows in the middle and numbers with two axes")]
+#[test_case("lookup a[b, row, h], b[b, tok] axis=row", &["{b:3, row:9, h:5}", "{b:3, tok:4}"], "{b:3, tok:4, h:5}"; "numbers of their own for each b")]
+#[test_case("lookup a[row, b], b[tok, b] axis=row", &["{row:9, b:20}", "{tok:4, b:20}"], "{tok:4, b:20}"; "numbers of their own for each cell of a row")]
+#[test_case("lookup a[row], b[tok] axis=row", &["{row:9}", "{tok:14}"], "{tok:14}"; "a row is one cell")]
+#[test_case("lookup a[row, h], b[tok] axis=row", &["{row:1, h:5}", "{tok:3}"], "{tok:3, h:5}"; "a table with one row")]
+fn rows_that_are_read(op: &str, types: &[&str], y: &str) {
+    let Some(device) = device() else { return };
+    let rows = types[0].split("row:").nth(1).unwrap().split([',', '}']).next().unwrap().parse::<usize>().unwrap();
+    for dtype in ["bf16", "f16", "f32", "i32"] {
+        let types = [format!("{} {dtype}", types[0]), format!("{} i32", types[1])];
+        let own = [("a", whole_numbers(&shape(&types[0]), |k| k % 97 + 1)), ("b", whole_numbers(&shape(&types[1]), |k| (k * 7 + 2) % rows))];
+        let line = format!("  chip:e1: {op} → y : {y} {dtype} ^  after(chip:la)\n");
+        let run = |d: &dyn Device, name: &str| with(d, &format!("{dtype} {name} {}", op.replace(['[', ']', ','], " ") + &types[0]), &types.each_ref().map(|t| &**t), &line, &own).unwrap();
+        assert_eq!(run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"), "{dtype}");
+        assert_eq!(device.allocated(), 0, "memory is left");
     }
 }
 
@@ -255,15 +279,18 @@ fn a_table_is_not_copied(limit: usize, later: bool, fits: bool) {
     assert_eq!(device.allocated(), 0, "memory is left");
 }
 
-/// The same words as on the CPU, and nothing is written.
-#[test_case(&[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row")]
-#[test_case(&[3, 3], "the cell [1] of b is 3, as is one before it, but each row can be written only once"; "a row twice")]
-fn wrong_numbers(ids: &[usize], why: &str) {
+/// The same words as on the CPU. A row can be read twice, but not written.
+#[test_case(ROWS, &[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row to write")]
+#[test_case(ROWS, &[3, 3], "the cell [1] of b is 3, as is one before it, but each row can be written only once"; "a row twice")]
+#[test_case(READ, &[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row to read")]
+fn wrong_numbers(op: &str, ids: &[usize], why: &str) {
     let Some(device) = device() else { return };
-    let line = format!("  chip:e1: {ROWS} → y : {{row:9, h:5}} f32 ^  after(chip:la)\n");
+    let read = op == READ;
+    let line = format!("  chip:e1: {op} → y : {{{}, h:5}} f32 ^  after(chip:la)\n", if read { "tok:2" } else { "row:9" });
     let types = ["{row:9, h:5} f32", "{tok:2} i32", "{tok:2, h:5} f32"];
+    let types = if read { &types[..2] } else { &types[..] };
     for (name, d) in [("gpu", &device as &dyn Device), ("cpu", &moonlet_cpu::kernels())] {
-        let e = with(d, &format!("wrong {name} {}", ids[0]), &types, &line, &[("b", whole_numbers(&[2], |k| ids[k]))]).unwrap_err().to_string();
+        let e = with(d, &format!("wrong {name} {read} {}", ids[0]), types, &line, &[("b", whole_numbers(&[2], |k| ids[k]))]).unwrap_err().to_string();
         assert!(e.contains(why), "{name}: {e}");
     }
 }
@@ -366,10 +393,11 @@ fn every_split(op: &str, types: &[&str]) {
 #[test_case("causal_inf a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_inf")]
 #[test_case("causal_zero a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_zero")]
 #[test_case("update a[row, h], b[tok], c[tok, h] axis=row", &["{row:6, h:4}", "{tok:2}", "{tok:2, h:4}"]; "update")]
+#[test_case("lookup a[row, h], b[tok] axis=row", &["{row:6, h:4}", "{tok:2}"]; "lookup")]
 fn every_split_with_numbers(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
-    let update = op.mnemonic() == "update";
+    let update = ["update", "lookup"].contains(&op.mnemonic());
     for dtype in ["bf16", "f32"] {
         let input = |(k, ty): (usize, &&str)| {
             let whole = if update { k == 1 } else { k > 0 };
