@@ -13,12 +13,13 @@
 //! torch.cat([a * cos - b * sin, b * cos + a * sin], -1)      x ⊙ cos + y ⊙ sin
 //! ```
 
-use crate::compute::{elem, Computer, Lost};
-use crate::linear::Linear;
-use crate::log::Tensor;
-use crate::number::Compared;
-use crate::piece::{merged, Digit, Piece};
 use moonlet_same::{Expr, Id};
+use crate::cells::number::{Compared, elem};
+use crate::compute::{Computer, Lost};
+use crate::log::Tensor;
+use crate::piece::Piece;
+use crate::piece::digit::{Digit, merged};
+use crate::system::chains::Linear;
 
 /// Whether the system rotates this value, or this value with other numbers.
 pub(crate) fn rotates(computer: &Computer, of: Id) -> bool {
@@ -98,10 +99,15 @@ program
   chip:e1: LINE → y : {t:3, hd:4} f32  after(chip:ld1)
   return y
 ";
+
     const CHUNK: &str = "aten::split(self=%0, split_size=2, dim=-1) -> [%1:float32[3,2]&0, %2:float32[3,2]&0] @ f.py:1\n";
+
     const EVERY: &str = "aten::slice(self=%0, dim=1, start=0, end=9223372036854775807, step=2) -> %1:float32[3,2]&0 @ f.py:1\naten::slice(self=%0, dim=1, start=1, end=9223372036854775807, step=2) -> %2:float32[3,2]&0 @ f.py:1\n";
+
     const TURN: &str = "aten::neg(self=%2) -> %3:float32[3,2]&3 @ f.py:2\n";
+
     const CAT: &str = "aten::cat(tensors=[%3, %1], dim=-1) -> %4:float32[3,4]&4 @ f.py:2\n";
+
     const STACK: &str = "aten::stack(tensors=[%3, %1], dim=-1) -> %5:float32[3,2,2]&4 @ f.py:2\naten::view(self=%5, size=[3, 4]) -> %4:float32[3,4]&4 @ f.py:2\n";
 
     #[test_case(&[CHUNK, TURN, CAT] => "matches"; "halves")]

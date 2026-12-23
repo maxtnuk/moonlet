@@ -1,0 +1,136 @@
+//! How a [`Program`] is made from the text of a system.
+
+use moonlet::{InstrRef, MarkKind, Placement, System, Type, ValueName};
+use moonlet::dtype::Precision;
+use moonlet::ops::{Instructions, Kind};
+use moonlet_same::Whole;
+use moonlet_split::{DeviceProgram, RunPlan};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::Error;
+use crate::compute::numbers::number_of;
+use crate::piece::digit::Fixed;
+use crate::system::{Exchange, Moves, Program, is_padded};
+use crate::system::chains::Chains;
+use crate::system::points::{Halves, blind, points};
+use crate::system::tables::Tables;
+
+/// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
+/// is not in the system, and still be right.
+///
+/// `top_k` is the name that files gave to `topk` before it was a standard instruction.
+const UNDERSTOOD: [&str; 33] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "log", "cos", "sin", "softmax", "topk", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
+
+fn unsupported(at: impl ToString, what: impl ToString) -> Error {
+    Error::Unsupported { at: at.to_string(), what: what.to_string() }
+}
+
+/// Whether each device has only a part of the sum.
+pub(super) fn is_partial(t: &Type) -> bool {
+    matches!(&t.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial))
+}
+
+impl Program {
+    pub(crate) fn of(system: &System, known: &Instructions) -> Result<Program, Error> {
+        let system = system.clone().unroll()?;
+        let whole = Whole::of(&system, known)?;
+        let files = moonlet_split::split_with(&system.to_string(), known)?;
+        let plan = RunPlan::parse(moonlet_split::PLAN, &files[moonlet_split::PLAN])?;
+        let programs = plan.devices.iter().map(|l| {
+            let name = format!("{}{}", l.program, moonlet_split::PROGRAM);
+            DeviceProgram::parse_with(&name, &files[&name], known)
+        });
+        let programs = programs.collect::<Result<Vec<_>, _>>()?;
+        let machine = programs[0].machine.clone();
+        let infinite = whole.all().iter().any(|e| number_of(e, "by").is_some_and(f64::is_infinite));
+        let mut p = Program {
+            devices: programs.len(),
+            loads: BTreeMap::new(),
+            exchanges: vec![],
+            returns: vec![],
+            understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())) && !infinite,
+            infinite,
+            has_numbers: false,
+            chains: Chains::of(whole.all()),
+            tables: Tables::none(),
+            points: vec![],
+            blind: vec![],
+            parted: vec![],
+            halves: Halves::new(),
+            own: vec![Fixed::new(); programs.len()],
+            names: HashMap::new(),
+            before: HashMap::new(),
+            views: HashMap::new(),
+            whole,
+            machine,
+        };
+        for placed in &system.program.instrs {
+            let i = &placed.instr;
+            let line = InstrRef { section: None, binary: placed.binary.clone(), id: i.id.clone() };
+            let mut before: HashSet<InstrRef> = i.after.iter().cloned().collect();
+            i.after.iter().filter_map(|a| p.before.get(a)).for_each(|b| before.extend(b.iter().cloned()));
+            p.before.insert(line.clone(), before);
+            for o in i.outs() {
+                if o.ty.axes.iter().any(|a| a.size.actual().is_none()) {
+                    return Err(unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
+                }
+                o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
+                let id = p.whole.value(&o.name).expect("every value of a system is an expression");
+                p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
+            }
+            let moves = match (i.op.kind(), i.op.mnemonic()) {
+                (Kind::Load { source, .. }, _) => {
+                    let id = p.whole.value(&i.out.name).expect("a load is an expression");
+                    p.has_numbers |= i.out.ty.axes.is_empty();
+                    p.loads.entry(source.to_string()).or_default().push((id, i.out.ty.clone()));
+                    continue;
+                }
+                (Kind::Compute, _) | (_, "copy") => continue,
+                (Kind::Collective(_), "all_reduce" | "switch_reduce") => Moves::Reduce,
+                (Kind::Collective(_), "all_gather") => Moves::Gather,
+                (Kind::Send { .. }, _) => Moves::Send,
+                _ => return Err(unsupported(&line, i.op.mnemonic())),
+            };
+            let reads = i.op.operands()[0].value.clone();
+            let of = p.whole.value(&reads).expect("it was made");
+            let ty = &p.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
+            if moves == Moves::Send && is_partial(ty) {
+                return Err(unsupported(&line, format!("send of a part of the sum {reads}")));
+            }
+            // the others have nothing to do, and their programs do not have the line
+            let there = |k: usize| p.holds(ty, k) || moves == Moves::Send && p.holds(&i.out.ty, k);
+            let group = |(k, d): (usize, &DeviceProgram)| if there(k) { Ok(d.group(i, k)?.unwrap_or_default()) } else { Ok(vec![]) };
+            let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
+            let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
+            let cells: usize = p.machine.local_shape(ty)?.iter().product();
+            let padded = is_padded(ty);
+            let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
+            // a group of one device has nothing to do
+            if groups.iter().any(|g| g.len() > 1) {
+                let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
+                let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
+                p.exchanges.push(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded });
+            }
+        }
+        let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
+        p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();
+        p.views = p.all_views();
+        p.tables = Tables::of(&p);
+        p.understood &= p.tables.complete;
+        p.points = match p.all_halves() {
+            Some(halves) => {
+                p.halves = halves;
+                points(&p)
+            }
+            None => vec![None; p.whole.all().len()],
+        };
+        p.blind = blind(p.whole.all(), &p.points);
+        for e in p.whole.all() {
+            p.parted.push(matches!(e.op.as_str(), "cut" | "join") || e.reads.iter().any(|r| p.parted[*r]));
+        }
+        for k in 0..p.devices {
+            let all = p.names.values().flatten().filter(|(_, ty)| p.holds(ty, k)).map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
+            p.own[k] = all.into_iter().flatten().collect();
+        }
+        Ok(p)
+    }
+}

@@ -1,12 +1,17 @@
 //! Which cells of the whole inputs the tensors of a run are said to be, for whoever compares these cells.
+//!
+//! [`fit`] says which axis is which, and [`names`] what has no partner.
 
-use crate::fit::{order, Said};
-use crate::ir::Program;
-use crate::log::{Event, Log};
-use crate::{logs_of, Error};
-use moonlet::ops::Instructions;
+pub(crate) mod fit;
+pub(crate) mod names;
+
 use moonlet::{System, Type};
+use moonlet::ops::Instructions;
 use std::ops::Range;
+use crate::{Error, logs_of};
+use crate::inputs::fit::{Said, order};
+use crate::log::{Event, Log};
+use crate::system::Program;
 
 /// An input of one rank.
 #[derive(Debug, Clone, PartialEq)]

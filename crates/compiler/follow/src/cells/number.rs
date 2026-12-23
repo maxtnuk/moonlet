@@ -3,6 +3,8 @@
 //! `x / math.sqrt(3)` and `x * 3**-0.5` have numbers that differ in the last digit of an `f64`. Cells of `f32` cannot tell them apart, so two
 //! numbers are the same if they are so in the type of the cells.
 
+
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Compared {
     Same,
@@ -21,6 +23,24 @@ pub(crate) fn compared(elem: &str, a: f64, b: f64) -> Compared {
         d if d.is_finite() && d <= 4.0 * digit * x.abs().max(y.abs()) => Compared::Near,
         _ => Compared::Different,
     }
+}
+
+/// The name that the system has for an element type of PyTorch.
+pub(crate) fn elem(dtype: &str) -> &str {
+    match dtype {
+        "float64" => "f64",
+        "float32" => "f32",
+        "float16" => "f16",
+        "bfloat16" => "bf16",
+        "int64" => "i64",
+        "int32" => "i32",
+        other => other,
+    }
+}
+
+/// Whether this type has whole numbers. A run can have them in another of these types than the system.
+pub(crate) fn is_whole(elem: &str) -> bool {
+    matches!(elem, "i64" | "i32")
 }
 
 #[cfg(test)]

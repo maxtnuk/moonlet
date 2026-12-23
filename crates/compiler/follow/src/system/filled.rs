@@ -8,14 +8,15 @@
 //! Only inputs get random numbers. If a run is followed from the values in the middle, these have the cells that the system computes for them,
 //! because two of them can belong together: a value and twice that value.
 
-use crate::arith::{best, highest, both, largest, lines, product, softmax, summed, taken, Budget};
-use crate::compute::is_whole;
-use crate::ir::{full, Program};
-use crate::made::{rounded, rounding, Cells, Table};
-use crate::piece::Piece;
 use moonlet_same::{Expr, Id};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use crate::cells::{Cells, rounded, rounding};
+use crate::cells::arith::{Budget, best, both, highest, largest, lines, product, softmax, summed, taken};
+use crate::cells::number::is_whole;
+use crate::piece::Piece;
+use crate::system::{Program, full};
+use crate::system::tables::Table;
 
 /// Which numbers the inputs get. All of them have few digits, so that every type has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -312,7 +313,7 @@ impl<'a> Filled<'a> {
 }
 
 fn rmsnorm(line: &[(f64, f64)], eps: f64, digit: f64) -> Option<Vec<(f64, f64)>> {
-    let of = |op: &str, x, y| crate::arith::cell(op, digit, x, y);
+    let of = |op: &str, x, y| crate::cells::arith::cell(op, digit, x, y);
     let squares: Vec<_> = line.iter().map(|c| of("mul", *c, *c)).collect::<Option<_>>()?;
     let mean = of("div", summed(&squares, digit), (line.len() as f64, 0.0))?;
     let root = of("sqrt", of("add", mean, (eps, rounded(eps, digit)))?, (0.0, 0.0))?;

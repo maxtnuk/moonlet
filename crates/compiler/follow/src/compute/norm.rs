@@ -13,11 +13,13 @@
 //! `a` to `d` are no values of the system. What is known of them is a [`Step`], and only the last operation asks the system for an
 //! expression. Anything else that reads one of them is not understood.
 
-use crate::compute::{self, elem, number_of, Computer, Known};
-use crate::log::{Arg, Tensor};
-use crate::number::{compared, Compared};
-use crate::piece::Piece;
 use moonlet_same::{Expr, Id};
+use crate::compute;
+use crate::cells::number::{Compared, compared, elem};
+use crate::compute::{Computer, Known};
+use crate::compute::numbers::number_of;
+use crate::log::{Arg, Tensor};
+use crate::piece::Piece;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -161,8 +163,11 @@ mod tests {
     use test_case::test_case;
 
     const NORM: &str = "load x ← ext → x : {tok:6, hidden:6} f32\n  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=0.1 → y : {tok:6, hidden:6} f32  after(chip:ld1)";
+
     const TIMES: &str = "load x ← ext → x : {tok:6} f32\n  chip:ld2: load s ← ext → s : {} f32\n  chip:e1: mul x[tok], s[] → y : {tok:6} f32  after(chip:ld1, chip:ld2)";
+
     const INPUT: &str = "input x %0:float32[6,6]&0 at [0,0]\n";
+
     const STEPS: &str = "aten::pow(self=%0, exponent=2) -> %1:float32[6,6]&1 @ f.py:1
 aten::mean(self=%1, dim=[-1], keepdim=true, dtype=none) -> %2:float32[6,1]&2 @ f.py:2
 aten::add(self=%2, other=0.1, alpha=1) -> %3:float32[6,1]&3 @ f.py:3

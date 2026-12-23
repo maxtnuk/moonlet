@@ -13,11 +13,13 @@
 //! Only the last one is a value of the system, and only if every number is right: a rank whose rows end at 64 and that takes tokens up to 65
 //! would add a row twice.
 
-use crate::compute::{elem, is_whole, Computer, Known, Step};
-use crate::log::{Arg, Tensor};
-use crate::piece::{size, Digit, Fixed, Piece};
 use moonlet_same::Expr;
 use std::ops::Range;
+use crate::cells::number::{elem, is_whole};
+use crate::compute::{Computer, Known, Step};
+use crate::log::{Arg, Tensor};
+use crate::piece::Piece;
+use crate::piece::digit::{Digit, Fixed, size};
 
 /// What a tensor is on the way from token numbers to their rows.
 #[derive(Debug, Clone, PartialEq)]

@@ -11,13 +11,14 @@
 //! What arrives is what was sent, whether or not the system has this message. So a program that sends more, or on another way, is not
 //! `different` for that: only a value that is used in a wrong place is, and a message of the system that nobody sends.
 
-use super::{because, lost, Run, Rank, Started};
-use crate::compute::{elem, Known, Lost};
-use crate::ir::Moves;
+use std::collections::HashMap;
+use crate::cells::number::elem;
+use crate::compute::{Known, Lost};
 use crate::log::{Event, Tensor};
 use crate::piece::Piece;
 use crate::replay::Node;
-use std::collections::HashMap;
+use crate::run::{Rank, Run, Started, because, lost};
+use crate::system::Moves;
 
 impl Started {
     /// Whether it is between two ranks, so that the others of the group do not count it.
@@ -183,10 +184,15 @@ program
   chip:e1: sub a.1[t], b.1[t] → y : {t:4} f32 @chip:1  after(nvswitch:sd1, nvswitch:sd2)
   return y
 ";
+
     const A: &str = "c10d::send(tensors=[%0], dst=1, tag=0)";
+
     const B: &str = "c10d::send(tensors=[%1], dst=1, tag=0)";
+
     const X: &str = "c10d::recv_(tensors=[%0:float32[4]&0], src=0, tag=0)";
+
     const Y: &str = "c10d::recv_(tensors=[%1:float32[4]&1], src=0, tag=0)";
+
     const SUB: &str = "aten::sub(self=%0, other=%1, alpha=1) -> %2:float32[4]&2 @ f.py:9\nresult %2 @ f.py:9\n";
 
     /// Each call begins, and is waited for after all have begun.

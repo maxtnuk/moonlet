@@ -13,12 +13,13 @@
 //! So the result is a value of the system with numbers again, and what follows is compared with these: `F.relu(x + 0.5)` is
 //! max(x, −0.5) + 0.5.
 
-use crate::compute::{elem, number_of, Computer};
-use crate::linear::{moves, Linear};
-use crate::log::{Arg, Tensor};
-use crate::number::{compared, Compared};
-use crate::piece::Piece;
 use moonlet_same::Expr;
+use crate::cells::number::{Compared, compared, elem};
+use crate::compute::Computer;
+use crate::compute::numbers::number_of;
+use crate::log::{Arg, Tensor};
+use crate::piece::Piece;
+use crate::system::chains::{Linear, moves};
 
 type Values = Vec<(Piece, Linear)>;
 

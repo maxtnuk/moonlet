@@ -1,9 +1,9 @@
-//! The operations of tensors that `made.rs` does not need, because programs do not use them for numbers without an input. Each cell comes
+//! The operations of tensors that `compute::made` does not need, because programs do not use them for numbers without an input. Each cell comes
 //! with how far a run can be from it, as there. Both sides use these: the system, whose axes have names, and the run, whose dimensions have none.
 
-use crate::made::{fitted, is_loose, rounded, Cell, Cells};
-use crate::point::NEAR;
 use std::cell::Cell as Counter;
+use crate::cells::{Cell, Cells, fitted, is_loose, rounded};
+use crate::system::points::NEAR;
 
 /// How many steps are done at most, in all of an answer. A product of `[16, 64]` and `[64, 64]` has 65,536.
 pub(crate) struct Budget(Counter<usize>);
@@ -142,7 +142,7 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "abs" => (a.abs(), ea),
         "maximum" => (a.max(b), ea.max(eb)),
         "minimum" => (a.min(b), ea.max(eb)),
-        _ => return crate::made::cell(op, digit, x, y),
+        _ => return crate::cells::cell(op, digit, x, y),
     };
     let finite = a.is_finite() && b.is_finite();
     if finite && op == "log" && is_loose(x) {

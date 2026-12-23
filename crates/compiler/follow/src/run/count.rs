@@ -10,9 +10,9 @@
 //! A program can send several values at once, or one in parts, and be right with another number. Then it sends as much as the system. So the
 //! difference is sure only if it sends fewer cells and fewer bytes in all, and nothing that the log does not show can have sent the rest.
 
-use crate::ir::{Moves, Program};
-use crate::log::{Event, Log, Tensor};
 use std::collections::{BTreeMap, BTreeSet};
+use crate::log::{Event, Log, Tensor};
+use crate::system::{Moves, Program};
 
 /// What one rank sends in one call.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -107,6 +107,7 @@ program
     }
 
     const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
+
     const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
 
     /// The system returns `c` and `a`, in this order.

@@ -1,0 +1,169 @@
+//! What is left when no rank can go on: what was never done, and in which order the rest was.
+
+use std::collections::{HashMap, HashSet};
+use crate::inputs::names::unpaired;
+use crate::log::Event;
+use crate::run::Run;
+use crate::run::count::{Sent, all_is_shown, counted};
+use crate::system::Moves;
+
+impl<'a> Run<'a> {
+    /// What is left when no rank can go on.
+    pub(super) fn end(&mut self) {
+        for r in 0..self.ranks.len() {
+            self.alone(r);
+        }
+        for r in 0..self.ranks.len() {
+            let rank = &self.ranks[r];
+            let (finished, stopped) = match rank.log.events.last() {
+                Some(Event::Finished) => (true, None),
+                Some(Event::Stopped { error }) => (false, Some(error.clone())),
+                _ => (false, None),
+            };
+            if !finished {
+                self.say(false, r, "", format!("did not finish: {}", stopped.unwrap_or_else(|| "its log just ends".into())));
+                continue;
+            }
+            if rank.at < rank.log.events.len() {
+                continue; // it waits for others, which is said already
+            }
+            let wrong = rank.went_wrong();
+            let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
+                let x = &self.program.exchanges[k];
+                // a program can do the same with messages that the system does not have
+                (!wrong && !self.guessed && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
+            }).collect();
+            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
+            // it says why the rest is not understood
+            if let Some(text) = unpaired {
+                self.say(false, r, "", text);
+            }
+            for (sure, text) in missing {
+                if sure || self.found.is_empty() {
+                    self.say(sure, r, "", text);
+                }
+            }
+            match &self.program.returned(r)[..] {
+                [_] if results > 0 => {}
+                [_] => self.say(false, r, "", "the log does not say which tensor is the result"),
+                all => {
+                    let left: Vec<String> = all.iter().skip(results).map(|(_, v, _)| v.to_string()).collect();
+                    if !left.is_empty() {
+                        self.say(false, r, "", format!("the log does not say which tensor is the result {}", left.join(", ")));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The calls of the ranks of which it is not known which lines they are, by their number. This is said first.
+    pub(super) fn count(&mut self) {
+        // what is known to be wrong already says more than a number
+        if self.found.iter().any(|f| f.sure) {
+            return;
+        }
+        let mut all = vec![];
+        for (r, rank) in self.ranks.iter().enumerate() {
+            if rank.at < rank.log.events.len() || rank.log.events.last() != Some(&Event::Finished) || !rank.went_wrong() {
+                continue;
+            }
+            // another one could be several of these at once, and that it is not understood is said already
+            if rank.started.iter().any(|s| s.moves.is_none() && s.call.op != "c10d::barrier") {
+                continue;
+            }
+            let mut run = vec![];
+            for s in &rank.started {
+                if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
+                    let ranks = s.message().map_or_else(|| s.group.ranks.iter().copied().collect(), |(_, other, _)| [r, other].into());
+                    run.push((Sent { moves, ranks, cells: sent.shape.iter().product() }, &**sent));
+                }
+            }
+            let complete = rank.shared.is_empty() && all_is_shown(&rank.log);
+            all.extend(counted(self.program, r, &run, complete).into_iter().map(|(sure, text)| (r, sure, text)));
+        }
+        let before = std::mem::take(&mut self.found);
+        for (r, sure, text) in all {
+            self.say_of_value(sure, r, "", text);
+        }
+        self.found.extend(before);
+    }
+
+    /// A rank that waits for others which do not come.
+    fn alone(&mut self, r: usize) {
+        for k in 0..self.ranks[r].started.len() {
+            let s = &self.ranks[r].started[k];
+            if s.message().is_some() && s.moves.is_some() {
+                self.unmet(r, k);
+                continue;
+            }
+            if s.made.is_some() {
+                continue;
+            }
+            let (what, place, group) = (self.describe(s), s.call.place.clone(), s.group.clone());
+            let came: HashSet<usize> = self.came[&(group.clone(), s.number)].iter().map(|c| c.0).collect();
+            for other in group.ranks.iter().filter(|x| !came.contains(x)) {
+                let o = &self.ranks[*other];
+                let waits = o.started.iter().find(|s| s.made.is_none()).map(|s| format!("rank {other} waits in {} at {}", self.describe(s), s.call.place));
+                let (sure, why) = match (waits, o.log.events.last()) {
+                    (Some(waits), _) => (true, waits),
+                    (None, Some(Event::Finished)) => (true, format!("rank {other} finished without it")),
+                    (None, Some(Event::Stopped { error })) => (true, format!("rank {other} never came: {error}")),
+                    // it may have been killed before
+                    _ => (false, format!("rank {other} did not come before its log ends")),
+                };
+                self.say(sure, r, &place, format!("waits in {what}, and {why}"));
+            }
+        }
+    }
+
+    /// What a log cannot show about the sums.
+    pub(super) fn sums(&self) -> Option<String> {
+        let lines: Vec<String> = self.program.exchanges.iter().filter(|x| x.ordered).map(|x| x.line.to_string()).collect();
+        let more = if lines.len() > NAMED { format!(" and {} more", lines.len() - NAMED) } else { String::new() };
+        let named = lines.iter().take(NAMED).cloned().collect::<Vec<_>>().join(", ");
+        (!lines.is_empty()).then(|| format!("a log does not say in which order a library adds, so the order= of {named}{more} is not checked; the last digits can differ"))
+    }
+
+    /// All devices of a system communicate in one order. Ranks that begin two exchanges in different orders can wait for each other for ever,
+    /// even if this run did not. If all ranks have the same other order, that is only good to know.
+    pub(super) fn orders(&mut self) -> Vec<String> {
+        let p = self.program;
+        let mut notes = vec![];
+        let at: Vec<HashMap<usize, usize>> = self.ranks.iter().map(|r| r.did.iter().map(|(call, x)| (*x, *call)).collect()).collect();
+        for (b, y) in p.exchanges.iter().enumerate() {
+            for (a, x) in p.exchanges[..b].iter().enumerate() {
+                let both = (0..self.ranks.len()).filter_map(|r| Some((r, at[r].get(&a)? < at[r].get(&b)?)));
+                let (first, second): (Vec<_>, Vec<_>) = both.partition(|(_, first)| *first);
+                let ranks = |v: &[(usize, bool)]| v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(" ");
+                let meet = second.iter().any(|(r, _)| first.iter().any(|(o, _)| x.groups[*r].contains(o) && y.groups[*r].contains(o)));
+                if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
+                    let text = format!("begins {} before {}, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
+                    second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
+                } else if first.is_empty() && !second.is_empty() && p.is_before(&x.line, &y.line) {
+                    notes.push(format!("every rank does {} before {}, and the system has them in the other order; no value depends on it", y.line, x.line));
+                }
+            }
+        }
+        notes
+    }
+}
+
+/// So many lines are named in a note.
+const NAMED: usize = 5;
+
+#[cfg(test)]
+mod tests {
+    
+    use test_case::test_case;
+
+    /// `y` is the sum of the parts of all chips.
+    #[test_case(3, "f32", "[0 1 2]" => Some("a log does not say in which order a library adds, so the order= of nvswitch:ar1 is not checked; the last digits can differ".to_string()); "a promised order")]
+    #[test_case(3, "f32", "any" => None; "no promise")]
+    #[test_case(3, "i32", "[0 1 2]" => None; "whole numbers")]
+    #[test_case(2, "f32", "[0 1]" => None; "two add in only one way")]
+    fn the_order_of_a_sum(chips: usize, ty: &str, order: &str) -> Option<String> {
+        let text = format!("topology\n  level chip device\n  level node = chip × {chips}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{h:6/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:6/chip, o:2}} {ty}\n  chip:m1: matmul x[h/chip], w[h/chip, o] contract=h → y.p : {{o:2}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{o:2}} {ty} ^  after(chip:m1)\n  return y\n");
+        let program = crate::system::Program::of(&moonlet::System::parse("f", &text).unwrap(), &moonlet::ops::known()).unwrap();
+        crate::run::Run::new(&program, vec![]).sums()
+    }
+}
