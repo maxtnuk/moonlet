@@ -41,7 +41,7 @@ The core instructions:
 |---|---|
 | leaf | `load X ← ext` |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
-| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `silu A[…]` |
+| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `silu A[…]`; `exp A[…]`; `cos A[…]`; `sin A[…]` |
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
@@ -365,6 +365,9 @@ op div a{*}, b{*} → {*} linear a
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
 op silu x{*} → {*}
+op exp x{*} → {*}
+op cos x{*} → {*}
+op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
 op sumsq x{*, over} → {*} sum over
@@ -410,6 +413,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | mul, add, sub, div | a · b, a + b, a − b, a / b |
 | scale by=c, offset by=c | x · c, x + c |
 | silu | x / (1 + exp(−x)) |
+| exp, cos, sin | eˣ, and the cosine and sine of x in radians. The last digit of an `f64` can differ between backends |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
 | sumsq over=a | Σ x² along a |
@@ -669,7 +673,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 23 programs without mistakes; they cover all 26 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 23 programs without mistakes; they cover all 29 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

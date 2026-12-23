@@ -73,6 +73,9 @@ impl Emitters {
         add(&mut computed, "div", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} / {b};")));
         add(&mut computed, "scale", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, '*')));
         add(&mut computed, "offset", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, '+')));
+        add(&mut computed, "exp", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.exp();")));
+        add(&mut computed, "cos", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.cos();")));
+        add(&mut computed, "sin", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sin();")));
         add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
         add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));
         add(&mut computed, "copy", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));

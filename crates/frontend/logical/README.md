@@ -46,7 +46,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
 | `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
 | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](#numbers). |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)` and `silu(x)`, and those that [the file defines](#operations-of-your-own). |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |

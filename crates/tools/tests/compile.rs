@@ -117,14 +117,14 @@ fn sums_over_padding(name: &str, made: &str) {
     check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8/(node·chip)", "contract=h", "+node ^chip"]);
 }
 
-/// The same after an instruction that only the file and the backend know: `exp` of 0 is 1.
+/// The same after an instruction that only the file and the backend know: `cosh` of 0 is 1.
 #[test]
 fn a_sum_over_padding_after_an_instruction_of_the_file() {
-    let dir = folder("compile-sums-exp");
-    std::fs::write(dir.join("f.logical.moonlet"), "op exp x{*} → {*}\n\nf(x : {t:4, h:5}):\n  a = exp(x)\n  return rmsnorm(a, over=h) *[h] rename(a, t -> u)\n").unwrap();
+    let dir = folder("compile-sums-cosh");
+    std::fs::write(dir.join("f.logical.moonlet"), "op cosh x{*} → {*}\n\nf(x : {t:4, h:5}):\n  a = cosh(x)\n  return rmsnorm(a, over=h) *[h] rename(a, t -> u)\n").unwrap();
     let mut backend = moonlet_cpu::kernels();
-    let exp = |c: &Compute, x: &[&Tensor]| c.fill_padding(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| x.exp()).collect())]);
-    backend.add_fn("exp x{*} → {*}".parse::<moonlet::OpDef>().unwrap(), exp).unwrap();
+    let cosh = |c: &Compute, x: &[&Tensor]| c.fill_padding(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| x.cosh()).collect())]);
+    backend.add_fn("cosh x{*} → {*}".parse::<moonlet::OpDef>().unwrap(), cosh).unwrap();
     let mut folder = None;
     let [divided, whole] = [(NODES, "  node,chip: h\n"), (ALONE, "")].map(|(topology, lines)| {
         std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();

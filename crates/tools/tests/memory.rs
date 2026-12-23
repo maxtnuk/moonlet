@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -141,6 +141,9 @@ impl Store for Memory<'_> {
                 over(0, &y.axes)?.iter().map(|x| x + by).collect()
             }
             "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
+            "exp" => over(0, &y.axes)?.iter().map(|x| x.exp()).collect(),
+            "cos" => over(0, &y.axes)?.iter().map(|x| x.cos()).collect(),
+            "sin" => over(0, &y.axes)?.iter().map(|x| x.sin()).collect(),
             "convert" => over(0, &y.axes)?,
             "rmsnorm_apply" => {
                 let (n, eps) = (c.inputs[0].ty.axes.iter().find(|a| Ok(&a.name) == c.op.axis("over")).and_then(|a| a.size.actual()).unwrap() as f64, c.op.decimal("eps")?);

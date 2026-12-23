@@ -1,4 +1,4 @@
-//! What a logical file can call by name: four standard instructions of the IR, and those that the file defines with `op` lines.
+//! What a logical file can call by name: seven standard instructions of the IR, and those that the file defines with `op` lines.
 //!
 //! What an operation takes and gives is asked of its definition ([`OpDef`]), which the verifier and the compiler use too. Here is
 //! only what a definition does not say: which ones can be called without a line, and a number that a call can leave out. The basic
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 /// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
-const CALLED: [&str; 4] = ["rmsnorm", "rotate_half", "silu", "softmax"];
+const CALLED: [&str; 7] = ["cos", "exp", "rmsnorm", "rotate_half", "silu", "sin", "softmax"];
 
 /// Those that it writes with a sign, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
 const WRITTEN: [&str; 4] = ["sub", "div", "scale", "offset"];

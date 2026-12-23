@@ -16,7 +16,9 @@ __all__ = [
     "Axis",
     "NewAxis",
     "convert",
+    "cos",
     "dot",
+    "exp",
     "flatten",
     "op",
     "put",
@@ -24,6 +26,7 @@ __all__ = [
     "rmsnorm",
     "rotate_half",
     "silu",
+    "sin",
     "softmax",
     "sort",
     "take",
@@ -77,6 +80,21 @@ def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
 def silu(x: Tensor) -> Tensor:
     """`x * sigmoid(x)` for each cell."""
     not_run("silu")
+
+
+def exp(x: Tensor) -> Tensor:
+    """e to the power of each cell."""
+    not_run("exp")
+
+
+def cos(x: Tensor) -> Tensor:
+    """The cosine of each cell, in radians."""
+    not_run("cos")
+
+
+def sin(x: Tensor) -> Tensor:
+    """The sine of each cell, in radians."""
+    not_run("sin")
 
 
 def softmax(x: Tensor, *, over: Any) -> Tensor:
@@ -150,6 +168,7 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 
 ALL: dict[Callable[..., Any], str] = {
-    f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, convert, rename, unflatten, flatten, take, put)
+    f: f.__name__
+    for f in (dot, silu, exp, cos, sin, softmax, rmsnorm, rotate_half, sort, top_k, convert, rename, unflatten, flatten, take, put)
 }
 """Every operation, by function."""

@@ -6,6 +6,9 @@ op div a{*}, b{*} → {*} linear a
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
 op silu x{*} → {*}
+op exp x{*} → {*}
+op cos x{*} → {*}
+op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
 op sumsq x{*, over} → {*} sum over

@@ -41,7 +41,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return sumsq(x, over=tok)
 #        ^ there is no function or operation sumsq
-#        help: the operations are rmsnorm, rotate_half, silu, softmax. An op line defines another one
+#        help: the operations are cos, exp, rmsnorm, rotate_half, silu, sin, softmax. An op line defines another one
 
 --- a function with the same name
 op gelu x{*} -> {*}
