@@ -84,7 +84,7 @@ pub enum What {
     Axis(Ident),
     /// `(kv · g)`: the devices are divided among several axes. The first one gets the outer part.
     Axes(Vec<Part>),
-    /// `W.ffn, V.ffn`: the axis of these inputs only.
+    /// `W.ffn, V.ffn`: the axis of these inputs only. Of a value that is returned, it is an axis that stays divided at the end.
     Inputs(Vec<InputAxis>),
     /// `layer (8·6·6)`: layers in blocks of these sizes.
     Blocks(Ident, Vec<usize>),
@@ -98,7 +98,7 @@ pub struct Part {
     pub pieces: Option<usize>,
 }
 
-/// `p.down.ffn`: the axis `ffn` of the input `p.down`.
+/// `p.down.ffn`: the axis `ffn` of the input `p.down`. `kc.new.kv` is that of the result `kc` next to an input `kc`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputAxis {
     pub input: Vec<Ident>,

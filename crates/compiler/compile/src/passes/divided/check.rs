@@ -1,6 +1,6 @@
 //! Whether the parts of a divided program fit together.
 
-use super::{Body, Divided, Extent, Gathering, Shape, Step, TOP};
+use super::{Body, Divided, Extent, Gathering, Returned, Shape, Step, TOP};
 use crate::error::IrError;
 use crate::table::{AxisId, FunctionId, ValueId};
 use moonlet::verify::Expected;
@@ -51,7 +51,14 @@ impl Divided {
         }
         let fits = b.returned.iter().all(|r| b.values.has(r.value) && r.how.fits(&b.values[r.value].shape));
         let known = |k: usize| !b.returned[..k].iter().any(|r| r.value == b.returned[k].value);
-        good(fits && !b.returned.is_empty() && (0..b.returned.len()).all(known), || format!("{name}: the returned values"))
+        good(fits && !b.returned.is_empty() && (0..b.returned.len()).all(known), || format!("{name}: the returned values"))?;
+        if *name != self.plan.functions[TOP].name {
+            return Ok(());
+        }
+        // what stays divided is what a line of the placement says
+        let gathered = |r: &Returned, x: &Extent| x.digits.iter().all(|d| r.how.levels.contains(&(self.plan.digits[*d].level, x.axis)));
+        let asked = |x: &Extent| self.plan.kept.iter().any(|k| k.axis == x.axis);
+        good(b.returned.iter().all(|r| b.values[r.value].shape.axes.iter().all(|x| asked(x) || gathered(r, x))), || format!("{name}: a result that is not whole"))
     }
 
     fn check_sends(&self, f: FunctionId, b: &Body, name: &str) -> Result<(), IrError> {
@@ -162,6 +169,17 @@ mod tests {
         let mut d = gathering();
         change(&mut d);
         assert_eq!(d.check().err().map(|e| e.to_string()), want.map(|w| format!("f: {w}")));
+    }
+
+    /// Only what a line of the placement keeps can stay divided at the end.
+    #[test_case(|_| (), None; "as it is made")]
+    #[test_case(|d| d.plan.kept.clear(), Some("a result that is not whole"); "no line says so")]
+    #[test_case(|d| d.plan.kept[0].axis = AxisId::FAR, Some("what stays divided"); "no axis")]
+    fn kept(change: fn(&mut Divided), want: Option<&str>) {
+        let mut d = crate::testing::divided(&context(2, 4, "  chip: h\n  chip: y.h"), "f(x : {t:8, h:8}):\n  y = silu(x)\n  return y\n");
+        change(&mut d);
+        let said = d.check().err().map(|e| e.to_string());
+        assert!(said.is_some() == want.is_some() && want.is_none_or(|w| said.as_ref().unwrap().contains(w)), "{said:?}");
     }
 
     /// Only the inner level is gathered: the pieces are larger, and begin at the same places.

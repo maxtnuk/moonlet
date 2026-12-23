@@ -1,7 +1,7 @@
 //! Fits a placement to a program and a topology.
 
-use crate::passes::divide::{new_names, result_names, NEW};
-use crate::placement::plan::{AxisInfo, Change, DigitInfo, Division, FunctionInfo, Layers, LevelInfo, Plan, ValueInfo};
+use crate::passes::divide::{called, new_names, result_names, NEW};
+use crate::placement::plan::{AxisInfo, Change, DigitInfo, Division, FunctionInfo, Kept, Layers, LevelInfo, Plan, ValueInfo};
 use crate::placement::{InputAxis, LevelRef, LineKind, Placement, Target, ValueRef, What};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{Name, Topology};
@@ -143,7 +143,7 @@ impl<'a> Binder<'a> {
         for l in &graph.levels {
             let _: LevelId = levels.add(LevelInfo { name: l.sub.clone(), count: l.count });
         }
-        let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None, changes: vec![] };
+        let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None, changes: vec![], kept: vec![] };
         let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![], changed: vec![] };
         b.program(flat)?;
         Ok(b)
@@ -313,8 +313,12 @@ impl<'a> Binder<'a> {
                 return self.add(Divided { axis: share.axis, input: None, range, padded: None, blocks: Some(sizes.clone()), pos: a.pos, line: levels[0].pos }, levels);
             }
             What::Inputs(all) => {
-                let all: Vec<Res<(Share, Vec<ValueId>)>> = all.iter().map(|x| self.input_share(x)).collect();
+                let (inputs, results): (Vec<&InputAxis>, Vec<&InputAxis>) = all.iter().partition(|x| self.result(x).is_none());
+                let all: Vec<Res<(Share, Vec<ValueId>)>> = inputs.into_iter().map(|x| self.input_share(x)).collect();
                 let (over, devices) = over?;
+                for x in results {
+                    let _ = self.keep(x, &over);
+                }
                 for (share, inputs) in all.into_iter().flatten() {
                     let Ok(made) = self.give(vec![share], &over, devices, levels) else { continue };
                     for d in made {
@@ -339,18 +343,47 @@ impl<'a> Binder<'a> {
         Ok(Share { axis, size: self.find_size(axis, a.pos)?, pieces, pos: a.pos })
     }
 
+    /// The inputs that a line calls like this.
+    fn inputs_called(&self, x: &InputAxis) -> (String, Vec<ValueId>) {
+        let path = x.input.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(".");
+        let f = &self.plan.functions[FunctionId::FIRST];
+        let found = f.values.ids().filter(|v| f.values[*v].path == path || f.values[*v].name == path).collect();
+        (path, found)
+    }
+
+    /// The returned value that a line calls like this, if it is no input.
+    fn result(&self, x: &InputAxis) -> Option<&'a Value> {
+        let name = called(self.reached[0], &self.inputs_called(x).0)?;
+        self.reached[0].steps.iter().flat_map(|s| &s.outputs).find(|v| v.name == name)
+    }
+
+    /// Notes that an axis of a result stays divided. Whether it is divided like this is known when the function is divided.
+    fn keep(&mut self, x: &InputAxis, over: &[LevelId]) -> Res<()> {
+        let value = self.result(x).expect("the caller looked for it");
+        let (of, pos) = (self.inputs_called(x).0, x.input[0].pos);
+        let Some((name, size)) = value.axes.iter().find(|(a, _)| a == x.axis.as_str()) else {
+            let has: Vec<&str> = value.axes.iter().map(|(a, _)| a.as_str()).collect();
+            return self.fail(x.axis.pos, format!("{of} has no axis {}. It has {}", x.axis, has.join(", ")), "");
+        };
+        let axis = self.axis(name, *size).or_else(|p| self.fail(x.axis.pos, p.message, ""))?;
+        if self.plan.kept.iter().any(|k| k.value == value.name && k.axis == axis) {
+            return self.fail(pos, format!("{of}.{} is there twice", x.axis), &format!("if several levels divide it, write them in one line: node,chip: {of}.{}", x.axis));
+        }
+        self.plan.kept.push(Kept { of, value: value.name.clone(), axis, levels: over.to_vec(), pos });
+        Ok(())
+    }
+
     /// The axis of single inputs. A weight whose layers were written out is several inputs.
     fn input_share(&mut self, x: &InputAxis) -> Res<(Share, Vec<ValueId>)> {
-        let path = x.input.iter().map(|p| p.as_str()).collect::<Vec<_>>().join(".");
+        let (path, found) = self.inputs_called(x);
         let pos = x.input[0].pos;
         let f = &self.plan.functions[FunctionId::FIRST];
-        let found: Vec<ValueId> = f.values.ids().filter(|v| f.values[*v].path == path || f.values[*v].name == path).collect();
         let Some(&first) = found.first() else {
             let function = self.placement.function.as_str();
             let known = near(&path, f.values.iter().map(|v| v.path.as_str())).map(|n| format!("did you mean {n}?"));
             let computed = self.reached.iter().any(|g| g.steps.iter().any(|s| s.outputs.iter().any(|v| v.name == path)));
             return if computed {
-                self.fail(pos, format!("{path} is computed. Only inputs can be divided one by one"), "computed values are divided like the inputs they are made of")
+                self.fail(pos, format!("{path} is computed, and {function} does not return it. Such a line divides an input, or keeps a result divided"), &format!("computed values are divided like the inputs they are made of. To divide it again, write {path} → <level>: {}", x.axis))
             } else {
                 self.fail(pos, format!("{function} has no input {path}"), &known.unwrap_or_default())
             };

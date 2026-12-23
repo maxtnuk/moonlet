@@ -257,6 +257,7 @@ fn begins(system: &Path, id: &str, placement: &Path) -> (String, String) {
     (said.replace("\n             ", "\n").replace(&folder, "").trim_end().to_string(), err.replace(&folder, ""))
 }
 
+const CACHE: &str = "f(q : {tok:8, ffn:4}, kc : {tok, ffn}):\n  kc = q + kc\n  y = silu(kc)\n  return y, kc\n";
 const OF_NAMES: &str = "  chip: x.hidden, W.kv\n  chip: V.hidden\n  node: tok\n";
 const OF_TWO: &str = "  # both levels\n  node,chip: ffn\n  ffn → (chip·node)\n";
 const OF_LAYERS: &str = "  node: layer\n  chip: ffn\n";
@@ -271,6 +272,8 @@ const OF_LAYERS: &str = "  node: layer\n  chip: ffn\n";
 #[test_case(LAYERS, OF_LAYERS, "nvswitch:ar1@0", &[], "x.place.moonlet:6: chip: ffn"; "layers one by one")]
 #[test_case(LAYERS, OF_LAYERS, "nvswitch:ar1@1", &["--loops"], "x.place.moonlet:6: chip: ffn"; "a loop over layers")]
 #[test_case(LAYERS, OF_LAYERS, "ib:sd1@1", &["--loops"], "x.place.moonlet:5: node: layer"; "a send")]
+// the input kc is whole, and the result with its name is not
+#[test_case(CACHE, "  chip: q.ffn\n  chip: kc.new.ffn\n", "nvswitch:ag1", &[], "x.place.moonlet:5: chip: q.ffn\nno line of x.place.moonlet divides ffn of kc"; "a result next to an input")]
 fn the_line_of_the_placement(model: &str, lines: &str, id: &str, options: &[&str], want: &str) {
     let folder = folder(&this_test());
     let place = placement(&folder, "x", model, lines);

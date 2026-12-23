@@ -4,7 +4,7 @@ use moonlet::ops::Instructions;
 use moonlet::System;
 use moonlet_compile::{Context, Ir, Pipeline, Placement};
 use moonlet_logical::Flat;
-use moonlet_same::{same, Answer, Trusted, Unclear};
+use moonlet_same::{same, Answer, Same, Trusted, Unclear};
 use std::path::{Path, PathBuf};
 use test_case::test_case;
 
@@ -54,7 +54,7 @@ fn trusting(model: &Flat, function: &str, system: &str, trust: &[&str]) -> Resul
 fn what_the_compiler_makes(place: &str) {
     for loops in [false, true] {
         let (model, f, s) = compiled(place, |m| m, loops);
-        assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(vec![])), "{s}");
+        assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(Same::default())), "{s}");
     }
 }
 
@@ -63,7 +63,7 @@ fn what_the_compiler_makes(place: &str) {
 #[test_case("k, y", Some("the system returns k, which is k in the model, but the model returns y"); "in another order")]
 #[test_case("y, w", Some("the system returns w, which is w in the model, but the model returns k"); "the second is another one")]
 #[test_case("y", Some("the system returns 1 values, but the model returns 2"); "one is missing")]
-#[test_case("y, k.s", Some("the system returns k as {t:8, h:4/chip} f32, which is not whole"); "the second is not whole")]
+#[test_case("y, k.s", None; "the second in pieces")]
 fn several_results(all: &str, why: Option<&str>) {
     let model = flat("f(x : {t:8, h:4}, w : {t, h}):\n  k = x * w\n  y = silu(k)\n  return y, k\n");
     let system = format!("topology
@@ -79,7 +79,7 @@ program
   return {all}
 ");
     match (answer(&model, "f", &system).unwrap(), why) {
-        (Answer::Same(_), None) => {}
+        (Answer::Same(same), None) => assert_eq!(same.divided.iter().map(|(v, _)| v.to_string()).collect::<Vec<_>>(), if all.contains("k.s") { vec!["k.s"] } else { vec![] }),
         (Answer::Different(d), Some(why)) => assert_eq!(d.problem.message, why),
         (found, _) => panic!("{found:?}"),
     }
@@ -116,14 +116,36 @@ const LOADS: &str = "program\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f3
 #[test_case("  chip:e1: silu a[tok, o/chip] → b : {tok:8, o:4/chip} f32  after(chip:m1)\n  nvswitch:ag1: all_gather b group=chip axis=o order=[0 1] → y : {tok:8, o:4} f32 ^  after(chip:e1)\n"; "after silu")]
 #[test_case("  nvswitch:ag1: all_gather a group=chip axis=o order=[0 1] → b : {tok:8, o:4} f32 ^  after(chip:m1)\n  chip:e1: silu b[tok, o] → y : {tok:8, o:4} f32 ^  after(nvswitch:ag1)\n"; "before silu")]
 fn communication_in_another_place(lines: &str) {
-    assert_eq!(answer(&flat(PRODUCT), "f", &over_o(&format!("{LOADS}{lines}"))), Ok(Answer::Same(vec![])));
+    assert_eq!(answer(&flat(PRODUCT), "f", &over_o(&format!("{LOADS}{lines}"))), Ok(Answer::Same(Same::default())));
 }
 
 #[test]
 fn a_result_in_pieces() {
     let lines = format!("{LOADS}  chip:e1: silu a[tok, o/chip] → y : {{tok:8, o:4/chip}} f32  after(chip:m1)\n");
-    let Ok(Answer::Different(d)) = answer(&flat(PRODUCT), "f", &over_o(&lines)) else { panic!("it is not whole") };
-    assert!(d.at.is_none() && d.problem.message.ends_with("{tok:8, o:4/chip} f32, which is not whole"), "{}", d.problem.message);
+    let Ok(Answer::Same(same)) = answer(&flat(PRODUCT), "f", &over_o(&lines)) else { panic!("the pieces are right") };
+    assert_eq!(same.divided.iter().map(|(v, ty)| format!("{v} : {ty}")).collect::<Vec<_>>(), ["y : {tok:8, o:4/chip} f32"]);
+}
+
+/// `check` finds this too, but nothing makes a caller ask it.
+#[test]
+fn a_result_that_is_not_added_up() {
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8, h:4/chip} f32\n  chip:ld2: load w ← ext → w : {h:4/chip, o:4} f32\n  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y : {t:8, o:4} f32 +chip  after(chip:ld1, chip:ld2)\n  return y\n";
+    let system = System::parse("partial", text).unwrap();
+    let Ok(Answer::Different(d)) = same(&flat("f(x : {t:8, h:4}, w : {h, o:4}):\n  return x *[h] w\n"), "f", &system, &Instructions::standard(), &[]) else { panic!("it is a part of a sum") };
+    assert!(d.problem.message.ends_with("which is only a part of a sum"), "{}", d.problem.message);
+}
+
+/// The value of the model, but not in its form.
+#[test_case("t:9▹10/chip" => None; "padding of the pieces")]
+#[test_case("t:9▹10" => Some("the system returns f as {t:9▹10} f32 ^, which still has its padding".into()); "padding of what is whole")]
+fn a_result_with_padding(axis: &str) -> Option<String> {
+    let whole = if axis.ends_with("chip") { "" } else { " ^" };
+    let read = if whole.is_empty() { "t/chip" } else { "t" };
+    let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:9}} f32 ^\n  chip:pd1: pad x axis=t 9→10 → x.pd : {{{axis}}} f32{whole}  after(chip:ld1)\n  chip:e1: silu x.pd[{read}] → y : {{{axis}}} f32{whole}  after(chip:pd1)\n  return y\n");
+    match answer(&flat("f(x : {t:9}):\n  return silu(x)\n"), "f", &system).unwrap() {
+        Answer::Same(_) => None,
+        Answer::Different(d) => Some(d.problem.message),
+    }
 }
 
 /// Two values of the same type, of which one is written into the table.
@@ -135,7 +157,7 @@ fn rows_that_are_written(value: &str, why: Option<&str>) {
   chip:e1: update c[t, h/chip], i[k], {value}[k, h/chip] axis=t → a : {{t:8, h:4/chip}} f32  after(chip:ld1, chip:ld2, chip:ld{})\n  chip:e2: rename w[k, h/chip] k→n → n : {{n:2, h:4/chip}} f32  after(chip:ld4)
   chip:m1: matmul a[t, h/chip], n[n, h/chip] contract=h → b : {{t:8, n:2}} f32 +chip  after(chip:e1, chip:e2)\n  nvswitch:ar1: all_reduce b group=chip op=sum order=[0 1] → y : {{t:8, n:2}} f32 ^  after(chip:m1)\n", if value == "v" { 3 } else { 4 });
     match (answer(&flat(model), "f", &over_o(&lines)).unwrap(), why) {
-        (Answer::Same(all), None) => assert!(all.is_empty()),
+        (Answer::Same(all), None) => assert!(all.trusted.is_empty()),
         (Answer::Different(d), Some(why)) => assert!(d.at.unwrap().to_string() == "chip:e1" && d.problem.message.contains(why), "{}", d.problem.message),
         (other, _) => panic!("{other:?}"),
     }
@@ -153,7 +175,7 @@ fn an_instruction_that_the_model_does_not_have() {
 fn many_layers() {
     let (model, f, s) = compiled("layers-ffn", |m| m.replace("layer:3", "layer:32"), false);
     assert!(s.program.instrs.len() > 1000);
-    assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(vec![])));
+    assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(Same::default())));
 }
 
 /// Whoever changes a file does the attention of every layer with one instruction. `in_one`: what it reads in layer 1 besides the queries.
@@ -180,7 +202,7 @@ const ATTENTION: &str = "attention(q, k, v):\n  return softmax(q *[hd] k, over=t
 
 #[test]
 fn an_instruction_on_trust() {
-    let Answer::Same(all) = with_attention(["k", "v"]).unwrap() else { panic!("different") };
+    let Answer::Same(Same { trusted: all, .. }) = with_attention(["k", "v"]).unwrap() else { panic!("different") };
     let [Trusted { op, first, lines, function }] = &all[..] else { panic!("{all:?}") };
     assert_eq!((op.as_str(), first.to_string().as_str(), *lines, function.as_str()), ("attention", "chip:m5@0", 3, ATTENTION));
 }
@@ -218,7 +240,7 @@ fn the_name_of_a_result_on_trust(name: &str, want: &str) {
     let model = flat("f(x : {tok:8, h:4}, w : {h, o:4}):\n  a = x *[h] w\n  return silu(a)\n");
     let lines = format!("op both x{{*, over}}, w{{*, over}} → {{*}} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f32 ^\n  chip:ld2: load w ← ext → w : {{h:4, o:4}} f32 ^\n  chip:b1: both x[tok, h], w[h, o] over=h → {name} : {{tok:8, o:4}} f32 ^  after(chip:ld1, chip:ld2)\n  chip:e1: silu {name}[tok, o] → y : {{tok:8, o:4}} f32 ^  after(chip:b1)\n");
     match trusting(&model, "f", &over_o(&lines), &["both"]) {
-        Ok(Answer::Same(all)) => assert_eq!((all[0].function.as_str(), want), ("both(x, w):\n  return x *[h] w\n", "")),
+        Ok(Answer::Same(all)) => assert_eq!((all.trusted[0].function.as_str(), want), ("both(x, w):\n  return x *[h] w\n", "")),
         Ok(Answer::Different(d)) => panic!("{}", d.problem.message),
         Err(e) => assert_eq!(e.to_string(), want),
     }

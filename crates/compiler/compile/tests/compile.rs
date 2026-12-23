@@ -572,7 +572,7 @@ const WHOLE: &str = "{t:8, h:4} f32 ^";
 
 /// Each result is made whole, at the devices that have it, and has its name of the model.
 #[test_case("  chip: h\n  k → whole\n", "  y = silu(x)\n  k = exp(y)\n  return y, k\n", &["ag2: y", "ag1: k"], ["", ""]; "a line changes the second")]
-#[test_case("  chip: h\n", "  k = exp(x)\n  y = softmax(k, over=h)\n  return y, k\n", &["e2: y", "ag2: k"], ["", ""]; "the first reads all of the second")]
+#[test_case("  chip: h\n", "  k = exp(x)\n  y = softmax(k, over=h)\n  return y, k\n", &["e2: y", "ag1: k"], ["", ""]; "the first reads all of the second, which is gathered once")]
 #[test_case("  node: n\n  chip: h\n", "  k = silu(x)\n  y = repeat step over n (x ; v)\n  z = y * k\n  return z, k\n", &["ag1: z", "ag2: k"], [" @node:1", ""]; "all devices have the second")]
 #[test_case("  node: n\n  chip: h\n", "  k = exp(x)\n  y = repeat step over n (x ; v)\n  return k, y\n", &["ag1: k", "ag2: y"], ["", " @node:1"]; "the last node has the second")]
 #[test_case("  chip: t\n", "  k = repeat step over n (x ; v)\n  y = exp(k)\n  return y, k\n", &["ag1: y", "ag2: k"], ["", ""]; "the last layer makes the second")]
@@ -580,6 +580,45 @@ const WHOLE: &str = "{t:8, h:4} f32 ^";
 fn several_results(lines: &str, body: &str, made: &[&str], owners: [&str; 2]) {
     let want: Vec<String> = made.iter().zip(owners).map(|(m, o)| format!("{m} : {WHOLE}{o}")).collect();
     assert_eq!(results(lines, body), want);
+}
+
+/// Axes that lines keep divided, next to those that are gathered.
+#[test_case("  chip: h\n  chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/chip} f32 ^node"]; "the second")]
+#[test_case("  chip: h\n  chip: k.h, y.h\n", &["y : {t:8, h:4/chip} f32 ^node", "k : {t:8, h:4/chip} f32 ^node"]; "both")]
+#[test_case("  node: t\n  chip: h\n  chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/chip} f32 ^node"]; "the other axis is gathered")]
+#[test_case("  node: t\n  chip: h\n  chip: k.h\n  node: k.t\n", &["y : {t:8, h:4} f32 ^", "k : {t:8/node, h:4/chip} f32"]; "two axes in two lines")]
+#[test_case("  node,chip: h\n  node,chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/(node·chip)} f32"]; "over two levels")]
+#[test_case("  node,chip: h\n  h → (chip·node)\n  node,chip: k.h\n", &["y : {t:8, h:4} f32 ^", "k : {t:8, h:4/(chip·node)} f32"]; "in another order")]
+#[test_case("  chip: t\n  k → chip: h\n  chip: k.h\n", &["", "h of k is not divided, so there is nothing to keep"]; "a line lets others read pieces of what is whole")]
+fn results_that_stay_divided(lines: &str, want: &[&str]) {
+    let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let made = (Context::new(format!("place f on G:\n{lines}").parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  k = silu(x)\n  y = exp(k)\n  return y, k\n"));
+    if want[0].is_empty() {
+        return assert_eq!(refused(made), want[1]);
+    }
+    let s = system(made);
+    let found: Vec<String> = s.returns.iter().map(|r| s.program.instrs.iter().find(|p| p.instr.out.name == *r).unwrap().instr.out.to_string()).collect();
+    assert_eq!(found, want);
+}
+
+/// `y` needs all of `h`, but `k` is also divided by `t`.
+#[test]
+fn a_result_of_which_a_step_needed_more_but_not_all() {
+    let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let made = (Context::new("place f on G:\n  node: t\n  chip: h\n".parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  k = silu(x)\n  y = softmax(k, over=h)\n  return y, k\n"));
+    let s = system(made);
+    let found: Vec<String> = s.returns.iter().map(|r| s.program.instrs.iter().find(|p| p.instr.out.name == *r).unwrap().instr.out.to_string()).collect();
+    assert_eq!(found, ["y : {t:8, h:4} f32 ^", "k : {t:8, h:4} f32 ^"], "{s}");
+}
+
+/// The mistake is in the placement, also if it is found only when the values are divided.
+#[test]
+fn a_result_that_is_divided_over_other_levels() {
+    let text = "place f on G:\n  node,chip: h\n  chip: y.h\n";
+    let t = topology("level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n");
+    let Err(Failure::Problems { problems, .. }) = Pipeline::standard().run(&Context::new(text.parse().unwrap(), t), flat("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n"), None) else { panic!("it is compiled") };
+    let said = problems[0].show(("p", text), ("m", ""));
+    assert_eq!(said, "p:3:9: h of y is divided over node,chip, and not over chip\n  | chip: y.h\n  |       ^\n  help: write node,chip: y.h\n");
 }
 
 /// Only the last layer is called like that, and the two values that change names do not mix.

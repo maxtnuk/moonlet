@@ -21,16 +21,24 @@ pub use whole::Whole;
 use expr::Exprs;
 use moonlet::error::UnrollError;
 use moonlet::ops::Instructions;
-use moonlet::{InstrRef, System};
+use moonlet::{InstrRef, System, Type, ValueName};
 use moonlet_logical::{Flat, Problem};
 use thiserror::Error;
 
 /// What [`same`] finds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    /// If the instructions that are named here compute what stands there. Empty if none was taken on trust.
-    Same(Vec<Trusted>),
+    Same(Same),
     Different(Difference),
+}
+
+/// What to know about a system that is the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Same {
+    /// It is the same if these instructions compute what stands there. Empty if none was taken on trust.
+    pub trusted: Vec<Trusted>,
+    /// Results of which a device has only a piece, with their types. All pieces together are the value of the model.
+    pub divided: Vec<(ValueName, Type)>,
 }
 
 /// An instruction that was taken on trust, and what it must compute.
@@ -120,7 +128,7 @@ struct Readme;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moonlet::{Name, ValueName};
+    use moonlet::Name;
     use test_case::test_case;
 
     #[test_case(Unclear::Unroll(UnrollError::TooLong { most: 1 }) => false; "too long to write out")]

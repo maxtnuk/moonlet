@@ -24,7 +24,10 @@ pub fn run() -> Result<bool, Error> {
     let trust: Vec<&str> = a.repeated.iter().map(|s| s.as_str()).collect();
     let answer = same(&flat, sources.placement.function.as_str(), &system, &moonlet::ops::known(), &trust);
     match &answer {
-        Ok(Answer::Same(trusted)) => print!("same{}", if_so(trusted)),
+        Ok(Answer::Same(same)) => {
+            print!("same{}", if_so(&same.trusted));
+            same.divided.iter().for_each(|(v, ty)| println!("  the result {v} is in pieces, which together are the value of the model: {ty}"));
+        }
         Ok(Answer::Different(d)) => print!("different\n{}", d.problem.show(&sources.logical, &sources.logical_text)),
         Err(e) => {
             println!("unclear\n{file}: {e}");

@@ -23,6 +23,20 @@ fn answers(system: &str, code: i32, first: &str, says: &str) {
     assert!(c == code && out.starts_with(first) && (out + &err).contains(says), "{c} {err}");
 }
 
+/// The pieces of the devices together are what the model returns.
+#[test]
+fn a_result_in_pieces() {
+    let folder = folder("same-pieces");
+    let file = |name: &str| folder.join(name).display().to_string();
+    std::fs::write(file("m.logical.moonlet"), "f(x : {t:8}):\n  y = silu(x)\n  return y\n").unwrap();
+    std::fs::write(file("g.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    std::fs::write(file("p.place.moonlet"), "use m.logical.moonlet\nuse g.topo.moonlet\n\nplace f on G:\n  chip: t\n  chip: y.t\n").unwrap();
+    let (code, _, err) = moonlet(&["compile", &file("p.place.moonlet"), "-o", &file("s.system.moonlet")]);
+    assert_eq!((code, err.as_str()), (0, ""));
+    let (code, out, _) = moonlet(&["same", &file("p.place.moonlet"), &file("s.system.moonlet")]);
+    assert_eq!((code, out.as_str()), (0, "same\n  the result f is in pieces, which together are the value of the model: {t:8/chip} f32\n"));
+}
+
 #[test]
 fn an_instruction_on_trust() {
     let (model, system) = (example(MODEL), example("examples/two-products-in-one.system.moonlet"));

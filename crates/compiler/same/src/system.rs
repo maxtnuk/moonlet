@@ -3,7 +3,7 @@
 use crate::expr::{text, Expr, Exprs, Id};
 use crate::lines::{at, Lines, MOVES};
 use crate::model::{input, select, Model, Origin};
-use crate::{trust, Answer, Difference, Trusted, Unclear};
+use crate::{trust, Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{Instr, Layer, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
@@ -63,13 +63,17 @@ pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: 
     if system.returns.len() != model.returned.len() {
         return different(format!("the system returns {} values, but the model returns {}", system.returns.len(), model.returned.len()));
     }
+    let mut divided = vec![];
     for (name, (_, value)) in system.returns.iter().zip(&model.returned) {
-        let ty = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty);
-        if let Some((ty, why)) = ty.and_then(|ty| Some((ty, not_whole(ty, value)?))) {
+        let Some(ty) = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty) else { continue };
+        if let Some(why) = another_form(ty, value) {
             return different(format!("the system returns {} as {ty}, {why}", value.name));
         }
+        if ty.axes.iter().any(|a| !a.split.is_empty()) {
+            divided.push((name.clone(), ty.clone()));
+        }
     }
-    r.all_trusted(system).map(Answer::Same)
+    Ok(Answer::Same(Same { trusted: r.all_trusted(system)?, divided }))
 }
 
 impl Reader<'_> {
@@ -278,12 +282,17 @@ impl Reader<'_> {
     }
 }
 
-/// What is wrong with the right value `v` of the model: it is in pieces, or its axes are in another order.
-fn not_whole(ty: &Type, v: &Value) -> Option<&'static str> {
-    let whole = ty.placement == moonlet::Placement::Full || matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().all(|m| m.kind == moonlet::MarkKind::Replicated));
-    let whole = whole && ty.axes.iter().all(|a| a.split.is_empty() && !a.size.is_padded());
+/// What is wrong with the right value `v` of the model, also after its pieces are put together. The padding of a divided axis belongs to
+/// the pieces.
+fn another_form(ty: &Type, v: &Value) -> Option<&'static str> {
+    let partial = matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().any(|m| m.kind != moonlet::MarkKind::Replicated));
     let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(v.axes.iter().map(|(a, _)| a.as_str()));
-    if !whole { Some("which is not whole") } else if !ordered { Some("which has its axes in another order") } else { None }
+    match () {
+        _ if partial => Some("which is only a part of a sum"),
+        _ if ty.axes.iter().any(|a| a.split.is_empty() && a.size.is_padded()) => Some("which still has its padding"),
+        _ if !ordered => Some("which has its axes in another order"),
+        _ => None,
+    }
 }
 
 /// The values that the result is computed from, and itself.

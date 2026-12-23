@@ -61,6 +61,13 @@ pub(crate) struct Gathering {
 }
 
 impl Gathering {
+    /// What a device has of a value after that.
+    pub(crate) fn after(&self, had: &Shape) -> Shape {
+        let gone = |a: &AxisId| self.levels.iter().any(|(_, x)| x == a) || self.trimmed.contains(a);
+        let axis = |x: &Extent| if gone(&x.axis) { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
+        Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.levels.is_empty() && self.trimmed.is_empty()
     }
