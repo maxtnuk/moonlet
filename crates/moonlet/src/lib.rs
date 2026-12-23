@@ -69,6 +69,7 @@ pub mod sizes;
 pub mod system;
 pub mod topology;
 pub mod types;
+pub mod unroll;
 pub mod verify;
 
 pub use decimal::Decimal;

@@ -42,6 +42,21 @@ fn system(topology: &[&str], program: &[&str]) -> String {
     format!("topology\n{}\nprogram\n{}", lines(topology), lines(program))
 }
 
+/// The facts of a loop are those of its rounds: 3 × 2 cells on each chip.
+#[test]
+fn every_round_of_a_loop_counts() {
+    let topology = ["level chip device", "level node = chip × 2  nvswitch bw=900"];
+    let ty = "{a:4/chip} f64";
+    let text = |lines: &[String]| system(&topology, &lines.iter().map(|l| l.as_str()).collect::<Vec<_>>());
+    let load = format!("chip:ld1: load x ← ext → x : {ty}");
+    let loops = text(&[load.clone(), format!("chip:lp1: loop l:3 carry h=x → y : {ty}  after(chip:ld1)"), format!("  chip:e1@l: silu h[a/chip] → b@l : {ty}"), "  yield b@l".into(), "return y".into()]);
+    let e = |k: usize, x: &str, y: &str, after: &str| format!("chip:e1@{k}: silu {x}[a/chip] → {y} : {ty}  after(chip:{after})");
+    let flat = text(&[load, e(0, "x", "b@0", "ld1"), e(1, "b@0", "b@1", "e1@0"), e(2, "b@1", "y", "e1@1"), "return y".into()]);
+    let facts = try_facts(&loops).unwrap();
+    assert_eq!(facts.iter().filter(|f| f.at.starts_with("chip:e1@")).count(), 3);
+    assert_eq!(format!("{facts:?}"), format!("{:?}", try_facts(&flat).unwrap()));
+}
+
 fn near(a: Result<Seconds, NoTime>, b: f64) {
     let a = a.unwrap();
     assert!((a - b).abs() <= 1e-12 * b, "{a} ≠ {b}");

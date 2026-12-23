@@ -86,6 +86,7 @@ fn names_of_the_machine_mean_nothing() {
 fn threads_change_nothing() {
     let dir = root().join("tests/systems");
     let axes = ["kv", "ffn", "vocab", "(kv · g)", "(kv:2 · g)", "g", "hd"];
+    let set = crate::lines;
     let mut r = Random(5);
     let mut systems = 0;
     let mut stops = 0;
@@ -99,19 +100,86 @@ fn threads_change_nothing() {
             cx.placement = format!("place model on G:\n  {both}\n").parse().unwrap();
             cx.topology = topology(&format!("level chip device\nlevel node = chip × {}  switch\nlevel pod = node × {}  ib\n", 2 + r.below(3), 2 + r.below(2)));
         }
-        let mut run = |threads| {
-            cx.threads = threads;
+        let mut run = |threads, loops| {
+            (cx.threads, cx.loops) = (threads, loops);
             match Pipeline::standard().run(&cx, model.clone(), None) {
                 Ok(done) => Ok(done.ir.to_string()),
                 Err(Failure::Problems { problems, .. }) => Err(problems.iter().map(|m| m.show(("p", ""), ("m", ""))).collect::<String>()),
                 Err(e) => panic!("{k}: {lines}{e}"),
             }
         };
-        let one = run(1);
-        assert!(one == run(4) && one == run(4), "{lines}");
+        let one = run(1, false);
+        assert!(one == run(4, false) && one == run(4, false), "{lines}");
+        let loops = run(1, true);
+        assert!(loops == run(4, true), "{lines}");
+        match (&one, &loops) {
+            (Ok(a), Ok(b)) => assert_eq!(set(&System::parse("loops", b).unwrap().unroll().unwrap()), set(&System::parse("layers", a).unwrap()), "{lines}"),
+            _ => assert_eq!(one, loops, "{lines}"),
+        }
         *if one.is_ok() { &mut systems } else { &mut stops } += 1;
     }
     assert!(systems > 40 && stops > 40, "{systems} systems, {stops} stops");
+}
+
+/// The lines of a system without loops, in any order: with a loop, the inputs of a layer are loaded next to it.
+fn lines(s: &System) -> std::collections::BTreeSet<String> {
+    s.to_string().lines().map(String::from).collect()
+}
+
+/// Layers in a loop are the same lines as layers one by one, once the loop is written out.
+#[test]
+fn loops_written_out_are_the_layers() {
+    for p in placements(&root().join("tests/systems")) {
+        let (mut cx, model) = read(&p);
+        let one_by_one = system((cx.clone(), model.clone()));
+        cx.loops = true;
+        let loops = system((cx, model));
+        let layers = ["layers-ffn", "layers-heads", "pipeline"].iter().any(|n| p.to_string_lossy().contains(n));
+        assert_eq!(loops.to_string().contains(": loop l:"), layers, "{}", p.display());
+        assert!(layers || loops == one_by_one, "{}", p.display());
+        assert_eq!(lines(&loops.unroll().unwrap()), lines(&one_by_one), "{}", p.display());
+    }
+}
+
+/// A node that computes several layers has one loop, and the value goes from loop to loop with a `send`.
+#[test]
+fn a_loop_for_every_node() {
+    let (mut cx, model) = read(&root().join("tests/systems/pipeline.place.moonlet"));
+    cx.loops = true;
+    let s = system((cx, model)).to_string();
+    let mut at = 0;
+    for part in [
+        "chip:lp1: loop l:1 carry x@l=embed → residual2@0 : {tok:4, hidden:16} f32 ^ @node:0  after(nvswitch:ar1, chip:ld3, chip:ld4)",
+        "yield residual2@l\n  ib:sd1@0: send residual2@0 group=node",
+        "chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)",
+    ] {
+        at += s[at..].find(part).unwrap_or_else(|| panic!("no {part}\n{s}"));
+    }
+}
+
+/// Names of the model that would be in the way: a level `l`, and an input that is called like what goes from layer to layer.
+#[test]
+fn names_in_a_loop() {
+    let model = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(y : {t:8}, x : {layer:2, t}):\n  return repeat g over layer (y ; x)\n";
+    let t = topology("level chip device\nlevel l = chip × 2  nvswitch bw=900\nlevel pod = l × 2  ib bw=50\n");
+    let mut cx = Context::new("place f on G:\n  l: t\n".parse().unwrap(), t);
+    let one_by_one = system((cx.clone(), flat(model)));
+    cx.loops = true;
+    let loops = system((cx, flat(model)));
+    assert!(loops.to_string().contains(": loop l_2:2 carry x_in@l_2=y → "), "{loops}");
+    assert_eq!(lines(&loops.unroll().unwrap()), lines(&one_by_one));
+}
+
+/// Layers that cannot be a loop are written one by one, and a warning says why.
+#[test_case("g(x : {t:8}, w : {t}):\n  return x\n\nf(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  return silu(y)\n", "gives back what it gets"; "nothing is computed")]
+#[test_case("g(x : {t:8}, w : {t}):\n  return x * w\n\nh(x : {t:8}, w : {t}):\n  return x + w\n\nf(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  return repeat h over layer (y ; w)\n", "another repeat reads the same stack"; "two repeats share their inputs")]
+fn layers_that_are_no_loop(model: &str, why: &str) {
+    let (mut cx, model) = four_chips(model, "  chip: t\n");
+    let one_by_one = system((cx.clone(), model.clone()));
+    cx.loops = true;
+    let done = Pipeline::standard().run(&cx, model, None).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(done.ir.to_string(), one_by_one.to_string());
+    assert!(done.warnings.iter().any(|w| w.warning && w.message.contains(why)), "{:?}", done.warnings);
 }
 
 const SORT: &str = "f(x : {tok:8, hidden:6}):\n  y = sort(x, over=hidden)\n  return y\n";

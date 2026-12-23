@@ -115,6 +115,16 @@ The order and the stages come from the topology. They are not estimated or searc
 
 The compiler stops if a step outside of the layers needs results of two nodes, because the placement does not say which of them computes it; if something reads the weights of all layers at once; and if the axes of two repeats are to be divided.
 
+### Loops
+
+With `--loops`, layers that a `repeat` puts on the same devices are written once, as a loop ([SPEC 1.7](../../../SPEC.md#17-loops-provisional)). A placement that divides the layers over nodes gives one loop per node, with a `send` between them:
+
+```text
+chip:lp2: loop l:1..2 carry x@l=residual2@0.to1 → residual2@2 : {tok:4, hidden:16} f32 ^ @node:1  after(ib:sd1@0, chip:ld3, chip:ld4)
+```
+
+Each round loads its own weights. Written out again, which `moonlet split` does first, these are the same lines as without the option. If the layers of a `repeat` cannot be a loop, they are written one by one, and a warning says why: a layer gives back what it gets, or two `repeat`s read the same stack of weights. Layers that the logical file writes out one by one stay as they are.
+
 ### Passes
 
 ```console

@@ -42,6 +42,37 @@ program
   return y
 ";
 
+const LOOP: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {a:4/chip} f64
+  chip:lp1: loop l:3 carry h=x → y : {a:4/chip} f64  after(chip:ld1)
+    chip:e1@l: silu h[a/chip] → b@l : {a:4/chip} f64
+    yield b@l
+  return y
+";
+
+/// The devices get the lines of every round, and what a run folder says about the system has no loops either.
+#[test]
+fn loops_are_written_out_first() {
+    let files = split(LOOP).unwrap();
+    let flat = moonlet::System::parse("x", LOOP).unwrap().unroll().unwrap().to_string();
+    assert_eq!(files["system.moonlet"], flat);
+    assert_eq!(files, split(&flat).unwrap());
+    assert_eq!(join(&files).unwrap(), flat);
+
+    let mut other = files.clone();
+    other.insert("system.moonlet".to_string(), LOOP.to_string());
+    let e = join(&other).unwrap_err().to_string();
+    assert!(e.contains("system.moonlet has loops"), "{e}");
+    // a mistake is one of the text that was given
+    let e = split(&LOOP.replace("l:3", "chip:3")).unwrap_err().to_string();
+    assert!(e.contains("LP1"), "{e}");
+}
+
 fn names(files: &Files) -> Vec<&str> {
     files.keys().map(|k| k.as_str()).collect()
 }

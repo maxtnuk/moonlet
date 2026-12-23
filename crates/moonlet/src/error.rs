@@ -9,7 +9,7 @@ use crate::ops::{Attr, AttrKind};
 use crate::rule::Rule;
 use crate::system::Placed;
 use crate::topology::{ElementId, LevelLine};
-use crate::types::Name;
+use crate::types::{InstrRef, Name, ValueName};
 use thiserror::Error;
 
 /// A read error: where, and why.
@@ -205,4 +205,19 @@ pub enum GroupError {
     Outside { group: String, last: usize, numbers: String },
     #[error("{group} must be devices of the topology, which has no {element}")]
     NoElement { group: String, element: ElementId },
+}
+
+/// Why loops cannot be written out ([`crate::unroll`]).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum UnrollError {
+    #[error("without loops, several instructions would have the name {line}; put the round of the loop into the name, as in e1@l")]
+    Line { line: Box<InstrRef> },
+    #[error("without loops, several instructions would make {value}; put the round of the loop into the name, as in x@l")]
+    Value { value: Box<ValueName> },
+    #[error("without loops, the program would have more than {most} instructions")]
+    TooLong { most: usize },
+    /// Only in a program that has violations.
+    #[error("{line} does not have the lines of one round")]
+    Body { line: Box<InstrRef> },
 }

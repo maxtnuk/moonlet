@@ -17,8 +17,9 @@ This is an early version. What does not work is listed here, by part.
 - **Every group of a level must have the same number of devices.**
 - **It does not say how to go round a ring.** A level is joined through a switch, or, with `ring`, `line` or `full` at the end of its line, only between neighbours or each with each ([SPEC 1.2](../SPEC.md#12-the-system-file)). A grid is a level for each direction. Faster links that join equal parts of a level are used first, in stages. The program says which devices take part, not in which order they pass the data on; that is up to whatever runs it. Links that are neither of these, such as a twisted torus, can be written with `edge` lines that replace those of the level, but only with another name: then `moonlet compile` stops where the devices must communicate.
 - **It reads more than it can compile.** A model with several results, or with `top_k`, can be written and checked, but `moonlet compile` stops at it. It says so.
-- The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations. It has not been run.
+- The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. It has not been run.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry. `rmsnorm` over it works only if it is not divided.
+- **Layers are written one by one** unless `--loops` is given, and the tools write loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
 
 ## The verifier
 

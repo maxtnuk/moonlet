@@ -16,7 +16,11 @@ const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie bw=64\nedge
 const ALONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
 
 fn compile(place: &Path) -> String {
-    let o = Command::new(MOONLET).args(["compile", s(place)]).output().unwrap();
+    compile_with(&[], place)
+}
+
+fn compile_with(options: &[&str], place: &Path) -> String {
+    let o = Command::new(MOONLET).arg("compile").args(options).arg(s(place)).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8(o.stdout).unwrap()
 }
@@ -133,6 +137,24 @@ fn divided_layers() {
     // two values go from layer to layer, and change places
     let two = "g(x : {t:4, h:4}, z : {t, h}, w : {h, k:6}, v : {k, h}):\n  a = x *[h] w\n  b = z *[h] w\n  return b *[k] v, a *[k] v\n\nf(x : {t, h}, c : {t, h}, w : {layer:4, h, k}, v : {layer, k, h}, o : {h, n:3}):\n  y, z = repeat g over layer (x, c ; w, v)\n  return z *[h] o\n";
     check_model("layers-written-out", two, NODES, "  node: layer\n  chip: h\n", &["send", "group=node from=0 to=1"]);
+}
+
+/// A loop over layers computes what the layers do, also with a loop on each node. The layers here are three small products each.
+#[test_case("loop", "  chip: k\n", 1; "one loop")]
+#[test_case("loop-nodes", "  node: layer (1·4)\n  chip: k\n", 2; "a loop for each node")]
+fn layers_in_a_loop(name: &str, lines: &str, loops: usize) {
+    let dir = folder(&format!("compile-{name}"));
+    std::fs::write(dir.join("f.logical.moonlet"), LAYERS).unwrap();
+    let place = |file: &str, topology: &str, lines: &str| {
+        std::fs::write(dir.join(format!("{file}.topo.moonlet")), topology).unwrap();
+        let place = dir.join(format!("{file}.place.moonlet"));
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse {file}.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        place
+    };
+    let text = compile_with(&["--loops"], &place("many", NODES, lines));
+    assert_eq!(text.matches(": loop l:").count(), loops, "{text}");
+    // the reference has no loop, so a mistake in how they are written out cannot be on both sides
+    same(&dir, &compile(&place("one", ALONE, "")), &text);
 }
 
 /// Up to 18 devices.

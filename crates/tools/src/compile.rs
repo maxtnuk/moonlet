@@ -15,6 +15,7 @@ const FLATTEN: &str = "flatten";
 struct Asked {
     file: Option<String>,
     check: bool,
+    loops: bool,
     list: bool,
     times: bool,
     out: Option<String>,
@@ -31,6 +32,7 @@ impl Asked {
             match x.as_str() {
                 "--check" => a.check = true,
                 "--list-passes" => a.list = true,
+                "--loops" => a.loops = true,
                 "--times" => a.times = true,
                 "--print-after" => a.print_after.push(it.next()?),
                 "--stop-after" if a.stop_after.is_none() => a.stop_after = Some(it.next()?),
@@ -40,7 +42,7 @@ impl Asked {
                 _ => a.file = Some(x),
             }
         }
-        let compiles = a.out.is_some() || a.times || !a.print_after.is_empty() || a.stop_after.is_some() || a.threads.is_some();
+        let compiles = a.out.is_some() || a.loops || a.times || !a.print_after.is_empty() || a.stop_after.is_some() || a.threads.is_some();
         let fits = if a.list { a.file.is_none() && !a.check && !compiles } else { a.file.is_some() && !(a.check && compiles) };
         fits.then_some(a)
     }
@@ -106,7 +108,7 @@ pub fn run() -> Result<bool, Error> {
     let ir = if asked.stop_after.as_deref() == Some(FLATTEN) {
         Ir::Logical(flat)
     } else {
-        let cx = Context { threads: asked.threads.unwrap_or(1), ..Context::new(placement, topology) };
+        let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement, topology) };
         let done = pipeline.watch(&cx, flat, asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
             Failure::Problems { problems, .. } => in_files(&problems),

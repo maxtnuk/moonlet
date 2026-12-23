@@ -1,6 +1,6 @@
 //! Why there are no facts.
 
-use moonlet::error::TopologyError;
+use moonlet::error::{TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
 use moonlet::{Digit, Name, ValueName};
 use thiserror::Error;
@@ -22,8 +22,9 @@ pub enum Error {
     /// Not supported.
     #[error("files with named programs are not supported")]
     NamedPrograms,
-    /// Not supported yet.
-    #[error("the instructions inside of a loop are not counted yet")]
+    #[error(transparent)]
+    Unroll(#[from] UnrollError),
+    #[error("a loop does nothing by itself")]
     Loop,
     #[error("no device executes this instruction")]
     NoDevice,
