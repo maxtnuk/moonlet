@@ -12,8 +12,8 @@ from moonlet.ops import silu
 
 def lines[tok, hidden](x: {tok, hidden}, big: bool):
     x += x
-#   ^^^^^^ += and the like cannot be used
-#   help: write x = x + y
+#   ^^^^^^ += and the like cannot be used, because a value never changes
+#   help: write x = x + y: that makes a new value and calls it x
     print(x)
 #   ^^^^^^^^ this line has no effect on the model: its value is not used
 #   help: only assignments, return, if and for can be lines of a model function

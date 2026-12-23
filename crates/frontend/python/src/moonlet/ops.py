@@ -6,9 +6,10 @@ An axis is a type parameter of the function that uses it: in `def f[tok, hidden]
 from collections.abc import Callable
 from typing import Any, overload
 
+from .dtypes import DType
 from .weights import Stack, Tensor, not_run
 
-__all__ = ["dot", "flatten", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k", "unflatten"]
+__all__ = ["convert", "dot", "flatten", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k", "unflatten"]
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
@@ -49,6 +50,11 @@ def top_k(x: Tensor, *, over: Any, k: int, to: Any) -> tuple[Tensor, Tensor]:
     not_run("top_k")
 
 
+def convert(x: Tensor, *, to: DType) -> Tensor:
+    """The same values, stored with another element type: `convert(x, to=bf16)`. Nothing is converted by itself."""
+    not_run("convert")
+
+
 def rename(x: Tensor, axis: Any, *, to: Any, until: Any = None, same: Any = None) -> Tensor:
     """The same values, with another name for an axis.
 
@@ -87,6 +93,6 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
 
 
 ALL: dict[Callable[..., Any], str] = {
-    f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, unflatten, flatten, take, put)
+    f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, convert, rename, unflatten, flatten, take, put)
 }
 """Every operation, by function."""

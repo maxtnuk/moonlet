@@ -3,7 +3,8 @@
 import ast
 from typing import TYPE_CHECKING
 
-from .._source import Def, Group, Layers, Reported, Shape, is_text
+from .. import _native
+from .._source import Def, Group, Layers, Param, Reported, Shape, is_text
 from .._text import Axis, Call, Function, Mark, Text, below, concat, join, key
 from .part import Part
 from .settings import fixed
@@ -13,6 +14,9 @@ if TYPE_CHECKING:
     from .builder import Builder
 
 MAX_CALLS = 48
+
+_, USUAL = _native.dtypes()
+"""The element type of an input that says none."""
 
 
 class Functions(Part):
@@ -74,17 +78,36 @@ class Functions(Part):
         if bad:
             return None
         axes = self.b.binding.bind(f, node, d, values)
+        for p in d.params:
+            self.same_dtype(f, given[p.name][1] if p.name in given else node, name, p, values[p.name], axes)
         around: set[Axis] = set()
         for v in values.values():
             around |= axes_of(v)
         g = Frame(d, axes, values, ((name, f.d.file.place(node)), *f.calls), around, f)
         return self.run(g, node, f)
 
+    def same_dtype(self, f: Frame, node: ast.AST, name: str, p: Param, v: Value, axes: dict[str, Axis | None]) -> None:
+        """Weights have to have the element type that the function says. For tensors, the text says it."""
+        match p.type, v:
+            case (Group(stored=s), Weights() as w) | (Layers(group=Group(stored=s)), Stacked(group=w)) if s:
+                say = lambda e: f"{e[0]}({e[1].name})" if e[1] else e[0]
+                want, found = self.b.groups.stored(s, axes), w.stored or (USUAL, None)
+                if want != found:
+                    self.wrong(
+                        f,
+                        node,
+                        f"the input {p.name} of {name} should be weights of {say(want)}, but they are {say(found)}",
+                        "write the element type where the weights come into the model, or leave it out here",
+                    )
+                    raise Reported
+
     def run(self, g: Frame, node: ast.AST, f: Frame | None) -> tuple[Call, tuple[Tensor, ...]] | None:
         """Evaluates the body, and finds the function in the text that is the same, or adds it."""
         before, self.b.stack = self.b.stack, g.calls
         count = len(self.b.problems)
         d = g.d
+        # the body can give the names of the inputs to other values
+        values = dict(g.values)
         try:
             if not self.b.lines.block(g, d.node.body[1:] if is_text(d.node.body[0]) else d.node.body):
                 self.b.report(d.file, d.node, f"{d.node.name} ends without return", "with these settings, no return is reached")
@@ -105,7 +128,7 @@ class Functions(Part):
             if f is None:
                 # only now it is known which weights are read
                 self.b.groups.optional(d)
-            inputs, tail = self.head(g, first=f is None)
+            inputs, tail = self.head(g, values, first=f is None)
         except Reported:
             return None
         finally:
@@ -118,19 +141,29 @@ class Functions(Part):
             self.functions[full] = Function(name, inputs, tail, tuple(g.lines), axes, used)
         return Call(self.functions[full], axes), results  # ty: ignore[invalid-explicit-return]
 
-    def head(self, g: Frame, first: bool) -> tuple[tuple[Text, ...], Text]:
-        """The inputs, and the shape of the result. Types of inputs are only needed in the first function."""
+    def head(self, g: Frame, values: dict[str, Value], first: bool) -> tuple[tuple[Text, ...], Text]:
+        """The inputs, and the shape of the result. Types of inputs are needed in the first function, and where there is an element type."""
         d = g.d
         inputs: list[Text] = []
         for p in d.params:
             if p.type:
-                text = concat(p.name, " : ", self.b.groups.write_type(p.type, g.axes)) if first else p.name
+                text: Text = p.name
+                if first:
+                    text = concat(p.name, " : ", self.b.groups.write_type(p.type, g.axes))
+                elif isinstance(p.type, Shape) and p.type.stored and isinstance(v := values[p.name], Tensor):
+                    text = concat(p.name, " : ", self.b.groups.write_value(p.type, v, g.axes))
                 inputs.append(Mark(d.file, p.node, text))
         out: list[Text] = []
         for t in d.returns or []:
-            for n in t.node.elts if isinstance(t.node, ast.Set) else []:
-                if isinstance(n, ast.Name):
-                    self.b.names.axis(g, n)
+            for n in t.axes:
+                self.b.names.axis(g, n)
             out.append(Mark(d.file, t.node, self.b.groups.write_type(t, g.axes)))
         closed = out and not any(t.open for t in d.returns or [])
+        if any(t.stored for t in d.returns or []) and len(g.results or ()) == len(out):
+            # an element type says something, also where the shape is open
+            closed = True
+            both = zip(d.returns or [], out, g.results or (), strict=True)
+            out = [
+                Mark(d.file, t.node, self.b.groups.write_value(t, v, g.axes)) if t.open and isinstance(v, Tensor) else o for t, o, v in both
+            ]
         return tuple(inputs), concat(" -> ", join(", ", out), ":") if closed else ":"

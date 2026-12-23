@@ -139,7 +139,7 @@ class Expressions(Part):
                     )
                 if w.optional:
                     self.b.groups.read.setdefault(g.path, {}).setdefault(g.cls.name, set()).add(name)
-                v = self.b.groups.make(w.type, dict(zip(g.cls.axes, g.axes, strict=True)), g.more, f"{g.path}.{name}")
+                v = self.b.groups.make(w.type, dict(zip(g.cls.axes, g.axes, strict=True)), g.more, f"{g.path}.{name}", g.stored)
                 return Expr(v, concat(e.text, ".", name))
             case Stacked() as s:
                 return self.wrong(f, node, f"this is {what(s)}, so it has no {name}", "select one with [number], or write for … in …:")
