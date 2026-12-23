@@ -1,9 +1,10 @@
 //! What generated source needs.
 
 use crate::options::named;
-use crate::{options, run, Error, Options, OptionsError, Part, DEVICE, SOURCE};
-use moonlet::{BinaryName, InstrId, InstrRef, Name};
-use moonlet_runtime::{check_inputs, input, npy, CodecError, Format, NpyError, Reason, Tensor, Transport};
+use crate::sizes::{sized, Found};
+use crate::{options, run, Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
+use moonlet::{BinaryName, InstrId, InstrRef, Name, Sizes, Type};
+use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
 use std::path::Path;
@@ -17,7 +18,8 @@ pub struct Program {
     pub devices: usize,
     /// The devices that run this program.
     pub runs: &'static [usize],
-    /// The inputs that it reads, with their whole shapes. Those of a named program have its name in front: `train/W`.
+    /// The inputs that it reads, with their whole shapes. Those of a named program have its name in front: `train/W`. An
+    /// axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub loads: &'static [(&'static str, &'static [usize])],
     /// The value that the system returns, also if this program does not have it.
     pub returns: &'static str,
@@ -30,9 +32,15 @@ pub struct Device<'a> {
     pub number: usize,
     pub net: &'a mut dyn Transport,
     inputs: &'a Path,
+    sizes: Sizes,
 }
 
 impl Device<'_> {
+    /// The size that the inputs gave to an axis with an upper bound. Panics if there is no such axis.
+    pub fn size(&self, axis: &str) -> usize {
+        self.sizes.get(axis).unwrap_or_else(|| panic!("no size of the axis {axis}"))
+    }
+
     /// Reads one block of an input that has the given shape and element type.
     pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
         npy::read_block(&input(self.inputs, value), shape, block, &Format::standard(dtype))
@@ -66,12 +74,20 @@ pub fn id(text: &str) -> InstrRef {
     read().unwrap_or_else(|| panic!("not the name of an instruction: {text}"))
 }
 
+/// The instructions of a generated executable.
+type Lines = fn(&mut Device) -> Result<Option<Tensor>, Error>;
+
 /// The `main` function of a generated executable: reads the options, checks what can be checked, and runs `lines` as one device.
 /// The exit code is 1 if the run fails and 2 for wrong usage.
-pub fn main(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Error>) -> ExitCode {
+pub fn main(program: &Program, lines: Lines) -> ExitCode {
+    main_sized(program, &Bounds::NONE, lines)
+}
+
+/// Like [`main`], for a program that has axes with an upper bound. Finds their sizes in the inputs before anything else happens.
+pub fn main_sized(program: &Program, bounds: &Bounds, lines: Lines) -> ExitCode {
     let mut args = std::env::args();
     let me = args.next().unwrap_or_default();
-    let (n, fault) = match read(args, &usage(&me)).and_then(|(o, source)| start(program, lines, o, source)) {
+    let (n, fault) = match read(args, &usage(&me)).and_then(|(o, source)| start(program, bounds, lines, o, source)) {
         Err(wrong_usage) => (2, wrong_usage.to_string()),
         Ok(Err(e)) => (1, e),
         Ok(Ok(())) => return ExitCode::SUCCESS,
@@ -95,7 +111,7 @@ fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Opt
 }
 
 /// The outer error is wrong usage.
-fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Error>, o: Options, expected: Option<String>) -> Result<Result<(), String>, OptionsError> {
+fn start(program: &Program, bounds: &Bounds, lines: Lines, o: Options, expected: Option<String>) -> Result<Result<(), String>, OptionsError> {
     let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
     let source: Fingerprint = program.source.parse()?;
     let checked = || -> Result<(), Error> {
@@ -108,10 +124,13 @@ fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Err
         if !program.runs.contains(&device) {
             return Err(Error::OtherDevices { runs: program.runs.to_vec() });
         }
-        check_inputs(&o.folders.inputs, program.loads.iter().copied())?;
-        let part = Part { source, devices: program.devices, device, returns: program.returns, format: Format::standard(program.stored) };
+        let Found { sizes, inputs } = bounds.sizes(&o.folders.inputs)?;
+        let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
+        let loads = program.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
+        check_inputs(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
+        let part = Part { source: sized(source, &sizes), devices: program.devices, device, returns: program.returns, format: Format::standard(program.stored) };
         run(&part, &from, &o.folders, |net| {
-            let mut d = Device { number: device, net, inputs: &o.folders.inputs };
+            let mut d = Device { number: device, net, inputs: &o.folders.inputs, sizes };
             Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)
         })
     };

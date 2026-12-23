@@ -1,8 +1,8 @@
 //! The sizes that are known when a run starts.
 
 use crate::{Error, Parts, Planned};
-use moonlet::sizes::Given;
-use moonlet::{Name, Sizes, Value};
+use moonlet::sizes::{Given, Renamed};
+use moonlet::{Name, Sizes, Type, Value};
 use moonlet_runtime::{input, loads, npy};
 use moonlet_split::Fingerprint;
 use std::path::Path;
@@ -29,11 +29,52 @@ impl Parts {
     /// different ones do not meet, and a recording is not replayed with others.
     pub fn with_sizes(&self, sizes: &Sizes) -> Result<Parts, Error> {
         let device = |d: &Planned| Ok(Planned { kind: d.kind.clone(), name: d.name.clone(), program: d.program.with_sizes(sizes)? });
-        let known = sizes.iter().map(|(a, n): (&Name, usize)| format!(" {a}={n}")).collect::<String>();
         Ok(Parts {
-            source: if sizes.is_empty() { self.source } else { Fingerprint::of(&format!("{}{known}", self.source)) },
+            source: sized(self.source, sizes),
             devices: self.devices.iter().map(device).collect::<Result<_, Error>>()?,
             returns: Value { name: self.returns.name.clone(), ty: sizes.ty(&self.returns.ty)? },
         })
+    }
+}
+
+/// The fingerprint of a system that runs with these sizes.
+pub(crate) fn sized(source: Fingerprint, sizes: &Sizes) -> Fingerprint {
+    if sizes.is_empty() {
+        return source;
+    }
+    let known = sizes.iter().map(|(a, n): (&Name, usize)| format!(" {a}={n}")).collect::<String>();
+    Fingerprint::of(&format!("{source}{known}"))
+}
+
+/// What a generated executable knows about the axes with an upper bound. Every program of a system has the same, because all devices
+/// have to find the same sizes.
+pub struct Bounds {
+    /// The inputs of all programs that have such an axis, with their types: `{tok:..10, h:4} f64`.
+    pub inputs: &'static [(&'static str, &'static str)],
+    /// The axes that get another name: the old one, the new one, and its bound.
+    pub renamed: &'static [(&'static str, &'static str, usize)],
+}
+
+/// The sizes that a folder of inputs gives.
+pub(crate) struct Found {
+    pub sizes: Sizes,
+    /// The inputs that have such an axis, with these sizes.
+    pub inputs: Vec<(&'static str, Type)>,
+}
+
+impl Bounds {
+    /// For a program without such an axis.
+    pub(crate) const NONE: Bounds = Bounds { inputs: &[], renamed: &[] };
+
+    /// The sizes that the inputs in a folder give, as [`Parts::sizes`] finds them. Panics
+    /// if the texts are not those that `moonlet build` writes.
+    pub(crate) fn sizes(&self, folder: &Path) -> Result<Found, Error> {
+        let name = |text: &str| Name::new(text).unwrap_or_else(|| panic!("not the name of an axis: {text}"));
+        let inputs: Vec<(&str, Type)> = self.inputs.iter().map(|(v, ty)| (*v, ty.parse().unwrap_or_else(|e| panic!("not a type: {ty}: {e}")))).collect();
+        let given = inputs.iter().map(|(v, ty)| Ok(Given { name: v.to_string(), ty, shape: npy::shape(&input(folder, v))? })).collect::<Result<Vec<_>, Error>>()?;
+        let renamed: Vec<_> = self.renamed.iter().map(|(from, to, max)| Renamed { from: name(from), to: name(to), max: *max }).collect();
+        let sizes = Sizes::of_inputs(&given, &renamed)?;
+        let inputs = inputs.iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<_, Error>>()?;
+        Ok(Found { sizes, inputs })
     }
 }

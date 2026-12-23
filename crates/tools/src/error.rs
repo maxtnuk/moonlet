@@ -3,7 +3,7 @@
 
 use crate::USAGE;
 use moonlet::error::{ParseError, TopologyError};
-use moonlet::{Name, Sizes, Type};
+use moonlet::{Name, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -55,8 +55,6 @@ pub enum Error {
     NoSuchKind { kind: Name },
     #[error("cannot find this program: {error}")]
     Myself { error: io::Error },
-    #[error("executables cannot have sizes that are known only when they start yet, here {sizes}. Leave out --built")]
-    BuiltSizes { sizes: Sizes },
     #[error("{} is missing; moonlet build writes it", .file.display())]
     NotBuilt { file: PathBuf },
     #[error("cannot start device {device} ({}): {error}", .file.display())]
