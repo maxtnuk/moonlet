@@ -33,10 +33,45 @@ pub struct Given<'a> {
     pub shape: Vec<usize>,
 }
 
+/// An axis with an upper bound that `rename` gives another name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Renamed {
+    pub from: Name,
+    pub to: Name,
+    /// The bound of the new axis.
+    pub max: usize,
+}
+
+impl Renamed {
+    /// Those of some lines, each once.
+    pub fn all(instrs: &[&Instr]) -> Vec<Renamed> {
+        let mut all: Vec<Renamed> = vec![];
+        for i in instrs {
+            let [Attr::Renaming { from, to, .. }] = i.op.attrs() else { continue };
+            let Some(max) = i.out.ty.axes.iter().find(|a| a.name == *to).and_then(|a| a.size.bound()) else { continue };
+            let one = Renamed { from: from.clone(), to: to.clone(), max };
+            if !all.contains(&one) {
+                all.push(one);
+            }
+        }
+        all
+    }
+}
+
 impl Sizes {
     /// The sizes that the inputs have. An axis that `rename` makes has the size of the one that it was. All axes of `instrs` are
     /// looked at, so the result does for each of them.
     pub fn find(given: &[Given], instrs: &[&Instr]) -> Result<Sizes, SizesError> {
+        let found = Sizes::of_inputs(given, &Renamed::all(instrs))?;
+        let mut axes = instrs.iter().flat_map(|i| i.outs()).flat_map(|o| &o.ty.axes);
+        match axes.find(|a| a.size.bound().is_some() && !found.0.contains_key(&a.name)) {
+            Some(a) => Err(SizesError::Missing { axis: a.name.clone() }),
+            None => Ok(found),
+        }
+    }
+
+    /// Like [`Sizes::find`], for a program of which only the renamed axes are known. An axis that has no size is not noticed.
+    pub fn of_inputs(given: &[Given], renamed: &[Renamed]) -> Result<Sizes, SizesError> {
         let mut found: BTreeMap<Name, (usize, String)> = BTreeMap::new();
         for g in given {
             // a file with another number of axes is refused when it is read
@@ -49,22 +84,21 @@ impl Sizes {
         // the lines of several devices do not have to be in one order
         loop {
             let before = found.len();
-            for i in instrs {
-                let [Attr::Renaming { from, to, .. }] = i.op.attrs() else { continue };
-                let max = i.out.ty.axes.iter().find(|a| a.name == *to).and_then(|a| a.size.bound());
-                if let (Some((n, by)), Some(max)) = (found.get(from).cloned(), max) {
-                    note(&mut found, to, (n, by), max)?;
+            for r in renamed {
+                if let Some((n, by)) = found.get(&r.from).cloned() {
+                    note(&mut found, &r.to, (n, by), r.max)?;
                 }
             }
             if found.len() == before {
                 break;
             }
         }
-        let mut axes = instrs.iter().flat_map(|i| i.outs()).flat_map(|o| &o.ty.axes);
-        match axes.find(|a| a.size.bound().is_some() && !found.contains_key(&a.name)) {
-            Some(a) => Err(SizesError::Missing { axis: a.name.clone() }),
-            None => Ok(Sizes(found.into_iter().map(|(a, (n, _))| (a, n)).collect())),
-        }
+        Ok(Sizes(found.into_iter().map(|(a, (n, _))| (a, n)).collect()))
+    }
+
+    /// The size of one axis.
+    pub fn get(&self, axis: &str) -> Option<usize> {
+        self.0.iter().find(|(a, _)| a.as_str() == axis).map(|(_, n)| *n)
     }
 
     /// Whether no axis has a bound.

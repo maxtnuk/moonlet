@@ -2,7 +2,8 @@
 //!
 //! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
 
-use crate::emit::{line, plain, strings, Cases, Emit};
+use crate::bounds::{nums, span, Num};
+use crate::emit::{line, plain, product, strings, Cases, Emit};
 use crate::Error;
 use moonlet_cpu::loops::{applied, halves, over, rows, selected, Lines, Loop, Lookup, Plan};
 use moonlet_cpu::PlanError;
@@ -15,16 +16,26 @@ const OPERANDS: [&str; 2] = ["a", "b"];
 /// One loop in the source.
 struct Written<const N: usize> {
     variable: String,
-    /// A number, or the name of a variable if devices have different numbers of cells that are not padding.
+    /// A number, or the name of a variable if devices have different numbers of cells that are not padding, or if it is a longer formula.
     count: String,
-    step: [usize; N],
+    step: [Distance; N],
 }
+
+/// How far apart neighbouring cells are: the number in the source, and one to sort by.
+#[derive(Clone)]
+struct Distance {
+    text: String,
+    largest: usize,
+}
+
+/// What a plan is in every version of the program.
+type Versions<P> = Vec<P>;
 
 impl<'a> Emit<'a> {
     /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
     pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, PlanError>, each: &str) -> Result<(), Error> {
         self.computed(s, plan, |e, plans| {
-            let loops = e.write_loops(plans, |p| &p.0);
+            let loops = e.write_loops(plans, |p| &p.0)?;
             let depth = e.open(2, &loops);
             let mut text = each.replace("{y}", &cell("y", &loops, N - 1));
             for (k, name) in OPERANDS.iter().enumerate().take(N - 1) {
@@ -38,27 +49,29 @@ impl<'a> Emit<'a> {
 
     /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
     pub(crate) fn same(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<2>, PlanError>) -> Result<(), Error> {
-        let ((id, y, shape), program) = (self.site(s)?, self.program);
-        let plans = self.cases(|d| Ok(plan(&Compute::new(program, s, d)?)?)).map_err(|e| line(id, e))?;
-        if !plans.iter().all(|p| p.1.keeps_places(shape.iter().product())) {
+        let (id, y, shape) = self.site(s)?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&Compute::new(p, s, d)?)?))).map_err(|e| line(id, e))?;
+        // for every size
+        let cells = product(&shape);
+        if !plans.iter().flat_map(|(_, all)| all.iter().zip(&cells.0)).all(|(p, n)| p.keeps_places(*n)) {
             return self.cells(s, plan, "{y} = {a};");
         }
         let (_, cuts) = self.reads(s)?;
         self.line(1, &format!("let {y} = {{"));
-        self.bring(s, cuts);
-        self.line(2, &format!("in0.reshaped(vec!{shape:?})"));
+        self.bring(s, cuts)?;
+        self.line(2, &format!("in0.reshaped(vec!{})", self.formulas.list(&shape)?));
         self.line(1, "};");
         Ok(())
     }
 
     pub(crate) fn select(&mut self, s: &Step) -> Result<(), Error> {
         self.computed(s, selected, |e, plans| {
-            let first = e.regroup(plans, |p| p.first);
-            if first.iter().any(|(_, n)| *n > 0) {
-                e.choose(2, "first", &strings(first, |n| n.to_string()));
+            let first = e.regroup(plans, |all| Num(all.iter().map(|p| p.first).collect()));
+            if first.iter().any(|(_, n)| n.largest() > 0) {
+                e.choose(2, "first", &e.texts(first, |f, n| f.num(n))?);
                 e.line(2, "let a = &a[first..];");
             }
-            let loops = e.write_loops(plans, |p| &p.cells.0);
+            let loops = e.write_loops(plans, |p| &p.cells.0)?;
             let depth = e.open(2, &loops);
             e.line(depth, &format!("{} = {};", cell("y", &loops, 1), cell("a", &loops, 0)));
             e.close(2, depth);
@@ -86,8 +99,8 @@ impl<'a> Emit<'a> {
         let eps = s.placed.instr.op.decimal("eps")?;
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
-            // the line is not padded, so its end is a number on all devices
-            e.line(depth, &format!("let size = (squares / {n}.0 + {eps:?}).sqrt();"));
+            // the line is not padded, so its end is the same on all devices
+            e.line(depth, &format!("let size = (squares / {} + {eps:?}).sqrt();", if n.parse::<usize>().is_ok() { format!("{n}.0") } else { format!("{n} as f64") }));
             e.line(depth, &format!("for {i} in 0..{n} {{"));
             e.line(depth + 1, &format!("{y} = {a} / size;"));
             e.line(depth, "}");
@@ -97,9 +110,10 @@ impl<'a> Emit<'a> {
     pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), Error> {
         self.computed(s, halves, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
-            let half = plans[0].1.line.count / 2;
+            // an axis with an upper bound is not cut into halves
+            let half = e.formulas.num(&Num(plans[0].1.iter().map(|p| p.line.count / 2).collect()))?;
             let depth = e.open(2, &others);
-            let at = |array, k: usize, variable: String| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k])).chain([(variable, line.step[k])]));
+            let at = |array, k: usize, variable: String| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k].clone())).chain([(variable, line.step[k].clone())]));
             let (first, second) = (line.variable.clone(), format!("({} + {half})", line.variable));
             e.line(depth, &format!("for {} in 0..{half} {{", line.variable));
             e.line(depth + 1, &format!("{} = -{};", at("y", 1, first.clone()), at("a", 0, second.clone())));
@@ -112,17 +126,18 @@ impl<'a> Emit<'a> {
 
     pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), Error> {
         let id = s.id();
-        self.computed(s, rows, |e, plans: &Cases<Lookup>| {
-            let one = &plans[0].1;
-            let loops = e.write_loops(plans, |p| &p.cells.0);
-            let here = e.regroup(plans, |p| p.first..p.first + p.row.count);
+        self.computed(s, rows, |e, plans: &Cases<Versions<Lookup>>| {
+            let one = &plans[0].1[0];
+            let loops = e.write_loops(plans, |p| &p.cells.0)?;
+            // a table has all its sizes
+            let here = e.regroup(plans, |p| p[0].first..p[0].first + p[0].row.count);
             e.choose(2, "here", &strings(here, |r| format!("{r:?}")));
-            let starts = e.regroup(plans, |p| p.starts.clone());
+            let starts = e.regroup(plans, |all| nums(&all.iter().map(|p| p.starts.clone()).collect::<Vec<_>>()));
             // only for the message
             let from: Vec<String> = match &starts[..] {
-                [(_, all)] => all.iter().map(|n| n.to_string()).collect(),
+                [(_, all)] => all.iter().map(|n| e.formulas.num(n)).collect::<Result<_, _>>()?,
                 _ => {
-                    e.choose(2, "from", &strings(starts, |all| format!("{all:?}")));
+                    e.choose(2, "from", &e.texts(starts, |f, all| f.list(all))?);
                     (0..one.outer).map(|k| format!("from[{k}]")).collect()
                 }
             };
@@ -134,8 +149,9 @@ impl<'a> Emit<'a> {
             e.line(depth, &format!("let row = row({}, {}, || {message}).map_err(at(\"{id}\"))?;", cell("b", ids, 0), one.rows));
             e.line(depth, "if here.contains(&row) {");
             let inner = e.open(depth + 1, rest);
-            let first = if plans.iter().all(|p| p.1.first == 0) { "row" } else { "(row - here.start)" };
-            let table = cell_of("a", loops.iter().map(|l| (l.variable.clone(), l.step[1])).chain([(first.to_string(), one.row.step[1])]));
+            let first = if plans.iter().all(|p| p.1[0].first == 0) { "row" } else { "(row - here.start)" };
+            let row = e.distance(Num(plans[0].1.iter().map(|p| p.row.step[1]).collect()))?;
+            let table = cell_of("a", loops.iter().map(|l| (l.variable.clone(), l.step[1].clone())).chain([(first.to_string(), row)]));
             e.line(inner, &format!("{} = {table};", cell("y", &loops, 2)));
             e.close(depth + 1, inner);
             e.line(depth, "}");
@@ -150,7 +166,7 @@ impl<'a> Emit<'a> {
         self.computed(s, plan, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             let depth = e.open(2, &others);
-            let at = |array, k: usize| cell_of(array, others.iter().chain([&line]).map(|l| (l.variable.clone(), l.step[k])));
+            let at = |array, k: usize| cell_of(array, others.iter().chain([&line]).map(|l| (l.variable.clone(), l.step[k].clone())));
             body(e, depth, [&line.variable, &line.count], [&at("a", 0), &at("y", 1)]);
             e.close(2, depth);
             Ok(())
@@ -158,51 +174,63 @@ impl<'a> Emit<'a> {
     }
 
     /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it.
-    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, body: impl FnOnce(&mut Self, &Cases<P>) -> Result<(), Error>) -> Result<(), Error> {
+    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, body: impl FnOnce(&mut Self, &Cases<Versions<P>>) -> Result<(), Error>) -> Result<(), Error> {
         let (id, y, shape) = self.site(s)?;
-        let program = self.program;
-        let plans = self.cases(|d| Ok(plan(&Compute::new(program, s, d)?)?)).map_err(|e| line(id.clone(), e))?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&Compute::new(p, s, d)?)?))).map_err(|e| line(id.clone(), e))?;
         let (inputs, cuts) = self.reads(s)?;
         self.line(1, &format!("let {y} = {{"));
-        self.bring(s, cuts);
+        self.bring(s, cuts)?;
         match inputs.len() {
             1 => self.line(2, "let a = in0.data();"),
             _ => self.line(2, "let (a, b) = (in0.data(), in1.data());"),
         }
-        self.line(2, &format!("let mut y = vec![0.0; {}];", shape.iter().product::<usize>()));
+        self.line(2, &format!("let mut y = vec![0.0; {}];", self.formulas.num(&product(&shape))?));
         body(self, &plans)?;
-        self.line(2, &format!("Tensor::new(vec!{shape:?}, y)"));
+        self.line(2, &format!("Tensor::new(vec!{}, y)", self.formulas.list(&shape)?));
         self.line(1, "};");
         Ok(())
     }
 
     /// The loops of all devices. They have the same axes and steps, since the shapes are the same, but they can end at different
     /// cells where there is padding.
-    fn write_loops<P, const N: usize>(&mut self, plans: &Cases<P>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Vec<Written<N>> {
+    fn write_loops<P, const N: usize>(&mut self, plans: &Cases<Versions<P>>, loops: impl Fn(&P) -> &Vec<Loop<N>>) -> Result<Vec<Written<N>>, Error> {
         let mut all: Vec<Written<N>> = vec![];
-        for (k, l) in loops(&plans[0].1).iter().enumerate() {
+        for (k, l) in loops(&plans[0].1[0]).iter().enumerate() {
             let name = format!("i_{}", plain(&l.name));
             let free = |n: &String| all.iter().all(|w| w.variable != *n);
             // only names with other letters than those of ASCII can be the same
             let variable = std::iter::once(name.clone()).chain((2..).map(|k| format!("{name}_{k}"))).find(free).expect("endless");
-            let counts = self.regroup(plans, |p| loops(p)[k].count);
+            let each = |p: &Versions<P>, of: &dyn Fn(&Loop<N>) -> usize| Num(p.iter().map(|p| of(&loops(p)[k])).collect());
+            let counts = self.regroup(plans, |p| (span(p.iter().map(|p| loops(p)[k].cells.clone())), each(p, &|l| l.count)));
+            // devices can have different cells but the same number of them
+            let counts = self.texts(counts, |f, (cells, count)| f.count(&l.name, cells, count))?;
+            let counts = self.regroup(&counts, |n| n.clone());
             let count = match &counts[..] {
-                [(_, n)] => n.to_string(),
+                [(_, n)] if !n.contains('.') => n.clone(),
                 _ => {
                     let end = variable.replacen("i_", "n_", 1);
-                    self.choose(2, &end, &strings(counts, |n| n.to_string()));
+                    self.choose(2, &end, &counts);
                     end
                 }
             };
-            all.push(Written { variable, count, step: l.step });
+            let mut step = vec![];
+            for array in 0..N {
+                step.push(self.distance(each(&plans[0].1, &|l| l.step[array]))?);
+            }
+            all.push(Written { variable, count, step: step.try_into().unwrap_or_else(|_| unreachable!("one for every array")) });
         }
-        all
+        Ok(all)
+    }
+
+    fn distance(&self, n: Num) -> Result<Distance, Error> {
+        Ok(Distance { text: self.formulas.num(&n)?, largest: n.largest() })
     }
 
     /// The loops over the other axes, and the one along the line.
-    fn write_lines(&mut self, plans: &Cases<Lines>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
-        let joined: Cases<Vec<Loop<2>>> = plans.iter().map(|(d, p)| (d.clone(), p.others.0.iter().chain([&p.line]).cloned().collect())).collect();
-        let mut all = self.write_loops(&joined, |p| p);
+    fn write_lines(&mut self, plans: &Cases<Versions<Lines>>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
+        let one = |p: &Lines| -> Vec<Loop<2>> { p.others.0.iter().chain([&p.line]).cloned().collect() };
+        let joined: Cases<Versions<Vec<Loop<2>>>> = plans.iter().map(|(d, all)| (d.clone(), all.iter().map(one).collect())).collect();
+        let mut all = self.write_loops(&joined, |p| p)?;
         let line = all.pop().expect("the line is the last of them");
         Ok((all, line))
     }
@@ -220,14 +248,14 @@ impl<'a> Emit<'a> {
 
 /// The cell of the array `k` in the loops.
 fn cell<const N: usize>(array: &str, loops: &[Written<N>], k: usize) -> String {
-    cell_of(array, loops.iter().map(|l| (l.variable.clone(), l.step[k])))
+    cell_of(array, loops.iter().map(|l| (l.variable.clone(), l.step[k].clone())))
 }
 
 /// `a[i_tok * 4 + i_hidden]`, from the places along the axes and the steps. An array does not have the axes with the step 0.
-fn cell_of(array: &str, at: impl Iterator<Item = (String, usize)>) -> String {
-    let mut at: Vec<_> = at.filter(|(_, step)| *step > 0).collect();
-    at.sort_by_key(|(_, step)| std::cmp::Reverse(*step));
-    let terms: Vec<_> = at.into_iter().map(|(i, step)| if step == 1 { i } else { format!("{i} * {step}") }).collect();
+fn cell_of(array: &str, at: impl Iterator<Item = (String, Distance)>) -> String {
+    let mut at: Vec<_> = at.filter(|(_, step)| step.largest > 0).collect();
+    at.sort_by_key(|(_, step)| std::cmp::Reverse(step.largest));
+    let terms: Vec<_> = at.into_iter().map(|(i, step)| if step.text == "1" { i } else { format!("{i} * {}", step.text) }).collect();
     if terms.is_empty() { format!("{array}[0]") } else { format!("{array}[{}]", terms.join(" + ")) }
 }
 
@@ -237,7 +265,7 @@ mod tests {
 
     #[test]
     fn places_of_cells() {
-        let at = |steps: &[usize]| cell_of("a", steps.iter().enumerate().map(|(k, s)| (format!("i{k}"), *s)));
+        let at = |steps: &[usize]| cell_of("a", steps.iter().enumerate().map(|(k, s)| (format!("i{k}"), Distance { text: s.to_string(), largest: *s })));
         assert_eq!(at(&[]), "a[0]");
         assert_eq!(at(&[1, 0, 12, 4]), "a[i2 * 12 + i3 * 4 + i0]");
     }

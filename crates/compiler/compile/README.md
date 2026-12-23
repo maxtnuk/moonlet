@@ -209,7 +209,7 @@ examples/mistakes.place.moonlet:9:9: tok is divided twice
 
 Every axis of the function that is placed needs a size. If one was left out, the compiler stops, also if the axis is not divided. Functions of the file that are not placed can leave sizes out.
 
-With `dim tok: ..4096`, `tok` has at most 4096 entries. The program is compiled once, and `moonlet run` finds the size in the inputs when it starts. A divided axis with an upper bound is always padded: `tok:..4096▹×8{0}/chip` is padded to a multiple of 8. `moonlet build`, `moonlet compare` and `moonlet time` still need a number ([SPEC 1.6](../../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
+With `dim tok: ..4096`, `tok` has at most 4096 entries. The program is compiled once, and `moonlet run` finds the size in the inputs when it starts. A divided axis with an upper bound is always padded: `tok:..4096▹×8{0}/chip` is padded to a multiple of 8. Executables of `moonlet build` do the same. `moonlet compare` and `moonlet time` still need a number ([SPEC 1.6](../../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)).
 
 If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that. The computation comes first because there is always exactly one, but several lines of the placement can lead to it, or none.
 

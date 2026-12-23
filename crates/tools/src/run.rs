@@ -6,6 +6,7 @@ use moonlet::*;
 use moonlet_cpu::Cpu;
 use moonlet_device::{piece, Folders, Parts, Planned, Tensor, LISTENS, SOURCE, STOP_ON_EOF};
 use moonlet_runtime::{assemble, npy, prepare, Backend, Compute, Reason};
+use moonlet_split::Fingerprint;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -64,9 +65,8 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
         return Err(Error::NoSuchKind { kind: kind.clone() });
     }
     let sizes = parts.sizes(&folders.inputs)?;
-    if !sizes.is_empty() && built.is_some() {
-        return Err(Error::BuiltSizes { sizes });
-    }
+    // an executable finds the sizes itself
+    let system = parts.source;
     let parts = &parts.with_sizes(&sizes)?;
     // Mistakes that every device would find by itself are reported once, before anything starts. Only the other device programs
     // know what their backends can do, so they find their mistakes themselves, before they meet the rest
@@ -79,7 +79,7 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     if let Some(p) = new.iter().find(|p| p.exists()) {
         return Err(Error::Exists { path: p.to_path_buf() });
     }
-    let whole = processes(dir, parts, folders, &starts, &[], true).and_then(|_| {
+    let whole = processes(dir, system, folders, &starts, &[], true).and_then(|_| {
         let whole = result(parts, &folders.results)?;
         let file = folders.results.join(format!("{}.npy", parts.returns.name));
         npy::write(&file, &whole, &format(&parts.returns.ty)?)?;
@@ -98,7 +98,7 @@ pub fn quietly(dir: &str, parts: &Parts, folders: &Folders, more: &[String]) -> 
     for (device, d) in parts.devices.iter().enumerate() {
         prepare(&d.program, device, &Cpu, &folders.inputs).map_err(Error::device(device))?;
     }
-    processes(dir, parts, folders, &starts(parts, None, &DevicePrograms::new())?, more, false)?;
+    processes(dir, parts.source, folders, &starts(parts, None, &DevicePrograms::new())?, more, false)?;
     result(parts, &folders.results)
 }
 
@@ -130,9 +130,10 @@ impl Drop for Started {
     }
 }
 
-fn processes(dir: &str, parts: &Parts, folders: &Folders, starts: &[Start], more: &[String], say: bool) -> Result<(), Error> {
+/// `system` is the fingerprint that executables were built with.
+fn processes(dir: &str, system: Fingerprint, folders: &Folders, starts: &[Start], more: &[String], say: bool) -> Result<(), Error> {
     let start = |device: usize, at: &str, out: Stdio| {
-        let source = parts.source.to_string();
+        let source = system.to_string();
         let (file, first) = match &starts[device] {
             Start::Interpreter(file) => (file, ["run", dir]),
             Start::Executable(file) => (file, [SOURCE, &source]),

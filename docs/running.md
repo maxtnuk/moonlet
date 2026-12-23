@@ -56,7 +56,7 @@ $ python3 -c "
 ```
 
 - **Inputs and results are NumPy files** (`.npy`, little-endian, C order). The input folder has one file per loaded value, with the whole value. Its numbers must be ones that the [element type](../SPEC.md#38-element-types) of the value has: for `bf16`, they are rounded before they are saved. NumPy itself computes in `f64`, so for an `f32` value save `x.astype(np.float32)`. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit.
-- **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together. Such programs cannot be built yet.
+- **An axis can have an upper bound**, `dim tok: ..4096` in the model. Then the same program runs with inputs of any size from 1 to 4096. Every device reads the size from the heads of the input files, so it needs those files. All inputs with the axis must agree, and devices that found different sizes do not start together.
 - **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
 - **Each device can be started by itself.** `moonlet run` calls the same command that a cluster manager would call, `moonlet run parts --device 1 --join 127.0.0.1:4000 …`. Device 0 listens at that address. `--timeout <seconds>` (30 if not given) says how long to wait until all devices are there.
 - **Only this computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted. The [tools reference](tools-reference.md#running-device-programs) has the details.
@@ -105,6 +105,7 @@ device 1: y → alone-built/y.device1.npy
 
 - **An executable is one device.** It takes the options of `moonlet run --device`, without the folder. The device number is one of them, so devices with the same program share an executable. Built and interpreted devices can take part in the same run.
 - **The results have the same bits** as those of the interpreter, because the loops add in the same order.
+- **An axis with an upper bound** is a variable in the source, `size_tok`, and one of its 8 pieces has `part_tok_8` entries. The executable finds the size in the inputs when it starts, so it is built once for all sizes.
 - **An executable knows its system.** If it was built from another one, or for other devices, it stops with an error.
 - **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
 - **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled.

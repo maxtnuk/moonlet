@@ -48,7 +48,9 @@ pub(crate) fn reads(c: &Compute, k: usize) -> Result<Vec<Axis>, PlanError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loop<const N: usize> {
     pub name: Name,
-    /// Without padding.
+    /// The cells of the whole axis that are here, padding included.
+    pub cells: Range<usize>,
+    /// How many of them are not padding. They come first.
     pub count: usize,
     /// How far apart neighbouring cells are in each array. 0 if it does not have the axis: then the same cell is used again.
     pub step: [usize; N],
@@ -83,7 +85,7 @@ impl<const N: usize> Plan<N> {
             if made == summed.contains(name) || !read && N > 1 {
                 return Err(PlanError::Result { axis: name.clone(), made });
             }
-            Ok(Loop { name: name.clone(), count: first.actual, step: std::array::from_fn(|k| step(&arrays[k], name)) })
+            Ok(Loop { name: name.clone(), cells: first.cells.clone(), count: first.actual, step: std::array::from_fn(|k| step(&arrays[k], name)) })
         };
         order.into_iter().map(one).collect::<Result<_, _>>().map(Plan)
     }

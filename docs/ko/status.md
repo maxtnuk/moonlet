@@ -18,7 +18,7 @@
 - **고리를 어떻게 도는지는 말하지 않는다.** level 은 스위치로 이어지거나, 줄 끝에 `ring` · `line` · `full` 을 적으면 옆끼리만 또는 모두 서로 이어진다 ([SPEC 1.2](../../SPEC.md#12-the-system-file)). 격자는 방향마다 level 하나다. 묶음을 같은 크기로 잇는 더 빠른 연결이 있으면 먼저 단계로 쓴다. 프로그램은 어느 장치가 함께하는지만 말하고, 어떤 차례로 넘기는지는 돌리는 쪽의 일이다. 이 셋이 아닌 연결 (비틀린 원환 등) 은 level 의 연결을 대신하는 `edge` 줄로 적을 수 있지만, 이름이 달라야 한다. 그러면 장치가 통신해야 하는 곳에서 `moonlet compile` 이 멈춘다.
 - **컴파일할 수 있는 것보다 많이 읽는다.** 결과가 여럿이거나 `top_k` 가 있는 모델은 쓰고 검사할 수 있지만 `moonlet compile` 은 거기서 멈추고, 그렇다고 말한다.
 - [Llama 3 8B 예](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet) 는 `ffn` 을 chip 둘에 나누면 어김 없는 명령 1226 개로 컴파일된다. 돌려 보지는 않았다.
-- **상한만 있는 축** (`dim tok: ..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) 은 `moonlet run` 에서 돈다. `build` · `compare` · `time` 에서는 아직 안 된다. 가중치나 층의 축이 될 수 없고, 쪼개기 · 합치기 · 반으로 자르기 · 한 칸 읽기도 안 된다. 그 축을 따라 하는 `rmsnorm` 은 축을 나누지 않았을 때만 된다.
+- **상한만 있는 축** (`dim tok: ..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) 은 `moonlet run` 과 `build` 에서 된다. `compare` 와 `time` 에서는 아직 안 된다. 가중치나 층의 축이 될 수 없고, 쪼개기 · 합치기 · 반으로 자르기 · 한 칸 읽기도 안 된다. 그 축을 따라 하는 `rmsnorm` 은 축을 나누지 않았을 때만 된다.
 
 ## 검증기
 

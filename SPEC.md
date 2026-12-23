@@ -228,10 +228,10 @@ pad x axis=tok ..4096→×8 value=0                           makes the second f
 - **Padding.** `▹×8` pads to the smallest multiple of 8 that fits. For n cells this is ⌈n / 8⌉ · 8, the same formula as for a size that is known before (L3). If n is a multiple of 8 already, nothing is added.
 - **Meaning.** For each n, the program is the one with n in the place of the bound: `tok:..4096▹×8{0}/chip` stands for `tok:5▹8{0}/chip`, and for 8 cells for `tok:8/chip`.
 - **Where n comes from.** From the inputs that have the axis, which must agree. `rename` gives the new axis the size of the old one. A program does not start if an input has more cells than the bound, or none.
-- **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. `moonlet run` uses only what the size at hand needs.
+- **Memory.** The bound, padded, is the most that a program can need. Estimates of memory and time count with it. A run uses only what the size at hand needs.
 - **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
 - **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1), and the `n=` of `rmsnorm_apply` (RA3), so `rmsnorm` over such an axis if it is split.
-- **What runs them:** `moonlet run`. `moonlet build`, `moonlet compare` and `moonlet time` refuse them so far.
+- **What runs them:** `moonlet run`, and the executables of `moonlet build`. `moonlet compare` and `moonlet time` refuse them so far.
 
 ## 2. What a state means
 

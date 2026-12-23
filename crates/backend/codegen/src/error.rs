@@ -2,7 +2,7 @@
 //! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
 
 use moonlet::error::{OpError, ParseError};
-use moonlet::{InstrRef, ValueName};
+use moonlet::{InstrRef, SizesError, ValueName};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{Block, EntryError, PlaceError, Reason, Unsupported};
 use moonlet_split::{MachineError, PROGRAM};
@@ -52,6 +52,12 @@ pub enum Error {
     SeveralSenders,
     #[error("{block:?} is not inside {value}, which has the shape {shape:?}")]
     Outside { block: Block, value: ValueName, shape: Vec<usize> },
+    #[error(transparent)]
+    Sizes(#[from] SizesError),
+    #[error("there is no formula for a number that depends on the sizes of the inputs. For some sizes it is {numbers:?}")]
+    NoFormula { numbers: Vec<usize> },
+    #[error("the code that was added for this instruction needs numbers, but an axis has only an upper bound. Compile the program for one size")]
+    GivenSizes,
     #[error("no group")]
     NoGroup,
     #[error("devices with the same program read different shapes of {value}")]

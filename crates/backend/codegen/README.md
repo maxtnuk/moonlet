@@ -20,5 +20,7 @@ assert!(sources.programs["p0"].contains("// chip:e1: silu x[tok/chip] → y"));
 
 The results have the same bits as those of [moonlet-cpu](../cpu/README.md), because the loops are the same.
 
+The sizes in the source are numbers. If an axis has only an upper bound (`tok:..4096`), they are formulas with the size that the executable finds in its inputs: `size_tok`, and `part_tok_8` for one of 8 pieces.
+
 - How to use the command, with an example of the source: [Executables](../../../docs/running.md#executables).
 - What an executable checks, and what is missing: [Tools reference](../../../docs/tools-reference.md#executables).

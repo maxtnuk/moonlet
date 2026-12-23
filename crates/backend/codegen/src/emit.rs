@@ -1,15 +1,15 @@
 //! Device program → Rust source.
 
+use crate::bounds::{nums, spans, Bounded, Formulas, Num, Span};
 use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::{Error, Refused, Sources};
 use moonlet::ops::{self, Instructions, Kind};
-use moonlet::{dtype, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
+use moonlet::{dtype, Axis, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
 use moonlet_cpu::{pad_cells, trim_cells};
-use moonlet_runtime::{block, fill_value, input_name, last_uses, moved, unsupported, whole_shape, Compute};
+use moonlet_runtime::{block, fill_value, input_name, last_uses, moved, unsupported, whole_shape, Compute, Unsupported};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
-use std::ops::Range;
 
 /// Names that a value cannot have in the source: what the source uses itself, and the keywords of Rust. Inside the block of an
 /// instruction there are more names, but there all values are read before the first of them is defined.
@@ -47,31 +47,59 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
         }
         programs.get_mut(&name).expect("just inserted").1.push(line.device);
     }
+    let bounded = Bounded::of(programs.values().map(|(p, _)| p))?;
+    let mut versions = BTreeMap::new();
+    for (name, (p, _)) in &programs {
+        versions.insert(name, bounded.versions(p)?);
+    }
     let mut refused = vec![];
     for (name, (p, runs)) in &programs {
         // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
         let mut seen = HashSet::new();
-        let all = runs.iter().flat_map(|d| unsupported(p, *d, emitters)).filter(|line| seen.insert(line.to_string()));
+        // what the sizes change is only a number in the reason, so each line is there once
+        let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| unsupported(p, *d, emitters)));
+        let all = given_sizes(p, emitters).into_iter().chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
         refused.extend(all.map(|line| Refused { program: name.clone(), line }));
     }
     if !refused.is_empty() {
         return Err(Error::Unsupported { lines: refused });
     }
     let source = |(name, (p, runs)): (&String, &(DeviceProgram, Vec<usize>))| {
-        let text = Emit::new(p, runs, emitters).file(name, plan.devices.len(), &returns).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
+        let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len(), &returns).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
         Ok::<_, Error>((name.clone(), text))
     };
     Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
+}
+
+/// The lines with an axis whose size is known only when the program starts, for which somebody else writes the code.
+fn given_sizes(p: &DeviceProgram, emitters: &Emitters) -> Vec<Unsupported> {
+    let bounded = |ty: &Type| ty.axes.iter().any(|a| a.size.bound().is_some());
+    let given = |s: &&Step| {
+        let i = &s.placed.instr;
+        let writer = match i.op.kind() {
+            Kind::Compute(_) => emitters.computed(&i.op),
+            Kind::Collective(_) => emitters.collective(&i.op),
+            _ => return false,
+        };
+        matches!(writer, Ok(Writer::Given(_))) && (i.outs().any(|v| bounded(&v.ty)) || i.op.inputs().into_iter().filter_map(|v| p.type_of(v)).any(bounded))
+    };
+    p.steps.iter().filter(given).map(|s| Unsupported { line: s.id(), instruction: s.placed.instr.op.mnemonic().to_string(), reason: Error::GivenSizes.into() }).collect()
 }
 
 /// What is the same for groups of devices: the devices, and their common value.
 pub(crate) type Cases<T> = Vec<(Vec<usize>, T)>;
 
 /// The operands, by their numbers, of which a device reads only some cells.
-type Cuts = Vec<(usize, Cases<Vec<Range<usize>>>)>;
+type Cuts = Vec<(usize, Cases<Vec<Span>>)>;
 
 pub(crate) struct Emit<'a> {
-    pub(crate) program: &'a DeviceProgram,
+    program: &'a DeviceProgram,
+    /// The program with several sizes for the axes with an upper bound.
+    versions: &'a [DeviceProgram],
+    bounded: &'a Bounded,
+    pub(crate) formulas: Formulas<'a>,
+    /// The number of the line that is written.
+    at: usize,
     emitters: &'a Emitters,
     /// The devices that run the program.
     runs: &'a [usize],
@@ -82,16 +110,18 @@ pub(crate) struct Emit<'a> {
 }
 
 impl<'a> Emit<'a> {
-    fn new(program: &'a DeviceProgram, runs: &'a [usize], emitters: &'a Emitters) -> Emit<'a> {
+    fn new(program: &'a DeviceProgram, versions: &'a [DeviceProgram], bounded: &'a Bounded, runs: &'a [usize], emitters: &'a Emitters) -> Emit<'a> {
         // the output of a line of another program is not on this device
         let own = program.steps.iter().filter(|s| s.section == program.section);
-        Emit { program, emitters, runs, names: names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name)), text: String::new(), numbered: false }
+        let names = names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name), bounded.names());
+        Emit { program, versions, bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, text: String::new(), numbered: false }
     }
 
     fn file(mut self, name: &str, devices: usize, returns: &Value) -> Result<String, Error> {
         let p = self.program;
         let last = last_uses(p);
         for (k, s) in p.steps.iter().enumerate() {
+            self.at = k;
             let of = s.section.iter().filter(|_| s.section != p.section).map(|n| format!("{n}/")).collect::<String>();
             self.line(1, &format!("// {of}{s}"));
             self.step(s)?;
@@ -110,11 +140,11 @@ impl<'a> Emit<'a> {
         let mut loads = vec![];
         for s in &p.steps {
             if let Kind::Load { source, .. } = s.placed.instr.op.kind() {
-                loads.push(format!("({:?}, &{:?})", input_name(p, source), whole_shape(&s.placed.instr.out.ty)?));
+                loads.push(format!("({:?}, &{:?})", input_name(p, source), most(&s.placed.instr.out.ty)?));
             }
         }
         let has = |what: &str| self.text.contains(what);
-        let uses: Vec<_> = [("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("Tensor", true), ("Transport", has("dyn Transport"))]
+        let uses: Vec<_> = [("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("Tensor", true), ("Transport", has("dyn Transport"))]
             .into_iter()
             .filter(|u| u.1)
             .map(|u| u.0)
@@ -124,6 +154,8 @@ impl<'a> Emit<'a> {
             .chain(has("= row(").then_some("row"))
             .collect();
         let number = if self.numbered { "    let device = d.number;\n\n" } else { "" };
+        let sizes = self.formulas.definitions();
+        let (main, table) = if self.bounded.is_empty() { ("main(&PROGRAM, lines)", String::new()) } else { ("main_sized(&PROGRAM, &SIZES, lines)", format!("\n{}", self.bounded.table())) };
         let d = if p.steps.is_empty() { "_" } else { "d" };
         Ok(format!(
             "//! {name}{PROGRAM}, for {} of {devices} devices. Generated by moonlet build; not meant to be edited.
@@ -145,13 +177,13 @@ static PROGRAM: Program = Program {{
     returns: \"{}\",
     stored: \"{}\",
 }};
-
+{table}
 fn main() -> std::process::ExitCode {{
-    moonlet_device::main(&PROGRAM, lines)
+    moonlet_device::{main}
 }}
 
 fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
-{number}{}}}
+{number}{sizes}{}}}
 ",
             self.runs.len(),
             uses.join(", "),
@@ -198,12 +230,25 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         self.line(indent, "};");
     }
 
-    fn local(&self, ty: &Type) -> Result<Vec<usize>, Error> {
-        Ok(self.program.machine.local_shape(ty)?)
+    /// Works something out for every version of the program, from the line that is written.
+    pub(crate) fn versions<T>(&self, f: impl Fn(&'a DeviceProgram, &'a Step) -> Result<T, Error>) -> Result<Vec<T>, Error> {
+        self.versions.iter().map(|p| f(p, &p.steps[self.at])).collect()
     }
 
-    fn shape_of(&self, v: &ValueName) -> Result<Vec<usize>, Error> {
-        self.local(self.program.type_of(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() })?)
+    /// The shapes that the results of the line have on a device.
+    fn made(&self) -> Result<Vec<Vec<Num>>, Error> {
+        let outs = self.program.steps[self.at].placed.instr.outs().count();
+        (0..outs).map(|k| Ok(nums(&self.versions(|p, s| Ok(p.machine.local_shape(&s.placed.instr.outs().nth(k).expect("the versions have the same results").ty)?))?))).collect()
+    }
+
+    fn shape_of(&self, v: &ValueName) -> Result<Vec<Num>, Error> {
+        let of = |p: &DeviceProgram| Ok(p.machine.local_shape(p.type_of(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() })?)?);
+        Ok(nums(&self.versions(|p, _| of(p))?))
+    }
+
+    /// The cases as text.
+    pub(crate) fn texts<T>(&self, cases: Cases<T>, text: impl Fn(&Formulas, &T) -> Result<String, Error>) -> Result<Cases<String>, Error> {
+        cases.into_iter().map(|(d, x)| Ok((d, text(&self.formulas, &x)?))).collect()
     }
 
     fn step(&mut self, s: &'a Step) -> Result<(), Error> {
@@ -211,16 +256,17 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         if let (Kind::Move { x, .. }, false) = (op.kind(), s.receives) {
             return self.give(s, x);
         }
-        let (id, y, shape) = (s.id(), self.names[&out.name].clone(), self.local(&out.ty)?);
-        let fits = |made: &[usize]| fits(&id, made, &shape);
+        let (id, y, shape) = (s.id(), self.names[&out.name].clone(), self.made()?.swap_remove(0));
+        let fits = |made: &[Num]| fits(&id, made, &shape);
         match op.kind() {
             Kind::Load { source, .. } => {
-                let cases = self.cases(|d| Ok(block(&self.program.machine, &out.ty, self.program.local(d)?)?))?;
+                let cases = self.cases(|d| Ok(spans(&self.versions(|p, s| Ok(block(&p.machine, &s.placed.instr.out.ty, p.local(d)?)?))?)))?;
                 for (_, b) in &cases {
                     fits(&lens(b))?;
                 }
-                self.choose(1, "block", &strings(cases, |b| format!("{b:?}")));
-                self.line(1, &format!("let {y} = d.load({:?}, &{:?}, &block, \"{}\").map_err(at(\"{id}\"))?;", input_name(self.program, source), whole_shape(&out.ty)?, out.ty.elem));
+                self.choose(1, "block", &self.texts(cases, |f, b| f.block(b))?);
+                let whole = self.formulas.list(&nums(&self.versions(|_, s| Ok(whole_shape(&s.placed.instr.out.ty)?))?))?;
+                self.line(1, &format!("let {y} = d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?;", input_name(self.program, source), out.ty.elem));
             }
             Kind::Compute(_) => {
                 match self.emitters.computed(op)? {
@@ -240,9 +286,9 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 let ends = self.groups(s)?;
                 fits(&if s.receives { shape.clone() } else { self.shape_of(x)? })?;
                 self.choose(1, "group", &strings(ends, |g| format!("{g:?}")));
-                let call = self.call(s);
+                let (call, shape) = (self.call(s), self.formulas.list(&shape)?);
                 match s.receives {
-                    true => self.line(1, &format!("let {y} = d.net.recv({call}, &{shape:?}).map_err(at(\"{id}\"))?;")),
+                    true => self.line(1, &format!("let {y} = d.net.recv({call}, &{shape}).map_err(at(\"{id}\"))?;")),
                     false => self.line(1, &format!("d.net.send({call}, &{}).map_err(at(\"{id}\"))?;", self.names[x])),
                 }
             }
@@ -269,13 +315,18 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     fn give(&mut self, s: &Step, x: &ValueName) -> Result<(), Error> {
         let (id, held) = (s.id(), self.shape_of(x)?);
         let [device] = self.runs else { return Err(line(id, Error::SeveralSenders)) };
-        for (to, block) in moved(self.program, s, *device)? {
-            if block.iter().zip(&held).any(|(b, n)| b.end > *n) || block.len() != held.len() {
-                return Err(line(id, Error::Outside { block, value: x.clone(), shape: held }));
+        let versions = self.versions(|p, s| Ok(moved(p, s, *device)?))?;
+        for (k, (to, _)) in versions[0].iter().enumerate() {
+            for (v, all) in versions.iter().enumerate() {
+                let (block, held) = (&all[k].1, held.iter().map(|n| n.0[v]).collect::<Vec<_>>());
+                if block.iter().zip(&held).any(|(b, n)| b.end > *n) || block.len() != held.len() {
+                    return Err(line(id, Error::Outside { block: block.clone(), value: x.clone(), shape: held }));
+                }
             }
+            let cells = spans(&versions.iter().map(|all| all[k].1.clone()).collect::<Vec<_>>());
             self.numbered = true;
             let call = format!("&Call {{ id: &id(\"{id}\"), group: &[device, {to}], device, format: {} }}", form(&s.placed.instr.out.ty));
-            let part = if lens(&block) == held { String::new() } else { format!(".block(&{block:?})") };
+            let part = if lens(&cells) == held { String::new() } else { format!(".block(&{})", self.formulas.block(&cells)?) };
             self.line(1, &format!("d.net.send({call}, &{}{part}).map_err(at(\"{id}\"))?;", self.names[x]));
         }
         Ok(())
@@ -306,7 +357,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         let (x, axis, order) = (&op.operands()[0].value, op.axis("axis")?, op.order().ok_or(moonlet_runtime::Error::NoOrder)?);
         let k = s.placed.instr.out.ty.axes.iter().position(|a| a.name == *axis).ok_or_else(|| moonlet_runtime::Error::NoAxis { axis: axis.clone() })?;
         let mut made = self.shape_of(x)?;
-        made[k] *= order.len();
+        made[k] = made[k].times(order.len());
         fits(&id, &made, &shape)?;
         self.collective(s, x, &y, |call, x| format!("d.net.all_gather({call}, {k}, &{order:?}, &{x})"))
     }
@@ -331,13 +382,13 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     }
 
     /// The instruction, its first result in the source, and the local shape of that.
-    pub(crate) fn site(&self, s: &Step) -> Result<(InstrRef, String, Vec<usize>), Error> {
+    pub(crate) fn site(&self, s: &Step) -> Result<(InstrRef, String, Vec<Num>), Error> {
         let out = &s.placed.instr.out;
-        Ok((s.id(), self.names[&out.name].clone(), self.local(&out.ty)?))
+        Ok((s.id(), self.names[&out.name].clone(), self.made()?.swap_remove(0)))
     }
 
     /// The shape of what is read of every operand, and the cells of those of which only a part is read.
-    pub(crate) fn reads(&self, s: &Step) -> Result<(Vec<Vec<usize>>, Cuts), Error> {
+    pub(crate) fn reads(&self, s: &Step) -> Result<(Vec<Vec<Num>>, Cuts), Error> {
         let c = &s.placed.instr.op;
         let (mut cuts, mut inputs) = (vec![], vec![]);
         for (k, o) in c.operands().iter().enumerate() {
@@ -346,7 +397,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 inputs.push(held);
                 continue;
             }
-            let cells = self.cases(|d| Ok(Compute::new(self.program, s, d)?.reads(o)?))?;
+            let cells = self.cases(|d| Ok(spans(&self.versions(|p, s| Ok(Compute::new(p, s, d)?.reads(o)?))?)))?;
             let read = lens(&cells[0].1);
             if cells.iter().any(|(_, r)| lens(r) != read) {
                 return Err(line(s.id(), Error::DifferentReads { value: o.value.clone() }));
@@ -360,16 +411,17 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     }
 
     /// Defines `in0`, `in1`, … as what is read of the operands, inside of a block.
-    pub(crate) fn bring(&mut self, s: &Step, cuts: Cuts) {
+    pub(crate) fn bring(&mut self, s: &Step, cuts: Cuts) -> Result<(), Error> {
         let operands = s.placed.instr.op.operands();
         let tuple = |all: Vec<String>| if let [one] = &all[..] { one.clone() } else { format!("({})", all.join(", ")) };
         // all values are read in one line, before any other name is defined
         let numbers = (0..operands.len()).map(|k| format!("in{k}")).collect();
         self.line(2, &format!("let {} = {};", tuple(numbers), tuple(operands.iter().map(|o| format!("&{}", self.names[&o.value])).collect())));
         for (k, cells) in cuts {
-            self.choose(2, "cells", &strings(cells, |c| format!("{c:?}")));
+            self.choose(2, "cells", &self.texts(cells, |f, c| f.block(c))?);
             self.line(2, &format!("let in{k} = &in{k}.block(&cells);"));
         }
+        Ok(())
     }
 
     /// Code that somebody else wrote for an instruction. It sees only the pieces that it needs, and of the devices only the group.
@@ -378,7 +430,9 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         let collective = matches!(c.kind(), Kind::Collective(_));
         let (inputs, cuts) = self.reads(s)?;
         let outs: Vec<_> = s.placed.instr.outs().collect();
-        let outputs = outs.iter().map(|o| self.local(&o.ty)).collect::<Result<Vec<_>, _>>()?;
+        // refused if a size is not known
+        let fixed = |all: Vec<Vec<Num>>| all.iter().map(|shape| shape.iter().map(Num::fixed).collect::<Option<Vec<_>>>()).collect::<Option<Vec<_>>>().ok_or(Error::GivenSizes);
+        let (inputs, outputs) = (fixed(inputs)?, fixed(self.made()?)?);
         let text = emitter.write(&Site { op: c, inputs, outputs: outputs.clone(), out: &s.placed.instr.out.ty }).map_err(|reason| Error::Line { line: s.id(), reason })?;
         let tuple = |all: Vec<String>| if let [one] = &all[..] { one.clone() } else { format!("({})", all.join(", ")) };
         let made: Vec<_> = outs.iter().map(|o| self.names[&o.name].clone()).collect();
@@ -392,7 +446,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         } else {
             self.line(1, &format!("let {made_as} = {{"));
         }
-        self.bring(s, cuts);
+        self.bring(s, cuts)?;
         if collective {
             self.line(2, "Ok({");
             text.lines().for_each(|l| self.line(3, l));
@@ -433,23 +487,43 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         let c = &s.placed.instr.op;
         let (_, y, shape) = self.site(s)?;
         let (x, from) = (&c.operands()[0].value, self.shape_of(&c.operands()[0].value)?);
-        let cells = self.cases(|d| Ok(pad_cells(&Compute::new(self.program, s, d)?, &from)?))?;
-        self.copy(x, &from, &y, &shape, &cells, &format!("{:?}", c.number("value")? as f64));
-        Ok(())
+        // the cells that are copied, and the piece of the result that they are a part of
+        let cells = self.cases(|d| {
+            let each = self.versions(|p, s| {
+                let c = Compute::new(p, s, d)?;
+                Ok((pad_cells(&c, &p.machine.local_shape(&c.inputs[0].ty)?)?, c.block(c.out)?))
+            })?;
+            let (copied, pieces): (Vec<_>, Vec<_>) = each.into_iter().unzip();
+            Ok(spans(&copied).into_iter().zip(spans(&pieces)).collect::<Vec<_>>())
+        })?;
+        let axes = &s.placed.instr.out.ty.axes;
+        let cells = cells.into_iter().map(|(d, all)| {
+            let one = |(axis, (cells, piece)): (&Axis, (Span, Span))| Ok([0, 1].map(|end| self.formulas.least(&axis.name, &piece[end], &cells[end])));
+            let all = axes.iter().zip(all).map(one).map(|r: Result<_, Error>| r.and_then(|[from, to]| Ok([from?, to?]))).collect::<Result<Vec<_>, _>>()?;
+            Ok((d, all))
+        });
+        let cells = cells.collect::<Result<_, Error>>()?;
+        self.copy(x, &from, &y, &shape, &cells, &format!("{:?}", c.number("value")? as f64))
     }
 
     pub(crate) fn trim(&mut self, s: &Step) -> Result<(), Error> {
         let c = &s.placed.instr.op;
         let (id, y, shape) = self.site(s)?;
         let (x, axis, from) = (&c.operands()[0].value, c.axis("axis")?, self.shape_of(&c.operands()[0].value)?);
-        let cells = self.cases(|d| Ok(trim_cells(&Compute::new(self.program, s, d)?, axis, &from)))?;
+        let cells = self.cases(|d| {
+            Ok(spans(&self.versions(|p, s| {
+                let c = Compute::new(p, s, d)?;
+                Ok(trim_cells(&c, axis, &p.machine.local_shape(&c.inputs[0].ty)?))
+            })?))
+        })?;
         cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;
-        self.copy(x, &from, &y, &shape, &cells, "0.0");
-        Ok(())
+        let text = |all: Vec<Span>| all.iter().map(|[from, to]| Ok([self.formulas.num(from)?, self.formulas.num(to)?])).collect::<Result<Vec<_>, Error>>();
+        let cells = cells.into_iter().map(|(d, all)| Ok((d, text(all)?))).collect::<Result<_, Error>>()?;
+        self.copy(x, &from, &y, &shape, &cells, "0.0")
     }
 
-    /// Copies a block of cells of `x` to the start of a new value that is filled with `fill`.
-    fn copy(&mut self, x: &ValueName, from: &[usize], y: &str, shape: &[usize], cells: &Cases<Vec<Range<usize>>>, fill: &str) {
+    /// Copies a block of cells of `x` to the start of a new value that is filled with `fill`. Every axis has a first cell and an end.
+    fn copy(&mut self, x: &ValueName, from: &[Num], y: &str, shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
         self.line(1, &format!("let {y} = {{"));
         self.line(2, &format!("let x = {}.data();", self.names[x]));
         let (mut ranges, mut read, mut write) = (vec![], vec![], vec![]);
@@ -457,9 +531,9 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             let each = self.regroup(cells, |c| c[axis].clone());
             read.push(format!("i{axis}"));
             let (range, start) = match &each[..] {
-                [(_, r)] => (format!("{r:?}"), r.start.to_string()),
+                [(_, [start, end])] => (format!("{start}..{end}"), start.clone()),
                 _ => {
-                    self.choose(2, &format!("(from{axis}, to{axis})"), &strings(each, |r| format!("({}, {})", r.start, r.end)));
+                    self.choose(2, &format!("(from{axis}, to{axis})"), &strings(each, |[start, end]| format!("({start}, {end})")));
                     (format!("from{axis}..to{axis}"), format!("from{axis}"))
                 }
             };
@@ -471,14 +545,16 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             });
             ranges.push(range);
         }
-        self.line(2, &format!("let mut y = vec![{fill}; {}];", shape.iter().product::<usize>()));
+        self.line(2, &format!("let mut y = vec![{fill}; {}];", self.formulas.num(&product(shape))?));
         for (axis, r) in ranges.iter().enumerate() {
             self.line(2 + axis, &format!("for i{axis} in {r} {{"));
         }
-        self.line(2 + from.len(), &format!("y[{}] = x[{}];", index(&write, shape), index(&read, from)));
+        let texts = |all: &[Num]| all.iter().map(|n| self.formulas.num(n)).collect::<Result<Vec<_>, _>>();
+        self.line(2 + from.len(), &format!("y[{}] = x[{}];", index(&write, &texts(shape)?), index(&read, &texts(from)?)));
         (2..2 + from.len()).rev().for_each(|n| self.line(n, "}"));
-        self.line(2, &format!("Tensor::new(vec!{shape:?}, y)"));
+        self.line(2, &format!("Tensor::new(vec!{}, y)", self.formulas.list(shape)?));
         self.line(1, "};");
+        Ok(())
     }
 
     /// The cases of a part of a value.
@@ -494,16 +570,29 @@ fn form(ty: &Type) -> String {
 }
 
 /// A mistake here would give wrong numbers instead of an error.
-fn fits(id: &InstrRef, made: &[usize], shape: &[usize]) -> Result<(), Error> {
-    if made == shape { Ok(()) } else { Err(line(id.clone(), Error::Shape { made: made.to_vec(), expected: shape.to_vec() })) }
+fn fits(id: &InstrRef, made: &[Num], shape: &[Num]) -> Result<(), Error> {
+    let largest = |all: &[Num]| all.iter().map(Num::largest).collect();
+    if made == shape { Ok(()) } else { Err(line(id.clone(), Error::Shape { made: largest(made), expected: largest(shape) })) }
 }
 
 pub(crate) fn line(line: InstrRef, e: Error) -> Error {
     Error::Line { line, reason: e.into() }
 }
 
-fn lens(block: &[Range<usize>]) -> Vec<usize> {
-    block.iter().map(|r| r.len()).collect()
+fn lens(block: &[Span]) -> Vec<Num> {
+    block.iter().map(|[from, to]| to.less(from)).collect()
+}
+
+/// The number of cells of a shape.
+pub(crate) fn product(shape: &[Num]) -> Num {
+    let versions = (0..shape.first().map_or(1, |n| n.0.len())).map(|v| shape.iter().map(|n| n.0[v]).product());
+    Num(versions.collect())
+}
+
+/// The largest shape that a value can have.
+fn most(ty: &Type) -> Result<Vec<usize>, Error> {
+    let whole = || Ok(whole_shape(ty)?);
+    if ty.axes.iter().any(|a| a.size.bound().is_some()) { ty.axes.iter().map(|a| a.size.most()).collect::<Option<_>>().map_or_else(whole, Ok) } else { whole() }
 }
 
 pub(crate) fn strings<T>(cases: Cases<T>, text: impl Fn(&T) -> String) -> Cases<String> {
@@ -511,19 +600,19 @@ pub(crate) fn strings<T>(cases: Cases<T>, text: impl Fn(&T) -> String) -> Cases<
 }
 
 /// The place of a cell in row-major order: `(i0 * 3 + i1) * 4 + i2`.
-fn index(at: &[String], shape: &[usize]) -> String {
+fn index(at: &[String], shape: &[String]) -> String {
     let all = at.iter().zip(shape).enumerate();
-    all.fold(String::new(), |outer, (k, (i, n))| match (k, n) {
+    all.fold(String::new(), |outer, (k, (i, n))| match (k, &n[..]) {
         (0, _) => i.clone(),
-        (_, 1) => format!("{outer} + {i}"),
+        (_, "1") => format!("{outer} + {i}"),
         (1, _) => format!("{outer} * {n} + {i}"),
         _ => format!("({outer}) * {n} + {i}"),
     })
 }
 
 /// A Rust name for every value: `y.p` is `y_p`. If two values would get the same name, the later one gets a number.
-fn names<'a>(values: impl Iterator<Item = &'a ValueName>) -> HashMap<&'a ValueName, String> {
-    let mut used: HashSet<String> = TAKEN.split_whitespace().map(|s| s.to_string()).collect();
+fn names<'a>(values: impl Iterator<Item = &'a ValueName>, taken: Vec<String>) -> HashMap<&'a ValueName, String> {
+    let mut used: HashSet<String> = TAKEN.split_whitespace().map(|s| s.to_string()).chain(taken).collect();
     let mut names = HashMap::new();
     for v in values {
         let mut name: String = plain(v);
@@ -548,7 +637,7 @@ mod tests {
     #[test]
     fn values_get_different_names() {
         let values: Vec<ValueName> = ["y.p", "y_p", "W", "match", "d", "_", "2x", "가", "a@1.to1", "Some"].iter().map(|v| v.parse().unwrap()).collect();
-        let names = names(values.iter());
+        let names = names(values.iter(), vec![]);
         let got: Vec<_> = values.iter().map(|v| names[v].as_str()).collect();
         assert_eq!(got, ["y_p", "y_p_2", "W", "match_2", "d_2", "v_", "v2x", "v__2", "a_1_to1", "Some_2"]);
     }
@@ -556,9 +645,10 @@ mod tests {
     #[test]
     fn places_of_cells() {
         let i = |n| (0..n).map(|k| format!("i{k}")).collect::<Vec<_>>();
-        assert_eq!(index(&i(1), &[5]), "i0");
-        assert_eq!(index(&i(2), &[5, 1]), "i0 + i1");
-        assert_eq!(index(&i(3), &[2, 3, 4]), "(i0 * 3 + i1) * 4 + i2");
+        let n = |shape: &[usize]| shape.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(index(&i(1), &n(&[5])), "i0");
+        assert_eq!(index(&i(2), &n(&[5, 1])), "i0 + i1");
+        assert_eq!(index(&i(3), &n(&[2, 3, 4])), "(i0 * 3 + i1) * 4 + i2");
     }
 
     fn split(text: &str) -> Files {
@@ -583,6 +673,17 @@ program
         let e = sources(&split(text)).unwrap_err().to_string();
         assert!(e.starts_with("2 instructions cannot be built:\n  p0.prog: chip:h1: hop: not implemented; there are matmul, mul, add,"), "{e}");
         assert!(e.contains("\n  p0.prog: chip:h2: hop: not implemented"), "{e}");
+    }
+
+    #[test]
+    fn code_from_outside_needs_numbers() {
+        let text = |tok: &str| format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop hop x{{*}} → {{*}}\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:{tok}, h:2}} f64 ^\n  chip:h1: hop x[tok, h] → y : {{tok:{tok}, h:2}} f64 ^  after(chip:ld1)\n  return y\n");
+        let mut emitters = Emitters::standard();
+        let hop: moonlet::ops::OpDef = "hop x{*} → {*}".parse().unwrap();
+        emitters.add_fn(hop, |_| Ok("in0.clone()".to_string())).unwrap();
+        assert!(sources_with(&split(&text("3")), &emitters).unwrap().programs["p0"].contains("in0.clone()"));
+        let e = sources_with(&split(&text("..3")), &emitters).unwrap_err().to_string();
+        assert!(e.starts_with("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
     #[test]

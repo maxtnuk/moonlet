@@ -5,8 +5,9 @@ mod common;
 use common::*;
 use moonlet_device::{read_folder, Parts};
 use moonlet_runtime::{npy, Format, Tensor};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use test_case::test_case;
 
 const ONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
@@ -35,9 +36,39 @@ f(x : {tok, h} bf16, w : {h, o} bf16, y : {tok, o}):
   return convert(a, to=f32) * y
 ";
 
+/// Two axes with a bound. `tok` gets a second name.
+const TWO: &str = "dim tok: ..10, lat: ..7, h:4
+
+f(x : {tok, h}, y : {lat, h}, z : {lat, tok}):
+  s = x *[h] y + z
+  a = softmax(x *[h] rename(x, tok -> t), over=t)
+  return rename(rmsnorm(s, over=tok), tok -> t) *[t] a
+";
+
+/// A CPU pads a value, and gives every chip its piece.
+const MOVED: &str = "\
+topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+  element cpu[0] device
+  edge cpu[0] — chip[c]  pcie bw=64
+
+program prep on cpu[0]
+  cpu:ld1: load raw ← ext → raw : {tok:..10, h:4} f64 ^
+  cpu:e1: silu raw[tok, h] → s : {tok:..10, h:4} f64 ^  after(cpu:ld1)
+  cpu:pd1: pad s axis=tok ..10→×4 value=0 → x : {tok:..10▹×4{0}, h:4} f64 ^  after(cpu:e1)
+
+program train on chip[0..3]
+  pcie:mv1: move x from=prep → x : {tok:..10▹×4{0}/chip, h:4} f64  after(prep/cpu:pd1)
+  chip:e1: silu x[tok/chip, h] → y : {tok:..10▹×4{0}/chip, h:4} f64  after(pcie:mv1)
+  return y
+";
+
 /// Exit code, and what is written to standard error.
 fn moonlet(args: &[&str]) -> (i32, String) {
-    let o = Command::new(MOONLET).args(args).output().unwrap();
+    // nothing may be downloaded
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
+    let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work).env("CARGO_NET_OFFLINE", "true").output().unwrap();
     (o.status.code().unwrap(), String::from_utf8(o.stderr).unwrap())
 }
 
@@ -52,6 +83,29 @@ fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
         assert_eq!((code, err.as_str()), (0, ""));
     }
     dir
+}
+
+/// Builds the executables of `parts`. The compiler must have nothing to say.
+fn build(dir: &Path) {
+    let (code, err) = moonlet(&["build", s(&dir.join("parts")), "-o", s(&dir.join("built"))]);
+    assert_eq!((code, err.as_str()), (0, ""));
+}
+
+/// Runs the interpreter and the executables. The files that they write must be the same.
+fn runs(dir: &Path, inputs: &Path, name: &str) -> PathBuf {
+    let made = ["out", "built-out"].map(|out| dir.join(format!("{out}{name}")));
+    let built = dir.join("built");
+    for (to, more) in made.iter().zip([&[][..], &["--built", s(&built)]]) {
+        let (code, err) = moonlet(&[&["run", s(&dir.join("parts")), "--inputs", s(inputs), "--results", s(to)], more].concat());
+        assert_eq!((code, err.as_str()), (0, ""), "{name}: {more:?}");
+    }
+    let files = made.each_ref().map(|d| {
+        let mut all: Vec<_> = std::fs::read_dir(d).unwrap().map(|f| f.unwrap().path()).collect();
+        all.sort();
+        all.into_iter().map(|f| (f.file_name().unwrap().to_owned(), std::fs::read(&f).unwrap())).collect::<Vec<_>>()
+    });
+    assert!(files[0] == files[1], "{name}: an executable makes something else");
+    made.into_iter().next().unwrap()
 }
 
 /// Numbers that differ from cell to cell.
@@ -94,11 +148,10 @@ fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
 fn every_size(name: &str, topology: &str, lines: &str) {
     for (kind, model) in [("kept", KEPT), ("summed", SUMMED)] {
         let dir = parts(&format!("{name}-{kind}"), model, topology, lines);
+        build(&dir);
         for n in [1, 5, 8, 10] {
             let all: [(&str, &[usize]); 3] = [("x", &[n, 4]), ("w", &[4, 3]), ("y", &[n, 2])];
-            let (from, to) = (inputs(&dir, &format!("in{n}"), &all), dir.join(format!("out{n}")));
-            let (code, err) = moonlet(&["run", s(&dir.join("parts")), "--inputs", s(&from), "--results", s(&to)]);
-            assert_eq!((code, err.as_str()), (0, ""), "{kind}, {n}");
+            let to = runs(&dir, &inputs(&dir, &format!("in{n}"), &all), &n.to_string());
             let (shape, want) = expected(model, n);
             let made = npy::read(&to.join("f.npy"), &shape, &Format::f64()).unwrap();
             assert!(made.data().iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12), "{kind}, {n}: {made:?}\n{want:?}");
@@ -111,16 +164,16 @@ fn every_size(name: &str, topology: &str, lines: &str) {
 #[test_case("tok", FOUR, "  chip: tok\n"; "divided")]
 fn element_types(name: &str, topology: &str, lines: &str) {
     let dir = parts(&format!("types-{name}"), TYPES, topology, lines);
+    build(&dir);
     let round = |dtype: &str, n: usize, x: Vec<f64>| Format::standard(dtype).round(Tensor::new(vec![n, 3], x)).unwrap().data().to_vec();
     for n in [1, 5, 8, 10] {
-        let (from, to) = (dir.join(format!("in{n}")), dir.join(format!("out{n}")));
+        let from = dir.join(format!("in{n}"));
         std::fs::create_dir(&from).unwrap();
         let (x, w, y) = (cells(0, &[n, 4]), cells(1, &[4, 3]), cells(2, &[n, 3]));
         for (value, shape, x, dtype) in [("x", [n, 4], &x, "bf16"), ("w", [4, 3], &w, "bf16"), ("y", [n, 3], &y, "f32")] {
             npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), x.clone()), &Format::standard(dtype)).unwrap();
         }
-        let (code, err) = moonlet(&["run", s(&dir.join("parts")), "--inputs", s(&from), "--results", s(&to)]);
-        assert_eq!((code, err.as_str()), (0, ""), "{n}");
+        let to = runs(&dir, &from, &n.to_string());
         let product = round("bf16", n, product(&x, &w, 3));
         let a = round("bf16", n, product.into_iter().map(|v| v / (1.0 + (-v).exp())).collect());
         let want = round("f32", n, a.iter().zip(&y).map(|(a, y)| a * y).collect());
@@ -134,8 +187,80 @@ fn element_types(name: &str, topology: &str, lines: &str) {
 fn refused_before_the_start(x: usize, y: usize, why: &str) {
     let dir = parts(&format!("refused-{x}-{y}"), SUMMED, FOUR, "  chip: tok\n");
     let from = inputs(&dir, "in", &[("x", &[x, 4]), ("w", &[4, 3]), ("y", &[y, 2])]);
-    let (code, err) = moonlet(&["run", s(&dir.join("parts")), "--inputs", s(&from), "--results", s(&dir.join("out"))]);
-    assert!(code == 1 && err.contains(why) && err.lines().count() == 1 && !dir.join("out").exists(), "{err}");
+    build(&dir);
+    let (built, out) = (dir.join("built"), dir.join("out"));
+    let run = ["run", s(&dir.join("parts")), "--inputs", s(&from), "--results", s(&out)].map(|a| a.to_string());
+    let all: [Vec<String>; 2] = [run.to_vec(), [&run[..], &["--built".to_string(), s(&built).to_string()]].concat()];
+    for args in all {
+        let (code, err) = moonlet(&args.iter().map(|a| a.as_str()).collect::<Vec<_>>());
+        assert!(code == 1 && err.contains(why) && err.lines().count() == 1 && !out.exists(), "{err}");
+    }
+    // an executable that is started alone finds it before it meets the others
+    let alone = Command::new(built.join("p0")).args(["--device", "1", "--join", "127.0.0.1:1", "--inputs", s(&from), "--results", s(&out)]).output().unwrap();
+    let err = String::from_utf8(alone.stderr).unwrap();
+    assert!(alone.status.code() == Some(1) && err.starts_with("device 1: ") && err.contains(why) && !out.exists(), "{err}");
+}
+
+/// `lat` is divided, or nothing is.
+#[test_case("chips", FOUR, "  chip: lat\n"; "over chips")]
+#[test_case("whole", ONE, ""; "one device")]
+fn two_axes(name: &str, topology: &str, lines: &str) {
+    let dir = parts(&format!("two-{name}"), TWO, topology, lines);
+    build(&dir);
+    for (tok, lat) in [(1, 1), (10, 1), (1, 7), (4, 5), (3, 4), (10, 7)] {
+        let from = dir.join(format!("in-{tok}-{lat}"));
+        std::fs::create_dir(&from).unwrap();
+        for (k, (value, shape)) in [("x", [tok, 4]), ("y", [lat, 4]), ("z", [lat, tok])].into_iter().enumerate() {
+            npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), cells(k, &shape)), &Format::standard("f32")).unwrap();
+        }
+        runs(&dir, &from, &format!("-{tok}-{lat}"));
+    }
+}
+
+/// The sender works out the piece of every receiver.
+#[test]
+fn a_piece_for_every_receiver() {
+    let dir = folder("bounds-moved");
+    split(&dir, MOVED);
+    build(&dir);
+    for n in 1..=10 {
+        let from = dir.join(format!("in{n}"));
+        std::fs::create_dir_all(from.join("prep")).unwrap();
+        let x = Tensor::new(vec![n, 4], cells(0, &[n, 4]));
+        npy::write(&from.join("prep/raw.npy"), &x, &Format::f64()).unwrap();
+        let y = npy::read(&runs(&dir, &from, &n.to_string()).join("y.npy"), &[n.next_multiple_of(4), 4], &Format::f64()).unwrap();
+        let silu = |v: f64| v / (1.0 + (-v).exp());
+        let want: Vec<f64> = x.data().iter().map(|v| silu(silu(*v))).collect();
+        assert_eq!(y.data()[..4 * n], want, "{n}");
+        assert!(y.data()[4 * n..].iter().all(|v| *v == 0.0), "{n}");
+    }
+}
+
+/// Executables and the interpreter find the same sizes, so they meet. With other inputs they do not.
+#[test]
+fn executables_meet_interpreted_devices() {
+    let dir = parts("meet", KEPT, FOUR, "  chip: tok\n");
+    build(&dir);
+    let from = [5, 6].map(|n| inputs(&dir, &format!("in{n}"), &[("x", &[n, 4]), ("w", &[4, 3])]));
+    let device = |k: usize, at: &str, from: &Path, out: &Path| {
+        let executable = k.is_multiple_of(2);
+        let mut c = Command::new(if executable { dir.join("built/p0") } else { MOONLET.into() });
+        c.args(if executable { vec![] } else { vec!["run".to_string(), s(&dir.join("parts")).to_string()] });
+        c.args(["--device", &k.to_string(), "--join", at, "--timeout", "5", "--inputs", s(from), "--results", s(out)]);
+        c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+    };
+    for (other, meets) in [(0, true), (1, false)] {
+        let out = dir.join(format!("out{other}"));
+        let mut host = device(0, "127.0.0.1:0", &from[0], &out);
+        let mut line = String::new();
+        BufReader::new(host.stdout.take().unwrap()).read_line(&mut line).unwrap();
+        let at = line.trim().strip_prefix("device 0 listens at ").unwrap();
+        let others: Vec<_> = (1..4).map(|k| device(k, at, &from[if k == 3 { other } else { 0 }], &out)).collect();
+        let all: Vec<_> = std::iter::once(host).chain(others).map(|c| c.wait_with_output().unwrap()).collect();
+        let said: String = all.iter().map(|o| String::from_utf8_lossy(&o.stderr).into_owned()).collect();
+        assert_eq!(all.iter().all(|o| o.status.success()), meets, "{said}");
+        assert_eq!(said.contains("runs a program of another system"), !meets, "{said}");
+    }
 }
 
 /// Commands that need a number say so.
@@ -144,9 +269,8 @@ fn not_yet() {
     let dir = parts("not-yet", KEPT, FOUR, "  chip: tok\n");
     let system = dir.join("f.system.moonlet");
     let all = [
-        vec!["build", s(&dir.join("parts")), "-o", s(&dir.join("built"))].into_iter().map(|a| a.to_string()).collect::<Vec<_>>(),
-        ["compare", s(&system), s(&system), "--random", "1"].map(|a| a.to_string()).into(),
-        ["time", s(&system), "--random", "1"].map(|a| a.to_string()).into(),
+        vec!["compare", s(&system), s(&system), "--random", "1"],
+        vec!["time", s(&system), "--random", "1"],
     ];
     for args in all {
         let o = Command::new(MOONLET).args(&args).output().unwrap();
