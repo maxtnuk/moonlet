@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (236, 78));
+    assert_eq!((RUNS.len(), matching(true).count()), (236, 83));
 }
 
 /// The system is the one of the run, or the one given.
@@ -106,7 +106,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("numbers/the other way round", "different: rank 0 1, torch_runs.py:"; "a difference the other way round is one for sure")]
 #[test_case("attention/repeat", "matmul of q and k, but the system does this along other axes"; "repeated in another order")]
 #[test_case("attention/sdpa with its own scale", "scale by=0.5773502691896258 of p_dot, which the system does not compute"; "a scale that the system does not have")]
-#[test_case("chains/twice as much", "scale of b_mul by=0.6, and by=0.3 in the system"; "a wrong factor before a softmax")]
+#[test_case("chains/twice as much", "softmax of c_mul_2, which the system does not compute"; "a wrong factor before a softmax")]
 #[test_case("chains/no factor", "softmax of b_mul, which the system does not compute"; "no factor before a softmax")]
 #[test_case("chains/the factor over all", "sub · 0.7 - 1.4, and sub · 0.7 - 2.0 in the system"; "a wrong number before an exchange")]
 #[test_case("chains/a number less after", "the result is mul, and f in the system"; "a number that does not come after the exchange")]
@@ -125,8 +125,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("last/the one before", "matmul of x and w, which the system does not compute"; "another entry")]
 #[test_case("last/after the product", "unclear: rank 0 1, torch_runs.py:"; "an entry that is taken later")]
 #[test_case("scaled/by the square root of t", "scale of p_dot by=0.5, and by=0.5773502691896258 in the system"; "another number")]
-#[test_case("scaled/before the product", "unclear: rank 0 1, torch_runs.py:"; "a factor in another place")]
-#[test_case("numbers/the other way round", "sub of y_div and y_mul, but the system has them the other way round"; "a difference the other way round")]
+#[test_case("numbers/the other way round", "the result is add, and f in the system"; "a difference the other way round")]
 #[test_case("extremes/the smaller one", "clamp_min of e by=0, which the system does not compute (torch_runs.py:"; "the smaller one for the larger one")]
 #[test_case("extremes/another bound", "clamp_max of b by=0.5, and the system has by=1 (torch_runs.py:"; "another bound")]
 #[test_case("extremes/upper bound first", "clamp_max of a by=1, which the system does not compute (torch_runs.py:"; "bounds in another order")]

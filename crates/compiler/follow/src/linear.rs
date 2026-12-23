@@ -9,11 +9,15 @@
 //! b = -a              x · -0.25 + 0, a value of the system
 //! y = silu(a)         a mistake for sure: nothing can still change what silu got
 //! ```
+//!
+//! A factor of an operand is one of the product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`, and the same for `matmul`. So both the values of the system
+//! and those of a run are written with the numbers taken out, and it does not matter where a program has them.
 
 use crate::compute::{is_whole, Lost};
 use crate::ir::{Moves, Program};
 use crate::number::{compared, Compared};
 use crate::piece::Piece;
+use crate::point::is_read;
 use moonlet_same::{Expr, Id};
 use std::collections::HashMap;
 
@@ -47,6 +51,21 @@ impl Linear {
         let (by, plus) = (self.by + other.by, self.plus + other.plus);
         let most = (self.most.0.max(other.most.0).max(by.abs()), self.most.1.max(other.most.1).max(plus.abs()));
         Linear { by, plus, most, rounds: self.rounds + other.rounds + 1, wild: self.wild || other.wild }.checked()
+    }
+
+    /// The product of both, if nothing is added in either.
+    pub(crate) fn times(self, other: Linear) -> Linear {
+        Linear { by: self.by * other.by, plus: 0.0, most: (self.most.0 * other.most.0, 0.0), rounds: self.rounds + other.rounds, wild: self.wild || other.wild }.checked()
+    }
+
+    /// What `other` has to be multiplied by for this, if nothing is added in either.
+    pub(crate) fn over(self, other: Linear) -> Linear {
+        self.times(Linear { wild: other.wild, rounds: other.rounds, ..Linear::X.scaled(1.0 / other.by) })
+    }
+
+    /// Whether this can be taken out of a product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`.
+    pub(crate) fn is_factor(&self) -> bool {
+        self.plus == 0.0 && self.by != 0.0
     }
 
     fn of(&self, name: &str) -> String {
@@ -84,17 +103,38 @@ impl Linear {
     }
 }
 
+/// Whether a number can be taken out of an operation in this type without another result. In `f16` a product can be too large without it.
+pub(crate) fn moves(elem: &str) -> bool {
+    matches!(elem, "f32" | "f64" | "bf16")
+}
+
+/// How many operands of an operation can each have a factor that is then one of the result.
+fn factors(op: &str) -> usize {
+    match op {
+        "mul" | "matmul" | "div" => 2,
+        "rename" | "flatten" | "unflatten" | "select" | "rotate_half" | "lookup" | "sum" => 1,
+        _ => 0,
+    }
+}
+
+/// An expression without the factors of its operands: the operation, which result, its attributes, the type, and what the operands start at.
+type Product<'a> = (&'a str, usize, &'a [String], &'a str, Vec<Id>);
+
 /// What every expression of a system is, but for numbers.
 pub(crate) struct Chains {
-    /// The value at the start, and the numbers since.
+    /// The value at the start, and the numbers since. `(x · 2) ⊙ w` starts at `x ⊙ w`, or if the system does not have that, at the first
+    /// expression that is the same with another number.
     from: Vec<(Id, Linear)>,
+    /// For each start, what begins there.
+    with: HashMap<Id, Vec<Id>>,
     /// The same for two expressions that are equal without any number in them, with the names of axes left out: `(x · 2) ⊙ w` and `(x ⊙ w) · 2`.
     bare: Vec<usize>,
 }
 
 impl Chains {
     pub(crate) fn of(all: &[Expr]) -> Chains {
-        let mut chains = Chains { from: vec![], bare: vec![] };
+        let mut chains = Chains { from: vec![], with: HashMap::new(), bare: vec![] };
+        let mut products: HashMap<Product, (Id, Linear)> = HashMap::new();
         let mut known: HashMap<(String, usize, Vec<usize>), usize> = HashMap::new();
         for (id, e) in all.iter().enumerate() {
             let number = || e.attrs.first().and_then(|a| a.strip_prefix("by=")?.parse::<f64>().ok());
@@ -104,8 +144,24 @@ impl Chains {
                 ("offset", Some(n)) => (from(0).0, from(0).1.offset(n)),
                 ("add", _) if from(0).0 == from(1).0 => (from(0).0, from(0).1.and(from(1).1)),
                 ("sub", _) if from(0).0 == from(1).0 => (from(0).0, from(0).1.and(from(1).1.scaled(-1.0))),
+                (op, _) if moves(&e.elem) && (0..factors(op)).all(|k| from(k).1.is_factor()) && factors(op) > 0 => {
+                    let mut starts: Vec<Id> = (0..e.reads.len()).map(|k| if k < factors(op) { from(k).0 } else { e.reads[k] }).collect();
+                    if op != "div" && factors(op) == 2 {
+                        starts.sort_unstable();
+                    }
+                    let all = match (op, factors(op)) {
+                        ("div", _) => from(0).1.over(from(1).1),
+                        (_, 1) => from(0).1,
+                        _ => from(0).1.times(from(1).1),
+                    };
+                    let (first, own) = *products.entry((op, e.result, &e.attrs, &e.elem, starts)).or_insert((id, all));
+                    // in a small type it is seen where a number rounded
+                    let exact = e.elem != "bf16" || all.rounds + own.rounds == 0;
+                    (first, if exact && all.compared(&e.elem, &own) == Compared::Same { Linear::X } else { all.over(own) })
+                }
                 _ => (id, Linear::X),
             });
+            chains.with.entry(chains.from[id].0).or_default().push(id);
             let mut reads: Vec<usize> = e.reads.iter().map(|r| chains.bare[*r]).collect();
             chains.bare.push(if matches!(e.op.as_str(), "scale" | "offset" | "rename" | "flatten" | "unflatten") {
                 reads[0]
@@ -140,7 +196,7 @@ impl Chains {
 
     /// All expressions that are this value with other numbers.
     pub(crate) fn with(&self, id: Id) -> impl Iterator<Item = (Id, Linear)> + '_ {
-        self.from.iter().enumerate().filter(move |(_, (from, _))| *from == id).map(|(k, (_, l))| (k, *l))
+        self.with.get(&id).into_iter().flatten().map(|k| (*k, self.from[*k].1))
     }
 }
 
@@ -164,6 +220,17 @@ pub(crate) enum Reader<'a> {
     Result(Id),
 }
 
+/// Whether an operation can make the same of `x · a` and of `x · b`.
+pub(crate) fn undone(reader: Reader, elem: &str, a: &Linear, b: &Linear) -> bool {
+    match reader {
+        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2
+        Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
+        Reader::Line("exp" | "cos" | "sin") => compared(elem, a.by.abs(), b.by.abs()) != Compared::Different,
+        Reader::Line("sqrt") if a.by / b.by > 0.0 => a.compared(elem, &b.scaled(a.by / b.by)) != Compared::Different,
+        _ => a.compared(elem, b) != Compared::Different,
+    }
+}
+
 impl Numbers {
     /// What it is, and whether that is a mistake for sure.
     pub(crate) fn lost(&self, program: &Program, reader: Reader) -> Lost {
@@ -176,19 +243,14 @@ impl Numbers {
             Reader::Result(id) => vec![id],
         };
         let pairs: Vec<(Linear, Linear)> = self.all.iter().flat_map(|(p, l)| there.iter().map(|of| chains.from(*of)).filter(|(from, _)| *from == p.of).map(|(_, own)| (*l, own))).collect();
-        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2
-        let undone = |a: &Linear, b: &Linear| match reader {
-            Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(&self.elem, b) != Compared::Different,
-            Reader::Line("exp" | "cos" | "sin") => compared(&self.elem, a.by.abs(), b.by.abs()) != Compared::Different,
-            Reader::Line("sqrt") if a.by / b.by > 0.0 => a.compared(&self.elem, &b.scaled(a.by / b.by)) != Compared::Different,
-            _ => a.compared(&self.elem, b) != Compared::Different,
-        };
         let known = match reader {
             // nothing comes after it, so that it is another formula is enough
             Reader::Result(id) if pairs.is_empty() => !program.has_numbers && self.all.iter().all(|(p, _)| !chains.alike(p.of, id)),
             _ => !pairs.is_empty(),
         };
-        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !undone(a, b));
+        // the system can have it in a way that is not found here
+        let equal = || self.all.iter().any(|(p, l)| is_read(program, reader, &there, p.of, l));
+        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !undone(reader, &self.elem, a, b)) && !equal();
         // the other numbers for this value, to say what could be meant
         let any = |l: &Linear| *l != Linear::X;
         let own = pairs.iter().map(|x| x.1).find(any).or_else(|| self.all.iter().find_map(|(p, _)| chains.with(p.of).map(|x| x.1).find(any)));
@@ -239,7 +301,8 @@ mod tests {
         let all = [e("input", "", &[]), e("input", "", &[]), e("scale", "2", &[0]), e("mul", "", &[2, 1]), e("mul", "", &[1, 0]), e("scale", "2", &[4]), e("offset", "1", &[5]), e("mul", "", &[0, 0]), e("sub", "", &[2, 0])];
         let c = Chains::of(&all);
         assert!(c.alike(3, 4) && c.alike(3, 6) && !c.alike(0, 1) && !c.alike(3, 7) && c.read_alike(&[2, 1], &[1, 0]) && !c.read_alike(&[0, 0], &[1, 0]));
-        assert_eq!((c.from(6).0, c.from(6).1.by, c.from(6).1.plus), (4, 2.0, 1.0));
+        assert_eq!((c.from(6).0, c.from(6).1.by, c.from(6).1.plus), (3, 1.0, 1.0));
+        assert_eq!((c.from(3).0, c.from(4).0, c.from(4).1.by), (3, 3, 0.5));
         assert_eq!((c.from(8).0, c.from(8).1.by), (0, 1.0));
         assert_eq!(c.with(0).map(|x| x.0).collect::<Vec<_>>(), [0, 2, 8]);
     }
@@ -261,8 +324,8 @@ program
 
     /// `(x · 0.5) ⊙ w` in other ways. The system has the last one also as a value, but not as its result.
     #[test_case("aten::mul(self=%0, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "as the system does it")]
-    #[test_case("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "unclear"; "the factor last")]
-    #[test_case("aten::mul(self=%1, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%0) -> %3:float32[6]&3 @ f.py:1\n" => "unclear"; "the factor with w")]
+    #[test_case("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "the factor last")]
+    #[test_case("aten::mul(self=%1, other=0.5) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%0) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "the factor with w")]
     #[test_case("aten::mul(self=%0, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "without w")]
     #[test_case("aten::silu(self=%0) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "another formula")]
     #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "a tensor with one number")]
@@ -276,11 +339,17 @@ program
     }
 
     /// The system has only `(x · 0.5) ⊙ w`, and the run does the product first.
-    #[test]
-    fn a_product_that_the_system_has_with_a_number() {
+    #[test_case("f32", "0.5", "0.5" => "matches"; "the same number")]
+    #[test_case("f32", "0.5", "0.6" => "different"; "another number")]
+    #[test_case("f32", "0.1", "0.1" => "matches"; "a number that rounds")]
+    #[test_case("bf16", "0.5", "0.5" => "matches"; "a power of two in a small type")]
+    #[test_case("bf16", "0.1", "0.1" => "unclear"; "a number that rounds in a small type")]
+    #[test_case("f16", "0.5", "0.5" => "unclear"; "a type in which the product can be too large")]
+    fn a_product_that_the_system_has_with_a_number(elem: &str, by: &str, own: &str) -> &'static str {
         let (before, rest) = SYSTEM.split_once("  chip:e3").unwrap();
         let system = format!("{before}{}", &rest[rest.find("  return").unwrap()..]);
-        assert_eq!(said(&system, &["0"], "aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n"), "unclear");
+        let run = format!("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other={own}) -> %3:float32[6]&3 @ f.py:1\n");
+        said_in(elem, &system.replace("0.5", by).replace("f32", elem), &["0"], &run)
     }
 
     /// The system has `sqrt(x + 0.25) ⊙ w`. A factor of all that a root reads can be taken out behind it.
@@ -307,11 +376,75 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
         assert_eq!(said(system, &["0", "1"], run), "unclear");
     }
 
+    /// The system has `a · x + b · w` of these numbers, and the run another way to write a sum.
+    #[test_case("2", "2", "add(self=%0, other=%1, alpha=1)", "2" => "matches"; "a factor of both")]
+    #[test_case("2", "-2", "sub(self=%0, other=%1, alpha=1)", "2" => "matches"; "a difference")]
+    #[test_case("-2", "2", "sub(self=%0, other=%1, alpha=1)", "-2" => "matches"; "the other way round")]
+    #[test_case("2", "-2", "sub(self=%1, other=%0, alpha=1)", "-2" => "matches"; "both")]
+    #[test_case("2", "2", "sub(self=%0, other=%1, alpha=1)", "2" => "different"; "another sign")]
+    #[test_case("2", "3", "add(self=%0, other=%1, alpha=1)", "2" => "different"; "a factor of one of them")]
+    #[test_case("2", "2", "add(self=%0, other=%1, alpha=1)", "3" => "different"; "another factor")]
+    fn sums(a: &str, b: &str, sum: &str, by: &str) -> &'static str {
+        let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
+        let system = format!("{head}  chip:e1: scale x[t] by={a} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: scale w[t] by={b} → b : {{t:6}} f32  after(chip:ld2)
+  chip:e3: add a[t], b[t] → c : {{t:6}} f32  after(chip:e1, chip:e2)\n  return c\n");
+        said(&system, &["0"], &format!("aten::{sum} -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other={by}) -> %3:float32[6]&3 @ f.py:1\n"))
+    }
+
+    /// The system has a value twice, with the numbers in other places, and returns the first one.
+    #[test_case("f32", "scale x[t] by=0.1", "scale c[t] by=0.1", "aten::mul(self=%2, other=0.1)" => "matches"; "a factor")]
+    #[test_case("bf16", "scale x[t] by=0.1", "scale c[t] by=0.1", "aten::mul(self=%2, other=0.1)" => "unclear"; "a factor that rounds")]
+    #[test_case("f32", "scale x[t] by=0.1", "scale c[t] by=0.2", "aten::mul(self=%2, other=0.2)" => "different"; "another factor")]
+    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::add(self=%2, other=1, alpha=1)" => "unclear"; "something added, which is no factor")]
+    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::mul(self=%2, other=1)" => "unclear"; "without what is added")]
+    fn values_that_the_system_has_twice(elem: &str, first: &str, last: &str, run: &str) -> &'static str {
+        let system = SYSTEM.replace("scale x[t] by=0.5", first).replace("scale c[t] by=0.5", last).replace("f32", elem);
+        said_in(elem, &system, &["0"], &format!("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\n{run} -> %3:float32[6]&3 @ f.py:1\n"))
+    }
+
+    /// The system has `(x · 0.1) ⊙ w` and `x ⊙ (w · 0.1)`, returns the first one, and the run computes the other one.
+    #[test_case("f32" => "matches"; "the same")]
+    #[test_case("bf16" => "unclear"; "other digits in a small type")]
+    fn a_factor_of_either_operand(elem: &str) -> &'static str {
+        let system = SYSTEM.replace("scale x[t] by=0.5", "scale x[t] by=0.1").replace("mul x[t], w[t]", "scale w[t] by=0.1").replace("scale c[t] by=0.5", "mul x[t], c[t]").replace("f32", elem);
+        said_in(elem, &system, &["0"], "aten::mul(self=%1, other=0.1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%0, other=%2) -> %3:float32[6]&3 @ f.py:1\n")
+    }
+
+    /// The system reads x + w in one softmax, and x · 0.5 + w · 0.5 in another one, which is also (x + w) · 0.5.
+    #[test]
+    fn a_sum_with_a_factor_that_another_line_has() {
+        let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
+        let system = format!("{head}  chip:e1: add x[t], w[t] → a : {{t:6}} f32  after(chip:ld1, chip:ld2)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)
+  chip:e3: scale x[t] by=0.5 → c : {{t:6}} f32  after(chip:ld1)\n  chip:e4: scale w[t] by=0.5 → d : {{t:6}} f32  after(chip:ld2)\n  chip:e5: add c[t], d[t] → e : {{t:6}} f32  after(chip:e3, chip:e4)
+  chip:e6: softmax e[t] over=t → f : {{t:6}} f32  after(chip:e5)\n  chip:e7: mul b[t], f[t] → g : {{t:6}} f32  after(chip:e2, chip:e6)\n  return g\n");
+        let run = "aten::add(self=%0, other=%1, alpha=1) -> %2:float32[6]&2 @ f.py:1\naten::softmax(self=%2, dim=0) -> %4:float32[6]&4 @ f.py:1\naten::mul(self=%2, other=0.5) -> %5:float32[6]&5 @ f.py:1
+aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, other=%6) -> %3:float32[6]&3 @ f.py:1\n";
+        assert_eq!(said(&system, &["0"], run), "unclear");
+    }
+
+    /// softmax(x + 1) is softmax(x), and that of 2 · x is not.
+    #[test_case("offset x[t] by=1" => "unclear"; "something added")]
+    #[test_case("scale x[t] by=2" => "different"; "a factor")]
+    fn what_a_softmax_does_not_see(line: &str) -> &'static str {
+        let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
+        let system = format!("{head}  chip:e1: {line} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)\n  return b\n");
+        said(&system, &["0"], "aten::softmax(self=%0, dim=0) -> %3:float32[6]&3 @ f.py:1\n")
+    }
+
     fn said(system: &str, starts: &[&str], run: &str) -> &'static str {
+        said_in("f32", system, starts, run)
+    }
+
+    fn said_in(elem: &str, system: &str, starts: &[&str], run: &str) -> &'static str {
         let n = starts.len();
         let logs: Vec<_> = starts.iter().enumerate().map(|(r, k)| {
             let inputs = if n == 1 { "input x %0:float32[6]&0\ninput w %1:float32[6]&1\n".into() } else { format!("input x %0:float32[6,1]&0 at [0,{k}]\ninput w %1:float32[1]&1 at [{k}]\n") };
-            (format!("r{r}"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {n}\n{inputs}{run}result %3 @ f.py:2\nfinished\n"))
+            let dtype = match elem {
+                "bf16" => "bfloat16",
+                "f16" => "float16",
+                _ => "float32",
+            };
+            (format!("r{r}"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {n}\n{inputs}{run}result %3 @ f.py:2\nfinished\n").replace("float32", dtype))
         }).collect();
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",

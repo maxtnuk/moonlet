@@ -7,7 +7,7 @@
 
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
-use crate::linear::{Linear, Numbers, Reader};
+use crate::linear::{moves, undone, Linear, Numbers, Reader};
 use crate::made::Cells;
 use crate::norm;
 use crate::number::{compared, Compared};
@@ -154,6 +154,14 @@ impl Computer<'_> {
         {
             return vec![Made::Step(step)];
         }
+        if let ([out], [Err(_)]) = (outs, &values[..])
+            && let Some(all) = self.factors(out)
+        {
+            return vec![match self.numbered(all.clone(), out) {
+                Ok(found) => Made::Value(Ok(self.program.alike(found))),
+                Err(_) => Made::Step(Step::Numbers(Numbers { all, elem: elem(&out.dtype).into(), place: self.call.place.clone() })),
+            }];
+        }
         if let ([out], [Err(why)]) = (outs, &values[..])
             && (!why.sure || why.way)
             && let Some(other) = self.other(out, why)
@@ -168,7 +176,17 @@ impl Computer<'_> {
         outs.iter().zip(found).map(|(t, found)| {
             let mut pieces = found?;
             pieces.retain(|p| p.shape() == t.shape);
-            if pieces.is_empty() { Err(self.unknown(&format!(" to the shape {:?}", t.shape))) } else { Ok(self.program.alike(pieces)) }
+            if pieces.is_empty() {
+                return Err(self.unknown(&format!(" to the shape {:?}", t.shape)));
+            }
+            // the system can have it twice, as (x · 2) ⊙ w and as (x ⊙ w) · 2
+            if moves(elem(&t.dtype)) {
+                let more = self.numbered(self.chains(&pieces), t).unwrap_or_default();
+                pieces.extend(more);
+            }
+            let mut all = vec![];
+            self.program.alike(pieces).into_iter().for_each(|p| if !all.contains(&p) { all.push(p) });
+            Ok(all)
         }).collect()
     }
 
@@ -436,6 +454,64 @@ impl Computer<'_> {
         all = all.into_iter().map(|(p, l)| made(l).map(|l| (p, l))).collect::<Option<_>>()?;
         // a part of a sum can have a factor, and nothing that is added
         all.iter().all(|(p, l)| p.sums.is_empty() || l.plus == 0.0).then_some(all)
+    }
+
+    /// The result, if it is a value of the system with other numbers because of those of the operands: `(q · 0.5) @ k` for `(q @ k) · 0.5`,
+    /// `x · 2 + y · 2` for `(x + y) · 2`, and `x - y · -1` for `x + y`.
+    fn factors(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        let elem = elem(&out.dtype);
+        let last = |t: &Tensor| ('a'..='z').take(out.shape.len()).skip(out.shape.len().saturating_sub(t.shape.len())).collect::<String>();
+        let plain = |a: &str, n: Arg| *self.call.arg(a) == n;
+        let op = self.op().trim_end_matches('_');
+        let ((a, b), letters) = match op {
+            "mul" => (("self", "other"), None),
+            "div" if plain("rounding_mode", Arg::None) => (("self", "other"), None),
+            "add" | "sub" if plain("alpha", Arg::Number(1.0)) => (("self", "other"), None),
+            "mm" => (("self", "mat2"), Some(["ik", "kj", "ij"])),
+            "bmm" => (("self", "mat2"), Some(["bik", "bkj", "bij"])),
+            "mv" => (("self", "vec"), Some(["ik", "k", "i"])),
+            "dot" => (("self", "tensor"), Some(["k", "k", ""])),
+            _ => return None,
+        };
+        let (a, b) = (self.call.arg(a).tensor()?, self.call.arg(b).tensor()?);
+        if !moves(elem) || a.dtype != out.dtype || b.dtype != out.dtype {
+            return None;
+        }
+        let own = [last(a), last(b), last(out)];
+        let letters = letters.unwrap_or([&own[0], &own[1], &own[2]]);
+        // each value of the system that this is with a factor
+        let all = |t: &Tensor| Some(self.chain(t)?.into_iter().filter(|(_, l)| l.is_factor()).flat_map(|(p, l)| {
+            let with = self.program.chains.with(p.of).filter(|(of, own)| own.is_factor() && self.program.whole.all()[*of].elem == elem);
+            with.map(|(of, own)| (Piece { of, ..p.clone() }, l.over(own))).collect::<Vec<_>>()
+        }).collect::<Vec<_>>());
+        let (left, right) = (all(a)?, all(b)?);
+        let mut found: Vec<(Piece, Linear)> = vec![];
+        for (a, l) in &left {
+            for (b, r) in &right {
+                let same = |r: Linear| l.compared(elem, &r) == Compared::Same;
+                let minus = r.scaled(-1.0);
+                // the operation of the system, its operands, and the factor that is left
+                let ways = match op {
+                    "div" => vec![("div", a, b, l.over(*r))],
+                    "add" | "sub" => {
+                        let (plus, minus) = if op == "add" { (*r, minus) } else { (minus, *r) };
+                        [("add", a, b, *l, same(plus)), ("sub", a, b, *l, same(minus)), ("sub", b, a, plus, same(minus))].into_iter().filter(|w| w.4).map(|w| (w.0, w.1, w.2, w.3)).collect()
+                    }
+                    "mul" => vec![("mul", a, b, l.times(*r))],
+                    _ => vec![("matmul", a, b, l.times(*r))],
+                };
+                for (name, x, y, left) in ways {
+                    let letters = if std::ptr::eq(x, a) { letters } else { [letters[1], letters[0], letters[2]] };
+                    let pieces = self.pairs(name, std::slice::from_ref(x), std::slice::from_ref(y), letters, out).unwrap_or_default();
+                    for (p, own) in self.chains(&pieces) {
+                        if p.shape() == out.shape && own.is_factor() && !found.iter().any(|(q, _)| *q == p) {
+                            found.push((p, left.times(own)));
+                        }
+                    }
+                }
+            }
+        }
+        (!found.is_empty()).then_some(found)
     }
 
     /// The values of the system that have these numbers.
@@ -767,7 +843,10 @@ impl Computer<'_> {
         let numbers = |e: &Expr| {
             let same = matches!(name, "mul" | "matmul" | "add" | "sub" | "div");
             let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));
-            fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && (same || chains.from(e.reads[0]).0 != chains.from(own[0]).0)
+            fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && {
+                let ((x, l), (y, m)) = (chains.from(e.reads[0]), chains.from(own[0]));
+                same || x != y || undone(Reader::Line(name), &all[own[0]].elem, &m, &l)
+            }
         };
         // a rotation can be written with the halves of a value, or with complex numbers
         let turned = |p: &&Piece| rotate::rotates(self, p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
