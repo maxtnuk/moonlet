@@ -37,12 +37,14 @@
 mod collective;
 mod def;
 mod instruction;
+mod regroup;
 mod rules;
 mod standard;
 mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
 pub use instruction::{AttrKind, Collective, Computation, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
+pub use regroup::{runs, NoRun};
 pub(crate) use def::{Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
 
@@ -86,6 +88,10 @@ pub enum Attr {
     Resize { from: usize, to: usize },
     /// `tok→t`, optionally with a condition that limits the range of the new axis. Only in `rename`.
     Renaming { from: Name, to: Name, range: Option<Range> },
+    /// `hidden→head:4,hd:2`: an axis and those that it is taken apart into, the one that counts most first. Only in `unflatten`.
+    Unflatten { from: Name, to: Vec<(Name, usize)> },
+    /// `head,hd→hidden`, the axis that counts most first. Only in `flatten`.
+    Flatten { from: Vec<Name>, to: Name },
     /// `group=chip`, or a stage `group=chip[{0 1}{2 3}]`.
     Group(ReduceGroup),
     /// `order=[0 1]`: device numbers within the group, one per piece.

@@ -200,6 +200,8 @@ fn primary(i: &mut In) -> Res<Expr> {
     match peek(opt(raw)).parse_next(i)? {
         Some("repeat") => return repeat(i, at),
         Some("rename") => return rename(i, at),
+        Some("unflatten") => return unflatten(i, at),
+        Some("flatten") => return flatten(i, at),
         Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
         _ => {}
     }
@@ -321,6 +323,49 @@ fn rename(i: &mut In, at: usize) -> Res<Expr> {
     }
     need("}").parse_next(i)?;
     Ok(node(at, ExprKind::Rename { value, from, to, only }))
+}
+
+/// The value of `unflatten` or `flatten`, and whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
+fn regrouped(i: &mut In) -> Res<(Box<Expr>, &'static str)> {
+    if yes(i, "(")? {
+        let value = Box::new(value("a value").parse_next(i)?);
+        need(",").parse_next(i)?;
+        return Ok((value, ")"));
+    }
+    let x = cut_err(ident).context(Why::Want("(")).parse_next(i)?;
+    need("{").parse_next(i)?;
+    Ok((Box::new(Expr { pos: x.pos, kind: ExprKind::Path(vec![x]) }), "}"))
+}
+
+fn unflatten(i: &mut In, at: usize) -> Res<Expr> {
+    word("unflatten").parse_next(i)?;
+    let (value, end) = regrouped(i)?;
+    let from = name("an axis").parse_next(i)?;
+    arrow(i)?;
+    let mut to = vec![];
+    loop {
+        let axis = name("the name of a new axis").parse_next(i)?;
+        let size = if yes(i, ":")? { Some(size(i)?) } else { None };
+        to.push(AxisSize { axis, size });
+        if !yes(i, ",")? {
+            break;
+        }
+    }
+    need(end).parse_next(i)?;
+    Ok(node(at, ExprKind::Unflatten { value, from, to }))
+}
+
+fn flatten(i: &mut In, at: usize) -> Res<Expr> {
+    word("flatten").parse_next(i)?;
+    let (value, end) = regrouped(i)?;
+    let mut from = vec![name("an axis").parse_next(i)?];
+    while yes(i, ",")? {
+        from.push(name("an axis").parse_next(i)?);
+    }
+    arrow(i)?;
+    let to = name("the name of the new axis").parse_next(i)?;
+    need(end).parse_next(i)?;
+    Ok(node(at, ExprKind::Flatten { value, from, to }))
 }
 
 fn bound(i: &mut In) -> Res<Bound> {

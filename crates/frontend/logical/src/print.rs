@@ -191,6 +191,8 @@ impl Display for Expr {
                 let all: Vec<_> = args.iter().map(|a| a.to_string()).chain(named.iter().map(|n| n.to_string())).collect();
                 write!(f, "{function}({})", all.join(", "))
             }
+            ExprKind::Unflatten { value, from, to } => write!(f, "unflatten({value}, {from} -> {})", join(to, ", ")),
+            ExprKind::Flatten { value, from, to } => write!(f, "flatten({value}, {} -> {to})", join(from, ", ")),
             ExprKind::Rename { value, from, to, only } => {
                 let same = only.same.iter().map(|d| format!("same {d}({from}, {to})"));
                 let all: Vec<_> = same.chain(only.until.iter().map(|b| format!("{to} <= {b}"))).collect();

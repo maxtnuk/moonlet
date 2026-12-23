@@ -200,6 +200,10 @@ pub enum AttrKind {
     Resize,
     /// Only in `rename`.
     Renaming,
+    /// Only in `unflatten`.
+    Unflatten,
+    /// Only in `flatten`.
+    Flatten,
     /// A whole level: `group=chip`.
     Level,
     /// A level, or a stage within one: `group=chip[{0 1}{2 3}]`.

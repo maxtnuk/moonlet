@@ -43,6 +43,12 @@ use test_case::test_case;
     add("chip:m6: matmul k0[tok, kv/(node·chip⟨4⟩), hd], k2[tok, kv/(node·chip⟨4⟩), hd] contract=kv,hd → u.p : {tok:4} f64 +node +chip⟨4⟩ ^chip⟨2⟩  after(chip:m2, chip:e6)"),
     add("nvswitch:ar2: all_reduce u.p group=chip[{0 1 2 3 4 5 6 7}] op=sum → u : {tok:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)"),
 ]; "a stage adds the same part twice")]
+// each node has two entries of head, and a chip only a half of each
+#[test_case("heads", "L11", &[
+    change("chip:e1", "head:2,hd:4", "head:4,hd:2"),
+    everywhere("head:2/", "head:4/"),
+    everywhere("hd:4/", "hd:2/"),
+]; "a device has cells that are not next to each other")]
 fn does_not_fit(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).does_not_fit_the_topology(rule);
 }

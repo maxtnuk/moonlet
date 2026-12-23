@@ -171,7 +171,7 @@ pub(crate) fn reads(c: &Compute) -> Vec<&str> {
     match c {
         Compute::Contract { left, right, .. } => vec![left, right],
         Compute::Mul(a, b) | Compute::Add(a, b) => vec![a, b],
-        Compute::Op { input, .. } | Compute::Entry { input, .. } => vec![input],
+        Compute::Op { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Entry { input, .. } => vec![input],
         Compute::Rename { input, until, same, .. } => {
             let limit = until.iter().filter_map(|u| if let Until::Entry { value, .. } = u { Some(value.as_str()) } else { None });
             [input.as_str()].into_iter().chain(same.as_deref()).chain(limit).collect()

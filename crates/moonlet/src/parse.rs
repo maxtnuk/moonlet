@@ -379,6 +379,11 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Decimal => decimal.map(Attr::Decimal).parse_next(i),
         AttrKind::Resize => (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to }).parse_next(i),
         AttrKind::Renaming => renaming(i),
+        AttrKind::Unflatten => {
+            let one = |i: &mut _| (axis_name, text(":"), num).map(|(name, _, size)| (name, size)).parse_next(i);
+            (axis_name, text("→"), list(",", one)).map(|(from, _, to)| Attr::Unflatten { from, to }).parse_next(i)
+        }
+        AttrKind::Flatten => (list(",", axis_name), text("→"), axis_name).map(|(from, _, to)| Attr::Flatten { from, to }).parse_next(i),
         AttrKind::Level => name(a.key).map(|l| Attr::Group(ReduceGroup::Level(l))).parse_next(i),
         AttrKind::LevelOrStage => level_or_stage(a.key, i).map(Attr::Group),
         AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),

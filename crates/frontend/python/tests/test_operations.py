@@ -10,12 +10,12 @@ from helpers import fails, text_of
 from models import Mlp
 
 from moonlet import _native, ops
-from moonlet.ops import dot, put, rename, rmsnorm, silu, softmax, top_k
+from moonlet.ops import dot, flatten, put, rename, rmsnorm, silu, softmax, top_k, unflatten
 
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"dot", "rename", "take", "put"}
+GRAMMAR = {"dot", "flatten", "unflatten", "rename", "take", "put"}
 
 
 def test_same_names():
@@ -53,6 +53,39 @@ def test_put_and_rename():
     t = text_of(cache, {"tok": 4, "ctx": 9, "h": 3})
     assert "kc = kc[ctx=slot <- k]" in t
     assert "rename(kc, ctx -> t where t <= slot[tok])" in t
+
+
+def heads[tok, hidden, head, hd, wide](x: {tok, hidden}, n: int):
+    return flatten(silu(unflatten(x, hidden, to=(head, hd), sizes=(n, ...))), (head, hd), to=wide)
+
+
+def test_unflatten_and_flatten():
+    t = text_of(heads, {"tok": 4, "hidden": 8}, n=4)
+    assert "unflatten(x, hidden -> head:4, hd)" in t
+    assert "head, hd -> wide)" in t
+
+
+def there_and_back[tok, hidden, head, hd](x: {tok, hidden}, there: tuple) -> {tok, hidden}:
+    return flatten(unflatten(x, hidden, to=(head, hd), sizes=there), (head, hd), to=hidden)
+
+
+@pytest.mark.parametrize("sizes", [(4, 2), (4, ...), (..., 2)])
+def test_the_axis_that_was_there(sizes):
+    assert "head, hd -> hidden)" in text_of(there_and_back, {"tok": 4, "hidden": 8}, there=sizes)
+
+
+@pytest.mark.parametrize(
+    "sizes, why",
+    [
+        ((4, 3), "hidden has the size 8, which is not the product"),
+        ((3, ...), "not the product"),
+        ((..., ...), "only one size"),
+        ((0, 8), "a number from 1"),
+        ((8,), "one entry for each of the 2 new axes"),
+    ],
+)
+def test_sizes_that_do_not_fit(sizes, why):
+    fails(why, f=there_and_back, sizes={"tok": 4, "hidden": 8}, there=sizes)
 
 
 def best_of[tok, hidden, best](x: {tok, hidden}, k: int) -> {tok}:

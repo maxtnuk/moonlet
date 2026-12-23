@@ -8,7 +8,7 @@ from typing import Any, overload
 
 from .weights import Stack, Tensor, not_run
 
-__all__ = ["dot", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k"]
+__all__ = ["dot", "flatten", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k", "unflatten"]
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
@@ -58,6 +58,20 @@ def rename(x: Tensor, axis: Any, *, to: Any, until: Any = None, same: Any = None
     not_run("rename")
 
 
+def unflatten(x: Tensor, axis: Any, *, to: Any, sizes: Any) -> Tensor:
+    """One axis becomes several: `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))`. The first one counts most.
+
+    So entry i of `hidden` is entry i // 2 of `head` and i % 2 of `hd`, if `hd` has 2 entries. `sizes` is a
+    setting, in which `...` can stand once, for the size that follows from the others.
+    """
+    not_run("unflatten")
+
+
+def flatten(x: Tensor, axes: Any, *, to: Any) -> Tensor:
+    """Several axes become one: `flatten(h, (head, hd), to=hidden)`, the other way round of `unflatten`."""
+    not_run("flatten")
+
+
 @overload
 def take[group](x: Stack[Any, group], index: Any, *, over: Any) -> group: ...
 @overload
@@ -72,5 +86,7 @@ def put(x: Tensor, index: Tensor, value: Tensor, *, over: Any) -> Tensor:
     not_run("put")
 
 
-ALL: dict[Callable[..., Any], str] = {f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, take, put)}
+ALL: dict[Callable[..., Any], str] = {
+    f: f.__name__ for f in (dot, silu, softmax, rmsnorm, rotate_half, sort, top_k, rename, unflatten, flatten, take, put)
+}
 """Every operation, by function."""

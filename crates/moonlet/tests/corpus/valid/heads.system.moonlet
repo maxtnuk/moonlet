@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {tok:3, hidden:8/(node·chip)} f64
+  chip:e1: unflatten x[tok, hidden/(node·chip)] hidden→head:2,hd:4 → h : {tok:3, head:2/node, hd:4/chip} f64  after(chip:ld1)
+  chip:e2: silu h[tok, head/node, hd/chip] → a : {tok:3, head:2/node, hd:4/chip} f64  after(chip:e1)
+  chip:e3: flatten a[tok, head/node, hd/chip] head,hd→hidden → y.s : {tok:3, hidden:8/(node·chip)} f64  after(chip:e2)
+  nvswitch:ag1: all_gather y.s group=chip axis=hidden order=[0 1] → y.g : {tok:3, hidden:8/node} f64 ^chip  after(chip:e3)
+  ib:ag2: all_gather y.g group=node axis=hidden order=[0 1] → y : {tok:3, hidden:8} f64 ^  after(nvswitch:ag1)
+  return y

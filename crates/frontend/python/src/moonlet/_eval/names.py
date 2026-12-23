@@ -76,7 +76,7 @@ class Names(Part):
                 f,
                 node,
                 f"the axis {node.id} is in no input of {f.d.node.name}, and nothing has made it yet",
-                "rename(…, to=…) and top_k(…, to=…) make axes",
+                "rename, unflatten, flatten and top_k make axes: to=…",
             )
             raise Reported
         return a
