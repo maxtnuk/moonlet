@@ -33,12 +33,9 @@ pub(crate) fn lines(placement: &crate::Placement, plan: &Plan, axes: &[Extent]) 
 
 /// The divided axes that are taken apart or put together.
 pub(crate) fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
-    let old = match attrs {
-        [Attr::Unflatten { from, .. }] => std::slice::from_ref(from),
-        [Attr::Flatten { from, .. }] => from,
-        _ => return vec![],
-    };
-    made.iter().flat_map(|s| s.divided()).filter(|x| old.contains(&plan.axes[x.axis].name)).cloned().collect()
+    // a renamed axis is still one
+    let Some(r) = (if let [attr] = attrs { attr.regroup() } else { None }).filter(|r| r.from.len() + r.to.len() > 2) else { return vec![] };
+    made.iter().flat_map(|s| s.divided()).filter(|x| r.from.contains(&&plan.axes[x.axis].name)).cloned().collect()
 }
 
 #[cfg(test)]

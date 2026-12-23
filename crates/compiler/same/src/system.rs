@@ -3,7 +3,7 @@
 use crate::expr::{text, Expr, Exprs, Id};
 use crate::model::{input, select, Model, Origin};
 use crate::{trust, Answer, Difference, Trusted, Unclear};
-use moonlet::ops::{InParts, Instructions, Kind};
+use moonlet::ops::{InParts, Instructions, Kind, Regroup};
 use moonlet::{Attr, Instr, InstrRef, Layer, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
 use moonlet_logical::{Ident, Pos, Problem};
@@ -340,10 +340,11 @@ fn attrs(op: &Op) -> Option<Vec<String>> {
     Some(match op.attrs() {
         [Attr::Axes(over)] if op.mnemonic() == "matmul" => text(over),
         [Attr::Axis(axis)] if op.mnemonic() == "lookup" => vec![axis.to_string()],
-        [Attr::Renaming { from, to, range: None }] => text(&[from, to]),
-        [Attr::Renaming { .. }] => return None,
-        [Attr::Unflatten { from, to }] => [from.to_string()].into_iter().chain(to.iter().map(|(a, n)| format!("{a}:{n}"))).collect(),
-        [Attr::Flatten { from, to }] => [text(from), vec![to.to_string()]].concat(),
+        [Attr::Renaming { range: Some(_), .. }] => return None,
+        [attr] if let Some(Regroup { from, to }) = attr.regroup() => {
+            let to = to.iter().map(|(a, n)| n.map_or(a.to_string(), |n| format!("{a}:{n}")));
+            from.iter().map(|a| a.to_string()).chain(to).collect()
+        }
         _ => op.named_attrs().map(|(k, a)| format!("{k}={a}")).collect(),
     })
 }

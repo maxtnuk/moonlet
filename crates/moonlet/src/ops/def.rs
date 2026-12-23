@@ -1,6 +1,6 @@
 //! What a definition consists of, and its text.
 
-use super::{known, rules, Attr, AttrKind, Fate, ForTools, Instruction, Instructions, Kind, Local, Op, Syntax, REST};
+use super::{known, regroup, rules, Attr, AttrKind, Fate, ForTools, Instruction, Instructions, Kind, Local, Op, Syntax, REST};
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
@@ -19,8 +19,7 @@ pub struct OpDef {
     /// The element type that the text gives each result. Where it gives none, [`Elems`] decides.
     pub(crate) stored: Vec<Option<Elem>>,
     pub(crate) clauses: Vec<Clause>,
-    /// Takes the place of the rules when the result is determined.
-    pub(crate) code: Option<Code>,
+    pub(crate) axes: Axes,
     /// What the inputs must also be, besides the rules.
     pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
     pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
@@ -29,6 +28,16 @@ pub struct OpDef {
     pub(crate) for_tools: ForTools,
     /// The rules of SPEC to report: for the inputs, and for the results.
     pub(crate) broken: (Rule, Rule),
+}
+
+/// What says what the axes of the results are.
+#[derive(Clone, Copy)]
+pub(crate) enum Axes {
+    /// The text, with a rule for every axis.
+    Rules,
+    /// The attribute, with a [`Regroup`](super::Regroup).
+    Regroup,
+    Code(Code),
 }
 
 /// Determines the result from the types of the inputs, as they are on the lines that make them. Reports what is wrong with
@@ -191,7 +200,7 @@ impl OpDef {
     /// definition does not contain the code, so a file cannot define such an instruction with an `op` line. The element type is
     /// not up to the code: it is that of the definition or of the operands, as for all definitions (SPEC 3.8).
     pub fn with_code(self, code: Code) -> OpDef {
-        OpDef { code: Some(code), ..self }
+        OpDef { axes: Axes::Code(code), ..self }
     }
 
     /// Says what becomes of an axis of an operand (counted from 0), if it does not follow from the rules.
@@ -261,7 +270,7 @@ impl OpDef {
             results,
             stored,
             clauses,
-            code: None,
+            axes: Axes::Rules,
             also: None,
             fate: None,
             partial: PartialInputs::Refused,
@@ -327,7 +336,7 @@ fn contradiction(key: &str, reason: String) -> DefinitionError {
 /// that repeats the definition gets the one with the condition.
 impl PartialEq for OpDef {
     fn eq(&self, o: &OpDef) -> bool {
-        let text = |d: &OpDef| (d.partial, d.elems, d.code.is_some());
+        let text = |d: &OpDef| (d.partial, d.elems, std::mem::discriminant(&d.axes));
         text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.stored, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.stored, &o.clauses)
     }
 }
@@ -348,9 +357,10 @@ impl Instruction for OpDef {
         // what the text says needs no operands that agree
         let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { rules::elem(self.elems, op, inputs, t) };
         let elem = |k: usize| self.stored.get(k).cloned().flatten().map_or_else(|| elem.clone(), Stored::As);
-        let mut expected = match self.code {
-            Some(code) => code(op, inputs, t),
-            None => rules::infer(self, op, inputs, t),
+        let mut expected = match self.axes {
+            Axes::Rules => rules::infer(self, op, inputs, t),
+            Axes::Regroup => regroup::transfer(op, inputs, self.broken.0, t),
+            Axes::Code(code) => code(op, inputs, t),
         };
         if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. } | Expected::Regrouped { state: s, .. }) = &mut expected {
             s.elem = elem(0);
@@ -374,6 +384,9 @@ impl Instruction for OpDef {
 
 impl Local for OpDef {
     fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate {
+        if let Axes::Regroup = self.axes && let Some(regroup) = op.attrs()[0].regroup() {
+            return regroup.fate(axis);
+        }
         match self.fate {
             Some(f) => f(op, operand, axis),
             None if self.rule_of(op.key_of(axis)) == AxisRule::Sum => Fate::Summed,

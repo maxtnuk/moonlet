@@ -1,7 +1,7 @@
 //! What an instruction makes, compared with its rules.
 
 use super::{join, same_set, transfer, Checker, Expected, Line, Rule, State, Stored, Transfer};
-use crate::ops::{runs, Attr, Fate, Kind};
+use crate::ops::{runs, Fate, Kind};
 use crate::types::{Axis, Name, Type, Value};
 use std::collections::HashSet;
 
@@ -206,16 +206,13 @@ impl<'a> Checker<'a> {
                 }
                 continue;
             }
-            let from = match op.attrs() {
-                [Attr::Renaming { from, to, .. }] if a.name == *to => std::slice::from_ref(from),
-                [Attr::Unflatten { from, to }] if to.iter().any(|(n, _)| a.name == *n) => std::slice::from_ref(from),
-                [Attr::Flatten { from, to }] if a.name == *to => from,
-                _ => std::slice::from_ref(&a.name),
-            };
+            let regroup = if let [attr] = op.attrs() { attr.regroup() } else { None };
+            let regroup = regroup.filter(|r| r.to.iter().any(|t| *t.0 == a.name));
+            let from = regroup.map_or(vec![&a.name], |r| r.from);
             let read: Vec<u64> = made
                 .iter()
                 .flat_map(|t| &t.axes)
-                .filter(|b| from.contains(&b.name))
+                .filter(|b| from.contains(&&b.name))
                 .filter_map(|b| b.size.fill())
                 .collect();
             if !read.is_empty() && !read.contains(&value) {

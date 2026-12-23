@@ -2,7 +2,7 @@
 
 use super::for_tools::MOVED;
 use super::rules::append;
-use super::{regroup, Attr, AttrKind, Elems, Fate, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
+use super::{Attr, AttrKind, Axes, Elems, Fate, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
 use crate::types::{Axis, Name, Size, Type};
 use crate::dtype::{DTypes, Precision};
 use crate::parse::Signs;
@@ -44,7 +44,7 @@ fn for_tools(name: &str) -> ForTools {
     }
 }
 
-/// One with a rule in code. `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
+/// One that is not in `standard.ops`. `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
 fn def(text: &str, broken: (Rule, Rule)) -> OpDef {
     OpDef { broken, ..read(text) }
 }
@@ -58,15 +58,16 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 pub(super) fn all() -> Vec<OpDef> {
     use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, SS1, SS2, TR1, TR2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
+    let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     let coded = vec![
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2)).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
         elems(def("copy x{*} → {*}", (ME2, ME2)).with_code(copy), Elems::Kept),
-        elems(and(def("rename x{*} → {*}", (RN1, RN2)), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
-        elems(and(def("unflatten x{*} → {*}", (UF1, UF2)), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
-        elems(and(def("flatten x{*} → {*}", (FL1, FL2)), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
+        regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
+        regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
+        regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
         elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim).with_fate(trimmed), Elems::Kept),
@@ -132,29 +133,6 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     }
     s.owner = t.owners(&s, &ss);
     Some(Expected::Exact(s))
-}
-
-fn rename(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let Attr::Renaming { from, to, range } = &c.attrs[0] else { return None };
-    if range.is_some() {
-        return Some(Expected::Outside("the range condition of rename"));
-    }
-    let mut s = t.whole(&c.operands[0], made[0])?;
-    if s.axis(from).is_none() || s.axis(to).is_some() {
-        t.bad(Rule::RN1, format!("{from} must be in the input and {to} must not: {s}"));
-        return None;
-    }
-    for a in s.axes.iter_mut().filter(|a| a.name == *from) {
-        a.name = to.clone();
-    }
-    Some(Expected::Exact(s))
-}
-
-fn renamed(c: &Op, _: usize, axis: &Name) -> Fate {
-    match &c.attrs[0] {
-        Attr::Renaming { from, to, .. } if from == axis => Fate::Stays(to.clone()),
-        _ => Fate::Stays(axis.clone()),
-    }
 }
 
 fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
