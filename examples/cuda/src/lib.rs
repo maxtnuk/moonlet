@@ -499,7 +499,9 @@ impl Memory<'_> {
                     continue;
                 };
                 if zeros {
-                    self.cuda.gpu.clear(&self.place(v.buffer)?.block)?;
+                    // all of it, also what is between the lines
+                    let block = &self.place(v.buffer)?.block;
+                    self.cuda.gpu.clear(block, 0, block.size(), block.size(), 1)?;
                 }
                 self.copy(&x[i], &v)?;
                 near[i] = v;
@@ -520,6 +522,25 @@ fn rows(from: &View, to: &View) -> Vec<(usize, usize, usize)> {
         }
     }
     all
+}
+
+/// How the driver goes over the cells of two views of the same shape: rows of `width` neighbours, `rows` of them at once, and that from
+/// every one of `starts`.
+struct Pieces {
+    width: usize,
+    /// How many, and the steps in both.
+    rows: (usize, usize, usize),
+    starts: Vec<(usize, usize)>,
+}
+
+fn pieces(from: &View, to: &View) -> Pieces {
+    let mut all = rows(from, to);
+    // a row of neighbours is one piece, and the longest loop of the others is done by the driver
+    let width = if let Some((n, 1, 1)) = all.last().copied() { all.pop(); n } else { 1 };
+    let longest = (0..all.len()).max_by_key(|k| all[*k].0);
+    let rows = longest.map_or((1, 0, 0), |k| all.remove(k));
+    let starts = all.iter().fold(vec![(from.start, to.start)], |s, (n, x, y)| s.iter().flat_map(|(a, b)| (0..*n).map(move |i| (a + i * x, b + i * y))).collect());
+    Pieces { width, rows, starts }
 }
 
 impl Store for Memory<'_> {
@@ -569,14 +590,20 @@ impl Store for Memory<'_> {
     fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
         let (a, b) = (self.place(from.buffer)?, self.place(to.buffer)?);
         let cell = a.cell;
-        let mut all = rows(from, to);
-        // a row of neighbours is one piece, and the longest loop of the others is done by the driver
-        let width = if let Some((n, 1, 1)) = all.last().copied() { all.pop(); n } else { 1 };
-        let longest = (0..all.len()).max_by_key(|k| all[*k].0);
-        let (n, x, y) = longest.map_or((1, 0, 0), |k| all.remove(k));
-        let starts = all.iter().fold(vec![(from.start, to.start)], |s, (n, x, y)| s.iter().flat_map(|(a, b)| (0..*n).map(move |i| (a + i * x, b + i * y))).collect());
+        let Pieces { width, rows, starts } = pieces(from, to);
+        let (n, x, y) = rows;
         for (p, q) in starts {
             self.cuda.gpu.copy((&a.block, p * cell, x * cell), (&b.block, q * cell, y * cell), width * cell, n)?;
+        }
+        Ok(())
+    }
+
+    /// All bytes of 0 are 0 in every type of this device.
+    fn clear(&mut self, to: &View) -> Result<(), Reason> {
+        let Place { block, cell, .. } = self.place(to.buffer)?;
+        let Pieces { width, rows: (n, step, _), starts } = pieces(to, to);
+        for (p, _) in starts {
+            self.cuda.gpu.clear(block, p * cell, step * cell, width * cell, n)?;
         }
         Ok(())
     }
@@ -607,5 +634,43 @@ impl Drop for Memory<'_> {
             // if this fails, the memory comes back when the program ends
             let _ = self.cuda.gpu.free(block);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ops::Range;
+    use test_case::test_case;
+
+    /// Only these cells become 0, in every type and wherever they are. Like the tests in `tests`, it needs a GPU and the compiled kernels.
+    #[test_case(&[0..3, 0..4, 0..5]; "all")]
+    #[test_case(&[0..3, 0..4, 3..5]; "the ends of all lines")]
+    #[test_case(&[0..3, 3..4, 0..5]; "the last lines")]
+    #[test_case(&[2..3, 0..4, 0..5]; "one piece")]
+    #[test_case(&[0..3, 1..3, 2..3]; "single cells")]
+    #[test_case(&[0..3, 2..2, 0..5]; "nothing")]
+    fn cleared(block: &[Range<usize>]) {
+        let device = match Cuda::new(&Path::new(env!("CARGO_MANIFEST_DIR")).join("kernels/compiled"), 1 << 20) {
+            Ok(d) => d,
+            Err(e) if std::env::var_os("CUDA_DEVICE_REQUIRED").is_none() => return eprintln!("nothing is checked: {e}"),
+            Err(e) => panic!("{e}"),
+        };
+        for dtype in ["bf16", "f16", "f32", "i32"] {
+            let ty: moonlet::Type = format!("{{a:3, b:4, c:5}} {dtype} ^").parse().unwrap();
+            // the axes also in the other order, so that the lines are not always along the last one
+            for steps in [[20, 5, 1], [1, 3, 12]] {
+                let mut store = Memory { cuda: &device, places: vec![], free: vec![], unchecked: vec![] };
+                let buffer = store.put(60, &ty.elem).unwrap();
+                let mut view = View::whole(buffer, ty.axes.iter().map(|a| a.name.clone()).zip([3, 4, 5]));
+                view.axes.iter_mut().zip(steps).for_each(|(a, step)| a.step = step);
+                let mut want = Tensor::new(vec![3, 4, 5], (1..=60).map(f64::from).collect());
+                store.write(&view, &want).unwrap();
+                store.clear(&view.part(block)).unwrap();
+                want.put(&block.iter().map(|r| r.start).collect::<Vec<_>>(), &Tensor::full(block.iter().map(|r| r.len()).collect(), 0.0));
+                assert_eq!(store.read(&view).unwrap(), want, "{dtype} {steps:?}");
+            }
+        }
+        assert_eq!(device.allocated(), 0, "memory is left");
     }
 }
