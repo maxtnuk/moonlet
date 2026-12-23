@@ -1,24 +1,17 @@
 //! Expressions that make one value.
 
-use super::{
-    map, parts, same_axes, Body, Checker, Claim, Draft, Made, Parts, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Wish, Work, MAX_AXES,
-    MAX_DEPTH,
-};
+use super::body::{Body, Claim, Draft, Repeat, Scope, Slot, Wish, Work};
+use super::value::{same_axes, Made, Tensor, Val};
+use super::{Checker, Reported, Res, MAX_AXES, MAX_DEPTH};
+use crate::error::{shape, some, Problem};
 use crate::flat::{Compute, Until};
 use crate::ops::signs;
-use moonlet::near;
-use crate::problem::{shape, some, Problem};
 use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
+use moonlet::near;
 use moonlet::dtype::Precision;
 use moonlet::Name;
 use std::rc::Rc;
-
-/// What to say if neither of two values has all axes of the other. It would be all pairs of cells, which is mostly a forgotten axis.
-pub(super) fn apart(what: &str, pos: Pos, x: &Tensor, y: &Tensor) -> Option<Problem> {
-    let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
-    let message = || format!("{what} needs one side to have all axes of the other. Left is {}, right is {}", shape(&x.axes), shape(&y.axes));
-    (!within(x, y) && !within(y, x)).then(|| Problem::error(pos, message()))
-}
+use std::vec::IntoIter;
 
 impl<'a> Checker<'a> {
     /// Makes a value. `label` is what to call it if it has no name of its own.
@@ -120,13 +113,13 @@ impl<'a> Checker<'a> {
         }
         // all of them, so that mistakes in each are found
         let of_axis = matches!(&e.kind, ExprKind::Call { function, .. } if self.built_in(function, "position"));
-        let values = parts(e).into_iter().filter(|x| !of_axis && (!self.takes_number(e) || !self.numeric(x, sc))).collect();
+        let values = e.parts().into_iter().filter(|x| !of_axis && (!self.takes_number(e) || !self.numeric(x, sc))).collect();
         let parts = self.parts(values, b, sc);
         let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;
         r
     }
-    pub(super) fn parts(&mut self, all: Vec<&'a Expr>, b: &mut Body, sc: &Scope) -> Parts {
+    pub(super) fn parts(&mut self, all: Vec<&'a Expr>, b: &mut Body, sc: &Scope) -> IntoIter<Res<Vec<Val>>> {
         let all: Vec<Res<Vec<Val>>> = all.into_iter().map(|e| self.eval(e, b, sc, None)).collect();
         all.into_iter()
     }
@@ -203,7 +196,7 @@ impl<'a> Checker<'a> {
             }
             names.push(sc.axis(o));
         }
-        let mut axes = all_axes(&x, &y);
+        let mut axes = x.all_axes(&y);
         axes.retain(|a| !names.contains(a));
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         let label = y.weight.as_deref().or(x.weight.as_deref()).unwrap_or("dot");
@@ -215,7 +208,7 @@ impl<'a> Checker<'a> {
         let sc = w.scope;
         let (x, y) = self.two(left, right, w)?;
         let (sign, label) = e.kind.sign();
-        if let Some(mut p) = apart(&sign.to_string(), e.pos, &x, &y) {
+        if let Some(mut p) = x.apart(&y, &sign.to_string(), e.pos) {
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
             if sign == '*' && !both.is_empty() {
                 p = p.help(format!("to multiply matrices, write *[{0}]. To multiply without a sum, matching along {0}, write outer(a, b)", both.join(", ")));
@@ -224,7 +217,7 @@ impl<'a> Checker<'a> {
             }
             return Err(self.report(p, &sc.calls));
         }
-        let axes = all_axes(&x, &y);
+        let axes = x.all_axes(&y);
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
         if sign == '/' && elem.dtype.precision() == Precision::Whole {
             return Err(self.fail(sc, e.pos, format!("the quotient of two values of {elem} need not be a whole number")));
@@ -335,7 +328,7 @@ impl<'a> Checker<'a> {
                 self.make(w, "at", e.pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })
             }
             // weights of one layer: each tensor is an input of its own
-            Val::Group(_) => map(&v, "", &mut |path, t| {
+            Val::Group(_) => v.map("", &mut |path, t| {
                 if !t.axes.contains(&a) {
                     return Err(self.fail(sc, axis.pos, format!("the weight {} has no axis {a}: {}", path.trim_start_matches('.'), shape(&t.axes))));
                 }
@@ -410,11 +403,6 @@ impl<'a> Checker<'a> {
         }
         self.make(w, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
-}
-
-/// The axes of a product before anything is summed: those of `x`, then the others of `y`.
-pub(super) fn all_axes(x: &Tensor, y: &Tensor) -> Vec<String> {
-    x.axes.iter().chain(y.axes.iter().filter(|a| !x.axes.contains(a))).cloned().collect()
 }
 
 /// The number of an entry from the first one on. A negative one counts from the end. If there is none, the size, as far as it is known.

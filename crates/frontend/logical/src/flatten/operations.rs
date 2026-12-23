@@ -1,11 +1,12 @@
 //! Calls of operations. What one takes and gives is asked of its definition, with the function that the verifier uses.
 
+use super::body::{Scope, Work};
 use super::numbers::INFINITY;
-use super::values::{all_axes, apart};
-use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
+use super::value::{Made, Tensor, Val};
+use super::{Checker, Reported, Res};
+use crate::error::{shape, some, Problem};
 use crate::flat::Compute;
 use crate::ops;
-use crate::problem::{shape, some, Problem};
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::AttrKind;
 use moonlet::verify::{Rule, Stored};
@@ -53,7 +54,7 @@ impl<'a> Checker<'a> {
         let read = args.iter().map(|a| self.one(a, w)).collect::<Res<Vec<Tensor>>>()?;
         if let [x, y] = &read[..]
             && self.is_extreme(name)
-            && let Some(p) = apart(name.as_str(), name.pos, x, y)
+            && let Some(p) = x.apart(y, name.as_str(), name.pos)
         {
             return Err(self.report(p, &sc.calls));
         }
@@ -91,7 +92,7 @@ impl<'a> Checker<'a> {
         };
         let (x, y) = (self.one(a, w)?, self.one(b, w)?);
         let elem = self.computed(sc, name.pos, &[&x, &y])?;
-        self.make(w, "outer", name.pos, (all_axes(&x, &y), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
+        self.make(w, "outer", name.pos, (x.all_axes(&y), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
     }
 
     /// What the call says by name, in the order of the definition.
@@ -145,7 +146,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What the definition says of the results, if one device has all of every value.
-    fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<super::Made>> {
+    fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<Made>> {
         // what a standard operation says about sizes, such as an odd one, the compiler says too, and with the placement
         let sizes = !ops::standard().contains_key(def.name());
         let types: Vec<Type> = read.iter().map(|t| self.whole_type(t, sizes)).collect();
@@ -174,7 +175,7 @@ impl<'a> Checker<'a> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, input, ok, read};
-    use crate::flatten::Body;
+    use crate::flatten::body::Body;
     use moonlet::Decimal;
     use test_case::test_case;
 

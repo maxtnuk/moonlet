@@ -1,6 +1,14 @@
 //! A logical file as types. The parser makes them, and so can any other front end; [`std::fmt::Display`] writes the
 //! text in canonical form.
 
+pub mod ops;
+mod parse;
+mod print;
+pub mod reading;
+mod walk;
+
+pub(crate) use print::head;
+
 use moonlet::{Decimal, Name, OpDef};
 use std::fmt;
 use std::sync::Arc;

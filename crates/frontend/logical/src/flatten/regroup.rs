@@ -1,14 +1,13 @@
 //! `unflatten` and `flatten`: one axis becomes several, or several become one. What is checked here holds for every machine.
 
-use super::{Checker, Res, Scope, Tensor, Val, Work};
+use super::body::{Scope, Work};
+use super::value::{Tensor, Val};
+use super::{Checker, Res};
+use crate::error::{shape, Problem};
 use crate::flat::Compute;
-use crate::problem::{shape, Problem};
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::Name;
 use moonlet::dtype::Elem as Stored;
-
-/// A value, its axis that goes, and the new ones: as they are written, and as they are called.
-type Apart<'e> = (Tensor, String, Vec<(&'e Ident, String)>);
 
 impl<'a> Checker<'a> {
     /// The new axes must be at least two, all different, and not in the value.
@@ -51,8 +50,8 @@ impl<'a> Checker<'a> {
         Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
     }
 
-    /// What `unflatten` and `cut` read: a value, its axis that goes, and the new ones, with the sizes that are written.
-    pub(super) fn apart<'e>(&mut self, value: &Expr, axis: &Ident, to: &'e [AxisSize], what: &str, w: &mut Work) -> Res<Apart<'e>> {
+    /// What `unflatten` and `cut` read: a value, and the new axes, as they are written and as they are called here.
+    pub(super) fn apart<'e>(&mut self, value: &Expr, axis: &Ident, to: &'e [AxisSize], what: &str, w: &mut Work) -> Res<(Tensor, Vec<(&'e Ident, String)>)> {
         let sc = w.scope;
         let t = self.one(value, w)?;
         let old = sc.axis(axis);
@@ -74,13 +73,14 @@ impl<'a> Checker<'a> {
                 self.size(at, name, n)?;
             }
         }
-        Ok((t, old, new))
+        Ok((t, new))
     }
 
     /// `unflatten(x, hidden -> head:4, hd)`
     pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], w: &mut Work) -> Res<Val> {
         let sc = w.scope;
-        let (t, old, new) = self.apart(value, axis, to, "unflatten", w)?;
+        let (t, new) = self.apart(value, axis, to, "unflatten", w)?;
+        let old = sc.axis(axis);
         let sizes: Vec<Option<usize>> = new.iter().map(|(_, a)| self.sizes.get(a).copied()).collect();
         let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
         let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");
@@ -157,7 +157,8 @@ impl<'a> Checker<'a> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, computed, expression, ok, read, strings, Grouped};
-    use crate::flatten::{usual, Body, Options};
+    use crate::flatten::body::Body;
+    use crate::flatten::{usual, Options};
     use moonlet::dtype::DTypes;
     use test_case::test_case;
 

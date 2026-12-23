@@ -38,23 +38,20 @@
 //! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). So are the operations: [`ops`] says which a file can
 //! call, and an `op` line defines another one.
 
-mod conditions;
+mod error;
 pub mod flat;
 mod flatten;
-pub mod ops;
-mod parse;
-mod print;
-mod problem;
-#[doc(hidden)]
-pub mod reading;
 pub mod syntax;
 
+pub use error::{Place, Problem, MAX_PROBLEMS};
 pub use flat::Flat;
 pub use flatten::{flatten, flatten_with, usual, Options};
 pub use moonlet::error::DecimalError;
-pub use moonlet::Decimal;
 pub use moonlet::near;
-pub use problem::{Place, Problem, MAX_PROBLEMS};
+pub use moonlet::Decimal;
+pub use syntax::ops;
+#[doc(hidden)]
+pub use syntax::reading;
 pub use syntax::{File, Ident, Pos};
 
 /// Runs the Rust example of the README.

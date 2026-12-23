@@ -193,7 +193,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.
 - **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
-- Operations not in the table above. The list is [`src/ops.rs`](src/ops.rs), and will later come from the IR.
+- Operations not in the table above. The list is [`src/syntax/ops.rs`](src/syntax/ops.rs), and will later come from the IR.
 - A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can. If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
 
 ## Files written by a program

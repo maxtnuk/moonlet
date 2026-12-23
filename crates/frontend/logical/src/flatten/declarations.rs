@@ -1,27 +1,30 @@
 //! What a file declares: axes, types and weights.
 
-use super::{expressions, leaves, map, quoted, walk, Checker, Reported, Res, Scope, Tensor, Val, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use super::body::Scope;
+use super::report::quoted;
+use super::value::{Tensor, Val};
+use super::{Checker, Reported, Res, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use crate::error::Problem;
 use crate::ops;
-use crate::problem::Problem;
 use crate::syntax::{DimSize, ExprKind, File, Function, Ident, ItemKind, Layers, NamedValue, Pos, StatementKind, Type};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// The axes that the bodies of the functions make.
-fn made(file: &File) -> HashSet<&str> {
-    let mut all = HashSet::new();
-    for s in file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(&g.body) } else { None }).flatten() {
-        for e in expressions(&s.kind) {
-            walk(e, &mut |e| match &e.kind {
+impl File {
+    /// The axes that the bodies of the functions make.
+    fn made(&self) -> HashSet<&str> {
+        let mut all = HashSet::new();
+        for g in self.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }) {
+            g.walk(&mut |e| match &e.kind {
                 ExprKind::Unflatten { to, .. } | ExprKind::Cut { to, .. } => all.extend(to.iter().map(|a| a.axis.as_str())),
                 ExprKind::Flatten { to, .. } | ExprKind::Join { to, .. } | ExprKind::Rename { to, .. } => drop(all.insert(to.as_str())),
                 ExprKind::Call { named, .. } => all.extend(named.iter().filter_map(|n| if let NamedValue::NewAxis { axis, .. } = &n.value { Some(axis.as_str()) } else { None })),
                 _ => {}
             });
         }
+        all
     }
-    all
 }
 
 impl<'a> Checker<'a> {
@@ -90,7 +93,7 @@ impl<'a> Checker<'a> {
             }
         }
         // An axis that a body makes has no size yet. What a function says of its values is looked at again when they are there.
-        let made = made(file);
+        let made = file.made();
         said.retain(|t| !matches!(t, Type::Shape(_, axes, _) if axes.iter().any(|a| made.contains(a.axis.as_str()) && !self.known(a.axis.as_str()))));
         types.extend(said);
         // all other sizes are known now, so the types themselves can be checked, also those that nothing uses
@@ -225,7 +228,7 @@ impl<'a> Checker<'a> {
                     let mut v = self.val(&f.ty, &inner, depth + 1)?;
                     self.weights_have_sizes(&f.ty, &v, name, sc)?;
                     if let Some((axis, range, all, l)) = &over {
-                        v = map(&v, "", &mut |_, t| {
+                        v = v.map("", &mut |_, t| {
                             if t.axes.contains(axis) {
                                 return Err(self.fail(sc, l.axis.pos, format!("the weights in {name} have the axis {axis} already")));
                             }
@@ -239,7 +242,7 @@ impl<'a> Checker<'a> {
                     }
                     if f.names.len() > 1 {
                         let mut n = 0;
-                        leaves(&v, "", &mut |_, _| n += 1);
+                        v.leaves("", &mut |_, _| n += 1);
                         self.spend(n * (f.names.len() - 1), sc, f.names[0].pos)?;
                     }
                     fields.extend(f.names.iter().map(|n| (n.to_string(), v.clone())));
@@ -247,7 +250,7 @@ impl<'a> Checker<'a> {
                 let group = Val::Group(Rc::new(fields));
                 let Some(e) = elem else { return Ok(group) };
                 let stored = self.elem(e, sc)?;
-                map(&group, name.as_str(), &mut |path, t| {
+                group.map(name.as_str(), &mut |path, t| {
                     if t.elem.is_none() {
                         self.can_store(&stored, &t.axes, path, e.dtype.pos, sc)?;
                     }
@@ -334,7 +337,7 @@ mod tests {
         let sc = c.scope("f");
         let v = ok(c.val(c.functions["f"].inputs[0].ty.as_ref().unwrap(), &sc, 0));
         let mut all = vec![];
-        leaves(&v, "p", &mut |path, t| all.push(format!("{path} {} {:?}", t.axes.join(","), t.parts)));
+        v.leaves("p", &mut |path, t| all.push(format!("{path} {} {:?}", t.axes.join(","), t.parts)));
         all
     }
 
