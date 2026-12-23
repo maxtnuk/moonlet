@@ -154,7 +154,7 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   d = rotate_half(c * a, axis=k)
   e = rmsnorm(d + b, over=k, eps=1e-6)
   g = maximum(a, b) * minimum(c, 0.1) + sqrt(maximum(b, 0)) - minimum(a, d)
-  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) + log(exp(c) + 2) + g
+  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) + minimum(maximum(log(exp(c) + 2), -inf), inf) + g
 ";
 
 /// About half of the roots are NaN, and so are the cells made of them.

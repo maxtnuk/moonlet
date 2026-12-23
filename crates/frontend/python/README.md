@@ -60,10 +60,10 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 |---|---|
 | `dot(a, b, over=hidden)` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`. The matrix product. |
 | `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
-| `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | One side can be a number or a setting. `1 / x` is not possible yet. |
+| `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | One side can be a number or a setting. `1 / x` is not possible yet, and `x * math.inf` is refused. |
 | `outer(a, b)` | Each cell of `a` with each of `b`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. |
 | `position(tok)` | The number of each entry of an axis, from 0, as whole numbers: `convert(position(tok), to=f32)`. The axis must exist already. |
-| `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)`. |
+| `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)`, also `-math.inf`. |
 | `sum(x, over=t)` | The cells along `t` added up. Import it: Python has another `sum`. |
 | `amax(x, over=t)` | The largest cell along `t`. |
 | `silu(x)`, `exp(x)`, `log(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |

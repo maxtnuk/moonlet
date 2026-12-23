@@ -138,6 +138,11 @@ impl Op {
         if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
             return Err(OpError::Misfit { definition: def.to_string() });
         }
+        let infinite = |(a, d): (&Attr, &AttrDef)| match a {
+            Attr::Decimal(n) if !def.definition().is_none_or(|def| def.takes(*n)) => Some(OpError::Infinite { op: def.name(), key: d.key, value: *n }),
+            _ => None,
+        };
+        attrs.iter().zip(&s.attrs).find_map(infinite).map_or(Ok(()), Err)?;
         Ok(Op { def, operands, attrs })
     }
 

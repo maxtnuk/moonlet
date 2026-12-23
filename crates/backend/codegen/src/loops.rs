@@ -111,7 +111,12 @@ impl<'a> Emit<'a> {
     /// A cell and the number on the line, such as for `scale`. `of` writes what is made of the two.
     pub(crate) fn with_number(&mut self, s: &Step, of: fn(&str, &str) -> String) -> Result<(), Error> {
         let by = s.placed.instr.op.decimal("by")?;
-        self.cells(s, one, &format!("{{y}} = {};", of("{a}", &format!("{by:?}"))))
+        let by = match by {
+            f64::INFINITY => "f64::INFINITY".to_string(),
+            f64::NEG_INFINITY => "f64::NEG_INFINITY".to_string(),
+            by => format!("{by:?}"),
+        };
+        self.cells(s, one, &format!("{{y}} = {};", of("{a}", &by)))
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {

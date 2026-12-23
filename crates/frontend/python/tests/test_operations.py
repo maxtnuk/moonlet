@@ -316,6 +316,31 @@ def test_logarithm():
     assert "log = log(add)" in _native.flatten(text)[0]
 
 
+def bounded[tok, hidden](x: {tok, hidden}, *, low: float):
+    inf = math.inf
+    return maximum(x, low) + minimum(x, inf) + (x - inf)
+
+
+def test_infinity():
+    text = text_of(bounded, low=float("-inf"))
+    assert "return maximum(x, -inf) + minimum(x, inf) + (x - inf)" in text
+    assert "clamp_min(x, by=-inf)" in _native.flatten(text)[0]
+
+
+def times[tok, hidden](x: {tok, hidden}, *, by: float):
+    return x * by
+
+
+def called_inf[tok, hidden](inf: {tok, hidden}):
+    return maximum(inf, -math.inf)
+
+
+def test_where_infinity_cannot_be():
+    fails("a tensor cannot be multiplied by infinity", f=times, by=-math.inf)
+    fails("a tensor or a number is needed here", f=times, by=math.nan)
+    fails("inf is a tensor in this function", f=called_inf)
+
+
 @pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])
 def test_what_is_no_such_number(eps):
     fails("eps has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)

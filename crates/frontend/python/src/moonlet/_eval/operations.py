@@ -42,7 +42,7 @@ class Operations(Part):
         return Expr(t, concat(name, "(", join(", ", [x.text, *options]), ")"))
 
     def number(self, n: Any) -> str | None:
-        """How a number is written, or `None` if it is not a finite one."""
+        """How a number is written, or `None` if it is none, such as NaN."""
         try:
             return _native.decimal(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
         except OverflowError:  # an int that no float can hold
@@ -50,7 +50,7 @@ class Operations(Part):
 
     def decimal(self, f: Frame, node: ast.AST, name: str, n: Any) -> str:
         text = self.number(n)
-        if text is None or name == "eps" and n < 0:
+        if text is None or name == "eps" and not 0 <= n < math.inf:
             least = " that is at least 0" if name == "eps" else ""
             self.wrong(f, node, f"{name} has to be a number{least}, such as 1e-5, not {what(Setting(n))}")
             raise Reported

@@ -1,5 +1,6 @@
 //! Calls of operations. What one takes and gives is asked of its definition, with the function that the verifier uses.
 
+use super::numbers::INFINITY;
 use super::values::{all_axes, apart};
 use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
 use crate::flat::Compute;
@@ -8,7 +9,7 @@ use crate::problem::{shape, some, Problem};
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::AttrKind;
 use moonlet::verify::{Rule, Stored};
-use moonlet::{near, Attr, Axis, Name, OpDef, Placement, Size, Type};
+use moonlet::{near, Attr, Axis, Decimal, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
 /// The largest whole number below which a decimal has all others too.
@@ -115,7 +116,10 @@ impl<'a> Checker<'a> {
                     }
                     Attr::NewAxis { name: axis(&here), size: *size }
                 }
-                (Some(AttrKind::Decimal), NamedValue::Decimal(d)) => Attr::Decimal(*d),
+                (Some(AttrKind::Decimal), NamedValue::Decimal(d)) => Attr::Decimal(self.decimal(sc, def, n, *d)?),
+                (Some(AttrKind::Decimal), NamedValue::Axis(a)) if a.as_str() == INFINITY && n.name.as_str() != "eps" => {
+                    Attr::Decimal(self.decimal(sc, def, n, Decimal::new(f64::INFINITY).expect("a number"))?)
+                }
                 (Some(AttrKind::Number), NamedValue::Decimal(d)) if d.get().fract() == 0.0 && d.get() < WHOLE => Attr::Number(d.get() as u64),
                 (Some(AttrKind::Number), v) => {
                     let v = if let NamedValue::Decimal(d) = v { d.to_string() } else { n.axis().map(|a| a.to_string()).unwrap_or_default() };
@@ -133,6 +137,11 @@ impl<'a> Checker<'a> {
             let p = Problem::error(name.pos, format!("{name} needs more: {}. {}", ops::usage(def), values(read)));
             self.report(p, &sc.calls)
         })
+    }
+
+    /// The number of an attribute, if the operation can have it.
+    fn decimal(&mut self, sc: &Scope, def: &OpDef, named: &Named, n: Decimal) -> Res<Decimal> {
+        if def.takes(n) { Ok(n) } else { Err(self.fail(sc, named.name.pos, format!("{} has to be finite, because the op line of {} says linear", named.name, def.name()))) }
     }
 
     /// What the definition says of the results, if one device has all of every value.

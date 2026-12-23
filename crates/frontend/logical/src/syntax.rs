@@ -224,7 +224,7 @@ pub enum ExprKind {
     Sub(Box<Expr>, Box<Expr>),
     /// `a / b`
     Div(Box<Expr>, Box<Expr>),
-    /// `0.5`: only next to one of the four signs above, in `sqrt(…)`, and with a value in `maximum` and `minimum`. `size(hd)` is a number too, and written as a call.
+    /// `0.5` or `-inf`: only next to one of the four signs above, in `sqrt(…)`, and with a value in `maximum` and `minimum`. `size(hd)` is a number too, and written as a call, and so is `inf`, which is written as a name.
     Number(Decimal),
     /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation ([`crate::ops`]).
     Call { function: Ident, args: Vec<Expr>, named: Vec<Named> },

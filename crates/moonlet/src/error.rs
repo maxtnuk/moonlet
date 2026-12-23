@@ -5,6 +5,7 @@
 //!
 //! Broken rules are not errors but results: [`crate::verify::SystemFinding`].
 
+use crate::decimal::Decimal;
 use crate::ops::{Attr, AttrKind};
 use crate::rule::Rule;
 use crate::system::Placed;
@@ -135,6 +136,9 @@ pub enum OpError {
     Unknown { name: String },
     #[error("operands or attributes do not fit the definition: {definition}")]
     Misfit { definition: String },
+    /// Of an instruction whose result is `linear`.
+    #[error("{key}={value} is not possible: {op} can work on parts of a sum, which would then add up to another number, so {key} has to be finite")]
+    Infinite { op: &'static str, key: &'static str, value: Decimal },
     #[error("{op} has no attribute '{key}'")]
     NoAttribute { op: &'static str, key: String },
     #[error("{op} has no op=")]

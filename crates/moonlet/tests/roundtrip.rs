@@ -61,7 +61,7 @@ fn decimals_have_one_text() {
     }
     let number = |s: &str| s.parse::<Decimal>().unwrap();
     assert_eq!(std::collections::HashSet::from(["1e-5", "0.00001", "1e-6"].map(number)).len(), 2);
-    assert_eq!((Decimal::new(-0.0).unwrap().to_string(), Decimal::new(f64::NEG_INFINITY), Decimal::new(f64::NAN), Decimal::new(f64::INFINITY)), ("0".to_string(), None, None, None));
+    assert_eq!((Decimal::new(-0.0).unwrap().to_string(), Decimal::new(f64::NEG_INFINITY).unwrap().to_string(), Decimal::new(f64::NAN), Decimal::new(f64::INFINITY).unwrap().to_string()), ("0".to_string(), "-inf".to_string(), None, "inf".to_string()));
 }
 
 /// The lines above include all twenty instructions.

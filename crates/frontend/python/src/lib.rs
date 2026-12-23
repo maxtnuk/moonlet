@@ -308,7 +308,7 @@ mod _native {
         })
     }
 
-    /// How a number is written, or `None` if it is not finite.
+    /// How a number is written, or `None` for NaN.
     #[pyfunction]
     fn decimal(n: f64) -> Option<String> {
         Decimal::new(n).map(|d| d.to_string())
