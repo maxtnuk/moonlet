@@ -2,8 +2,9 @@
 //! behind it, so only the text is printed.
 
 use crate::USAGE;
-use moonlet::error::{FilledError, ParseError, TopologyError, UnrollError};
-use moonlet::{Name, Type};
+use moonlet::error::{FilledError, GroupError, ParseError, TopologyError, UnrollError};
+use moonlet::verify::SystemFinding;
+use moonlet::{InstrRef, Name, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
 use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
@@ -30,6 +31,20 @@ pub enum Error {
     Tolerance { given: String },
     #[error("a loop goes through the pieces of a value, and `moonlet show` cannot show such rounds yet; `moonlet check --memory` says what they need")]
     ShowPieces,
+    #[error("the system has {count} violations, so nobody can say what a line is for; the first is {first}")]
+    WhyBroken { count: usize, first: Box<SystemFinding> },
+    #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]
+    WhyNoLine { id: String, known: String },
+    #[error("{id} is in several programs; give its program too: {all}")]
+    WhySeveral { id: String, all: String },
+    #[error("{line} is in a loop over layers, so give the number of a round: {rounds}")]
+    WhyRound { line: Box<InstrRef>, rounds: String },
+    #[error("{line} is in a loop over the pieces of a value, and `moonlet why` does not follow the rounds of one yet; it can be asked about lines outside of the loop")]
+    WhyPieces { line: Box<InstrRef> },
+    #[error("one device has the value of this line, and SPEC has no rule yet for what the others have before and after: {line}")]
+    WhyRoot { line: String },
+    #[error("this line is not communication, every device does it by itself: {line}")]
+    WhyAlone { line: String },
     #[error("--device needs the number of a device: {given}")]
     DeviceNumber { given: String },
     #[error("--width needs a number of columns: {given}")]
@@ -96,6 +111,8 @@ pub enum Error {
     Unroll(#[from] UnrollError),
     #[error(transparent)]
     Filled(#[from] FilledError),
+    #[error(transparent)]
+    Group(#[from] GroupError),
     #[error(transparent)]
     Topology(#[from] TopologyError),
     #[error(transparent)]

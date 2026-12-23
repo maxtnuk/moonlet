@@ -1,6 +1,6 @@
 # Tools reference
 
-The files and the exact behaviour of `moonlet show`, `split`, `join`, `run`, `build`, `compare` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
+The files and the exact behaviour of `moonlet show`, `why`, `split`, `join`, `run`, `build`, `compare` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
 
 **All of this is provisional.** It describes what the tools do today, and may change. Numbers in parentheses, such as (1.4), are sections of the [specification](../SPEC.md).
 
@@ -19,6 +19,23 @@ It prints tables for people, and nothing is run. [Reading the IR](reading-the-ir
 - **All devices.** Devices with the same program share a column. Rows are in an order that fits all programs; two rows without a common communication between them say nothing about time. `in all` adds up what one device gives to and gets from each kind of link: the sizes of its values before and after, not the traffic of an algorithm, which [`moonlet-cost`](../crates/compiler/cost/README.md) estimates.
 - **Not done:** loops that go through the pieces of a value ([SPEC 1.7](../SPEC.md#17-loops-provisional)). A system with one is refused.
 - **Width.** 80 columns, or those of `--width`. Long names are cut in the middle, and columns that do not fit side by side are below each other. Shapes are never cut, so a very long one can make a line wider.
+
+## Why a line is there
+
+```text
+moonlet why <system file> <instruction> [--width <columns>]
+```
+
+The instruction is written as in the file, `bus:ar1`, with its program in front if two programs have that name: `train/nvswitch:ar1`. In a loop over layers, it needs the number of a round: `nvswitch:ar1@3`. [Reading the IR](reading-the-ir.md#why-a-line-communicates) has an example. The layout may change.
+
+- **Where the answer is from.** The types before and after the line, the lines that read each value, and the rules of the instructions. A device digit, such as `core`, is followed back from the value to the lines where its axis was split. Then it is followed on: would the next line obey the rules if the value were as before? No instruction is known by its name.
+- **state.** `+core` is a sum of which each core has a part, and `tok:8/board` an axis of which each board has a piece. For `send`, it is which devices have the value.
+- **made by.** The lines that sum over a split axis, those that keep it, and those where it was split. Digits with different reasons are answered one by one.
+- **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named with what it reads. That a returned value is whole is a fact about the file, not a rule: it may be split (SPEC 6.2).
+- **Also:** `switch_reduce`, stages (`group=chip[{0 1}{2 3}]`), several levels one after the other, `send`, and `move` between programs. For `send` and `move`, only the lines next to them are named.
+- **Not followed:** what happens in a loop over the pieces of a value. If a value comes from one, or goes into one, the answer says that it stops there.
+- **Refused,** with the reason and exit code 1: a file with violations, a line inside of a loop over pieces, `broadcast` and `scatter` (SPEC has no rule yet for their values), and lines that do not communicate.
+- **Not answered:** which line of the placement a split goes back to.
 
 ## Device programs
 

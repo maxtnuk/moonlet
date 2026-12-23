@@ -7,7 +7,7 @@ mod all;
 mod device;
 mod fold;
 mod row;
-mod text;
+pub mod text;
 
 use crate::error::Error;
 use moonlet::verify::{Filled, Use};

@@ -198,3 +198,34 @@ most in scratch: 416 KiB of 512 KiB, at m1: W.s 256 KiB, product.s 128 KiB,
 - 레이어마다 되풀이되는 단계는 한 번만 나오고, 레이어 자리에 `@l` 을 적는다.
 
 자세한 것은 [도구 참조](../tools-reference.md#showing-a-plan) 에 있다.
+
+## 통신이 왜 있는지
+
+`moonlet why` 는 통신 한 줄에 대해 세 가지를 답한다: 그 전에 값이 어떤 상태인가, 무엇이 그렇게 만들었나, 누가 다른 상태를 필요로 하나. [`rack.place.moonlet`](../../examples/small-mlp/rack.place.moonlet) 은 작은 모델을 두 가지로 나눈다. board 들에 나누고, board 안의 core 들에 나눈다.
+
+```console
+$ moonlet compile examples/small-mlp/rack.place.moonlet -o rack.system.moonlet
+$ moonlet why rack.system.moonlet bus:ar1
+bus:ar1  all_reduce mlp.p → mlp.s  among core, over bus
+  state      +core: each core has only a part of the sum
+  made by    m2 matmul sums over ffn (sum ffn), and ffn is split over core
+             m1 matmul, e1 silu keep ffn
+             ld2 load up, ld3 load down read only the device's piece of ffn
+  needed by  the result mlp must be the complete sum
+             on the way, ag1 all_gather passes it on
+$ moonlet why rack.system.moonlet cable:ag1
+cable:ag1  all_gather mlp.s → mlp  among board, over cable
+  state      tok:8/board: each board has 1 of 2 pieces of tok
+  made by    m1 matmul, e1 silu, m2 matmul keep tok
+             ar1 all_reduce passes it on
+             ld1 load x reads only the device's piece of tok
+  needed by  the result mlp is returned whole
+```
+
+앞의 줄은 core 마다 합의 일부만 있어서, 뒤의 줄은 board 마다 조각만 있어서 있다.
+
+- *sums*, *keeps*, *needs all of* 는 명령의 정의가 축에 주는 규칙 `sum`, `keep`, `whole` 이다 ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)). 그래서 `op` 줄로만 정의한 명령도 똑같이 설명한다.
+- 축의 이름이 바뀌어도 따라간다. `rename`, `flatten`, `unflatten` 을 지나면 `e3 rename keeps tok as t` 처럼 말한다.
+- *on the way* 는 통신 전의 값으로도 같은 일을 할 수 있는 줄들이다.
+
+파일에 있는 사실만 말하고 조언은 하지 않는다. 값을 읽는 줄이 모두 조각만 필요로 하면 그렇다고 말한다. 답하지 못하는 것은 [도구 참조](../tools-reference.md#why-a-line-is-there) 에 있다.

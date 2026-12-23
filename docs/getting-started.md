@@ -265,6 +265,7 @@ The compiler does not repair a placement. It says what is wrong and stops.
 | `moonlet compile` | make an IR file from a model, a topology and a placement ([more](../crates/compiler/compile/README.md)) |
 | `moonlet check` | check IR files ([more](reading-the-ir.md#checking-a-file)) |
 | `moonlet show` | print what each device does: shapes, bytes, memory, and with whom it communicates ([more](reading-the-ir.md#what-each-device-does)) |
+| `moonlet why` | say why a line communicates: what the value is like before it, what made it so, and who needs it to be different ([more](reading-the-ir.md#why-a-line-communicates)) |
 | `moonlet topo` | print a topology file in canonical form, with its levels and binaries ([more](../SPEC.md#12-the-system-file)) |
 | `moonlet split`, `moonlet join` | write one program per device, and check that such programs join back to the IR file ([more](running.md#one-program-per-device)) |
 | `moonlet run` | run such programs, one process per device, or one device alone ([more](running.md#running-the-programs)) |

@@ -97,6 +97,15 @@ impl SystemFile {
         order(&self.topology.device, &self.parts())
     }
 
+    /// The levels of the devices of program number `section`.
+    pub fn levels(&self, section: usize) -> Result<Levels, GroupError> {
+        let s = &self.sections[section];
+        Ok(match &s.head {
+            None => s.program.levels(&self.topology)?,
+            Some(h) => h.on.devices(&self.topology)?.levels,
+        })
+    }
+
     /// The number of the section with this name.
     pub fn section(&self, name: &Name) -> Option<usize> {
         self.sections.iter().position(|s| s.name() == Some(name))

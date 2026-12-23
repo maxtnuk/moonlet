@@ -223,6 +223,12 @@ impl OpDef {
         OpDef { cells_of: Some(operand), ..self }
     }
 
+    /// The rule for an axis on a line of this instruction: *sum* for `ffn` in `matmul … contract=ffn`. If there is code
+    /// ([`OpDef::with_code`]), it can say more than the rule.
+    pub fn axis_rule(&self, op: &Op, axis: &Name) -> AxisRule {
+        self.rule_of(op.key_of(axis))
+    }
+
     /// The rule of an axis, given by its attribute or `*`. An axis without a rule is whole.
     pub(crate) fn rule_of(&self, key: &str) -> AxisRule {
         let written = self.clauses.iter().find_map(|c| match c {

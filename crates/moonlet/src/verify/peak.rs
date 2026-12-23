@@ -389,10 +389,7 @@ impl SystemFile {
             return Err(FilledError::Loops);
         }
         let s = &self.sections[section];
-        let levels = match &s.head {
-            None => s.program.levels(&self.topology)?,
-            Some(h) => h.on.devices(&self.topology)?.levels,
-        };
+        let levels = self.levels(section)?;
         let reads = |p: &Placed| matches!(p.instr.op.kind(), Kind::Move { from, .. } if Some(from) == s.name());
         let order = self.order().into_iter().map(|(k, i)| (k, &self.sections[k].program.instrs[i]));
         let here: Vec<(usize, &Placed)> = order.filter(|(k, p)| *k == section || reads(p)).collect();
