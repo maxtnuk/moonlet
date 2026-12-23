@@ -49,7 +49,7 @@ impl Span {
     }
 
     /// Whatever is in the padding.
-    pub(super) fn same_rows(&self, other: &Span) -> bool {
+    pub(crate) fn same_rows(&self, other: &Span) -> bool {
         (self.start, self.len, self.size) == (other.start, other.len, other.size)
     }
 

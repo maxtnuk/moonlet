@@ -72,10 +72,13 @@ impl<'a> Run<'a> {
                 continue;
             }
             let mut run = vec![];
-            for s in &rank.started {
+            for (k, s) in rank.started.iter().enumerate() {
                 if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
+                    // a run can leave out the padding of what it is known to send
+                    let line = rank.did.get(&k).map(|x| &self.program.exchanges[*x]).filter(|x| x.padded);
+                    let cells = line.map_or_else(|| sent.shape.iter().product(), |x| x.cells);
                     let ranks = s.message().map_or_else(|| s.group.ranks.iter().copied().collect(), |(_, other, _)| [r, other].into());
-                    run.push((Sent { moves, ranks, cells: sent.shape.iter().product() }, &**sent));
+                    run.push((Sent { moves, ranks, cells }, &**sent));
                 }
             }
             let complete = rank.shared.is_empty() && rank.log.shows_all();

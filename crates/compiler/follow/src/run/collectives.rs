@@ -114,6 +114,10 @@ impl<'a> Run<'a> {
         if moves == Moves::Gather && self.gather_rows(calls, &places) {
             return;
         }
+        let rows = self.rows_alike(calls, moves);
+        for ((r, k), pieces) in calls.iter().zip(rows.iter().flat_map(|x| &x.pieces)) {
+            self.ranks[*r].started[*k].given = Ok(pieces.clone());
+        }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
         let first = of(&calls[0]);
         if calls.iter().any(|c| of(c).given.is_err()) {
@@ -124,7 +128,9 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
         }
-        let given: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
+        let pieces: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
+        // what is done to all rows alike is done to the whole value
+        let given = rows.as_ref().map_or_else(|| pieces.clone(), |x| x.wholes.clone());
         let result = match moves {
             Moves::Reduce => self.reduce(first.reduce.as_deref(), &given),
             Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect()),
@@ -151,20 +157,27 @@ impl<'a> Run<'a> {
                 return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
             }
         };
-        self.compare(calls, &places, moves, &all, &given);
+        self.compare(calls, &places, moves, &all, &pieces);
+        let known = |all: Vec<Piece>| rows.as_ref().map_or_else(|| Ok(all.clone()).into(), |r| r.of(all.clone()));
         match moves {
-            Moves::Reduce => self.finish(calls, |_, _| Ok(all.clone())),
+            Moves::Reduce => self.finish_as(calls, |_, _| known(all.clone())),
             Moves::Gather | Moves::Send => {
                 let program = self.program;
-                self.finish(calls, |place, (k, t, n)| {
-                    // one tensor for each rank, or one for all
-                    if n > 1 || given.len() == 1 && t.shape == given[0][0].shape() {
-                        return Ok(given[k].clone());
-                    }
+                let joined = |place: &str, t: &Tensor| {
+                    let other = || Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place);
+                    // with the rows that are not here
+                    let shape = rows.as_ref().map_or(Some(t.shape.clone()), |r| r.whole_shape(&t.shape)).ok_or_else(other)?;
                     let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
                     let whole = program.joined(&given, row, 0).map_err(|(sure, why)| Lost::new(sure, why, place))?;
-                    let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&t.shape)).collect();
-                    if whole.is_empty() { Err(Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place)) } else { Ok(whole) }
+                    let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&shape)).collect();
+                    if whole.is_empty() { Err(other()) } else { Ok(whole) }
+                };
+                self.finish_as(calls, |place, (k, t, n)| {
+                    // one tensor for each rank, or one for all
+                    if n > 1 || given.len() == 1 && t.shape == given[0][0].shape() {
+                        return known(given[k].clone());
+                    }
+                    joined(place, t).map_or_else(|e| Err(e).into(), &known)
                 });
             }
         }

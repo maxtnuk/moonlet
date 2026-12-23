@@ -12,6 +12,30 @@ use moonlet::Type;
 /// What the ranks give, as rows and as the pieces that the system gives them.
 type Rows = (Vec<Uneven>, Vec<Vec<Piece>>);
 
+/// What the ranks give if all of them have the same rows, and different parts of something else: of the heads, or of a sum.
+pub(super) struct Alike {
+    rows: Uneven,
+    /// With all rows.
+    pub(super) wholes: Vec<Vec<Piece>>,
+    /// As the system divides the rows.
+    pub(super) pieces: Vec<Vec<Piece>>,
+}
+
+impl Alike {
+    /// These rows of a value that is known with all rows.
+    pub(super) fn of(&self, whole: Vec<Piece>) -> State {
+        Uneven { whole: Ok(whole), ..self.rows.clone() }.plain().into()
+    }
+
+    /// The shape of what is gathered along the first dimension, with all rows. `None` if the rows are there.
+    pub(super) fn whole_shape(&self, shape: &[usize]) -> Option<Vec<usize>> {
+        let mut shape = shape.to_vec();
+        let n = shape.get_mut(self.rows.dim).filter(|n| **n == self.rows.span.len)?;
+        *n = self.rows.span.size;
+        Some(shape)
+    }
+}
+
 impl<'a> Run<'a> {
     /// `all_gather` of rows that are padded to the same number. `false` if it is not known which pieces these are.
     pub(super) fn gather_rows(&mut self, calls: &[(usize, usize)], places: &[String]) -> bool {
@@ -37,18 +61,53 @@ impl<'a> Run<'a> {
         true
     }
 
+    /// What the ranks give, if these are the same rows of an axis that the system pads: 2 of 5 tokens on each chip of a node. The run can have them with the
+    /// padding or without. `None` if the rows are not known, or not those of the system.
+    pub(super) fn rows_alike(&self, calls: &[(usize, usize)], moves: Moves) -> Option<Alike> {
+        let started = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let uneven = calls.iter().find_map(|c| if let Some(Step::Uneven(u)) = &started(c).step { Some((**u).clone()) } else { None });
+        let alike = |first: &Uneven| {
+            let all: Vec<Uneven> = calls.iter().map(|c| match &started(c).step {
+                Some(Step::Uneven(u)) => Some((**u).clone()),
+                _ => first.even(started(c).given.as_ref().ok()?, &first.why),
+            }).collect::<Option<_>>()?;
+            if all.iter().any(|u| u.dim != first.dim || !u.span.same_rows(&first.span)) {
+                return None;
+            }
+            let wholes: Vec<Vec<Piece>> = all.iter().map(|u| u.whole.clone().ok()).collect::<Option<_>>()?;
+            let pieces: Vec<Vec<Piece>> = wholes.iter().zip(calls).map(|(w, (r, _))| w.iter().flat_map(|p| self.program.divided(p, first, *r)).collect()).collect();
+            let rows = Uneven { span: Span { zero: all.iter().all(|u| u.span.zero), ..first.span }, ..first.clone() };
+            pieces.iter().all(|p| !p.is_empty()).then_some(Alike { rows, wholes, pieces })
+        };
+        if let Some(first) = uneven {
+            return alike(&first);
+        }
+        let own = started(&calls[0]).given.as_ref().ok()?;
+        self.padded_rows(own, &started(&calls[0]).call.place).find_map(|first| alike(&first).filter(|a| self.exchanged(calls, moves, &a.pieces)))
+    }
+
+    /// Whether the system has an exchange of these pieces.
+    fn exchanged(&self, calls: &[(usize, usize)], moves: Moves, given: &[Vec<Piece>]) -> bool {
+        let system = |x: &Exchange| x.moves == moves && calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|p| p.of == x.of && p.fixed == x.pieces[*r]));
+        self.program.exchanges.iter().any(system)
+    }
+
+    /// Even pieces as rows of each axis that the system pads.
+    fn padded_rows(&self, own: &[Piece], place: &str) -> impl Iterator<Item = Uneven> {
+        let why = Lost::new(false, "some rows", place);
+        self.program.uneven.iter().flat_map(move |(d, size)| {
+            let why = why.clone();
+            own.iter().flat_map(move |p| (0..p.dims.len()).filter_map(|dim| Uneven::of(p, dim, &d.axis, *size, &why)).collect::<Vec<_>>())
+        })
+    }
+
     /// The first ranks of a padded axis can have pieces that are equal parts of it without the padding. Of 3 rows on two nodes with two chips, the
     /// first node has the rows 0 and 1, which are two thirds, and two quarters in the system. It is this only if the system has such an exchange.
     fn even_rows(&self, calls: &[(usize, usize)]) -> Option<Rows> {
         let (r, k) = calls[0];
         let own = &self.ranks[r].started[k];
-        let why = Lost::new(false, "some rows", &own.call.place);
-        let own = own.given.as_ref().ok()?;
-        let firsts = self.program.uneven.iter().flat_map(|(d, size)| own.iter().flat_map(|p| (0..p.dims.len()).filter_map(|dim| Uneven::of(p, dim, &d.axis, *size, &why))));
-        firsts.filter_map(|first| self.rows_given(calls, &first)).find(|(_, given)| {
-            let system = |x: &Exchange| x.moves == Moves::Gather && calls.iter().zip(given).all(|((r, _), g)| g.iter().any(|p| p.of == x.of && p.fixed == x.pieces[*r]));
-            self.program.exchanges.iter().any(system)
-        })
+        let firsts = self.padded_rows(own.given.as_ref().ok()?, &own.call.place);
+        firsts.filter_map(|first| self.rows_given(calls, &first)).find(|(_, given)| self.exchanged(calls, Moves::Gather, given))
     }
 
     /// What each rank gives. `first`: what one of them has.
@@ -103,10 +162,10 @@ impl State {
 }
 
 impl Program {
-    /// These rows of `p`, as the system divides the axis.
+    /// These rows of `p` as the system divides the axis, with its padding.
     fn divided(&self, p: &Piece, u: &Uneven, rank: usize) -> Vec<Piece> {
         let Some(axis) = u.axis(p) else { return vec![] };
-        self.numbers(axis, &u.span, rank).into_iter().filter(|(d, _)| d.inner == u.span.len).map(|(d, k)| {
+        self.numbers(axis, &u.span, rank).into_iter().map(|(d, k)| {
             let mut piece = p.clone();
             piece.dims[u.dim] = Digit::all(axis, d.inner);
             piece.fixed = merged_fixed(piece.fixed.into_iter().chain([(d, k)]));
@@ -195,5 +254,115 @@ mod tests {
     fn two_levels_with_a_mistake(of: [usize; 4], groups: [[usize; 4]; 2], cat: [&str; 2]) {
         assert_eq!(levels(3, 4, of, groups, cat), "different");
         assert!(["different", "unclear"].contains(&&*levels(3, 4_000_000, of, groups, cat)));
+    }
+
+    /// Two nodes divide the 5 rows of `a`, and their chips its columns. The chips gather `silu(a)` or add up `a @ w`, and then the nodes gather the rows.
+    /// `how`: a `sum`, or a gather into a `list` or `one` tensor; `of`: the first row and column that each rank takes; `pad`: whether the run pads the
+    /// rows before the chips communicate.
+    fn in_each_node(how: &str, pad: bool, of: [[usize; 2]; 4], groups: [[usize; 4]; 2], h: usize) -> &'static str {
+        let reduce = how == "sum";
+        let (made, out) = if reduce {
+            (format!("chip:ld2: load w ← ext → w : {{k:4/chip, h:{h}}} f32\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {{t:5▹6/node, h:{h}}} f32 +chip  after(chip:pd1, chip:ld2)\n  nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {{t:5▹6/node, h:{h}}} f32 ^chip  after(chip:m1)"), format!("h:{h}"))
+        } else {
+            (format!("chip:e1: silu a.s[t/node, k/chip, h] → c : {{t:5▹6/node, k:4/chip, h:{h}}} f32  after(chip:pd1)\n  nvswitch:ag1: all_gather c group=chip axis=k order=[0 1] → b : {{t:5▹6/node, k:4, h:{h}}} f32 ^chip  after(chip:e1)"), format!("k:4, h:{h}"))
+        };
+        let (a, last) = if reduce { ("t:5, k:4".to_string(), "nvswitch:ar1") } else { (format!("t:5, k:4, h:{h}"), "nvswitch:ag1") };
+        let cut = a.replace("t:5", "t:5▹6/node").replace("k:4", "k:4/chip");
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {{{}}} f32 ^node\n  chip:pd1: pad a axis=t 5→6 → a.s : {{{cut}}} f32  after(chip:ld1)\n  {made}\n  \
+            ib:ag2: all_gather b group=node axis=t order=[0 1] → d : {{t:5▹6, {out}}} f32 ^  after({last})\n  chip:tr1: trim d axis=t → y : {{t:5, {out}}} f32 ^  after(ib:ag2)\n  return y\n", a.replace("k:4", "k:4/chip"));
+        let log = |r: usize| {
+            let [row, column] = of[r];
+            let n = 3.min(5 - row);
+            let kept = if pad { 3 } else { n };
+            let ranks = |all: [usize; 4]| (0..4).filter(|k| all[*k] == all[r]).map(|k| k.to_string()).collect::<Vec<_>>().join(",");
+            let (own, rest) = if reduce { (String::new(), format!(",{h}")) } else { (format!(",{h}"), format!(",4,{h}")) };
+            let zeros = |at: usize, dims: usize, from: &str, to: &str| format!("aten::constant_pad_nd(self={from}, pad=[{}0, {}], value=0.0) -> {to} @ f.py:{at}\n", "0, 0, ".repeat(dims - 1), 3 - n);
+            let mut text = format!("moonlet log 1\nrank {r} of 4\ninput a %0:float32[5,2{own}]&0 at [0,{column}{}]\n", if reduce { "" } else { ",0" });
+            if reduce {
+                text += &format!("input w %1:float32[2,{h}]&1 at [{column},0]\n");
+            }
+            text += &format!("aten::slice(self=%0, dim=0, start={row}, end={}, step=1) -> %2:float32[{n},2{own}]&0 @ f.py:1\n", row + n);
+            text += &if pad { zeros(2, if reduce { 2 } else { 3 }, "%2", &format!("%3:float32[3,2{own}]&3")) } else { format!("aten::mul(self=%2, other=1) -> %3:float32[{n},2{own}]&3 @ f.py:2\n") };
+            text += &if reduce {
+                format!("aten::mm(self=%3, mat2=%1) -> %8:float32[{kept},{h}]&8 @ f.py:3\nbegin 0 c10d::allreduce_(tensors=[%8]) group {} [{}] reduce sum @ f.py:4\nwaited 0\n", groups[0][r], ranks(groups[0]))
+            } else if how == "one" {
+                format!("aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3\naten::transpose(self=%5, dim0=0, dim1=1) -> %6:float32[2,{kept},{h}]&5 @ f.py:3\nbegin 0 c10d::_allgather_base_(output_tensor=%7:float32[4,{kept},{h}]&7, input_tensor=%6) group {} [{}] @ f.py:4\nwaited 0\naten::transpose(self=%7, dim0=0, dim1=1) -> %8:float32[{kept},4,{h}]&7 @ f.py:5\n", groups[0][r], ranks(groups[0]))
+            } else {
+                format!("aten::silu(self=%3) -> %5:float32[{kept},2,{h}]&5 @ f.py:3\nbegin 0 c10d::allgather_(output_tensors=[[%6:float32[{kept},2,{h}]&6, %7:float32[{kept},2,{h}]&7]], input_tensors=[%5]) group {} [{}] @ f.py:4\nwaited 0\naten::cat(tensors=[%6, %7], dim=1) -> %8:float32[{kept},4,{h}]&8 @ f.py:5\n", groups[0][r], ranks(groups[0]))
+            };
+            let sent = if pad { "%8" } else { "%9" };
+            if !pad {
+                text += &zeros(6, if reduce { 2 } else { 3 }, "%8", &format!("%9:float32[3{rest}]&9"));
+            }
+            text += &format!("begin 1 c10d::allgather_(output_tensors=[[%10:float32[3{rest}]&10, %11:float32[3{rest}]&11]], input_tensors=[{sent}]) group {} [{}] @ f.py:7\nwaited 1\naten::cat(tensors=[%10, %11], dim=0) -> %12:float32[6{rest}]&12 @ f.py:8\n\
+                aten::slice(self=%12, dim=0, start=0, end=5, step=1) -> %13:float32[5{rest}]&12 @ f.py:8\nresult %13 @ f.py:9\nfinished\n", 10 + groups[1][r], ranks(groups[1]));
+            (format!("{r}"), text)
+        };
+        match follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    const OWN: [[usize; 2]; 4] = [[0, 0], [0, 2], [3, 0], [3, 2]];
+
+    /// The second node has 2 rows, and 3 with the padding.
+    #[test_case("sum"; "a sum")]
+    #[test_case("list"; "a gather into a list")]
+    #[test_case("one"; "a gather into one tensor")]
+    fn the_same_rows_on_the_chips(how: &str) {
+        for pad in [true, false] {
+            assert_eq!(in_each_node(how, pad, OWN, NODES, 2), "matches", "{pad}");
+            assert_eq!(in_each_node(how, pad, OWN, NODES, 4_000_000), "matches", "too large to compute, {pad}");
+        }
+    }
+
+    #[test_case([[0, 0], [1, 2], [3, 0], [3, 2]], NODES; "other rows on one chip")]
+    #[test_case([[1, 0], [1, 2], [3, 0], [3, 2]], NODES; "other rows on the first node")]
+    #[test_case([[0, 0], [0, 2], [2, 0], [2, 2]], NODES; "three rows on both")]
+    #[test_case([[3, 0], [3, 2], [0, 0], [0, 2]], NODES; "the nodes the other way round")]
+    #[test_case(OWN, [NODES[1], NODES[0]]; "the nodes first")]
+    fn other_rows_on_the_chips(of: [[usize; 2]; 4], groups: [[usize; 4]; 2]) {
+        for (how, pad) in ["sum", "list", "one"].into_iter().flat_map(|how| [(how, true), (how, false)]) {
+            assert_eq!(in_each_node(how, pad, of, groups, 2), "different", "{how} {pad}");
+            assert!(["different", "unclear"].contains(&in_each_node(how, pad, of, groups, 4_000_000)), "{how} {pad}");
+        }
+    }
+
+    /// The chips add up `a @ w`, and then the nodes add up the rows. `values`: what each rank pads its rows with, if it does; `sum`: the line that adds them up.
+    fn added_up(values: [&str; 4], sum: &str) -> Answer {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load a ← ext → a : {t:5, k:4/chip} f32 ^node\n  chip:ld2: load w ← ext → w : {k:4/chip, h:4000000} f32\n  \
+            chip:pd1: pad a axis=t 5→6 → a.s : {t:5▹6/node, k:4/chip} f32  after(chip:ld1)\n  chip:m1: matmul a.s[t/node, k/chip], w[k/chip, h] contract=k → b.p : {t:5▹6/node, h:4000000} f32 +chip  after(chip:pd1, chip:ld2)\n  \
+            nvswitch:ar1: all_reduce b.p group=chip op=sum order=[0 1] → b : {t:5▹6/node, h:4000000} f32 ^chip  after(chip:m1)\n  chip:s1: sum b[t/node, h] over=t → y.p : {h:4000000} f32 ^chip +node  after(nvswitch:ar1)\n  \
+            ib:ar2: all_reduce y.p group=node op=sum order=[0 1] → y : {h:4000000} f32 ^  after(chip:s1)\n  return y\n";
+        let log = |r: usize| {
+            let (node, chip) = (r / 2, r % 2);
+            let (kept, own) = if values[r].is_empty() { (3 - node, "mul(self=%2, other=1)".to_string()) } else { (3, format!("constant_pad_nd(self=%2, pad=[0, 0, 0, {node}], value={})", values[r])) };
+            (format!("{r}"), format!("moonlet log 1\nrank {r} of 4\ninput a %0:float32[5,2]&0 at [0,{c}]\ninput w %1:float32[2,4000000]&1 at [{c},0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\n\
+                aten::{own} -> %3:float32[{kept},2]&3 @ f.py:2\naten::mm(self=%3, mat2=%1) -> %4:float32[{kept},4000000]&4 @ f.py:3\n\
+                begin 0 c10d::allreduce_(tensors=[%4]) group {node} [{p},{q}] reduce sum @ f.py:4\nwaited 0\naten::{sum} -> %5:float32[4000000]&5 @ f.py:5\nbegin 1 c10d::allreduce_(tensors=[%5]) group {g} [{chip},{o}] reduce sum @ f.py:6\nwaited 1\nresult %5 @ f.py:7\nfinished\n",
+                c = 2 * chip, a = 3 * node, b = 3 + 2 * node, n = 3 - node, p = 2 * node, q = 2 * node + 1, g = 10 + chip, o = chip + 2))
+        };
+        follow(&moonlet::System::parse("s", system).unwrap(), &[log(0), log(1), log(2), log(3)], &moonlet::ops::known()).unwrap()
+    }
+
+    const SUM: &str = "sum(self=%4, dim=[0], keepdim=false, dtype=none)";
+
+    /// What one chip pads its rows with is in the rows of both after they added them up.
+    #[test_case(["0.0"; 4] => true; "zeros")]
+    #[test_case([""; 4] => true; "nothing")]
+    #[test_case(["0.0", "0.0", "1.0", "0.0"] => false; "the first chip has something else")]
+    #[test_case(["0.0", "0.0", "0.0", "1.0"] => false; "the second chip has something else")]
+    fn the_padding_of_a_sum(values: [&str; 4]) -> bool {
+        matches!(added_up(values, SUM), Answer::Matches(_))
+    }
+
+    /// The first sum is known, and its padding is not taken for a value that is not sent.
+    #[test]
+    fn the_number_of_calls_without_the_padding() {
+        let Answer::Unclear(found) = added_up([""; 4], "cosh(self=%4)") else { panic!() };
+        assert!(!found.iter().any(|f| f.text.contains("all_reduce of 12000000 cells")), "{found:?}");
     }
 }
