@@ -8,9 +8,11 @@
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
 use crate::linear::{Linear, Numbers, Reader};
+use crate::made::Cells;
 use crate::norm;
 use crate::number::Compared;
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
+use crate::rotate;
 use crate::rows;
 use moonlet_same::Expr;
 
@@ -66,6 +68,8 @@ pub(crate) enum Step {
     Numbers(Numbers),
     /// The same number in every cell.
     Constant(f64),
+    /// Made without any input, and nothing that the system has.
+    Made(Cells),
 }
 
 impl Step {
@@ -76,6 +80,7 @@ impl Step {
             Step::Rows(r) => r.what().into(),
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
         Lost { why, place: place.into(), sure: false, told: false }
     }
@@ -128,9 +133,16 @@ impl Computer<'_> {
 
     /// The results, of which `outs` are the tensors.
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
+        let cells = if let [out] = outs { self.made(out).map(|c| (c, elem(&out.dtype))) } else { None };
+        if let Some((cells, elem)) = &cells {
+            let found = self.program.tables.find(self.program, cells, elem);
+            if !found.is_empty() {
+                return vec![Made::Value(Ok(self.program.alike(found)))];
+            }
+        }
         let values = self.values(outs);
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows)).or_else(|| self.numbers(out)).or_else(|| self.constant(out))
+            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
         {
             return vec![Made::Step(step)];
         }
@@ -158,14 +170,14 @@ impl Computer<'_> {
             return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
         }
         let plain = op.strip_suffix('_').unwrap_or(op);
-        if let Some(done) = outs.first().and_then(|o| norm::last(self, o).or_else(|| rows::last(self, o))) {
+        if let Some(done) = outs.first().and_then(|o| norm::last(self, o).or_else(|| rows::last(self, o)).or_else(|| self.hidden(o).map(Ok))) {
             return Ok(vec![done]);
         }
         let one = Arg::Number(1.0);
         Ok(match plain {
             "empty" | "empty_like" | "new_empty" => vec![Err(self.lost(true, "memory that nothing was written to"))],
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
-            "cat" => vec![self.cat()],
+            "cat" | "stack" => vec![self.cat(outs[0])],
             "expand" | "repeat" if same_type("self") => vec![self.repeated(plain, outs[0])],
             // so does the attention of PyTorch with its scale
             "mul" | "div" if *self.call.arg("other") == one && same_type("self") && *self.call.arg("rounding_mode") == Arg::None => vec![self.read("self")],
@@ -257,7 +269,12 @@ impl Computer<'_> {
         let at = |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize;
         let keep = !matches!(op, "select" | "unbind");
         let mut next = match op {
-            "slice" if whole("step") != Some(1) => return Err(self.unknown(" with a step")),
+            "slice" if whole("step") != Some(1) => {
+                let (start, step) = (at(whole("start").unwrap_or(0)), whole("step").and_then(|s| usize::try_from(s).ok()).unwrap_or(0));
+                // only all of them, and not up to an end
+                let part: Vec<Piece> = if start < step && x.shape[dim] == step * outs[0].shape[dim] { all.iter().filter_map(|p| p.every(dim, start, step)).collect() } else { vec![] };
+                return if part.is_empty() { Err(self.unknown(" with this step")) } else { Ok(vec![Ok(part)]) };
+            }
             "slice" => at(whole("start").unwrap_or(0)),
             "narrow" => at(whole("start").ok_or_else(|| self.unknown(""))?),
             "select" => at(whole("index").ok_or_else(|| self.unknown(""))?),
@@ -272,11 +289,18 @@ impl Computer<'_> {
         }).collect())
     }
 
-    fn cat(&self) -> Known {
+    fn cat(&self, out: &Tensor) -> Known {
         let Arg::List(all) = self.call.arg("tensors") else { return Err(self.unknown("")) };
-        let parts = all.iter().map(|a| self.known(a.tensor().ok_or_else(|| self.unknown(""))?)).collect::<Result<Vec<_>, _>>()?;
-        let n = parts[0][0].dims.len();
+        let all: Vec<&Tensor> = all.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>().ok_or_else(|| self.unknown(""))?;
+        let (new, n) = (self.op() == "stack", out.shape.len());
         let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(n.max(1) as i64) as usize;
+        if let Some(known) = rotate::joined(self, &all, dim, new, out) {
+            return known;
+        }
+        let mut parts = all.iter().map(|t| self.known(t)).collect::<Result<Vec<_>, _>>()?;
+        if new {
+            parts.iter_mut().flatten().for_each(|p| p.dims.insert(dim, vec![]));
+        }
         if parts.len() > 1 && parts.iter().all(|p| *p == parts[0]) {
             return Ok(parts[0].iter().map(|p| p.repeated(dim, parts.len())).collect());
         }
@@ -334,13 +358,17 @@ impl Computer<'_> {
     fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
             Arg::Number(n) => Some(*n),
-            Arg::Tensor { tensor, .. } if tensor.shape.is_empty() => if let Some(Step::Constant(n)) = (self.step)(tensor) { Some(n) } else { None },
+            Arg::Tensor { tensor, .. } if tensor.shape.is_empty() => match (self.step)(tensor)? {
+                Step::Constant(n) => Some(n),
+                Step::Made(c) => c.number(),
+                _ => None,
+            },
             _ => None,
         }
     }
 
     /// What this tensor is a value of the system with numbers of.
-    fn chain(&self, t: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+    pub(crate) fn chain(&self, t: &Tensor) -> Option<Vec<(Piece, Linear)>> {
         if let Some(Step::Numbers(n)) = (self.step)(t) {
             return n.all.iter().all(|(p, _)| p.shape() == t.shape).then_some(n.all);
         }
@@ -432,7 +460,7 @@ impl Computer<'_> {
     }
 
     /// A new tensor with one number in all cells.
-    fn constant(&self, out: &Tensor) -> Option<Step> {
+    pub(crate) fn constant(&self, out: &Tensor) -> Option<Step> {
         let n = match self.op() {
             "zeros" | "zeros_like" | "new_zeros" => 0.0,
             "ones" | "ones_like" | "new_ones" => 1.0,
@@ -449,14 +477,14 @@ impl Computer<'_> {
     }
 
     /// `softmax(query · key · scale) · value`, which PyTorch does at once, in an operation for each kind of device. With a mask it is
-    /// something that a system cannot say yet.
+    /// understood only as `causal_inf`.
     fn attention(&self, out: &Tensor) -> Known {
         for (name, value) in &self.call.args {
             let plain = match name.as_str() {
                 "query" | "key" | "value" | "compute_log_sumexp" | "return_debug_mask" | "enable_gqa" => true,
                 "dropout_p" => *value == Arg::Number(0.0),
-                "is_causal" => *value == Arg::Bool(false),
-                "attn_mask" | "attn_bias" | "dropout_mask" => *value == Arg::None,
+                "is_causal" | "attn_mask" => true,
+                "attn_bias" | "dropout_mask" => *value == Arg::None,
                 "scale" => matches!(value, Arg::Number(_) | Arg::None),
                 _ => false,
             };
@@ -484,6 +512,19 @@ impl Computer<'_> {
             let known = self.numbered(all.clone(), &weights).map_err(|_| self.misread(all, &weights, Reader::Line("softmax")))?;
             scores = self.program.alike(known);
         }
+        let mask = match (self.call.arg("is_causal"), self.call.arg("attn_mask")) {
+            (Arg::Bool(false) | Arg::None, Arg::None) => None,
+            (Arg::Bool(true), Arg::None) => Some(self.causal(&weights.shape)),
+            (Arg::Bool(false) | Arg::None, Arg::Tensor { .. }) => Some(self.attention_mask("attn_mask")),
+            _ => Some(None),
+        };
+        if let Some(mask) = mask {
+            let mask = mask.ok_or_else(|| self.unknown(" with this mask"))?;
+            scores = self.program.alike(self.masked(&scores, &mask, elem(&out.dtype)));
+            if scores.is_empty() {
+                return Err(self.unknown(" with a mask that the system does not have here"));
+            }
+        }
         let weights = self.unary_of("softmax", &scores, &weights, Some(-1))?;
         self.pairs("matmul", &self.program.alike(weights), &v, [&part("qk"), &part("kd"), &part("qd")], out)
     }
@@ -496,7 +537,7 @@ impl Computer<'_> {
     }
 
     /// `over`: a dimension that the operation needs all of.
-    fn unary_of(&self, name: &str, all: &[Piece], out: &Tensor, over: Option<i64>) -> Known {
+    pub(crate) fn unary_of(&self, name: &str, all: &[Piece], out: &Tensor, over: Option<i64>) -> Known {
         self.whole_sums(name, all)?;
         let mut found = vec![];
         for p in all {
@@ -570,7 +611,7 @@ impl Computer<'_> {
     }
 
     /// Dimensions are counted from the last one.
-    fn elementwise(&self, name: &str, a: Vec<Piece>, b: Vec<Piece>, out: &Tensor) -> Known {
+    pub(crate) fn elementwise(&self, name: &str, a: Vec<Piece>, b: Vec<Piece>, out: &Tensor) -> Known {
         let all: String = ('a'..='z').take(out.shape.len()).collect();
         let last = |n: usize| &all[all.len() - n..];
         let (l, r) = (last(a[0].dims.len()).to_string(), last(b[0].dims.len()).to_string());
@@ -641,7 +682,11 @@ impl Computer<'_> {
             let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));
             fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && (same || chains.from(e.reads[0]).0 != chains.from(own[0]).0)
         };
-        let part = part || all.iter().any(numbers);
+        // a rotation can be written with the halves of a value, or with complex numbers
+        let turned = |p: &&Piece| rotate::rotates(self, p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
+        // numbers can be put together in another order: (x ⊙ cos) ⊙ 2 and x ⊙ (cos ⊙ 2)
+        let made = reads.iter().any(|p| self.program.tables.cells(p).is_some());
+        let part = part || made || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
         let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }

@@ -13,9 +13,11 @@ mod inputs;
 mod ir;
 mod linear;
 mod log;
+mod made;
 mod norm;
 mod number;
 mod piece;
+mod rotate;
 mod rows;
 mod run;
 

@@ -108,6 +108,11 @@ fn lost(sure: bool, why: impl Into<String>, place: &str) -> Lost {
     Lost { why: why.into(), place: place.into(), sure, told: false }
 }
 
+/// Whether these are the same cells of two values with the same axes.
+fn same_cells(p: &Piece, want: &Piece) -> bool {
+    Piece { of: want.of, ..p.clone() }.same_but_for_single_cells(want)
+}
+
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: HashSet::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
@@ -486,6 +491,13 @@ impl<'a> Run<'a> {
                     Some(_) => format!("the result is {name} with its cells in another order"),
                     None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
                 };
+                // the same numbers in a type that has all of them, which the system only makes larger at the end
+                let e = &self.program.whole.all()[*id];
+                let wide = |from: &str, to: &str| matches!((from, to), ("bf16" | "f16", "f32" | "f64") | ("f32", "f64"));
+                if e.op == "convert" && all.iter().any(|p| p.of == e.reads[0] && p.sums.is_empty() && wide(&self.program.whole.all()[p.of].elem, &e.elem) && same_cells(p, &want)) {
+                    self.say(false, r, place, format!("{text}, which has the same cells in {}", e.elem));
+                    return Ok(());
+                }
                 // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
                 let chains = &self.program.chains;
                 let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && chains.from(p.of).0 != chains.from(*id).0);
@@ -768,5 +780,18 @@ program
         assert_eq!(error(&two[..1]), "the system has 2 devices, and there are logs of 1 ranks");
         two[1] = two[0].clone();
         assert_eq!(error(&two), "there must be one log for each of the ranks 0 … 1, all from one run");
+    }
+
+    /// The system makes the result larger at the end, or smaller.
+    #[test_case("bf16", "bfloat16", "f32" => "unclear"; "a type that has all numbers of the other one")]
+    #[test_case("f32", "float32", "bf16" => "different"; "a type that rounds them")]
+    fn a_result_of_another_type(from: &str, dtype: &str, to: &str) -> &'static str {
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:4}} {from}\n  chip:e1: convert x[tok] → y : {{tok:4}} {to}  after(chip:ld1)\n  return y\n");
+        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{dtype}[4]&0\nresult %0 @ f.py:1\nfinished\n");
+        match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::Unclear(_) => "unclear",
+        }
     }
 }

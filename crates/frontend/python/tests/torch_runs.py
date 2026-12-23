@@ -781,6 +781,127 @@ for how in CHAINS:
     case(f"chains/{how}", "chains", chains, how=how)
 
 
+# rotary embeddings and a causal mask, which a program makes from numbers
+
+
+type Angles = Callable[[int], torch.Tensor]
+type Rope = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+type Mask = Callable[[torch.Tensor], torch.Tensor]
+SLOW = math.log(10000) / 2
+
+
+def halves(x: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    a, b = x.chunk(2, -1)
+    return x * angle.cos() + torch.cat([-b, a], -1) * angle.sin()
+
+
+def neighbours(x: torch.Tensor, angle: torch.Tensor) -> torch.Tensor:
+    a, b = x[..., 0::2], x[..., 1::2]
+    return x * angle.cos() + torch.stack([-b, a], -1).flatten(-2) * angle.sin()
+
+
+def twice(steps: torch.Tensor, start: int = 0) -> torch.Tensor:
+    t = (torch.arange(6) + start)[:, None] * steps
+    return torch.cat([t, t], -1)
+
+
+def dropped(s: torch.Tensor, diagonal: int = 1) -> torch.Tensor:
+    return s + torch.full((6, 6), -math.inf).triu(diagonal)
+
+
+EXP: Angles = lambda start: twice(torch.exp(torch.arange(2) * -SLOW), start)
+SIDE: Angles = lambda start: twice(torch.exp(torch.arange(2) * -SLOW), start).unflatten(-1, (2, 2)).transpose(-1, -2).flatten(-2)
+ROPES: dict[str, dict[str, tuple[Angles, Rope, Mask]]] = {
+    "angles": {
+        "with exp": (EXP, halves, dropped),
+        "with a power": (lambda _: twice(10000.0 ** -(torch.arange(0, 4, 2) / 4)), halves, dropped),
+        "one through a power": (lambda _: twice(1.0 / (10000 ** (torch.arange(0, 4, 2).float() / 4))), halves, dropped),
+        "with outer": (lambda _: torch.outer(torch.arange(6.0), 10000 ** (-torch.arange(0, 2) / 2)).repeat(1, 2), halves, dropped),
+        "filled": (EXP, halves, lambda s: s.masked_fill(torch.ones(6, 6).triu(1).bool(), -math.inf)),
+        "filled below": (EXP, halves, lambda s: s.masked_fill(torch.ones(6, 6, dtype=torch.bool).tril() == 0, -math.inf)),
+        "numbers compared": (EXP, halves, lambda s: torch.where(torch.arange(6)[None] <= torch.arange(6)[:, None], s, -math.inf)),
+        # these are wrong
+        "no minus": (EXP, lambda x, a: x * a.cos() + torch.cat([x[..., 2:], x[..., :2]], -1) * a.sin(), dropped),
+        "the minus on the other half": (EXP, lambda x, a: x * a.cos() + torch.cat([x[..., 2:], -x[..., :2]], -1) * a.sin(), dropped),
+        "neighbours": (SIDE, neighbours, dropped),
+        "neighbours with the angles of halves": (EXP, neighbours, dropped),
+        "another theta": (lambda _: twice(torch.exp(torch.arange(2) * -SLOW * 1.01)), halves, dropped),
+        "steps the other way": (lambda _: twice(torch.exp(torch.arange(1, -1, -1) * -SLOW)), halves, dropped),
+        "keys from 1": (lambda start: EXP(start), halves, dropped),
+        "itself hidden too": (EXP, halves, lambda s: dropped(s, 2)),
+        "the other side hidden": (EXP, halves, lambda s: s + torch.full((6, 6), -math.inf).tril(-1)),
+        "a large number": (EXP, halves, lambda s: s + torch.full((6, 6), -1.0).triu(1)),
+        "no mask": (EXP, halves, lambda s: s),
+    },
+    "turns": {
+        "neighbours": (SIDE, neighbours, dropped),
+        "halves": (EXP, halves, dropped),
+        "halves with the angles of neighbours": (SIDE, halves, dropped),
+    },
+}
+
+
+def rope(log: Log, rank: int, of: str, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    q, k, v, o = rand(1, 2, 6, 4), rand(2, 2, 6, 4), rand(3, 2, 6, 4), rand(4, 3, 2, 4)
+
+    def attend(way: tuple[Angles, Rope, Mask], q: torch.Tensor, k: torch.Tensor, v: torch.Tensor, start: int) -> torch.Tensor:
+        angles, turn, mask = way
+        s = turn(q, angles(0)) @ turn(k, angles(start)).transpose(1, 2) / 2
+        return (mask(s).softmax(-1) @ v).transpose(0, 1).flatten(1)
+
+    first = next(iter(ROPES[of].values()))
+    right = unseen(attend)(first, q, k, v, 0) @ o.flatten(1).T
+    parts = {"q": piece(q, 0, rank, 2), "k": piece(k, 0, rank, 2), "v": piece(v, 0, rank, 2), "o": piece(o, 1, rank, 2)}
+    for n, (t, start) in parts.items():
+        log.input(n, t, start)
+    mine = {n: t for n, (t, _) in parts.items()}
+    if how.startswith("is_causal"):
+        turned = [halves(mine[n], EXP(0)) for n in "qk"]
+        mask = {"attn_mask": torch.ones(6, 6, dtype=torch.bool).tril()} if how.endswith("as a mask") else {"is_causal": True}
+        x = F.scaled_dot_product_attention(*turned, mine["v"], **mask).transpose(0, 1).flatten(1)
+    else:
+        x = attend(ROPES[of][how], mine["q"], mine["k"], mine["v"], int(how == "keys from 1"))
+    y = x @ mine["o"].flatten(1).T
+    dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for name, ways in ROPES.items():
+    for how in ways:
+        case(f"{name}/{how}", name, rope, how=how, of=name)
+for how in ["is_causal", "is_causal as a mask"]:
+    case(f"angles/{how}", "angles", rope, of="angles", how=how)
+
+
+def scaled_rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    ids, table, scale = torch.tensor([3, 4, 0, 7, 5, 3]), rand(1, 8, 4), rand(2, 8)
+    right = F.silu(table[ids] * scale[ids][:, None])
+    (t, start), (s, first) = piece(table, 0, rank, 2), piece(scale, 0, rank, 2)
+    log.input("ids", ids, [0])
+    log.input("table", t, start)
+    log.input("scale", s, first)
+    no = (ids < 4 * rank) | (ids >= 4 * rank + 4)
+    at = (ids - 4 * rank).masked_fill(no, 0)
+    of_scale = at.flip(0) if how == "the numbers of other tokens" else at
+    y = F.embedding(at, t)
+    if how != "one table only":
+        y = y * F.embedding(of_scale, s[:, None])
+    if how != "another function":
+        y = F.silu(y)
+    if how == "a number more":
+        y = y + 1
+    if how != "no zeros":
+        y = y.masked_fill(no[:, None], 0)
+    dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for how in ["rows first", "the numbers of other tokens", "one table only", "another function", "a number more", "no zeros"]:
+    case(f"scaled-rows/{how}", "scaled-rows", scaled_rows, how=how)
+
+
 # the examples in examples/reported-bugs. The system is always the right one
 
 
