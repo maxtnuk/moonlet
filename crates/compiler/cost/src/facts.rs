@@ -238,3 +238,59 @@ impl Ctx<'_> {
 fn all_pairs(g: &[usize]) -> Vec<(usize, usize)> {
     g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::topology::Shape;
+    use test_case::test_case;
+
+    /// The facts of the last line of a program.
+    fn last(levels: &str, lines: &str) -> CommFacts {
+        let result = lines.rsplit_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
+        let text = format!("topology\n  level chip device\n{levels}\nprogram\n{lines}\n  return {result}\n");
+        let all = facts(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        let Work::Comm(c) = all.last().unwrap().work.clone() else { panic!("{all:?}") };
+        c
+    }
+
+    fn links(c: &CommFacts) -> Vec<(&str, usize, usize)> {
+        c.links.iter().map(|l| (l.kind.as_str(), l.sharing, l.count)).collect()
+    }
+
+    /// A sum over 6 chips in a ring, 3 × 2 of them. Only what goes around all of it takes the time of a ring. There are 12 links, 6 in
+    /// each direction. Chips that differ in the first digit are two apart, so both groups go around.
+    #[test_case("/chip", "+chip", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "the whole level")]
+    #[test_case("/(chip⟨3⟩·chip⟨2⟩)", "+chip⟨3⟩ +chip⟨2⟩", "", "^" => (Some(Shape::Ring), 1, 6, 1, 12); "all digits")]
+    #[test_case("/chip⟨3⟩", "+chip⟨3⟩ ^chip⟨2⟩", " ^chip⟨2⟩", "^" => (None, 2, 3, 2, 12); "the first digit")]
+    #[test_case("/chip⟨2⟩", "+chip⟨2⟩ ^chip⟨3⟩", " ^chip⟨3⟩", "^" => (None, 3, 2, 1, 6); "the second digit")]
+    fn groups_over(split: &str, sum: &str, rest: &str, out: &str) -> (Option<Shape>, usize, usize, usize, usize) {
+        let c = last(
+            "  level node = chip × 6  nvlink bw=900  ring\n",
+            &format!(
+                "  split chip = chip⟨3⟩ × chip⟨2⟩
+  chip:ld1: load x ← ext → x : {{t:12{split}}} f64{rest}
+  chip:e1: sumsq x[t{split}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)
+  nvlink:ar1: all_reduce s.p group=chip op=sum → s : {{}} f64 {out}  after(chip:e1)"
+            ),
+        );
+        let [(_, sharing, count)] = links(&c)[..] else { panic!("{c:?}") };
+        (c.shape, c.groups, c.group_size, sharing, count)
+    }
+
+    const NODES: &str = "  level node = chip × 3  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n";
+
+    /// Up from chip 1, and down to the two others, in both nodes.
+    #[test]
+    fn a_broadcast_only_leaves_its_root() {
+        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 @chip:1\n  nvswitch:b1: broadcast x group=chip root=1 → y : {t:4} f64 ^  after(chip:ld1)");
+        assert_eq!((c.groups, c.group_size, links(&c)), (2, 3, vec![("nvswitch", 1, 6)]));
+    }
+
+    /// Every chip of node 1 sends to the one with the same number in node 0. They share the links between the switches.
+    #[test]
+    fn a_send_goes_back_too() {
+        let c = last(NODES, "  chip:ld1: load x ← ext → x : {t:4} f64 @node:1\n  ib:sd1: send x group=node from=1 to=0 → y : {t:4} f64 @node:0  after(chip:ld1)");
+        assert_eq!((c.groups, c.group_size, links(&c)), (3, 2, vec![("ib", 3, 2), ("nvswitch", 1, 6)]));
+    }
+}
