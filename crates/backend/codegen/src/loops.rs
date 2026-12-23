@@ -3,7 +3,7 @@
 //! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
 
 use crate::bounds::{nums, span, Num};
-use crate::emit::{line, plain, product, strings, Cases, Emit};
+use crate::emit::{line, plain, product, Cases, Emit};
 use crate::Error;
 use moonlet_cpu::loops::{applied, halves, one, over, rows, selected, Lines, Loop, Lookup, Plan};
 use moonlet_cpu::PlanError;
@@ -149,9 +149,14 @@ impl<'a> Emit<'a> {
         self.computed(s, rows, true, |e, plans: &Cases<Versions<Lookup>>| {
             let one = &plans[0].1[0];
             let loops = e.write_loops(plans, |p| &p.cells.0)?;
-            // a table has all its sizes
-            let here = e.regroup(plans, |p| p[0].first..p[0].first + p[0].row.count);
-            e.choose(1, "here", &strings(here, |r| format!("{r:?}")));
+            let rows = e.formulas.num(&Num(plans[0].1.iter().map(|p| p.rows).collect()))?;
+            // those that are here and no padding
+            let here = e.regroup(plans, |all| (span(all.iter().map(|p| p.row.cells.clone())), Num(all.iter().map(|p| p.row.count).collect())));
+            let here = e.texts(here, |f, (cells, count)| match (cells[0].fixed(), count.fixed()) {
+                (Some(from), Some(n)) => Ok(format!("{:?}", from..from + n)),
+                _ => Ok(format!("{0}..{0} + {1}", f.num(&cells[0])?, f.count(&one.row.name, cells, count)?)),
+            })?;
+            e.choose(1, "here", &here);
             let starts = e.regroup(plans, |all| nums(&all.iter().map(|p| p.starts.clone()).collect::<Vec<_>>()));
             // only for the message
             let from: Vec<String> = match &starts[..] {
@@ -166,10 +171,10 @@ impl<'a> Emit<'a> {
             let place = ids.iter().zip(&from).map(|(l, n)| if n == "0" { l.variable.clone() } else { format!("{n} + {}", l.variable) }).collect::<Vec<_>>().join(", ");
             let message = format!("the cell {} of {}", if ids.is_empty() { "[]" } else { "{:?}" }, one.name);
             let message = if ids.is_empty() { format!("{message:?}.to_string()") } else { format!("format!({message:?}, [{place}])") };
-            e.line(depth, &format!("let row = row({}, {}, || {message}).map_err(at(\"{id}\"))?;", cell("b", ids, 0), one.rows));
+            e.line(depth, &format!("let row = row({}, {rows}, || {message}).map_err(at(\"{id}\"))?;", cell("b", ids, 0)));
             e.line(depth, "if here.contains(&row) {");
             let inner = e.open(depth + 1, rest);
-            let first = if plans.iter().all(|p| p.1[0].first == 0) { "row" } else { "(row - here.start)" };
+            let first = if plans.iter().all(|p| p.1.iter().all(|p| p.first == 0)) { "row" } else { "(row - here.start)" };
             let row = e.distance(Num(plans[0].1.iter().map(|p| p.row.step[1]).collect()))?;
             let table = cell_of("a", loops.iter().map(|l| (l.variable.clone(), l.step[1].clone())).chain([(first.to_string(), row)]));
             e.line(inner, &format!("{} = {table};", cell("y", &loops, 2)));

@@ -149,6 +149,32 @@ fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
     }
 }
 
+/// Rows of a table whose number is known when the program starts, as in a cache with room for as many as there are.
+#[test_case("read", ONE, ""; "read")]
+#[test_case("read-parts", FOUR, "  chip: ctx\n"; "read in parts")]
+fn a_table_with_a_bound(name: &str, topology: &str, lines: &str) {
+    let model = "dim ctx: ..10, tok:2, h:2\n\nf(c : {ctx, h} f64, slot : {tok} i32):\n  return c[ctx=slot]\n";
+    let dir = parts(&format!("table-{name}"), model, topology, lines);
+    build(&dir);
+    for n in [2, 5, 8, 10] {
+        let from = inputs(&dir, &format!("in{n}"), &[("c", &[n, 2])]);
+        let slots = |to: &Path, at: [usize; 2]| npy::write(&to.join("slot.npy"), &Tensor::new(vec![2], at.map(|x| x as f64).to_vec()), &Format::standard("i32")).unwrap();
+        slots(&from, [n - 1, 0]);
+        let c = cells(0, &[n, 2]);
+        let to = runs(&dir, &from, &n.to_string());
+        let want = [&c[2 * n - 2..], &c[..2]].concat();
+        assert_eq!(npy::read(&to.join("f.npy"), &[want.len() / 2, 2], &Format::f64()).unwrap().data(), want, "{n}");
+        // the row after the last one
+        let wrong = inputs(&dir, &format!("wrong{n}"), &[("c", &[n, 2])]);
+        slots(&wrong, [0, n]);
+        for more in [vec![], vec!["--built".to_string(), s(&dir.join("built")).to_string()]] {
+            let run = ["run", s(&dir.join("parts")), "--inputs", s(&wrong), "--results", s(&dir.join("none"))].map(|a| a.to_string());
+            let (code, _, err) = moonlet(&[&run[..], &more].concat().iter().map(|a| &a[..]).collect::<Vec<_>>());
+            assert!(code == 1 && err.contains(&format!("the cell [1] of slot is {n}, which is not a row of the table, which has {n} of them")), "{more:?}: {err}");
+        }
+    }
+}
+
 /// Compiled once for each case. With 1 entry most devices have only padding, and 8 entries need none.
 #[test_case("whole", ONE, ""; "one device")]
 #[test_case("tok", FOUR, "  chip: tok\n"; "divided")]
