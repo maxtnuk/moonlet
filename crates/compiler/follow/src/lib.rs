@@ -29,6 +29,7 @@ mod rotate;
 mod rows;
 mod through;
 mod run;
+mod views;
 
 pub use inputs::{inputs, Input};
 
