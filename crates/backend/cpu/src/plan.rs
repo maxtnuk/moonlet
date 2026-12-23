@@ -130,3 +130,36 @@ fn step(array: &[Axis], name: &Name) -> usize {
     let at = array.iter().position(|a| a.name == *name);
     at.map_or(0, |k| array[k + 1..].iter().map(|a| a.cells.len()).product())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet_split::DeviceProgram;
+    use test_case::test_case;
+
+    /// Padding is left out of the loops, and the cells of a result start as 0. So padding with another number would come out wrong.
+    #[test_case("{t:3▹4{0}/chip} f64" => Ok(1); "with 0")]
+    #[test_case("{t:3▹4{1}/chip} f64" => Err("t:3▹4{1}/chip".to_string()); "with 1")]
+    fn padding(ty: &str) -> Result<usize, String> {
+        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[t/chip] → y : {ty}  after(chip:ld1)\n");
+        let p = DeviceProgram::parse("t", &text).unwrap();
+        // chip 1 has cells 2 and 3, and only the first is no padding
+        match axes(&Compute::new(&p, &p.steps[1], 1).unwrap(), &ty.parse().unwrap()) {
+            Ok(all) => Ok(all[0].actual),
+            Err(PlanError::Padding { axis }) => Err(axis),
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Each loop as its count and its steps in the operand and in the result.
+    #[test_case(&[(2, [3, 3]), (3, [1, 1])], 6 => true; "all cells in the same order")]
+    #[test_case(&[(2, [1, 3]), (3, [2, 1])], 6 => false; "in another order")]
+    #[test_case(&[(1, [1, 6]), (6, [1, 1])], 6 => true; "a step that is never taken")]
+    #[test_case(&[(2, [1, 2])], 2 => false; "a step that is taken once")]
+    #[test_case(&[(2, [3, 3]), (2, [1, 1])], 6 => false; "with padding")]
+    #[test_case(&[], 1 => true; "one cell")]
+    fn keeps_places(loops: &[(usize, [usize; 2])], cells: usize) -> bool {
+        let one = |(count, step): &(usize, [usize; 2])| Loop { name: Name::new("a").unwrap(), cells: 0..*count, count: *count, step: *step };
+        Plan(loops.iter().map(one).collect()).keeps_places(cells)
+    }
+}

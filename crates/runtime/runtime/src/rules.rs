@@ -234,3 +234,37 @@ pub fn random(shape: &[usize], seed: u64) -> Tensor {
     };
     Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| next()).collect())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("f64", 1e-9, 1e-9; "that of f64")]
+    #[test_case("f32", 8e-5, 9e-5; "more with fewer digits")]
+    #[test_case("i32", 0.0, 0.0; "nothing for whole numbers")]
+    fn allowed_difference(dtype: &str, least: f64, most: f64) {
+        let a = allowed(&format!("{{}} {dtype} ^").parse().unwrap());
+        assert!(least <= a && a <= most, "{a}");
+    }
+
+    #[test_case(0.0, 5e-10 => true; "small numbers, by the difference")]
+    #[test_case(1.0, 1.0 + 2e-9 => false; "too far from each other")]
+    #[test_case(1e12, 1e12 + 1.0 => true; "large numbers, by the part")]
+    #[test_case(1e12, 1e12 + 1e4 => false; "large numbers that are too far from each other")]
+    #[test_case(f64::NAN, f64::NAN => true; "the same bits")]
+    #[test_case(f64::NAN, 1.0 => false; "one that is no number")]
+    fn near(a: f64, b: f64) -> bool {
+        let one = |x| Tensor::new(vec![2], vec![0.0, x]);
+        let found = different(&one(a), &one(b), SAME);
+        assert!(found.is_none_or(|(cell, ..)| cell == 1));
+        found.is_none()
+    }
+
+    /// The first numbers of splitmix64 with this seed, as its description gives them.
+    #[test]
+    fn random_numbers_are_those_of_splitmix64() {
+        let want = [6457827717110365317u64, 3203168211198807973, 9817491932198370423].map(|n| (n >> 11) as f64 / (1u64 << 52) as f64 - 1.0);
+        assert_eq!(random(&[3], 1234567).data(), want);
+    }
+}

@@ -116,3 +116,19 @@ pub fn write(mut stream: &TcpStream, mut f: &[u8], mut blocked: impl FnMut() -> 
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Devices with other versions of this program must be able to tell, so the bytes are fixed.
+    #[test]
+    fn the_bytes_of_a_message() {
+        let mut want = b"MLT1".to_vec();
+        want.extend([3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
+        want.extend("é1".bytes()); // the length is that of the bytes
+        want.extend([7, 8]);
+        assert_eq!(frame(Kind::Data, "é1", [7, 8].into_iter()), want);
+        assert_eq!(frame(Kind::Stop, "", [].into_iter()).len(), 20);
+    }
+}
