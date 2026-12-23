@@ -1,6 +1,15 @@
-//! What `kernels.json` says. See the README next to it.
+//! What `kernels.json` says. The README in `kernels` describes it.
+//!
+//! `words` has the words of a description, `check` refuses one that does not say enough, and `loops` turns the axes of an instruction into
+//! the loops of a kernel. Nothing here needs a GPU.
 
-use crate::loops::{At, Axes, Loop, Loops, Shape};
+mod check;
+mod loops;
+mod words;
+
+pub use loops::{Axes, Loop, Loops, Shape};
+pub use words::{Arg, At, Grid, Of, Over, Rows, Type, Value};
+
 use moonlet::error::OpError;
 use moonlet::Op;
 use moonlet_runtime::View;
@@ -19,13 +28,6 @@ pub enum KernelError {
     Format { file: PathBuf, found: u32 },
     #[error("the kernel '{kernel}': {text}")]
     Kernel { kernel: String, text: String },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct All {
-    format: u32,
-    kernels: Vec<Kernel>,
 }
 
 /// One compiled function and how it is called.
@@ -59,190 +61,15 @@ pub struct Kernel {
     pub rows: Option<Rows>,
 }
 
-/// The cells of an operand are numbers of cells of another one, or of the result, along one axis. The kernel reads or writes there.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Rows {
-    pub operand: usize,
-    pub of: Of,
-    /// The attribute that names the axis.
-    pub axis: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Arg {
-    pub name: String,
-    #[serde(rename = "type")]
-    pub ty: Type,
-    pub value: Value,
-    #[serde(default = "one")]
-    pub multiple: usize,
-}
-
-fn one() -> usize {
-    1
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Type {
-    Ptr,
-    I32,
-    I64,
-    F32,
-}
-
-impl Type {
-    pub fn bytes(self) -> usize {
-        match self {
-            Type::Ptr | Type::I64 => 8,
-            Type::I32 | Type::F32 => 4,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Grid {
-    #[serde(rename = "loop")]
-    pub at: At,
-    pub by: usize,
-}
-
-impl At {
-    fn parse(text: &str) -> Option<At> {
-        let mut letters = text.chars();
-        letters.next().filter(|c| c.is_ascii_lowercase() && letters.next().is_none()).map(At)
-    }
-}
-
-impl<'de> Deserialize<'de> for At {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<At, D::Error> {
-        let text = String::deserialize(d)?;
-        At::parse(&text).ok_or_else(|| serde::de::Error::custom(format!("the loop '{text}' is not one small letter")))
-    }
-}
-
-/// Which axes a loop goes over, before the instruction is known.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
-pub enum Over {
-    /// Those in this attribute.
-    Attr(String),
-    /// Those that exactly these have.
-    In(Vec<Of>),
-    Rest,
-}
-
-impl TryFrom<String> for Over {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Over, String> {
-        let words: Vec<&str> = text.split(' ').collect();
-        let over = match &words[..] {
-            ["rest"] => Some(Over::Rest),
-            ["attr", key] => Some(Over::Attr(key.to_string())),
-            ["in", these @ ..] if !these.is_empty() => these.iter().map(|of| Of::parse(of)).collect::<Option<_>>().map(Over::In),
-            _ => None,
-        };
-        over.ok_or_else(|| format!("'{text}' does not say which axes a loop goes over"))
-    }
-}
-
-/// Where an argument comes from.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
-pub enum Value {
-    /// The first cell of an operand, or of the result.
-    Cells(Of),
-    Size(At),
-    Step(Of, At),
-    Attr(String),
-    /// The number, in the whole value, of the first cell of an operand or of the result that is here, along the axis in this attribute.
-    First(Of, String),
-    /// How many cells the whole axis in this attribute has in an operand or in the result, on all devices and without padding.
-    Count(Of, String),
-    /// An `i32` that is 0. The kernel makes it 1 if the type of the result, one of whole numbers, does not have what comes out.
-    Wrong,
-    Null,
-}
-
-/// An operand, or a result: `y` is the first, and `y1` the one after it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
-pub enum Of {
-    X(usize),
-    Y(usize),
-}
-
-impl std::fmt::Debug for Of {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            Of::X(k) => write!(f, "x{k}"),
-            Of::Y(0) => write!(f, "y"),
-            Of::Y(k) => write!(f, "y{k}"),
-        }
-    }
-}
-
-impl Of {
-    fn parse(text: &str) -> Option<Of> {
-        if text == "y" {
-            return Some(Of::Y(0));
-        }
-        let another = |n: &usize| *n > 0; // `y0` would be a second name for `y`
-        text.strip_prefix('x').and_then(|n| n.parse().ok()).map(Of::X).or_else(|| text.strip_prefix('y')?.parse().ok().filter(another).map(Of::Y))
-    }
-
-    /// Its place in [`crate::loops::Loop::steps`], where the results come after the operands.
-    pub fn index(self, inputs: usize) -> usize {
-        match self {
-            Of::X(k) => k,
-            Of::Y(k) => inputs + k,
-        }
-    }
-
-    /// Its view.
-    pub fn among<'a>(self, x: &'a [View], y: &'a [View]) -> &'a View {
-        match self {
-            Of::X(k) => &x[k],
-            Of::Y(k) => &y[k],
-        }
-    }
-}
-
-impl TryFrom<String> for Of {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Of, String> {
-        Of::parse(&text).ok_or_else(|| format!("'{text}' is not an operand, such as x0, and not y"))
-    }
-}
-
-impl TryFrom<String> for Value {
-    type Error = String;
-
-    fn try_from(text: String) -> Result<Value, String> {
-        let words: Vec<&str> = text.split(' ').collect();
-        let value = match words[..] {
-            ["null"] => Some(Value::Null),
-            ["wrong"] => Some(Value::Wrong),
-            ["size", l] => At::parse(l).map(Value::Size),
-            ["step", of, l] => Of::parse(of).zip(At::parse(l)).map(|(of, l)| Value::Step(of, l)),
-            ["attr", key] => Some(Value::Attr(key.to_string())),
-            ["count", of, key] => Of::parse(of).map(|of| Value::Count(of, key.to_string())),
-            ["first", of, key] => Of::parse(of).map(|of| Value::First(of, key.to_string())),
-            [of] => Of::parse(of).map(Value::Cells),
-            _ => None,
-        };
-        value.ok_or_else(|| format!("'{text}' is not the value of an argument"))
-    }
-}
-
 impl Kernel {
     /// Reads `kernels.json` of a folder.
     pub fn read(folder: &Path) -> Result<Vec<Kernel>, KernelError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct All {
+            format: u32,
+            kernels: Vec<Kernel>,
+        }
         let file = folder.join("kernels.json");
         let text = std::fs::read_to_string(&file).map_err(|error| KernelError::Io { file: file.clone(), error })?;
         let all: All = serde_json::from_str(&text).map_err(|error| KernelError::Json { file: file.clone(), error })?;
@@ -256,86 +83,6 @@ impl Kernel {
             return Err(k.error("another kernel for the same instruction has another `keeps` or `rows`"));
         }
         Ok(all.kernels)
-    }
-
-    fn error(&self, text: impl Into<String>) -> KernelError {
-        KernelError::Kernel { kernel: self.name.clone(), text: text.into() }
-    }
-
-    fn check(&self) -> Result<(), KernelError> {
-        let inputs = self.inputs();
-        if !self.types.contains_key("y") || self.all().any(|of| !self.types.contains_key(&format!("{of:?}"))) {
-            return Err(self.error("`types` needs x0, x1, … without a gap, and y, and then y1, … if there are more results"));
-        }
-        let known = |of: &Of| self.all().any(|o| o == *of);
-        for value in self.args.iter().map(|a| &a.value).chain(self.needs.keys()) {
-            if let Value::Cells(of) | Value::Step(of, _) | Value::First(of, _) | Value::Count(of, _) = value && !known(of) {
-                return Err(self.error(format!("there is no operand or result {of:?}")));
-            }
-        }
-        for a in &self.args {
-            let fits = match a.value {
-                Value::Cells(_) | Value::Wrong => a.ty == Type::Ptr,
-                Value::Size(_) | Value::Step(..) => matches!(a.ty, Type::I32 | Type::I64),
-                Value::Attr(_) => a.ty != Type::Ptr && a.multiple == 1,
-                Value::First(..) | Value::Count(..) => matches!(a.ty, Type::I32 | Type::I64) && a.multiple == 1,
-                Value::Null => true,
-            };
-            if !fits || a.multiple == 0 {
-                return Err(self.error(format!("the type or `multiple` of '{}' does not fit its value", a.name)));
-            }
-        }
-        if self.needs.iter().any(|(v, n)| *n < 0 || !matches!(v, Value::Step(..) | Value::Size(_))) {
-            return Err(self.error("`needs` can only be about steps and sizes, and not less than 0"));
-        }
-        if self.block != [32 * self.warps, 1, 1] || self.warps == 0 {
-            return Err(self.error("`block` is not 32 threads for each of the `warps`"));
-        }
-        if self.grid.is_empty() || self.grid.len() > 3 || self.grid.iter().any(|g| g.by == 0) {
-            return Err(self.error("`grid` needs one to three loops, each divided by 1 or more"));
-        }
-        if self.keeps.iter().chain(self.rows.iter().map(|r| &r.operand)).any(|k| *k >= inputs) || self.rows.iter().any(|r| !known(&r.of)) {
-            return Err(self.error("`keeps` or `rows` names an operand that there is not"));
-        }
-        if let Some(v) = self.args.iter().map(|a| &a.value).chain(self.needs.keys()).find(|v| matches!(v, Value::Cells(of) | Value::Step(of, _) if self.is_kept(*of))) {
-            return Err(self.error(format!("the result has the cells that it `keeps` already, so '{v:?}' says nothing")));
-        }
-        // if there are too many cells for one start, the others are started from another first cell
-        let moves = |key: &String| self.grid.iter().skip(1).any(|g| self.loops.get(&g.at) == Some(&Over::Attr(key.clone())));
-        if self.args.iter().any(|a| matches!(&a.value, Value::First(_, key) if moves(key))) {
-            return Err(self.error("the loop of a `first` can only be the first of the `grid`"));
-        }
-        let said = |v: &Value| self.args.iter().any(|a| a.value == *v) || self.needs.contains_key(v);
-        let used = self.args.iter().map(|a| &a.value).chain(self.needs.keys()).filter_map(|v| if let Value::Size(at) | Value::Step(_, at) = v { Some(at) } else { None });
-        if let Some(at) = used.chain(self.grid.iter().map(|g| &g.at)).find(|at| !self.loops.contains_key(at)) {
-            return Err(self.error(format!("`loops` does not say which axes the loop {at:?} goes over")));
-        }
-        for (at, over) in &self.loops {
-            if let Over::In(these) = over && (these.iter().any(|of| !known(of)) || self.loops.values().filter(|o| *o == over).count() > 1) {
-                return Err(self.error(format!("the axes of the loop {at:?} are those of an operand or a result that there is not, or also those of another loop")));
-            }
-            for of in self.all() {
-                // the others do not have the axes
-                let has = !self.is_kept(of) && if let Over::In(these) = over { these.contains(&of) } else { true };
-                let step = Value::Step(of, *at);
-                if has && !said(&step) {
-                    return Err(self.error(format!("neither `args` nor `needs` has 'step {of:?} {at:?}', so the kernel may expect something that is not said")));
-                }
-            }
-            if !said(&Value::Size(*at)) && !self.grid.iter().any(|g| g.at == *at && g.by == 1) {
-                return Err(self.error(format!("it does not get the size of the loop {at:?}, and does not start once for each of its cells")));
-            }
-        }
-        if let Some(at) = self.zeros {
-            let lines = matches!(self.loops.get(&at), Some(Over::In(these)) if these.iter().all(|of| matches!(of, Of::X(_))) && these.iter().all(|of| self.inner(*of) == Some(at)));
-            if !lines {
-                return Err(self.error("`zeros` needs a loop 'in' operands but not y, whose cells are lines in all of them"));
-            }
-        }
-        if self.over.iter().any(|k| *k >= inputs) {
-            return Err(self.error("`over` names an operand that there is not"));
-        }
-        Ok(())
     }
 
     /// Whether it computes this instruction with operands and results of these element types.
@@ -380,9 +127,8 @@ impl Kernel {
     }
 
     pub fn sizes_fit(&self, loops: &Loops) -> bool {
-        let size = |at: &At| loops.of.get(at).map_or(1, |l| l.size);
-        self.args.iter().all(|a| if let Value::Size(at) = &a.value { size(at).is_multiple_of(a.multiple) } else { true })
-            && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { size(at) as i64 == *n } else { true })
+        self.args.iter().all(|a| if let Value::Size(at) = &a.value { loops.size(*at).is_multiple_of(a.multiple) } else { true })
+            && self.needs.iter().all(|(v, n)| if let Value::Size(at) = v { loops.size(*at) as i64 == *n } else { true })
     }
 
     /// The loops with zeros behind the cells, if the kernel allows that.
@@ -396,17 +142,31 @@ impl Kernel {
         Some(loops)
     }
 
+    /// A place for a copy of an operand or of a result, in an order that the kernel can use, and how many cells it takes.
+    pub fn near(&self, shape: &Shape, x: &[View], y: &[View], of: Of) -> (View, usize) {
+        shape.near(x, y, of.index(x.len()), self.inner(of), self.multiple(of))
+    }
+
+    /// Whether it takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.
+    pub fn takes(&self, shape: &Shape, x: &[View], y: &[View]) -> Option<bool> {
+        let copies: Vec<View> = self.all().map(|of| self.near(shape, x, y, of).0).collect();
+        let loops = || shape.loops(&copies[..x.len()], &copies[x.len()..]).ok();
+        if self.sizes_fit(&loops()?) {
+            return Some(false);
+        }
+        self.with_zeros(loops()?).filter(|l| self.sizes_fit(l)).map(|_| true)
+    }
+
     /// Whether the cells of an operand, or of the result, are where the kernel can use them. `byte` is where the first one is.
     pub fn place_fits(&self, of: Of, loops: &Loops, inputs: usize, byte: impl Fn(&[usize]) -> usize) -> bool {
         let index = of.index(inputs);
-        let step = |at: At| loops.of.get(&at).map_or(0, |l| l.steps[index]);
         // a loop with one cell has no next one
-        let needs = self.needs.iter().all(|(v, n)| !matches!(v, Value::Step(o, at) if *o == of && loops.of.contains_key(at) && step(*at) as i64 != *n));
+        let needs = self.needs.iter().all(|(v, n)| !matches!(v, Value::Step(o, at) if *o == of && loops.of.contains_key(at) && loops.step(*at, index) as i64 != *n));
         let first = self.args.iter().filter(|a| a.value == Value::Cells(of)).map(|a| a.multiple).max().unwrap_or(1);
         // the kernel starts at another cell for every one of the loops that it does not have
         let far: Vec<usize> = loops.more.iter().map(|l| l.steps[index]).collect();
         let start = byte(&vec![0; far.len()]).is_multiple_of(first) && (0..far.len()).all(|k| (byte(&unit(far.len(), k, far[k])) - byte(&vec![0; far.len()])).is_multiple_of(first));
-        needs && start && self.args.iter().all(|a| if let Value::Step(o, at) = a.value { o != of || step(at).is_multiple_of(a.multiple) } else { true })
+        needs && start && self.args.iter().all(|a| if let Value::Step(o, at) = a.value { o != of || loops.step(at, index).is_multiple_of(a.multiple) } else { true })
     }
 
     /// The loop whose cells have to follow each other in an operand, if there is one.

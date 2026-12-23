@@ -7,20 +7,11 @@
 //!
 //! Nothing here knows an instruction by its name.
 
+use super::At;
 use moonlet::Name;
 use moonlet_runtime::{Buffer, View};
 use std::collections::BTreeMap;
 use thiserror::Error;
-
-/// The name of a loop: a small letter.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct At(pub char);
-
-impl std::fmt::Debug for At {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
 
 /// Which axes a loop goes over.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +47,16 @@ pub struct Loops {
 }
 
 impl Loops {
+    /// How many cells a loop has.
+    pub fn size(&self, at: At) -> usize {
+        self.of.get(&at).map_or(1, |l| l.size)
+    }
+
+    /// How far apart its cells are in the operand or result with this number.
+    pub fn step(&self, at: At, k: usize) -> usize {
+        self.of.get(&at).map_or(0, |l| l.steps[k])
+    }
+
     /// The same in pieces of at most `cells` along one loop, each with the number of its first cell there.
     pub fn pieces(&self, at: At, cells: usize) -> Vec<(usize, Loops)> {
         let Some(l) = self.of.get(&at) else { return vec![] };

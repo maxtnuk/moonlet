@@ -2,7 +2,7 @@
 
 `kernels.json` says how each kernel is called. The device reads it when it starts, and needs neither Python nor the CUDA toolkit. Each kernel is a `cubin` (or PTX) file next to it.
 
-`build.py` makes both from `kernels.py`. It needs Triton 3.9, but no GPU:
+`build.py` makes both from the kernels in `ops`. It needs Triton 3.9, but no GPU:
 
 ```sh
 pip install triton==3.9.0
