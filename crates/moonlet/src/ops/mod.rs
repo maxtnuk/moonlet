@@ -87,6 +87,8 @@ pub enum Attr {
     Decimal(Decimal),
     /// `16→18`, only in `pad`.
     Resize { from: usize, to: usize },
+    /// `..4096→×8`: from a size of which only an upper bound is known, to the smallest multiple of 8 that fits. Only in `pad`.
+    ResizeUpTo { max: usize, parts: usize },
     /// `tok→t`, optionally with a condition that limits the range of the new axis. Only in `rename`.
     Renaming { from: Name, to: Name, range: Option<Range> },
     /// `hidden→head:4,hd:2`: an axis and those that it is taken apart into, the one that counts most first. Only in `unflatten`.
@@ -132,6 +134,11 @@ impl Op {
     /// The instruction.
     pub fn def(&self) -> &Arc<dyn Instruction> {
         &self.def
+    }
+
+    /// To put another attribute of the same kind in the place of one.
+    pub(crate) fn attrs_mut(&mut self) -> &mut [Attr] {
+        &mut self.attrs
     }
 
     /// Who does the work.

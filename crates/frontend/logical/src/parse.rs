@@ -503,6 +503,9 @@ fn dim(i: &mut In) -> Res<Dim> {
     if whole {
         return Ok(Dim { axis, size: DimSize::Known(size(i)?) });
     }
+    if opt(t("..")).parse_next(i)?.is_some() {
+        return Ok(Dim { axis, size: DimSize::UpTo(size(i)?) });
+    }
     let text: &str = cut_err(take_while(1.., |c| !matches!(c, ',' | '#' | '\n'))).context(Why::Want("a size")).parse_next(i)?;
     space(i)?;
     Ok(Dim { axis, size: DimSize::Symbolic(text.trim_end().to_string()) })

@@ -41,6 +41,8 @@ pub(crate) struct DigitInfo {
 pub(crate) struct AxisInfo {
     pub(crate) name: Name,
     pub(crate) size: Option<usize>,
+    /// `size` is only the most that it can be. The size is known when the program starts.
+    pub(crate) bounded: bool,
     /// How it is divided in all values that have no division of their own. Never for the axis of the layers.
     pub(crate) division: Option<Division>,
 }
@@ -50,7 +52,8 @@ pub(crate) struct Division {
     /// The one that counts most comes first.
     pub(crate) digits: Vec<DigitId>,
     pub(crate) pieces: usize,
-    /// The size with padding, if the pieces would not be equal without it.
+    /// The size with padding, if the pieces would not be equal without it. If the axis is bounded: the number that the padded size is a
+    /// multiple of.
     pub(crate) padded: Option<usize>,
 }
 
@@ -91,6 +94,19 @@ pub struct Blocks {
     pub over: Vec<Digit>,
     /// The number of layers of every group. The first one has the first layers.
     pub sizes: Vec<usize>,
+}
+
+impl AxisInfo {
+    /// Its size in a type. `padded` is as in [`Division`].
+    pub(crate) fn size_with(&self, padded: Option<usize>) -> Size {
+        match (self.size, padded) {
+            (None, _) => Size::Unknown,
+            (Some(max), None) if self.bounded => Size::UpTo(max),
+            (Some(max), Some(parts)) if self.bounded => Size::PaddedUpTo { max, parts, value: 0 },
+            (Some(n), None) => Size::Exact(n),
+            (Some(actual), Some(to)) => Size::Padded { actual, to, value: 0 },
+        }
+    }
 }
 
 impl Plan {
@@ -152,12 +168,7 @@ impl Plan {
     }
 
     fn axis(&self, a: &AxisInfo, d: Option<&Division>) -> Axis {
-        let size = match (a.size, d.and_then(|d| d.padded)) {
-            (Some(actual), Some(to)) => Size::Padded { actual, to, value: 0 },
-            (Some(n), None) => Size::Exact(n),
-            (None, _) => Size::Unknown,
-        };
-        Axis { name: a.name.clone(), size, split: d.map_or(vec![], |d| self.names(&d.digits)) }
+        Axis { name: a.name.clone(), size: a.size_with(d.and_then(|d| d.padded)), split: d.map_or(vec![], |d| self.names(&d.digits)) }
     }
 
     /// How many devices a digit tells apart.
@@ -183,6 +194,9 @@ impl Plan {
         let division = |a: AxisId, d: &Division| {
             good(self.axes.has(a), "the axis of a division")?;
             digits(&d.digits, d.pieces)?;
+            if self.axes[a].bounded {
+                return good(d.padded == Some(d.pieces).filter(|p| *p > 1), "the padding of an axis with an upper bound");
+            }
             let Some(n) = self.axes[a].size else { return Err(IrError::Unfit("an axis of unknown size is divided".to_string())) };
             good(d.padded.is_none_or(|to| to > n) && d.padded.unwrap_or(n).is_multiple_of(d.pieces), "the size of the pieces")
         };

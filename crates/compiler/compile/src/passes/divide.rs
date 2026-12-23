@@ -64,9 +64,11 @@ fn undivided(op: &Op, types: &[Type]) -> Transfer {
         (t.placement, t.owner) = (Placement::Full, vec![]);
         for a in &mut t.axes {
             a.split.clear();
-            if let Size::Padded { actual, .. } = a.size {
-                a.size = Size::Exact(actual);
-            }
+            a.size = match a.size {
+                Size::Padded { actual, .. } => Size::Exact(actual),
+                Size::PaddedUpTo { max, .. } => Size::UpTo(max),
+                other => other,
+            };
         }
     }
     transfer(&op, &types.iter().collect::<Vec<_>>())
@@ -81,7 +83,8 @@ fn computed_axes(plan: &mut Plan, flat: &Flat) -> Result<(), Vec<Mistake>> {
     for ((a, size), site) in outputs.flat_map(|(o, site)| o.axes.iter().map(move |a| (a, site))) {
         let name = Name::new(a).ok_or_else(|| vec![Mistake::at(site, format!("{a} cannot be the name of an axis in the IR"))])?;
         if known.insert(name.clone()) {
-            let _: AxisId = plan.axes.add(AxisInfo { name, size: size.or(sizes.get(a.as_str()).copied()), division: None });
+            let bound = flat.bounds.iter().find(|(x, _)| x == a).map(|(_, n)| *n);
+            let _: AxisId = plan.axes.add(AxisInfo { name, size: size.or(sizes.get(a.as_str()).copied()).or(bound), bounded: bound.is_some(), division: None });
         }
     }
     Ok(())
@@ -481,13 +484,13 @@ impl<'a> Divider<'a> {
             let axes: Vec<Extent> = made[k].axis(a).cloned().into_iter().collect();
             let (a, from) = (self.plan.axes[a].name.clone(), w.body.values[reads[k]].name.clone());
             let message = format!("{name} would add up the cells that padding adds to {a}, and nothing says that they are still 0 in {from}");
-            return self.fail_divided(w.site, at(message), &format!("divide {a} into pieces of equal size, or divide another axis"), &axes);
+            return self.fail_divided(w.site, at(message), &self.without_padding(&a), &axes);
         }
         for (v, to) in reads.iter().zip(&made) {
             if let Some((x, least)) = self.too_long(&w.body.values[*v].shape, to) {
                 let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.map_or(0, |p| p.to));
                 let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", w.body.values[*v].name);
-                return self.fail_divided(w.site, at(message), &format!("divide {a} into pieces of equal size, or divide another axis"), &[x]);
+                return self.fail_divided(w.site, at(message), &self.without_padding(a), &[x]);
             }
         }
         for (v, to) in reads.iter_mut().zip(&made) {
@@ -529,16 +532,29 @@ impl<'a> Divider<'a> {
         Ok(first)
     }
 
+    /// How to divide without padding this axis.
+    fn without_padding(&self, axis: &Name) -> String {
+        if self.plan.axes.iter().any(|a| a.name == *axis && a.bounded) {
+            return format!("divide another axis, or write a number in the dim line of {axis}: with an upper bound, a divided axis is always padded");
+        }
+        format!("divide {axis} into pieces of equal size, or divide another axis")
+    }
+
     /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done.
     /// `more` are its attributes after the axis.
     #[allow(clippy::too_many_arguments)]
     fn in_parts(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, parts: InParts, reads: Vec<ValueId>, axis: Name, more: &[Attr]) -> Res<ValueId> {
         let info = self.plan.axes.iter().find(|a| a.name == axis).expect("an axis that is divided is in the plan");
+        if info.bounded {
+            let message = format!("not supported yet: {}: {name} in parts over {axis}, whose size is known only when the program starts, in '{s}'", w.function.name);
+            let divided: Vec<Extent> = reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| self.plan.axes[x.axis].name == axis).cloned().collect();
+            return self.fail_divided(w.site, message, &format!("divide another axis, or write a number in the dim line of {axis}"), &divided);
+        }
         let size = info.size.expect("only axes of known size are divided") as u64;
         let padded: Vec<Extent> = reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| x.padded.is_some() && self.plan.axes[x.axis].name == axis).cloned().collect();
         if !padded.is_empty() && !parts.zeros {
             let message = format!("{}: {name} cannot be done in parts with the padding that {axis} gets, in '{s}'", w.function.name);
-            return self.fail_divided(w.site, message, &format!("divide {axis} into pieces of equal size, or divide another axis"), &padded);
+            return self.fail_divided(w.site, message, &self.without_padding(&axis), &padded);
         }
         let sum = self.compute(w, s, parts.sum, reads.clone(), vec![Attr::Axis(axis.clone())], Meaning::Any, Some((name, &parts)))?;
         let meaning = if parts.zeros { Meaning::Moved } else { Meaning::Any };

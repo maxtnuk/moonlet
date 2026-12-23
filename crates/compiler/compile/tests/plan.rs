@@ -124,7 +124,7 @@ fn pieces_of_every_device() {
                     assert!(to > actual && to - actual < pieces, "{place}");
                     to
                 }
-                Size::Unknown => panic!("{place}"),
+                Size::Unknown | Size::UpTo(_) | Size::PaddedUpTo { .. } => panic!("{place}"),
             };
             assert_eq!(full % pieces, 0);
             step /= pieces;

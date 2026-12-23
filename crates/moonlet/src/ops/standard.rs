@@ -49,6 +49,7 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
     let Ok(axis) = c.axis("axis") else { return };
     match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
         Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
+        Some(size @ Size::UpTo(_)) => t.bad(Rule::PM3, format!("{} can have an odd number of cells, and only an even number can be cut into two halves", Axis { name: axis.clone(), size, split: vec![] })),
         _ => {}
     }
 }
@@ -58,6 +59,7 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
     let (Ok(axis), Ok(index)) = (c.axis("axis"), c.number("index")) else { return };
     match made[0].axes.iter().find(|a| a.name == *axis).map(|a| a.size) {
         Some(Size::Exact(n)) if index >= n as u64 => t.bad(Rule::SL1, format!("{axis} has the entries 0 to {}, so there is no {index}", n.saturating_sub(1))),
+        Some(size) if size.bound().is_some() => t.bad(Rule::SL1, format!("the size of {axis} is known only when the program starts, so it may have no entry {index}")),
         _ => {}
     }
 }
@@ -86,6 +88,9 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
             }
             if let Size::Exact(k) | Size::Padded { actual: k, .. } = size && k as u64 != n {
                 t.bad(Rule::RA3, format!("n must be the actual size of {over}, {k}, found {n}"));
+            }
+            if let Some(max) = size.bound() {
+                t.bad(Rule::RA3, format!("n must be the actual size of {over}, which is known only when the program starts (at most {max}), found {n}"));
             }
         }
     }
@@ -141,7 +146,11 @@ fn looked_up(c: &Op, operand: usize, axis: &Name) -> Fate {
 
 fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let (axis, value) = (c.axis("axis").ok()?, c.number("value").ok()?);
-    let Attr::Resize { from, to } = *c.attr("").ok()? else { return None };
+    let (before, after) = match *c.attr("").ok()? {
+        Attr::Resize { from, to } => (Size::Exact(from), Size::Padded { actual: from, to, value }),
+        Attr::ResizeUpTo { max, parts } => (Size::UpTo(max), Size::PaddedUpTo { max, parts, value }),
+        _ => return None,
+    };
     let mut s = State::of(made[0]);
     let ok = s.partial.is_empty() && s.axis(axis).is_some_and(|a| a.is_whole());
     if !ok {
@@ -149,10 +158,11 @@ fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
         return None;
     }
     for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
-        if matches!(a.size, Size::Exact(n) if n != from) {
+        if a.size != Size::Unknown && a.size != before {
+            let from = Axis { size: before, ..a.clone() };
             t.bad(Rule::PD1, format!("the size before padding, {from}, differs from {a} in the input"));
         }
-        a.size = Size::Padded { actual: from, to, value };
+        a.size = after;
     }
     let may_split = s.axes.iter().filter(|a| a.is_padded() && a.split.is_empty()).map(|a| a.name.clone()).collect();
     Some(Expected::Pad { state: s, may_split })
@@ -170,9 +180,11 @@ fn trim(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
         return None;
     }
     for a in s.axes.iter_mut().filter(|a| a.name == *axis) {
-        if let Size::Padded { actual, .. } = a.size {
-            a.size = Size::Exact(actual);
-        }
+        a.size = match a.size {
+            Size::Padded { actual, .. } => Size::Exact(actual),
+            Size::PaddedUpTo { max, .. } => Size::UpTo(max),
+            other => other,
+        };
     }
     Some(Expected::Exact(s))
 }

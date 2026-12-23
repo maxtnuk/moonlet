@@ -59,4 +59,7 @@ pub enum PlanError {
     TableAxisInIds { axis: Name },
     #[error("the axis {axis} has no size")]
     NoSize { axis: Name },
+    /// It has only an upper bound.
+    #[error("the size of the axis {axis} is known only when the program starts")]
+    SizeAtStart { axis: Name },
 }

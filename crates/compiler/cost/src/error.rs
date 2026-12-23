@@ -28,6 +28,9 @@ pub enum Error {
     UnevenGroups,
     #[error("an axis has no size")]
     NoSize,
+    /// Only with an upper bound, when it is padded.
+    #[error("an axis is too large")]
+    TooLarge,
     #[error("size {size} does not divide into {parts}")]
     Pieces { size: usize, parts: usize },
     #[error("{value} has no axis {axis}")]

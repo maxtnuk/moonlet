@@ -43,6 +43,7 @@ mod join;
 mod layout;
 mod machine;
 mod program;
+mod sizes;
 mod split;
 
 pub use error::{Error, MachineError};

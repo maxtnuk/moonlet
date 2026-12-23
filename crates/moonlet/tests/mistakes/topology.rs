@@ -13,6 +13,8 @@ use test_case::test_case;
 #[test_case("hidden-chip", "L2", &[topology("chip × 2", "chip × 3")]; "another number of chips, which does not divide the axis")]
 // still a multiple of 3; the results do not show it
 #[test_case("ffn-chip-3", "L3", &[everywhere("▹18", "▹21"), everywhere("→18", "→21")]; "padding further than needed")]
+#[test_case("tok-bound", "L2", &[topology("chip × 4", "chip × 3"), change("nvswitch:ag1", "[0 1 2 3]", "[0 1 2]")]; "a multiple of 4 on 3 chips, whatever the size is")]
+#[test_case("tok-bound", "L3", &[everywhere("→×4", "→×8"), everywhere("▹×4", "▹×8")]; "a larger multiple than needed")]
 #[test_case("pp-node2", "L4", &[everywhere("@node:1", "@node:2"), everywhere("to=1", "to=2")]; "an owner that does not exist")]
 #[test_case("ops-kv-g", "L5", &[
     delete("nvswitch:ar1"),

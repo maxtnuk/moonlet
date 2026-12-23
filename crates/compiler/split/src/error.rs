@@ -92,6 +92,9 @@ pub enum MachineError {
     TooManyPieces,
     #[error("axis {axis} has no size")]
     NoSize { axis: Name },
+    /// It has only an upper bound. `axis` as it is written in the type.
+    #[error("the size of {axis} is known only when the program starts")]
+    SizeAtStart { axis: String },
     /// `axis` as it is written in the type.
     #[error("{axis} does not divide into {pieces} pieces")]
     Pieces { axis: String, pieces: usize },

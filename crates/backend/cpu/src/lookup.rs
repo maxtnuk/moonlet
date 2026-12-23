@@ -36,6 +36,7 @@ pub fn rows(c: &Compute) -> Result<Lookup, PlanError> {
     let rows = match size {
         Size::Exact(n) | Size::Padded { actual: n, .. } => n,
         Size::Unknown => return Err(PlanError::NoSize { axis: axis.clone() }),
+        Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(PlanError::SizeAtStart { axis: axis.clone() }),
     };
     let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
     let mut cells = Plan::new([ids.clone(), table, axes(c, c.out)?], std::slice::from_ref(axis))?;

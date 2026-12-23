@@ -63,6 +63,11 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     if let Some(kind) = others.keys().find(|k| parts.devices.iter().all(|d| d.kind != **k)) {
         return Err(Error::NoSuchKind { kind: kind.clone() });
     }
+    let sizes = parts.sizes(&folders.inputs)?;
+    if !sizes.is_empty() && built.is_some() {
+        return Err(Error::BuiltSizes { sizes });
+    }
+    let parts = &parts.with_sizes(&sizes)?;
     // Mistakes that every device would find by itself are reported once, before anything starts. Only the other device programs
     // know what their backends can do, so they find their mistakes themselves, before they meet the rest
     for (device, d) in parts.devices.iter().enumerate().filter(|(_, d)| !others.contains_key(&d.kind)) {

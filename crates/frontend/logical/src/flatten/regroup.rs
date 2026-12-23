@@ -36,6 +36,13 @@ impl<'a> Checker<'a> {
         Ok(elem)
     }
 
+    /// Not for an axis whose size is known only when the program starts.
+    pub(super) fn not_bounded(&mut self, sc: &Scope, at: &Ident, axis: &str, what: &str) -> Res<()> {
+        let Some(max) = self.bounds.get(axis) else { return Ok(()) };
+        let p = Problem::error(at.pos, format!("{axis} cannot be {what}: its size is known only when the program starts (at most {max})"));
+        Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
+    }
+
     /// `unflatten(x, hidden -> head:4, hd)`
     #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
     pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
@@ -50,6 +57,10 @@ impl<'a> Checker<'a> {
             return Err(self.report(p.help(format!("for another name write rename(…, {axis} -> {})", to[0].axis)), &sc.calls));
         }
         self.new_axes(sc, &t, std::slice::from_ref(&old), &new)?;
+        self.not_bounded(sc, axis, &old, "taken apart")?;
+        for (at, a) in &new {
+            self.not_bounded(sc, at, a, "made by unflatten")?;
+        }
         for (a, (at, name)) in to.iter().zip(&new) {
             if let Some(n) = a.size {
                 self.size(at, name, n)?;
@@ -106,6 +117,9 @@ impl<'a> Checker<'a> {
             return Err(self.report(p.help(format!("for another name write rename(…, {} -> {to})", axes[0])), &sc.calls));
         }
         self.new_axes(sc, &t, &old, &[(to, new.clone())])?;
+        for (at, a) in axes.iter().zip(&old).chain([(to, &new)]) {
+            self.not_bounded(sc, at, a, "put together with others")?;
+        }
         let sizes: Option<Vec<usize>> = old.iter().map(|a| self.sizes.get(a).copied()).collect();
         if let Some(sizes) = sizes {
             let written = || old.iter().zip(&sizes).map(|(a, n)| format!("{a}:{n}")).collect::<Vec<_>>().join(", ");

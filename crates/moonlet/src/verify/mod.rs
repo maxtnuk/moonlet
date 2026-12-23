@@ -334,7 +334,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        let mut sizes: HashMap<&Name, (usize, usize)> = HashMap::new();
+        let mut sizes: HashMap<&Name, (Size, usize)> = HashMap::new();
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {
             let s = State::of(&out.ty);
             self.stored(i, &out.ty, &s);
@@ -350,18 +350,25 @@ impl<'a> Checker<'a> {
                         self.note(i, Rule::Outside, format!("axis {} has no size; this is outside SPEC section 1, so sizes are not checked", a.name));
                         continue;
                     }
-                    Size::Exact(n) => n,
+                    Size::Exact(n) => Size::Exact(n),
+                    Size::UpTo(max) => Size::UpTo(max),
+                    Size::PaddedUpTo { max, parts, .. } => {
+                        if parts < 2 {
+                            self.bad(i, Rule::N3, format!("the padding of {a} must be to a multiple of 2 or more"));
+                        }
+                        Size::UpTo(max)
+                    }
                     Size::Padded { actual, to, .. } => {
                         if to <= actual {
                             self.bad(i, Rule::N3, format!("the padded size of {a} must be larger than the actual size {actual}"));
                         }
-                        actual
+                        Size::Exact(actual)
                     }
                 };
                 let &mut (want, first) = sizes.entry(&a.name).or_insert((n, i));
                 if want != n {
-                    let at = self.at(first);
-                    self.bad(i, Rule::N2, format!("the actual size of axis {} must be as in {at}, {want}, found {n}", a.name));
+                    let (at, show) = (self.at(first), |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() });
+                    self.bad(i, Rule::N2, format!("the actual size of axis {} must be as in {at}, {}, found {}", a.name, show(want), show(n)));
                 }
             }
             let used: Vec<_> = s.split().chain(&s.partial).collect();
@@ -496,7 +503,7 @@ impl<'a> Checker<'a> {
         if let Kind::Load { source, .. } = ins.op.kind() && *source != ins.out.name {
             self.bad(i, Rule::LD1, format!("the output must have the name of the input, {source}, found {}", ins.out.name));
         }
-        let padded = got.axes.iter().any(|a| matches!(a.size, Size::Padded { .. }));
+        let padded = got.axes.iter().any(|a| a.size.is_padded());
         if !got.partial.is_empty() || padded || !ins.after.is_empty() {
             self.bad(i, Rule::LD2, format!("a load has no partial sum, padding or after: {}", ins.out.ty));
         }
@@ -522,7 +529,7 @@ impl<'a> Checker<'a> {
         let op = &self.all[i].instr.op;
         let pads = op.computes("pad").and_then(|c| Some((c.axis("axis").ok()?, c.number("value").ok()?)));
         for a in &got.axes {
-            let Size::Padded { value, .. } = a.size else { continue };
+            let Some(value) = a.size.fill() else { continue };
             if let Some((_, v)) = pads.filter(|(axis, _)| a.name == **axis) {
                 if v != value {
                     self.bad(i, Rule::PD3, format!("the padding value in the type must equal value={v}, found {a}"));
@@ -539,7 +546,7 @@ impl<'a> Checker<'a> {
                 .iter()
                 .flat_map(|t| &t.axes)
                 .filter(|b| from.contains(&b.name))
-                .filter_map(|b| if let Size::Padded { value, .. } = b.size { Some(value) } else { None })
+                .filter_map(|b| b.size.fill())
                 .collect();
             if !read.is_empty() && !read.contains(&value) {
                 self.bad(i, Rule::N6, format!("the padding value must stay {{{}}} as in the value read, found {a}", read[0]));
@@ -653,7 +660,7 @@ impl<'a> Checker<'a> {
         let Some(&i) = r.and_then(|r| self.makers.get(r)).and_then(|m| m.first()) else { return };
         let Some(out) = self.all[i].instr.outs().find(|o| Some(&o.name) == r) else { return };
         let s = State::of(&out.ty);
-        let padded = s.axes.iter().any(|a| matches!(a.size, Size::Padded { .. }));
+        let padded = s.axes.iter().any(|a| a.size.is_padded());
         if s.split().next().is_some() || !s.partial.is_empty() || padded {
             self.note(i, Rule::RT2, format!("the returned value {} is not whole: {} (SPEC 6.2)", out.name, out.ty));
         }

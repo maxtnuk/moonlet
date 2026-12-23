@@ -11,8 +11,11 @@ use std::collections::{HashMap, HashSet};
 /// The mistakes are in the model. If the placement names a function that is not there, nothing is said: [`crate::bind`] does that.
 pub fn check_sizes(placement: &Placement, flat: &Flat) -> Result<(), Vec<Mistake>> {
     let wanted = placement.function.as_str();
-    let mut c = Check { wanted, flat, sizes: flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect(), missing: HashSet::new(), found: vec![] };
-    for f in reached(wanted, flat) {
+    let functions = reached(wanted, flat);
+    // a path with a dot is a weight in a group: these are the same in every run
+    let weights = functions.iter().flat_map(|f| &f.inputs).filter(|i| i.path.contains('.')).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
+    let mut c = Check { wanted, flat, weights, sizes: flat.sizes.iter().chain(&flat.bounds).map(|(a, n)| (a.as_str(), *n)).collect(), missing: HashSet::new(), found: vec![] };
+    for f in functions {
         for i in &f.inputs {
             c.value(&i.value, &i.path, &i.site);
         }
@@ -48,6 +51,8 @@ struct Check<'a> {
     wanted: &'a str,
     flat: &'a Flat,
     sizes: HashMap<&'a str, usize>,
+    /// The axes of the weights, which cannot have an upper bound.
+    weights: HashSet<&'a str>,
     /// Those that need no other message.
     missing: HashSet<&'a str>,
     found: Vec<Mistake>,
@@ -59,10 +64,10 @@ impl<'a> Check<'a> {
             if size.is_some() || self.sizes.contains_key(a.as_str()) || !self.missing.insert(a) {
                 continue;
             }
-            let wanted = self.wanted;
+            let (wanted, fixed) = (self.wanted, self.weights.contains(a.as_str()));
             self.found.push(match self.flat.symbolic.iter().find(|(x, _)| x == a) {
-                Some((_, s)) => Mistake::at(site, format!("the size of the axis {a} of {name} is '{s}', which is not a number, so {wanted} cannot be compiled")).help(format!("write dim {a}:<number>")),
-                None => Mistake::at(site, format!("the axis {a} of {name} has no size, so {wanted} cannot be compiled")).help(format!("write {a}:<number> in its type, or a line dim {a}:<number>")),
+                Some((_, s)) => Mistake::at(site, format!("the size of the axis {a} of {name} is '{s}', which is not a number, so {wanted} cannot be compiled")).help(format!("write dim {a}:<number>{}", if fixed { String::new() } else { format!(", or dim {a}:..<number> if it differs from run to run") })),
+                None => Mistake::at(site, format!("the axis {a} of {name} has no size, so {wanted} cannot be compiled")).help(format!("write {a}:<number> in its type, or a line dim {a}:<number>{}", if fixed { String::new() } else { format!(". If the size differs from run to run, write an upper bound: dim {a}:..<number>") })),
             });
         }
     }

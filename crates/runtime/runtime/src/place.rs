@@ -10,6 +10,7 @@ pub fn whole_shape(ty: &Type) -> Result<Vec<usize>, PlaceError> {
     let size = |s: &Size| match s {
         Size::Unknown => Err(PlaceError::NoSize { ty: ty.clone().into() }),
         Size::Exact(n) | Size::Padded { to: n, .. } => Ok(*n),
+        Size::UpTo(_) | Size::PaddedUpTo { .. } => Err(PlaceError::SizeAtStart { ty: ty.clone().into() }),
     };
     ty.axes.iter().map(|a| size(&a.size)).collect()
 }
@@ -42,7 +43,7 @@ pub(crate) fn actual(ty: &Type, block: &[Range<usize>]) -> Block {
 
 /// The number that is in the padded cells of a value; 0 if there are none.
 pub fn fill_value(ty: &Type) -> Result<f64, PlaceError> {
-    let mut all = ty.axes.iter().filter_map(|a| if let Size::Padded { value, .. } = a.size { Some(value) } else { None });
+    let mut all = ty.axes.iter().filter_map(|a| a.size.fill());
     let first = all.next().unwrap_or(0);
     if all.any(|v| v != first) {
         return Err(PlaceError::Padding { ty: ty.clone().into() });

@@ -1,0 +1,44 @@
+# Axes whose size is known only when the program starts.
+
+--- a norm in parts over such an axis
+  chip: t
+
+dim t: ..8, h:4
+
+f(x : {t, h}):
+  return rmsnorm(x, over=t)
+#        ^ not supported yet: f: rmsnorm in parts over t, whose size is known only when the program starts, in 'f = rmsnorm(x, over=t, eps=1e-5)'
+#        help: divide another axis, or write a number in the dim line of t
+#        divided in: chip: t
+
+--- halves
+  # nothing is divided
+
+dim t: ..8, h:4
+
+f(x : {t, h}):
+  return rotate_half(x, axis=t)
+#        ^ f: rotate_half is not possible, however it is divided: t:..8 can have an odd number of cells, and only an even number can be cut into two halves, in 'f = x⟨π t⟩'
+
+--- a softmax over the pieces
+  chip: t
+
+dim t: ..8, h:4
+
+f(x : {t, h}):
+  return softmax(x, over=t)
+#        ^ f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:..8▹×4{0}/chip, h:4} f32, in 'f = softmax over t (x)'
+#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+#        divided in: chip: t
+
+--- padded cells that may not be 0 in a sum
+  chip: t
+
+dim t: ..8, h:4
+
+f(x : {t, h}):
+  a = silu(x)
+  return a *[t] a
+#          ^ f: matmul would add up the cells that padding adds to t, and nothing says that they are still 0 in a, in 'f = a ·[t] a'
+#          help: divide another axis, or write a number in the dim line of t: with an upper bound, a divided axis is always padded
+#          divided in: chip: t

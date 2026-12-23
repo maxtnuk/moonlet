@@ -111,6 +111,8 @@ pub struct Dim {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DimSize {
     Known(usize),
+    /// `..4096`: known when the program starts, and at most 4096.
+    UpTo(usize),
     /// Not a number: a text that says where the size comes from, such as `R`.
     Symbolic(String),
 }

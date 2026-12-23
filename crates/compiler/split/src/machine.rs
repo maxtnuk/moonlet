@@ -131,6 +131,7 @@ impl Machine {
             let size = match a.size {
                 Size::Unknown => return Err(MachineError::NoSize { axis: a.name.clone() }),
                 Size::Exact(n) | Size::Padded { to: n, .. } => n,
+                Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(MachineError::SizeAtStart { axis: a.to_string() }),
             };
             let pieces = self.pieces(&a.split).map_err(|e| MachineError::Axis { axis: a.to_string(), reason: e.into() })?;
             if size % pieces != 0 {

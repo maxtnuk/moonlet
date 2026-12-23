@@ -181,6 +181,15 @@ pub(crate) fn num<T: std::str::FromStr>(i: &mut &str) -> Res<T> {
     s.parse().or_else(|_| not(at, Rule::F1, format!("number too large: {s}")))
 }
 
+/// The number of parts that padding is for.
+fn positive(i: &mut &str) -> Res<usize> {
+    let at = *i;
+    match num(i)? {
+        0 => not(at, Rule::F1, "a multiple of 0 does not exist; expected a number from 1".to_string()),
+        n => Ok(n),
+    }
+}
+
 /// A number that need not be whole. Other forms than the one that is printed can be read too.
 fn decimal(i: &mut &str) -> Res<Decimal> {
     let at = *i;
@@ -243,12 +252,16 @@ fn split(i: &mut &str) -> Res<Vec<Digit>> {
 }
 
 fn axis(i: &mut &str) -> Res<Axis> {
-    let padded = (num, text("{"), num, text("}")).map(|(to, _, value, _)| (to, value));
-    let size = after(":", (num, after("▹", padded))).map(|s| match s {
-        None => Size::Unknown,
-        Some((n, None)) => Size::Exact(n),
-        Some((actual, Some((to, value)))) => Size::Padded { actual, to, value },
+    let fill = |i: &mut &str| delimited(text("{"), num, text("}")).parse_next(i);
+    let bounded = preceded("..", (num, after("▹×", (positive, fill)))).map(|(max, padded)| match padded {
+        None => Size::UpTo(max),
+        Some((parts, value)) => Size::PaddedUpTo { max, parts, value },
     });
+    let known = (num, after("▹", (num, fill))).map(|(actual, padded)| match padded {
+        None => Size::Exact(actual),
+        Some((to, value)) => Size::Padded { actual, to, value },
+    });
+    let size = after(":", alt((bounded, known))).map(|s| s.unwrap_or(Size::Unknown));
     (axis_name, size, split).map(|(name, size, split)| Axis { name, size, split }).parse_next(i)
 }
 
@@ -362,6 +375,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::NewAxis => (axis_name, text(":"), num).map(|(name, _, size)| Attr::NewAxis { name, size }).parse_next(i),
         AttrKind::Number => num.map(Attr::Number).parse_next(i),
         AttrKind::Decimal => decimal.map(Attr::Decimal).parse_next(i),
+        AttrKind::Resize if i.starts_with("..") => (text(".."), num, text("→×"), positive).map(|(_, max, _, parts)| Attr::ResizeUpTo { max, parts }).parse_next(i),
         AttrKind::Resize => (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to }).parse_next(i),
         AttrKind::Renaming => renaming(i),
         AttrKind::Unflatten => {

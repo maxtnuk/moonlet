@@ -81,6 +81,19 @@ net(ids : {tok} i32, p : Net bf16):
 - **Nothing is converted by itself.** `a * b` needs the same type on both sides, and the result has it too. Only a type whose values cannot be added, such as `nvfp4`, can meet another one: the result has the other one.
 - The numbers in `table[vocab=ids]` have to be whole numbers, such as `i32`.
 
+### Sizes that differ from run to run
+
+`dim tok: ..4096` gives only an upper bound. The size is that of the inputs, and is found when the program starts. So the model is compiled once for all sizes up to 4096. `moonlet run` uses only the memory that the size at hand needs; the bound says how much that can be, and larger inputs are refused.
+
+```text
+dim tok: ..4096, hidden:64, vocab:1000
+
+logits(x : {tok, hidden}, w : {hidden, vocab}):
+  return softmax(x *[hidden] w, over=vocab)
+```
+
+Weights in `params` cannot have such an axis, because they are the same in every run. Neither can it be the axis of a `repeat`, be taken apart or put together with others, or be read at one entry.
+
 ### Functions and layers
 
 A function can call others. Its inputs need no types if something in the file calls it. A name can be used again: `x = x + y` makes a new value, and the old one is out of reach.

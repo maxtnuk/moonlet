@@ -102,7 +102,7 @@ pub struct Axis {
 
 impl Axis {
     pub(crate) fn is_padded(&self) -> bool {
-        matches!(self.size, Size::Padded { .. })
+        self.size.is_padded()
     }
 
     /// Neither split nor padded.
@@ -120,6 +120,39 @@ pub enum Size {
     Exact(usize),
     /// `ffn:16▹18{0}`: the actual size 16 padded to 18 with the value 0.
     Padded { actual: usize, to: usize, value: u64 },
+    /// `tok:..4096`: known when the program starts, and at most 4096.
+    UpTo(usize),
+    /// `tok:..4096▹×8{0}`: like [`Size::UpTo`], padded to the smallest multiple of 8 that fits.
+    PaddedUpTo { max: usize, parts: usize, value: u64 },
+}
+
+impl Size {
+    pub fn is_padded(self) -> bool {
+        self.fill().is_some()
+    }
+    /// The value in the padded cells, if there is padding.
+    pub fn fill(self) -> Option<u64> {
+        match self {
+            Size::Padded { value, .. } | Size::PaddedUpTo { value, .. } => Some(value),
+            Size::Unknown | Size::Exact(_) | Size::UpTo(_) => None,
+        }
+    }
+    /// The upper bound, if the size is known only when the program starts.
+    pub fn bound(self) -> Option<usize> {
+        match self {
+            Size::UpTo(max) | Size::PaddedUpTo { max, .. } => Some(max),
+            Size::Unknown | Size::Exact(_) | Size::Padded { .. } => None,
+        }
+    }
+    /// The most cells that it can have, padding included. This is what memory is reserved for. `None` if there is no size, or if it is
+    /// too large.
+    pub fn most(self) -> Option<usize> {
+        match self {
+            Size::Unknown => None,
+            Size::Exact(n) | Size::Padded { to: n, .. } | Size::UpTo(n) => Some(n),
+            Size::PaddedUpTo { max, parts, .. } => max.checked_next_multiple_of(parts),
+        }
+    }
 }
 
 /// A topology level (`chip`), or one digit of a level that is used as several (`chip⟨4⟩`).
