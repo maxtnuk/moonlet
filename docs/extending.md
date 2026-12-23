@@ -42,7 +42,9 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-`Compute` says what the device has to do with the line: `c.read(0, x)` gives the cells of the first operand that it reads, and `c.fill_padding` writes the 0 of the padded cells. `moonlet_runtime::AxisLines` finds the cells along one axis, whatever axes stand before and after it.
+`Compute` says what the device has to do with the line: `c.read(0, x)` gives the cells of the first operand that it reads, and `c.fill_padding` writes the 0 of the padded cells. `moonlet_runtime::AxisLines` finds the cells along one axis, whatever axes stand before and after it. `def` and `over` are short functions of the example, which read the line and its attribute.
+
+This is a part of the file. For a program that builds, copy the folder [`examples/sort-top-k`](../examples/sort-top-k): its [`Cargo.toml`](../examples/sort-top-k/Cargo.toml) has the crates that are needed, and somewhere else only their paths are different.
 
 **3. Test the definition.** `moonlet_runtime::check_rules` splits every axis of small random inputs, computes the pieces alone, and compares with the undivided result. It pads axes too: padded cells of a result must be 0, which `fill_padding` does. A `sort` that claims `keep over` is found this way ([`tests/values.rs`](../examples/sort-top-k/tests/values.rs)). No other tool can notice a wrong definition.
 
