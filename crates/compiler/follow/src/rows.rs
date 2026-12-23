@@ -57,16 +57,20 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
     let call = computer.call;
     let op = computer.op().trim_end_matches('_');
     let rows = |a: &str| if let Some(Step::Rows(r)) = (computer.step)(call.arg(a).tensor()?) { Some(r) } else { None };
-    if op == "embedding" {
-        let Rows { ids, stage: Stage::Local(range) } = rows("indices")? else { return None };
-        let mut tables = computer.known(call.arg("weight").tensor()?).ok()?;
+    if let Some((table, ids)) = match op {
+        "embedding" => Some(("weight", "indices")),
+        "index_select" if call.arg("dim").whole() == Some(0) => Some(("self", "index")),
+        _ => None,
+    } {
+        let Rows { ids, stage: Stage::Local(range) } = rows(ids)? else { return None };
+        let mut tables = computer.known(call.arg(table).tensor()?).ok()?;
         tables.retain(|t| t.sums.is_empty() && has(t) == Some(range.clone()));
         return (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } });
     }
     let x = call.arg("self").tensor()?;
     let other = call.arg("other").whole();
-    if let Ok(mut ids) = computer.known(x) {
-        ids.retain(|p| p.sums.is_empty());
+    let ids = computer.known(x).ok().map(|ids| ids.into_iter().filter(|p| p.sums.is_empty()).collect::<Vec<_>>());
+    if let Some(ids) = ids.clone().filter(|_| op != "masked_fill") {
         let stage = match op {
             _ if ids.is_empty() || !is_whole(elem(&x.dtype)) => return None,
             "lt" => Stage::Below(other?),
@@ -77,7 +81,8 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
         };
         return Some(Rows { ids, stage });
     }
-    let mut of = rows("self")?;
+    // the first rank takes 0 off
+    let mut of = rows("self").or_else(|| Some(Rows { ids: ids.filter(|_| is_whole(elem(&x.dtype)))?, stage: Stage::Shifted(0) }))?;
     of.stage = match (op, of.stage) {
         ("bitwise_or" | "logical_or", stage) => {
             let more = rows("other")?;
@@ -88,9 +93,12 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
             both(&mut of.ids, &more.ids)?;
             Stage::Outside { range: a..b, row: false }
         }
+        // ids - 32 < 0 is ids < 32
+        ("lt", Stage::Shifted(start)) => Stage::Below(start.checked_add(other?)?),
+        ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
         ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
         ("masked_fill", Stage::Shifted(start)) => {
-            let (range, value) = (outside(computer, &mut of.ids, false)?, call.arg("value").whole()?);
+            let (range, value) = (outside(computer, &mut of.ids, "mask", false)?, call.arg("value").whole()?);
             // the row has to be there
             (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
         }
@@ -101,11 +109,16 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
 
 /// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
 pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
-    if computer.op().trim_end_matches('_') != "masked_fill" || *computer.call.arg("value") != Arg::Number(0.0) {
-        return None;
-    }
-    let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (computer.step)(computer.call.arg("self").tensor()?) else { return None };
-    if outside(computer, &mut ids, true)? != range {
+    // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
+    let (rows, mask) = match computer.op().trim_end_matches('_') {
+        "masked_fill" if *computer.call.arg("value") == Arg::Number(0.0) => ("self", "mask"),
+        "where" if matches!((computer.step)(computer.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
+        _ => return None,
+    };
+    let rows = computer.call.arg(rows).tensor()?;
+    let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (computer.step)(rows) else { return None };
+    // a zero of a larger type or shape would change that of the result
+    if out.dtype != rows.dtype || out.shape != rows.shape || outside(computer, &mut ids, mask, true)? != range {
         return None;
     }
     let mut found = vec![];
@@ -132,9 +145,9 @@ fn has(table: &Piece) -> Option<Range<i64>> {
     (d.inner == 1 && which.inner == cells).then(|| (k * cells) as i64..((k + 1) * cells) as i64)
 }
 
-/// The range of the mask of this `masked_fill`, if it is made from the same numbers.
-fn outside(computer: &Computer, ids: &mut Vec<Piece>, needs_row: bool) -> Option<Range<i64>> {
-    let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (computer.step)(computer.call.arg("mask").tensor()?) else { return None };
+/// The range of this mask, if it is made from the same numbers.
+fn outside(computer: &Computer, ids: &mut Vec<Piece>, mask: &str, needs_row: bool) -> Option<Range<i64>> {
+    let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (computer.step)(computer.call.arg(mask).tensor()?) else { return None };
     both(ids, &of)?;
     (row == needs_row).then_some(range)
 }

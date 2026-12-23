@@ -7,8 +7,9 @@
 
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
+use crate::linear::{Linear, Numbers, Reader};
 use crate::norm;
-use crate::number::{compared, Compared};
+use crate::number::Compared;
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use crate::rows;
 use moonlet_same::Expr;
@@ -62,15 +63,21 @@ pub(crate) fn only_views(op: &str) -> bool {
 pub(crate) enum Step {
     Norm(norm::Step),
     Rows(rows::Rows),
+    Numbers(Numbers),
+    /// The same number in every cell.
+    Constant(f64),
 }
 
 impl Step {
-    /// What it is, if anything else reads it.
-    pub(crate) fn what(&self) -> &'static str {
-        match self {
-            Step::Norm(_) => "a part of an rmsnorm that is used for something else",
-            Step::Rows(r) => r.what(),
-        }
+    /// What it is, if something reads it that makes no value of it.
+    pub(crate) fn lost(&self, program: &Program, reader: Reader, place: &str) -> Lost {
+        let why = match self {
+            Step::Norm(_) => "a part of an rmsnorm that is used for something else".into(),
+            Step::Rows(r) => r.what().into(),
+            Step::Numbers(n) => return n.lost(program, reader),
+            Step::Constant(n) => format!("{n:?} in every cell"),
+        };
+        Lost { why, place: place.into(), sure: false, told: false }
     }
 }
 
@@ -123,7 +130,7 @@ impl Computer<'_> {
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
         let values = self.values(outs);
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows))
+            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows)).or_else(|| self.numbers(out)).or_else(|| self.constant(out))
         {
             return vec![Made::Step(step)];
         }
@@ -179,14 +186,14 @@ impl Computer<'_> {
                 vec![if all.is_empty() { Err(self.unknown(" to smaller numbers")) } else { Ok(all) }]
             }
             "_to_copy" => vec![self.unary("convert", outs[0], None)],
-            "mul" | "div" | "add" | "sub" | "rsub" if let Some(steps) = self.with_number(plain) => {
-                let mut known = self.read("self")?;
-                for (name, by) in steps {
-                    known = self.program.alike(self.numbered(name, by, &known, outs[0])?);
+            "mul" | "div" | "add" | "sub" | "rsub" | "neg" if let Some(all) = self.linear(outs[0]) => vec![self.numbered(all, outs[0])],
+            "mul" | "div" | "add" | "sub" | "rsub" if self.number("other").is_some() => {
+                let x = self.read("self")?;
+                if plain != "mul" && plain != "div" {
+                    self.whole_sums("offset", &x)?;
                 }
-                vec![Ok(known)]
+                return Err(self.unknown(" with this number"));
             }
-            "neg" => vec![self.numbered("scale", -1.0, &self.read("self")?, outs[0]).map_err(|e| Lost { sure: false, ..e })],
             "sub" if *self.call.arg("alpha") == one => vec![self.elementwise("sub", self.read("self")?, self.read("other")?, outs[0])],
             "mm" => vec![self.binary("matmul", ("self", "mat2"), ["ik", "kj", "ij"], outs[0])],
             "bmm" => vec![self.binary("matmul", ("self", "mat2"), ["bik", "bkj", "bij"], outs[0])],
@@ -323,49 +330,122 @@ impl Computer<'_> {
         }
     }
 
-    /// What the system does if the other operand is a number: `x / 2` is `scale x by=0.5`, and `1 - x` is that by −1, and then `offset`.
-    fn with_number(&self, op: &str) -> Option<Vec<(&'static str, f64)>> {
-        let Arg::Number(n) = *self.call.arg("other") else { return None };
-        let plain = *self.call.arg("alpha") == Arg::Number(1.0);
-        Some(match op {
-            "mul" => vec![("scale", n)],
-            "div" if *self.call.arg("rounding_mode") == Arg::None => vec![("scale", 1.0 / n)],
-            "add" if plain => vec![("offset", n)],
-            "sub" if plain => vec![("offset", -n)],
-            "rsub" if plain => vec![("scale", -1.0), ("offset", n)],
-            _ => return None,
-        })
+    /// The operand, if it is one number.
+    fn number(&self, arg: &str) -> Option<f64> {
+        match self.call.arg(arg) {
+            Arg::Number(n) => Some(*n),
+            Arg::Tensor { tensor, .. } if tensor.shape.is_empty() => if let Some(Step::Constant(n)) = (self.step)(tensor) { Some(n) } else { None },
+            _ => None,
+        }
     }
 
-    /// `scale` or `offset` with a number that is the same in the type of the cells.
-    fn numbered(&self, name: &str, by: f64, all: &[Piece], out: &Tensor) -> Known {
-        // a part of a sum can have a factor, and nothing that is added
-        if name != "scale" {
-            self.whole_sums(name, all)?;
+    /// What this tensor is a value of the system with numbers of.
+    fn chain(&self, t: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        if let Some(Step::Numbers(n)) = (self.step)(t) {
+            return n.all.iter().all(|(p, _)| p.shape() == t.shape).then_some(n.all);
         }
-        let elem = elem(&out.dtype);
-        let (mut found, mut others) = (vec![], vec![]);
+        Some(self.chains(&self.known(t).ok()?))
+    }
+
+    fn chains(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
+        let mut out: Vec<(Piece, Linear)> = vec![];
         for p in all {
-            for (of, e) in self.program.whole.all().iter().enumerate().filter(|(_, e)| e.op == name && e.reads == [p.of] && e.elem == elem) {
-                let Some(n) = e.attrs.first().and_then(|a| a.strip_prefix("by=")?.parse::<f64>().ok()) else { continue };
-                match compared(elem, by, n) {
-                    Compared::Same => found.push(Piece { of, ..p.clone() }),
-                    c => others.push((n, c)),
+            let (from, l) = self.program.chains.from(p.of);
+            // a number cannot be taken from a part of a sum
+            let (from, l) = if p.sums.is_empty() || l.plus == 0.0 { (from, l) } else { (p.of, Linear::X) };
+            for p in self.program.alike(vec![Piece { of: from, ..p.clone() }]) {
+                if !out.iter().any(|(q, _)| *q == p) {
+                    out.push((p, l));
                 }
             }
         }
-        if !found.is_empty() {
-            return Ok(found);
+        out
+    }
+
+    /// The result, if it is a value of the system with other numbers: `x / 2`, `1 - x`, and also `x - x * 0.5`.
+    fn linear(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        let op = self.op().trim_end_matches('_');
+        let x = self.call.arg("self").tensor()?;
+        // a type that changes rounds as well
+        if x.dtype != out.dtype || matches!(op, "add" | "sub" | "rsub") && *self.call.arg("alpha") != Arg::Number(1.0) {
+            return None;
         }
-        let Some((n, _)) = others.first() else {
-            let mut e = self.not_there(name, &[&all[0]], out, 0);
-            e.why = format!("{name} by={by:?} of {}, which the system does not compute", self.program.name(&all[0]));
-            // the system can load the number, or have one in another place: (a · c) · b is (a · b) · c
-            e.sure &= !self.program.has_numbers && self.program.whole.all().iter().all(|e| e.op != name);
-            return Err(e);
+        let mut all = self.chain(x)?;
+        let Some(n) = (if op == "neg" { Some(-1.0) } else { self.number("other") }) else {
+            let other = self.call.arg("other").tensor().filter(|o| matches!(op, "add" | "sub") && o.dtype == x.dtype)?;
+            let sign = if op == "sub" { -1.0 } else { 1.0 };
+            let others = self.chain(other)?;
+            all = all.into_iter().filter_map(|(p, l)| others.iter().find(|(q, _)| *q == p).map(|(_, m)| (p, l.and(m.scaled(sign))))).collect();
+            return (!all.is_empty()).then_some(all);
         };
-        let sure = self.program.understood && !is_whole(elem) && others.iter().all(|(_, c)| *c == Compared::Different);
-        Err(self.lost(sure, format!("{name} of {} by={by:?}, and by={n:?} in the system", self.program.name(&all[0]))))
+        let made = |l: Linear| Some(match op {
+            "mul" | "neg" => l.scaled(n),
+            "div" if *self.call.arg("rounding_mode") == Arg::None => l.scaled(1.0 / n),
+            "add" => l.offset(n),
+            "sub" => l.offset(-n),
+            "rsub" => l.scaled(-1.0).offset(n),
+            _ => return None,
+        });
+        all = all.into_iter().map(|(p, l)| made(l).map(|l| (p, l))).collect::<Option<_>>()?;
+        // a part of a sum can have a factor, and nothing that is added
+        all.iter().all(|(p, l)| p.sums.is_empty() || l.plus == 0.0).then_some(all)
+    }
+
+    /// The values of the system that have these numbers.
+    fn numbered(&self, all: Vec<(Piece, Linear)>, out: &Tensor) -> Known {
+        let elem = elem(&out.dtype);
+        let mut found = vec![];
+        for (p, l) in &all {
+            for (of, own) in self.program.chains.with(p.of) {
+                let fits = self.program.whole.all()[of].elem == elem || is_whole(elem);
+                if fits && l.compared(elem, &own) == Compared::Same && (p.sums.is_empty() || own.plus == 0.0) {
+                    found.push(Piece { of, ..p.clone() });
+                }
+            }
+        }
+        if found.is_empty() { Err(self.misread(all, out, Reader::Other)) } else { Ok(found) }
+    }
+
+    fn misread(&self, all: Vec<(Piece, Linear)>, out: &Tensor, reader: Reader) -> Lost {
+        Numbers { all, elem: elem(&out.dtype).into(), place: self.call.place.clone() }.lost(self.program, reader)
+    }
+
+    /// Numbers that the system does not have for this value. Views only give them another shape.
+    fn numbers(&self, out: &Tensor) -> Option<Step> {
+        let (op, elem) = (self.op(), elem(&out.dtype));
+        if is_whole(elem) {
+            return None;
+        }
+        if let Some(all) = self.linear(out) {
+            return Some(Step::Numbers(Numbers { all, elem: elem.into(), place: self.call.place.clone() }));
+        }
+        let x = self.call.args.first()?.1.tensor()?;
+        let Some(Step::Numbers(n)) = (self.step)(x).filter(|_| VIEWS.contains(&op) && x.dtype == out.dtype) else { return None };
+        let mut all: Vec<(Piece, Linear)> = vec![];
+        for (p, l) in n.all {
+            for p in self.viewed(vec![p], out).unwrap_or_default() {
+                all.extend(self.program.alike(vec![p]).into_iter().map(|p| (p, l)));
+            }
+        }
+        all.retain(|(p, _)| p.shape() == out.shape);
+        (!all.is_empty()).then_some(Step::Numbers(Numbers { all, ..n }))
+    }
+
+    /// A new tensor with one number in all cells.
+    fn constant(&self, out: &Tensor) -> Option<Step> {
+        let n = match self.op() {
+            "zeros" | "zeros_like" | "new_zeros" => 0.0,
+            "ones" | "ones_like" | "new_ones" => 1.0,
+            "full" | "full_like" | "new_full" => if let Arg::Number(n) = *self.call.arg("fill_value") { n } else { return None },
+            "scalar_tensor" => if let Arg::Number(n) = *self.call.arg("s") { n } else { return None },
+            _ => return None,
+        };
+        match elem(&out.dtype) {
+            "f32" => Some(Step::Constant(f64::from(n as f32))),
+            "f64" => Some(Step::Constant(n)),
+            // others round it in ways of their own
+            _ => (n == 0.0 || n == 1.0).then_some(Step::Constant(n)),
+        }
     }
 
     /// `softmax(query · key · scale) · value`, which PyTorch does at once, in an operation for each kind of device. With a mask it is
@@ -400,7 +480,8 @@ impl Computer<'_> {
         let mut scores = self.program.alike(self.pairs("matmul", &q, &k, [&part("qd"), &part("kd"), &part("qk")], &weights)?);
         let scale = if let Arg::Number(n) = self.call.arg("scale") { *n } else { 1.0 / (last(q[0].shape()) as f64).sqrt() };
         if scale != 1.0 {
-            let known = self.numbered("scale", scale, &scores, &weights)?;
+            let all: Vec<_> = self.chains(&scores).into_iter().map(|(p, l)| (p, l.scaled(scale))).collect();
+            let known = self.numbered(all.clone(), &weights).map_err(|_| self.misread(all, &weights, Reader::Line("softmax")))?;
             scores = self.program.alike(known);
         }
         let weights = self.unary_of("softmax", &scores, &weights, Some(-1))?;
@@ -408,6 +489,9 @@ impl Computer<'_> {
     }
 
     fn unary(&self, name: &str, out: &Tensor, over: Option<i64>) -> Known {
+        if let Some(step) = self.call.arg("self").tensor().and_then(|t| (self.step)(t)) {
+            return Err(step.lost(self.program, Reader::Line(name), &self.call.place));
+        }
         self.unary_of(name, &self.read("self")?, out, over)
     }
 
@@ -549,6 +633,15 @@ impl Computer<'_> {
         let part = matches!(name, "exp" | "cos" | "sin") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
+        // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
+        let (all, chains) = (self.program.whole.all(), &self.program.chains);
+        let own: Vec<moonlet_same::Id> = reads.iter().map(|p| p.of).collect();
+        let numbers = |e: &Expr| {
+            let same = matches!(name, "mul" | "matmul" | "add" | "sub" | "div");
+            let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));
+            fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && (same || chains.from(e.reads[0]).0 != chains.from(own[0]).0)
+        };
+        let part = part || all.iter().any(numbers);
         let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }
@@ -745,7 +838,7 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
 
     /// A run can count the rows of a table from the end, and has the same rows.
     #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the system does not compute (f.py:1)"; "a number")]
-    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "unclear: the result is not y: add of ids and ids, which the system does not compute (f.py:1)"; "numbers of the run")]
+    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "unclear: the result is not y: scale by=2.0 of ids, which the system does not compute (f.py:1)"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
         => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the system (f.py:1)"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {

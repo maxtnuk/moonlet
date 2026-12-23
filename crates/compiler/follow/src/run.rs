@@ -4,6 +4,7 @@ use crate::compute::{Computer, elem, is_whole, joined, Known, Lost, Made, only_s
 use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
+use crate::linear::Reader;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::{Answer, Error, Finding};
@@ -241,7 +242,7 @@ impl<'a> Run<'a> {
             return;
         }
         let rank = &self.ranks[r];
-        let get = |t: &Tensor| rank.read(t, &call.place, self.program);
+        let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
         let results = Computer { program: self.program, call, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         if call.op.starts_with("torch::") {
@@ -278,7 +279,7 @@ impl<'a> Run<'a> {
         let number = rank.started.iter().filter(|s| s.group == group && !two(&s.call)).count();
         let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), targets: vec![], made: None, waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = understood(&s.call) {
-            s.given = rank.read(&sent, &s.call.place, self.program);
+            s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
@@ -416,7 +417,13 @@ impl<'a> Run<'a> {
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
+        // the numbers can come after the exchange, and what comes then is compared
+
+        let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
+        let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
+        let line = line.or(later.as_ref());
         let text = match line {
+            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which has other numbers", moves.name(), p.name(&given[0][0]), x.reads)),
             None if lines().next().is_some() => Some(format!("{} of {} once more than in the system", moves.name(), p.name(&given[0][0]))),
             None => Some(format!("{} of {}, which the system does not do", moves.name(), p.name(&given[0][0]))),
             Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the system", x.line, x.groups[ranks[0]])),
@@ -430,7 +437,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say(true, *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say(later.is_none(), *r, place, text.clone()));
         }
     }
 
@@ -463,7 +470,7 @@ impl<'a> Run<'a> {
     fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
         let (id, name, ty) = &self.program.returns;
         self.ranks[r].results += 1;
-        let known = self.ranks[r].read(t, place, self.program);
+        let known = self.ranks[r].read(t, place, self.program, Reader::Result);
         let want = self.program.piece(*id, ty, r)?;
         match known {
             Err(e) if e.told => {}
@@ -479,7 +486,10 @@ impl<'a> Run<'a> {
                     Some(_) => format!("the result is {name} with its cells in another order"),
                     None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
                 };
-                self.say(true, r, place, text);
+                // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
+                let chains = &self.program.chains;
+                let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && chains.from(p.of).0 != chains.from(*id).0);
+                self.say(!same, r, place, text);
             }
         }
         Ok(())
@@ -636,7 +646,7 @@ impl Rank {
         self.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| m.is_err())))
     }
 
-    fn read(&self, t: &Tensor, place: &str, program: &Program) -> Known {
+    fn read(&self, t: &Tensor, place: &str, program: &Program, reader: Reader) -> Known {
         if let Some(e) = self.shared.get(&t.memory) {
             return Err(e.clone());
         }
@@ -644,7 +654,7 @@ impl Rank {
             Some(State::Is(all)) if all.iter().all(|p| p.shape() == t.shape) => Ok(all.clone()),
             Some(State::Is(all)) => Err(lost(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
             Some(State::Lost(e)) => Err(e.clone()),
-            Some(State::Step(s)) => Err(lost(false, s.what(), place)),
+            Some(State::Step(s)) => Err(s.lost(program, reader, place)),
             Some(State::Waiting(k)) => {
                 let s = &self.started[*k];
                 Err(match &s.asked {

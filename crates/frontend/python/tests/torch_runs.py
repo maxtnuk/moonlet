@@ -661,6 +661,13 @@ def rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case "new tensors":
             no = torch.logical_or(ids >= hi, ids < lo)
             y = F.embedding((ids - lo).masked_fill(no, 3), mine).masked_fill(no[..., None], 0.0)
+        case "taken off first":
+            at = ids - lo
+            no = (at < 0) | (at >= 4)
+            y = torch.where(no[:, None], 0.0, mine.index_select(0, at.masked_fill(no, 0)))
+        case "ones where":
+            no = (ids < lo) | (ids >= hi)
+            y = torch.where(no[:, None], 1.0, F.embedding((ids - lo).masked_fill(no, 0), mine))
         case "no zeros":
             no = (ids < lo) | (ids >= hi)
             y = F.embedding((ids - lo).masked_fill(no, 0), mine)
@@ -712,8 +719,66 @@ for how in [
     "the start of another rank",
 ]:
     case(f"rows/{how}", "rows", rows, how=how)
-for how in ["the rows of another rank", "ones", "the zeros of other tokens", "no sum"]:
+for how in ["the rows of another rank", "ones", "the zeros of other tokens", "no sum", "taken off first", "ones where"]:
     case(f"rows/{how}", "rows", rows, how=how)
+
+
+# numbers that a program puts together in another way than the system. Each entry is one part of
+# (silu(x · -0.25) · w + softmax(x · w · 0.3) - (x · 0.6 · w + 2) · 0.5) · 0.7 - 2, before and after `gather`
+
+Part = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+PARTS: dict[str, Part] = {
+    "a": lambda x, w: F.silu(x * -0.25) * w,
+    "b": lambda x, w: (x * w * 0.3).softmax(-1),
+    "c": lambda x, w: (x * 0.6 * w + 2) * 0.5,
+    "d": lambda y, _: y * 0.7 - 2,
+    "e": lambda y, _: y,
+}
+CHAINS: dict[str, dict[str, Part]] = {
+    "as in the system": {},
+    "a sign later": {"a": lambda x, w: F.silu(-(x * 0.25)) * w},
+    "two quotients": {"a": lambda x, w: F.silu(x / 2 / -2) * w},
+    "less itself": {"a": lambda x, w: F.silu(x * 0.75 - x) * w},
+    "a shape in between": {"a": lambda x, w: F.silu(-(x * 0.25).T).T * w},
+    "in place": {"a": lambda x, w: F.silu((x * 0.25).neg_()) * w},
+    "twice the half": {"b": lambda x, w: (x * w * 0.15 + x * w * 0.15).softmax(-1)},
+    "the factor first": {"b": lambda x, w: (x * 0.3 * w).softmax(-1)},
+    "the factor of w": {"b": lambda x, w: (x * (w * 0.3)).softmax(-1)},
+    "more in every cell": {"b": lambda x, w: (x * w * 0.3 + 5).softmax(-1)},
+    "the factor last": {"c": lambda x, w: (x * w * 0.6 + 2) * 0.5},
+    "without the bracket": {"c": lambda x, w: x * 0.6 * w * 0.5 + 1},
+    "taken from a number": {"d": lambda y, _: -(2 - y * 0.7)},
+    "the numbers after": {"d": PARTS["e"], "e": PARTS["d"]},
+    "one number after": {"d": lambda y, _: y * 0.7, "e": lambda y, _: y - 2},
+    # these are wrong
+    "no sign": {"a": lambda x, w: F.silu(x * 0.25) * w},
+    "twice as much": {"b": lambda x, w: (x * w * 0.6).softmax(-1)},
+    "no factor": {"b": lambda x, w: (x * w).softmax(-1)},
+    "the bracket left out": {"c": lambda x, w: x * 0.6 * w * 0.5 + 2},
+    "large numbers in between": {"c": lambda x, w: (x * 0.6 * w + 1000002 - 1000000) * 0.5},
+    "the factor over all": {"d": lambda y, _: (y - 2) * 0.7},
+    "a number less after": {"d": PARTS["e"], "e": lambda y, _: y * 0.7},
+}
+
+
+def chains(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6)
+
+    def upto(p: dict[str, Part], x: torch.Tensor) -> torch.Tensor:
+        return p["d"](p["a"](x, w) + p["b"](x, w) - p["c"](x, w), w)
+
+    right = upto(PARTS, x)
+    mine, start = piece(x, 0, rank, 2)
+    log.input("x", mine, start)
+    log.input("w", w, [0])
+    p = PARTS | CHAINS[how]
+    y = p["e"](gather(upto(p, mine), 0), w)
+    log.result(y)
+    return y, right
+
+
+for how in CHAINS:
+    case(f"chains/{how}", "chains", chains, how=how)
 
 
 # the examples in examples/reported-bugs. The system is always the right one

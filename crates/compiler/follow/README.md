@@ -50,12 +50,14 @@ What is understood, of the operations that PyTorch does:
 |---|---|
 | `matmul`, `add`, `sub`, `mul`, `div`, `silu`, `exp`, `cos`, `sin`, `softmax`, `top_k`, `convert` | the same, also `addmm`, and views and `cat` in between |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
-| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32` |
+| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25` |
 | `select` | `x[-1]`, `x[:, 3]`, `x.select`, and `x[-1:]` |
-| `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
+| `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`; also `index_select`, `torch.where(no[:, None], 0.0, rows)`, and `at = ids - lo` with `at < 0` and `at >= n`. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
 | `matmul`, `scale`, `softmax`, `matmul` | `F.scaled_dot_product_attention` in `f32` or `f64`, without a mask or dropout. Seen on a CPU only |
+
+A wrong number is a mistake for sure only where nothing can change it any more: in a `softmax`, in an exchange, or in the result. Before a product it is `unclear`, because a factor can still come after it.
 
 A step of an `rmsnorm` that is used for something else, attention with a mask, a factor in another place than in the system, an entry that is taken after a product and not before it, and a number in the text of the program where the system loads one are `unclear`.
 

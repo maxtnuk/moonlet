@@ -11,6 +11,7 @@ mod compute;
 mod count;
 mod inputs;
 mod ir;
+mod linear;
 mod log;
 mod norm;
 mod number;

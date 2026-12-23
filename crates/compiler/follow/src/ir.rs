@@ -1,5 +1,6 @@
 //! What the system says that every device does, in the form in which a run is compared with it.
 
+use crate::linear::Chains;
 use crate::piece::{merged_fixed, Digit, Dim, Fixed, Piece};
 use crate::Error;
 use moonlet::dtype::Precision;
@@ -77,6 +78,7 @@ pub(crate) struct Program {
     pub(crate) understood: bool,
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
     pub(crate) has_numbers: bool,
+    pub(crate) chains: Chains,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
@@ -107,6 +109,7 @@ impl Program {
             returns: (0, system.returns.clone(), system.program.instrs[0].instr.out.ty.clone()),
             understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())),
             has_numbers: false,
+            chains: Chains::of(whole.all()),
             names: HashMap::new(),
             before: HashMap::new(),
             views: HashMap::new(),

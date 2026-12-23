@@ -191,3 +191,27 @@ program
   chip:e1: lookup table[vocab/chip, hidden], ids[tok] axis=vocab → y.p : {tok:6, hidden:4} f32 +chip  after(chip:ld2, chip:ld1)
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:6, hidden:4} f32 ^  after(chip:e1)
   return y
+=== chains
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4/chip, hidden:6} f32
+  chip:ld2: load w ← ext → w : {hidden:6} f32 ^
+  chip:e1: scale x[tok/chip, hidden] by=-0.25 → a_mul : {tok:4/chip, hidden:6} f32  after(chip:ld1)
+  chip:e2: silu a_mul[tok/chip, hidden] → a_silu : {tok:4/chip, hidden:6} f32  after(chip:e1)
+  chip:e3: mul a_silu[tok/chip, hidden], w[hidden] → a : {tok:4/chip, hidden:6} f32  after(chip:e2, chip:ld2)
+  chip:e4: mul x[tok/chip, hidden], w[hidden] → b_mul : {tok:4/chip, hidden:6} f32  after(chip:ld1, chip:ld2)
+  chip:e5: scale b_mul[tok/chip, hidden] by=0.3 → b_mul_2 : {tok:4/chip, hidden:6} f32  after(chip:e4)
+  chip:e6: softmax b_mul_2[tok/chip, hidden] over=hidden → b : {tok:4/chip, hidden:6} f32  after(chip:e5)
+  chip:e7: scale x[tok/chip, hidden] by=0.6 → c_mul : {tok:4/chip, hidden:6} f32  after(chip:ld1)
+  chip:e8: mul c_mul[tok/chip, hidden], w[hidden] → c_mul_2 : {tok:4/chip, hidden:6} f32  after(chip:e7, chip:ld2)
+  chip:e9: offset c_mul_2[tok/chip, hidden] by=2 → c_add : {tok:4/chip, hidden:6} f32  after(chip:e8)
+  chip:e10: scale c_add[tok/chip, hidden] by=0.5 → c : {tok:4/chip, hidden:6} f32  after(chip:e9)
+  chip:e11: add a[tok/chip, hidden], b[tok/chip, hidden] → add : {tok:4/chip, hidden:6} f32  after(chip:e3, chip:e6)
+  chip:e12: sub add[tok/chip, hidden], c[tok/chip, hidden] → sub : {tok:4/chip, hidden:6} f32  after(chip:e11, chip:e10)
+  chip:e13: scale sub[tok/chip, hidden] by=0.7 → mul : {tok:4/chip, hidden:6} f32  after(chip:e12)
+  chip:e14: offset mul[tok/chip, hidden] by=-2 → f.s : {tok:4/chip, hidden:6} f32  after(chip:e13)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e14)
+  return f
