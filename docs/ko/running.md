@@ -79,21 +79,24 @@ same
 ```console
 $ moonlet build parts -o built
 built: p0
-$ sed -n '/chip:m1:/,/^    };/p' built/rust-source/src/p0.rs
+$ sed -n '/chip:m1:/,/^$/p; /^fn matmul_1/,/^}/p' built/rust-source/src/p0.rs
     // chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-    let y_p = {
-        let (in0, in1) = (&x, &W);
-        let (a, b) = (in0.data(), in1.data());
-        let mut y = vec![0.0; 128];
-        for i_tok in 0..8 {
-            for i_hidden in 0..2 {
-                for i_ffn in 0..16 {
-                    y[i_tok * 16 + i_ffn] += a[i_tok * 2 + i_hidden] * b[i_hidden * 16 + i_ffn];
-                }
+    v.y_p.set(matmul_1(&v.x, &v.W));
+    v.W.clear();
+    v.x.clear();
+
+fn matmul_1(in0: &Tensor, in1: &Tensor) -> Tensor {
+    let (a, b) = (in0.data(), in1.data());
+    let mut y = vec![0.0; 128];
+    for i_tok in 0..8 {
+        for i_hidden in 0..2 {
+            for i_ffn in 0..16 {
+                y[i_tok * 16 + i_ffn] += a[i_tok * 2 + i_hidden] * b[i_hidden * 16 + i_ffn];
             }
         }
-        Tensor::new(vec![8, 16], y)
-    };
+    }
+    Tensor::new(vec![8, 16], y)
+}
 $ moonlet run parts --built built --inputs examples/matmul-2-chips.inputs --results out-built
 2 devices, one process each: 1777274 1777276
 y : {tok:8, ffn:16} f64 ^ → out-built/y.npy
@@ -104,6 +107,7 @@ device 1: y → alone-built/y.device1.npy
 ```
 
 - **실행 파일 하나가 장치 하나다.** `moonlet run --device` 의 옵션을 폴더만 빼고 그대로 받는다. 장치 번호도 옵션이라, 프로그램이 같은 장치들은 실행 파일도 같이 쓴다. 실행 파일인 장치와 해석기인 장치를 한 실행에 섞을 수 있다.
+- **같은 계산을 하는 명령은 함수 하나를 함께 쓴다.** 모델의 층들이 그렇다. 그래서 빌드 시간은 층 수에 비례해서만 늘어난다.
 - **결과는 해석기와 비트까지 같다.** 더하는 차례가 같기 때문이다.
 - **상한만 있는 축** 은 소스에서 변수 `size_tok` 이고, 8 조각으로 나눈 한 조각은 `part_tok_8` 칸이다. 실행 파일은 시작할 때 입력에서 크기를 읽으므로, 한 번 만들면 어떤 크기에도 쓴다.
 - **실행 파일은 제 시스템을 안다.** 다른 시스템이나 다른 장치의 것이면 오류를 내고 멈춘다.

@@ -140,13 +140,6 @@ impl Bounded {
         Ok(self.sizes.iter().map(|s| p.with_sizes(s)).collect::<Result<_, _>>()?)
     }
 
-    /// The names that the source has for sizes. No value can have one of them.
-    pub fn names(&self) -> Vec<String> {
-        let variables = self.classes.iter().enumerate().flat_map(|(c, class)| std::iter::once((c, None)).chain(class.parts.iter().map(move |k| (c, Some(*k)))));
-        let names = variables.map(|v| self.name(v));
-        if self.is_empty() { vec![] } else { names.chain(["SIZES", "Bounds"].map(String::from)).collect() }
-    }
-
     fn name(&self, (class, parts): Variable) -> String {
         let name = &self.classes[class].name;
         parts.map_or(format!("size_{name}"), |k| format!("part_{name}_{k}"))
@@ -190,15 +183,37 @@ fn versions(classes: &[Class]) -> Vec<Vec<usize>> {
     all
 }
 
+/// Sizes that a piece of source uses.
+pub(crate) type Used = BTreeSet<Variable>;
+
 /// Writes numbers for one program, and remembers which sizes the source uses.
 pub(crate) struct Formulas<'a> {
     of: &'a Bounded,
-    used: RefCell<BTreeSet<Variable>>,
+    used: RefCell<Used>,
 }
 
 impl<'a> Formulas<'a> {
     pub fn new(of: &'a Bounded) -> Formulas<'a> {
         Formulas { of, used: RefCell::default() }
+    }
+
+    /// Begins to note sizes for another piece of source.
+    pub fn swap(&self, next: Used) -> Used {
+        self.used.replace(next)
+    }
+
+    /// The sizes in a piece of source. Some were noted for a formula that was not written in the end.
+    pub fn within(&self, mut sizes: Used, text: &str) -> Used {
+        let words: BTreeSet<&str> = text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').collect();
+        sizes.retain(|v| words.contains(&self.of.name(*v)[..]));
+        sizes
+    }
+
+    /// Notes that these are used, and gives their names.
+    pub fn mention(&self, sizes: Used) -> Vec<String> {
+        let names = sizes.iter().map(|v| self.of.name(*v)).collect();
+        self.used.borrow_mut().extend(sizes);
+        names
     }
 
     fn cells(&self, class: usize, parts: usize) -> Num {
@@ -289,9 +304,9 @@ impl<'a> Formulas<'a> {
         Ok(format!("{name}.min({})", self.num(at)?))
     }
 
-    /// Defines the sizes that the source uses.
-    pub fn definitions(&self) -> String {
-        let (mut used, axis) = (self.used.borrow().clone(), |c: usize| self.of.classes[c].axes.first().expect("a class has an axis"));
+    /// Defines sizes, at the start of a function that has the device `d`.
+    pub fn definitions(&self, mut used: Used) -> String {
+        let axis = |c: usize| self.of.classes[c].axes.first().expect("a class has an axis");
         let whole: Vec<Variable> = used.iter().map(|(c, _)| (*c, None)).collect();
         used.extend(whole);
         let one = |v: Variable| match v {
@@ -334,6 +349,20 @@ mod tests {
         assert_eq!(text(|n, _| n.div_ceil(8) * n.div_ceil(8)), "part_t_8 * part_t_8");
         // more pieces than entries: each has at most one
         assert_eq!(text(|_, m| 5 * m.div_ceil(16)), "5");
+    }
+
+    /// `part_t_4` is not in `part_t_40`.
+    #[test]
+    fn sizes_in_a_piece_of_source() {
+        let b = two();
+        let f = Formulas::new(&b);
+        [1, 4, 8].iter().for_each(|k| drop(f.write(0, *k)));
+        let used = f.swap(Used::new());
+        assert_eq!(f.within(used.clone(), "y[size_t + part_t_40]"), [(0, None)].into());
+        assert_eq!(f.mention(f.within(used, "f(part_t_8)")), ["part_t_8"]);
+        // the whole size is needed to define a part of it
+        let defined = f.definitions(f.swap(Used::new()));
+        assert!(defined.contains("let size_t = d.size(\"t\");") && defined.contains("let part_t_8 = size_t.div_ceil(8);") && !defined.contains("part_t_4"), "{defined}");
     }
 
     #[test]

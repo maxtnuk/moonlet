@@ -194,6 +194,8 @@ program
     want.put(&[0, 0], &largest(&x, 2)[1]);
     run("padded-top-k", &text, &x, "i", &want, false);
     run("padded-top-k-built", &text, &x, "i", &want, true);
+    // whatever the result of the instruction is called
+    run("padded-top-k-built-y", &text.replace("i.s", "y"), &x, "i", &want, true);
 }
 
 /// What the devices compute alone, put together as the definition says, is the undivided result.

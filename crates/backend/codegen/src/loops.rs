@@ -34,22 +34,22 @@ type Versions<P> = Vec<P>;
 impl<'a> Emit<'a> {
     /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
     pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, PlanError>, each: &str) -> Result<(), Error> {
-        self.computed(s, plan, |e, plans| {
+        self.computed(s, plan, false, |e, plans| {
             let loops = e.write_loops(plans, |p| &p.0)?;
-            let depth = e.open(2, &loops);
+            let depth = e.open(1, &loops);
             let mut text = each.replace("{y}", &cell("y", &loops, N - 1));
             for (k, name) in OPERANDS.iter().enumerate().take(N - 1) {
                 text = text.replace(&format!("{{{name}}}"), &cell(name, &loops, k));
             }
             e.line(depth, &text);
-            e.close(2, depth);
+            e.close(1, depth);
             Ok(())
         })
     }
 
     /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
     pub(crate) fn same(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<2>, PlanError>) -> Result<(), Error> {
-        let (id, y, shape) = self.site(s)?;
+        let (id, shape) = self.site(s)?;
         let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
         // for every size
         let cells = product(&shape);
@@ -57,24 +57,26 @@ impl<'a> Emit<'a> {
             return self.cells(s, plan, "{y} = {a};");
         }
         let (_, cuts) = self.reads(s)?;
-        self.line(1, &format!("let {y} = {{"));
-        self.bring(s, cuts)?;
-        self.line(2, &format!("in0.reshaped(vec!{})", self.formulas.list(&shape)?));
-        self.line(1, "};");
+        let call = self.function(s, "Tensor", |e| {
+            e.bring(cuts)?;
+            e.line(1, &format!("in0.reshaped(vec!{})", e.formulas.list(&shape)?));
+            Ok(())
+        })?;
+        self.put(s, &call);
         Ok(())
     }
 
     pub(crate) fn select(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, selected, |e, plans| {
+        self.computed(s, selected, false, |e, plans| {
             let first = e.regroup(plans, |all| Num(all.iter().map(|p| p.first).collect()));
             if first.iter().any(|(_, n)| n.largest() > 0) {
-                e.choose(2, "first", &e.texts(first, |f, n| f.num(n))?);
-                e.line(2, "let a = &a[first..];");
+                e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
+                e.line(1, "let a = &a[first..];");
             }
             let loops = e.write_loops(plans, |p| &p.cells.0)?;
-            let depth = e.open(2, &loops);
+            let depth = e.open(1, &loops);
             e.line(depth, &format!("{} = {};", cell("y", &loops, 1), cell("a", &loops, 0)));
-            e.close(2, depth);
+            e.close(1, depth);
             Ok(())
         })
     }
@@ -108,41 +110,41 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, halves, |e, plans| {
+        self.computed(s, halves, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             // an axis with an upper bound is not cut into halves
             let half = e.formulas.num(&Num(plans[0].1.iter().map(|p| p.line.count / 2).collect()))?;
-            let depth = e.open(2, &others);
+            let depth = e.open(1, &others);
             let at = |array, k: usize, variable: String| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k].clone())).chain([(variable, line.step[k].clone())]));
             let (first, second) = (line.variable.clone(), format!("({} + {half})", line.variable));
             e.line(depth, &format!("for {} in 0..{half} {{", line.variable));
             e.line(depth + 1, &format!("{} = -{};", at("y", 1, first.clone()), at("a", 0, second.clone())));
             e.line(depth + 1, &format!("{} = {};", at("y", 1, second), at("a", 0, first)));
             e.line(depth, "}");
-            e.close(2, depth);
+            e.close(1, depth);
             Ok(())
         })
     }
 
     pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), Error> {
         let id = s.id();
-        self.computed(s, rows, |e, plans: &Cases<Versions<Lookup>>| {
+        self.computed(s, rows, true, |e, plans: &Cases<Versions<Lookup>>| {
             let one = &plans[0].1[0];
             let loops = e.write_loops(plans, |p| &p.cells.0)?;
             // a table has all its sizes
             let here = e.regroup(plans, |p| p[0].first..p[0].first + p[0].row.count);
-            e.choose(2, "here", &strings(here, |r| format!("{r:?}")));
+            e.choose(1, "here", &strings(here, |r| format!("{r:?}")));
             let starts = e.regroup(plans, |all| nums(&all.iter().map(|p| p.starts.clone()).collect::<Vec<_>>()));
             // only for the message
             let from: Vec<String> = match &starts[..] {
                 [(_, all)] => all.iter().map(|n| e.formulas.num(n)).collect::<Result<_, _>>()?,
                 _ => {
-                    e.choose(2, "from", &e.texts(starts, |f, all| f.list(all))?);
+                    e.choose(1, "from", &e.texts(starts, |f, all| f.list(all))?);
                     (0..one.outer).map(|k| format!("from[{k}]")).collect()
                 }
             };
             let (ids, rest) = loops.split_at(one.outer);
-            let depth = e.open(2, ids);
+            let depth = e.open(1, ids);
             let place = ids.iter().zip(&from).map(|(l, n)| if n == "0" { l.variable.clone() } else { format!("{n} + {}", l.variable) }).collect::<Vec<_>>().join(", ");
             let message = format!("the cell {} of {}", if ids.is_empty() { "[]" } else { "{:?}" }, one.name);
             let message = if ids.is_empty() { format!("{message:?}.to_string()") } else { format!("format!({message:?}, [{place}])") };
@@ -155,7 +157,7 @@ impl<'a> Emit<'a> {
             e.line(inner, &format!("{} = {table};", cell("y", &loops, 2)));
             e.close(depth + 1, inner);
             e.line(depth, "}");
-            e.close(2, depth);
+            e.close(1, depth);
             Ok(())
         })
     }
@@ -163,31 +165,35 @@ impl<'a> Emit<'a> {
     /// Lets `body` write what happens to every line along an axis. It gets the depth, the variable along the line and its end,
     /// and the cells of `a` and `y`.
     fn lines_along(&mut self, s: &Step, plan: fn(&Compute) -> Result<Lines, PlanError>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), Error> {
-        self.computed(s, plan, |e, plans| {
+        self.computed(s, plan, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
-            let depth = e.open(2, &others);
+            let depth = e.open(1, &others);
             let at = |array, k: usize| cell_of(array, others.iter().chain([&line]).map(|l| (l.variable.clone(), l.step[k].clone())));
             body(e, depth, [&line.variable, &line.count], [&at("a", 0), &at("y", 1)]);
-            e.close(2, depth);
+            e.close(1, depth);
             Ok(())
         })
     }
 
-    /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it.
-    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, body: impl FnOnce(&mut Self, &Cases<Versions<P>>) -> Result<(), Error>) -> Result<(), Error> {
-        let (id, y, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id.clone(), e))?;
+    /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it. With
+    /// `fails`, `body` can end with an error.
+    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, fails: bool, body: impl FnOnce(&mut Self, &Cases<Versions<P>>) -> Result<(), Error>) -> Result<(), Error> {
+        let (id, shape) = self.site(s)?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
         let (inputs, cuts) = self.reads(s)?;
-        self.line(1, &format!("let {y} = {{"));
-        self.bring(s, cuts)?;
-        match inputs.len() {
-            1 => self.line(2, "let a = in0.data();"),
-            _ => self.line(2, "let (a, b) = (in0.data(), in1.data());"),
-        }
-        self.line(2, &format!("let mut y = vec![0.0; {}];", self.formulas.num(&product(&shape))?));
-        body(self, &plans)?;
-        self.line(2, &format!("Tensor::new(vec!{}, y)", self.formulas.list(&shape)?));
-        self.line(1, "};");
+        let call = self.function(s, if fails { "Result<Tensor, Error>" } else { "Tensor" }, |e| {
+            e.bring(cuts)?;
+            match inputs.len() {
+                1 => e.line(1, "let a = in0.data();"),
+                _ => e.line(1, "let (a, b) = (in0.data(), in1.data());"),
+            }
+            e.line(1, &format!("let mut y = vec![0.0; {}];", e.formulas.num(&product(&shape))?));
+            body(e, &plans)?;
+            let made = format!("Tensor::new(vec!{}, y)", e.formulas.list(&shape)?);
+            e.line(1, &if fails { format!("Ok({made})") } else { made });
+            Ok(())
+        })?;
+        self.put(s, &if fails { format!("{call}?") } else { call });
         Ok(())
     }
 
@@ -209,7 +215,7 @@ impl<'a> Emit<'a> {
                 [(_, n)] if !n.contains('.') => n.clone(),
                 _ => {
                     let end = variable.replacen("i_", "n_", 1);
-                    self.choose(2, &end, &counts);
+                    self.choose(1, &end, &counts);
                     end
                 }
             };
