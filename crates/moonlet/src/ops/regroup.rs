@@ -35,22 +35,13 @@ impl NoRun {
     }
 }
 
-/// The number of cells with padding.
-fn cells(a: &Axis) -> Option<usize> {
-    match a.size {
-        Size::Unknown => None,
-        Size::Exact(n) | Size::Padded { to: n, .. } => Some(n),
-        Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
-    }
-}
-
 /// Whether a device has one run of the cells that `axes` have together, the first of them counting most: every axis before the
 /// last one that is split must be split into single cells. What has no known size or count is not looked at.
 pub fn runs(axes: &[Axis], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<(), NoRun> {
     let mut several: Option<&Axis> = None;
     for a in axes {
         let parts = a.split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?));
-        let (Some(parts), Some(n)) = (parts, cells(a)) else { return Ok(()) };
+        let (Some(parts), Some(n)) = (parts, a.size.cells()) else { return Ok(()) };
         if let (Some(outer), true) = (several, parts > 1) {
             return Err(NoRun::Apart { outer: outer.name.clone(), inner: a.name.clone() });
         }
@@ -73,7 +64,7 @@ impl State {
         for digit in digits {
             let c = count(&digit).unwrap_or(1);
             while let Some(k) = left.peek().copied() {
-                let n = cells(&self.axes[k]).unwrap_or(0) / parts;
+                let n = self.axes[k].size.cells().unwrap_or(0) / parts;
                 if n.is_multiple_of(c) {
                     parts *= c;
                     self.axes[k].split.push(digit);
@@ -100,14 +91,6 @@ fn carrier(sizes: &[Option<usize>]) -> usize {
     sizes.iter().position(|n| *n != Some(1)).unwrap_or(0)
 }
 
-fn actual(a: &Axis) -> Option<usize> {
-    match a.size {
-        Size::Unknown => None,
-        Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n),
-        Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
-    }
-}
-
 fn twice(names: &[&Name]) -> bool {
     names.iter().enumerate().any(|(i, n)| names[..i].contains(n))
 }
@@ -128,7 +111,7 @@ pub(super) fn unflatten(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expe
     }
     let sizes: Vec<_> = to.iter().map(|(_, n)| Some(*n)).collect();
     let all = product(sizes.iter().copied());
-    if all.is_none_or(|n| n == 0) || actual(&old).is_some_and(|n| Some(n) != all) {
+    if all.is_none_or(|n| n == 0) || old.size.actual().is_some_and(|n| Some(n) != all) {
         t.bad(Rule::UF1, format!("the sizes of the new axes must have the product {old}, found {}", c.attrs[0]));
         return None;
     }
@@ -159,14 +142,14 @@ pub(super) fn flatten(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expect
         t.bad(Rule::FL1, format!("not supported yet: {a}, whose size is known only when the program starts, cannot be put together with other axes"));
         return None;
     }
-    let sizes: Vec<_> = read.iter().map(actual).collect();
+    let sizes: Vec<_> = read.iter().map(|a| a.size.actual()).collect();
     let k = read.iter().position(|a| a.size != Size::Exact(1)).unwrap_or(0);
     if let Some(a) = read.iter().enumerate().find(|(i, a)| *i != k && a.is_padded()).map(|(_, a)| a) {
         t.bad(Rule::FL1, format!("the padding of {a} would be between the cells of {to}, and not at the end"));
         return None;
     }
     // sizes that are not known stay so
-    let size = match (product(sizes.iter().copied()), product(read.iter().map(cells))) {
+    let size = match (product(sizes.iter().copied()), product(read.iter().map(|a| a.size.cells()))) {
         (Some(actual), Some(cells)) => match read[k].size {
             Size::Padded { value, .. } => Size::Padded { actual, to: cells, value },
             _ => Size::Exact(actual),
@@ -204,7 +187,7 @@ pub(super) fn elem(c: &Op, made: &Type, t: &mut Transfer) -> Stored {
             (n.is_multiple_of(block).then_some(name), name)
         }
         Attr::Flatten { from, to } if from.contains(along) => {
-            let size = |n: &Name| made.axes.iter().find(|a| a.name == *n).and_then(actual);
+            let size = |n: &Name| made.axes.iter().find(|a| a.name == *n).and_then(|a| a.size.actual());
             let last = from.iter().rev().find(|n| size(n) != Some(1));
             (last.filter(|n| *n == along && size(n).is_none_or(|k| k.is_multiple_of(block))), to)
         }

@@ -407,12 +407,8 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
             Some(sum) => sum.data_mut().iter_mut().zip(x.data()).for_each(|(a, b)| *a += b),
         }
     }
-    let actual = |s: &Size| match s {
-        Size::Exact(n) | Size::Padded { actual: n, .. } => Ok(*n),
-        Size::Unknown => Err(Error::NoSize { ty: ty.clone().into() }),
-        Size::UpTo(_) | Size::PaddedUpTo { .. } => Err(Error::SizeAtStart { ty: ty.clone().into() }),
-    };
-    let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), actual(&a.size)?))).collect::<Result<Vec<_>, Error>>()?;
+    let none = |s: Size| if s.bound().is_some() { Error::SizeAtStart { ty: ty.clone().into() } } else { Error::NoSize { ty: ty.clone().into() } };
+    let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), a.size.actual().ok_or_else(|| none(a.size))?))).collect::<Result<Vec<_>, Error>>()?;
     let block: Vec<_> = axes.iter().map(|(_, n)| 0..*n).collect();
     Ok(sum.map(|x| Whole { value: x.block(&block), axes, ty: ty.clone(), by }))
 }

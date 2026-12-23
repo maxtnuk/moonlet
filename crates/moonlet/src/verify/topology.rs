@@ -131,7 +131,7 @@ impl<'a> Checker<'a> {
             let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but the size of {a} is known only when the program starts", e.dtype.name(), a.name);
             self.bad(i, Rule::DT3, detail);
         }
-        let (Size::Exact(n) | Size::Padded { to: n, .. }) = a.size else { return };
+        let Some(n) = a.size.cells() else { return };
         let Some(piece) = self.levels.product(&a.split).filter(|c| *c > 0 && n % c == 0).map(|c| n / c) else { return };
         if piece % block != 0 {
             let detail = format!("{block} cells of {} along {} share a scale, so every device must hold a multiple of {block}, but {a} gives it {piece}; use fewer parts, or pad the axis before the value is converted", e.dtype.name(), a.name);

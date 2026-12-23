@@ -3,7 +3,7 @@
 use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::dtype::Precision;
-use moonlet::{Name, Size, Type, ValueName};
+use moonlet::{Name, Type, ValueName};
 use moonlet_device::{write_folder, Folders, Parts};
 use moonlet_runtime::{input_name, loads, npy, standard_codec, whole_shape, Format, Tensor};
 use moonlet_split::{split, DeviceProgram, Files};
@@ -67,8 +67,8 @@ fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMa
     for (p, s) in programs.flat_map(|p| p.steps.iter().map(move |s| (p, s))) {
         let Some(op) = s.placed.instr.op.computes("lookup") else { continue };
         let (Ok(axis), [table, ids]) = (op.axis("axis"), op.operands()) else { continue };
-        let size = p.type_of(&table.value).and_then(|t| t.axes.iter().find(|a| a.name == *axis)).map(|a| a.size);
-        let (Some(Size::Exact(rows) | Size::Padded { actual: rows, .. }), Some(name)) = (size, input((s.section.as_ref(), &ids.value))) else { continue };
+        let size = p.type_of(&table.value).and_then(|t| t.axes.iter().find(|a| a.name == *axis)).and_then(|a| a.size.actual());
+        let (Some(rows), Some(name)) = (size, input((s.section.as_ref(), &ids.value))) else { continue };
         all.entry(name).and_modify(|n| *n = rows.min(*n)).or_insert(rows);
     }
     all

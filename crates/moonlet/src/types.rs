@@ -193,6 +193,21 @@ impl Size {
             Size::Unknown | Size::Exact(_) | Size::Padded { .. } => None,
         }
     }
+    /// The number of cells, padding included. `None` if the text has no size, or if it is known only when the program starts
+    /// ([`Size::bound`]).
+    pub fn cells(self) -> Option<usize> {
+        match self {
+            Size::Exact(n) | Size::Padded { to: n, .. } => Some(n),
+            Size::Unknown | Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
+        }
+    }
+    /// Like [`Size::cells`], but without the padding.
+    pub fn actual(self) -> Option<usize> {
+        match self {
+            Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n),
+            Size::Unknown | Size::UpTo(_) | Size::PaddedUpTo { .. } => None,
+        }
+    }
     /// The most cells that it can have, padding included. This is what memory is reserved for. `None` if there is no size, or if it is
     /// too large.
     pub fn most(self) -> Option<usize> {
@@ -359,6 +374,16 @@ mod tests {
         for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
             assert_eq!(Name::new(bad), None, "{bad}");
         }
+    }
+
+    /// With padding, and without.
+    #[test_case(Size::Exact(7) => (Some(7), Some(7)); "exact")]
+    #[test_case(Size::Padded { actual: 5, to: 8, value: 0 } => (Some(8), Some(5)); "padded")]
+    #[test_case(Size::UpTo(10) => (None, None); "a bound is not a size")]
+    #[test_case(Size::PaddedUpTo { max: 10, parts: 4, value: 0 } => (None, None); "a padded bound is not a size")]
+    #[test_case(Size::Unknown => (None, None); "not said")]
+    fn cells_and_actual_cells(size: Size) -> (Option<usize>, Option<usize>) {
+        (size.cells(), size.actual())
     }
 
     #[test_case(Size::Unknown => None; "no size")]

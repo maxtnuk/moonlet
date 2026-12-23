@@ -1,6 +1,7 @@
 //! Instructions that only move cells, as views of the same or of another place.
 
 use crate::store::{Along, View};
+use crate::place::whole_shape;
 use crate::{Compute, Error, PlaceError};
 use moonlet::ops::{self, Attr};
 use moonlet::{Name, Size, Type};
@@ -99,15 +100,10 @@ fn result(c: &Compute, y: &View) -> Result<View, Error> {
 
 /// The number that the first cell of this device has along several axes together, the first of which counts most.
 fn first(c: &Compute, ty: &Type, axes: &[&Name]) -> Result<usize, Error> {
-    let block = c.block(ty)?;
+    let (sizes, block) = (whole_shape(ty)?, c.block(ty)?);
     axes.iter().try_fold(0, |n, name| {
         let at = ty.axes.iter().position(|a| a.name == **name).ok_or_else(|| Error::NoAxis { axis: (*name).clone() })?;
-        let whole = match ty.axes[at].size {
-            Size::Exact(n) | Size::Padded { to: n, .. } => n,
-            Size::Unknown => return Err(PlaceError::NoSize { ty: ty.clone().into() }.into()),
-            Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(PlaceError::SizeAtStart { ty: ty.clone().into() }.into()),
-        };
-        Ok(n * whole + block[at].start)
+        Ok(n * sizes[at] + block[at].start)
     })
 }
 
