@@ -1,6 +1,6 @@
 //! What a definition consists of, and its text.
 
-use super::{known, rules, Attr, AttrKind, Computation, Fate, InParts, Instruction, Instructions, Kind, Muls, Op, Syntax, REST};
+use super::{known, rules, Attr, AttrKind, Fate, InParts, Instruction, Instructions, Kind, Local, Muls, Op, Syntax, REST};
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
@@ -402,7 +402,7 @@ impl Instruction for OpDef {
     }
 }
 
-impl Computation for OpDef {
+impl Local for OpDef {
     fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate {
         match self.fate {
             Some(f) => f(op, operand, axis),

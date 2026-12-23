@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// An instruction, of which every line that uses it is an [`Op`].
 ///
 /// Most compute instructions need no implementation of their own: an [`OpDef`] is one line of text. Implement this trait, and
-/// [`Collective`] or [`Computation`], for what an [`OpDef`] cannot say. [`register`](super::register) makes it known.
+/// [`Collective`] or [`Local`], for what an [`OpDef`] cannot say. [`register`](super::register) makes it known.
 ///
 /// It must not have a state that changes, such as a counter behind a lock: many threads can ask the same one, and must get the same answers.
 pub trait Instruction: Send + Sync {
@@ -93,7 +93,7 @@ pub enum Kind<'a> {
     /// Reads a value from outside. If `at` is not empty, only that device reads it.
     Load { source: &'a ValueName, at: &'a [Coord] },
     /// Every device by itself, from values that it holds.
-    Compute(&'a dyn Computation),
+    Compute(&'a dyn Local),
     /// The devices of a group together.
     Collective(&'a dyn Collective),
     /// From one group to another. One [`Hop`] per digit whose coordinate changes.
@@ -104,8 +104,8 @@ pub enum Kind<'a> {
     Loop { rounds: &'a Rounds, carry: &'a [Carry] },
 }
 
-/// What only instructions that are computed on one device answer.
-pub trait Computation: Send + Sync {
+/// What only instructions answer that every device computes by itself.
+pub trait Local: Send + Sync {
     /// What becomes of an axis of an operand (counted from 0). There is no default: forgetting that an axis is summed would hide
     /// wrong padding values (PD4).
     fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate;

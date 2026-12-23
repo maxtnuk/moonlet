@@ -3,7 +3,7 @@
 //!
 //! - An [`Op`] is one line, as **data**: the instruction, the values read, and the attributes. Reading, printing and comparing are the same for all.
 //! - An [`Instruction`] is **behaviour**: how its lines are written, and what the result must be. What only some answer is in a
-//!   trait of its own: [`Computation`] for what one device does alone, [`Collective`] for what a group does together. [`Kind`] says which.
+//!   trait of its own: [`Local`] for what one device does alone, [`Collective`] for what a group does together. [`Kind`] says which.
 //! - An [`OpDef`] is an instruction in one line of text. That is enough for most that compute.
 //!
 //! # Definitions
@@ -43,7 +43,7 @@ mod standard;
 mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
-pub use instruction::{AttrKind, Collective, Computation, Def, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
+pub use instruction::{AttrKind, Collective, Def, Fate, InParts, Instruction, Kind, Local, Muls, Party, Syntax};
 pub use regroup::{runs, NoRun};
 pub(crate) use def::{Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
