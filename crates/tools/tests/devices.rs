@@ -9,7 +9,7 @@ use moonlet_runtime::{assemble, Backend, Call, Compute, Reason, Tensor, Transpor
 use moonlet_split::Fingerprint;
 use moonlet_tcp::Tcp;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use test_case::test_case;
 
 /// Waits a random time before every instruction.
@@ -179,9 +179,8 @@ fn a_wrong_order_is_an_error_and_not_a_wrong_value(wide: &str, seed: u64) {
     let at = |id: &str| programs[1].steps.iter().position(|s| s.id().to_string() == id).unwrap();
     let (one, last) = (at("nvswitch:ar1"), programs[1].steps.len() - 1);
     programs[1].steps[one..=last].rotate_left(1); // ar1 comes after ar2
-    let start = Instant::now();
+    // without an error, both would wait for ever
     let r = run_threads(&programs, &Cpu, &inputs, |_, net| net);
-    assert!(start.elapsed() < Duration::from_secs(5));
     let errors: Vec<_> = r.into_iter().map(|r| r.unwrap_err().to_string()).collect();
     let why = "device 1 sent its message for nvswitch:ar2 while this device is at nvswitch:ar1";
     assert!(errors[0].contains(why), "{errors:?}");

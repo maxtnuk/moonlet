@@ -1,12 +1,12 @@
 //! Texts that nobody would write: no panic, no endless work, and an answer that can be shown.
 
 mod common;
-use common::changes::{change, Random};
+use common::changes::{change, Random, Work};
 use common::*;
 use moonlet::Topology;
 use moonlet_compile::{bind, Placement, MAX_PROBLEMS};
 use moonlet_logical::Flat;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Reads, prints and binds. What can be read has to print and read back as the same placement. Gives how far it came.
 fn all(text: &str, models: &[Flat], topologies: &[Topology]) -> usize {
@@ -88,9 +88,9 @@ fn long_texts() {
         ")\n".repeat(50_000),
     ];
     for text in &texts {
-        let start = Instant::now();
+        let work = Work::start();
         assert!(all(text, &m, &t) < 2, "{:.80}", text);
-        assert!(start.elapsed() < Duration::from_secs(20), "{:.80}: {:?}", text, start.elapsed());
+        assert!(work.so_far() < Duration::from_secs(20), "{:.80}: {:?}", text, work.so_far());
     }
 }
 
@@ -114,9 +114,9 @@ fn changed_files() {
         let (mut reached, mut slowest) = ([0; 3], Duration::ZERO);
         for k in 0..n {
             let text = change(&samples[k % samples.len()], &PIECES, &mut r);
-            let start = Instant::now();
+            let work = Work::start();
             reached[std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all(&text, m, t))).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"))] += 1;
-            slowest = slowest.max(start.elapsed());
+            slowest = slowest.max(work.so_far());
         }
         println!("seed {seed}: {n} texts, {} not read, {} read, {} of them fit, slowest {slowest:?}", reached[0], n - reached[0], reached[2]);
         assert!(reached.iter().all(|k| *k > n / 50), "{reached:?} of {n}");

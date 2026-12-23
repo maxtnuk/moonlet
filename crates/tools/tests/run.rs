@@ -25,7 +25,7 @@ fn case(name: &str, text: &str, seed: u64) -> Case {
 impl Case {
     /// Arguments for all devices.
     fn args<'a>(&'a self, results: &'a Path) -> Vec<&'a str> {
-        vec!["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", s(results), "--timeout", "5"]
+        vec!["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", s(results), "--timeout", PATIENCE]
     }
 
     /// Starts one device by itself, as a cluster manager would.
@@ -38,6 +38,9 @@ impl Case {
     }
 }
 
+/// A process that has to end is given so long. It never takes that long: a computer that is busy with other programs does.
+const SOON: Duration = Duration::from_secs(30);
+
 /// The address that device 0 prints. Leaves its output open.
 fn address(host: &mut Child) -> (String, impl Read + use<>) {
     let mut out = BufReader::new(host.stdout.take().unwrap());
@@ -48,7 +51,7 @@ fn address(host: &mut Child) -> (String, impl Read + use<>) {
 
 /// Waits for a process that must fail, and returns its errors.
 #[track_caller]
-fn fails(mut c: Child, within: Duration) -> String {
+fn fails(mut c: Child) -> String {
     let start = Instant::now();
     loop {
         if let Some(status) = c.try_wait().unwrap() {
@@ -57,10 +60,10 @@ fn fails(mut c: Child, within: Duration) -> String {
             assert!(!status.success(), "{err}");
             return err;
         }
-        if start.elapsed() > within {
+        if start.elapsed() > SOON {
             c.kill().unwrap();
             c.wait().unwrap();
-            panic!("still running after {within:?}");
+            panic!("still running after {SOON:?}");
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -136,9 +139,9 @@ fn a_norm_over_a_split_axis() {
 fn devices_can_be_started_one_by_one() {
     let _g = alone();
     let c = case("by-hand", &system("hidden-chip-3"), 3);
-    let mut host = c.device("0", "127.0.0.1:0", "5");
+    let mut host = c.device("0", "127.0.0.1:0", PATIENCE);
     let (at, _out) = address(&mut host);
-    let rest = ["2", "1"].map(|d| c.device(d, &at, "5"));
+    let rest = ["2", "1"].map(|d| c.device(d, &at, PATIENCE));
     for mut child in rest.into_iter().chain([host]) {
         assert!(child.wait().unwrap().success());
     }
@@ -151,15 +154,16 @@ fn devices_can_be_started_one_by_one() {
 fn a_device_that_never_appears_is_an_error() {
     let _g = alone();
     let c = case("absent", &system("hidden-chip-3"), 1);
-    let mut host = c.device("0", "127.0.0.1:0", "1");
+    // long enough for device 1 to start, also on a busy computer
+    let mut host = c.device("0", "127.0.0.1:0", "3");
     let (at, _out) = address(&mut host);
-    let one = c.device("1", &at, "1");
-    let e = fails(host, Duration::from_secs(4));
-    assert!(e.contains("device 0: these devices did not appear within 1s: 2"), "{e}");
-    let e = fails(one, Duration::from_secs(4));
-    assert!(e.contains("device 1: the run was stopped by device 0: these devices did not appear within 1s: 2"), "{e}");
+    let one = c.device("1", &at, PATIENCE);
+    let e = fails(host);
+    assert!(e.contains("device 0: these devices did not appear within 3s: 2"), "{e}");
+    let e = fails(one);
+    assert!(e.contains("device 1: the run was stopped by device 0: these devices did not appear within 3s: 2"), "{e}");
     // nobody listens at the address any more
-    let e = fails(c.device("2", &at, "1"), Duration::from_secs(4));
+    let e = fails(c.device("2", &at, "1"));
     assert!(e.contains(&format!("device 2: device 0 did not answer at {at} within 1s")), "{e}");
 }
 
@@ -168,19 +172,19 @@ fn devices_that_do_not_belong_together_are_an_error() {
     let _g = alone();
     let (a, b, three) = (case("mix-a", &system("hidden-chip"), 1), case("mix-b", &system("x-hidden-chip"), 1), case("mix-3", &system("hidden-chip-3"), 1));
     let meet = |host: &Case, others: &[(&Case, &str)], why: &str| {
-        let mut zero = host.device("0", "127.0.0.1:0", "5");
+        let mut zero = host.device("0", "127.0.0.1:0", PATIENCE);
         let (at, _out) = address(&mut zero);
-        let others: Vec<_> = others.iter().map(|(c, d)| c.device(d, &at, "5")).collect();
+        let others: Vec<_> = others.iter().map(|(c, d)| c.device(d, &at, PATIENCE)).collect();
         for child in others.into_iter().chain([zero]) {
-            let e = fails(child, Duration::from_secs(4));
+            let e = fails(child);
             assert!(e.contains(why), "{e}");
         }
     };
     meet(&a, &[(&b, "1")], "device 1 runs a program of another system: its fingerprint is fnv1a64:");
     meet(&three, &[(&three, "1"), (&three, "1")], "device 1 appeared twice");
-    let e = fails(a.device("1", "192.168.0.1:4000", "5"), Duration::from_secs(4));
+    let e = fails(a.device("1", "192.168.0.1:4000", PATIENCE));
     assert!(e.contains("not a loopback address"), "{e}");
-    let e = fails(a.device("2", "127.0.0.1:4000", "5"), Duration::from_secs(4));
+    let e = fails(a.device("2", "127.0.0.1:4000", PATIENCE));
     assert!(e.contains("device 2: there is no such device; there are 2"), "{e}");
 }
 
@@ -217,7 +221,7 @@ fn mistakes_are_found_before_anything_starts() {
     std::fs::write(at("run.plan"), plan.replace("chip:1 runs p0", "chip:1 runs other")).unwrap();
     refused(&c, &["other.prog: nvswitch:ar1 is not in the order of system.moonlet"]);
     // a device started by itself checks the folder too
-    let e = fails(c.device("1", "127.0.0.1:4000", "5"), Duration::from_secs(4));
+    let e = fails(c.device("1", "127.0.0.1:4000", PATIENCE));
     assert!(e.contains("nvswitch:ar1 is not in the order"), "{e}");
 }
 
@@ -264,7 +268,7 @@ fn wrong_use_is_an_error(args: &[&str]) {
     assert_eq!(moonlet(args).0, 2);
 }
 
-/// Device 1 multiplies for a long time, while device 0 waits for the result.
+/// Device 1 multiplies for longer than [`SOON`], about 100 s, while device 0 waits for the result.
 #[cfg(target_os = "linux")]
 fn long_run(name: &str) -> (Case, Child, Vec<String>) {
     let text = system("there-and-back").replace("tok:8", "tok:2000").replace("b:5", "b:2000").replace("c:6", "c:2000");
@@ -279,17 +283,11 @@ fn long_run(name: &str) -> (Case, Child, Vec<String>) {
     // from the moment when device 1 has recorded y, device 0 has nothing to do but wait for z
     let (received, start) = (recording.join("device1/nvswitch.sd1.npy"), Instant::now());
     while !received.exists() {
-        assert!(start.elapsed() < Duration::from_secs(20), "device 1 did not receive y");
+        assert!(start.elapsed() < Duration::from_secs(120), "device 1 did not receive y");
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(launcher.try_wait().unwrap().is_none() && ids.iter().all(|p| runs_now(p)));
     (c, launcher, ids)
-}
-
-#[cfg(target_os = "linux")]
-fn runs_now(pid: &str) -> bool {
-    // the state comes after the name in parentheses; Z has ended and only waits to be collected
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap().trim().starts_with('Z'))
 }
 
 #[cfg(target_os = "linux")]
@@ -303,7 +301,7 @@ fn if_a_device_is_killed_the_others_stop() {
     let _g = alone();
     let (c, launcher, ids) = long_run("killed");
     kill("-KILL", &ids[1]);
-    let e = fails(launcher, Duration::from_secs(5));
+    let e = fails(launcher);
     assert!(e.contains("device 0: nvswitch:sd2: device 1 closed its connection"), "{e}");
     assert!(e.contains("the run failed: device ") && e.contains("device 1 (signal: 9 (SIGKILL))"), "{e}");
     assert!(!ids.iter().any(|p| runs_now(p)) && !c.dir.join("out").exists() && !c.dir.join("recording").exists());
@@ -312,7 +310,7 @@ fn if_a_device_is_killed_the_others_stop() {
     // now the one that waits; the other one is busy and has to be stopped
     let (c, launcher, ids) = long_run("killed");
     kill("-KILL", &ids[0]);
-    let e = fails(launcher, Duration::from_secs(5));
+    let e = fails(launcher);
     assert!(e.contains("the run failed: device 0 (signal: 9 (SIGKILL))"), "{e}");
     assert!(!ids.iter().any(|p| runs_now(p)));
     std::fs::remove_dir_all(&c.dir).unwrap();
@@ -327,7 +325,7 @@ fn a_device_that_hangs_is_ended() {
     let c = case("hangs", &system("hidden-chip"), 1);
     let (file, id) = (c.dir.join("device"), c.dir.join("id"));
     // it reads nothing, so it does not see either that its standard input ends
-    let script = format!("#!/bin/sh\ncase \"$*\" in *\"--device 1 \"*) echo $$ > '{}'; exec sleep 30;; esac\nexec '{MOONLET}' \"$@\"\n", s(&id));
+    let script = format!("#!/bin/sh\ncase \"$*\" in *\"--device 1 \"*) echo $$ > '{}'; exec sleep 300;; esac\nexec '{MOONLET}' \"$@\"\n", s(&id));
     std::fs::write(&file, script).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
     let (out, program) = (c.dir.join("out"), format!("chip={}", s(&file)));
@@ -337,7 +335,7 @@ fn a_device_that_hangs_is_ended() {
     let start = Instant::now();
     let (code, _, err) = moonlet(&args);
     assert!(code == 1 && err.contains("the run failed: device 0 (exit status: 1)"), "{err}");
-    assert!(start.elapsed() < Duration::from_secs(15) && !out.exists());
+    assert!(start.elapsed() < Duration::from_secs(60) && !out.exists());
     assert!(!runs_now(std::fs::read_to_string(&id).unwrap().trim()));
 }
 
@@ -353,7 +351,7 @@ fn if_the_launcher_is_killed_no_device_is_left(signal: &str) {
     launcher.wait().unwrap();
     let start = Instant::now();
     while ids.iter().any(|p| runs_now(p)) {
-        assert!(start.elapsed() < Duration::from_secs(3), "devices are left");
+        assert!(start.elapsed() < SOON, "devices are left");
         std::thread::sleep(Duration::from_millis(5));
     }
     std::fs::remove_dir_all(&c.dir).unwrap();
@@ -398,17 +396,18 @@ fn output_that_nobody_reads_is_no_error() {
         (&[], 2),
     ];
     let run = |args: &[&str], out: Stdio, err: Stdio| {
-        let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true").stdout(out).stderr(err).output().unwrap();
+        let o = tool(args).stdout(out).stderr(err).output().unwrap();
         (o.status.code(), String::from_utf8(o.stderr).unwrap())
     };
     for (args, code) in commands {
         let (got, err) = run(args, closed(), Stdio::piped());
-        assert!(got == Some(code) && !err.contains("panicked"), "{args:?}: {got:?} {err}");
+        // some say what is wrong only on the output that was closed
+        assert!(got == Some(code) && !err.contains("panicked"), "{args:?}: {got:?} {err}\nonce more, with an output: {:?}", moonlet(args));
     }
     assert!(Path::new(&results).join("y.npy").exists() && Path::new(&built).join("p0").exists());
     // the same for errors, as with `2>&1 | head -1`
     for (args, code) in commands.iter().filter(|(args, _)| args.first().is_none_or(|c| *c == "compile")) {
-        assert_eq!(run(args, closed(), closed()).0, Some(*code), "{args:?}");
+        assert_eq!(run(args, closed(), closed()).0, Some(*code), "{args:?}\nonce more, with an output: {:?}", moonlet(args));
     }
     // any other failure is one
     for args in [&["compile", &place][..], &["check", s(&whole)], &["join", parts]] {

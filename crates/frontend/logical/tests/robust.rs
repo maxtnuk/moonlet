@@ -1,10 +1,10 @@
 //! Text that nobody would write: no panic, no endless work, and an answer that can be shown.
 
 mod common;
-use common::changes::{change, Random};
+use common::changes::{change, Random, Work};
 use common::*;
 use moonlet_logical::{flatten, File, Options};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Reads, prints, flattens and shows. What can be read has to print and read back as the same file.
 fn all(text: &str) -> Result<String, String> {
@@ -30,14 +30,26 @@ fn all(text: &str) -> Result<String, String> {
 }
 
 fn error(text: &str, part: &str) {
-    let start = Instant::now();
+    let work = Work::start();
     let e = all(text).expect_err(part);
     assert!(e.contains(part), "{e}");
     assert!(e.len() < 100_000, "{} bytes", e.len());
-    assert!(start.elapsed() < Duration::from_secs(20), "{part}: {:?}", start.elapsed());
+    assert!(work.so_far() < Duration::from_secs(20), "{part}: {:?}", work.so_far());
 }
 
 const HEAD: &str = "dim t:8\nf(x : {t}):\n  return ";
+
+/// Waiting is no work, and computing is.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_work_counts() {
+    let (work, clock) = (Work::start(), std::time::Instant::now());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(work.so_far() < Duration::from_millis(200), "{:?}", work.so_far());
+    while work.so_far() < Duration::from_millis(200) {
+        assert!(clock.elapsed() < Duration::from_secs(60), "{:?}", work.so_far());
+    }
+}
 
 #[test]
 fn long_and_deep_lines() {
@@ -133,11 +145,11 @@ fn changed_files() {
             // mostly from files without mistakes
             let from = if k % 4 == 0 { &samples[..] } else { &samples[..valid] };
             let text = change(&from[k / 4 % from.len()], &PIECES, &mut r);
-            let start = Instant::now();
+            let work = Work::start();
             let result = std::panic::catch_unwind(|| all(&text)).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"));
             read += File::parse(&text).is_ok() as usize;
             good += result.is_ok() as usize;
-            slowest = slowest.max(start.elapsed());
+            slowest = slowest.max(work.so_far());
         }
         println!("seed {seed}: {n} texts, {read} could be read, {good} accepted, slowest {slowest:?}");
         assert!(read > n / 5 && good > n / 50 && good < read, "{read} and {good} of {n}");

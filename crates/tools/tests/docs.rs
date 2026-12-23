@@ -93,8 +93,7 @@ fn run(name: &str, start: &Path, scripts: &[&str]) -> Vec<String> {
     }
     let script: String = scripts.iter().map(|s| format!("{s}printf '\\036'\n")).collect();
     let path = format!("{}:{}", Path::new(MOONLET).parent().unwrap().display(), std::env::var("PATH").unwrap());
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
-    let shell = Command::new("bash").args(["-c", &format!("exec 2>&1 </dev/null\n{script}")]).current_dir(&dir).env("PATH", path).env("CARGO_TARGET_DIR", target).env("LC_ALL", "C.UTF-8").output().unwrap();
+    let shell = Command::new("bash").args(["-c", &format!("exec 2>&1 </dev/null\n{script}")]).current_dir(&dir).env("PATH", path).env("CARGO_TARGET_DIR", common::work()).env("TMPDIR", env!("CARGO_TARGET_TMPDIR")).env("LC_ALL", "C.UTF-8").output().unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     String::from_utf8(shell.stdout).unwrap().split_terminator('\x1e').map(String::from).collect()
 }

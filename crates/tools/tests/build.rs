@@ -181,7 +181,7 @@ impl Case {
     /// Runs all devices, and gives the files of the results.
     fn run(&self, results: &str, more: &[&str]) -> Result<BTreeMap<String, Vec<u8>>, String> {
         let results = self.path(results);
-        let args = [&["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", &results, "--timeout", "5"], more].concat();
+        let args = [&["run", s(&self.parts), "--inputs", s(&self.inputs), "--results", &results, "--timeout", PATIENCE], more].concat();
         let (code, _, err) = moonlet(&args);
         if code != 0 { Err(err) } else { Ok(files(&results)) }
     }
