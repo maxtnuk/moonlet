@@ -19,6 +19,14 @@ class Setting:
 class Tensor:
     axes: tuple[Axis, ...]
 
+    def apart(self, other: Tensor) -> bool:
+        """Whether neither has all axes of the other."""
+        return not (set(self.axes) <= set(other.axes) or set(other.axes) <= set(self.axes))
+
+    def one_side(self, name: str, right: Tensor) -> str:
+        """What is wrong then."""
+        return f"{name} needs one side to have all axes of the other. Left is {shape(self.axes)}, right is {shape(right.axes)}"
+
 
 @dataclass(frozen=True)
 class Weights:
@@ -91,15 +99,6 @@ class Frame:
 
 def shape(axes: tuple[Axis, ...]) -> str:
     return "{" + ", ".join(a.name for a in axes) + "}"
-
-
-def apart(x: Tensor, y: Tensor) -> bool:
-    """Whether neither has all axes of the other."""
-    return not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes))
-
-
-def one_side(name: str, x: Tensor, y: Tensor) -> str:
-    return f"{name} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}"
 
 
 def what(v: Value) -> str:

@@ -13,7 +13,7 @@ from helpers import text_of
 from models import mlp
 
 from moonlet import _native
-from moonlet._text import Axis, Document, Hanging, Rows, Section, concat, join
+from moonlet._text import Axis, Call, Document, Function, Hanging, Rows, Section, concat, join
 from moonlet._text.render import render
 from moonlet.model import build
 
@@ -21,6 +21,16 @@ HERE = Path(__file__).parent
 EXAMPLES = Path(llama.__file__).parent
 CRATE = HERE.parents[1] / "logical" / "examples"
 MLP = {"tok": 8, "hidden": 4, "ffn": 16}
+
+
+def test_axes_with_another_name_in_a_call():
+    ffn, tok, wide = Axis("ffn"), Axis("tok"), Axis("wide")
+    f = Function("f", (), "", (), (ffn, tok), {"ffn", "tok"})
+    assert Call(f, (wide, tok)).renamed() == {"ffn": "wide"}
+    assert Call(f, (ffn, tok)).renamed() == {}
+    # `wide` is also a name in a function that `f` calls
+    f.used.add("wide")
+    assert Call(f, (wide, tok)).renamed() == {"ffn": "wide", "wide": "wide"}
 
 
 def test_all_of_it():

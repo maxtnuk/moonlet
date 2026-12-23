@@ -86,6 +86,14 @@ class Call(Inline):
     function: Function
     axes: tuple[Axis, ...]
 
+    def renamed(self) -> dict[str, str]:
+        """The axes of the function that have another name here."""
+        f = self.function
+        names = {a.name: b.name for a, b in zip(f.axes, self.axes, strict=True) if a.name != b.name}
+        # another function below uses this name for something that is renamed there. Saying it again keeps them apart
+        names |= {b: b for b in list(names.values()) if b in f.used and b not in names}
+        return names
+
 
 @dataclass(frozen=True)
 class Renamed(Inline):

@@ -399,10 +399,10 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, checking and compiling it |
 | `_eval/` | evaluates the source: names, expressions, operations and their definitions, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |
-| `torch.py`, `_log_names.py` | write the log of a PyTorch program; need nothing of the others |
+| `torch/`, `_log_names.py` | write the log of a PyTorch program; need nothing of the others |
 
 Users import from the modules without `_`: `from moonlet.ops import dot`. The package itself shows only these modules.
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
-Written in Rust are only [`src/lib.rs`](src/lib.rs), which calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), and [`src/running.rs`](src/running.rs), which calls [`moonlet-device`](../../runtime/device). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+Written in Rust is only what is in `src/*.rs`: `programs.rs` calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), `operations.rs` says which operations there are, and `running.rs` calls [`moonlet-device`](../../runtime/device). Install again after changing them, or any of the Python files; with `pip install -e .`, only after changes in Rust.

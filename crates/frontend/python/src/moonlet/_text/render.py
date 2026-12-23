@@ -63,15 +63,7 @@ def line(text: Text, indent: str = "") -> Line:
             case Call():
                 s = p.function.name
             case Renamed():
-                s = "".join(f", {a}={b}" for a, b in renamed(p.call).items())
+                s = "".join(f", {a}={b}" for a, b in p.call.renamed().items())
         out.append(s)
         at += len(s)
     return Line("".join(out), tuple(marks))
-
-
-def renamed(c: Call) -> dict[str, str]:
-    f = c.function
-    names = {a.name: b.name for a, b in zip(f.axes, c.axes, strict=True) if a.name != b.name}
-    # another function below uses this name for something that is renamed there. Saying it again keeps them apart
-    names |= {b: b for b in list(names.values()) if b in f.used and b not in names}
-    return names

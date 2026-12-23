@@ -1,43 +1,5 @@
-"""Write down what a PyTorch program does, one log for each rank, for `moonlet follow` to compare with a system file.
+"""The log of one rank."""
 
-    from moonlet.torch import Log
-
-    with Log("logs") as log:
-        log.input("x", x)                       # x of the system
-        log.input("w", w, start=[2 * rank, 0])  # this piece begins at this cell of the whole w
-        y = x @ w
-        dist.all_reduce(y)
-        log.result(y)
-
-A module says the same by itself: its weights and buffers have names, `forward` has names for its arguments, and what it returns is the
-result. A function does this with `log.call`. `names` is for those that the system calls something else:
-
-    with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}):
-        y = model(x)
-
-    with Log("logs") as log:
-        y = log.call(f, x, w)
-
-Then `moonlet follow system.moonlet logs` says whether every rank did what the system says.
-
-The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
-the 0.5 of `x * 0.5` and of `torch.tensor(0.5)`, and also a number that the program reads from a tensor, with `item()` or in
-`torch.tensor([t])`. `Log("logs", cells=True)` also writes the inputs as NumPy files, and `moonlet follow … --inputs <folder>` compares them with the files of the whole inputs. A line is written at once, so a rank that hangs has a
-log too. What is not seen: other threads, what a compiled function does inside, and other libraries that write to the memory of a tensor. After
-`numpy()` nothing is assumed about its cells any more, but only if that was called on it while the log was open.
-
-This module needs PyTorch, which the rest of the package does not. A log has one line for each thing that happens:
-
-    aten::mm(self=%0, mat2=%1) -> %2:float32[6,8]&2 @ train.py:12
-    begin 0 c10d::allreduce_(tensors=[%2], …) group 0 [0,1] reduce sum @ train.py:13
-    began 0 -> …
-    waited 0
-
-`%2` is a tensor, with its element type, shape and memory where these are new; `!%2` is written to.
-"""
-
-import ctypes
-import inspect
 import os
 import sys
 import warnings
@@ -46,72 +8,19 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TextIO
 
-try:
-    import torch
-    import torch.distributed as dist
-    from torch.multiprocessing.reductions import StorageWeakRef
-    from torch.utils import _pytree as pytree
-    from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
-    from torch.utils.weak import WeakIdKeyDictionary
-except ModuleNotFoundError as e:
-    raise ModuleNotFoundError("moonlet.torch needs PyTorch: pip install torch", name=e.name) from e
+import torch
+import torch.distributed as dist
+from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
 
-from moonlet._log_names import Name, Table, plain
-
-__all__ = ["Log"]
-
-FIRST, LAST = (2, 14), (2, 16)
-"""The versions that this was tested with. It uses parts of PyTorch that are not public, so another version can log something wrong."""
+from .inputs import KINDS, Inputs, parts, save
+from .tensors import Tensors
 
 _COLLECTIVES = ("c10d", "_c10d_functional", "_c10d_functional_autograd")
 _NO_COLLECTIVES = ("wait_tensor", "wait_tensors", "_wrap_tensor_autograd")
 _REDUCTIONS = ("sum", "avg", "product", "min", "max", "band", "bor", "bxor", "premul_sum")
 _ASKS = ("is_completed", "is_success", "get_future", "get_future_result", "result", "synchronize", "block_current_stream", "exception")
 _SHARES = ("numpy", "__array__", "__dlpack__", "data_ptr")
-_HERE, _TORCH, _PYTHON = os.path.abspath(__file__), os.path.dirname(torch.__file__), os.path.dirname(os.__file__)
-
-
-def _check_version(version: str) -> None:
-    numbers = tuple(int(n) for n in version.split(".")[:2])
-    if not FIRST <= numbers <= LAST:
-        first, last = (".".join(map(str, v)) for v in (FIRST, LAST))
-        raise ImportError(
-            f"moonlet.torch works with PyTorch {first} to {last}, and this is {version}. It needs TorchDispatchMode, the operations c10d and "
-            "_c10d_functional, Work.unbox, ProcessGroup.unbox and the method op of the script class ReduceOp as they are there"
-        )
-
-
-_check_version(torch.__version__)
-
-
-_KINDS = {torch.float64: "<f8", torch.float32: "<f4", torch.bfloat16: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
-
-
-def _save(path: Path, t: torch.Tensor) -> None:
-    """As a file of NumPy, which may not be installed, and does not know bfloat16."""
-    kind = _KINDS[t.dtype]
-    if t.dtype == torch.bfloat16:
-        t = t.float()
-    # the comma makes a tuple of one size
-    head = f"{{'descr': '{kind}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
-    head += b" " * (63 - (10 + len(head)) % 64) + b"\n"
-    cells = ctypes.string_at(torch._C.TensorBase.data_ptr(t), t.nbytes) if t.numel() else b""
-    path.write_bytes(b"\x93NUMPY\x01\x00" + len(head).to_bytes(2, "little") + head + cells)
-
-
-def _parts(value: Any) -> Iterable[tuple[list[str], Any]]:
-    """What is in lists, tuples, dictionaries and the like, with the way there."""
-    for path, part in pytree.tree_flatten_with_path(value)[0]:
-        yield [str(getattr(k, "idx", getattr(k, "key", getattr(k, "name", k)))) for k in path], part
-
-
-def _arguments_of(f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> Iterable[tuple[str, Any]]:
-    """The names that a function has for what it is given: `x`, `args.0`, and `batch.ids` for the entry of a dictionary."""
-    bound = inspect.signature(f).bind(*args, **kwargs)
-    for name, value in bound.arguments.items():
-        many = bound.signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD
-        for path, part in _parts(value):
-            yield plain(".".join(path if many else [name, *path])), part
+_HERE, _TORCH, _PYTHON = os.path.dirname(os.path.abspath(__file__)), os.path.dirname(torch.__file__), os.path.dirname(os.__file__)
 
 
 class Log(TorchDispatchMode):
@@ -139,9 +48,8 @@ class Log(TorchDispatchMode):
         if model is not None and not isinstance(model, torch.nn.Module):
             raise TypeError(f"the model must be a torch.nn.Module, and this is a {type(model).__name__}. `log.call(f, …)` is for functions")
         self._model = model
-        self._names = Table(names or {})
-        # the weights and arguments that nothing has read yet, with their names
-        self._unread = WeakIdKeyDictionary()
+        self._inputs = Inputs(model, names or {})
+        self._tensors = Tensors()
         self._hooks: list[Any] = []
         self._depth = 0
         self._called = False
@@ -149,15 +57,9 @@ class Log(TorchDispatchMode):
         self._cells = cells
         self._rank = 0
         self._file: TextIO | None = None
-        # weak, so that nothing lives longer because of the log. A tensor that is made later never gets the number of one that is gone
-        self._numbers = WeakIdKeyDictionary()
-        self._next = 0
-        self._memories: dict[int, tuple[StorageWeakRef, int]] = {}
-        self._next_memory = 0
         self._works: dict[int, Any] = {}
         self._asked: set[int] = set()
         self._begun = 0
-        self._full = 1000
         self._patched: list[tuple[type, str, Any]] = []
 
     def input(self, name: str, tensor: torch.Tensor, start: Sequence[int] | None = None, axes: Sequence[str] | None = None) -> None:
@@ -168,7 +70,7 @@ class Log(TorchDispatchMode):
         Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
         """
-        self._unread.pop(tensor, None)
+        self._inputs.take(tensor)
         at = "" if start is None else f" at [{','.join(str(int(s)) for s in start)}]"
         self._write(f"input {name} {self._tensor(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
         if self._cells and not self._save_cells(name, tensor):
@@ -176,10 +78,10 @@ class Log(TorchDispatchMode):
 
     def _save_cells(self, name: str, tensor: torch.Tensor) -> bool:
         """`False` if NumPy has no such type. `moonlet follow` says then that they are not there."""
-        if tensor.dtype not in _KINDS:
+        if tensor.dtype not in KINDS:
             return False
         with _disable_current_modes():
-            _save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
+            save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
         return True
 
     def result(self, tensor: torch.Tensor) -> None:
@@ -206,19 +108,6 @@ class Log(TorchDispatchMode):
 
     # what a module or a function says by itself
 
-    def _weights(self, model: torch.nn.Module) -> None:
-        all_ = WeakIdKeyDictionary()
-        for name, t in [*model.named_parameters(remove_duplicate=False), *model.named_buffers(remove_duplicate=False)]:
-            all_.setdefault(t, []).append(name)
-        whose: dict[str, str] = {}
-        for t, own in all_.items():
-            said = {to: n for n in own if (to := self._names.of(n))}
-            for to, n in said.items():
-                if to.name in whose:
-                    raise ValueError(f"names: {whose[to.name]} and {n} are both {to.name}, and they are two tensors")
-                whose[to.name] = n
-            self._unread[t] = list(said) or [Name(plain(own[0]))]
-
     def _begin(self, f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
         """The outermost call begins."""
         if self._depth == 0:
@@ -226,26 +115,12 @@ class Log(TorchDispatchMode):
                 raise RuntimeError(
                     "a log is about one call, and this is the second one. Open another Log, with another folder, for each call"
                 )
-            given = list(_arguments_of(f, args, kwargs))
-            self._check_names([name for name, _ in given], inspect.signature(f).parameters)
+            self._inputs.arguments(f, args, kwargs)
             self._called = True
-            for name, t in given:
-                if isinstance(t, torch.Tensor):
-                    self._unread[t] = list(dict.fromkeys([*self._unread.get(t, []), self._names.of(name) or Name(name)]))
         self._depth += 1
 
-    def _check_names(self, given: Sequence[str], parameters: Iterable[str]) -> None:
-        """A row for nothing is a mistake in writing, or about an argument that has its default."""
-        weights = []
-        if self._model is not None:
-            parts = (self._model.named_parameters(remove_duplicate=False), self._model.named_buffers(remove_duplicate=False))
-            weights = [name for part in parts for name, _ in part]
-        if wrong := self._names.without([*weights, *given, *parameters]):
-            known = ", ".join([*given, *weights[:10]]) + (f" and {len(weights) - 10} more" if len(weights) > 10 else "")
-            raise ValueError(f"names: {wrong[0]!r} is no weight, buffer or argument. There are {known}")
-
     def _results(self, out: Any) -> None:
-        for _, part in _parts(out):
+        for _, part in parts(out):
             if isinstance(part, torch.Tensor):
                 self.result(part)
             elif part is not None and not isinstance(part, (bool, int, float, complex, str)):
@@ -255,8 +130,7 @@ class Log(TorchDispatchMode):
     def __enter__(self) -> Self:
         if Log._open is not None:
             raise RuntimeError("another log is open in this process")
-        if self._model is not None:
-            self._weights(self._model)
+        self._inputs.weights()
         rank, ranks = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
         self._rank = rank
         self._path.mkdir(parents=True, exist_ok=True)
@@ -287,7 +161,7 @@ class Log(TorchDispatchMode):
         for hook in self._hooks:
             hook.remove()
         self._hooks.clear()
-        self._unread.clear()
+        self._inputs.clear()
         for of, name, own in self._patched:
             if own is None:
                 delattr(of, name)
@@ -356,33 +230,12 @@ class Log(TorchDispatchMode):
     # what is written
 
     def _tensor(self, t: torch.Tensor, made: bool = False) -> str:
-        """`made`: by the operation that is written, which can also give a tensor another shape."""
-        for name, axes in self._unread.pop(t, ()) if self._unread else ():
+        for name, axes in self._inputs.take(t):
             # its line comes before the one that reads it, so the cells are those that are read
-            self._write(f"input {name} {self._tensor(t)}{'' if axes is None else ' axes ' + ','.join(axes)}")
+            self._write(f"input {name} {self._tensors.text(t)}{'' if axes is None else ' axes ' + ','.join(axes)}")
             if self._cells:
                 self._save_cells(name, t)
-        now = f"{str(t.dtype).removeprefix('torch.')}[{','.join(map(str, t.shape))}]&{self._memory(t)}"
-        cells = (t.storage_offset(), t.stride()) if t.layout == torch.strided else None
-        number, before, cells_before = self._numbers.get(t, (None, None, None))
-        # `t.data = other` gives it other cells, and no operation says so. Then it is a tensor that the log does not explain
-        if number is None or not made and (now, cells) != (before, cells_before):
-            number, before = self._next, None
-            self._next += 1
-        self._numbers[t] = (number, now, cells)
-        return f"%{number}" if now == before else f"%{number}:{now}"
-
-    def _memory(self, t: torch.Tensor) -> int:
-        """The same number for tensors on the same memory. It never comes back for another memory."""
-        storage = t.untyped_storage()
-        if storage._cdata not in self._memories:
-            if len(self._memories) >= self._full:
-                self._memories = {k: m for k, m in self._memories.items() if not m[0].expired()}
-                self._full = max(1000, 2 * len(self._memories))
-            # while this weak reference is there, the address is not used again
-            self._memories[storage._cdata] = (StorageWeakRef(storage), self._next_memory)
-            self._next_memory += 1
-        return self._memories[storage._cdata][1]
+        return self._tensors.text(t, made)
 
     def _value(self, a: Any, written: bool = False, made: bool = False) -> str:
         if isinstance(a, torch.Tensor):
@@ -422,7 +275,7 @@ class Log(TorchDispatchMode):
     def _place() -> str:
         def own(file: str) -> bool:
             library = file.startswith((_TORCH, "<")) or file.startswith(_PYTHON) and "site-packages" not in file
-            return not library and os.path.abspath(file) != _HERE
+            return not library and os.path.dirname(os.path.abspath(file)) != _HERE
 
         f = sys._getframe(1)
         while f is not None and not own(f.f_code.co_filename):

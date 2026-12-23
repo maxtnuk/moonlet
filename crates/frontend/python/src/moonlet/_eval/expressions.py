@@ -11,7 +11,7 @@ from .._text import Axis, Mark, UpTo, concat
 from ..errors import near
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, apart, one_side, shape, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
 
 
 class Expressions(Part):
@@ -249,14 +249,14 @@ class Expressions(Part):
         if isinstance(a.value, Setting) or isinstance(b.value, Setting):
             return self.with_number(f, node, sign, a, b)
         x, a, y, b = self.two(f, node.left, node.right)
-        if apart(x, y):
+        if x.apart(y):
             both = [ax.name for ax in x.axes if ax in y.axes]
             help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'}). To multiply without a sum, matching along {', '.join(both)}, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)})"
             outer = f"to multiply each cell of one with each of the other, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)}). A matrix product, dot(…, over=<axis>), needs an axis that both have"
             return self.wrong(
                 f,
                 node,
-                one_side(sign, x, y),
+                x.one_side(sign, y),
                 *([help if both else outer] if sign == "*" else []),
             )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))

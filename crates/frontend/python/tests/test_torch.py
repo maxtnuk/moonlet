@@ -104,8 +104,8 @@ def test_nothing_is_kept_and_no_number_comes_back(tmp_path):
     with log.Log(tmp_path) as out:
         for _ in range(3000):
             a + a
-        assert len(out._numbers) == 1
-        assert len(out._memories) <= 1001
+        assert len(out._tensors._numbers) == 1
+        assert len(out._tensors._memories) <= 1001
     made = [line.split(" -> ")[1] for line in lines(tmp_path) if "->" in line]
     assert len(set(made)) == 3000
 

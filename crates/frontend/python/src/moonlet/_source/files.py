@@ -22,6 +22,12 @@ class File:
     def place(self, node: ast.AST) -> Place:
         return Place.of(self.name, self.lines, node)
 
+    def changed(self, what: str) -> ModelError:
+        return fail(
+            f"{what} is not what {self.name} says now",
+            "the file has changed since it was imported, or a program changed the function. Start Python again",
+        )
+
 
 def codes(code: CodeType) -> Iterator[CodeType]:
     yield code
@@ -73,7 +79,7 @@ class Sources:
                     return file, node
                 if isinstance(node, ast.AsyncFunctionDef) and node.name == code.co_name and first_line(node) == code.co_firstlineno:
                     raise ModelError([Problem("a model function cannot be async", file.place(node))])
-        raise changed(what, file)
+        raise file.changed(what)
 
     def cls(self, cls: type, module: dict) -> tuple[File, ast.ClassDef]:
         what = f"the class {cls.__qualname__}"
@@ -99,15 +105,8 @@ class Sources:
                     same = now == {k: v for k, v in cls.__dict__.get("__annotations__", {}).items()}  # noqa: RUF063
                 if same:
                     return file, node
-        raise changed(what, file)
+        raise file.changed(what)
 
 
 def first_line(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> int:
     return min([node.lineno, *(d.lineno for d in node.decorator_list)])
-
-
-def changed(what: str, file: File) -> ModelError:
-    return fail(
-        f"{what} is not what {file.name} says now",
-        "the file has changed since it was imported, or a program changed the function. Start Python again",
-    )

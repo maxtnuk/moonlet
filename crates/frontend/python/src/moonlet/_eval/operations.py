@@ -11,7 +11,7 @@ from .._source import Param, Reported
 from .._text import Axis, Mark, Text, UpTo, concat, join
 from ..dtypes import DType
 from .part import Part
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, apart, one_side, shape, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
 
 DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
 """The arguments that are numbers and not axes."""
@@ -98,8 +98,8 @@ class Operations(Part):
             return self.wrong(f, node, f"{name} needs a tensor, but both are numbers", f"for numbers, Python has {name[:3]}")
         if not any(numbers):
             x, _, y, _ = self.b.expressions.two(f, *nodes)
-            if apart(x, y):
-                return self.wrong(f, node, one_side(name, x, y))
+            if x.apart(y):
+                return self.wrong(f, node, x.one_side(name, y))
             v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
         else:
             v, _ = self.b.expressions.tensor(f, nodes[numbers.index(False)])
