@@ -93,7 +93,8 @@ impl Cells {
     fn is(&self, other: &Cells, elem: &str) -> bool {
         let digit = rounding(elem).unwrap_or(0.0);
         self.shape == other.shape && self.cells.iter().zip(&*other.cells).all(|((a, ea), (b, eb))| {
-            a == b && ea <= eb || (a - b).abs() <= 1e-6 * a.abs().max(b.abs()) + 1e-12 && *ea <= 16.0 * eb.max(digit * b.abs()) && !is_whole(elem)
+            // infinity is not close to anything
+            a == b && ea <= eb || (a - b).is_finite() && (a - b).abs() <= 1e-6 * a.abs().max(b.abs()) + 1e-12 && *ea <= 16.0 * eb.max(digit * b.abs()) && !is_whole(elem)
         })
     }
 }
@@ -558,6 +559,7 @@ program
     #[test_case("f32", (1.0, 1e-3), (1.0, 1e-7) => false; "a number that may be far off")]
     #[test_case("i32", (1.0, 0.0), (1.0 + 1e-9, 0.0) => false; "whole numbers")]
     #[test_case("f32", (f64::NEG_INFINITY, 0.0), (f64::NEG_INFINITY, 0.0) => true; "minus infinity")]
+    #[test_case("f32", (f64::NEG_INFINITY, 0.0), (1.0, 0.0) => false; "minus infinity and a number")]
     fn compared(elem: &str, a: Cell, b: Cell) -> bool {
         made(&[1], &[a]).is(&made(&[1], &[b]), elem)
     }
