@@ -42,11 +42,11 @@ fn run(name: &str, s: &System, [x, w]: [&Tensor; 2]) -> Vec<Tensor> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    ["inputs", "parts"].iter().for_each(|d| std::fs::create_dir_all(dir.join(d)).unwrap());
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
     npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
     npy::write(&dir.join("inputs/w.npy"), w, &Format::f64()).unwrap();
     let files = moonlet_split::split_with(&s.to_string(), &instructions()).unwrap();
-    files.iter().for_each(|(name, text)| std::fs::write(dir.join("parts").join(name), text).unwrap());
+    moonlet_device::write_folder(dir.join("parts"), &files).unwrap();
     devices::run(name, DEVICES, |_| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_nvfp4"));
         c.args(["run", &at("parts"), "--inputs", &at("inputs"), "--results", &at("results")]);

@@ -125,7 +125,7 @@ pub fn run() -> Result<bool, Error> {
         times.iter().for_each(|(n, t)| eprintln!("{n}: {:.3} ms", t.as_secs_f64() * 1e3));
     }
     match &asked.out {
-        Some(out) if Path::new(out).exists() => return Err(Error::Exists { path: out.into() }),
+        Some(out) if Path::new(out).exists() => return Err(moonlet_device::Error::NotWritten { path: out.into() }.into()),
         Some(out) => std::fs::write(out, ir.to_string()).map_err(Error::io(out))?,
         None => print!("{ir}"),
     }

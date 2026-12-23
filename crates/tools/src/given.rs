@@ -4,7 +4,7 @@ use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::dtype::Precision;
 use moonlet::{Name, Size, Type, ValueName};
-use moonlet_device::{Folders, Parts};
+use moonlet_device::{write_folder, Folders, Parts};
 use moonlet_runtime::{input_name, loads, npy, standard_codec, whole_shape, Format, Tensor};
 use moonlet_split::{split, DeviceProgram, Files};
 use std::collections::BTreeMap;
@@ -75,10 +75,7 @@ impl Given {
     /// Splits the text of a system file into the new folder `dir`. `name` is for errors.
     pub fn split(name: &str, text: &str, dir: &Path) -> Result<Given, Error> {
         let files = split(text).map_err(Error::file(name))?;
-        std::fs::create_dir(dir).map_err(Error::io(dir))?;
-        for (file, text) in &files {
-            std::fs::write(dir.join(file), text).map_err(Error::io(dir.join(file)))?;
-        }
+        write_folder(dir, &files)?;
         Given::read(name, &files, dir)
     }
 

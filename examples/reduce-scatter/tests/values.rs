@@ -36,12 +36,12 @@ fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], program: impl Fn(&Files, &P
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    ["inputs", "parts"].iter().for_each(|d| std::fs::create_dir_all(dir.join(d)).unwrap());
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
     npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
     npy::write(&dir.join("inputs/W.npy"), w, &Format::f64()).unwrap();
     let files = moonlet_split::split_with(text, &instructions()).unwrap();
     assert_eq!(moonlet_split::join_with(&files, &instructions()).unwrap(), text);
-    files.iter().for_each(|(name, text)| std::fs::write(dir.join("parts").join(name), text).unwrap());
+    moonlet_device::write_folder(dir.join("parts"), &files).unwrap();
 
     devices::run(name, DEVICES, |device| {
         let (file, interprets) = program(&files, &dir, device);

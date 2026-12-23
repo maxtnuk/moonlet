@@ -54,7 +54,7 @@ use std::path::Path;
 use moonlet::verify::{verify_file, Peak, Rule, SystemFinding};
 use moonlet::{Name, SystemFile, Topology};
 use moonlet_cpu::Cpu;
-use moonlet_device::{read_folder, Folders, Others, Parts};
+use moonlet_device::{read_folder, write_folder, Folders, Others, Parts};
 
 const USAGE: &str = "usage:
   moonlet check <system file> …
@@ -118,13 +118,10 @@ fn split() -> Result<bool, Error> {
     let ([file], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {
-        return Err(Error::Exists { path: out.into() });
+        return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
     }
     let Some(files) = or_print(moonlet_split::split(&read(Path::new(file))?).map_err(Error::file(file))) else { return Ok(false) };
-    std::fs::create_dir_all(out).map_err(Error::io(out))?;
-    for (name, text) in &files {
-        std::fs::write(out.join(name), text).map_err(Error::io(name))?;
-    }
+    write_folder(out, &files)?;
     let names: Vec<_> = files.keys().map(|n| n.as_str()).collect();
     println!("{}: {}", out.display(), names.join(" "));
     Ok(true)
@@ -223,7 +220,7 @@ fn build() -> Result<bool, Error> {
     let ([dir], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {
-        return Err(Error::Exists { path: out.into() });
+        return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
     }
     let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new))?;
     let files = read_folder(dir)?;
