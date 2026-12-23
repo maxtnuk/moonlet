@@ -6,6 +6,7 @@ use test_case::test_case;
 #[test_case("joined"; "the pieces of an axis one after the other")]
 #[test_case("summed"; "a sum over the rounds")]
 #[test_case("nested"; "loops inside of a loop, over pieces of what a device holds")]
+#[test_case("padded"; "the last round is shorter")]
 #[test_case("scan"; "a state goes from round to round, and every round makes a piece with it")]
 fn right(base: &str) {
     nothing_found(&format!("pieces/{base}"));
@@ -71,6 +72,28 @@ fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
 fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
     let r = verify_system(&System::parse("x", &changed(&format!("pieces/{base}"), edits)).unwrap_or_else(|e| panic!("{e}"))).unwrap();
     assert_eq!(shown(&r.violations), "");
+}
+
+/// How many cells an axis is padded to when loops and devices split it. The loops are `i` and, inside of it, `j`.
+#[test_case(250, 252, "/i", 4, 1, None; "as little as possible")]
+#[test_case(250, 256, "/i", 4, 1, None; "rounds of 64")]
+#[test_case(250, 332, "/i", 4, 1, None; "one cell in the last round")]
+#[test_case(249, 332, "/i", 4, 1, Some("i has more rounds than tok:249▹332{0}/i needs: one fewer would still have room for 249 cells"); "none in the last round")]
+#[test_case(240, 320, "/(i·core)", 4, 1, Some("i has"); "devices share a round, and none is in the last one")]
+#[test_case(100, 128, "/(core·i)", 2, 1, None; "one core has only padding")]
+#[test_case(100, 192, "/(core·i)", 3, 1, Some("room for 128 cells"); "a round more than every core needs")]
+#[test_case(100, 128, "/(i·j)", 2, 8, None; "the last outer round leaves inner rounds empty")]
+#[test_case(10, 64, "/(i·j)", 1, 8, Some("j has more rounds than tok:10▹64{0}/(i·j) needs: one fewer would still have room for 56 cells"); "inner rounds that are always empty")]
+fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize, why: Option<&str>) {
+    let ty = format!("{{tok:{actual}▹{to}{{0}}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^core" });
+    let text = format!(
+        "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n  core:ld1: load x ← ext → x : {{tok:{actual}, h:4}} f32 ^\n  \
+         core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)\n    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^\n      \
+         core:pd1: pad x axis=tok {actual}→{to} value=0 → p : {ty}\n      yield b\n    yield a\n  return y\n"
+    );
+    let found = verify_system(&System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap().violations;
+    assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));
+    assert!(why.is_none_or(|w| found[0].detail.contains(w)), "{}", shown(&found));
 }
 
 /// Devices add the parts of one piece after the other, and the rounds put the sums together.

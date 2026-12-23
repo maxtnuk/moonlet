@@ -125,7 +125,11 @@ impl<'a> Checker<'a> {
         };
         match self.product(&a.split) {
             Some(c) if c > 0 && n % c == 0 => {
-                if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
+                if a.split.iter().any(|d| self.round(&d.level).is_some()) {
+                    if let Some((name, room)) = least.and_then(|k| self.idle(a, k, n)) {
+                        self.bad(i, Rule::L3, format!("{name} has more rounds than {a} needs: one fewer would still have room for {room} cells; use fewer rounds, or pad less"));
+                    }
+                } else if let Some(want) = least.map(|k| k.div_ceil(c).saturating_mul(c)).filter(|w| *w != n) {
                     self.bad(i, Rule::L3, format!("the padded size of {a} must be {want}, the smallest multiple of {c} that fits"));
                 }
             }
@@ -134,6 +138,18 @@ impl<'a> Checker<'a> {
                 self.bad(i, Rule::L2, format!("{}: {n} must divide by {}, which has {c} parts", a.name, join(&a.split)));
             }
         }
+    }
+
+    /// The first loop in the split of `a` that has more rounds than the `actual` cells need, and the cells that there is room for
+    /// without its last one. The devices share the cells of a round, so only the loops count.
+    fn idle(&self, a: &Axis, actual: usize, padded: usize) -> Option<(&'a Name, usize)> {
+        let mut cells = padded;
+        a.split.iter().filter_map(|d| self.round(&d.level)).find_map(|r| {
+            let round = cells / r.count.max(1);
+            let room = cells - round;
+            cells = round;
+            (room >= actual).then_some((&r.name, room))
+        })
     }
 
     /// DT3: every device has whole groups of the cells that share a scale. If the axis does not divide, L2 says so.
