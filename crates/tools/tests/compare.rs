@@ -119,7 +119,7 @@ program
   chip:m1: matmul x[{i}, {k}], W[{k}, {j}] contract={k} → {} : {{{i}:{a}, {j}:{c}}} f64 ^  after(chip:ld1, chip:ld2)
   return {0}
 ",
-        system.returns
+        system.returns[0]
     )
 }
 
@@ -177,6 +177,21 @@ fn wrong_programs_that_the_verifier_accepts_are_different(changes: &[(&str, &str
     assert!(a.json().contains(&format!("\"first_different\": {{\"value\": \"{first}\"")), "{}", a.out);
 }
 
+/// Each returned value is compared, and the answer is about the one that is furthest off.
+#[test_case(&[], 0, "same", ["y: same", "u: same", "v: same"]; "all")]
+#[test_case(&[STALE], 1, "different", ["y: different", "u: same", "v: same"]; "only the first")]
+#[test_case(&[("matmul x[tok, a/chip], V2[a/chip, b]", "matmul x[tok, a/chip], V[a/chip, b]"), ("f64 +chip  after(chip:ld1, chip:ld3)", "f64 +chip  after(chip:ld1, chip:ld2)")], 1, "different", ["y: same", "u: same", "v: different"]; "only the last")]
+fn several_results(changes: &[(&str, &str)], code: i32, result: &str, want: [&str; 3]) {
+    let returned = ("  return y\n", "  return y, u, v\n");
+    let a = compare(&this_test(), &two(&[returned]), &two(&[changes, &[returned]].concat()), &["--random", "1"]);
+    a.is(code, result);
+    let found: Vec<_> = a.out.lines().filter_map(|l| l.strip_prefix("seed 1: ")).collect();
+    assert_eq!(found, want);
+    if let Some(wrong) = want.iter().find_map(|w| w.strip_suffix(": different")) {
+        assert!(a.json().contains(&format!("\"value\": \"{wrong}\"")), "{}", a.out);
+    }
+}
+
 /// Without the mistake, the other way to split is right.
 #[test]
 fn another_way_to_split_is_the_same() {
@@ -189,7 +204,7 @@ fn canonical(text: &str) -> String {
     let topology = moonlet::Topology::parse("test", &topology.lines().skip(1).map(|l| format!("{}\n", l.trim())).collect::<String>()).unwrap();
     let (lines, returns) = program.trim_end().rsplit_once("\n  return ").unwrap();
     let instrs = lines.lines().map(|l| l.trim().parse().unwrap()).collect();
-    System::new(topology, moonlet::Program { splits: vec![], instrs }, returns.parse().unwrap()).to_string()
+    System::new(topology, moonlet::Program { splits: vec![], instrs }, returns.split(", ").map(|v| v.parse().unwrap()).collect()).to_string()
 }
 
 /// The CPU sends another value of the same type to the chips.

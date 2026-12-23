@@ -30,7 +30,7 @@ pub(crate) struct Layout {
 impl Layout {
     /// The run numbers the devices that some program uses: first the first kind, then the others, each in the order of the topology.
     pub(crate) fn of(system: &SystemFile) -> Result<Layout, Error> {
-        if let [Section { head: None, program, returns: Some(returns) }] = &system.sections[..] {
+        if let [Section { head: None, program, returns }] = &system.sections[..] {
             let machine = Machine::of(&System { topology: system.topology.clone(), ops: vec![], program: program.clone(), returns: returns.clone() })?;
             let all = 0..machine.devices();
             return Ok(Layout { crews: vec![], coords: all.clone().map(|d| machine.coords(d)).collect(), home: all.map(|d| (0, d)).collect(), machines: vec![machine] });

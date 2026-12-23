@@ -380,8 +380,8 @@ impl Plain {
 fn counted(s: &SystemFile) -> BTreeMap<String, u64> {
     let (mut p, mut see) = (Plain::default(), HashMap::new());
     p.lines(&s.sections[0].program.instrs, &mut see);
-    let returned = see[s.sections[0].returns.as_ref().unwrap()].0;
-    p.done.last_mut().unwrap().reads.push(returned);
+    let returned = s.sections[0].returns.iter().map(|v| see[v].0);
+    p.done.last_mut().unwrap().reads.extend(returned);
     // from the line that makes a value to the last one that reads it
     let mut there: Vec<(usize, usize)> = vec![(0, 0); p.places.len()];
     for (k, l) in p.done.iter().enumerate() {

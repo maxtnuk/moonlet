@@ -97,22 +97,24 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Values nobody reads, and a returned value that is split or padded (SPEC 6.2): there is no rule, so they are only noted.
+    /// Values nobody reads, and returned values that are split or padded (SPEC 6.2): there is no rule, so they are only noted.
     pub(super) fn unread(&mut self) {
-        let r = self.part.returns;
+        let returns = self.part.returns;
         for i in 0..self.all.len() {
             for name in self.all[i].instr.outs().map(|o| &o.name) {
-                if Some(name) != r && !self.readers.contains_key(name) && !self.sent.contains(name) && !self.yields().contains(name) {
+                if !returns.contains(name) && !self.readers.contains_key(name) && !self.sent.contains(name) && !self.yields().contains(name) {
                     self.note(i, Rule::RT1, format!("{name} is neither read nor returned (SPEC 6.2)"));
                 }
             }
         }
-        let Some(&i) = r.and_then(|r| self.makers.get(r)).and_then(|m| m.first()) else { return };
-        let Some(out) = self.all[i].instr.outs().find(|o| Some(&o.name) == r) else { return };
-        let s = State::of(&out.ty);
-        let padded = s.axes.iter().any(|a| a.size.is_padded());
-        if s.split().next().is_some() || padded {
-            self.note(i, Rule::RT2, format!("the returned value {} is not whole: {} (SPEC 6.2)", out.name, out.ty));
+        for r in returns {
+            let Some(&i) = self.makers.get(r).and_then(|m| m.first()) else { continue };
+            let Some(out) = self.all[i].instr.outs().find(|o| o.name == *r) else { continue };
+            let s = State::of(&out.ty);
+            let padded = s.axes.iter().any(|a| a.size.is_padded());
+            if s.split().next().is_some() || padded {
+                self.note(i, Rule::RT2, format!("the returned value {} is not whole: {} (SPEC 6.2)", out.name, out.ty));
+            }
         }
     }
 }

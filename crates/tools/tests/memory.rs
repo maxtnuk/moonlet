@@ -22,12 +22,14 @@ struct Strict {
     strided: bool,
     /// How many places it had to find.
     made: AtomicUsize,
+    /// How many values the program returns, whose places are still there in the end.
+    returned: AtomicUsize,
     memories: [Name; 2],
 }
 
 impl Strict {
     fn new(strided: bool) -> Strict {
-        Strict { strided, made: AtomicUsize::new(0), memories: ["l1", "l2"].map(|n| Name::new(n).unwrap()) }
+        Strict { strided, made: AtomicUsize::new(0), returned: AtomicUsize::new(1), memories: ["l1", "l2"].map(|n| Name::new(n).unwrap()) }
     }
 }
 
@@ -57,11 +59,11 @@ impl Memory<'_> {
     }
 }
 
-/// All places are given back in the end, but for that of the returned value.
+/// All places are given back in the end, but for those of the returned values.
 impl Drop for Memory<'_> {
     fn drop(&mut self) {
         let left = self.1.iter().flatten().count();
-        assert!(std::thread::panicking() || left <= 1, "{left} places are left");
+        assert!(std::thread::panicking() || left <= self.0.returned.load(Ordering::Relaxed), "{left} places are left");
     }
 }
 
@@ -287,10 +289,7 @@ fn same(dir: &Path, text: &str, device: &Strict, n: usize) -> Result<(), String>
         return Err(format!("(device, line, result) {at:?}: {x:?}\nis not\n{:?}", b.get(at)));
     }
     assert_eq!(a.len(), b.len());
-    let same = want.iter().zip(&found).all(|(a, b)| match (a, b) {
-        (Some(a), Some(b)) => a.same_bits(b),
-        (a, b) => a.is_none() && b.is_none(),
-    });
+    let same = want.iter().zip(&found).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same_bits(b)));
     if same { Ok(()) } else { Err(format!("{want:?}\nis not\n{found:?}")) }
 }
 
@@ -301,7 +300,10 @@ fn a_device_with_memory_of_its_own(strided: bool) {
     let wrong = |(k, p): (usize, &PathBuf)| {
         let dir = dir.join(k.to_string());
         std::fs::create_dir(&dir).unwrap();
-        same(&dir, &std::fs::read_to_string(p).unwrap(), &Strict::new(strided), 5).err().map(|e| format!("{}: {e}", p.display()))
+        let (text, device) = (std::fs::read_to_string(p).unwrap(), Strict::new(strided));
+        let returned = SystemFile::parse("test", &text).unwrap().sections.iter().map(|s| s.returns.len()).max().unwrap();
+        device.returned.store(returned, Ordering::Relaxed);
+        same(&dir, &text, &device, 5).err().map(|e| format!("{}: {e}", p.display()))
     };
     let wrong: Vec<_> = systems().iter().enumerate().filter_map(wrong).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -436,7 +438,7 @@ fn a_table_of_the_cpu(lines: &str, returned: &str, places: usize) {
     // what looks at the values would share their cells
     let run = |over| {
         let backend = Places { over, same: AtomicUsize::new(0) };
-        let made = run_watched(&programs, &backend, &inputs, |_, net| net, |_| ()).remove(0).unwrap_or_else(|e| panic!("{text}\n{e}")).unwrap();
+        let made = run_watched(&programs, &backend, &inputs, |_, net| net, |_| ()).remove(0).unwrap_or_else(|e| panic!("{text}\n{e}")).remove(0);
         (made, backend.same.into_inner())
     };
     let ((want, _), (found, same)) = (run(false), run(true));

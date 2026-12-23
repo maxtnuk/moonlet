@@ -27,8 +27,8 @@ pub struct DeviceProgram {
     pub ops: Vec<Arc<OpDef>>,
     /// In the order of the system. All devices follow this order when they communicate.
     pub steps: Vec<Step>,
-    /// The value returned, if this device holds it.
-    pub returns: Option<ValueName>,
+    /// Those of the returned values that this device holds, in the order of the system.
+    pub returns: Vec<ValueName>,
 }
 
 /// How to find the type of a value.
@@ -126,11 +126,11 @@ impl DeviceProgram {
                 Machine::new(levels, splits).map_err(misfit)?
             };
             c.exact("program")?;
-            let (mut steps, mut returns) = (vec![], None);
+            let (mut steps, mut returns) = (vec![], vec![]);
             while let Ok(line) = c.next() {
                 let line = line.strip_prefix("  ").ok_or_else(|| form("expected a line indented by two spaces"))?;
                 match line.strip_prefix("return ") {
-                    Some(v) => returns = Some(v.parse()?),
+                    Some(all) => returns = all.split(", ").map(str::parse).collect::<Result<_, _>>()?,
                     None if c.inside().next().is_some() => {
                         let text: String = std::iter::once(line).chain(c.inside()).flat_map(|l| ["  ", l, "\n"]).collect();
                         let placed = Placed::read_lines(&text, &ops, known).map_err(|e| {
@@ -288,7 +288,10 @@ impl Display for DeviceProgram {
             // the lines inside of a line are indented with it
             writeln!(f, "{}", s.to_string().replace('\n', "\n  "))?;
         }
-        self.returns.iter().try_for_each(|v| writeln!(f, "  return {v}"))
+        if self.returns.is_empty() {
+            return Ok(());
+        }
+        writeln!(f, "  return {}", self.returns.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "))
     }
 }
 

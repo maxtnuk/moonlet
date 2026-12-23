@@ -35,9 +35,9 @@ pub fn sources_with(files: &Files, emitters: &Emitters) -> Result<Sources, Error
 pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, Error> {
     let text = moonlet_split::join_with(files, known)?;
     let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known)?;
-    // one program returns a value (RT3)
-    let made = |s: &moonlet::Section| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| Some(&v.name) == s.returns.as_ref()).cloned();
-    let returns = system.sections.iter().find_map(made).ok_or(Error::NothingReturned)?;
+    if system.sections.iter().all(|s| s.returns.is_empty()) {
+        return Err(Error::NothingReturned);
+    }
     let plan = RunPlan::parse(PLAN, &files[PLAN])?;
     let mut programs: BTreeMap<String, (DeviceProgram, Vec<usize>)> = BTreeMap::new();
     for line in &plan.devices {
@@ -66,7 +66,7 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
         return Err(Error::Unsupported { lines: refused });
     }
     let source = |(name, (p, runs)): (&String, &(DeviceProgram, Vec<usize>))| {
-        let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len(), &returns).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
+        let text = Emit::new(p, &versions[name], &bounded, runs, emitters).file(name, plan.devices.len()).map_err(|e| Error::Program { program: name.clone(), reason: e.into() })?;
         Ok::<_, Error>((name.clone(), text))
     };
     Ok(Sources { system: Fingerprint::of(&text), programs: programs.iter().map(source).collect::<Result<_, _>>()? })
@@ -181,7 +181,7 @@ impl<'a> Emit<'a> {
         Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: last_uses(program), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
-    fn file(mut self, name: &str, devices: usize, returns: &Value) -> Result<String, Error> {
+    fn file(mut self, name: &str, devices: usize) -> Result<String, Error> {
         let p = self.program;
         let mut last: HashMap<usize, Vec<&ValueName>> = HashMap::new();
         self.last.iter().for_each(|(v, k)| last.entry(*k).or_default().push(*v));
@@ -213,7 +213,8 @@ impl<'a> Emit<'a> {
             code.push_str(&format!("\nfn {name}({d}: &mut Device, v: &mut Values) -> Result<(), Error> {{\n{start}{}    Ok(())\n}}\n", part.text));
         }
         code.push_str(&self.functions.text);
-        let result = p.returns.as_ref().map_or("None".to_string(), |v| format!("Some(v.{}.take())", self.names[v]));
+        let results: Vec<_> = p.returns.iter().map(|v| format!("v.{}.take()", self.names[v])).collect();
+        let returns: Vec<_> = p.returns.iter().map(|v| format!("({:?}, {:?})", v.to_string(), self.values.get(v).expect("a device holds what it returns").ty.elem.to_string())).collect();
         let mut fields = String::new();
         for v in p.steps.iter().flat_map(|s| s.placed.instr.outs()).filter_map(|o| self.names.get(&o.name)) {
             if self.set.remove(v) {
@@ -266,16 +267,15 @@ static PROGRAM: Program = Program {{
     devices: {devices},
     runs: &{:?},
     loads: &[{}],
-    returns: \"{}\",
-    stored: \"{}\",
+    returns: &[{}],
 }};
 {table}{values}
 fn main() -> std::process::ExitCode {{
     moonlet_device::{main}
 }}
 
-fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
-{calls}    Ok({result})
+fn lines({d}: &mut Device) -> Result<Vec<Tensor>, Error> {{
+{calls}    Ok(vec![{}])
 }}
 {code}",
 
@@ -284,8 +284,8 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             p.source,
             self.runs,
             loads.join(", "),
-            returns.name,
-            returns.ty.elem,
+            returns.join(", "),
+            results.join(", "),
         ))
     }
 

@@ -534,7 +534,7 @@ fn steps(x: &str, body: &str) -> String {
 }
 
 fn name_of_the_result(model: &str, lines: &str) -> String {
-    system(four_chips(model, lines)).returns.to_string()
+    system(four_chips(model, lines)).returns[0].to_string()
 }
 
 /// Whatever the placement divides, the result has the name of the function.

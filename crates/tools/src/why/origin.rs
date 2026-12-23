@@ -35,7 +35,7 @@ impl<'a> Origin<'a> {
     pub fn of(sources: &'a Sources, file: &str, system: &SystemFile) -> Result<(Origin<'a>, Vec<String>), Error> {
         let written_out = if system.has_layers() { Some(system.clone().unroll_layers()?) } else { None };
         let system = written_out.as_ref().unwrap_or(system);
-        let [Section { head: None, program, returns: Some(returns) }] = &system.sections[..] else { return Err(Error::WhyPrograms) };
+        let [Section { head: None, program, returns }] = &system.sections[..] else { return Err(Error::WhyPrograms) };
         let lines = every(system);
         let system = System { topology: system.topology.clone(), ops: system.ops.clone(), program: program.clone(), returns: returns.clone() };
         let (flat, _) = sources.flat()?;

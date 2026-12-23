@@ -2,7 +2,7 @@
 
 use crate::run::{piece, LISTENS, STOP_ON_EOF};
 use crate::{Error, Folders, Parts, Planned, SOURCE};
-use moonlet::{DType, Op};
+use moonlet::{DType, Op, Value};
 use moonlet_runtime::{assemble, npy, prepare, Backend, Codec, CodecError, Compute, Device, Exchange, Format, Reason, Tensor};
 use moonlet_split::Fingerprint;
 use std::io::{BufRead, BufReader};
@@ -34,7 +34,8 @@ enum Process {
 
 impl Parts {
     /// Runs all devices on this computer, each as a process of its own that is **this program once more**, and returns the whole
-    /// result. Prints nothing. It also stands in the new folder `folders.results`, as `<value>.npy`, next to the pieces of the devices.
+    /// results, in the order of [`Parts::returns`]. Prints nothing. They also stand in the new folder `folders.results`, each as
+    /// `<value>.npy`, next to the pieces of the devices.
     ///
     /// If the backend only [imitates](moonlet_runtime::Backend::imitates_memories) the memories of the topology, sizes and times are not
     /// real, and it is for the caller to say so.
@@ -56,7 +57,7 @@ impl Parts {
     ///     let parts = Parts::read("parts", &read_folder("parts").unwrap()).unwrap();
     ///     let folders = Folders { inputs: "inputs".into(), results: "results".into(), record: None, limit: std::time::Duration::from_secs(30) };
     ///     let whole = parts.run_all("parts", &folders, &backend()).unwrap();
-    ///     println!("{:?}", whole.data());
+    ///     whole.iter().zip(&parts.returns).for_each(|(x, v)| println!("{}: {:?}", v.name, x.data()));
     ///     ExitCode::SUCCESS
     /// }
     /// ```
@@ -64,7 +65,7 @@ impl Parts {
     /// **In a test** this program is the test itself, which has another `main` function. There, use [`Parts::run_all_with`] and
     /// `Start::Program(env!("CARGO_BIN_EXE_<name>").into())`. A device that calls this function again gets an error, so the processes do
     /// not multiply.
-    pub fn run_all(&self, dir: &str, folders: &Folders, backend: &dyn Device) -> Result<Tensor, Error> {
+    pub fn run_all(&self, dir: &str, folders: &Folders, backend: &dyn Device) -> Result<Vec<Tensor>, Error> {
         self.run_all_with(dir, folders, backend, |_| Start::Myself(vec![]), |_| ())
     }
 
@@ -72,7 +73,7 @@ impl Parts {
     /// in the order of the devices.
     ///
     /// What `backend` cannot do, and inputs that are missing or wrong, are found before anything starts. An executable is asked only
-    /// for what it contains, so for these `backend` answers for communication and element types alone. It also stores the result.
+    /// for what it contains, so for these `backend` answers for communication and element types alone. It also stores the results.
     ///
     /// If a device fails, the others get two seconds to stop by themselves. No process outlives this call, or this program if it is
     /// killed. If the run fails, the folders of the results and of the recording, which must be new, are removed.
@@ -83,7 +84,7 @@ impl Parts {
         backend: &dyn Device,
         start: impl Fn(&Planned) -> Start,
         started: impl FnOnce(&[u32]),
-    ) -> Result<Tensor, Error> {
+    ) -> Result<Vec<Tensor>, Error> {
         if std::env::var_os(STOP_ON_EOF).is_some() {
             return Err(Error::StartedAsDevice);
         }
@@ -106,10 +107,18 @@ impl Parts {
         }
         // an executable finds the sizes itself, so it is told the fingerprint without them
         let done = run(dir, self.source, folders, &processes, started).and_then(|_| {
-            let format = Format::new(&parts.returns.ty, backend.codec(&*parts.returns.ty.elem.dtype)?);
-            let whole = parts.whole(&folders.results, &format)?;
-            npy::write(&parts.whole_file(folders), &whole, &format)?;
-            Ok(whole)
+            let whole = |v: &Value| {
+                let format = Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?);
+                let whole = parts.whole(v, &folders.results, &format)?;
+                // the pieces of y are in y.device0.npy, …, and another value can have that name
+                let file = whole_file(folders, v);
+                if file.exists() {
+                    return Err(Error::Exists { file });
+                }
+                npy::write(&file, &whole, &format)?;
+                Ok(whole)
+            };
+            parts.returns.iter().map(whole).collect::<Result<_, Error>>()
         });
         done.inspect_err(|_| {
             // both were made by this run, and half of a result or recording is of no use
@@ -117,26 +126,26 @@ impl Parts {
         })
     }
 
-    /// The file of the whole result.
-    pub(crate) fn whole_file(&self, folders: &Folders) -> PathBuf {
-        folders.results.join(format!("{}.npy", self.returns.name))
-    }
-
-    /// Puts the pieces of the devices together.
-    fn whole(&self, results: &Path, format: &Format) -> Result<Tensor, Error> {
-        let returning = || self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.is_some());
+    /// Puts the pieces of a returned value together.
+    fn whole(&self, v: &Value, results: &Path, format: &Format) -> Result<Tensor, Error> {
+        let returning = || self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.contains(&v.name));
         let first = &returning().next().ok_or(Error::NothingReturned)?.1.program;
         let read = |(device, d): (usize, &Planned)| {
-            let shape = d.program.machine.local_shape(&self.returns.ty).map_err(moonlet_runtime::Error::from)?;
+            let shape = d.program.machine.local_shape(&v.ty).map_err(moonlet_runtime::Error::from)?;
             let number = d.program.local(device).map_err(moonlet_runtime::Error::from)?;
-            Ok((number, npy::read(&piece(results, &self.returns.name, device), &shape, format)?))
+            Ok((number, npy::read(&piece(results, &v.name, device), &shape, format)?))
         };
         let pieces = returning().map(read).collect::<Result<Vec<_>, Error>>()?;
-        assemble(&first.machine, &self.returns.ty, &pieces).map_err(|error| match &first.section {
+        assemble(&first.machine, &v.ty, &pieces).map_err(|error| match &first.section {
             None => error.into(),
             Some(program) => Error::Within { program: program.clone(), error: error.into() },
         })
     }
+}
+
+/// The file of a whole result.
+pub(crate) fn whole_file(folders: &Folders, v: &Value) -> PathBuf {
+    folders.results.join(format!("{}.npy", v.name))
 }
 
 fn process(d: &Planned, start: Start) -> Result<Process, Error> {

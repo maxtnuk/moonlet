@@ -32,7 +32,7 @@ impl Parts {
         Ok(Parts {
             source: sized(self.source, sizes),
             devices: self.devices.iter().map(device).collect::<Result<_, Error>>()?,
-            returns: Value { name: self.returns.name.clone(), ty: sizes.ty(&self.returns.ty)? },
+            returns: self.returns.iter().map(|v| Ok(Value { name: v.name.clone(), ty: sizes.ty(&v.ty)? })).collect::<Result<_, Error>>()?,
         })
     }
 }

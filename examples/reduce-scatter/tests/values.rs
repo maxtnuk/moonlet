@@ -42,7 +42,7 @@ fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], start: impl Fn(&Files, &Pat
     let (parts, start) = (parts.to_str().unwrap(), start(&files, &dir));
     let folders = Folders { inputs, results: dir.join("results"), record: None, limit: Duration::from_secs(30) };
     let all = Parts::read_with(parts, &files, &instructions()).unwrap();
-    all.run_all_with(parts, &folders, &backend(), |_| start.clone(), |ids| assert_eq!(ids.len(), 4)).unwrap_or_else(|e| panic!("{name}: {e}"))
+    all.run_all_with(parts, &folders, &backend(), |_| start.clone(), |ids| assert_eq!(ids.len(), 4)).unwrap_or_else(|e| panic!("{name}: {e}")).remove(0)
 }
 
 fn interpreted(_: &Files, _: &Path) -> Start {

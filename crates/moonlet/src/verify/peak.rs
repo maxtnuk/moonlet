@@ -176,11 +176,10 @@ impl<'a, 'l> Walk<'a, 'l> {
         Walk { topology, levels, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() }
     }
 
-    /// The end of the program, which returns this value.
-    fn end(mut self, returns: Option<&ValueName>) -> (Vec<Step<'a>>, Spans<'a>) {
-        if let Some((k, _)) = returns.and_then(|r| self.made.get(r)).copied() {
-            self.keep([k]);
-        }
+    /// The end of the program, which returns these values.
+    fn end(mut self, returns: &[ValueName]) -> (Vec<Step<'a>>, Spans<'a>) {
+        let last: Vec<_> = returns.iter().filter_map(|r| self.made.get(r)).map(|(k, _)| *k).collect();
+        self.keep(last);
         let spans = Spans { steps: self.steps.len(), owners: self.owners, all: self.spans };
         (self.steps, spans)
     }
@@ -311,12 +310,12 @@ pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> 
             line += all[k].instr.height();
             (at, all[k].clone())
         });
-        Flat { lines: lines.collect(), returns: part.returns.cloned() }
+        Flat { lines: lines.collect(), returns: part.returns.to_vec() }
     });
     let start = first + part.program.splits.len();
     let mut w = Walk::new(t, levels, start);
     flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
-    let (steps, spans) = w.end(flat.returns.as_ref());
+    let (steps, spans) = w.end(&flat.returns);
 
     let mut all = vec![];
     for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
@@ -473,7 +472,7 @@ impl SystemFile {
                 _ => w.line(s).map_err(|f| FilledError::Line { at: Box::new(full(k, named(p))), reason: f.detail })?,
             }
         }
-        let (_, spans) = w.end(s.returns.as_ref());
+        let (_, spans) = w.end(&s.returns);
         // counted before, so the number of steps is not too large
         let mut lines = vec![];
         here.into_iter().fold(0, |at, (k, p)| lay(p, at, &mut vec![], &|p| full(k, named(p)), &mut lines));
@@ -790,6 +789,16 @@ program
             let most = (0..4).flat_map(|d| filled.of(d)).filter(|u| u.memory.unwrap().name == p.memory).max_by_key(|u| u.bytes[u.most]).unwrap();
             assert_eq!((most.bytes[most.most], most.values), (p.bytes, p.values));
         }
+    }
+
+    /// Every returned value is there until the end, and not only the first.
+    #[test_case("y" => vec![256, 512, 512]; "one")]
+    #[test_case("y, x" => vec![256, 512, 768]; "two")]
+    #[test_case("x, y" => vec![256, 512, 768]; "in another order")]
+    fn returned_values_stay(all: &str) -> Vec<u64> {
+        let lines = "  core:ld1: load x ← ext → x : {h:64} f32 ^\n  core:e1: silu x[h] → y.1 : {h:64} f32 ^  after(core:ld1)\n  core:e2: silu y.1[h] → y : {h:64} f32 ^  after(core:e1)\n";
+        let file = SystemFile::parse("x", &format!("topology\n  level core device\n  level chip = core × 1  wire\n\nprogram\n{lines}  return {all}\n")).unwrap();
+        file.filled(0).unwrap().of(0)[0].bytes.clone()
     }
 
     /// Without `memory` lines the values of each device are counted, and what another program gets is there until it has it.

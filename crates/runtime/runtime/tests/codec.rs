@@ -86,7 +86,7 @@ fn a_type_with_shared_scales_can_be_added() {
     assert!(e.to_string().contains("chip:e1: convert: there is no codec for the element type pairs4; a device program can add it"), "{e}");
     backend.add_codec(Pairs, Pairs).unwrap();
     assert_eq!(backend.add_codec(Pairs, Pairs), Err(CodecError::Twice { dtype: "pairs4".to_string() }));
-    let y = prepare(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().unwrap();
+    let y = prepare(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().remove(0);
     // 0.3 is lost next to 100, which becomes 6 · 16; 2.6 is between 2.5 and 3
     assert_eq!(y.data(), [1.0, 7.0, 0.0, 96.0, 0.0, 0.0, -3.0, 2.5]);
 

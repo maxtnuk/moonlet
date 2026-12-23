@@ -84,11 +84,12 @@ pub(crate) fn joined(files: &Files, text: &str, system: SystemFile, layout: &Lay
     }
     groups(&on)?;
 
-    if on.iter().all(|p| p.returns.is_none()) {
+    if on.iter().all(|p| p.returns.is_empty()) {
         return Err(Error::NoReturn);
     }
     let sections = system.sections.into_iter().zip(found).map(|(s, found)| {
-        let returns = on.iter().filter(|p| p.section.as_ref() == s.name()).find_map(|p| p.returns.clone());
+        let returned = |v: &ValueName| on.iter().any(|p| p.section.as_ref() == s.name() && p.returns.contains(v));
+        let returns = s.returns.iter().filter(|v| returned(v)).cloned().collect();
         Section { head: s.head, program: Program { splits: s.program.splits, instrs: found.into_iter().flatten().collect() }, returns }
     });
     let joined = SystemFile { ops: system.ops, ..SystemFile::new(system.topology, sections.collect()) }.to_string();
@@ -146,12 +147,14 @@ fn values(system: &SystemFile, layout: &Layout, p: &DeviceProgram, device: usize
             _ => {}
         }
     }
-    let returns = section.returns.as_ref().filter(|v| held.contains(v));
-    if p.returns.as_ref() != returns {
-        return Err(wrong(match (returns, &section.returns) {
-            (Some(v), _) => format!("must return {v}"),
-            (None, Some(v)) => format!("must not return a value, because {v} is not on this device"),
-            (None, None) => "must not return a value".to_string(),
+    let returns: Vec<_> = section.returns.iter().filter(|v| held.contains(v)).collect();
+    if !p.returns.iter().eq(returns.iter().copied()) {
+        let list = |all: &[&ValueName]| all.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", ");
+        return Err(wrong(match (&returns[..], &section.returns[..]) {
+            ([], []) => "must not return a value".to_string(),
+            ([], [v]) => format!("must not return a value, because {v} is not on this device"),
+            ([], _) => format!("must not return a value, because {} are not on this device", list(&section.returns.iter().collect::<Vec<_>>())),
+            (all, _) => format!("must return {}", list(all)),
         }));
     }
     Ok(())

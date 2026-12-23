@@ -148,6 +148,9 @@ impl Random {
 /// A `lookup` in a table that is split over 2 × 2 devices.
 pub const VOCAB: &str = include_str!("../../../moonlet/tests/corpus/valid/vocab-digits-n2c2.system.moonlet");
 
+/// Returns a whole value, a split one, and one that only two devices have.
+pub const SEVERAL_RESULTS: &str = include_str!("../../../moonlet/tests/corpus/valid/several-results.system.moonlet");
+
 /// A CPU computes x = raw · P, and two chips y = x · W.
 pub const PREP_TRAIN: &str = include_str!("../../../moonlet/tests/corpus/sections/prep-train.system.moonlet");
 
@@ -247,12 +250,12 @@ pub fn programs(text: &str) -> Vec<DeviceProgram> {
 }
 
 /// Runs every program on a thread. `wrap` can change the transport of a device.
-pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
+pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
     run_watched(programs, backend, inputs, wrap, |_| ())
 }
 
 /// The same, and `watch` gives what looks at the lines of a device.
-pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
+pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
     let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(60));
     let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let at = host.address().unwrap();
@@ -278,9 +281,9 @@ pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: 
     })
 }
 
-/// The whole result.
-pub fn result(programs: &[DeviceProgram], pieces: Vec<Result<Option<Tensor>, Reason>>) -> Tensor {
-    let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x?))).collect();
+/// The whole result of a program that returns one value.
+pub fn result(programs: &[DeviceProgram], pieces: Vec<Result<Vec<Tensor>, Reason>>) -> Tensor {
+    let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x.into_iter().next()?))).collect();
     let p = &programs[held[0].0];
-    assemble(&p.machine, p.type_of(p.returns.as_ref().unwrap()).unwrap(), &held).unwrap()
+    assemble(&p.machine, p.type_of(&p.returns[0]).unwrap(), &held).unwrap()
 }

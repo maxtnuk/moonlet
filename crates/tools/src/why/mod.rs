@@ -48,7 +48,7 @@ fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Res
     let s = &system.sections[section];
     let levels = system.levels(section)?;
     let order = system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]);
-    let lines = Lines::new(order, s.returns.as_ref(), &levels);
+    let lines = Lines::new(order, &s.returns, &levels);
     let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
     let asked = Asked { section: s.name(), lines, at, w, origin };
     match line.instr.op.kind() {

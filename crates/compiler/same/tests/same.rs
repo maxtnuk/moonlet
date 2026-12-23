@@ -58,6 +58,33 @@ fn what_the_compiler_makes(place: &str) {
     }
 }
 
+/// A model that returns two values, and a system that returns `all` of them.
+#[test_case("y, k", None; "in the order of the model")]
+#[test_case("k, y", Some("the system returns k, which is k in the model, but the model returns y"); "in another order")]
+#[test_case("y, w", Some("the system returns w, which is w in the model, but the model returns k"); "the second is another one")]
+#[test_case("y", Some("the system returns 1 values, but the model returns 2"); "one is missing")]
+#[test_case("y, k.s", Some("the system returns k as {t:8, h:4/chip} f32, which is not whole"); "the second is not whole")]
+fn several_results(all: &str, why: Option<&str>) {
+    let model = flat("f(x : {t:8, h:4}, w : {t, h}):\n  k = x * w\n  y = silu(k)\n  return y, k\n");
+    let system = format!("topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {{t:8, h:4}} f32 ^
+  chip:ld2: load w ← ext → w : {{t:8, h:4}} f32 ^
+  chip:e1: mul x[t, h/chip], w[t, h/chip] → k.s : {{t:8, h:4/chip}} f32  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather k.s group=chip axis=h order=[0 1] → k : {{t:8, h:4}} f32 ^  after(chip:e1)
+  chip:e2: silu k[t, h] → y : {{t:8, h:4}} f32 ^  after(nvswitch:ag1)
+  return {all}
+");
+    match (answer(&model, "f", &system).unwrap(), why) {
+        (Answer::Same(_), None) => {}
+        (Answer::Different(d), Some(why)) => assert_eq!(d.problem.message, why),
+        (found, _) => panic!("{found:?}"),
+    }
+}
+
 /// `check` accepts all of them.
 #[test_case("pipeline", "matmul probs@1[tok, kv, g, t], v@1[t, kv, hd]", "matmul probs@1[tok, kv, g, t], k@1[t, kv, hd]", "chip:e13@1, chip:e12@1", "chip:e13@1, chip:e11@1", "chip:m5@1", "it reads k@1 here and v@1 in the model"; "k for v")]
 #[test_case("layers-ffn", "mul xn@2[tok, hidden], w1@2[hidden]", "mul xn@2[tok, hidden], w1@1[hidden]", "chip:e1@2, chip:ld1@2", "chip:e1@2, chip:ld1@1", "chip:e2@2", "it reads w1@1 here and w1@2 in the model"; "the weights of another layer")]

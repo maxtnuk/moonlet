@@ -24,7 +24,7 @@ impl Pass for DropUnread {
         loop {
             let instrs = &system.program.instrs;
             let read = instrs.iter().flat_map(|p| p.instr.reads());
-            let read: HashSet<ValueName> = read.chain([&system.returns]).cloned().collect();
+            let read: HashSet<ValueName> = read.chain(&system.returns).cloned().collect();
             let before = instrs.len();
             system.program.instrs.retain(|p| p.instr.outs().any(|v| read.contains(&v.name)));
             if system.program.instrs.len() == before {

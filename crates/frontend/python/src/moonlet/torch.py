@@ -117,7 +117,10 @@ class Log(TorchDispatchMode):
                 _save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
 
     def result(self, tensor: torch.Tensor) -> None:
-        """Say that `tensor` is what the system returns, or the piece of it that this rank has."""
+        """Say that `tensor` is what the system returns, or the piece of it that this rank has.
+
+        If the system returns several values, call this once for each, in its order.
+        """
         self._write(f"result {self._tensor(tensor)} @ {self._place()}")
 
     def __enter__(self) -> Self:

@@ -75,7 +75,8 @@ pub(crate) struct Program {
     pub(crate) loads: BTreeMap<String, Vec<(Id, Type)>>,
     /// In the order that all devices follow.
     pub(crate) exchanges: Vec<Exchange>,
-    pub(crate) returns: (Id, ValueName, Type),
+    /// In the order of the text.
+    pub(crate) returns: Vec<(Id, ValueName, Type)>,
     /// Whether everything that it computes is known by the name that PyTorch has for it.
     pub(crate) understood: bool,
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
@@ -115,7 +116,7 @@ impl Program {
             devices: programs.len(),
             loads: BTreeMap::new(),
             exchanges: vec![],
-            returns: (0, system.returns.clone(), system.program.instrs[0].instr.out.ty.clone()),
+            returns: vec![],
             understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())),
             has_numbers: false,
             chains: Chains::of(whole.all()),
@@ -145,9 +146,6 @@ impl Program {
                 }
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
                 p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
-                if o.name == system.returns {
-                    p.returns = (id, o.name.clone(), o.ty.clone());
-                }
             }
             let moves = match (i.op.kind(), i.op.mnemonic()) {
                 (Kind::Load { source, .. }, _) => {
@@ -174,6 +172,8 @@ impl Program {
                 p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces, ordered, cells, bytes });
             }
         }
+        let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
+        p.returns = system.returns.iter().map(|v| (p.whole.value(v).expect("it was made"), v.clone(), made(v).ty.clone())).collect();
         p.views = p.all_views();
         p.tables = Tables::of(&p);
         p.understood &= p.tables.complete;

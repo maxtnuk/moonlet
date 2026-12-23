@@ -108,6 +108,27 @@ program
     const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
     const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
 
+    /// The system returns `c` and `a`, in this order.
+    #[test_case(&["result %5", "result %0"] => vec!["matches"]; "both")]
+    #[test_case(&["result %0", "result %5"] => vec!["unclear", "a, and c in the system", "c, and a in the system"]; "in another order")]
+    #[test_case(&["result %5"] => vec!["unclear", "the log does not say which tensor is the result a"]; "one is missing")]
+    #[test_case(&["result %5", "result %0", "result %0"] => vec!["unclear", "this is result number 3, but the system returns 2"]; "one too many")]
+    fn several_results(said: &[&str]) -> Vec<&'static str> {
+        let system = SYSTEM.split_once("  chip:m2").unwrap().0.to_string() + "  return c, a\n";
+        let log = |r: usize| {
+            let run = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\naten::mv(self=%0, vec=%1) -> %5:float32[6]&5 @ f.py:1\n", 2 * r) + &reduce(0, 5);
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{run}{}finished\n", said.iter().map(|l| format!("{l} @ f.py:20\n")).collect::<String>()))
+        };
+        let found = follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap();
+        let (answer, all) = match &found {
+            Answer::Matches(_) => ("matches", String::new()),
+            Answer::Different(all) => ("different", format!("{all:?}")),
+            Answer::Unclear(all) => ("unclear", format!("{all:?}")),
+        };
+        let texts = ["a, and c in the system", "c, and a in the system", "the log does not say which tensor is the result a", "this is result number 3, but the system returns 2"];
+        std::iter::once(answer).chain(texts.into_iter().filter(|t| all.contains(t))).collect()
+    }
+
     /// Nothing that is added up is known in any of them.
     #[test_case(once("float32[6]") => ("different", Some(ONCE.into())); "one is missing")]
     #[test_case(once("float32[1,6]") => ("different", Some(ONCE.into())); "another shape")]

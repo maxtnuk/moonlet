@@ -42,13 +42,13 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
             });
         }
         let section = &system.sections[own];
-        let returns = match &section.returns {
-            None => None,
-            Some(v) => {
-                let made = section.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("rule RT3 holds");
-                machine.holds(&made.ty.owner, local)?.then(|| v.clone())
+        let mut returns = vec![];
+        for v in &section.returns {
+            let made = section.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("rule RT3 holds");
+            if machine.holds(&made.ty.owner, local)? {
+                returns.push(v.clone());
             }
-        };
+        }
         let new = DeviceProgram { source, section: section.name().cloned(), crews: layout.crews.clone(), machine: machine.clone(), ops: system.ops.clone(), steps, returns };
         let k = programs.iter().position(|p| *p == new).unwrap_or(programs.len());
         if k == programs.len() {

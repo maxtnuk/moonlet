@@ -30,8 +30,8 @@ pub struct System {
     /// The definitions that the file brings (`op` lines), so that any program can read it. **Provisional** (SPEC 1.5).
     pub ops: Vec<Arc<OpDef>>,
     pub program: Program,
-    /// The final output.
-    pub returns: ValueName,
+    /// The final outputs, in the order of the text. At least one.
+    pub returns: Vec<ValueName>,
 }
 
 /// The program of a [`System`].
@@ -52,7 +52,7 @@ pub struct Placed {
 
 impl System {
     /// Puts the instructions in canonical order. There are no `op` lines; set [`System::ops`] to write some.
-    pub fn new(topology: Topology, mut program: Program, returns: ValueName) -> System {
+    pub fn new(topology: Topology, mut program: Program, returns: Vec<ValueName>) -> System {
         let order = program.order(&topology.device);
         program.instrs = order.into_iter().map(|i| program.instrs[i].clone().arranged()).collect();
         System { topology, ops: vec![], program, returns }
@@ -74,7 +74,7 @@ impl System {
         let line = first_program(&f.topology, f.ops.len());
         let (topology, ops) = (f.topology, f.ops);
         match <[Section; 1]>::try_from(f.sections) {
-            Ok([Section { head: None, program, returns: Some(returns) }]) => Ok(System { topology, ops, program, returns }),
+            Ok([Section { head: None, program, returns }]) => Ok(System { topology, ops, program, returns }),
             _ => {
                 Err(ParseError { file: file.to_string(), line, column: 0, reason: ParseReason::NamedPrograms, rule: None })
             }
@@ -82,7 +82,7 @@ impl System {
     }
 
     pub(crate) fn part(&self) -> Part<'_> {
-        Part { head: None, program: &self.program, returns: Some(&self.returns) }
+        Part { head: None, program: &self.program, returns: &self.returns }
     }
 }
 
@@ -91,7 +91,8 @@ impl System {
 pub(crate) struct Part<'a> {
     pub(crate) head: Option<&'a Head>,
     pub(crate) program: &'a Program,
-    pub(crate) returns: Option<&'a ValueName>,
+    /// Empty if it returns nothing.
+    pub(crate) returns: &'a [ValueName],
 }
 
 impl<'a> Part<'a> {
@@ -256,7 +257,11 @@ pub(crate) fn write_file(f: &mut fmt::Formatter, topology: &Topology, ops: &[Arc
             p.program.instrs[*i].write(f, 1)?;
             f.write_str("\n")?;
         }
-        p.returns.iter().try_for_each(|v| writeln!(f, "  return {v}"))?;
+        if !p.returns.is_empty() {
+            f.write_str("  return ")?;
+            crate::print::list(f, p.returns, ", ")?;
+            f.write_str("\n")?;
+        }
     }
     Ok(())
 }
@@ -462,12 +467,12 @@ impl<'a> Reader<'a> {
         let returns = loop {
             let Some(l) = self.indented() else {
                 if head.is_some() && (self.at == self.lines.len() || self.next_program()) {
-                    break None;
+                    break vec![];
                 }
                 return Err(self.fail(1, "expected an instruction or 'return <value>' indented by two spaces"));
             };
             if let Some(v) = l.strip_prefix("return ") {
-                break Some(self.line(v, value_name)?);
+                break self.line(v, list(", ", value_name))?;
             }
             program.instrs.push(self.instruction(l, &ops, 1)?);
         };

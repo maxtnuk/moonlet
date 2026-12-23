@@ -152,7 +152,7 @@ impl<'a> Checker<'a> {
         }
         let mut inner = Checker {
             topology: self.topology,
-            part: Part { returns: None, ..self.part },
+            part: Part { returns: &[], ..self.part },
             levels: self.levels,
             added: self.added,
             sent: HashSet::new(),

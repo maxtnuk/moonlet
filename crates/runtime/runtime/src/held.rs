@@ -605,7 +605,7 @@ mod tests {
         let x = Tensor::new(shape.to_vec(), (1..=shape.iter().product()).map(|n: usize| n as f64).collect());
         crate::npy::write(&dir.join("x.npy"), &x, &Format::f64()).unwrap();
         let p = program(lines);
-        let y = crate::prepare(&p, 1, device, &dir).unwrap().run(&mut Alone).unwrap().unwrap();
+        let y = crate::prepare(&p, 1, device, &dir).unwrap().run(&mut Alone).unwrap().remove(0);
         std::fs::remove_dir_all(&dir).unwrap();
         let log = device.log.take().join(", ");
         // without loading, and reading what is returned

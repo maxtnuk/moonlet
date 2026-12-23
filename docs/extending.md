@@ -234,7 +234,7 @@ From a text to its result ([`from-text.rs`](../examples/reduce-scatter/examples/
     write_folder(parts, &files)?;
     …
     let folders = Folders { inputs, results: folder.join("results"), record: None, limit: Duration::from_secs(30) };
-    let y = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
+    let mut results = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
 ```
 
 ```console

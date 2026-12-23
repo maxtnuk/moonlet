@@ -213,7 +213,9 @@ pub fn show(plan: &Plan, device: usize, w: usize) -> Result<Vec<String>, Error> 
         out.extend(table.lines(w, 2));
     }
 
-    out.extend(d.program.returns.iter().map(|v| format!("returns {v}")));
+    if !d.program.returns.is_empty() {
+        out.extend(wrap("returns", listed(d.program.returns.iter().map(|v| v.to_string()).collect()), 8, w));
+    }
     out.extend(uses.iter().flat_map(|u| fullest(u, &filled, w)));
     if d.program.steps.iter().flat_map(|s| s.placed.every()).flat_map(|p| p.instr.outs()).any(|o| o.ty.axes.iter().any(|a| a.size.bound().is_some())) {
         out.extend(wrap("", "Sizes with .. are known when the program starts. All bytes are the most that there can be.".split(' ').map(String::from), 0, w));

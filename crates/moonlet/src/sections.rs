@@ -31,8 +31,8 @@ pub struct Section {
     /// `None` for the unnamed program, which runs on all devices of the first kind.
     pub head: Option<Head>,
     pub program: Program,
-    /// `None` only if the program has a head.
-    pub returns: Option<ValueName>,
+    /// In the order of the text. Empty only if the program has a head.
+    pub returns: Vec<ValueName>,
 }
 
 /// `prep on cpu[0]`: the name of a program and its devices.
@@ -125,13 +125,13 @@ impl SystemFile {
     }
 
     pub(crate) fn parts(&self) -> Vec<Part<'_>> {
-        self.sections.iter().map(|s| Part { head: s.head.as_ref(), program: &s.program, returns: s.returns.as_ref() }).collect()
+        self.sections.iter().map(|s| Part { head: s.head.as_ref(), program: &s.program, returns: &s.returns }).collect()
     }
 }
 
 impl From<System> for SystemFile {
     fn from(s: System) -> SystemFile {
-        SystemFile { topology: s.topology, ops: s.ops, sections: vec![Section { head: None, program: s.program, returns: Some(s.returns) }] }
+        SystemFile { topology: s.topology, ops: s.ops, sections: vec![Section { head: None, program: s.program, returns: s.returns }] }
     }
 }
 
@@ -330,7 +330,7 @@ level pod = node × 2  ib bw=50
     #[test]
     fn a_section_is_found_by_its_name() {
         let name = |n: &str| Name::new(n).unwrap();
-        let section = |n: &str| Section { head: Some(Head { name: name(n), on: Group { kind: name("chip"), index: vec![] } }), program: Program::default(), returns: None };
+        let section = |n: &str| Section { head: Some(Head { name: name(n), on: Group { kind: name("chip"), index: vec![] } }), program: Program::default(), returns: vec![] };
         let file = SystemFile { topology: Topology::parse("t", TOPOLOGY).unwrap(), ops: vec![], sections: ["a", "b", "c"].map(section).into() };
         assert_eq!(["a", "b", "c", "d"].map(|n| file.section(&name(n))), [Some(0), Some(1), Some(2), None]);
     }

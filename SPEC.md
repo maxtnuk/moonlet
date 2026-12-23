@@ -89,7 +89,7 @@ Symbols not defined here are those of 1.1.
 
 ```
 file         = "topology" newline ("  " topology line)+ blank line
-               "program" newline ("  " split line)* ("  " program line)* "  return " value newline
+               "program" newline ("  " split line)* ("  " program line)* "  return " value (", " value)* newline
 program line = binary ":" line                    e.g. nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : … after(chip:m1)
 split line   = see 1.3
 
@@ -126,7 +126,7 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
 - `memory` lines cannot be combined yet with a group that is different, with other devices added by `element` lines, or with named programs (1.4).
 - A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order, `#` comments and zeros at the end of a bandwidth (`1.250`) are free, and `×` and `—` can be typed as `x` and `--`, with a space on both sides. Inside a system file the canonical text above is required, without comments.
 - Binaries without instructions are not written. The topology says which binaries exist: the element names, and the link kinds that remain after `replace`.
-- `return` names one value. There is no form for returning several.
+- `return` names the values that come out of the program, at least one: `return y, k.new, v.new`. The order is that of the text, and each keeps its name, so each can be found by it.
 
 **Order of instructions.** Keep the order of lines within each binary, and compare only the first remaining instruction of every binary. Among those whose `after` instructions are all written, write one from **a binary other than the leaf first, then the smallest binary name**, and repeat. So whatever `after` names always comes earlier, and communication is written as soon as the value it reads is there. For execution, only `after` orders the lines. One rule follows the order of the text: ME4 (3.10) says what fits if the lines are executed in this order. A backend that executes them in another one must see for itself that the values fit.
 
@@ -155,7 +155,7 @@ Different groups of devices can do different work, for example a CPU that prepar
 
 ```
 file       = "topology" newline ("  " topology line)+ (blank line program)+
-program    = "program " name " on " kind "[" span (", " span)* "]" newline ("  " program line)+ ["  return " value newline]
+program    = "program " name " on " kind "[" span (", " span)* "]" newline ("  " program line)+ ["  return " value (", " value)* newline]
 span       = number  or  number ".." number                       both ends included, e.g. chip[0, 0..3]
 ref        = [program name "/"] binary ":" id                     in after, e.g. prep/cpu:m1
 instruction: "move " value " from=" program name
@@ -514,8 +514,8 @@ One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary 
 
 | Rule | Content | Class |
 |---|---|---|
-| RT3 | Some instruction makes the value named by `return` | T |
-| RT4 | That value is not a partial sum. No device has the sum, so an `all_reduce` must come first. It can be split or padded (see 6.2) | T |
+| RT3 | Some instruction makes each value named by `return`, and none is named twice | T |
+| RT4 | None of these values is a partial sum. No device has the sum, so an `all_reduce` must come first. They can be split or padded (see 6.2) | T |
 | SP1 | The level of a `split` line exists in the topology, each level has at most one line, names of digits do not repeat, and the product of the counts is the count of the level (provisional, 1.3) | L |
 
 Topology lines that do not fit together (a missing level or element) are a read error, not a rule violation.
@@ -628,7 +628,7 @@ A value that a loop carries stays in one memory (LP4).
 
 **What ME4 counts.** The lines are counted *as they are done*: first the loops over layers are written out as `moonlet split` does it (3.9), and the lines are taken in canonical order (1.2). A loop that is left goes through pieces. Its lines are done round by round, all lines of a round before the next one. If the loops over layers cannot be written out, because two lines would have one name or there would be too many, every loop is gone through round by round.
 
-1. **When.** A value is there from the line that makes it to the last line that reads it, both included. If no line reads it, it is there during the line that makes it. The value of `return` is there until the last line. So the inputs and the results of a line are there together.
+1. **When.** A value is there from the line that makes it to the last line that reads it, both included. If no line reads it, it is there during the line that makes it. The values of `return` are there until the last line. So the inputs and the results of a line are there together.
 2. **How much.** On one device, the cells of a piece are, for each axis, the size divided by the product of the counts of the digits in its split, rounded up. The size is the padded one if there is padding. An upper bound counts as the size, for `▹×k` rounded up to a multiple of k. The bytes are those that the element type needs for so many cells (3.8), rounded up to a multiple of `align`. A kind of memory that a program adds can say otherwise.
 3. **Cut operands.** If an operand is written with another split than its value has, the line reads only a part. This part is counted once more, during this line: as a piece with the split of the operand, in the memory of the value, on the devices that get the first result. Each such operand counts.
 4. **Which devices.** A value with owners is only on these, and any other value is on every device. If a memory is `of` a level, the bytes on all devices that share it are added. Memories with the same name are counted one by one, and each must be large enough.
@@ -691,7 +691,7 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
-2. **Final values.** May the returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
+2. **Final values.** May a returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Decided: multiplying or adding partial sums.** Allowed where it is arithmetically right, and the definition of the instruction says so with `linear` (1.5): a `+` value times a `^` value, and the sum of two values with the same `+`. All else is a violation of O3, such as adding a whole value to a partial sum.
 5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). So the number is not written, and a text with one cannot be read.
