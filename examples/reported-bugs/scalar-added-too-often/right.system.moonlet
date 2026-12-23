@@ -1,0 +1,12 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, h:6/chip} f64
+  chip:ld2: load W ← ext → W : {h:6/chip, c:3} f64
+  chip:ld3: load b ← ext → b : {c:3} f64 ^
+  chip:m1: matmul x[tok, h/chip], W[h/chip, c] contract=h → s.p : {tok:4, c:3} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {tok:4, c:3} f64 ^  after(chip:m1)
+  chip:a1: add s[tok, c], b[c] → y : {tok:4, c:3} f64 ^  after(chip:ld3, nvswitch:ar1)
+  return y

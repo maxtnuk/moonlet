@@ -1,0 +1,14 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load w ← ext → w : {two:2, f:4/chip, d:3} f64
+  chip:ld2: load x ← ext → x : {tok:5, d:3} f64 ^
+  chip:f1: flatten w[two, f/chip, d] f,two→g → w.1 : {g:8/chip, d:3} f64  after(chip:ld1)
+  chip:u1: unflatten w.1[g/chip, d] g→r:2,a:2,b:2 → w.2 : {r:2/chip, a:2, b:2, d:3} f64  after(chip:f1)
+  nvswitch:ag1: all_gather w.2 group=chip axis=r order=[0 1] → w.3 : {r:2, a:2, b:2, d:3} f64 ^  after(chip:u1)
+  chip:f2: flatten w.3[r, a, b, d] a,r,b→k → w.4 : {k:8, d:3} f64 ^  after(nvswitch:ag1)
+  chip:u2: unflatten w.4[k, d] k→f:4,two:2 → w.5 : {f:4, two:2, d:3} f64 ^  after(chip:f2)
+  chip:m1: matmul x[tok, d], w.5[f, two, d] contract=d → y : {tok:5, f:4, two:2} f64 ^  after(chip:ld2, chip:u2)
+  return y

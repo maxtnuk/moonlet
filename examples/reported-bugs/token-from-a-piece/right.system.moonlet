@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
+
+program
+  chip:ld1: load h ← ext → h : {tok:4, d:3} f64 ^
+  chip:ld2: load E ← ext → E : {d:3, vocab:6/chip} f64
+  chip:m1: matmul h[tok, d], E[d, vocab/chip] contract=d → logits.s : {tok:4, vocab:6/chip} f64  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather logits.s group=chip axis=vocab order=[0 1] → logits : {tok:4, vocab:6} f64 ^  after(chip:m1)
+  chip:t1: top_k logits[tok, vocab] over=vocab k=best:1 → v : {tok:4, best:1} f64 ^, id : {tok:4, best:1} i32 ^  after(nvswitch:ag1)
+  return id

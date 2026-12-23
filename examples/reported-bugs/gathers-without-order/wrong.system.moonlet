@@ -1,0 +1,11 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load a ← ext → a : {tok:4/chip, d:3} f64
+  nvswitch:ag1: all_gather a group=chip axis=tok order=[0 1] → a.g : {tok:4, d:3} f64 ^  after(chip:ld1)
+  chip:ld2: load b ← ext → b : {tok:4/chip, d:3} f64
+  nvswitch:ag2: all_gather b group=chip axis=tok order=[0 1] → b.g : {tok:4, d:3} f64 ^  after(chip:ld2)
+  chip:a1: add a.g[tok, d], b.g[tok, d] → y : {tok:4, d:3} f64 ^  after(nvswitch:ag1, nvswitch:ag2)
+  return y
