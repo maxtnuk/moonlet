@@ -16,5 +16,5 @@ aten::mm(self=%9, mat2=%10) -> %11:float32[6,4]&8 @ distributed.py:19
 begin 0 c10d::allreduce_(tensors=[%11], process_group=?ProcessGroup, reduce_op=?ReduceOp, sparse_indices=none, async_op=false, timeout=-1, config=none) group 0 [0,1] reduce sum @ distributed.py:21
 began 0 -> [[%11], ?Work]
 waited 0
-result %11
+result %11 @ distributed.py:39
 finished

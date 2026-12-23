@@ -83,14 +83,14 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/f64", "different: rank 0 1: the input x is f64, and f32 in the system"; "element types")]
 #[test_case("product/function", "unclear: rank 0 1, torch_runs.py:"; "a function that is not known")]
 #[test_case("product/alias", "memory that was written through another tensor"; "another tensor on the same memory")]
-#[test_case("product/async no wait", "different: rank 0 1: the result is not y: the result of the all_reduce at "; "never waited")]
+#[test_case("product/async no wait", ": the result is not y: the result of the all_reduce at "; "never waited")]
 #[test_case("product/async, used before wait", "is used before it is waited for"; "waited too late")]
-#[test_case("product/async, asked in a loop", "unclear: rank 0 1: the result is not y"; "waited in another way")]
+#[test_case("product/async, asked in a loop", ": the result is not y"; "waited in another way")]
 #[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
 #[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
 #[test_case("product/send and receive", ": recv_ is not understood here"; "messages")]
 #[test_case("product/one rank skips", "waits in all_reduce of y.p f32[6, 8], and rank 1 finished without it"; "a rank that does not come")]
-#[test_case("product/no reduce", "different: rank 0 1: the result is y.p, before the ranks added up their parts"; "no sum")]
+#[test_case("product/no reduce", ": the result is y.p, before the ranks added up their parts"; "no sum")]
 #[test_case("product/max", ": all_reduce computes max, and y is a sum"; "another reduction")]
 #[test_case("product/twice", ": all_reduce of y, which every rank has whole, so it is counted 2 times"; "added twice")]
 #[test_case("ffn cut along ffn/no silu", "matmul of wide_dot and down, which the system does not compute (torch_runs.py:"; "a step left out")]
@@ -102,13 +102,21 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
 #[test_case("token-from-a-piece/wrong", "top_k of logits.s, over cells that are not all of an axis"; "the largest of a piece")]
 #[test_case("mean-of-means/wrong", "div of sum.p and n.p, before the ranks added up their parts"; "a mean of means")]
-#[test_case("pieces-in-another-layout/wrong", "different: rank 0 1: the result is y with its cells in another order"; "axes in another order")]
+#[test_case("pieces-in-another-layout/wrong", ": the result is y with its cells in another order"; "axes in another order")]
 #[test_case("gathers-without-order/two orders, groups 1", "puts different values together: rank 0 gives a at "; "two values in one gather")]
 #[test_case("gathers-without-order/two orders, groups 2", "and rank 1 waits in all_gather of b"; "ranks that wait for each other")]
 #[test_case("gathers-without-order/two orders, groups 2, overlap", "different: rank 1: begins nvswitch:ag2 before nvswitch:ag1, and rank 0 begins them in the other order"; "ranks that could have waited for each other")]
 fn what_is_said(run: &str, want: &str) {
     let said = said(run, None);
     assert!(said.contains(want), "{said}");
+}
+
+/// A finding about the result says at which line of the program that is.
+#[test]
+fn the_line_of_the_result() {
+    let line = RUNS["product/no reduce"].logs[0].lines().find(|l| l.starts_with("result ")).unwrap();
+    let place = line.split_once(" @ ").unwrap().1;
+    assert!(said("product/no reduce", None).starts_with(&format!("different: rank 0 1, {place}: the result is y.p, ")));
 }
 
 /// The system says no order for the two gathers, so none is worth a note. Ranks with different orders are still wrong.

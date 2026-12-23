@@ -24,7 +24,7 @@ input x %0:float32[4]&0 at [{}]
 begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group 0 [0,1] @ f.py:3
 waited 0
 aten::cat(tensors=[{order}], dim=0) -> %3:float32[8]&3 @ f.py:4
-result %3
+result %3 @ f.py:5
 finished
 ", 4 * rank);
     (format!("rank{rank}.log"), text)
@@ -36,7 +36,7 @@ assert_eq!(follow(&system, &right, &known).unwrap(), Answer::Matches(vec![]));
 
 let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
 let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
-assert_eq!(found[0].to_string(), "rank 1: the result is not y: the pieces of x are joined in the order [1, 0] (f.py:4)");
+assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the pieces of x are joined in the order [1, 0] (f.py:4)");
 ```
 
 - **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.

@@ -94,7 +94,8 @@ pub(crate) enum Event {
     Waited { work: usize },
     /// The program asked in another way than `wait` whether the work is done.
     Asked { work: usize, how: String },
-    Result { tensor: Rc<Tensor> },
+    /// The place is empty in a log that was written before the line had one.
+    Result { tensor: Rc<Tensor>, place: String },
     Stopped { error: String },
     Finished,
 }
@@ -197,7 +198,8 @@ impl<'a> Reader<'a, '_> {
             }
             "result" => {
                 self.eat("result ")?;
-                Event::Result { tensor: self.tensor()? }
+                let tensor = self.tensor()?;
+                Event::Result { tensor, place: if self.rest.is_empty() { String::new() } else { self.place()? } }
             }
             "stopped" => {
                 self.eat("stopped ")?;
@@ -302,9 +304,19 @@ mod tests {
     #[test]
     fn a_tensor_is_described_when_it_changes() {
         let events = read("aten::t_(self=!%0:float32[2,3]&0) -> %0:float32[3,2]&0 @ a b.py:3\nresult %0\n").unwrap();
-        let [Event::Op { call, out }, Event::Result { tensor }] = &events[..] else { panic!("{events:?}") };
+        let [Event::Op { call, out }, Event::Result { tensor, .. }] = &events[..] else { panic!("{events:?}") };
         assert_eq!((&call.written()[0].shape[..], &tensor.shape[..], call.place.as_str()), (&[2, 3][..], &[3, 2][..], "a b.py:3"));
         assert_eq!(out.tensor(), Some(tensor));
+    }
+
+    #[test_case("result %0:float32[]&0 @ a b.py:3\n" => Some("a b.py:3".to_string()); "with its place")]
+    #[test_case("result %0:float32[]&0\n" => Some(String::new()); "from an earlier version")]
+    #[test_case("result %0:float32[]&0 a.py:3\n" => None; "something else after it")]
+    fn a_result(line: &str) -> Option<String> {
+        read(line).ok().map(|events| match &events[..] {
+            [Event::Result { place, .. }] => place.clone(),
+            _ => panic!("{events:?}"),
+        })
     }
 
     #[test]
