@@ -204,6 +204,67 @@ if __name__ == "__main__":
 
 The result is a `System`. It has the `text`, `save(path)`, `warnings` and `gathers`, which says what the compiler [gathers by itself](../../compiler/compile/README.md#gathering-in-the-middle) and how many bytes that is. It is the same file that `moonlet compile` writes. As there, it is compared with the model: if it computes something else, which is a mistake of the compiler, `compile` raises `RuntimeError`. `compare=False` leaves this out. For a topology or placement in a file, give a `Path`. Without a placement, every device computes everything. The `use` lines of a placement are not followed.
 
+### Running it for every token
+
+`start` starts one process on this computer for each device, and `run` can be called as often as you like. Weights and caches stay on the devices. This is [`examples/decode.py`](examples/decode.py):
+
+```python
+"""A model with a cache that stays on two chips, and is run for one token after the other."""
+
+from moonlet.dtypes import i32
+from moonlet.model import UpTo, build
+from moonlet.ops import dot, outer, put, rename, softmax
+
+TOPOLOGY = """\
+level chip device
+level node = chip × 2  nvswitch bw=900
+"""
+
+# each chip has half of the heads, also of the new cache
+PLACEMENT = """\
+place decode on G:
+  chip: head
+  chip: cache.new.head
+"""
+
+
+def decode[tok, head, h, ctx, t](
+    x: {tok, h},
+    w: {head, h},
+    cache: {ctx, head, h},
+    slot: {tok} @ i32,
+):
+    cache = put(cache, slot, outer(x, w), over=ctx)
+    seen = rename(cache, ctx, to=t, until=slot[tok])
+    y = dot(softmax(dot(x, seen, over=h), over=t), seen, over=t)
+    return y, cache
+
+
+if __name__ == "__main__":
+    system = build(decode, {"tok": UpTo(3), "head": 2, "h": 2, "ctx": 4}).compile(TOPOLOGY, PLACEMENT)
+    empty = [[[0.0] * 2] * 2] * 4
+    with system.start(w=[[1, 2], [3, 4]], cache=empty) as p:
+        for slot, x in enumerate([[1, 0], [0, 1], [1, 1]]):
+            y = p.run(x=[x], slot=[slot])
+            print(slot, [[round(n, 3) for n in head] for head in y.tolist()[0]])
+        print(p.read("cache").tolist())
+```
+
+```console
+$ python examples/decode.py
+0 [[1.0, 0.0], [3.0, 0.0]]
+1 [[0.119, 1.762], [0.054, 3.928]]
+2 [[0.755, 1.82], [2.86, 3.931]]
+[[[1.0, 0.0], [3.0, 0.0]], [[0.0, 2.0], [0.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]], [[0.0, 0.0], [0.0, 0.0]]]
+```
+
+- **What `start` gets stays** on the devices, and `run` gets the other inputs. Names such as `p.gate` go in a dictionary: `system.start({"p.gate": gate}, cache=empty)`.
+- **A cache:** the result `cache.new` is the `cache` of the next run, and is not returned. For other names, `carry` has all pairs: `carry={"k": "kc"}` for the result `k` and the input `kc`. Such a result must be divided like its input, which the last line of the placement above does.
+- **Values** are arrays of NumPy, or anything else that a `memoryview` can be made of, or numbers in lists. For a tensor of PyTorch, write `x.numpy()`. Nothing is rounded: a number that the element type does not have is refused, such as 0.1 for `f32`. Write `x.astype("float32")`.
+- **Results** are `memoryview`s: `numpy.asarray(y)` makes an array without a copy. `bf16` comes back as `f32`.
+- **A wrong input** raises `ValueError` or `TypeError`, and you can go on. If a device fails, `RuntimeError` says why, all devices end, and the caches are lost. Ctrl-C ends them too. `p.read("cache")` gives you a copy.
+- **It computes on the CPU**, to find out whether a model and its placement are right. It is not fast.
+
 ### Mistakes
 
 They are shown at the Python code, all that can be found at once. This is [`examples/mistakes.py`](examples/mistakes.py):
@@ -257,7 +318,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 
 ## What it cannot do
 
-- **Run anything.** There are no values, so no breakpoints and no `print` in a model function. Look at the text instead.
+- **Stop inside of a model.** The devices run the compiled program, not your functions, so there are no breakpoints and no `print` in them. Look at the text instead.
 - **Conditions on tensors.** `if x > 0` is an error, and so is a loop whose length depends on a tensor.
 - **Training.** There are no gradients, losses or optimizers.
 - **Most of Python.** A model function has assignments to names, calls, `+`, `-`, `*` and `/`, `return`, `if`, and `for`. Everything else is refused, also in a branch that is not taken: `while`, `+=`, `with`, lambdas, methods, comprehensions, and calls of other Python functions.
@@ -320,6 +381,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | Part | What it does |
 |---|---|
 | `errors.py` | what a user is told about a mistake, with the place in the Python file |
+| `running.py` | the devices that `System.start` starts, and the values that go there and back |
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, checking and compiling it |
@@ -331,4 +393,4 @@ Users import from the modules without `_`: `from moonlet.ops import dot`. The pa
 
 `py.typed` is empty on purpose. It tells type checkers to use the types of this package; without it, mypy finds no wrong call.
 
-What is written in Rust is only [`src/lib.rs`](src/lib.rs), which calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.
+Written in Rust are only [`src/lib.rs`](src/lib.rs), which calls the crates [`moonlet-logical`](../logical) and [`moonlet-compile`](../../compiler/compile), and [`src/running.rs`](src/running.rs), which calls [`moonlet-device`](../../runtime/device). Install again after changing it, or any of the Python files; with `pip install -e .`, only after changes in Rust.

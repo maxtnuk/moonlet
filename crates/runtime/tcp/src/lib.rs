@@ -45,7 +45,7 @@ mod error;
 mod frame;
 mod meet;
 
-pub use caller::{Caller, Key, Message, Talk};
+pub use caller::{Caller, Closer, Key, Message, Talk};
 pub use error::TcpError;
 pub use meet::{join, Host, Run};
 

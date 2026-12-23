@@ -15,11 +15,11 @@ ROOT = Path(__file__).parents[1]
 def test_readme():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     blocks = re.findall(r"```(\w+)\n(.*?)```", text, re.DOTALL)
-    for name, kind in [("mlp", 0), ("two_chips", None), ("mistakes", None), ("own_operation", None)]:
+    for name, kind in [("mlp", 0), ("two_chips", None), ("mistakes", None), ("own_operation", None), ("decode", None)]:
         code = (ROOT / "examples" / f"{name}.py").read_text(encoding="utf-8")
         assert ("python", code) in blocks if kind is None else blocks[kind] == ("python", code)
     shown = [b for kind, b in blocks if kind == "console" and b.startswith("$ python ")]
-    assert len(shown) == 3
+    assert len(shown) == 4
     for b in shown:
         command, out = b.split("\n", 1)
         r = subprocess.run([sys.executable, *command.split()[2:]], cwd=ROOT, capture_output=True, encoding="utf-8", check=True)
@@ -36,7 +36,7 @@ def test_the_package_shows_only_modules():
 
 
 # From below to above. Each may import what stands before it.
-PARTS = ["_native", "errors", "dtypes", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__", "torch"]
+PARTS = ["_native", "errors", "running", "dtypes", "weights", "ops", "layers", "_source", "_text", "_eval", "model", "__init__", "torch"]
 
 
 def test_parts_import_only_what_is_below():

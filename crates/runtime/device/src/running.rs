@@ -7,10 +7,12 @@ use crate::serve::{encoded, format, kept, say, shapes, DONE, JOIN, LISTENS, NONE
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{Sizes, Type, Value};
 use moonlet_runtime::{loads, pieces, unsupported, whole_shape, Carry, CodecError, Device, Steps, Tensor};
-use moonlet_tcp::{Caller, Message, Talk, TcpError};
+use moonlet_tcp::{Caller, Closer, Message, Talk, TcpError};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use thiserror::Error;
 
@@ -31,6 +33,21 @@ pub struct Running<'a> {
     started: Started,
     processes: Vec<u32>,
     over: Option<String>,
+    stopped: Arc<AtomicBool>,
+}
+
+/// Stops the devices from another thread, also while [`Running::run`] waits for them. Made by [`Running::stopper`].
+pub struct Stopper {
+    closers: Vec<Closer>,
+    stopped: Arc<AtomicBool>,
+}
+
+impl Stopper {
+    /// What waits returns [`StepsError::Stopped`], and so does everything after that. What the devices have kept is lost.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.closers.iter().for_each(|c| c.close());
+    }
 }
 
 /// What is wrong with a [`Running`], or with what it is given. Only after [`StepsError::Failed`] can it not go on.
@@ -59,6 +76,8 @@ pub enum StepsError {
     Failed { device: usize, why: String },
     #[error("the devices were stopped: {why}")]
     Over { why: String },
+    #[error("the devices were stopped on request, and what they kept is lost")]
+    Stopped,
 }
 
 impl Parts {
@@ -119,7 +138,7 @@ impl Parts {
             match start {
                 Start::Built(_) => return Err(failed(StepsError::Built.into())),
                 Start::Program(_) => {}
-                Start::Myself(_) => {
+                Start::Myself(_) | Start::Through { .. } => {
                     let lines = unsupported(&largest.devices[device].program, device, backend);
                     if !lines.is_empty() {
                         return Err(failed(moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines }.into()));
@@ -133,7 +152,7 @@ impl Parts {
         let (talks, started) = meet(dir, &processes, limit, &kept(&carry, &stay))?;
         let processes = started.0.iter().map(|(_, c)| c.id()).collect();
         let kept = first.keys().cloned().collect();
-        Ok(Running { parts: self, backend, carry, inputs, first: Some(first), kept, talks, started, processes, over: None })
+        Ok(Running { parts: self, backend, carry, inputs, first: Some(first), kept, talks, started, processes, over: None, stopped: Arc::default() })
     }
 }
 
@@ -156,9 +175,9 @@ fn meet(dir: &str, processes: &[Process], limit: Duration, kept: &str) -> Result
     let (at, key) = (caller.address()?.to_string(), caller.key());
     let mut started = Started(vec![]);
     for (device, p) in processes.iter().enumerate() {
-        let Process::Interpreter { file, more } = p else { return Err(StepsError::Built.into()) };
+        let Process::Interpreter { file, before, more } = p else { return Err(StepsError::Built.into()) };
         let mut c = Command::new(file);
-        c.args(["run", dir, "--device", &device.to_string(), CALLER, &at, "--timeout", &limit.as_secs().max(1).to_string()]).args(more);
+        c.args(before).args(["run", dir, "--device", &device.to_string(), CALLER, &at, "--timeout", &limit.as_secs().max(1).to_string()]).args(more);
         let failed = |error| Error::Start { device, file: file.clone(), error };
         let mut child = c.env(STOP_ON_EOF, "1").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().map_err(failed)?;
         // the pipe stays open: a device ends when it closes. If the device is gone already, that is found below
@@ -187,13 +206,16 @@ fn meet(dir: &str, processes: &[Process], limit: Duration, kept: &str) -> Result
 fn heard(talks: &mut [Talk], started: &mut Started, device: usize, what: &str) -> Result<String, Error> {
     match talks[device].hear(None) {
         Ok(Message::Say { what: found, text }) if found == what => Ok(text),
-        other => Err(why(talks, started, device, other).into()),
+        other => Err(why(talks, started, device, other, &AtomicBool::new(false)).into()),
     }
 }
 
 /// Why the run fails, if a device gives this instead of its answer. A device often fails only because another one has, so this asks the
 /// others too, and gives them a moment to say it.
-fn why(talks: &mut [Talk], started: &mut Started, device: usize, said: Result<Message, TcpError>) -> StepsError {
+fn why(talks: &mut [Talk], started: &mut Started, device: usize, said: Result<Message, TcpError>, stopped: &AtomicBool) -> StepsError {
+    if stopped.load(Ordering::SeqCst) {
+        return StepsError::Stopped;
+    }
     let deadline = Instant::now() + GRACE;
     let mut said = Some(said);
     let mut found: Vec<(u8, usize, String)> = vec![];
@@ -234,6 +256,15 @@ impl Running<'_> {
     /// The values that a run returns, in this order: all results but those that stay on the devices.
     pub fn returns(&self) -> impl Iterator<Item = &Value> {
         self.parts.returns.iter().filter(|v| self.carry.iter().all(|c| v.name.to_string() != c.result))
+    }
+
+    /// The type of every input, by name, also of those that stay on the devices.
+    pub fn inputs(&self) -> &BTreeMap<String, Type> {
+        &self.inputs
+    }
+
+    pub fn stopper(&self) -> Result<Stopper, Error> {
+        Ok(Stopper { closers: self.talks.iter().map(|t| t.closer()).collect::<Result<_, _>>()?, stopped: self.stopped.clone() })
     }
 
     /// The numbers of the processes, in the order of the devices.
@@ -296,7 +327,10 @@ impl Running<'_> {
                 }
                 found[k].push((device, self.value(device, &v.name.to_string())?.ok_or(Error::NothingReturned)?));
             }
-            heard(&mut self.talks, &mut self.started, device, DONE)?;
+            match self.talks[device].hear(None) {
+                Ok(Message::Say { what, .. }) if what == DONE => {}
+                other => return Err(why(&mut self.talks, &mut self.started, device, other, &self.stopped).into()),
+            }
         }
         returns.iter().zip(found).map(|(v, found)| self.whole(&v.ty, found)).collect()
     }
@@ -306,7 +340,7 @@ impl Running<'_> {
         match self.talks[device].hear(None) {
             Ok(Message::Value { name: found, bytes }) if found == name => Ok(Some(bytes)),
             Ok(Message::Say { what, .. }) if what == NONE => Ok(None),
-            other => Err(why(&mut self.talks, &mut self.started, device, other).into()),
+            other => Err(why(&mut self.talks, &mut self.started, device, other, &self.stopped).into()),
         }
     }
 
@@ -343,6 +377,9 @@ impl Running<'_> {
     }
 
     fn alive(&self) -> Result<(), StepsError> {
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(StepsError::Stopped);
+        }
         self.over.as_ref().map_or(Ok(()), |why| Err(StepsError::Over { why: why.clone() }))
     }
 

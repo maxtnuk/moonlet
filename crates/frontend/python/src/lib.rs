@@ -1,6 +1,8 @@
 //! `moonlet._native`: what the Python package calls in Rust. It is not for users; what they use is written in Python.
 //!
-//! Everything goes in and out as values, and nothing is kept between two calls.
+//! Everything goes in and out as values, and nothing is kept between two calls, except by `Running`.
+
+mod running;
 
 use pyo3::prelude::*;
 
@@ -58,6 +60,8 @@ mod _native {
     use super::{Operation, Place};
     #[pymodule_export]
     use super::{Definition, Gathered, Problem};
+    #[pymodule_export]
+    use crate::running::{Running, device};
     use moonlet::ops::{AttrKind, Instruction};
     use moonlet::{Attr, Axis, Name, OpDef, ParseError, Size, Topology, Type};
     use moonlet_compile::{Context, Failure, Ir, Mistake, Pipeline, Placement, Within};
