@@ -7,8 +7,8 @@
 //!
 //! The numbers of rows that `lookup` and `update` read can be wrong, and that has to be an error. A kernel leaves out a number that is no
 //! row. The numbers are kept, and checked when the device waits anyway: before the next value leaves it. So no result of a wrong number is
-//! ever seen, but if no value leaves the device afterwards, nobody hears of it. The same holds for a sum of whole numbers that is too large
-//! for its type: the kernel says so in a place of its own.
+//! ever seen, but if no value leaves the device afterwards, nobody hears of it. The same holds for a result that the whole numbers of
+//! its type do not have, such as a sum that is too large: the kernel says so in a place of its own.
 
 pub mod driver;
 pub mod kernels;
@@ -49,7 +49,7 @@ pub enum CudaError {
     NoSize(Name),
     #[error("the '{key}' of '{instruction}' is {value}, but the values are of {ty}, so it has to be a whole number that this type has")]
     Whole { instruction: String, key: String, value: f64, ty: String },
-    #[error("a result of '{instruction}' is too large for {ty}")]
+    #[error("{ty} does not have a result of '{instruction}': it is too large, or that of no cells")]
     Range { instruction: String, ty: String },
     #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
     NothingFits(String),
@@ -272,7 +272,7 @@ struct Memory<'a> {
     free: Vec<Block>,
     /// Values that nobody has looked at yet: copies of numbers of rows, and what kernels say about their results.
     unchecked: Vec<(Check, View)>,
-    /// Where the kernel that runs now says that a result is too large.
+    /// Where the kernel that runs now says that the type of the result does not have it.
     wrong: Option<Buffer>,
 }
 
@@ -280,7 +280,7 @@ struct Memory<'a> {
 enum Check {
     /// They are rows.
     Rows(Numbers),
-    /// It is 0. If not, a result was too large for its type.
+    /// It is 0. If not, the type of a result does not have it.
     Zero(CudaError),
 }
 

@@ -64,7 +64,7 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 | `attr eps` | a number of the instruction. If the argument is an `i32` or an `i64`, a number that is not whole or too large is refused before the run |
 | `first y axis` | the number, in the whole value, of the first cell of the result (or of an operand: `first x0 axis`) that this device has, along the axis that the attribute `axis` names. Its loop can only be the first of the `grid` |
 | `count x0 over` | how many cells the whole axis that the attribute `over` names has in an operand, on all devices and without padding |
-| `wrong` | the address of an `i32` that is 0. **A kernel for whole numbers has to make it 1 if a result is too large for its type.** The device looks at it before the next value leaves it, and stops the run |
+| `wrong` | the address of an `i32` that is 0. **A kernel for whole numbers has to make it 1 if its type does not have a result: a sum that is too large, or the largest of no cells.** The device looks at it before the next value leaves it, and stops the run |
 | `null` | 0 |
 
 **`loops`** says which axes of an instruction each loop goes over. The names of loops are small letters, and mean nothing by themselves.
