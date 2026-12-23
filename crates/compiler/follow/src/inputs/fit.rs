@@ -37,17 +37,38 @@ pub(crate) struct Said<'a> {
     pub(crate) axes: Option<&'a [String]>,
 }
 
-/// For each axis of the tensor, which axis of the type it is. `sizes` are those of the piece, in the order of the type.
-pub(crate) fn order(ty: &Type, sizes: &[usize], said: Said) -> Result<Vec<usize>, Misfit> {
-    let own: Vec<usize> = (0..sizes.len()).collect();
-    let order = match (said.axes, said.start) {
-        (Some(names), _) => named(ty, names)?,
-        // whoever says where a piece begins knows its axes
-        (None, Some(_)) => own,
-        (None, None) => by_size(ty, sizes, said.shape)?.unwrap_or(own),
-    };
-    let system: Vec<usize> = order.iter().map(|k| sizes[*k]).collect();
-    if system == said.shape { Ok(order) } else { Err(Misfit::Shape { system, run: said.shape.to_vec() }) }
+impl Said<'_> {
+    /// For each axis of the tensor, which axis of the type it is. `sizes` are those of the piece, in the order of the type.
+    pub(crate) fn order(self, ty: &Type, sizes: &[usize]) -> Result<Vec<usize>, Misfit> {
+        let own: Vec<usize> = (0..sizes.len()).collect();
+        let order = match (self.axes, self.start) {
+            (Some(names), _) => named(ty, names)?,
+            // whoever says where a piece begins knows its axes
+            (None, Some(_)) => own,
+            (None, None) => self.by_size(ty, sizes)?.unwrap_or(own),
+        };
+        let system: Vec<usize> = order.iter().map(|k| sizes[*k]).collect();
+        if system == self.shape { Ok(order) } else { Err(Misfit::Shape { system, run: self.shape.to_vec() }) }
+    }
+
+    /// The only order of the axes in which they have the sizes of the tensor. `None` if there is none.
+    fn by_size(self, ty: &Type, sizes: &[usize]) -> Result<Option<Vec<usize>>, Misfit> {
+        let mut left: Vec<usize> = (0..sizes.len()).collect();
+        let mut order = vec![];
+        for n in self.shape {
+            let Some(k) = left.iter().position(|k| sizes[*k] == *n) else { return Ok(None) };
+            order.push(left.remove(k));
+        }
+        if !left.is_empty() {
+            return Ok(None);
+        }
+        // axes of one cell can change places, and every cell stays where it is
+        let twice = (0..sizes.len()).flat_map(|b| (0..b).map(move |a| (a, b))).find(|(a, b)| sizes[*a] > 1 && sizes[*a] == sizes[*b]);
+        match twice {
+            Some((a, b)) => Err(Misfit::Open { size: sizes[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), named: names(ty) }),
+            None => Ok(Some(order)),
+        }
+    }
 }
 
 fn names(ty: &Type) -> Vec<String> {
@@ -61,25 +82,6 @@ fn named(ty: &Type, given: &[String]) -> Result<Vec<usize>, Misfit> {
     order.filter(all).ok_or_else(|| Misfit::Axes { system: own, run: given.to_vec() })
 }
 
-/// The only order of the axes in which they have the sizes of the tensor. `None` if there is none.
-fn by_size(ty: &Type, sizes: &[usize], shape: &[usize]) -> Result<Option<Vec<usize>>, Misfit> {
-    let mut left: Vec<usize> = (0..sizes.len()).collect();
-    let mut order = vec![];
-    for n in shape {
-        let Some(k) = left.iter().position(|k| sizes[*k] == *n) else { return Ok(None) };
-        order.push(left.remove(k));
-    }
-    if !left.is_empty() {
-        return Ok(None);
-    }
-    // axes of one cell can change places, and every cell stays where it is
-    let twice = (0..sizes.len()).flat_map(|b| (0..b).map(move |a| (a, b))).find(|(a, b)| sizes[*a] > 1 && sizes[*a] == sizes[*b]);
-    match twice {
-        Some((a, b)) => Err(Misfit::Open { size: sizes[a], axes: [a, b].map(|k| ty.axes[k].name.to_string()), named: names(ty) }),
-        None => Ok(Some(order)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,7 +92,7 @@ mod tests {
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{a:{}, b:{}, c:{}}} f32\n  return x\n", sizes[0], sizes[1], sizes[2]);
         let system = moonlet::System::parse("f", &text).unwrap();
         let axes: Option<Vec<String>> = axes.map(|a| a.split(',').map(String::from).collect());
-        order(&system.program.instrs[0].instr.out.ty, &sizes, Said { shape, start, axes: axes.as_deref() }).map_err(|e| e.to_string())
+        Said { shape, start, axes: axes.as_deref() }.order(&system.program.instrs[0].instr.out.ty, &sizes).map_err(|e| e.to_string())
     }
 
     #[test_case([2, 3, 4], &[2, 3, 4], None => Ok(vec![0, 1, 2]); "the order of the system")]

@@ -1,166 +1,35 @@
-//! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
+//! Reads the text of a log.
 
-use crate::{Error, LogReason};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
+use crate::{Error, LogReason};
+use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 
 const TITLE: &str = "moonlet log 1";
 
-#[derive(Debug, Clone)]
-pub(crate) struct Log {
-    pub(crate) rank: usize,
-    pub(crate) ranks: usize,
-    pub(crate) events: Vec<Event>,
-}
-
 impl Log {
-    /// Whether nothing but products with other tensors read what the operation number `at` made, as those of an attention do. Then nothing can make
-    /// up for other numbers in a softmax. Something else can: the squares of `softmax(x · 0.5)`, divided by their sum, are `softmax(x)`.
-    ///
-    /// ```text
-    /// p = softmax(s), y = p @ v                  yes
-    /// p = softmax(s), q = p * p, y = q / q.sum() no
-    /// ```
-    pub(crate) fn only_weighs(&self, at: usize) -> bool {
-        let Some(Event::Op { out, .. }) = self.events.get(at) else { return false };
-        let mut same: BTreeSet<usize> = out.tensors().into_iter().map(|(t, _)| t.id).collect();
-        for e in &self.events[at + 1..] {
-            let (Event::Op { call, .. } | Event::Begin { call, .. }) = e else { continue };
-            let read = call.args.iter().flat_map(|(_, a)| a.tensors()).filter(|(t, _)| same.contains(&t.id)).count();
-            match (e, call.op.strip_prefix("aten::").unwrap_or(&call.op)) {
-                _ if read == 0 => {}
-                (Event::Op { out, .. }, "view" | "_unsafe_view" | "reshape" | "expand" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" | "_to_copy") => {
-                    same.extend(out.tensors().into_iter().map(|(t, _)| t.id));
-                }
-                (Event::Op { .. }, "matmul" | "mm" | "bmm" | "mv") if read == 1 => {}
-                _ => return false,
+    /// Reads the log of one rank. `file` is for errors.
+    pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
+        let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
+        // a rank that was killed can leave a part of a line
+        let text = &text[..text.rfind('\n').map_or(0, |k| k + 1)];
+        let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l));
+        if lines.next().map(|l| l.1) != Some(TITLE) {
+            return Err(error(1, LogReason::Title));
+        }
+        let mut log = Log { rank: 0, ranks: 0, events: vec![] };
+        let mut tensors = HashMap::new();
+        for (k, line) in lines {
+            if let Some(rest) = line.strip_prefix("rank ") {
+                let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
+                (log.rank, log.ranks) = (rank, ranks);
+            } else if !line.starts_with("torch ") {
+                let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
+                log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
             }
         }
-        true
+        if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
     }
-}
-
-/// A tensor as it was when the line was written.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Tensor {
-    pub(crate) id: usize,
-    /// As PyTorch calls it: `float32`.
-    pub(crate) dtype: String,
-    pub(crate) shape: Vec<usize>,
-    /// Tensors with the same number share cells.
-    pub(crate) memory: usize,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Arg {
-    /// `!%3` is written to.
-    Tensor { tensor: Rc<Tensor>, written: bool },
-    List(Vec<Arg>),
-    Number(f64),
-    Bool(bool),
-    None,
-    Text(String),
-    /// `?Generator`: something that the log does not show.
-    Other(String),
-}
-
-impl Arg {
-    pub(crate) fn tensor(&self) -> Option<&Rc<Tensor>> {
-        if let Arg::Tensor { tensor, .. } = self { Some(tensor) } else { None }
-    }
-
-    /// The tensors in it, also those in lists, and whether each is written to.
-    pub(crate) fn tensors(&self) -> Vec<(&Rc<Tensor>, bool)> {
-        match self {
-            Arg::Tensor { tensor, written } => vec![(tensor, *written)],
-            Arg::List(all) => all.iter().flat_map(|a| a.tensors()).collect(),
-            _ => vec![],
-        }
-    }
-
-    pub(crate) fn whole(&self) -> Option<i64> {
-        if let Arg::Number(n) = self { Some(*n as i64).filter(|k| *k as f64 == *n) } else { None }
-    }
-}
-
-/// An operation with its arguments, all of them, also those that have their default.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Call {
-    /// `aten::mm`, without the name of the variant.
-    pub(crate) op: String,
-    pub(crate) args: Vec<(String, Arg)>,
-    /// The line of the source.
-    pub(crate) place: String,
-}
-
-impl Call {
-    pub(crate) fn arg(&self, name: &str) -> &Arg {
-        self.args.iter().find(|(n, _)| n == name).map_or(&Arg::None, |(_, a)| a)
-    }
-
-    /// `x[mask] = 0` is `masked_fill_` from PyTorch 2.16 on, and `index_put_` in 2.14. Of several numbers each goes to another cell, and a mask with
-    /// fewer dimensions counts them from the first one here, and from the last one there.
-    fn renamed(self) -> Call {
-        let (Arg::List(at), Some(value), Some(x)) = (self.arg("indices"), self.arg("values").tensor(), self.arg("self").tensor()) else { return self };
-        let [Arg::Tensor { tensor: mask, .. }] = &at[..] else { return self };
-        let fills = self.op == "aten::index_put_" && *self.arg("accumulate") == Arg::Bool(false);
-        if !fills || mask.dtype != "bool" || mask.shape != x.shape || !value.shape.is_empty() {
-            return self;
-        }
-        let args = ["self", "mask", "value"].iter().zip([self.arg("self"), &at[0], self.arg("values")]).map(|(n, a)| (n.to_string(), a.clone())).collect();
-        Call { op: "aten::masked_fill_".into(), args, place: self.place }
-    }
-
-    pub(crate) fn written(&self) -> Vec<&Rc<Tensor>> {
-        self.args.iter().flat_map(|(_, a)| a.tensors()).filter(|(_, w)| *w).map(|(t, _)| t).collect()
-    }
-}
-
-/// The ranks that communicate, in the order of their numbers within the group.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Group {
-    pub(crate) name: String,
-    pub(crate) ranks: Vec<usize>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Event {
-    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>> },
-    Op { call: Call, out: Arg },
-    /// Written before the call, so that a rank which hangs says where.
-    Begin { work: usize, call: Call, group: Group, reduce: Option<String> },
-    /// The call returned. The work can still be going on.
-    Began { work: usize, out: Arg },
-    Waited { work: usize },
-    /// The program asked in another way than `wait` whether the work is done.
-    Asked { work: usize, how: String },
-    /// The place is empty in a log that was written before the line had one.
-    Result { tensor: Rc<Tensor>, place: String },
-    Stopped { error: String },
-    Finished,
-}
-
-/// Reads the log of one rank. `file` is for errors.
-pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
-    let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
-    // a rank that was killed can leave a part of a line
-    let text = &text[..text.rfind('\n').map_or(0, |k| k + 1)];
-    let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l));
-    if lines.next().map(|l| l.1) != Some(TITLE) {
-        return Err(error(1, LogReason::Title));
-    }
-    let mut log = Log { rank: 0, ranks: 0, events: vec![] };
-    let mut tensors = HashMap::new();
-    for (k, line) in lines {
-        if let Some(rest) = line.strip_prefix("rank ") {
-            let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
-            (log.rank, log.ranks) = (rank, ranks);
-        } else if !line.starts_with("torch ") {
-            let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
-            log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
-        }
-    }
-    if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
 }
 
 struct Reader<'a, 'b> {
@@ -338,7 +207,7 @@ mod tests {
     use test_case::test_case;
 
     fn read(lines: &str) -> Result<Vec<Event>, String> {
-        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
+        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -357,7 +226,7 @@ mod tests {
     #[test_case("begin 0 c10d::allreduce_(tensors=[!%1]) group 0 [0,1] reduce sum @ f.py:2\n" => false; "an exchange, after which anything can come")]
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
-        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
     }
 
     #[test_case("indices=[%1:bool[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::masked_fill_ self mask value"; "one number for a mask")]
@@ -399,6 +268,6 @@ mod tests {
     #[test_case("moonlet log 1\ntorch 2.16.0\n", "a.log:2: the log does not say which rank it is from"; "no rank")]
     #[test_case("moonlet log 1\nrank 0 of 2\nhello\n", "a.log:3: this line is not in a form that is known"; "another line")]
     fn errors(text: &str, want: &str) {
-        assert!(parse("a.log", text).unwrap_err().to_string().starts_with(want));
+        assert!(Log::parse("a.log", text).unwrap_err().to_string().starts_with(want));
     }
 }

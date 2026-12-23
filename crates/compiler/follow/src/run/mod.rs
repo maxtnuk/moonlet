@@ -1,0 +1,495 @@
+//! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
+//!
+//! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
+//! [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
+
+pub(crate) mod collectives;
+pub(crate) mod count;
+pub(crate) mod end;
+pub(crate) mod messages;
+pub(crate) mod rank;
+pub(crate) mod result;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+use crate::{Answer, Error, Finding};
+use crate::cells::number::{elem, is_whole};
+use crate::compute::{Computer, Known, Lost, Made, Step};
+use crate::compute::shapes::only_shapes;
+use crate::inputs::fit::Said;
+use crate::log::{Arg, Call, Event, Group, Log, Tensor};
+use crate::log::views::{Path, Views, only_views};
+use crate::piece::Piece;
+use crate::replay::{Node, Open, Replay, Verdict};
+use crate::system::{Moves, Program};
+use crate::system::chains::Reader;
+
+/// What is known of a tensor of one rank.
+#[derive(Debug, Clone)]
+enum State {
+    Is(Vec<Piece>),
+    Lost(Lost),
+    /// No value of the system, but on the way to one.
+    Step(Step),
+    /// A collective writes to it, and the rank has not waited for that: the number of the call.
+    Waiting(usize),
+}
+
+impl From<Made> for State {
+    fn from(made: Made) -> State {
+        match made {
+            Made::Value(k) => k.into(),
+            Made::Step(s) => State::Step(s),
+        }
+    }
+}
+
+impl From<Known> for State {
+    fn from(k: Known) -> State {
+        k.map_or_else(State::Lost, State::Is)
+    }
+}
+
+/// A collective that a rank started.
+struct Started {
+    work: usize,
+    call: Call,
+    group: Group,
+    /// How many of this group the rank started before.
+    number: usize,
+    reduce: Option<String>,
+    /// `None` for a collective that is not understood.
+    moves: Option<Moves>,
+    sent: Option<Rc<Tensor>>,
+    given: Known,
+    /// What it sends, as far as it can be computed.
+    node: Option<usize>,
+    targets: Vec<Rc<Tensor>>,
+    /// What the targets are afterwards, once all ranks were there.
+    made: Option<Vec<Known>>,
+    /// The same, to be computed.
+    nodes: Vec<Option<usize>>,
+    waited: bool,
+    /// Another way than `wait` in which the program asked.
+    asked: Option<String>,
+}
+
+struct Rank {
+    log: Log,
+    at: usize,
+    states: HashMap<usize, State>,
+    /// How each tensor can be computed. It is not there if that is not known.
+    nodes: HashMap<usize, usize>,
+    /// The tensors that share cells.
+    memory: HashMap<usize, BTreeSet<usize>>,
+    /// Which cells they share.
+    views: Views,
+    /// Memory that other libraries can write to, and how they got it.
+    shared: HashMap<usize, Lost>,
+    started: Vec<Started>,
+    /// The inputs that the log names, and which tensor each is.
+    given: BTreeMap<String, usize>,
+    results: usize,
+    done: HashSet<usize>,
+    /// The exchanges by the numbers of the calls that did them.
+    did: BTreeMap<usize, usize>,
+}
+
+pub(crate) struct Run<'a> {
+    program: &'a Program,
+    ranks: Vec<Rank>,
+    /// Who came to a collective, with the number of the call there.
+    came: HashMap<(Group, usize), Vec<(usize, usize)>>,
+    found: Vec<Finding>,
+    nodes: Vec<Node>,
+    /// The results of which nothing is known for sure.
+    open: Vec<Open>,
+    /// Whether something else than a value is not known, such as how the run ended. Then equal cells do not help.
+    unclear: bool,
+    /// Whether the program read a number that comes from the inputs. With other inputs it would have been another one.
+    read_numbers: bool,
+    /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
+    /// one too many, and none that is missing is surely left out.
+    guessed: bool,
+}
+
+impl<'a> Run<'a> {
+    pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false }
+    }
+
+    pub(crate) fn answer(mut self) -> Result<Answer, Error> {
+        loop {
+            let mut moved = false;
+            for r in 0..self.ranks.len() {
+                while self.step(r)? {
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        self.end();
+        self.count();
+        let equal = self.compute();
+        let mut notes = self.orders();
+        notes.extend(self.sums());
+        self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
+        // what is sure comes first
+        self.found.sort_by_key(|f| !f.sure);
+        Ok(match self.found.first() {
+            None => Answer::Matches(notes),
+            Some(f) if f.sure => Answer::Different(self.found),
+            Some(_) if equal => Answer::LooksEqual(self.found),
+            Some(_) => Answer::Unclear(self.found),
+        })
+    }
+
+    fn say(&mut self, sure: bool, rank: usize, place: &str, text: impl Into<String>) {
+        self.unclear |= !sure;
+        self.say_of_value(sure, rank, place, text);
+    }
+
+    /// What is said of a value, or of how it was computed. If it is not sure, the cells of the results can still tell.
+    /// Ranks that do the same are said together.
+    fn say_of_value(&mut self, sure: bool, rank: usize, place: &str, text: impl Into<String>) {
+        let text = text.into();
+        match self.found.iter_mut().find(|f| f.sure == sure && f.place == place && f.text == text) {
+            Some(f) if f.ranks.contains(&rank) => {}
+            Some(f) => f.ranks.push(rank),
+            None => self.found.push(Finding { sure, ranks: vec![rank], place: place.into(), text }),
+        }
+    }
+
+    /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
+    fn compute(&mut self) -> bool {
+        // an input that is missing can be a number in the text of the program
+        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k).all(|n| r.given.contains_key(n)));
+        if self.read_numbers || !given || self.found.iter().any(|f| f.sure) {
+            return false;
+        }
+        let open = std::mem::take(&mut self.open);
+        let cells = Replay::compared(self.program, &self.nodes, &open);
+        for (o, c) in open.iter().zip(&cells) {
+            if let Verdict::Different(text) = c {
+                self.say(true, o.rank, &o.place, text);
+            }
+        }
+        !self.unclear && !open.is_empty() && cells.iter().all(|c| *c == Verdict::Equal)
+    }
+
+    fn node(&mut self, node: Node) -> usize {
+        self.nodes.push(node);
+        self.nodes.len() - 1
+    }
+
+    /// The next event of a rank. `false` if it has to wait for others, or is at the end.
+    fn step(&mut self, r: usize) -> Result<bool, Error> {
+        let rank = &mut self.ranks[r];
+        let Some(event) = rank.log.events.get(rank.at).cloned() else { return Ok(false) };
+        match event {
+            Event::Input { name, tensor, start, axes } => self.input(r, &name, &tensor, start, axes)?,
+            Event::Begin { work, call, group, reduce } => self.begin(r, work, call, group, reduce),
+            Event::Began { work, out } => {
+                let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
+                if rank.started[k].targets.is_empty() {
+                    for (t, _) in out.tensors() {
+                        rank.started[k].targets.push(t.clone());
+                        rank.put(t, State::Waiting(k));
+                    }
+                }
+            }
+            Event::Waited { work } => {
+                let Some(k) = rank.started.iter().position(|s| s.work == work) else { return Err(Error::Work { rank: r, work }) };
+                if !rank.waited(k) {
+                    return Ok(false);
+                }
+            }
+            Event::Asked { work, how } => rank.started.iter_mut().filter(|s| s.work == work).for_each(|s| s.asked = Some(how.clone())),
+            Event::Op { call, out } => {
+                // these wait for the collective that makes the tensor
+                if matches!(call.op.as_str(), "_c10d_functional::wait_tensor" | "_c10d_functional::_wrap_tensor_autograd") {
+                    let t = call.args.first().and_then(|a| a.1.tensor()).map(|t| t.id);
+                    if let Some(State::Waiting(k)) = t.and_then(|t| rank.states.get(&t)).cloned()
+                        && !rank.waited(k)
+                    {
+                        return Ok(false);
+                    }
+                }
+                self.op(r, &call, &out);
+            }
+            Event::Result { tensor, place } => self.result(r, &tensor, &place)?,
+            Event::Stopped { .. } | Event::Finished => {}
+        }
+        self.ranks[r].at += 1;
+        Ok(true)
+    }
+
+    fn input(&mut self, r: usize, name: &str, t: &Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>>) -> Result<(), Error> {
+        let p = self.program;
+        // whichever is right, the other one is not, and what is computed from it would look wrong
+        let twice = self.ranks[r].given.iter().find_map(|(n, id)| match (n == name, *id == t.id) {
+            (true, false) => Some(format!("the log gives the name {name} to two tensors")),
+            (false, true) => Some(format!("the log gives two names to one tensor: {n} and {name}")),
+            _ => None,
+        });
+        self.ranks[r].given.insert(name.into(), t.id);
+        if let Some(text) = twice {
+            self.say(false, r, "", text);
+            self.ranks[r].write(t, State::Lost(Lost { told: true, ..Lost::new(false, format!("the input {name}"), "") }), "");
+            return Ok(());
+        }
+        // a name that the system does not have is said at the end, with all others
+        let (mut pieces, mut sure) = (vec![], p.loads.contains_key(name));
+        let mut loads = p.loaded(name, r);
+        if loads.is_empty() && sure {
+            // it is the same value there, but the system does not say what this rank does with it
+            self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
+            loads = p.loads[name].iter().collect();
+        }
+        let said = Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() };
+        for (id, ty) in loads {
+            let mut piece = p.piece(*id, ty, r)?;
+            let order = match said.order(ty, &piece.shape()) {
+                Ok(order) => order,
+                Err(e) => {
+                    sure &= e.sure();
+                    self.say(e.sure(), r, "", format!("the input {name} {e}"));
+                    continue;
+                }
+            };
+            piece.dims = order.iter().map(|k| piece.dims[*k].clone()).collect();
+            let cells = p.start(ty, r)?;
+            let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
+            if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
+                self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
+            } else if start.as_ref().is_some_and(|s| *s != want) {
+                self.say(true, r, "", format!("its piece of {name} begins at {:?}, and at {want:?} in the system", start.as_ref().expect("it was there")));
+            } else {
+                pieces.push(piece);
+            }
+        }
+        // a program that does not say where its piece begins has the one that the system gives this device
+        let known = pieces.first().cloned();
+        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
+        let node = known.map(|p| self.node(Node::Known(p)));
+        let alone = self.ranks[r].is_alone(t);
+        self.ranks[r].views.begin(t, alone);
+        self.write(r, t, state, "", node);
+        Ok(())
+    }
+
+    /// The cells of `t` change, and `node` says to which ones. So do those of the first tensor of its memory, if it is known how `t` comes from that.
+    fn write(&mut self, r: usize, t: &Tensor, state: State, place: &str, node: Option<usize>) {
+        let rank = &mut self.ranks[r];
+        let path = rank.views.path(t).cloned();
+        let before = path.as_ref().and_then(|p| rank.nodes.get(&p.first.id).copied());
+        rank.write(t, state, place);
+        let Some(value) = node else { return };
+        rank.nodes.insert(t.id, value);
+        if let (Some(Path { first, views }), Some(into)) = (path, before)
+            && !views.is_empty()
+        {
+            let node = self.node(Node::Written { rank: r, into, views, value, out: first.clone() });
+            self.ranks[r].nodes.insert(first.id, node);
+        }
+    }
+
+    /// How a tensor can be computed. If it was written through another one, it is a view of the first tensor of its memory once more.
+    fn node_of(&mut self, r: usize, t: &Tensor) -> Option<usize> {
+        let rank = &self.ranks[r];
+        if rank.shared.contains_key(&t.memory) {
+            return None;
+        }
+        if let Some(node) = rank.nodes.get(&t.id) {
+            return Some(*node);
+        }
+        let Path { first, views } = rank.views.path(t)?.clone();
+        let mut node = *rank.nodes.get(&first.id)?;
+        for v in views {
+            let reads = Rc::new(HashMap::from([(v.of()?.id, node)]));
+            node = self.node(Node::Op { rank: r, call: v.call, outs: v.outs, which: v.which, reads });
+        }
+        self.ranks[r].nodes.insert(t.id, node);
+        Some(node)
+    }
+
+    fn op(&mut self, r: usize, call: &Call, out: &Arg) {
+        let rank = &mut self.ranks[r];
+        let made: Vec<Rc<Tensor>> = out.tensors().into_iter().map(|t| t.0.clone()).collect();
+        let memory = &rank.memory;
+        rank.views.made(call, &made, |t| memory.get(&t.memory).is_none_or(|all| all.iter().all(|id| *id == t.id)));
+        let of = call.args.first().and_then(|a| a.1.tensor()).and_then(|t| rank.states.get(&t.id)).cloned();
+        if let Some(State::Waiting(k)) = of
+            && let Some((_, op)) = call.op.split_once("::")
+            && (only_views(op) || only_shapes(op))
+        {
+            // nothing is read yet, and what will come has the shape from before
+            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(Lost::new(false, format!("{} before it is waited for", call.op), &call.place)) };
+            out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
+            return;
+        }
+        let operands: Vec<Rc<Tensor>> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
+        let reads: HashMap<usize, usize> = operands.iter().filter_map(|t| Some((t.id, self.node_of(r, t)?))).collect();
+        let rank = &self.ranks[r];
+        let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
+        let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
+        let step = |t: &Tensor| rank.step(t);
+        // the weights of an attention in one call are read by its product alone
+        let weighs = !call.op.ends_with("softmax") || rank.log.only_weighs(rank.at);
+        let computer = Computer { program: self.program, call, rank: rank.log.rank, get: &get, step: &step, weighs };
+        // whatever is no tensor is a number, or cells that another library has now
+        let read = outs.is_empty() && !matches!(out, Arg::None) || call.op.starts_with("torch::");
+        let read = read && operands.iter().any(|t| computer.cells(t).is_none());
+        let results = computer.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
+        self.read_numbers |= read;
+        if call.op.starts_with("torch::") {
+            for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
+                let e = Lost::new(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
+                self.ranks[r].shared.entry(t.memory).or_insert(e);
+            }
+            return;
+        }
+        let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
+        for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
+            for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
+                if s.moves.is_some() && s.sent.iter().chain(&s.targets).any(|x| x.memory == t.memory) {
+                    let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
+                    self.say(true, r, &call.place, text);
+                    break;
+                }
+            }
+        }
+        let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
+        let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
+        for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
+            let state: State = known.into();
+            let node = match &state {
+                State::Is(all) if let Some(p) = all.iter().find(|p| p.sums.is_empty() && p.shape() == t.shape) => Node::Known(p.clone()),
+                _ => Node::Op { rank: r, call: call_.clone(), outs: all.clone(), which, reads: reads.clone() },
+            };
+            // an operand that is not known makes this one unknown too
+            let node = (matches!(node, Node::Known(_)) || operands.iter().all(|t| reads.contains_key(&t.id))).then(|| self.node(node));
+            if written.iter().any(|w| w.id == t.id) {
+                self.write(r, t, state, &call.place, node);
+            } else {
+                let rank = &mut self.ranks[r];
+                rank.put(t, state);
+                node.and_then(|n| rank.nodes.insert(t.id, n));
+            }
+        }
+        let rank = &mut self.ranks[r];
+        for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {
+            rank.write(t, State::Lost(Lost::new(false, format!("{} writes to it", call.op), &call.place)), &call.place);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{follow, Answer};
+    use test_case::test_case;
+
+    const SYSTEM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip} f32
+  nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} f32 ^  after(chip:ld1)
+  return y
+";
+
+    const START: &str = "begin 0 c10d::_allgather_base_(output_tensor=%1:float32[8]&1, input_tensor=%0) group 0 [0,1] @ f.py:1\n";
+
+    const SEND: &str = "begin 7 c10d::send(tensors=[%0]) group 0 [0,1] @ f.py:0\n";
+
+    const END: &str = "waited 0\nresult %1\nfinished\n";
+
+    fn logs(rest: [String; 2]) -> Vec<(String, String)> {
+        let log = |(k, rest)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[4]&0 at [{}]\n{rest}", 4 * k));
+        rest.into_iter().enumerate().map(log).collect()
+    }
+
+    fn said(rest: [String; 2]) -> String {
+        told(SYSTEM, &logs(rest))
+    }
+
+    pub(super) fn told(system: &str, logs: &[(String, String)]) -> String {
+        match follow(&moonlet::System::parse("f", system).unwrap(), logs, &moonlet::ops::known()) {
+            Ok(Answer::Matches(notes)) => format!("matches{}", notes.join(" ")),
+            Ok(Answer::Different(f)) => format!("different: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
+            Ok(Answer::LooksEqual(f)) => format!("looks equal: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
+            Ok(Answer::Unclear(f)) => format!("unclear: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
+            Err(e) => format!("error: {e}"),
+        }
+    }
+
+    #[test_case([START, END].concat(), [START, END].concat() => "matches"; "all is right")]
+    #[test_case([SEND, START, END].concat(), [START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here"; "a message does not count for the group")]
+    #[test_case([START, END].concat(), START => "unclear: rank 1: did not finish: its log just ends"; "killed after it came")]
+    #[test_case([START, END].concat(), "" => "unclear: rank 0, f.py:1: waits in all_gather of x f32[4], and rank 1 did not come before its log ends; rank 1: did not finish: its log just ends"; "killed before it came")]
+    #[test_case([SEND, START, END].concat(), [&SEND.replace("send", "recv_"), START, END].concat() => "unclear: rank 0, f.py:0: send is not understood here; rank 1, f.py:0: recv_ is not understood here; rank 1, f.py:1: all_gather of something else than the system has: the result of the recv_ at f.py:0 is used before it is waited for"; "a message that comes")]
+    #[test_case([START, END].concat(), "waited 3\n" => "error: the log of rank 1 waits for work 3, which it did not begin"; "work that is not there")]
+    fn two_ranks(a: impl Into<String>, b: impl Into<String>) -> String {
+        said([a.into(), b.into()])
+    }
+
+    /// The first two ranks have the only token, each with half of its cells, and the others have none. The piece of the system is one of two.
+    #[test]
+    fn a_gather_of_padded_pieces() {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:1, h:4} f32 ^\n  chip:pd1: pad x axis=tok 1→2 → x.s : {tok:1▹2/node, h:4} f32 ^chip  after(chip:ld1)\n  chip:e1: silu x.s[tok/node, h/chip] → a : {tok:1▹2/node, h:4/chip} f32  after(chip:pd1)\n  nvswitch:ag1: all_gather a group=chip axis=h order=[0 1] → y : {tok:1▹2/node, h:4} f32 ^chip  after(chip:e1)\n  return y\n";
+        let log = |k: usize| {
+            let (n, h, group) = (1 - k / 2, k % 2 * 2, ["a [0,1]", "b [2,3]"][k / 2]);
+            (format!("{k}"), format!("moonlet log 1\nrank {k} of 4\ninput x %0:float32[1,4]&0 at [0,0]\naten::slice(self=%0, dim=0, start=0, end={n}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::slice(self=%1, dim=1, start={h}, end={}, step=1) -> %2:float32[{n},2]&0 @ f.py:1\naten::silu(self=%2) -> %3:float32[{n},2]&3 @ f.py:2\nbegin 0 c10d::allgather_(output_tensors=[[%4:float32[{n},2]&4, %5:float32[{n},2]&5]], input_tensors=[%3]) group {group} @ f.py:3\nwaited 0\naten::cat(tensors=[%4, %5], dim=1) -> %6:float32[{n},4]&6 @ f.py:4\nresult %6 @ f.py:4\nfinished\n", h + 2))
+        };
+        let said = told(system, &[0, 1, 2, 3].map(log));
+        assert!(said.starts_with("looks equal") && said.contains("gets another piece of a than in the system"), "{said}");
+    }
+
+    /// Rank 0 has 3 cells, and rank 1 has 2.
+    #[test_case("[3]", "[2]" => "unclear"; "a place for each size")]
+    #[test_case("[3]", "[3]" => "different"; "places of one size")]
+    fn a_gather_of_several_sizes(a: &str, b: &str) -> String {
+        let system = SYSTEM.replace("tok:8/chip", "tok:5▹6/chip").replace("tok:8}", "tok:5▹6}").replace("load x ← ext → x : {tok:5▹6/chip} f32", "load x ← ext → x : {tok:5} f32 ^\n  chip:pd1: pad x axis=tok 5→6 → x.s : {tok:5▹6/chip} f32  after(chip:ld1)").replace("all_gather x ", "all_gather x.s ").replace("^  after(chip:ld1)", "^  after(chip:pd1)");
+        let log = |k: usize| {
+            let (start, end, n) = (3 * k, if k == 0 { 3 } else { 5 }, 3 - k);
+            (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[5]&0 at [0]\naten::slice(self=%0, dim=0, start={start}, end={end}, step=1) -> %1:float32[{n}]&0 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[%2:float32{a}&2, %3:float32{b}&3]], input_tensors=[%1]) group 0 [0,1] @ f.py:2\nwaited 0\naten::cat(tensors=[%2, %3], dim=0) -> %4:float32[5]&4 @ f.py:3\nresult %4 @ f.py:4\nfinished\n"))
+        };
+        told(&system, &[log(0), log(1)]).split(':').next().unwrap().to_string()
+    }
+
+    #[test]
+    fn logs_that_do_not_belong_together() {
+        let system = moonlet::System::parse("f", SYSTEM).unwrap();
+        let mut two = logs([END.into(), END.into()]);
+        two.iter_mut().for_each(|l| l.1 = l.1.replace("%1", "%0"));
+        let error = |logs: &[(String, String)]| follow(&system, logs, &moonlet::ops::known()).unwrap_err().to_string();
+        assert_eq!(error(&two[..1]), "the system has 2 devices, and there are logs of 1 ranks");
+        two[1] = two[0].clone();
+        assert_eq!(error(&two), "there must be one log for each of the ranks 0 … 1, all from one run");
+    }
+
+    /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
+    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. If they are in the order of the system, axes=[\"h\", \"k\"] says it, or [h, k] after the name in the names= of Log"; "not said")]
+    #[test_case(" axes h,k" => "matches"; "in the order of the system")]
+    #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
+    fn a_square(axes: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32  after(chip:ld1)\n  return y\n";
+        told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
+    }
+
+    /// The system loads `x` and `w`, which have the same shape.
+    #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
+    #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the log gives the name x to two tensors; rank 0: the log does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
+    #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the log gives two names to one tensor: x and w"; "one tensor with two names")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the system does not load, and the system loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the system does not load, and the system loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
+    fn names_and_tensors(a: &str, b: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  chip:ld2: load w ← ext → w : {h:4} f32\n  chip:e1: silu w[h] → y : {h:4} f32  after(chip:ld2)\n  return y\n";
+        told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])
+    }
+}

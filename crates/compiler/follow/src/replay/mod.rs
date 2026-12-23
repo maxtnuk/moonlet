@@ -11,17 +11,21 @@
 //!
 //! If a cell differs by more than rounding explains, no other way to write the formula makes the run right. If none does, the results look equal, and
 //! that proves nothing: an eps can be too small for these inputs, or a bound too large.
+//!
+//! [`computed`] does one operation.
 
-use crate::arith::{best, highest, both, differ, largest, lines, most, product, softmax, summed, taken, Budget};
-use crate::compute::{elem, is_whole, Computer, Lost, Step};
-use crate::filled::{needed, Filled, Size};
-use crate::ir::{Moves, Program};
-use crate::log::{Arg, Call, Tensor};
-use crate::made::{rounded, rounding, Cell, Cells};
-use crate::piece::Piece;
-use crate::views::View;
+pub(crate) mod computed;
+
 use std::collections::HashMap;
 use std::rc::Rc;
+use crate::cells::{Cell, Cells, rounding};
+use crate::cells::arith::{Budget, differ, most};
+use crate::cells::number::{elem, is_whole};
+use crate::log::{Arg, Call, Tensor};
+use crate::log::views::View;
+use crate::piece::Piece;
+use crate::system::{Moves, Program};
+use crate::system::filled::{Filled, Size, needed};
 
 /// So many products and cells are computed for an answer. The layers of a real model are far more, and stay `unclear`.
 const STEPS: usize = 1 << 24;
@@ -78,38 +82,42 @@ const NUMBERS: [&str; 7] = ["other", "value", "fill_value", "min", "max", "scale
 /// With more numbers than these in its text nothing is said of a run that also loads one.
 const TRIED: usize = 16;
 
-/// Whether an input is compared with something. It can be a mask, which has only a few numbers, and `x ⊙ m` is `where(m > 0, x, 0)` only for these.
-fn compares(program: &Program, nodes: &[Node], node: &Node) -> bool {
-    let Node::Op { call, outs, reads, .. } = node else { return false };
-    let input = |k: &usize| matches!(&nodes[*k], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
-    let op = call.op.rsplit("::").next().unwrap_or_default();
-    outs[0].dtype == "bool" && !matches!(op, "bitwise_not" | "logical_not") && reads.values().any(input)
+impl Node {
+    /// Whether an input is compared with something. It can be a mask, which has only a few numbers, and `x ⊙ m` is `where(m > 0, x, 0)` only for these.
+    fn compares(&self, program: &Program, nodes: &[Node]) -> bool {
+        let Node::Op { call, outs, reads, .. } = self else { return false };
+        let input = |k: &usize| matches!(&nodes[*k], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
+        let op = call.op.rsplit("::").next().unwrap_or_default();
+        outs[0].dtype == "bool" && !matches!(op, "bitwise_not" | "logical_not") && reads.values().any(input)
+    }
 }
 
-/// What an input without axes can be if the program also has it in its text, once for each number there. `None` if these are too many, or if it does
-/// not read the input at all.
-fn texts(program: &Program, nodes: &[Node], from: usize) -> Option<Vec<f64>> {
-    if !program.has_numbers {
-        return Some(vec![]);
-    }
-    let all = needed(from, |k| nodes[k].reads());
-    let alone: Vec<usize> = program.loads.values().flatten().filter(|(_, ty)| ty.axes.is_empty()).map(|l| l.0).collect();
-    if !alone.iter().all(|id| all.iter().any(|k| matches!(&nodes[*k], Node::Known(p) if needed(p.of, |e| program.whole.all()[e].reads.clone()).contains(id)))) {
-        return None;
-    }
-    let mut found: Vec<f64> = vec![];
-    for k in &all {
-        let Node::Op { call, .. } = &nodes[*k] else { continue };
-        for (_, a) in call.args.iter().filter(|(n, _)| NUMBERS.contains(&n.as_str())) {
-            if let Arg::Number(n) = a {
-                let n = n.abs();
-                found.extend([n, 1.0 / n].into_iter().filter(|n| n.is_finite() && *n > 0.0));
+impl Program {
+    /// What an input without axes can be if the program also has it in its text, once for each number there. `None` if these are too many, or if it does
+    /// not read the input at all.
+    fn texts(&self, nodes: &[Node], from: usize) -> Option<Vec<f64>> {
+        if !self.has_numbers {
+            return Some(vec![]);
+        }
+        let all = needed(from, |k| nodes[k].reads());
+        let alone: Vec<usize> = self.loads.values().flatten().filter(|(_, ty)| ty.axes.is_empty()).map(|l| l.0).collect();
+        if !alone.iter().all(|id| all.iter().any(|k| matches!(&nodes[*k], Node::Known(p) if needed(p.of, |e| self.whole.all()[e].reads.clone()).contains(id)))) {
+            return None;
+        }
+        let mut found: Vec<f64> = vec![];
+        for k in &all {
+            let Node::Op { call, .. } = &nodes[*k] else { continue };
+            for (_, a) in call.args.iter().filter(|(n, _)| NUMBERS.contains(&n.as_str())) {
+                if let Arg::Number(n) = a {
+                    let n = n.abs();
+                    found.extend([n, 1.0 / n].into_iter().filter(|n| n.is_finite() && *n > 0.0));
+                }
             }
         }
+        found.sort_by(f64::total_cmp);
+        found.dedup();
+        (found.len() <= TRIED).then_some(found)
     }
-    found.sort_by(f64::total_cmp);
-    found.dedup();
-    (found.len() <= TRIED).then_some(found)
 }
 
 /// What the cells of a result say.
@@ -128,37 +136,39 @@ const HIDDEN: f64 = 1e-3;
 /// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
 const ROUNDS: usize = 8;
 
-/// The cells of each result, next to those of the system.
-pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
-    let budget = Budget::new(STEPS);
-    let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
-    let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
-    let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| compares(program, nodes, &nodes[*n]))).collect();
-    let mut other: Vec<Option<String>> = vec![None; open.len()];
-    // with which sizes the cells are equal
-    let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
-    for (size, round) in sets() {
-        let mut all = replay((size, round), None);
-        for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
-            if other[k].is_none() {
-                match all.verdict(o) {
-                    Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
-                    Verdict::Equal => equal[k].push(size),
-                    Verdict::Unknown => {}
+impl Replay<'_> {
+    /// The cells of each result, next to those of the system.
+    pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
+        let budget = Budget::new(STEPS);
+        let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
+        let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
+        let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| nodes[*n].compares(program, nodes))).collect();
+        let mut other: Vec<Option<String>> = vec![None; open.len()];
+        // with which sizes the cells are equal
+        let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
+        for (size, round) in sets() {
+            let mut all = replay((size, round), None);
+            for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
+                if other[k].is_none() {
+                    match all.verdict(o) {
+                        Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
+                        Verdict::Equal => equal[k].push(size),
+                        Verdict::Unknown => {}
+                    }
                 }
             }
         }
+        open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
+            let Some(text) = other else {
+                return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
+            };
+            let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
+            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
+        }).collect()
     }
-    open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
-        let Some(text) = other else {
-            return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
-        };
-        let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
-        if texts(program, nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
-    }).collect()
 }
 
-struct Replay<'a> {
+pub(crate) struct Replay<'a> {
     program: &'a Program,
     nodes: &'a [Node],
     budget: &'a Budget,
@@ -221,9 +231,9 @@ impl Replay<'_> {
                     _ => return None,
                 };
                 let (first, rest) = all.split_first()?;
-                let sum = rest.iter().try_fold(first.clone(), |x, y| both(op, digit, &first.shape, &x, y, self.budget))?;
+                let sum = rest.iter().try_fold(first.clone(), |x, y| x.both_within(op, digit, &first.shape, y, self.budget))?;
                 let n = Cells::of(vec![], vec![(all.len() as f64, 0.0)]);
-                (if how == "avg" { both("div", digit, &first.shape, &sum, &n, self.budget)? } else { sum }).reshaped(&out.shape)
+                (if how == "avg" { sum.both_within("div", digit, &first.shape, &n, self.budget)? } else { sum }).reshaped(&out.shape)
             }
             Node::Gathered { parts, out } => {
                 let all = parts.iter().map(read).collect::<Option<Vec<_>>>()?;
@@ -246,204 +256,6 @@ impl Replay<'_> {
             }
         }
     }
-
-    /// One result of an operation. `read` has the cells of its operands.
-    fn op(&self, rank: usize, call: &Call, outs: &[Rc<Tensor>], which: usize, read: &dyn Fn(&Tensor) -> Option<Cells>) -> Option<Cells> {
-        let out = &outs[which];
-        self.budget.take(out.shape.iter().product())?;
-        let step = |t: &Tensor| Some(Step::Made(read(t)?));
-        let get = |_: &Tensor| Err(Lost { why: String::new(), place: String::new(), sure: false, told: false, way: false, back: None });
-        let computer = Computer { program: self.program, call, rank, get: &get, step: &step, weighs: false };
-        let made = computed(&computer, outs, which, self.budget).or_else(|| computer.made(out)).or_else(|| {
-            let Some(Step::Constant(n)) = computer.constant(out) else { return None };
-            Cells::new(&out.shape, |_| (n, rounded(n, rounding(elem(&out.dtype)).unwrap_or(0.0))))
-        })?;
-        (made.shape == out.shape && made.is_known(is_whole(elem(&out.dtype)))).then_some(made)
-    }
-}
-
-/// What `made.rs` does not know, because it is not done with numbers that have no input in them.
-fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) -> Option<Cells> {
-    let (out, op) = (&outs[which], c.op().trim_end_matches('_'));
-    let (shape, digit) = (&out.shape[..], rounding(elem(&out.dtype))?);
-    let arg = |a: &str| c.call.arg(a);
-    let read = |a: &str| c.cells(arg(a).tensor()?);
-    let operand = |a: &str| if let Arg::Number(n) = arg(a) { Some(Cells::text(*n, digit)) } else { read(a) };
-    let one = |n: f64| Cells::text(n, digit);
-    let place = |d: &Arg, x: &Cells| Some(d.whole()?.rem_euclid(x.shape.len().max(1) as i64) as usize);
-    let dim = |x: &Cells| place(arg("dim"), x);
-    // several, or all of them if there is none
-    let dims = |x: &Cells| match arg("dim") {
-        Arg::List(all) if !all.is_empty() => all.iter().map(|d| place(d, x)).collect::<Option<Vec<_>>>(),
-        Arg::List(_) | Arg::None => Some((0..x.shape.len()).collect()),
-        d => Some(vec![place(d, x)?]),
-    };
-    let over = |x: Cells, f: &dyn Fn(&[Cell]) -> Option<Cell>| {
-        let all = dims(&x)?;
-        all.into_iter().try_fold(x, |x, d| lines(&x, d, budget, |l| Some(vec![f(l)?])))?.reshaped(shape)
-    };
-    let mm = |x: &str, y: &str, [a, b, o]: [&[usize]; 3]| product((&read(x)?, a), (&read(y)?, b), o, digit, budget);
-    match op {
-        "mm" => mm("self", "mat2", [&[0, 2], &[2, 1], &[0, 1]]),
-        "bmm" => mm("self", "mat2", [&[3, 0, 2], &[3, 2, 1], &[3, 0, 1]]),
-        "mv" => mm("self", "vec", [&[0, 2], &[2], &[0]]),
-        "dot" => mm("self", "tensor", [&[2], &[2], &[]]),
-        "addmm" if [arg("alpha"), arg("beta")] == [&Arg::Number(1.0); 2] => both("add", digit, shape, &read("self")?, &mm("mat1", "mat2", [&[0, 2], &[2, 1], &[0, 1]])?, budget),
-        "add" | "sub" if let Arg::Number(n) = arg("alpha") && *n != 1.0 => {
-            let y = operand("other")?;
-            both(op, digit, shape, &read("self")?, &both("mul", digit, &y.shape, &y, &one(*n), budget)?, budget)
-        }
-        "flip" => {
-            let x = read("self")?;
-            let Arg::List(all) = arg("dims") else { return None };
-            all.iter().map(|d| place(d, &x)).collect::<Option<Vec<_>>>()?.into_iter().try_fold(x, |x, d| lines(&x, d, budget, |l| Some(l.iter().rev().copied().collect())))
-        }
-        "softmax" | "_softmax" | "_safe_softmax" => {
-            let x = read("self")?;
-            lines(&x, dim(&x)?, budget, |l| Some(softmax(l, digit)))
-        }
-        "sum" => over(read("self")?, &|l| Some(summed(l, digit))),
-        "mean" => over(read("self")?, &|l| crate::arith::cell("div", digit, summed(l, digit), (l.len() as f64, 0.0))),
-        "amax" => over(read("self")?, &largest),
-        "amin" => over(both("mul", 0.0, &read("self")?.shape, &read("self")?, &one(-1.0), budget)?, &largest).and_then(|x| both("mul", 0.0, shape, &x, &one(-1.0), budget)),
-        "max" if outs.len() == 1 && *arg("other") == Arg::None => over(read("self")?, &largest),
-        "max" if outs.len() == 2 => {
-            let x = read("self")?;
-            if which == 0 { over(x, &largest) } else { lines(&x, dim(&x)?, budget, |l| best(l, 1))?.reshaped(shape) }
-        }
-        "argmax" | "argmin" => {
-            let mut x = read("self")?;
-            if op == "argmin" {
-                x = both("mul", 0.0, &x.shape, &x, &one(-1.0), budget)?;
-            }
-            // without a dimension the cells are counted in one line
-            let (x, d) = if *arg("dim") == Arg::None { (x.reshaped(&[x.cells.len()])?, 0) } else { let d = dim(&x)?; (x, d) };
-            lines(&x, d, budget, |l| best(l, 1))?.reshaped(shape)
-        }
-        "linalg_vector_norm" | "norm" => {
-            let (x, order) = (read("self")?, arg(if op == "norm" { "p" } else { "ord" }));
-            match order {
-                Arg::Number(2.0) => {
-                    let sum = over(both("mul", digit, &x.shape, &x, &x, budget)?, &|l| Some(summed(l, digit)))?;
-                    both("sqrt", digit, shape, &sum, &one(0.0), budget)
-                }
-                Arg::Number(1.0) => over(both("abs", digit, &x.shape, &x, &one(0.0), budget)?, &|l| Some(summed(l, digit))),
-                Arg::Number(f64::INFINITY) => over(both("abs", digit, &x.shape, &x, &one(0.0), budget)?, &largest),
-                _ => None,
-            }
-        }
-        // the gradient of an entry: 0 for all others
-        "select_backward" => {
-            let (x, d) = (read("grad_output")?, arg("dim").whole()?.rem_euclid(shape.len().max(1) as i64) as usize);
-            let at = arg("index").whole()?.rem_euclid(*shape.get(d)? as i64) as usize;
-            budget.take(shape.iter().product())?;
-            Cells::new(shape, |mut i| if i.remove(d) == at { x.at(&i) } else { (0.0, 0.0) })
-        }
-        "topk" if [arg("largest"), arg("sorted")] == [&Arg::Bool(true); 2] => {
-            let (x, k) = (read("self")?, arg("k").whole()? as usize);
-            lines(&x, dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
-        }
-        "silu" | "sqrt" | "abs" | "log" => both(op, digit, shape, &read("self")?, &one(0.0), budget),
-        "rsqrt" => both("div", digit, shape, &one(1.0), &both("sqrt", digit, shape, &read("self")?, &one(0.0), budget)?, budget),
-        "square" => both("mul", digit, shape, &read("self")?, &read("self")?, budget),
-        "maximum" | "minimum" => both(op, digit, shape, &read("self")?, &read("other")?, budget),
-        "relu" => both("maximum", digit, shape, &read("self")?, &one(0.0), budget),
-        "clamp" | "clamp_min" | "clamp_max" => {
-            let mut x = read("self")?;
-            for (a, op) in [("min", "maximum"), ("max", "minimum")] {
-                if *arg(a) != Arg::None {
-                    x = both(op, digit, shape, &x, &operand(a)?, budget)?;
-                }
-            }
-            Some(x)
-        }
-        "lt" | "le" | "gt" | "ge" => {
-            let (x, y) = (read("self")?, operand("other")?);
-            let top = most(&x.cells).max(most(&y.cells));
-            Cells::new(shape, |i| {
-                let (a, b) = (x.at(&i), y.at(&i));
-                // two numbers that are close can be the same in the run, or the other one larger
-                let open = a.1 + b.1 > 0.0 && !differ(a, b, top);
-                let holds = match op {
-                    "lt" => a.0 < b.0,
-                    "le" => a.0 <= b.0,
-                    "gt" => a.0 > b.0,
-                    _ => a.0 >= b.0,
-                };
-                (if open { f64::NAN } else { f64::from(holds) }, 0.0)
-            })
-        }
-        "bitwise_or" | "logical_or" if out.dtype == "bool" => both("maximum", 0.0, shape, &read("self")?, &read("other")?, budget),
-        "bitwise_and" | "logical_and" if out.dtype == "bool" => both("mul", 0.0, shape, &read("self")?, &read("other")?, budget),
-        "copy" if arg("self").tensor()?.dtype == arg("src").tensor()?.dtype => {
-            let x = read("src")?;
-            Cells::new(shape, |i| x.at(&i))
-        }
-        "constant_pad_nd" => {
-            let (x, Arg::List(pads), Arg::Number(value)) = (read("self")?, arg("pad"), arg("value")) else { return None };
-            // before and after, the last dimension first
-            let mut before = vec![0; shape.len()];
-            for (d, k) in pads.iter().step_by(2).enumerate() {
-                before[shape.len().checked_sub(d + 1)?] = k.whole()?;
-            }
-            let there = |i: &[usize]| i.iter().zip(&before).zip(&x.shape).map(|((i, b), n)| usize::try_from(*i as i64 - b).ok().filter(|k| k < n)).collect::<Option<Vec<_>>>();
-            Cells::new(shape, |i| there(&i).map_or((*value, rounded(*value, digit)), |i| x.at(&i)))
-        }
-        "embedding" => taken(&read("weight")?, 0, &read("indices")?, budget),
-        "index_select" => taken(&read("self")?, dim(&read("self")?)?, &read("index")?, budget),
-        "index" => {
-            let Arg::List(all) = arg("indices") else { return None };
-            let given: Vec<usize> = (0..all.len()).filter(|k| all[*k] != Arg::None).collect();
-            let [k] = given[..] else { return None };
-            // a mask says which cells, and not where they are
-            let at = all[k].tensor().filter(|t| is_whole(elem(&t.dtype)))?;
-            taken(&read("self")?, k, &c.cells(at)?, budget)
-        }
-        "split" | "split_with_sizes" | "unbind" | "narrow" => {
-            let x = read("self")?;
-            let d = dim(&x)?;
-            let long = |t: &Tensor| if op == "unbind" { 1 } else { t.shape[d] };
-            let start = if op == "narrow" { arg("start").whole()?.rem_euclid(x.shape[d] as i64) as usize } else { outs[..which].iter().map(|t| long(t)).sum() };
-            let end = start + long(out);
-            lines(&x, d, budget, |l| Some(l.get(start..end)?.to_vec()))?.reshaped(shape)
-        }
-        _ if op.starts_with("_scaled_dot_product_") && !op.ends_with("backward") && which == 0 => attention(c, digit, budget),
-        _ => None,
-    }
-}
-
-/// `softmax(q @ k.T · scale) @ v`.
-fn attention(c: &Computer, digit: f64, budget: &Budget) -> Option<Cells> {
-    let read = |a: &str| c.cells(c.call.arg(a).tensor()?);
-    let (q, k, v) = (read("query")?, read("key")?, read("value")?);
-    let n = q.shape.len();
-    if n < 2 || k.shape.len() != n || v.shape.len() != n || !matches!(c.call.arg("dropout_p"), Arg::None | Arg::Number(0.0)) {
-        return None;
-    }
-    let scale = match c.call.arg("scale") {
-        Arg::Number(s) => *s,
-        Arg::None => (*q.shape.last()? as f64).powf(-0.5),
-        _ => return None,
-    };
-    // of the last two dimensions: n, n + 1 are the tokens of the query and of the key, and n + 2 what is summed over
-    let labels = |a: usize, b: usize| (0..n - 2).chain([a, b]).collect::<Vec<_>>();
-    let scores = product((&q, &labels(n, n + 2)), (&k, &labels(n + 1, n + 2)), &labels(n, n + 1), digit, budget)?;
-    let shape = scores.shape.clone();
-    let mut scores = both("mul", digit, &shape, &scores, &Cells::text(scale, digit), budget)?;
-    let hidden = match (c.call.arg("attn_mask"), c.call.arg("is_causal")) {
-        (Arg::None, Arg::Bool(true)) => Some(c.causal(&shape)?),
-        (Arg::None, _) => None,
-        (Arg::Tensor { tensor, .. }, _) if tensor.dtype == "bool" => Some(c.attention_mask("attn_mask")?),
-        _ => {
-            scores = both("add", digit, &shape, &scores, &read("attn_mask")?, budget)?;
-            None
-        }
-    };
-    if let Some(h) = hidden {
-        scores = Cells::new(&shape, |i| if h.at(&i).0 != 0.0 { (f64::NEG_INFINITY, 0.0) } else { scores.at(&i) })?;
-    }
-    let p = lines(&scores, n - 1, budget, |l| Some(softmax(l, digit)))?;
-    product((&p, &labels(n, n + 1)), (&v, &labels(n + 1, n + 2)), &labels(n, n + 2), digit, budget)
 }
 
 #[cfg(test)]
@@ -478,7 +290,9 @@ mod tests {
 
     /// The log just ends.
     const KILLED: &str = "killed";
+
     const X: &str = "input x %0:T[6]&0 at [0]";
+
     const END: &str = "result %9 @ f.py:9";
 
     /// One device that computes `y` from `x`, and the lines of the run between the input and the result.
@@ -669,6 +483,7 @@ mod tests {
     /// The program of the system: a sum over the ranks, and what follows.
     const SUM: &str = "  chip:ld1: load x ← ext → x : {t:6/chip} ELEM\n  chip:e1: sum x[t/chip] over=t → s.p : {} ELEM +chip  after(chip:ld1)
   nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {} ELEM ^  after(chip:e1)\n  chip:e2: silu s[] → y : {} ELEM ^  after(nvswitch:ar1)\n  return y\n";
+
     const PIECE: &str = "input x %0:T[3]&0 at [START]";
 
     #[test_case(&["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:T[]&3", "silu(self=%3) -> %9:T[]&9"], "sum" => "different"; "silu before the sum")]

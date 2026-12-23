@@ -13,237 +13,14 @@
 //! A factor of an operand is one of the product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`, and the same for `matmul`. So both the values of the system
 //! and those of a run are written with the numbers taken out, and it does not matter where a program has them.
 
-use crate::compute::{is_whole, Lost};
-use crate::ir::{Moves, Program};
-use crate::number::{compared, Compared};
+use moonlet_same::Id;
+use crate::cells::number::{Compared, elem, is_whole};
+use crate::compute::{Computer, Known, Lost, Step};
+use crate::log::{Arg, Tensor};
+use crate::log::views::VIEWS;
 use crate::piece::Piece;
-use crate::point::is_read;
-use moonlet_same::{Expr, Id};
-use std::collections::HashMap;
-
-/// `x · by + plus`, and how it was computed.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Linear {
-    pub(crate) by: f64,
-    pub(crate) plus: f64,
-    /// The largest that these were on the way. If they are much smaller now, the last digits of x are lost: `x + 1e6 - 1e6`.
-    most: (f64, f64),
-    /// How many steps rounded.
-    rounds: usize,
-    /// A step went where numbers end, such as `x * 1e-40 * 1e40`.
-    wild: bool,
-    /// A size that some cells of x have for sure, or all are less: that of its bound. Digits that are small next to it are not missed.
-    size: f64,
-}
-
-impl Linear {
-    pub(crate) const X: Linear = Linear { by: 1.0, plus: 0.0, most: (1.0, 0.0), rounds: 0, wild: false, size: 0.0 };
-
-    pub(crate) fn scaled(self, n: f64) -> Linear {
-        let exact = n.abs().log2().fract() == 0.0;
-        Linear { by: self.by * n, plus: self.plus * n, most: (self.most.0 * n.abs(), self.most.1 * n.abs()), rounds: self.rounds + usize::from(!exact), ..self }.checked()
-    }
-
-    pub(crate) fn offset(self, n: f64) -> Linear {
-        self.and(Linear { by: 0.0, plus: n, most: (0.0, n.abs()), ..Linear::X })
-    }
-
-    /// The sum of both, for the same x.
-    pub(crate) fn and(self, other: Linear) -> Linear {
-        let (by, plus) = (self.by + other.by, self.plus + other.plus);
-        let most = (self.most.0.max(other.most.0).max(by.abs()), self.most.1.max(other.most.1).max(plus.abs()));
-        Linear { by, plus, most, rounds: self.rounds + other.rounds + 1, wild: self.wild || other.wild, size: self.size.max(other.size) }.checked()
-    }
-
-    /// The product of both, if nothing is added in either.
-    pub(crate) fn times(self, other: Linear) -> Linear {
-        Linear { by: self.by * other.by, plus: 0.0, most: (self.most.0 * other.most.0, 0.0), rounds: self.rounds + other.rounds, wild: self.wild || other.wild, size: 0.0 }.checked()
-    }
-
-    /// What `other` has to be multiplied by for this, if nothing is added in either.
-    pub(crate) fn over(self, other: Linear) -> Linear {
-        self.times(Linear { wild: other.wild, rounds: other.rounds, ..Linear::X.scaled(1.0 / other.by) })
-    }
-
-    /// The f with f(own) = this, for the same x. None if nothing of x is left in `own`.
-    pub(crate) fn after(self, own: Linear) -> Option<Linear> {
-        if own == Linear::X {
-            return Some(self);
-        }
-        if own.by == 0.0 || self.by == 0.0 {
-            return None;
-        }
-        let by = self.over(own);
-        let most = self.most.1.max((by.by * own.plus).abs());
-        Some(Linear { plus: rest(self.plus, by.by * own.plus), most: (by.most.0, most), ..by })
-    }
-
-    /// This of `x · a + b`.
-    pub(crate) fn of_line(self, inner: Linear) -> Linear {
-        if inner == Linear::X {
-            return self;
-        }
-        let most = (self.most.0 * inner.most.1).max(self.most.1);
-        Linear { plus: self.by * inner.plus + self.plus, most: (self.most.0 * inner.most.0, most), ..self.times(inner) }
-    }
-
-    /// The x for which this is `n`.
-    pub(crate) fn back(&self, n: f64) -> f64 {
-        rest(n, self.plus) / self.by
-    }
-
-    /// For `sqrt(x · by)` the factor of `sqrt(x)`.
-    pub(crate) fn root(self) -> Linear {
-        let by = self.by.sqrt();
-        Linear { by, most: (self.most.0.sqrt(), 0.0), rounds: self.rounds + usize::from(by.log2().fract() != 0.0), ..self }
-    }
-
-    /// The same for an x that has a bound of this size.
-    pub(crate) fn next_to(self, bound: f64) -> Linear {
-        Linear { size: bound.abs(), ..self }
-    }
-
-    /// Whether this can be taken out of a product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`.
-    pub(crate) fn is_factor(&self) -> bool {
-        self.plus == 0.0 && self.by != 0.0
-    }
-
-    fn of(&self, name: &str) -> String {
-        match self.plus {
-            0.0 => format!("{name} · {:?}", self.by),
-            n => format!("{name} · {:?} {} {:?}", self.by, if n < 0.0 { "-" } else { "+" }, n.abs()),
-        }
-    }
-
-    fn checked(self) -> Linear {
-        Linear { wild: self.wild || !self.by.is_finite() || !self.plus.is_finite() || !(1e-9..1e9).contains(&self.by.abs()), ..self }
-    }
-
-    /// Whether the result is that of one line, but for a few of the last digits.
-    fn is_exact(&self, elem: &str) -> bool {
-        // a smaller type loses more with every step
-        let steps = matches!(elem, "f32" | "f64" | "i64" | "i32") || self.rounds <= 1;
-        steps && !self.wild && self.most.0 <= 4.0 * self.by.abs() && self.most.1 <= 4.0 * self.plus.abs().max(self.by.abs() * self.size)
-    }
-
-    /// Whether cells of this type can tell the two apart.
-    pub(crate) fn compared(&self, elem: &str, other: &Linear) -> Compared {
-        // how much two numbers differ is seen next to the largest that was there
-        let number = |a: f64, b: f64, most: f64| match compared(elem, a, b) {
-            Compared::Different if compared(elem, most + (a - b), most) != Compared::Different => Compared::Near,
-            c => c,
-        };
-        let by = number(self.by, other.by, self.most.0.max(other.most.0));
-        let plus = number(self.plus, other.plus, self.most.1.max(other.most.1));
-        match (by, plus) {
-            (Compared::Different, _) | (_, Compared::Different) => Compared::Different,
-            (Compared::Same, Compared::Same) if self.is_exact(elem) && other.is_exact(elem) => Compared::Same,
-            _ => Compared::Near,
-        }
-    }
-}
-
-/// a − b, and 0 if only the last digits are left. Of infinity they never are.
-fn rest(a: f64, b: f64) -> f64 {
-    if (a - b).is_finite() && (a - b).abs() <= 4.0 * f64::EPSILON * a.abs().max(b.abs()) { 0.0 } else { a - b }
-}
-
-/// Whether a number can be taken out of an operation in this type without another result. In `f16` a product can be too large without it.
-pub(crate) fn moves(elem: &str) -> bool {
-    matches!(elem, "f32" | "f64" | "bf16")
-}
-
-/// How many operands of an operation can each have a factor that is then one of the result.
-fn factors(op: &str) -> usize {
-    match op {
-        "mul" | "matmul" | "div" => 2,
-        "rename" | "flatten" | "unflatten" | "select" | "rotate_half" | "lookup" | "sum" => 1,
-        _ => 0,
-    }
-}
-
-/// An expression without the factors of its operands: the operation, which result, its attributes, the type, and what the operands start at.
-type Product<'a> = (&'a str, usize, &'a [String], &'a str, Vec<Id>);
-
-/// What every expression of a system is, but for numbers.
-pub(crate) struct Chains {
-    /// The value at the start, and the numbers since. `(x · 2) ⊙ w` starts at `x ⊙ w`, or if the system does not have that, at the first
-    /// expression that is the same with another number.
-    from: Vec<(Id, Linear)>,
-    /// For each start, what begins there.
-    with: HashMap<Id, Vec<Id>>,
-    /// The same for two expressions that are equal without any number in them, with the names of axes left out: `(x · 2) ⊙ w` and `(x ⊙ w) · 2`.
-    bare: Vec<usize>,
-}
-
-impl Chains {
-    pub(crate) fn of(all: &[Expr]) -> Chains {
-        let mut chains = Chains { from: vec![], with: HashMap::new(), bare: vec![] };
-        let mut products: HashMap<Product, (Id, Linear)> = HashMap::new();
-        let mut known: HashMap<(String, usize, Vec<usize>), usize> = HashMap::new();
-        for (id, e) in all.iter().enumerate() {
-            let number = || e.attrs.first().and_then(|a| a.strip_prefix("by=")?.parse::<f64>().ok());
-            let from = |k: usize| chains.from[e.reads[k]];
-            chains.from.push(match (e.op.as_str(), number()) {
-                ("scale", Some(n)) => (from(0).0, from(0).1.scaled(n)),
-                ("offset", Some(n)) => (from(0).0, from(0).1.offset(n)),
-                ("add", _) if from(0).0 == from(1).0 => (from(0).0, from(0).1.and(from(1).1)),
-                ("sub", _) if from(0).0 == from(1).0 => (from(0).0, from(0).1.and(from(1).1.scaled(-1.0))),
-                (op, _) if moves(&e.elem) && (0..factors(op)).all(|k| from(k).1.is_factor()) && factors(op) > 0 => {
-                    let mut starts: Vec<Id> = (0..e.reads.len()).map(|k| if k < factors(op) { from(k).0 } else { e.reads[k] }).collect();
-                    if op != "div" && factors(op) == 2 {
-                        starts.sort_unstable();
-                    }
-                    let all = match (op, factors(op)) {
-                        ("div", _) => from(0).1.over(from(1).1),
-                        (_, 1) => from(0).1,
-                        _ => from(0).1.times(from(1).1),
-                    };
-                    let (first, own) = *products.entry((op, e.result, &e.attrs, &e.elem, starts)).or_insert((id, all));
-                    // in a small type it is seen where a number rounded
-                    let exact = e.elem != "bf16" || all.rounds + own.rounds == 0;
-                    (first, if exact && all.compared(&e.elem, &own) == Compared::Same { Linear::X } else { all.over(own) })
-                }
-                _ => (id, Linear::X),
-            });
-            chains.with.entry(chains.from[id].0).or_default().push(id);
-            let mut reads: Vec<usize> = e.reads.iter().map(|r| chains.bare[*r]).collect();
-            chains.bare.push(if matches!(e.op.as_str(), "scale" | "offset" | "rename" | "flatten" | "unflatten") {
-                reads[0]
-            } else {
-                reads.sort_unstable();
-                // a − b is a + b · −1. Inputs have no reads, and are each their own
-                let op = if e.op == "sub" { "add".into() } else if reads.is_empty() { format!("{} {id}", e.op) } else { e.op.clone() };
-                *known.entry((op, e.result, reads)).or_insert(id)
-            });
-        }
-        chains
-    }
-
-    pub(crate) fn from(&self, id: Id) -> (Id, Linear) {
-        self.from[id]
-    }
-
-    /// Whether these are the same but for numbers.
-    pub(crate) fn alike(&self, a: Id, b: Id) -> bool {
-        self.bare[a] == self.bare[b]
-    }
-
-    /// Whether these are read alike, in any order.
-    pub(crate) fn read_alike(&self, a: &[Id], b: &[Id]) -> bool {
-        let sorted = |ids: &[Id]| {
-            let mut all: Vec<usize> = ids.iter().map(|i| self.bare[*i]).collect();
-            all.sort_unstable();
-            all
-        };
-        sorted(a) == sorted(b)
-    }
-
-    /// All expressions that are this value with other numbers.
-    pub(crate) fn with(&self, id: Id) -> impl Iterator<Item = (Id, Linear)> + '_ {
-        self.with.get(&id).into_iter().flatten().map(|k| (*k, self.from[*k].1))
-    }
-}
+use crate::system::Program;
+use crate::system::chains::{Linear, Reader, moves};
 
 /// A tensor that is a value of the system with numbers that the system does not have for it.
 #[derive(Debug, Clone)]
@@ -252,28 +29,6 @@ pub(crate) struct Numbers {
     pub(crate) all: Vec<(Piece, Linear)>,
     pub(crate) elem: String,
     pub(crate) place: String,
-}
-
-/// What reads such a tensor. Everything else could be undone by what follows: `(x · 0.5) ⊙ w` is right if a factor comes later.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Reader<'a> {
-    Other,
-    /// An operation that no later number can undo. Something else can undo what `exp` reads: its square is that of twice as much.
-    Line(&'a str),
-    Exchange(Moves),
-    /// It is returned, where the system returns this.
-    Result(Id),
-}
-
-/// Whether an operation can make the same of `x · a` and of `x · b`.
-pub(crate) fn undone(reader: Reader, elem: &str, a: &Linear, b: &Linear) -> bool {
-    match reader {
-        // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
-        Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
-        // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), and √x² + 1 is x + 1, of which there is a root
-        Reader::Line("exp" | "log" | "sqrt" | "cos" | "sin") => true,
-        _ => a.compared(elem, b) != Compared::Different,
-    }
 }
 
 impl Numbers {
@@ -294,8 +49,8 @@ impl Numbers {
             _ => !pairs.is_empty(),
         };
         // the system can have it in a way that is not found here
-        let equal = || self.all.iter().any(|(p, l)| is_read(program, reader, &there, p.of, l));
-        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !undone(reader, &self.elem, a, b)) && !equal();
+        let equal = || self.all.iter().any(|(p, l)| program.is_read(reader, &there, p.of, l));
+        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !reader.undone(&self.elem, a, b)) && !equal();
         // the other numbers for this value, to say what could be meant
         let any = |l: &Linear| *l != Linear::X;
         let own = pairs.iter().map(|x| x.1).find(any).or_else(|| self.all.iter().find_map(|(p, _)| chains.with(p.of).map(|x| x.1).find(any)));
@@ -311,82 +66,220 @@ impl Numbers {
             (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the system does not compute", l.plus),
             (l, None) => format!("{}, which the system does not compute", l.of(&name)),
         };
-        Lost { why, place: self.place.clone(), sure, told: false, way: false, back: None }
+        Lost::new(sure, why, &self.place)
+    }
+}
+
+impl Computer<'_> {
+    /// The operand, if it is one number.
+    pub(crate) fn number(&self, arg: &str) -> Option<f64> {
+        match self.call.arg(arg) {
+            Arg::Number(n) => Some(*n),
+            // if the result gets another dimension from it, it no longer has the shape of what is known
+            Arg::Tensor { tensor, .. } if tensor.shape.iter().all(|n| *n == 1) => match (self.step)(tensor)? {
+                Step::Constant(n) => Some(n),
+                Step::Made(c) => c.number(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// What this tensor is a value of the system with numbers of.
+    pub(crate) fn chain(&self, t: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        if let Some(Step::Numbers(n)) = (self.step)(t) {
+            return n.all.iter().all(|(p, _)| p.shape() == t.shape).then_some(n.all);
+        }
+        Some(self.chains(&self.known(t).ok()?))
+    }
+
+    pub(crate) fn chains(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
+        let mut out: Vec<(Piece, Linear)> = vec![];
+        for p in all {
+            let (from, l) = self.program.chains.from(p.of);
+            // a number cannot be taken from a part of a sum
+            let (from, l) = if p.sums.is_empty() || l.plus == 0.0 { (from, l) } else { (p.of, Linear::X) };
+            for p in self.program.alike(vec![Piece { of: from, ..p.clone() }]) {
+                if !out.iter().any(|(q, _)| *q == p) {
+                    out.push((p, l));
+                }
+            }
+        }
+        out
+    }
+
+    /// The result, if it is a value of the system with other numbers: `x / 2`, `1 - x`, and also `x - x * 0.5`.
+    pub(super) fn linear(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        let op = self.op().trim_end_matches('_');
+        let x = self.call.arg("self").tensor()?;
+        // a type that changes rounds as well
+        if x.dtype != out.dtype || matches!(op, "add" | "sub" | "rsub") && *self.call.arg("alpha") != Arg::Number(1.0) {
+            return None;
+        }
+        let mut all = self.chain(x)?;
+        let Some(n) = (if op == "neg" { Some(-1.0) } else { self.number("other") }) else {
+            let other = self.call.arg("other").tensor().filter(|o| matches!(op, "add" | "sub") && o.dtype == x.dtype)?;
+            let sign = if op == "sub" { -1.0 } else { 1.0 };
+            let others = self.chain(other)?;
+            all = all.into_iter().filter_map(|(p, l)| others.iter().find(|(q, _)| *q == p).map(|(_, m)| (p, l.and(m.scaled(sign))))).collect();
+            return (!all.is_empty()).then_some(all);
+        };
+        let made = |l: Linear| Some(match op {
+            "mul" | "neg" => l.scaled(n),
+            "div" if *self.call.arg("rounding_mode") == Arg::None => l.scaled(1.0 / n),
+            "add" => l.offset(n),
+            "sub" => l.offset(-n),
+            "rsub" => l.scaled(-1.0).offset(n),
+            _ => return None,
+        });
+        all = all.into_iter().map(|(p, l)| made(l).map(|l| (p, l))).collect::<Option<_>>()?;
+        // a part of a sum can have a factor, and nothing that is added
+        all.iter().all(|(p, l)| p.sums.is_empty() || l.plus == 0.0).then_some(all)
+    }
+
+    /// The same with the values at which these start.
+    fn started(&self, all: Vec<(Piece, Linear)>) -> Vec<(Piece, Linear)> {
+        all.into_iter().flat_map(|(p, l)| self.chains(&[p]).into_iter().filter(|(_, own)| own.is_factor()).map(move |(p, own)| (p, l.times(own)))).collect()
+    }
+
+    /// The result, if it is a value of the system with other numbers because of those of the operands: `(q · 0.5) @ k` for `(q @ k) · 0.5`,
+    /// `x · 2 + y · 2` for `(x + y) · 2`, and `x - y · -1` for `x + y`.
+    pub(super) fn factors(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        let elem = elem(&out.dtype);
+        if let (true, "cat" | "stack", Arg::List(parts)) = (moves(elem), self.op(), self.call.arg("tensors")) {
+            let parts: Vec<&Tensor> = parts.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>()?;
+            let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(out.shape.len().max(1) as i64) as usize;
+            let all = self.halves_joined(&parts, dim, self.op() == "stack", out)?.ok()?;
+            return Some(self.started(all));
+        }
+        let last = |t: &Tensor| ('a'..='z').take(out.shape.len()).skip(out.shape.len().saturating_sub(t.shape.len())).collect::<String>();
+        let plain = |a: &str, n: Arg| *self.call.arg(a) == n;
+        let op = match self.op().trim_end_matches('_') {
+            "pow" if plain("exponent", Arg::Number(2.0)) => "square",
+            op => op,
+        };
+        let ((a, b), letters) = match op {
+            "square" => (("self", "self"), None),
+            "mul" => (("self", "other"), None),
+            "div" if plain("rounding_mode", Arg::None) => (("self", "other"), None),
+            "add" | "sub" if plain("alpha", Arg::Number(1.0)) => (("self", "other"), None),
+            "mm" => (("self", "mat2"), Some(["ik", "kj", "ij"])),
+            "bmm" => (("self", "mat2"), Some(["bik", "bkj", "bij"])),
+            "mv" => (("self", "vec"), Some(["ik", "k", "i"])),
+            "dot" => (("self", "tensor"), Some(["k", "k", ""])),
+            _ => return None,
+        };
+        let (a, b) = (self.call.arg(a).tensor()?, self.call.arg(b).tensor()?);
+        if !moves(elem) || a.dtype != out.dtype || b.dtype != out.dtype {
+            return None;
+        }
+        let own = [last(a), last(b), last(out)];
+        let letters = letters.unwrap_or([&own[0], &own[1], &own[2]]);
+        // each value of the system that this is with a factor
+        let all = |t: &Tensor| Some(self.chain(t)?.into_iter().filter(|(_, l)| l.is_factor()).flat_map(|(p, l)| {
+            let with = self.program.chains.with(p.of).filter(|(of, own)| own.is_factor() && self.program.whole.all()[*of].elem == elem);
+            with.flat_map(|(of, own)| {
+                let (p, left) = (Piece { of, ..p.clone() }, l.over(own));
+                let turned = self.half_rotated(&p).into_iter().map(move |(q, sign)| (q, left.times(sign)));
+                [(p, left)].into_iter().chain(turned)
+            }).collect::<Vec<_>>()
+        }).collect::<Vec<_>>());
+        let (left, right) = (all(a)?, all(b)?);
+        let mut found: Vec<(Piece, Linear)> = vec![];
+        for (a, l) in &left {
+            for (b, r) in &right {
+                let same = |r: Linear| l.compared(elem, &r) == Compared::Same;
+                let minus = r.scaled(-1.0);
+                // the operation of the system, its operands, and the factor that is left
+                let ways = match op {
+                    "div" => vec![("div", a, b, l.over(*r))],
+                    "add" | "sub" => {
+                        let (plus, minus) = if op == "add" { (*r, minus) } else { (minus, *r) };
+                        [("add", a, b, *l, same(plus)), ("sub", a, b, *l, same(minus)), ("sub", b, a, plus, same(minus))].into_iter().filter(|w| w.4).map(|w| (w.0, w.1, w.2, w.3)).collect()
+                    }
+                    "mul" | "square" => vec![("mul", a, b, l.times(*r))],
+                    _ => vec![("matmul", a, b, l.times(*r))],
+                };
+                for (name, x, y, left) in ways {
+                    let letters = if std::ptr::eq(x, a) { letters } else { [letters[1], letters[0], letters[2]] };
+                    let pieces = self.pairs(name, std::slice::from_ref(x), std::slice::from_ref(y), letters, out).unwrap_or_default();
+                    for (p, own) in self.chains(&pieces) {
+                        if p.shape() == out.shape && own.is_factor() && !found.iter().any(|(q, _)| *q == p) {
+                            found.push((p, left.times(own)));
+                        }
+                    }
+                }
+            }
+        }
+        (!found.is_empty()).then_some(found)
+    }
+
+    /// The values of the system that have these numbers.
+    pub(super) fn numbered(&self, all: Vec<(Piece, Linear)>, out: &Tensor) -> Known {
+        let elem = elem(&out.dtype);
+        let mut found = vec![];
+        for (p, l) in &all {
+            for (of, own) in self.program.chains.with(p.of) {
+                let fits = self.program.whole.all()[of].elem == elem || is_whole(elem);
+                if fits && l.compared(elem, &own) == Compared::Same && (p.sums.is_empty() || own.plus == 0.0) {
+                    found.push(Piece { of, ..p.clone() });
+                }
+            }
+        }
+        if found.is_empty() { Err(self.misread(all, out, Reader::Other)) } else { Ok(found) }
+    }
+
+    pub(super) fn misread(&self, all: Vec<(Piece, Linear)>, out: &Tensor, reader: Reader) -> Lost {
+        Numbers { all, elem: elem(&out.dtype).into(), place: self.call.place.clone() }.lost(self.program, reader)
+    }
+
+    /// Numbers that the system does not have for this value. Views only give them another shape.
+    pub(super) fn numbers(&self, out: &Tensor) -> Option<Step> {
+        let (op, elem) = (self.op(), elem(&out.dtype));
+        if is_whole(elem) {
+            return None;
+        }
+        if let Some(all) = self.linear(out) {
+            return Some(Step::Numbers(Numbers { all, elem: elem.into(), place: self.call.place.clone() }));
+        }
+        let x = self.call.args.first()?.1.tensor()?;
+        let Some(Step::Numbers(n)) = (self.step)(x).filter(|_| VIEWS.contains(&op) && x.dtype == out.dtype) else { return None };
+        let mut all: Vec<(Piece, Linear)> = vec![];
+        for (p, l) in n.all {
+            for p in self.viewed(vec![p], out).unwrap_or_default() {
+                all.extend(self.program.alike(vec![p]).into_iter().map(|p| (p, l)));
+            }
+        }
+        all.retain(|(p, _)| p.shape() == out.shape);
+        (!all.is_empty()).then_some(Step::Numbers(Numbers { all, ..n }))
+    }
+
+    /// A new tensor with one number in all cells.
+    pub(crate) fn constant(&self, out: &Tensor) -> Option<Step> {
+        let n = match self.op() {
+            "zeros" | "zeros_like" | "new_zeros" | "zero_" => 0.0,
+            "ones" | "ones_like" | "new_ones" => 1.0,
+            "full" | "full_like" | "new_full" => if let Arg::Number(n) = *self.call.arg("fill_value") { n } else { return None },
+            "scalar_tensor" => if let Arg::Number(n) = *self.call.arg("s") { n } else { return None },
+            // torch.tensor(0.5), of which the log has the number since it writes `value`
+            "lift_fresh" | "fill_" => if let Arg::Number(n) = *self.call.arg("value") { n } else { return None },
+            _ => return None,
+        };
+        match elem(&out.dtype) {
+            "f32" => Some(Step::Constant(f64::from(n as f32))),
+            "f64" => Some(Step::Constant(n)),
+            "i64" | "i32" if n.fract() == 0.0 => Some(Step::Constant(n)),
+            // others round it in ways of their own
+            _ => (n == 0.0 || n == 1.0).then_some(Step::Constant(n)),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
     use test_case::test_case;
-
-    const X: Linear = Linear::X;
-
-    #[test_case(0.3, 0.1 + 0.2 => 0.0; "the last digit")]
-    #[test_case(0.3, 0.2999 => 0.3 - 0.2999; "more than that")]
-    #[test_case(f64::NEG_INFINITY, 0.0 => f64::NEG_INFINITY; "infinity less 0")]
-    #[test_case(1.0, f64::INFINITY => f64::NEG_INFINITY; "less infinity")]
-    fn what_is_left(a: f64, b: f64) -> f64 {
-        rest(a, b)
-    }
-
-    #[test_case("f32", X.scaled(0.25).scaled(-1.0), X.scaled(-0.25) => Compared::Same; "a sign that comes later")]
-    #[test_case("f32", X.scaled(0.1).scaled(3.0), X.scaled(0.3) => Compared::Same; "two factors")]
-    #[test_case("bf16", X.scaled(0.1).scaled(3.0), X.scaled(0.3) => Compared::Near; "two factors that round twice")]
-    #[test_case("bf16", X.scaled(0.5).scaled(-0.6), X.scaled(-0.3) => Compared::Same; "two factors of which one does not round")]
-    #[test_case("f32", X.scaled(-1.0).offset(2.0).scaled(-1.0), X.offset(-2.0) => Compared::Same; "taken from a number")]
-    #[test_case("f32", X.offset(2.0).scaled(0.5), X.scaled(0.5).offset(1.0) => Compared::Same; "a factor over a sum")]
-    #[test_case("f32", X.offset(2.0).scaled(0.5), X.scaled(0.5).offset(2.0) => Compared::Different; "a factor over a part of a sum")]
-    #[test_case("f32", X.offset(1e6).offset(-1e6), X => Compared::Near; "digits that are lost")]
-    #[test_case("f32", X.offset(1e6).offset(-1e6 + 0.01), X.offset(0.02) => Compared::Near; "numbers that cannot be told apart next to a large one")]
-    #[test_case("f32", X.scaled(1e-40).scaled(1e40), X => Compared::Near; "numbers that are too small on the way")]
-    #[test_case("f32", X.scaled(0.75).and(X.scaled(-1.0)), X.scaled(-0.25) => Compared::Same; "the value itself taken away")]
-    #[test_case("f32", X.scaled(0.25), X.scaled(-0.25) => Compared::Different; "another sign")]
-    #[test_case("f32", X.scaled(0.0), X.scaled(0.0) => Compared::Near; "nothing is left of x")]
-    fn numbers(elem: &str, a: Linear, b: Linear) -> Compared {
-        a.compared(elem, &b)
-    }
-
-    /// f(own) = l, and f of `own` is l again.
-    #[test_case(X.scaled(2.0).offset(1.0), X.scaled(4.0) => Some((0.5, 1.0)); "a factor")]
-    #[test_case(X.scaled(2.0).offset(1.0), X.offset(3.0) => Some((2.0, -5.0)); "a number")]
-    #[test_case(X.scaled(0.1).offset(0.3), X.scaled(0.1).offset(0.3) => Some((1.0, 0.0)); "the same")]
-    #[test_case(X, X.scaled(0.0).offset(3.0) => None; "nothing is left of x")]
-    fn after_another(l: Linear, own: Linear) -> Option<(f64, f64)> {
-        let f = l.after(own)?;
-        assert_ne!(f.of_line(own).compared("f32", &l), Compared::Different);
-        Some((f.by, f.plus))
-    }
-
-    #[test]
-    fn a_bound_with_numbers() {
-        assert_eq!(X.scaled(-2.0).offset(1.0).back(5.0), -2.0);
-        assert_eq!(X.offset(0.1).back(0.1), 0.0);
-        let far = X.offset(1e6);
-        assert_eq!(far.next_to(1e6).offset(-1e6).compared("f32", &X), Compared::Same);
-        assert_eq!(far.next_to(0.5).offset(-1e6).compared("f32", &X), Compared::Near);
-    }
-
-    #[test_case(4.0 => (2.0, Compared::Same); "a power of 4")]
-    #[test_case(2.0 => (2f64.sqrt(), Compared::Near); "a root that rounds")]
-    fn roots(by: f64) -> (f64, Compared) {
-        let root = X.scaled(by).root();
-        // in bf16 a second number that rounds is seen
-        (root.by, root.scaled(0.3).compared("bf16", &X.scaled(by.sqrt() * 0.3)))
-    }
-
-    #[test]
-    fn values_without_numbers() {
-        let e = |op: &str, by: &str, reads: &[usize]| Expr { op: op.into(), attrs: if by.is_empty() { vec![] } else { vec![format!("by={by}")] }, reads: reads.to_vec(), result: 0, elem: "f32".into() };
-        // x, w, x·2, (x·2)⊙w, w⊙x, (w⊙x)·2 + 1, x⊙x, x·2 − x
-        let all = [e("input", "", &[]), e("input", "", &[]), e("scale", "2", &[0]), e("mul", "", &[2, 1]), e("mul", "", &[1, 0]), e("scale", "2", &[4]), e("offset", "1", &[5]), e("mul", "", &[0, 0]), e("sub", "", &[2, 0])];
-        let c = Chains::of(&all);
-        assert!(c.alike(3, 4) && c.alike(3, 6) && !c.alike(0, 1) && !c.alike(3, 7) && c.read_alike(&[2, 1], &[1, 0]) && !c.read_alike(&[0, 0], &[1, 0]));
-        assert_eq!((c.from(6).0, c.from(6).1.by, c.from(6).1.plus), (3, 1.0, 1.0));
-        assert_eq!((c.from(3).0, c.from(4).0, c.from(4).1.by), (3, 3, 0.5));
-        assert_eq!((c.from(8).0, c.from(8).1.by), (0, 1.0));
-        assert_eq!(c.with(0).map(|x| x.0).collect::<Vec<_>>(), [0, 2, 8]);
-    }
+    
 
     const SYSTEM: &str = "\
 topology
@@ -510,18 +403,6 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
         let system = format!("{head}  chip:e1: {line} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)\n  return b\n");
         said(&system, &["0"], "aten::softmax(self=%0, dim=0) -> %3:float32[6]&3 @ f.py:1\n")
-    }
-
-    /// The run reads another number than the system, and what comes after it can make up for that.
-    #[test_case("exp", 0.5 => true; "exp and its square")]
-    #[test_case("cos", 0.5 => true; "cos of half the angle")]
-    #[test_case("sin", 0.5 => true; "sin of half the angle")]
-    #[test_case("log", 0.5 => true; "a logarithm")]
-    #[test_case("sqrt", -1.0 => true; "a root")]
-    #[test_case("silu", 0.5 => false; "what nothing can undo")]
-    #[test_case("softmax", 0.5 => false; "a softmax, of which only its readers can say")]
-    fn made_up_for(op: &str, by: f64) -> bool {
-        undone(Reader::Line(op), "f32", &X.scaled(by), &X)
     }
 
     /// The system has `f(x)`, and the run f of half of x, with or without what makes f(x) of it.

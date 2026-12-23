@@ -110,7 +110,7 @@ impl<'a> Checker<'a> {
         for r in returns {
             let Some(&i) = self.makers.get(r).and_then(|m| m.first()) else { continue };
             let Some(out) = self.all[i].instr.outs().find(|o| o.name == *r) else { continue };
-            if out.ty.axes.iter().any(|a| a.size.is_padded()) {
+            if out.ty.is_padded() {
                 self.note(i, Rule::RT2, format!("the returned value {} has padded cells: {} (SPEC 6.2)", out.name, out.ty));
             }
         }

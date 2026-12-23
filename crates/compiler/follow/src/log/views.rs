@@ -9,10 +9,9 @@
 //!
 //! A write through a tensor whose way from the first one is not known is not followed, and then nothing is known of the others.
 
-use crate::compute::only_views;
-use crate::log::{Call, Tensor};
 use std::collections::HashMap;
 use std::rc::Rc;
+use crate::log::{Call, Tensor};
 
 /// An operation that gives the cells of its operand another shape, or some of them.
 #[derive(Debug, Clone)]
@@ -95,15 +94,26 @@ impl Views {
     }
 }
 
+/// Operations that give the same cells with another shape.
+pub(crate) const VIEWS: [&str; 19] = [
+    "view", "_unsafe_view", "reshape", "t", "transpose", "permute", "unsqueeze", "unsqueeze_", "squeeze", "squeeze_", "clone", "contiguous", "detach", "alias", "flatten", "lift_fresh", "_reshape_alias", "wait_tensor",
+    "_wrap_tensor_autograd",
+];
+
+/// Whether an operation only makes another tensor for cells, so that it does not matter when they are written.
+pub(crate) fn only_views(op: &str) -> bool {
+    matches!(op, "view" | "_unsafe_view" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "detach" | "alias" | "_reshape_alias" | "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "expand")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::log::{parse, Event};
+    use crate::log::Event;
     use test_case::test_case;
 
     /// For each tensor the first one, and the operations since.
     fn paths(lines: &str) -> Vec<String> {
-        let log = parse("r", &format!("moonlet log 1\nrank 0 of 1\n{lines}")).unwrap();
+        let log = crate::log::Log::parse("r", &format!("moonlet log 1\nrank 0 of 1\n{lines}")).unwrap();
         let (mut views, mut seen): (Views, Vec<Rc<Tensor>>) = Default::default();
         for e in log.events {
             let Event::Op { call, out } = e else { panic!("{e:?}") };

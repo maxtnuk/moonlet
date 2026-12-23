@@ -11,13 +11,14 @@
 //! What arrives is what was sent, whether or not the system has this message. So a program that sends more, or on another way, is not
 //! `different` for that: only a value that is used in a wrong place is, and a message of the system that nobody sends.
 
-use super::{because, lost, Run, Rank, Started};
-use crate::compute::{elem, Known, Lost};
-use crate::ir::Moves;
+use std::collections::HashMap;
+use crate::cells::number::elem;
+use crate::compute::{Known, Lost};
 use crate::log::{Event, Tensor};
 use crate::piece::Piece;
 use crate::replay::Node;
-use std::collections::HashMap;
+use crate::run::{Rank, Run, Started};
+use crate::system::Moves;
 
 impl Started {
     /// Whether it is between two ranks, so that the others of the group do not count it.
@@ -89,7 +90,7 @@ impl Run<'_> {
     fn arrived(&mut self, from: (usize, usize), to: (usize, usize), paired: bool) -> Known {
         let (a, b) = (&self.ranks[from.0].started[from.1], &self.ranks[to.0].started[to.1]);
         let (place, there) = (a.call.place.clone(), b.call.place.clone());
-        let told = |sure| Lost { told: true, ..lost(sure, "a message", &there) };
+        let told = |sure| Lost { told: true, ..Lost::new(sure, "a message", &there) };
         // one that takes what comes from any rank may have taken this
         let taken = self.ranks[to.0].started[..to.1].iter().any(|s| s.group == b.group && s.call.op == "c10d::recv_any_source_");
         let (Some(sent), Some(target)) = (&a.sent, &b.sent) else { return Err(told(false)) };
@@ -111,14 +112,14 @@ impl Run<'_> {
             Err(e) => {
                 // a program can pack its values in another way for the way between the ranks
                 if !e.told {
-                    self.say_of_value(false, from.0, &place, format!("send of something else than the system has: {}", because(&e, &place)));
+                    self.say_of_value(false, from.0, &place, format!("send of something else than the system has: {}", e.because(&place)));
                 }
                 return Err(told(false));
             }
         };
         self.line_of(from, to, &given);
         let all: Vec<Piece> = given.iter().filter_map(|p| p.viewed(&shape)).collect();
-        if all.is_empty() { Err(lost(false, format!("the shape {shape:?} of what is received"), &there)) } else { Ok(all) }
+        if all.is_empty() { Err(Lost::new(false, format!("the shape {shape:?} of what is received"), &there)) } else { Ok(all) }
     }
 
     /// Looks for the line of the system that sends this, and says so if there is none.
@@ -183,10 +184,15 @@ program
   chip:e1: sub a.1[t], b.1[t] → y : {t:4} f32 @chip:1  after(nvswitch:sd1, nvswitch:sd2)
   return y
 ";
+
     const A: &str = "c10d::send(tensors=[%0], dst=1, tag=0)";
+
     const B: &str = "c10d::send(tensors=[%1], dst=1, tag=0)";
+
     const X: &str = "c10d::recv_(tensors=[%0:float32[4]&0], src=0, tag=0)";
+
     const Y: &str = "c10d::recv_(tensors=[%1:float32[4]&1], src=0, tag=0)";
+
     const SUB: &str = "aten::sub(self=%0, other=%1, alpha=1) -> %2:float32[4]&2 @ f.py:9\nresult %2 @ f.py:9\n";
 
     /// Each call begins, and is waited for after all have begun.

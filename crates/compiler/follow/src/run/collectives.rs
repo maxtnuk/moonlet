@@ -1,0 +1,301 @@
+//! Calls that need several ranks: who meets whom, what each gets, and which line of the system it is.
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use crate::cells::number::elem;
+use crate::compute::{Known, Lost};
+use crate::log::{Arg, Call, Group, Tensor};
+use crate::piece::{Piece, Unreduced};
+use crate::replay::Node;
+use crate::run::{Run, Started, State};
+use crate::system::{Exchange, Moves};
+use crate::system::chains::Reader;
+
+impl Call {
+    fn tensors(&self, arg: &str) -> Vec<Rc<Tensor>> {
+        self.arg(arg).tensors().into_iter().map(|(t, _)| t.clone()).collect()
+    }
+
+    /// What a collective is, what it sends, and the tensors that it writes to, if they are among its arguments.
+    fn collective(&self) -> Option<(Moves, Rc<Tensor>, Vec<Rc<Tensor>>)> {
+        // an option that is not known could change what it does
+        if *self.arg("config") != Arg::None {
+            return None;
+        }
+        let (moves, sent, targets) = match self.op.as_str() {
+            "c10d::allreduce_" if *self.arg("sparse_indices") == Arg::None => (Moves::Reduce, "tensors", self.tensors("tensors")),
+            "c10d::allgather_" => (Moves::Gather, "input_tensors", self.tensors("output_tensors")),
+            "c10d::_allgather_base_" => (Moves::Gather, "input_tensor", self.tensors("output_tensor")),
+            "_c10d_functional::all_reduce" => (Moves::Reduce, "input", vec![]),
+            "_c10d_functional::all_reduce_" => (Moves::Reduce, "input", self.tensors("input")),
+            "_c10d_functional::all_gather_into_tensor" => (Moves::Gather, "input", vec![]),
+            _ => return None,
+        };
+        let [sent] = &self.tensors(sent)[..] else { return None };
+        Some((moves, sent.clone(), targets))
+    }
+}
+
+impl<'a> Run<'a> {
+    pub(super) fn begin(&mut self, r: usize, work: usize, call: Call, group: Group, reduce: Option<String>) {
+        let rank = &mut self.ranks[r];
+        let k = rank.started.len();
+        let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
+        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        if let Some((moves, sent, targets)) = s.call.collective() {
+            s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
+            s.node = self.node_of(r, &sent);
+            (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
+        } else if s.call.op != "c10d::send" {
+            // it could write to any of them
+            s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
+        }
+        let message = s.message();
+        if let (Some((sends, ..)), [t]) = (message, &s.call.tensors("tensors")[..]) {
+            (s.moves, s.sent) = (Some(Moves::Send), Some(t.clone()));
+            if sends {
+                s.given = self.ranks[r].read(t, &s.call.place, self.program, Reader::Other);
+                s.node = self.node_of(r, t);
+                // whether it has to wait for the other one depends on the library
+                s.made = Some(vec![]);
+            }
+        }
+        let rank = &mut self.ranks[r];
+        for t in &s.targets {
+            rank.write(t, State::Waiting(k), &s.call.place);
+        }
+        let (alone, place) = (s.is_message(), s.call.place.clone());
+        let (known, text) = (s.moves.is_some(), format!("{} is not understood here", s.name()));
+        rank.started.push(s);
+        if alone && known {
+            return self.message(r, k);
+        }
+        if alone {
+            self.say(false, r, &place, text);
+            return self.finish(&[(r, k)], |place, _| Err(Lost { told: true, ..Lost::new(false, "a message", place) }));
+        }
+        let came = self.came.entry((group.clone(), number)).or_default();
+        came.push((r, k));
+        if came.len() == group.ranks.len() {
+            let mut calls = came.clone();
+            // in the order of the group
+            calls.sort_by_key(|(r, _)| group.ranks.iter().position(|x| x == r));
+            self.meet(&calls);
+        }
+    }
+
+    /// All ranks of a group came to a collective.
+    fn meet(&mut self, calls: &[(usize, usize)]) {
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let first = of(&calls[0]);
+        let places: Vec<String> = calls.iter().map(|c| of(c).call.place.clone()).collect();
+        let ranks: Vec<usize> = calls.iter().map(|c| c.0).collect();
+        let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())), if s.moves.is_none() { s.call.op.clone() } else { String::new() });
+        let told = |place: &str| Lost { told: true, ..Lost::new(true, "a collective", place) };
+        if calls.iter().any(|c| kind(of(c)) != kind(first)) {
+            let each: Vec<String> = calls.iter().map(|c| format!("rank {} has {} at {}", c.0, self.describe(of(c)), of(c).call.place)).collect();
+            let text = format!("calls that do not fit met, number {} of group {}: {}", first.number, first.group.name, each.join(", "));
+            // a list with a place for each piece can have places of several sizes. NCCL does this, and gloo fails
+            let shapes = |all: &[Rc<Tensor>]| all.iter().map(|t| (t.shape.clone(), t.dtype.clone())).collect::<Vec<_>>();
+            let sent: Vec<Rc<Tensor>> = calls.iter().filter_map(|c| of(c).sent.clone()).collect();
+            let uneven = calls.iter().all(|c| of(c).moves == Some(Moves::Gather) && shapes(&of(c).targets) == shapes(&sent));
+            ranks.iter().for_each(|r| self.say(!uneven, *r, "", text.clone()));
+            return self.finish(calls, |place, _| Err(Lost { sure: !uneven, ..told(place) }));
+        }
+        let Some(moves) = first.moves else {
+            // it moves nothing, and every rank waits for all others in the same place
+            if first.call.op != "c10d::barrier" {
+                let text = format!("{} is not understood here", first.name());
+                calls.iter().zip(&places).for_each(|(c, place)| self.say(false, c.0, place, text.clone()));
+            }
+            return self.finish(calls, |place, _| Err(Lost { sure: false, ..told(place) }));
+        };
+        if calls.iter().any(|c| of(c).given.is_err()) {
+            let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
+            let sure = all.iter().all(|x| x.2.sure);
+            for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
+                self.say_of_value(e.sure, r, &place, format!("{} of something else than the system has: {}", moves.name(), e.because(&place)));
+            }
+            return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
+        }
+        let given: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
+        let result = match moves {
+            Moves::Reduce => self.reduce(first.reduce.as_deref(), &given),
+            Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| p.like(g, false).is_some())).cloned().collect()),
+        };
+        let result = result.and_then(|all: Vec<Piece>| if all.is_empty() { Err(None) } else { Ok(all) });
+        let all = match result {
+            Ok(all) => all,
+            Err(why) => {
+                let names: Vec<String> = given.iter().map(|g| self.program.name(&g[0])).collect();
+                let one = names.iter().all(|n| *n == names[0]);
+                let text = why.unwrap_or_else(|| {
+                    if one {
+                        let line = self.program.exchanges.iter().find(|x| x.moves == moves && given[0].iter().any(|g| g.of == x.of));
+                        let system = line.map_or(String::new(), |x| format!("; {} of the system is over the ranks {:?}", x.line, x.groups[ranks[0]]));
+                        return format!("{} of {} over the ranks {ranks:?}, which have different pieces of it{system}", moves.name(), names[0]);
+                    }
+                    let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
+                    format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
+                });
+                let sure = one || !given.iter().flatten().any(|g| self.program.parted[g.of]);
+                ranks.iter().zip(&places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
+                return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
+            }
+        };
+        self.compare(calls, &places, moves, &all, &given);
+        match moves {
+            Moves::Reduce => self.finish(calls, |_, _| Ok(all.clone())),
+            Moves::Gather | Moves::Send => {
+                let program = self.program;
+                self.finish(calls, |place, (k, t, n)| {
+                    // one tensor for each rank, or one for all
+                    if n > 1 || given.len() == 1 && t.shape == given[0][0].shape() {
+                        return Ok(given[k].clone());
+                    }
+                    let row = |p: &Piece| if p.dims.is_empty() { p.viewed(&[1]) } else { Some(p.clone()) };
+                    let whole = program.joined(&given, row, 0).map_err(|(sure, why)| Lost::new(sure, why, place))?;
+                    let whole: Vec<Piece> = whole.iter().filter_map(|p| p.viewed(&t.shape)).collect();
+                    if whole.is_empty() { Err(Lost::new(false, format!("the shape {:?} of what is gathered", t.shape), place)) } else { Ok(whole) }
+                });
+            }
+        }
+    }
+
+    /// What the ranks have after they added their parts. The error says why that is nothing of the system; `None` if they are different values.
+    fn reduce(&self, how: Option<&str>, given: &[Vec<Piece>]) -> Result<Vec<Piece>, Option<String>> {
+        let (mut all, mut why) = (vec![], None);
+        for p in &given[0] {
+            let Some(parts) = given.iter().map(|g| p.like(g, true)).collect::<Option<Vec<_>>>() else { continue };
+            match Piece::reduced(&parts) {
+                Ok(p) => all.push(p),
+                Err(e) => _ = why.get_or_insert((p, e)),
+            }
+        }
+        if let Some(p) = all.first() {
+            let name = self.program.name(p);
+            return match how {
+                Some("sum") => Ok(all),
+                Some(other) => Err(Some(format!("all_reduce computes {other}, and {name} is a sum"))),
+                None => Err(Some(format!("all_reduce, but the log does not say how it combines the parts of {name}"))),
+            };
+        }
+        let n = given.len();
+        Err(why.map(|(p, e)| {
+            let name = self.program.name(p);
+            match e {
+                Unreduced::Whole => format!("all_reduce of {name}, which every rank has whole, so it is counted {n} times"),
+                Unreduced::Twice => format!("all_reduce of {name} over ranks that have the same part of the sum, so it is counted several times"),
+                Unreduced::Missing => format!("all_reduce of {name} over ranks that have no complete share of the sum"),
+                Unreduced::Other => format!("all_reduce of different parts of {name}"),
+            }
+        }))
+    }
+
+    /// Whether the system has this exchange.
+    fn compare(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, all: &[Piece], given: &[Vec<Piece>]) {
+        let sorted = |v: &[usize]| v.iter().copied().collect::<BTreeSet<_>>();
+        let (p, ranks) = (self.program, calls.iter().map(|c| c.0).collect::<Vec<_>>());
+        let lines = || p.exchanges.iter().enumerate().filter(|(_, x)| x.moves == moves && !x.groups[ranks[0]].is_empty() && all.iter().any(|a| a.of == x.of));
+        let open: Vec<(usize, &Exchange)> = lines().filter(|(k, _)| !self.ranks[ranks[0]].done.contains(k)).collect();
+        let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
+        let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
+        let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
+        // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
+        let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of) || p.look_equal(a.of, x.of) == Some(true)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
+        let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
+        // a value that is cut or joined can be this one in another form
+        let parted = |x: &Exchange| all.iter().any(|a| (p.parted[a.of] || p.parted[x.of]) && p.look_equal(a.of, x.of) != Some(false));
+        let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && parted(x) && !self.ranks[ranks[0]].done.contains(k));
+        if later.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
+            let text = format!("{} of {}, which can be {} of the system: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
+            self.guessed = true;
+            for (r, place) in ranks.iter().zip(places) {
+                self.ranks[*r].done.insert(k);
+                self.say_of_value(false, *r, place, text.clone());
+            }
+            return;
+        }
+        let line = line.or(later.as_ref());
+        let text = match line {
+            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
+            None if lines().next().is_some() => Some(format!("{} of {} once more than in the system", moves.name(), p.name(&given[0][0]))),
+            None => Some(format!("{} of {}, which the system does not do", moves.name(), p.name(&given[0][0]))),
+            Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the system", x.line, x.groups[ranks[0]])),
+            Some((_, x)) if !pieces(x) => Some(format!("{} gets another piece of {} than in the system", x.line, x.reads)),
+            Some(_) => None,
+        };
+        // pieces of an axis that is padded are cut in another way if the run does not pad it
+        let padded = line.is_some_and(|(_, x)| x.padded);
+        if let Some((k, _)) = line {
+            for (r, call) in calls {
+                self.ranks[*r].done.insert(*k);
+                self.ranks[*r].did.insert(*call, *k);
+            }
+        }
+        if let Some(text) = text {
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded && !self.guessed, *r, place, text.clone()));
+        }
+    }
+
+    /// `made` gets the place of the call, and the number of the target, the target and how many there are.
+    fn finish(&mut self, calls: &[(usize, usize)], made: impl Fn(&str, (usize, &Tensor, usize)) -> Known) {
+        let sent: Vec<&Started> = calls.iter().map(|(r, k)| &self.ranks[*r].started[*k]).collect();
+        let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())));
+        let one = calls.len() == sent[0].group.ranks.len() && sent.iter().all(|s| kind(s) == kind(sent[0]));
+        let parts: Vec<Option<usize>> = sent.iter().map(|s| s.node.filter(|_| one)).collect();
+        for (r, k) in calls {
+            let s = &mut self.ranks[*r].started[*k];
+            let n = s.targets.len();
+            s.made = Some(if n == 0 {
+                // it is only known later which tensor this makes, and then there is one
+                vec![s.sent.as_ref().map_or_else(|| Err(Lost::new(false, "a collective", &s.call.place)), |t| {
+                    let ranks = if s.moves == Some(Moves::Gather) { s.group.ranks.len() } else { 1 };
+                    let mut shape = if t.shape.is_empty() { vec![1] } else { t.shape.clone() };
+                    shape[0] *= ranks;
+                    let out = if ranks == 1 { (**t).clone() } else { Tensor { shape, ..(**t).clone() } };
+                    made(&s.call.place, (0, &out, 1))
+                })]
+            } else {
+                s.targets.iter().enumerate().map(|(j, t)| made(&s.call.place, (j, t, n))).collect()
+            });
+            let whole: Vec<Tensor> = match (&s.sent, n) {
+                (Some(t), 0) => {
+                    let mut shape = if t.shape.is_empty() { vec![1] } else { t.shape.clone() };
+                    shape[0] *= if s.moves == Some(Moves::Gather) { parts.len() } else { 1 };
+                    vec![Tensor { shape: if s.moves == Some(Moves::Gather) { shape } else { t.shape.clone() }, ..(**t).clone() }]
+                }
+                _ => s.targets.iter().map(|t| (**t).clone()).collect(),
+            };
+            s.nodes = whole.iter().enumerate().map(|(j, t)| {
+                // a tensor for each rank has only what that one sent
+                let own = if s.moves == Some(Moves::Gather) && n > 1 { parts.get(j..=j)? } else { &parts[..] };
+                let node = Node::met(s.moves?, s.reduce.as_deref(), own, t)?;
+                self.nodes.push(node);
+                Some(self.nodes.len() - 1)
+            }).collect();
+        }
+    }
+
+    pub(super) fn describe(&self, s: &Started) -> String {
+        let what = s.given.as_ref().map_or("another value".into(), |g| self.program.name(&g[0]));
+        let shape = s.sent.as_ref().map_or(String::new(), |t| format!(" {}{:?}", elem(&t.dtype), t.shape));
+        format!("{} of {what}{shape}", s.name())
+    }
+}
+
+impl Piece {
+    /// The piece of the same expression in the same form; for a sum, also the same cells.
+    fn like<'p>(&self, all: &'p [Piece], cells: bool) -> Option<&'p Piece> {
+        all.iter().find(|q| q.of == self.of && q.dims == self.dims && q.sums.is_empty() == self.sums.is_empty() && (!cells || q.fixed == self.fixed))
+    }
+}
+
+impl Started {
+    pub(super) fn name(&self) -> &str {
+        if self.message().is_some_and(|m| !m.0) {
+            return "recv";
+        }
+        self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
+    }
+}

@@ -13,116 +13,118 @@
 //! So the result is a value of the system with numbers again, and what follows is compared with these: `F.relu(x + 0.5)` is
 //! max(x, −0.5) + 0.5.
 
-use crate::compute::{elem, number_of, Computer};
-use crate::linear::{moves, Linear};
-use crate::log::{Arg, Tensor};
-use crate::number::{compared, Compared};
-use crate::piece::Piece;
 use moonlet_same::Expr;
+use crate::cells::number::{Compared, elem, number_of};
+use crate::compute::Computer;
+use crate::log::{Arg, Tensor};
+use crate::piece::Piece;
+use crate::system::chains::{Linear, moves};
 
-type Values = Vec<(Piece, Linear)>;
-
-/// The result, if it is a value of the system with other numbers.
-pub(crate) fn through(computer: &Computer, out: &Tensor) -> Option<Values> {
-    let arg = |a: &str| computer.call.arg(a);
-    let elem = elem(&out.dtype);
-    let read = |a: &str| arg(a).tensor().filter(|t| t.dtype == out.dtype).and_then(|t| computer.chain(t));
-    if !moves(elem) {
-        return None;
-    }
-    let made = match computer.op().trim_end_matches('_') {
-        "sqrt" => roots(computer, read("self")?, elem),
-        "pow" if *arg("exponent") == Arg::Number(0.5) => roots(computer, read("self")?, elem),
-        op @ ("sum" | "mean") => {
-            let (x, (dim, keep)) = (arg("self").tensor()?, computer.removed(out).ok()?);
-            let each = if op == "mean" { Linear::X.scaled(1.0 / x.shape.get(dim).copied().unwrap_or(1) as f64) } else { Linear::X };
-            let all = values(computer, &read("self")?, elem).into_iter().filter(|(_, f)| f.is_factor());
-            all.flat_map(|(p, f)| computer.summed(&[p], dim, keep, out).into_iter().map(move |s| (s, f.times(each)))).collect()
+impl Computer<'_> {
+    /// The result, if it is a value of the system with other numbers.
+    pub(crate) fn through(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
+        let arg = |a: &str| self.call.arg(a);
+        let elem = elem(&out.dtype);
+        let read = |a: &str| arg(a).tensor().filter(|t| t.dtype == out.dtype).and_then(|t| self.chain(t));
+        if !moves(elem) {
+            return None;
         }
-        op @ ("maximum" | "minimum") => largest(computer, op, [read("self")?, read("other")?], out),
-        "relu" => bounded(computer, read("self")?, &[("clamp_min", 0.0)], elem),
-        "clamp" | "clamp_min" | "clamp_max" => {
-            let (x, bounds) = (read("self")?, computer.bounds().ok()?);
-            let first = bounded(computer, x.clone(), &bounds, elem);
-            match bounds[..] {
-                [low, high] if first.is_empty() && low.1 <= high.1 => bounded(computer, x, &[high, low], elem),
-                _ => first,
+        let made = match self.op().trim_end_matches('_') {
+            "sqrt" => self.roots(read("self")?, elem),
+            "pow" if *arg("exponent") == Arg::Number(0.5) => self.roots(read("self")?, elem),
+            op @ ("sum" | "mean") => {
+                let (x, (dim, keep)) = (arg("self").tensor()?, self.removed(out).ok()?);
+                let each = if op == "mean" { Linear::X.scaled(1.0 / x.shape.get(dim).copied().unwrap_or(1) as f64) } else { Linear::X };
+                let all = self.formulas(&read("self")?, elem).into_iter().filter(|(_, f)| f.is_factor());
+                all.flat_map(|(p, f)| self.summed(&[p], dim, keep, out).into_iter().map(move |s| (s, f.times(each)))).collect()
+            }
+            op @ ("maximum" | "minimum") => self.larger(op, [read("self")?, read("other")?], out),
+            "relu" => self.bounded(read("self")?, &[("clamp_min", 0.0)], elem),
+            "clamp" | "clamp_min" | "clamp_max" => {
+                let (x, bounds) = (read("self")?, self.bounds().ok()?);
+                let first = self.bounded(x.clone(), &bounds, elem);
+                match bounds[..] {
+                    [low, high] if first.is_empty() && low.1 <= high.1 => self.bounded(x, &[high, low], elem),
+                    _ => first,
+                }
+            }
+            _ => return None,
+        };
+        let all = self.at_starts(made);
+        (!all.is_empty()).then_some(all)
+    }
+
+    /// Each value `e` of the system of which one of these is `e · a + b`, with `a` and `b`.
+    fn formulas(&self, x: &[(Piece, Linear)], elem: &str) -> Vec<(Piece, Linear)> {
+        let program = self.program;
+        let of = |(p, l): &(Piece, Linear)| {
+            let all = program.chains.with(p.of).filter(|(of, _)| program.whole.all()[*of].elem == elem);
+            all.filter_map(|(of, own)| Some((Piece { of, ..p.clone() }, l.after(own)?))).collect::<Vec<_>>()
+        };
+        x.iter().flat_map(of).collect()
+    }
+
+    /// The same with the values at which these start.
+    fn at_starts(&self, all: Vec<(Piece, Linear)>) -> Vec<(Piece, Linear)> {
+        let mut out: Vec<(Piece, Linear)> = vec![];
+        for (p, f) in all {
+            for (q, own) in self.chains(&[p]) {
+                if !out.iter().any(|(o, _)| *o == q) {
+                    out.push((q, f.of_line(own)));
+                }
             }
         }
-        _ => return None,
-    };
-    let all = started(computer, made);
-    (!all.is_empty()).then_some(all)
-}
+        out
+    }
 
-/// Each value `e` of the system of which one of these is `e · a + b`, with `a` and `b`.
-fn values(computer: &Computer, x: &Values, elem: &str) -> Values {
-    let program = computer.program;
-    let of = |(p, l): &(Piece, Linear)| {
-        let all = program.chains.with(p.of).filter(|(of, _)| program.whole.all()[*of].elem == elem);
-        all.filter_map(|(of, own)| Some((Piece { of, ..p.clone() }, l.after(own)?))).collect::<Values>()
-    };
-    x.iter().flat_map(of).collect()
-}
+    fn roots(&self, x: Vec<(Piece, Linear)>, elem: &str) -> Vec<(Piece, Linear)> {
+        let root = |(p, f): (Piece, Linear)| {
+            let e = Expr { op: "sqrt".into(), attrs: vec![], reads: vec![p.of], result: 0, elem: elem.into() };
+            Some((Piece { of: self.program.whole.find(e)?, ..p }, f.root()))
+        };
+        self.formulas(&x, elem).into_iter().filter(|(p, f)| p.sums.is_empty() && f.plus == 0.0 && f.by > 0.0).filter_map(root).collect()
+    }
 
-/// The same with the values at which these start.
-fn started(computer: &Computer, all: Values) -> Values {
-    let mut out: Values = vec![];
-    for (p, f) in all {
-        for (q, own) in computer.chains(&[p]) {
-            if !out.iter().any(|(o, _)| *o == q) {
-                out.push((q, f.of_line(own)));
+    /// One bound after the other.
+    fn bounded(&self, x: Vec<(Piece, Linear)>, bounds: &[(&str, f64)], elem: &str) -> Vec<(Piece, Linear)> {
+        let all = self.program.whole.all();
+        let mut made = x;
+        for (name, by) in bounds {
+            let mut found = vec![];
+            for (p, f) in self.formulas(&made, elem).into_iter().filter(|(p, _)| p.sums.is_empty()) {
+                let (name, bound) = (f.turned(name), f.back(*by));
+                let same = |e: &Expr| e.op == name && e.reads == [p.of] && e.elem == elem && number_of(&e.attrs, "by").is_some_and(|n| Compared::of(elem, n, bound) == Compared::Same);
+                found.extend(all.iter().filter(|e| same(e)).filter_map(|e| Some((Piece { of: self.program.whole.find(e.clone())?, ..p.clone() }, f.next_to(bound)))));
             }
+            made = self.at_starts(found);
         }
+        made
     }
-    out
-}
 
-fn roots(computer: &Computer, x: Values, elem: &str) -> Values {
-    let root = |(p, f): (Piece, Linear)| {
-        let e = Expr { op: "sqrt".into(), attrs: vec![], reads: vec![p.of], result: 0, elem: elem.into() };
-        Some((Piece { of: computer.program.whole.find(e)?, ..p }, f.root()))
-    };
-    values(computer, &x, elem).into_iter().filter(|(p, f)| p.sums.is_empty() && f.plus == 0.0 && f.by > 0.0).filter_map(root).collect()
-}
-
-/// `max(−x, m)` is `−min(x, −m)`.
-fn turned(name: &str, f: &Linear) -> &'static str {
-    match (name, f.by > 0.0) {
-        ("maximum", true) | ("minimum", false) => "maximum",
-        ("maximum", false) | ("minimum", true) => "minimum",
-        ("clamp_min", true) | ("clamp_max", false) => "clamp_min",
-        _ => "clamp_max",
-    }
-}
-
-/// One bound after the other.
-fn bounded(computer: &Computer, x: Values, bounds: &[(&str, f64)], elem: &str) -> Values {
-    let all = computer.program.whole.all();
-    let mut made = x;
-    for (name, by) in bounds {
+    fn larger(&self, name: &str, [a, b]: [Vec<(Piece, Linear)>; 2], out: &Tensor) -> Vec<(Piece, Linear)> {
+        let elem = elem(&out.dtype);
+        let (left, right) = (self.formulas(&a, elem), self.formulas(&b, elem));
         let mut found = vec![];
-        for (p, f) in values(computer, &made, elem).into_iter().filter(|(p, _)| p.sums.is_empty()) {
-            let (name, bound) = (turned(name, &f), f.back(*by));
-            let same = |e: &Expr| e.op == name && e.reads == [p.of] && e.elem == elem && number_of(e, "by").is_some_and(|n| compared(elem, n, bound) == Compared::Same);
-            found.extend(all.iter().filter(|e| same(e)).filter_map(|e| Some((Piece { of: computer.program.whole.find(e.clone())?, ..p.clone() }, f.next_to(bound)))));
+        for (a, f) in left.iter().filter(|(p, _)| p.sums.is_empty()) {
+            for (b, _) in right.iter().filter(|(p, g)| p.sums.is_empty() && f.compared(elem, g) == Compared::Same) {
+                let all = self.elementwise(f.turned(name), vec![a.clone()], vec![b.clone()], out).unwrap_or_default();
+                found.extend(all.into_iter().filter(|p| p.shape() == out.shape).map(|p| (p, *f)));
+            }
         }
-        made = started(computer, found);
+        found
     }
-    made
 }
 
-fn largest(computer: &Computer, name: &str, [a, b]: [Values; 2], out: &Tensor) -> Values {
-    let elem = elem(&out.dtype);
-    let (left, right) = (values(computer, &a, elem), values(computer, &b, elem));
-    let mut found = vec![];
-    for (a, f) in left.iter().filter(|(p, _)| p.sums.is_empty()) {
-        for (b, _) in right.iter().filter(|(p, g)| p.sums.is_empty() && f.compared(elem, g) == Compared::Same) {
-            let all = computer.elementwise(turned(name, f), vec![a.clone()], vec![b.clone()], out).unwrap_or_default();
-            found.extend(all.into_iter().filter(|p| p.shape() == out.shape).map(|p| (p, *f)));
+impl Linear {
+    /// `max(−x, m)` is `−min(x, −m)`.
+    fn turned(&self, name: &str) -> &'static str {
+        match (name, self.by > 0.0) {
+            ("maximum", true) | ("minimum", false) => "maximum",
+            ("maximum", false) | ("minimum", true) => "minimum",
+            ("clamp_min", true) | ("clamp_max", false) => "clamp_min",
+            _ => "clamp_max",
         }
     }
-    found
 }
 
 #[cfg(test)]

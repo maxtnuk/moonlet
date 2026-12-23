@@ -1,0 +1,456 @@
+//! What an operation of a run computes: the expression of the system that does the same with the same, found by [`Whole::find`].
+//!
+//! PyTorch counts dimensions and the system names axes. The names of the operands say which axes are multiplied, summed and kept, so there is
+//! at most one expression to ask for, and nothing is guessed from shapes.
+//!
+//! This file asks each way in turn. [`shapes`] has the operations that only move cells, [`products`] those of two tensors, and [`along`] those
+//! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
+//! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. [`made`] is for tensors without an input,
+//! and [`other`] says whether a tensor that is not found can still be a value of the system.
+//!
+//! [`Whole::find`]: moonlet_same::Whole::find
+
+pub(crate) mod along;
+pub(crate) mod made;
+pub(crate) mod norm;
+pub(crate) mod numbers;
+pub(crate) mod other;
+pub(crate) mod products;
+pub(crate) mod rotate;
+pub(crate) mod rows;
+pub(crate) mod shapes;
+pub(crate) mod through;
+
+use moonlet_same::Expr;
+use crate::cells::Cells;
+use crate::cells::number::{elem, is_whole};
+use crate::compute::numbers::Numbers;
+use crate::compute::other::Other;
+use crate::log::{Arg, Call, Tensor};
+use crate::log::views::VIEWS;
+use crate::piece::Piece;
+use crate::system::Program;
+use crate::system::chains::{Reader, moves};
+
+/// A tensor that is no value of the system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Lost {
+    pub(crate) why: String,
+    /// Where in the source.
+    pub(crate) place: String,
+    /// Whether the run does something else, or it is only not known here what it does.
+    pub(crate) sure: bool,
+    /// Whether this was already said.
+    pub(crate) told: bool,
+    /// Whether the operation is none of the system. Then it can still be on another way to a value of the system.
+    pub(crate) way: bool,
+    /// The operation that gives back what was there before: `log` after `exp`, and `exp` after `log`. Then this was no mistake.
+    pub(crate) back: Option<&'static str>,
+}
+
+impl Lost {
+    pub(crate) fn new(sure: bool, why: impl Into<String>, place: &str) -> Lost {
+        Lost { why: why.into(), place: place.into(), sure, told: false, way: false, back: None }
+    }
+
+    /// Why, with the place if that is another one than the reader is at.
+    pub(crate) fn because(&self, place: &str) -> String {
+        if self.place.is_empty() || self.place == place { self.why.clone() } else { format!("{} ({})", self.why, self.place) }
+    }
+}
+
+/// What a tensor is: a piece of each of these, which are the same up to the names of the axes.
+pub(crate) type Known = Result<Vec<Piece>, Lost>;
+
+/// No value of the system, but what a program makes on the way to one that takes several operations.
+#[derive(Debug, Clone)]
+pub(crate) enum Step {
+    Norm(norm::Norm),
+    Rows(rows::Rows),
+    Numbers(Numbers),
+    /// The same number in every cell.
+    Constant(f64),
+    /// Made without any input, and nothing that the system has.
+    Made(Cells),
+    /// Something else, or a value of the system written in another way.
+    Other(Other),
+}
+
+impl Step {
+    /// What it is, if something reads it that makes no value of it.
+    pub(crate) fn lost(&self, program: &Program, reader: Reader, place: &str) -> Lost {
+        let why = match self {
+            Step::Norm(_) => "a part of an rmsnorm that is used for something else".into(),
+            Step::Rows(r) => r.what().into(),
+            Step::Numbers(n) => return n.lost(program, reader),
+            Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Other(o) => return o.lost(program, reader),
+            Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
+        };
+        Lost::new(false, why, place)
+    }
+}
+
+pub(crate) struct Computer<'a> {
+    pub(crate) program: &'a Program,
+    pub(crate) call: &'a Call,
+    pub(crate) rank: usize,
+    /// What is known of a tensor.
+    pub(crate) get: &'a dyn Fn(&Tensor) -> Known,
+    /// What a tensor is that is only a step on the way to a value.
+    pub(crate) step: &'a dyn Fn(&Tensor) -> Option<Step>,
+    /// Whether what this makes only weighs other tensors, see `Log::only_weighs`.
+    pub(crate) weighs: bool,
+}
+
+/// What an operation made.
+pub(crate) enum Made {
+    Value(Known),
+    Step(Step),
+}
+
+impl Computer<'_> {
+    pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
+        Lost::new(sure, why, &self.call.place)
+    }
+
+    fn unknown(&self, what: &str) -> Lost {
+        self.lost(false, format!("{}{what}, which is not understood here", self.op()))
+    }
+
+    pub(crate) fn op(&self) -> &str {
+        self.call.op.split_once("::").map_or(&self.call.op, |x| x.1)
+    }
+
+    fn read(&self, arg: &str) -> Known {
+        match self.call.arg(arg) {
+            Arg::Tensor { tensor, .. } => self.known(tensor),
+            Arg::Number(_) => Err(self.lost(self.program.understood && !self.program.has_numbers, format!("{} with a number, which the system does not compute", self.op()))),
+            _ => Err(self.unknown("")),
+        }
+    }
+
+    pub(crate) fn known(&self, t: &Tensor) -> Known {
+        (self.get)(t)
+    }
+
+    /// The results, of which `outs` are the tensors.
+    pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
+        let cells = if let [out] = outs { self.made(out).map(|c| (c, elem(&out.dtype))) } else { None };
+        if let Some((cells, elem)) = &cells {
+            let found = self.program.tables.find(self.program, cells, elem);
+            if !found.is_empty() {
+                return vec![Made::Value(Ok(self.program.alike(found)))];
+            }
+        }
+        let values = self.values(outs);
+        if let ([out], [Err(_)]) = (outs, &values[..])
+            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
+        {
+            return vec![Made::Step(step)];
+        }
+        if let ([out], [Err(_)]) = (outs, &values[..])
+            && let Some(all) = self.factors(out).or_else(|| self.through(out))
+        {
+            return vec![match self.numbered(all.clone(), out) {
+                Ok(found) => Made::Value(Ok(self.program.alike(found))),
+                Err(_) => Made::Step(Step::Numbers(Numbers { all, elem: elem(&out.dtype).into(), place: self.call.place.clone() })),
+            }];
+        }
+        if let ([out], [Err(why)]) = (outs, &values[..])
+            && (!why.sure || why.way)
+            && let Some(other) = self.other(out, why)
+        {
+            return vec![Made::Step(Step::Other(other))];
+        }
+        values.into_iter().map(Made::Value).collect()
+    }
+
+    fn values(&self, outs: &[&Tensor]) -> Vec<Known> {
+        let found = self.found(outs).unwrap_or_else(|e| vec![Err(e); outs.len()]);
+        outs.iter().zip(found).map(|(t, found)| {
+            let mut pieces = found?;
+            pieces.retain(|p| p.shape() == t.shape);
+            if pieces.is_empty() {
+                return Err(self.unknown(&format!(" to the shape {:?}", t.shape)));
+            }
+            // the system can have it twice, as (x · 2) ⊙ w and as (x ⊙ w) · 2
+            if moves(elem(&t.dtype)) {
+                let more = self.numbered(self.chains(&pieces), t).unwrap_or_default();
+                pieces.extend(more);
+            }
+            let mut all = vec![];
+            self.program.alike(pieces).into_iter().for_each(|p| if !all.contains(&p) { all.push(p) });
+            Ok(all)
+        }).collect()
+    }
+
+    fn found(&self, outs: &[&Tensor]) -> Result<Vec<Known>, Lost> {
+        let whole = |a: &str| self.call.arg(a).whole();
+        let op = self.op();
+        let same_type = |a: &str| self.call.arg(a).tensor().is_some_and(|x| outs.iter().all(|o| o.dtype == x.dtype));
+        if VIEWS.contains(&op) {
+            let x = self.call.args.first().map(|a| a.0.as_str()).unwrap_or_default();
+            if !same_type(x) {
+                return Err(self.unknown(" to another element type"));
+            }
+            return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
+        }
+        let plain = op.strip_suffix('_').unwrap_or(op);
+        if let Some(done) = outs.first().and_then(|o| self.norm_end(o).or_else(|| self.rows_end(o)).or_else(|| self.hidden(o).map(Ok))) {
+            return Ok(vec![done]);
+        }
+        let one = Arg::Number(1.0);
+        Ok(match plain {
+            "empty" | "empty_like" | "new_empty" => vec![Err(self.lost(true, "memory that nothing was written to"))],
+            "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
+            "cat" | "stack" => vec![self.cat(outs[0])],
+            "expand" | "repeat" if same_type("self") => vec![self.repeated(plain, outs[0])],
+            // so does the attention of PyTorch with its scale
+            "mul" | "div" if *self.call.arg("other") == one && same_type("self") && *self.call.arg("rounding_mode") == Arg::None => vec![self.read("self")],
+            "copy" => {
+                let (to, from) = (self.call.arg("self").tensor(), self.call.arg("src").tensor());
+                if to.zip(from).is_none_or(|(a, b)| a.shape != b.shape || a.dtype != b.dtype) {
+                    return Err(self.unknown(" to another shape or element type"));
+                }
+                vec![self.read("src")]
+            }
+            "_to_copy" if same_type("self") => vec![self.read("self")],
+            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| is_whole(elem(&t.dtype))) => {
+                let mut all = self.read("self")?;
+                let own = self.unary("convert", outs[0], None).unwrap_or_default();
+                // the same numbers, if they fit
+                all.retain(|p| elem(&outs[0].dtype) == "i64" || self.program.whole.all()[p.of].elem == "i32");
+                all.extend(own);
+                vec![if all.is_empty() { Err(self.unknown(" to smaller numbers")) } else { Ok(all) }]
+            }
+            "_to_copy" => vec![self.unary("convert", outs[0], None)],
+            "mul" | "div" | "add" | "sub" | "rsub" | "neg" if let Some(all) = self.linear(outs[0]) => vec![self.numbered(all, outs[0])],
+            "mul" | "div" | "add" | "sub" | "rsub" if self.number("other").is_some() => {
+                let x = self.read("self")?;
+                if plain != "mul" && plain != "div" {
+                    self.whole_sums("offset", &x)?;
+                }
+                return Err(self.unknown(" with this number"));
+            }
+            "sub" if *self.call.arg("alpha") == one => vec![self.elementwise("sub", self.read("self")?, self.read("other")?, outs[0])],
+            "mm" => vec![self.binary("matmul", ("self", "mat2"), ["ik", "kj", "ij"], outs[0])],
+            "bmm" => vec![self.binary("matmul", ("self", "mat2"), ["bik", "bkj", "bij"], outs[0])],
+            "mv" => vec![self.binary("matmul", ("self", "vec"), ["ik", "k", "i"], outs[0])],
+            "dot" => vec![self.binary("matmul", ("self", "tensor"), ["k", "k", ""], outs[0])],
+            "addmm" if *self.call.arg("alpha") == one && *self.call.arg("beta") == one => {
+                let product = self.binary("matmul", ("mat1", "mat2"), ["ik", "kj", "ij"], outs[0])?;
+                vec![self.elementwise("add", self.read("self")?, self.program.alike(product), outs[0])]
+            }
+            "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.read("self")?, self.read("other")?, outs[0])],
+            "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
+            "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
+            "maximum" | "minimum" => vec![self.elementwise(plain, self.read("self")?, self.read("other")?, outs[0])],
+            "relu" => vec![self.clamped(&self.read("self")?, &[("clamp_min", 0.0)], outs[0])],
+            "clamp" | "clamp_min" | "clamp_max" => vec![self.clamp(outs[0])],
+            "sum" => vec![self.sum(outs[0])],
+            "amax" => vec![self.largest(outs[0])],
+            // the second result says where they are
+            "max" if outs.len() == 2 => vec![self.largest(outs[0]), self.argmax(outs[1])],
+            "argmax" => vec![self.argmax(outs[0])],
+            "square" => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
+            "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
+            "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
+            "silu" | "sqrt" | "exp" | "log" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
+            "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
+            "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
+            "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
+            "index_select" => vec![self.lookup("self", self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, outs[0])],
+            "index" => {
+                let Arg::List(all) = self.call.arg("indices") else { return Err(self.unknown("")) };
+                let given: Vec<usize> = (0..all.len()).filter(|k| all[*k] != Arg::None).collect();
+                let [k] = given[..] else { return Err(self.unknown(" with several tensors")) };
+                vec![self.lookup("self", &all[k], k as i64, outs[0])]
+            }
+            _ if plain.starts_with("_scaled_dot_product_") && !plain.ends_with("backward") => {
+                let mut all = vec![Err(self.unknown(", of which this is not the first result")); outs.len()];
+                all[0] = self.attention(outs[0]);
+                all
+            }
+            _ => {
+                // what was not understood first says more
+                let before = self.call.args.first().and_then(|a| a.1.tensor()).and_then(|t| self.known(t).err()).filter(|e| !e.told);
+                return Err(before.map_or_else(|| self.unknown(""), |e| Lost { sure: false, ..e }));
+            }
+        })
+    }
+
+    fn not_there(&self, name: &str, reads: &[&Piece], out: &Tensor, result: usize) -> Lost {
+        let names: Vec<String> = reads.iter().map(|p| self.program.name(p)).collect();
+        let sorted = |mut ids: Vec<moonlet_same::Id>| {
+            ids.sort_unstable();
+            ids
+        };
+        let near = |e: &&Expr| e.op == name && e.result == result && sorted(e.reads.clone()) == sorted(reads.iter().map(|p| p.of).collect());
+        let why = match self.program.whole.all().iter().find(near) {
+            Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the system", elem(&out.dtype), e.elem),
+            Some(e) if matches!(name, "sub" | "div") && e.reads.iter().ne(reads.iter().map(|p| &p.of)) => "but the system has them the other way round".into(),
+            Some(_) => "but the system does this along other axes".into(),
+            None => "which the system does not compute".into(),
+        };
+        // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
+        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, and the
+        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
+        let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
+        let part = sums || matches!(name, "exp" | "log" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || self.can_begin_norm(name, reads);
+        // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
+        let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
+        // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
+        let (all, chains) = (self.program.whole.all(), &self.program.chains);
+        let own: Vec<moonlet_same::Id> = reads.iter().map(|p| p.of).collect();
+        let numbers = |e: &Expr| {
+            let same = matches!(name, "mul" | "matmul" | "add" | "sub" | "div");
+            let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));
+            fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && {
+                let ((x, l), (y, m)) = (chains.from(e.reads[0]), chains.from(own[0]));
+                same || x != y || Reader::Line(name).undone(&all[own[0]].elem, &m, &l)
+            }
+        };
+        // a rotation can be written with the halves of a value, or with complex numbers
+        let turned = |p: &&Piece| self.rotates(p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
+        // numbers can be put together in another order: (x ⊙ cos) ⊙ 2 and x ⊙ (cos ⊙ 2)
+        let made = reads.iter().any(|p| self.program.tables.cells(p).is_some());
+        // a rank can compute a sum in two steps
+        let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
+        let blind = matches!(name, "mul" | "matmul" | "add" | "sub" | "div" | "maximum" | "minimum") && reads.iter().any(|p| self.program.blind[p.of]);
+        let part = part || blind || name == "softmax" && !self.weighs || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
+        let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
+        let way = !self.program.whole.all().iter().any(|e| near(&e));
+        Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+    use crate::piece::digit::Digit;
+
+    pub(in crate::compute) fn piece(dims: &[&[&str]], fixed: &[(&str, usize)]) -> Piece {
+        let digit = |a: &&str| Digit::new(a, 1, 4);
+        Piece {
+            of: 0,
+            dims: dims.iter().map(|d| d.iter().map(digit).collect()).collect(),
+            fixed: fixed.iter().map(|(a, k)| (Digit::new(a, 4, 2), *k)).collect(),
+            sums: vec![],
+        }
+    }
+
+    const SUM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load a ← ext → a : {t:6, k:4/chip} f32
+  chip:ld2: load b ← ext → b : {k:4/chip} f32
+  chip:m1: matmul a[t, k/chip], b[k/chip] contract=k → c.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)
+  chip:e1: scale c.p[t] by=0.5 → d.p : {t:6} f32 +chip  after(chip:m1)
+  nvswitch:ar1: all_reduce d.p group=chip op=sum order=[0 1] → d : {t:6} f32 ^  after(chip:e1)
+  return d
+";
+
+    /// What is said of both ranks if they do this with their part of the sum, `%2`.
+    fn sum(run: &str) -> String {
+        let log = |r: usize| {
+            let text = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n\
+aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
+            (format!("rank{r}.log"), text)
+        };
+        said(SUM, &[log(0), log(1)])
+    }
+
+    pub(in crate::compute) fn said(system: &str, logs: &[(String, String)]) -> String {
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), logs, &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches".into(),
+            crate::Answer::Different(f) => format!("different: {}", f[0].text),
+            crate::Answer::LooksEqual(f) => format!("looks equal: {}", f[0].text),
+            crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
+        }
+    }
+
+    /// A run can count the rows of a table from the end, and has the same rows.
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the system does not compute (f.py:1)"; "a number")]
+    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
+    #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
+        => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the system (f.py:1)"; "another number than in the system")]
+    fn numbers_of_rows(line: &str, op: &str) -> String {
+        let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"));
+        // which cell it is depends on the inputs
+        if said.starts_with("different: cell [") { "other rows".into() } else { said }
+    }
+
+    /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
+    #[test_case("mul" => "matches"; "a factor")]
+    #[test_case("add" => "different: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
+    fn a_number_and_a_part_of_a_sum(op: &str) -> String {
+        sum(&format!("aten::{op}(self=%2, other=0.5, alpha=1) -> %3:float32[6]&3 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
+    }
+
+    /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
+    #[test_case("exp", "log", 0.5 => "unclear: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: all_reduce of something else than the system has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
+    #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the system, for random inputs"; "log after exp, and no factor")]
+    #[test_case("exp", "exp", 0.5 => "different: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: all_reduce of something else than the system has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
+    fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
+        sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
+aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %5 @ f.py:4\n"))
+    }
+
+    /// An exchange writes to a tensor that got another shape after it began.
+    #[test]
+    fn another_shape_before_the_wait() {
+        let said = sum("aten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:2\naten::unsqueeze(self=%3, dim=0) -> %4:float32[1,6]&3 @ f.py:3\n\
+begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::squeeze_(self=!%4, dim=0) -> %4:float32[6]&3 @ f.py:5\nwaited 0\nresult %4 @ f.py:6\n");
+        assert!(said.starts_with("unclear: ") && said.contains("aten::squeeze_ before it is waited for"), "{said}");
+    }
+
+    /// Rows of a table for numbers of the type `system`, and what a run with other numbers says.
+    fn rows(system: &str, run: &str) -> String {
+        rows_and(system, "", run)
+    }
+
+    fn rows_and(system: &str, line: &str, run: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load ids ← ext → ids : {{tok:3}} {system}\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32  after(chip:ld1, chip:ld2)\n{line}  return y\n");
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
+        said(&text, &[("r".into(), log)])
+    }
+
+    #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
+    #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
+    #[test_case("i64", "int64", "int32" => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
+    #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the system"; "numbers that are not whole")]
+    fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
+        rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
+    }
+
+    /// The first number of a `topk` of the system is where the largest cell is.
+    #[test_case("argmax(self=%0, dim=-1, keepdim=false) -> %9:int64[2]&9" => "matches"; "of each row")]
+    #[test_case("max(self=%0, dim=1, keepdim=false) -> [%8:float32[2]&8, %9:int64[2]&9]" => "matches"; "with the cell itself")]
+    #[test_case("argmax(self=%0, dim=1, keepdim=true) -> %7:int64[2,1]&7 @ f.py:2\naten::squeeze(self=%7, dim=1) -> %9:int64[2]&7" => "matches"; "with a dimension that goes later")]
+    #[test_case("argmin(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest one")]
+    #[test_case("argmax(self=%1, dim=0, keepdim=false) -> %9:int64[2]&9" => "different"; "along another dimension")]
+    fn where_the_largest_is(line: &str) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32, id : {t:2, best:2} i32  after(chip:ld1)
+  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64  after(chip:e2)\n  return y\n";
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
+            crate::Answer::Unclear(_) => "unclear",
+        }
+    }
+}

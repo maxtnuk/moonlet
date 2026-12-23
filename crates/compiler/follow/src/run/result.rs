@@ -1,0 +1,147 @@
+//! Whether a result is that of the system.
+
+use moonlet::Type;
+use crate::Error;
+use crate::cells::number::Compared;
+use crate::log::Tensor;
+use crate::piece::Piece;
+use crate::piece::digit::Digit;
+use crate::replay::Open;
+use crate::run::Run;
+use crate::system::chains::Reader;
+
+impl Piece {
+    /// Whether these are the same cells of two values with the same axes.
+    fn same_cells(&self, want: &Piece) -> bool {
+        Piece { of: want.of, ..self.clone() }.same_but_for_single_cells(want)
+    }
+}
+
+impl<'a> Run<'a> {
+    pub(super) fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
+        let (all, k) = (self.program.returned(r), self.ranks[r].results);
+        self.ranks[r].results += 1;
+        // a program can say its only result several times
+        let Some((id, name, ty)) = all.get(if all.len() == 1 { 0 } else { k }) else {
+            self.say(false, r, place, format!("this is result number {}, but the system returns {}", k + 1, all.len()));
+            return Ok(());
+        };
+        let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
+        let (want, kept) = (self.program.piece(*id, ty, r)?, self.program.kept(ty, r)?);
+        let padded = ty.is_padded();
+        // where the axis is not divided, the value can be there without the padding
+        let bare = Piece { dims: ty.axes.iter().zip(&kept).map(|(a, n)| Digit::all(a.name.as_str(), *n)).collect(), ..want.clone() };
+        let cells = |shape: &[usize]| shape.iter().product::<usize>();
+        let node = self.node_of(r, t);
+        let sizes = |ty: &Type| Ok([cells(&self.program.kept(ty, r)?), cells(&self.program.machine.local_shape(ty)?)]);
+        let sizes = all.iter().map(|(_, _, ty)| sizes(ty)).collect::<Result<Vec<_>, Error>>()?;
+        let open = |run: &mut Self| match node {
+            Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone(), kept: kept.clone() }),
+            None => run.unclear = true,
+        };
+        match known {
+            // the names of several results can be in another order
+            Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
+                self.say(true, r, place, format!("the result has {} cells, and {name} has {} in the system", cells(&t.shape), cells(&kept)));
+            }
+            Err(e) if e.told => open(self),
+            Err(e) => {
+                open(self);
+                self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", e.because(place)));
+            }
+            Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
+            Ok(_) if padded => {
+                open(self);
+                self.say_of_value(false, r, place, format!("the result {name} is padded in the system, {ty}, so only its cells are compared"));
+            }
+            // `flatten` and `view` keep the order, and a system has names for axes and not a shape
+            Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
+            Ok(all) => {
+                let text = match all.iter().find(|p| p.of == *id) {
+                    Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
+                    Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
+                    Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the system"),
+                    Some(_) => format!("the result is {name} with its cells in another order"),
+                    None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
+                };
+                // the same numbers in a type that has all of them, which the system only makes larger at the end
+                let e = &self.program.whole.all()[*id];
+                let wide = |from: &str, to: &str| matches!((from, to), ("bf16" | "f16", "f32" | "f64") | ("f32", "f64"));
+                if e.op == "convert" && all.iter().any(|p| p.of == e.reads[0] && p.sums.is_empty() && wide(&self.program.whole.all()[p.of].elem, &e.elem) && p.same_cells(&want)) {
+                    self.say(false, r, place, format!("{text}, which has the same cells in {}", e.elem));
+                    return Ok(());
+                }
+                // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
+                let chains = &self.program.chains;
+                let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && {
+                    let (own, want) = (chains.from(p.of), chains.from(*id));
+                    own.0 != want.0 || own.1.compared(&e.elem, &want.1) != Compared::Different
+                });
+                // the program can only have named its results in another order
+                let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
+                // and two formulas can be the same, above all if one of them has an infinite number
+                let equal = all.iter().any(|p| p.of != *id && self.program.look_equal(p.of, *id) != Some(false));
+                let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
+                if returned {
+                    self.unclear = true;
+                } else if same || equal {
+                    open(self);
+                }
+                self.say_of_value(!same && !returned && !equal, r, place, text);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::run::tests::told;
+    use crate::{follow, Answer};
+    use test_case::test_case;
+
+    /// Two ranks that have `x : {tok:N, h:2}` whole, and return it padded.
+    fn padded(ty: &str, run: [&str; 2]) -> String {
+        let n = if ty.contains("tok:3") { 3 } else { 1 };
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:{n}, h:2}} f32 ^\n  chip:pd1: pad x axis=tok {n}→{} → y : {ty}  after(chip:ld1)\n  return y\n", n + 1);
+        let log = |(k, run): (usize, &str)| (format!("{k}"), format!("moonlet log 1\nrank {k} of 2\ninput x %0:float32[{n},2]&0 at [0,0]\n{run}result %1 @ f.py:2\nfinished\n"));
+        told(&system, &run.into_iter().enumerate().map(log).collect::<Vec<_>>()).split(" @").next().unwrap().to_string()
+    }
+
+    const SAME: &str = "aten::alias(self=%0) -> %1:float32[3,2]&0 @ f.py:1\n";
+
+    const ZEROS: &str = "aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %1:float32[4,2]&1 @ f.py:1\n";
+
+    #[test_case(SAME => "matches"; "without the padding")]
+    #[test_case(ZEROS => "looks equal"; "with zeros")]
+    #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the system, for random inputs"; "with something else")]
+    #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the system, for random inputs"; "in front")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the system"; "too much")]
+    #[test_case(&ZEROS.replace("0, 1]", "0, -1]").replace("[4,2]", "[2,2]") => "different: rank 0 1, f.py:2: the result has 4 cells, and y has 6 in the system"; "too little")]
+    fn a_result_that_is_padded(run: &str) -> String {
+        let said = padded("{tok:3▹4, h:2} f32 ^", [run, run]);
+        if said.contains("cell") { said.split("; ").next().unwrap().to_string() } else { said.split(':').next().unwrap().to_string() }
+    }
+
+    /// The second rank has nothing but padding.
+    #[test_case("aten::slice(self=%0, dim=0, start=1, end=2, step=1) -> %1:float32[0,2]&0 @ f.py:1\n" => "looks equal"; "no cells")]
+    #[test_case("aten::zeros(size=[1, 2], dtype=none) -> %1:float32[1,2]&1 @ f.py:1\n" => "looks equal"; "zeros")]
+    #[test_case("aten::slice(self=%0, dim=0, start=0, end=1, step=1) -> %1:float32[1,2]&0 @ f.py:1\n" => "different"; "cells of the other one")]
+    fn a_rank_without_cells(second: &str) -> String {
+        padded("{tok:1▹2/chip, h:2} f32", [&SAME.replace("[3,2]", "[1,2]"), second]).split(':').next().unwrap().to_string()
+    }
+
+    /// The system makes the result larger at the end, or smaller.
+    #[test_case("bf16", "bfloat16", "f32" => "unclear"; "a type that has all numbers of the other one")]
+    #[test_case("f32", "float32", "bf16" => "different"; "a type that rounds them")]
+    fn a_result_of_another_type(from: &str, dtype: &str, to: &str) -> &'static str {
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:4}} {from}\n  chip:e1: convert x[tok] → y : {{tok:4}} {to}  after(chip:ld1)\n  return y\n");
+        let log = format!("moonlet log 1\nrank 0 of 1\ninput x %0:{dtype}[4]&0\nresult %0 @ f.py:1\nfinished\n");
+        match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+}

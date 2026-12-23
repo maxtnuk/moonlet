@@ -162,6 +162,18 @@ pub struct Type {
     pub memory: Option<Name>,
 }
 
+impl Type {
+    /// Whether some of the cells are only there so that all pieces have the same size.
+    pub fn is_padded(&self) -> bool {
+        self.axes.iter().any(|a| a.size.is_padded())
+    }
+
+    /// Whether each device has only a part of a sum.
+    pub fn is_partial(&self) -> bool {
+        self.placement.marked(MarkKind::Partial).next().is_some()
+    }
+}
+
 /// One axis of a type: `kv:8/(node·chip⟨4⟩)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Axis {

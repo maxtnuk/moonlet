@@ -1,7 +1,7 @@
 //! The whole returned value, from the pieces of the devices.
 
 use crate::{block, whole_shape, AssembleError, Tensor};
-use moonlet::{MarkKind, Placement, Type};
+use moonlet::Type;
 use moonlet_split::Machine;
 
 /// Puts the pieces of a value together. `pieces` are device numbers and the piece of each, for every device that holds the value.
@@ -9,7 +9,7 @@ use moonlet_split::Machine;
 /// Devices that hold the same block must hold the same bits. A partial sum has no whole value and is an error.
 /// Padding is part of the result.
 pub fn assemble(machine: &Machine, ty: &Type, pieces: &[(usize, Tensor)]) -> Result<Tensor, AssembleError> {
-    if matches!(&ty.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial)) {
+    if ty.is_partial() {
         return Err(AssembleError::Partial { ty: ty.clone().into() });
     }
     let mut whole = Tensor::full(whole_shape(ty)?, f64::NAN);

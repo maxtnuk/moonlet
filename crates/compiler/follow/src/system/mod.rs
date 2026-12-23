@@ -1,0 +1,198 @@
+//! What the system says that every device does, in the form in which a run is compared with it.
+//!
+//! [`read`] makes a [`Program`]. The other files say when two of its values are the same: [`views`] by their cells, [`chains`] but for a number,
+//! [`tables`] by all cells of what needs no input, [`points`] by a few random numbers, and [`filled`] by all cells for random inputs.
+
+pub(crate) mod chains;
+pub(crate) mod filled;
+pub(crate) mod points;
+pub(crate) mod read;
+pub(crate) mod tables;
+pub(crate) mod views;
+
+use moonlet::{InstrRef, Type, ValueName};
+use moonlet_same::{Id, Whole};
+use moonlet_split::Machine;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::Error;
+use crate::piece::Piece;
+use crate::piece::digit::{Digit, Fixed, merged_fixed};
+use crate::system::chains::Chains;
+use crate::system::points::Point;
+use crate::system::tables::Tables;
+use crate::system::views::View;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Moves {
+    Reduce,
+    Gather,
+    /// From one device to another.
+    Send,
+}
+
+impl Moves {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Moves::Reduce => "all_reduce",
+            Moves::Gather => "all_gather",
+            Moves::Send => "send",
+        }
+    }
+}
+
+/// A line that communicates.
+pub(crate) struct Exchange {
+    pub(crate) line: InstrRef,
+    pub(crate) moves: Moves,
+    pub(crate) of: Id,
+    pub(crate) reads: ValueName,
+    /// By device: who takes part, and the piece that it gives. Nobody, if the device has nothing to do with it; for a `send`, the sender and then
+    /// the receiver.
+    pub(crate) groups: Vec<Vec<usize>>,
+    pub(crate) pieces: Vec<Fixed>,
+    /// The line says in which order it adds, and another one could give other digits.
+    pub(crate) ordered: bool,
+    /// What each device gives.
+    pub(crate) cells: usize,
+    pub(crate) bytes: usize,
+    /// The pieces have cells that a run can leave out.
+    pub(crate) padded: bool,
+}
+
+pub(crate) struct Program {
+    pub(crate) whole: Whole,
+    pub(crate) devices: usize,
+    pub(crate) machine: Machine,
+    /// The inputs, by the name that the line loads.
+    pub(crate) loads: BTreeMap<String, Vec<(Id, Type)>>,
+    /// In the order that all devices follow.
+    pub(crate) exchanges: Vec<Exchange>,
+    /// In the order of the text.
+    pub(crate) returns: Vec<(Id, ValueName, Type)>,
+    /// Whether everything that it computes is known by the name that PyTorch has for it, and no line has an infinite number.
+    pub(crate) understood: bool,
+    /// Whether a line has `by=inf` or `by=-inf`. Such a bound does nothing, and x − ∞ is the same for every x, so two values of the system can be
+    /// equal, and a program can write them in ways that are not looked for.
+    pub(crate) infinite: bool,
+    /// Whether it loads a value without axes, which can be a number that a program writes in its text.
+    pub(crate) has_numbers: bool,
+    pub(crate) chains: Chains,
+    pub(crate) tables: Tables,
+    pub(crate) points: Vec<Option<Point>>,
+    /// Which of them have none for a reason that leaves everything open.
+    pub(crate) blind: Vec<bool>,
+    /// Which of them are made with a `cut` or a `join`. Such a value can be written in many ways: joined first and computed later, or the other way
+    /// round. So that a tensor is another expression does not say that it has other cells.
+    pub(crate) parted: Vec<bool>,
+    /// The axes that have the two halves of a `rotate_half`, by the digit that says which half: `hd`, and `r` if `hd` is `j, r`.
+    pub(crate) halves: BTreeMap<String, Digit>,
+    /// For each device, which pieces of the axes it has.
+    pub(crate) own: Vec<Fixed>,
+    names: HashMap<Id, Vec<(ValueName, Type)>>,
+    /// The lines before each line, also by way of others.
+    before: HashMap<InstrRef, HashSet<InstrRef>>,
+    /// What an expression is with its axes renamed, taken apart or joined, and back.
+    views: HashMap<Id, Vec<View>>,
+}
+
+impl Program {
+    /// Whether this device has the values of this type.
+    pub(crate) fn holds(&self, ty: &Type, device: usize) -> bool {
+        self.machine.holds(&ty.owner, device).expect("all owners were looked at")
+    }
+
+    /// The inputs that a device loads under this name.
+    pub(crate) fn loaded(&self, name: &str, device: usize) -> Vec<&(Id, Type)> {
+        self.loads.get(name).into_iter().flatten().filter(|(_, ty)| self.holds(ty, device)).collect()
+    }
+
+    /// The names of all inputs that a device loads.
+    pub(crate) fn names_of(&self, device: usize) -> impl Iterator<Item = &String> {
+        self.loads.iter().filter(move |(_, l)| l.iter().any(|(_, ty)| self.holds(ty, device))).map(|l| l.0)
+    }
+
+    /// The results that a device has, in the order of the text.
+    pub(crate) fn returned(&self, device: usize) -> Vec<&(Id, ValueName, Type)> {
+        self.returns.iter().filter(|(.., ty)| self.holds(ty, device)).collect()
+    }
+
+    /// The first cell that a device has along each axis.
+    pub(crate) fn start(&self, ty: &Type, device: usize) -> Result<Vec<usize>, Error> {
+        let sizes = self.machine.local_shape(ty)?;
+        ty.axes.iter().zip(sizes).map(|(a, n)| Ok(self.machine.piece(&a.split, device)? * n)).collect()
+    }
+
+    /// Which piece of a value of this type a device has.
+    pub(crate) fn fixed(&self, ty: &Type, device: usize) -> Result<Fixed, Error> {
+        let sizes = self.machine.local_shape(ty)?;
+        let each = ty.axes.iter().zip(sizes).map(|(a, n)| {
+            Ok((Digit::new(a.name.as_str(), n, self.machine.pieces(&a.split)?), self.machine.piece(&a.split, device)?))
+        });
+        Ok(merged_fixed(each.collect::<Result<Vec<_>, Error>>()?))
+    }
+
+    /// The piece of a device, with the axes in the order of the type.
+    pub(crate) fn piece(&self, id: Id, ty: &Type, device: usize) -> Result<Piece, Error> {
+        let sizes = self.machine.local_shape(ty)?;
+        let dims = ty.axes.iter().zip(sizes).map(|(a, n)| if n == 1 { vec![] } else { vec![Digit::new(a.name.as_str(), 1, n)] }).collect();
+        Ok(Piece { of: id, dims, fixed: self.fixed(ty, device)?, sums: vec![] })
+    }
+
+    /// How many cells of its piece a device has along each axis without the padding, which is at the end.
+    pub(crate) fn kept(&self, ty: &Type, device: usize) -> Result<Vec<usize>, Error> {
+        let (starts, sizes) = (self.start(ty, device)?, self.machine.local_shape(ty)?);
+        Ok(ty.axes.iter().zip(starts.iter().zip(&sizes)).map(|(a, (start, n))| a.size.actual().map_or(*n, |all| all.saturating_sub(*start).min(*n))).collect())
+    }
+
+    /// The axes of an expression with their sizes, without padding. Their order says nothing.
+    pub(crate) fn axes(&self, id: Id) -> Vec<(&str, usize)> {
+        let axes = self.names[&id][0].1.axes.iter();
+        axes.map(|a| (a.name.as_str(), a.size.actual().expect("all sizes were looked at"))).collect()
+    }
+
+    /// What the system calls it.
+    pub(crate) fn name(&self, p: &Piece) -> String {
+        let all = &self.names[&p.of];
+        let (name, _) = all.iter().find(|(_, t)| t.is_partial() != p.sums.is_empty()).unwrap_or(&all[0]);
+        if p.sums.is_empty() || all.iter().any(|(_, t)| t.is_partial()) { name.to_string() } else { format!("a part of the sum {name}") }
+    }
+
+    pub(crate) fn is_before(&self, a: &InstrRef, b: &InstrRef) -> bool {
+        self.before.get(b).is_some_and(|all| all.contains(a))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::System;
+
+    fn program(lines: &str) -> Result<Program, Error> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}");
+        Program::of(&System::parse("f", &text).unwrap(), &moonlet::ops::known())
+    }
+
+    /// Four devices divide 5 cells, padded to 8.
+    #[test]
+    fn cells_without_the_padding() {
+        let p = program("  chip:ld1: load x ← ext → x : {t:5, h:3} f32 ^\n  chip:pd1: pad x axis=t 5→8 → y : {t:5▹8/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
+        let of = |device| p.kept(&p.returns[0].2, device).unwrap();
+        assert_eq!([0, 1, 2, 3].map(of), [[2, 3], [2, 3], [1, 3], [0, 3]]);
+        assert_eq!(p.axes(p.returns[0].0), [("t", 5), ("h", 3)]);
+    }
+
+    #[test]
+    fn values_that_only_some_devices_have() {
+        let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  nvswitch:sd1: send x group=chip from=0 to=2 → y : {t:4} f32 @chip:2  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:2\n  chip:e1: mul y[t], w[t] → z : {t:4} f32 @chip:2  after(nvswitch:sd1, chip:ld2)\n  return x, z\n").unwrap();
+        assert_eq!([0, 1, 2].map(|d| p.names_of(d).cloned().collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["w".into()]]);
+        assert_eq!([0, 1, 2].map(|d| p.returned(d).iter().map(|r| r.1.to_string()).collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["z".into()]]);
+        // the two others have nothing to do
+        assert_eq!(p.exchanges[0].groups, [vec![0, 2], vec![], vec![0, 2], vec![]]);
+    }
+
+    #[test]
+    fn a_size_that_is_known_later() {
+        let e = program("  chip:ld1: load x ← ext → x : {t:..8} f32 ^\n  return x\n").err().unwrap();
+        assert_eq!(e.to_string(), "chip:ld1: {t:..8} f32 ^ has an axis whose size is not known, which is not supported here yet");
+    }
+}

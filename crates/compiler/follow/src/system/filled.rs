@@ -8,14 +8,16 @@
 //! Only inputs get random numbers. If a run is followed from the values in the middle, these have the cells that the system computes for them,
 //! because two of them can belong together: a value and twice that value.
 
-use crate::arith::{best, highest, both, largest, lines, product, softmax, summed, taken, Budget};
-use crate::compute::is_whole;
-use crate::ir::{full, Program};
-use crate::made::{rounded, rounding, Cells, Table};
-use crate::piece::Piece;
 use moonlet_same::{Expr, Id};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use crate::cells::{Cells, rounded, rounding};
+use crate::cells::arith::{Budget, best, highest, largest, softmax, summed};
+use crate::cells::number::{is_whole, number_of};
+use crate::piece::Piece;
+use crate::piece::digit::Digit;
+use crate::system::Program;
+use crate::system::tables::Table;
 
 /// Which numbers the inputs get. All of them have few digits, so that every type has them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,7 +198,7 @@ impl<'a> Filled<'a> {
             Cells::new(&own, |i| t.named(axes, &i))
         };
         let text = |name: &str| e.attrs.iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='));
-        let by = |name: &str| text(name)?.parse::<f64>().ok();
+        let by = |name: &str| number_of(&e.attrs, name);
         let one = |n: f64| Cells::text(n, digit);
         let along = |t: &Table, axis: &str| t.axes.iter().position(|(a, _)| a == axis);
         // the axes of a table in the order of the result, if one of them is gone or stays in its place
@@ -207,13 +209,13 @@ impl<'a> Filled<'a> {
         match (e.op.as_str(), e.reads.len()) {
             ("input", 0) => self.input(id, e, &shape),
             ("position", 0) => Cells::new(&shape, |i| (i[0] as f64, 0.0)),
-            ("mul" | "add" | "sub" | "div" | "maximum" | "minimum", 2) => both(&e.op, digit, &shape, &read(0)?, &read(1)?, self.budget),
-            ("scale", 1) => both("mul", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
-            ("offset", 1) => both("add", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
-            ("clamp_min", 1) => both("maximum", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
-            ("clamp_max", 1) => both("minimum", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
+            ("mul" | "add" | "sub" | "div" | "maximum" | "minimum", 2) => read(0)?.both_within(&e.op, digit, &shape, &read(1)?, self.budget),
+            ("scale", 1) => read(0)?.both_within("mul", digit, &shape, &one(by("by")?), self.budget),
+            ("offset", 1) => read(0)?.both_within("add", digit, &shape, &one(by("by")?), self.budget),
+            ("clamp_min", 1) => read(0)?.both_within("maximum", digit, &shape, &one(by("by")?), self.budget),
+            ("clamp_max", 1) => read(0)?.both_within("minimum", digit, &shape, &one(by("by")?), self.budget),
             ("convert", 1) if is_whole(&e.elem) && !is_whole(&self.program.whole.all()[e.reads[0]].elem) => None,
-            ("convert" | "silu" | "sqrt" | "exp" | "log" | "cos" | "sin", 1) => both(&e.op, digit, &shape, &read(0)?, &one(0.0), self.budget),
+            ("convert" | "silu" | "sqrt" | "exp" | "log" | "cos" | "sin", 1) => read(0)?.both_within(&e.op, digit, &shape, &one(0.0), self.budget),
             ("matmul", 2) => {
                 let (x, y) = (table(0)?, table(1)?);
                 let mut names: Vec<&String> = axes.iter().map(|a| &a.0).collect();
@@ -222,13 +224,13 @@ impl<'a> Filled<'a> {
                 let out: Vec<usize> = (0..axes.len()).collect();
                 // what is summed over is what the line says
                 (names[axes.len()..].iter().all(|n| e.attrs.contains(n)) && names[axes.len()..].len() == e.attrs.len()).then_some(())?;
-                product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
+                Cells::product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
             }
             ("sum" | "sumsq" | "amax", 1) => {
                 let t = table(0)?;
                 let dim = along(t, text("over")?)?;
-                let squares = if e.op == "sumsq" { Some(both("mul", digit, &t.cells.shape, &t.cells, &t.cells, self.budget)?) } else { None };
-                let made = lines(squares.as_ref().unwrap_or(&t.cells), dim, self.budget, |l| Some(vec![if e.op == "amax" { largest(l)? } else { summed(l, digit) }]))?;
+                let squares = if e.op == "sumsq" { Some(t.cells.both_within("mul", digit, &t.cells.shape, &t.cells, self.budget)?) } else { None };
+                let made = squares.as_ref().unwrap_or(&t.cells).lines(dim, self.budget, |l| Some(vec![if e.op == "amax" { largest(l)? } else { summed(l, digit) }]))?;
                 let mut own = t.axes.clone();
                 own[dim].1 = 1;
                 sorted(made, own)
@@ -236,7 +238,7 @@ impl<'a> Filled<'a> {
             ("topk", 1) => {
                 let (t, (name, k)) = (table(0)?, text("k")?.split_once(':')?);
                 let (dim, k) = (along(t, text("over")?)?, k.parse().ok()?);
-                let made = lines(&t.cells, dim, self.budget, |l| if e.result == 0 { highest(l, k) } else { best(l, k) })?;
+                let made = t.cells.lines(dim, self.budget, |l| if e.result == 0 { highest(l, k) } else { best(l, k) })?;
                 let mut own = t.axes.clone();
                 own[dim] = (name.to_string(), k);
                 sorted(made, own)
@@ -244,7 +246,7 @@ impl<'a> Filled<'a> {
             ("cut", 1) => {
                 let (t, (name, n)) = (table(0)?, e.attrs[1].split_once(':')?);
                 let (dim, n, first) = (along(t, &e.attrs[0])?, n.parse::<usize>().ok()?, text("from")?.parse::<usize>().ok()?);
-                let made = lines(&t.cells, dim, self.budget, |l| Some(l.get(first..first + n)?.to_vec()))?;
+                let made = t.cells.lines(dim, self.budget, |l| Some(l.get(first..first + n)?.to_vec()))?;
                 let mut own = t.axes.clone();
                 own[dim] = (name.to_string(), n);
                 sorted(made, own)
@@ -272,7 +274,7 @@ impl<'a> Filled<'a> {
             ("softmax" | "rmsnorm", 1) => {
                 let t = table(0)?;
                 let eps = if e.op == "rmsnorm" { by("eps")? } else { 0.0 };
-                let made = lines(&t.cells, along(t, text("over")?)?, self.budget, |l| if e.op == "softmax" { Some(softmax(l, digit)) } else { rmsnorm(l, eps, digit) })?;
+                let made = t.cells.lines(along(t, text("over")?)?, self.budget, |l| if e.op == "softmax" { Some(softmax(l, digit)) } else { rmsnorm(l, eps, digit) })?;
                 sorted(made, t.axes.clone())
             }
             ("rotate_half", 1) => {
@@ -297,11 +299,11 @@ impl<'a> Filled<'a> {
                 t.axes.iter().all(|a| !ids.axes.iter().any(|b| a.0 == b.0)).then_some(())?;
                 let mut own = t.axes.clone();
                 own.splice(dim..=dim, ids.axes.iter().cloned());
-                sorted(taken(&t.cells, dim, &ids.cells, self.budget)?, own)
+                sorted(t.cells.taken(dim, &ids.cells, self.budget)?, own)
             }
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => {
-                let own = Piece { of: id, dims: axes.iter().map(|(a, n)| full(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
+                let own = Piece { of: id, dims: axes.iter().map(|(a, n)| Digit::all(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
                 let there = self.program.alike(vec![own]).into_iter().find(|p| p.of == e.reads[0])?;
                 self.budget.take(shape.iter().product())?;
                 table(0)?.piece(&there, &shape)
@@ -312,7 +314,7 @@ impl<'a> Filled<'a> {
 }
 
 fn rmsnorm(line: &[(f64, f64)], eps: f64, digit: f64) -> Option<Vec<(f64, f64)>> {
-    let of = |op: &str, x, y| crate::arith::cell(op, digit, x, y);
+    let of = |op: &str, x, y| crate::cells::arith::cell(op, digit, x, y);
     let squares: Vec<_> = line.iter().map(|c| of("mul", *c, *c)).collect::<Option<_>>()?;
     let mean = of("div", summed(&squares, digit), (line.len() as f64, 0.0))?;
     let root = of("sqrt", of("add", mean, (eps, rounded(eps, digit)))?, (0.0, 0.0))?;
@@ -334,7 +336,7 @@ mod tests {
         let program = Program::of(&system, &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(budget);
         let filled = Filled::new(&program, (Size::Normal, 0), None, &budget);
-        let whole = |id: Id| Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| full(a, n)).collect(), fixed: Default::default(), sums: vec![] };
+        let whole = |id: Id| Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| Digit::all(a, n)).collect(), fixed: Default::default(), sums: vec![] };
         let input = |name: &str| filled.piece(&whole(program.loads[name][0].0));
         Some([input("x")?, input("w")?, filled.piece(&whole(program.returns[0].0))?])
     }
@@ -400,7 +402,7 @@ mod tests {
         let filled = Filled::new(&program, (size, round), None, &budget);
         ["x", "w"].map(|name| {
             let of = program.loads[name][0].0;
-            let whole = Piece { of, dims: program.axes(of).into_iter().map(|(a, n)| full(a, n)).collect(), fixed: Default::default(), sums: vec![] };
+            let whole = Piece { of, dims: program.axes(of).into_iter().map(|(a, n)| Digit::all(a, n)).collect(), fixed: Default::default(), sums: vec![] };
             filled.piece(&whole).unwrap().cells.iter().all(|c| c.0 < 0.0)
         })
     }
