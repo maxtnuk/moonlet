@@ -2,7 +2,8 @@
 
 use f32_memory::Single;
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, random, Format, Outcome, Tensor};
+use moonlet_runtime::{check_rules, npy, prepare, random, unsupported, Call, Compute, Device, Format, Outcome, Reason, Store, Tensor, Transport};
+use moonlet_split::DeviceProgram;
 use std::path::Path;
 use std::process::{Command, Output};
 use test_case::test_case;
@@ -19,7 +20,7 @@ fn every_split(op: &str, types: &[&str]) {
         let shape: Vec<usize> = ty.axes.iter().map(|a| if let moonlet::Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect();
         (ty, random(&shape, k as u64))
     };
-    let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &Single).unwrap();
+    let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &Single::default()).unwrap();
     assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
 }
 
@@ -115,4 +116,142 @@ fn another_type_is_refused() {
     let o = r.run("own", &["--device-program", PROGRAM]);
     assert!(!o.status.success() && text(&o).contains("has only f32, not f64"), "{}", text(&o));
     assert!(!r.0.join("own/f.npy").exists());
+}
+
+const TOPOLOGY: &str = "topology
+  level core device
+  level chip = core × 2  noc bw=64
+  memory dram of chip  dram size=1GiB
+  memory scratch of core  scratchpad size=1MiB  from dram bw=32
+";
+
+/// `y = x · w + b`, and then `silu` of a part. 5 rows on 2 cores: one row is padding, written on the way into the other memory.
+const WITH: &str = "  compute matmul, mul, add in scratch
+
+program
+  core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
+  core:ld2: load w ← ext → w : {h:8, m:12} f32 ^
+  core:ld3: load b ← ext → b : {m:12} f32 ^
+  core:pd1: pad x axis=t 5→6 value=0 → x.s : {t:5▹6{0}, h:8} f32 ^ in scratch  after(core:ld1)
+  core:cp1: copy w[h, m] → w.s : {h:8, m:12} f32 ^ in scratch  after(core:ld2)
+  core:cp2: copy b[m] → b.s : {m:12} f32 ^ in scratch  after(core:ld3)
+  core:m1: matmul x.s[t/core, h], w.s[h, m] contract=h → y.s : {t:5▹6{0}/core, m:12} f32 in scratch  after(core:pd1, core:cp1)
+  core:e1: add y.s[t/core, m], b.s[m] → z.s : {t:5▹6{0}/core, m:12} f32 in scratch  after(core:m1, core:cp2)
+  core:cp3: copy z.s[t/core, m] → z : {t:5▹6{0}/core, m:12} f32  after(core:e1)
+  core:e2: silu z[t/core, m] → r.p : {t:5▹6{0}/core, m:12} f32  after(core:cp3)
+  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6{0}, m:12} f32 ^  after(core:e2)
+  core:tr1: trim r.g axis=t → r : {t:5, m:12} f32 ^  after(noc:ag1)
+  return r
+";
+
+/// The same without another memory.
+const WITHOUT: &str = "
+program
+  core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
+  core:ld2: load w ← ext → w : {h:8, m:12} f32 ^
+  core:ld3: load b ← ext → b : {m:12} f32 ^
+  core:pd1: pad x axis=t 5→6 value=0 → x.s : {t:5▹6{0}, h:8} f32 ^  after(core:ld1)
+  core:m1: matmul x.s[t/core, h], w[h, m] contract=h → y : {t:5▹6{0}/core, m:12} f32  after(core:pd1, core:ld2)
+  core:e1: add y[t/core, m], b[m] → z : {t:5▹6{0}/core, m:12} f32  after(core:m1, core:ld3)
+  core:e2: silu z[t/core, m] → r.p : {t:5▹6{0}/core, m:12} f32  after(core:e1)
+  noc:ag1: all_gather r.p group=core axis=t order=[0 1] → r.g : {t:5▹6{0}, m:12} f32 ^  after(core:e2)
+  core:tr1: trim r.g axis=t → r : {t:5, m:12} f32 ^  after(noc:ag1)
+  return r
+";
+
+/// Splits a system, and writes its inputs.
+fn system(name: &str, program: &str, inputs: &[(&str, &[usize])]) -> Runs {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    std::fs::write(dir.join("s.system.moonlet"), format!("{TOPOLOGY}{program}")).unwrap();
+    for (k, (name, shape)) in inputs.iter().enumerate() {
+        npy::write(&dir.join(format!("inputs/{name}.npy")), &input(shape, k as u64), &Format::f64()).unwrap();
+    }
+    let r = Runs(dir);
+    let o = moonlet(&["split", &r.at("s.system.moonlet"), "-o", &r.at("parts")]);
+    assert!(o.status.success(), "{}", text(&o));
+    r
+}
+
+const PLAIN: &str = concat!("core=", env!("CARGO_BIN_EXE_f32-memory"));
+const SCRATCH: &str = concat!("core=", env!("CARGO_BIN_EXE_f32-scratch"));
+
+/// To bring values into another memory and back changes no bit.
+#[test]
+fn a_second_memory_changes_no_value() {
+    let read = |name: &str, program: &str, file: &str| -> Tensor {
+        let r = system(name, program, &[("x", &[5, 8]), ("w", &[8, 12]), ("b", &[12])]);
+        let o = r.run("own", &["--device-program", file]);
+        assert!(o.status.success(), "{}", text(&o));
+        npy::read(&r.0.join("own/r.npy"), &[5, 12], &Format::f64()).unwrap()
+    };
+    let (with, without) = (read("with", WITH, SCRATCH), read("without", WITHOUT, PLAIN));
+    assert!(with.same_bits(&without), "{with:?}\nis not\n{without:?}");
+    assert!(with.data().iter().any(|x| *x != 0.0));
+}
+
+/// The topology promises 1 MiB, and the device has half of that. The first core that finds no place says so to the other.
+#[test]
+fn a_value_that_has_no_place_stops_the_run() {
+    let program = "\nprogram\n  core:ld1: load x ← ext → x : {t:3, h:50000} f32 ^\n  core:cp1: copy x[t, h] → x.s : {t:3, h:50000} f32 ^ in scratch  after(core:ld1)\n  core:cp2: copy x.s[t, h] → y : {t:3, h:50000} f32 ^  after(core:cp1)\n  return y\n";
+    let o = system("full", program, &[("x", &[3, 50000])]).run("own", &["--device-program", SCRATCH]);
+    assert!(!o.status.success() && text(&o).contains("core:cp1: scratch has no 600000 free bytes next to each other"), "{}", text(&o));
+}
+
+/// Refused by the device itself: nobody has checked these programs.
+fn alone(lines: &str) -> DeviceProgram {
+    let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 2\n\nprogram\n  core:ld1: load x ← ext → x : {a:2} f32 ^\n";
+    DeviceProgram::parse("test", &format!("{text}{lines}\n")).unwrap()
+}
+
+#[test_case("  core:cp1: copy x[a] → s : {a:2} f32 ^ in l1  after(core:ld1)" => "core:cp1: copy: s is in l1, and besides the default memory this device has only scratch"; "a memory that it does not have")]
+#[test_case(MIXED => "core:e1: add: add is computed only in scratch, not with {a:2} f32 ^"; "an operand in the default memory")]
+fn refused_before_the_start(lines: &str) -> String {
+    let refused = unsupported(&alone(lines), 0, &Single::with("scratch", 64));
+    assert_eq!(refused.len(), 1);
+    refused[0].to_string()
+}
+
+const MIXED: &str = "  core:cp1: copy x[a] → s : {a:2} f32 ^ in scratch  after(core:ld1)\n  core:e1: add s[a], x[a] → y : {a:2} f32 ^ in scratch  after(core:cp1)";
+
+/// Lets every line through, so only the memory itself can notice.
+struct Trusting(Single);
+
+impl Device for Trusting {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
+        Ok(())
+    }
+    fn memories(&self) -> &[moonlet::Name] {
+        self.0.memories()
+    }
+    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+        self.0.open()
+    }
+}
+
+struct Nobody;
+
+impl Transport for Nobody {
+    fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
+        unreachable!()
+    }
+    fn recv(&mut self, _: &Call, _: &[usize]) -> Result<Tensor, Reason> {
+        unreachable!()
+    }
+    fn stop(&mut self, _: &str) {}
+}
+
+#[test]
+fn an_operand_in_the_wrong_memory_is_noticed_where_it_is() {
+    let inputs = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrong-memory");
+    let _ = std::fs::remove_dir_all(&inputs);
+    std::fs::create_dir_all(&inputs).unwrap();
+    npy::write(&inputs.join("x.npy"), &input(&[2], 1), &Format::f64()).unwrap();
+    let (p, device) = (alone(MIXED), Trusting(Single::with("scratch", 64)));
+    let e = prepare(&p, 0, &device, &inputs).unwrap().run(&mut Nobody).unwrap_err();
+    assert_eq!(e.to_string(), "core:e1: add got a value that is not in scratch");
 }

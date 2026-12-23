@@ -70,7 +70,7 @@ pub(crate) struct Stored<'a> {
 impl<'a> Stored<'a> {
     fn make(&mut self, ty: &Type) -> Result<View, Reason> {
         let y = whole(self.machine, ty)?;
-        let buffer = self.store.make(&Room { cells: y.cells(), ty })?;
+        let buffer = self.store.make(&room(y.cells(), ty))?;
         Ok(View { buffer, ..y })
     }
 
@@ -83,7 +83,7 @@ impl<'a> Stored<'a> {
         let y = whole(self.machine, &first.ty)?;
         match moves(c, &held[0], &y)? {
             // the result is nothing but cells of the operand
-            Some(Move { from, to }) if to == y => {
+            Some(Move { from, to }) if to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, &from) => {
                 self.views.insert(&first.name, from);
                 return Ok(());
             }
@@ -119,7 +119,7 @@ impl<'a> Stored<'a> {
             // nobody reads the old cells after this line, under this name or another one
             let alone = done(&v.name) && self.views.values().filter(|o| o.buffer == x.buffer).count() == 1;
             // every cell of the result comes to the place of the same cell of the operand
-            let same = *x == y && v.ty.elem == c.out.elem && inputs[k] == y.part(&c.actual(c.out)?);
+            let same = *x == y && v.ty.elem == c.out.elem && v.ty.memory == c.out.memory && inputs[k] == y.part(&c.actual(c.out)?);
             // the other operands that are the same value are read in the same way
             let others = inputs.iter().filter(|o| o.buffer == x.buffer).all(|o| *o == inputs[k]);
             if alone && same && others {
@@ -160,7 +160,7 @@ impl<'a> Stored<'a> {
 
     /// A new place for as many cells as `x` has.
     fn near(&mut self, x: &View, ty: &Type) -> Result<View, Reason> {
-        let buffer = self.store.make(&Room { cells: x.cells(), ty })?;
+        let buffer = self.store.make(&room(x.cells(), ty))?;
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
@@ -178,6 +178,16 @@ impl<'a> Stored<'a> {
         }
         Ok(())
     }
+}
+
+fn room(cells: usize, ty: &Type) -> Room<'_> {
+    Room { cells, ty, memory: ty.memory.as_ref() }
+}
+
+/// Whether a result that is nothing but the cells `from` of an operand can stay where they are. Not if it belongs into another memory. And not
+/// if it is a part of a value in a memory with a name: the rest would stay there with it, and the verifier has not counted that.
+fn shares(operand: &Type, held: &View, result: &Type, from: &View) -> bool {
+    operand.memory == result.memory && (result.memory.is_none() || from.cells() == held.cells())
 }
 
 /// All that a device has of a value, in a buffer that does not exist yet.
@@ -226,6 +236,7 @@ mod tests {
         log: RefCell<Vec<String>>,
         over: Vec<usize>,
         strided: bool,
+        memories: Vec<Name>,
     }
 
     struct Memory<'a>(&'a Diary, Vec<Vec<f64>>);
@@ -249,7 +260,8 @@ mod tests {
     impl Store for Memory<'_> {
         fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
             self.1.push(vec![f64::NAN; room.cells]);
-            self.log(format!("make #{}", self.1.len() - 1));
+            let place = room.memory.map_or(String::new(), |m| format!(" in {m}"));
+            self.log(format!("make #{}{place}", self.1.len() - 1));
             Ok(Buffer(self.1.len() as u32 - 1))
         }
         fn free(&mut self, buffer: Buffer) {
@@ -292,6 +304,9 @@ mod tests {
         }
         fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
             Ok(Box::new(Memory(self, vec![])))
+        }
+        fn memories(&self) -> &[Name] {
+            &self.memories
         }
     }
 
@@ -406,5 +421,46 @@ mod tests {
         let p = program(&format!("{V}  chip:e1: silu x[a] → y : {{a:2}} f64 ^  after(chip:ld1)"));
         let made = once(&Diary::default(), &Compute::new(&p, &p.steps[1], 0).unwrap(), vec![Tensor::new(vec![2], vec![5.0, 7.0])]).unwrap();
         assert_eq!(made, [Tensor::new(vec![2], vec![6.0, 8.0])]);
+    }
+
+    /// The value `s` is `x` in another memory.
+    const IN: &str = "  chip:ld1: load x ← ext → x : {a:2, b:3} f64 ^\n  chip:cp1: copy x[a, b] → s : {a:2, b:3} f64 ^ in l1  after(chip:ld1)\n";
+
+    #[test_case("  chip:cp2: copy s[a, b] → y : {a:2, b:3} f64 ^  after(chip:cp1)" => "make #2, copy #1 → #2, free #1"; "back to the default memory")]
+    #[test_case("  chip:e1: silu s[a, b] → y : {a:2, b:3} f64 ^ in l1  after(chip:cp1)" => "run #1 → #1"; "a result in the place of an operand")]
+    #[test_case("  chip:e1: silu s[a, b] → y : {a:2, b:3} f64 ^  after(chip:cp1)" => "make #2, run #1 → #2, free #1"; "but not if it belongs into another memory")]
+    #[test_case("  chip:e1: rename s[a, b] a→c → y : {c:2, b:3} f64 ^ in l1  after(chip:cp1)" => ""; "another name for the same cells")]
+    #[test_case("  chip:e1: select s[a, b] axis=a index=1 → y : {b:3} f64 ^ in l1  after(chip:cp1)" => "make #2 in l1, copy #1 → #2, free #1"; "a part is copied, so that the rest can go")]
+    fn in_another_memory(line: &str) -> String {
+        let device = Diary { over: vec![0], ..Diary::default() };
+        let (log, _) = run(&device, &format!("{IN}{line}"));
+        let rest = log.strip_prefix("make #1 in l1, copy #0 → #1, free #0").unwrap();
+        rest.strip_prefix(", ").unwrap_or(rest).to_string()
+    }
+
+    /// `pad` and `trim` may read in one memory and write in another. Without padding, `trim` keeps all cells, and still has to bring them there.
+    #[test_case("pad x axis=a 3→4 value=0 → y : {a:3▹4{0}} f64 ^ in l1", "{a:3}" => ("make #1 in l1, copy #0 → #1, write #1, free #0".to_string(), vec![1.0, 2.0, 3.0, 0.0]); "pad")]
+    #[test_case("trim x axis=a → y : {a:3} f64 ^ in l1", "{a:3▹4{0}}" => ("make #1 in l1, copy #0 → #1, free #0".to_string(), vec![1.0, 2.0, 3.0]); "trim")]
+    fn padding_on_the_way_into_another_memory(line: &str, ty: &str) -> (String, Vec<f64>) {
+        run(&Diary::default(), &format!("  chip:ld1: load x ← ext → x : {ty} f64 ^\n  chip:e1: {line}  after(chip:ld1)"))
+    }
+
+    #[test]
+    fn every_chip_copies_its_own_part() {
+        let (log, y) = run(&Diary::default(), "  chip:ld1: load x ← ext → x : {a:2, b:3} f64 ^\n  chip:cp1: copy x[a/chip, b] → y : {a:2/chip, b:3} f64 in l1  after(chip:ld1)");
+        assert_eq!((log.as_str(), y), ("make #1 in l1, copy #0 → #1, free #0", vec![4.0, 5.0, 6.0]));
+    }
+
+    /// Asked before a run starts.
+    #[test_case(&["l1"] => None; "that the device has")]
+    #[test_case(&[] => Some("s is in l1, and this device has only the default memory".to_string()); "without others")]
+    #[test_case(&["l2", "l3"] => Some("s is in l1, and besides the default memory this device has only l2, l3".to_string()); "with other names")]
+    fn a_program_with_a_memory(names: &[&str]) -> Option<String> {
+        let p = program(&format!("{IN}  chip:e1: rename s[a, b] a→c → y : {{c:2, b:3}} f64 ^ in l1  after(chip:cp1)"));
+        let device = Diary { memories: names.iter().map(|n| Name::new(n).unwrap()).collect(), ..Diary::default() };
+        let refused = crate::unsupported(&p, 0, &device);
+        // the line that makes it, and the one that reads it
+        assert!(refused.is_empty() || refused.len() == 2);
+        refused.first().map(|r| r.reason.to_string())
     }
 }

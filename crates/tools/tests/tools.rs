@@ -69,7 +69,7 @@ fn another_memory_is_carried_but_not_run() {
     // the inputs are missing too, but they would not help
     for args in [&["run", &parts, "--inputs", &at("none"), "--results", &at("results")][..], &["build", &parts, "-o", &at("built")], &["time", file, "--random", "1"]] {
         let (code, out) = run(args);
-        assert!(code == 1 && out.contains("W.s is in scratch, and only values in the default memory can be used in a run yet"), "{args:?}: {out}");
+        assert!(code == 1 && out.contains("W.s is in scratch, and this device has only the default memory"), "{args:?}: {out}");
         assert!(out.contains("4 instructions cannot"), "{args:?}: {out}");
     }
     assert!(!dir.join("results").exists() && !dir.join("built").exists());

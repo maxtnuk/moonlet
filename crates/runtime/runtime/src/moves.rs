@@ -26,6 +26,7 @@ pub(crate) fn moves(c: &Compute, x: &View, y: &View) -> Result<Option<Move>, Err
             return Ok(Some(Move { from, to: y.part(&cells) }));
         }
         "trim" => return Ok(Some(Move { from: x.part(&trim_cells(c, c.op.axis("axis")?, &x.shape())), to: y.clone() })),
+        "copy" => (operand(c, 0, x)?, result(c, y)?),
         "rename" => {
             let Attr::Renaming { from, to, range } = c.op.attr("")? else { return Ok(None) };
             if range.is_some() {

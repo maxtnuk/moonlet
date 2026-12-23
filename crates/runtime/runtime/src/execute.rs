@@ -50,9 +50,7 @@ fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dy
     let refused = |s: &Step| {
         let i = &s.placed.instr;
         let supported = || -> Result<(), Reason> {
-            if let Some((value, memory)) = i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).find_map(|v| Some((v, values.get(v)?.ty.memory.as_ref()?))) {
-                return Err(Error::Memory { value: value.clone(), memory: memory.clone() }.into());
-            }
+            i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| values.get(v)).try_for_each(|v| reachable(v, backend))?;
             i.outs().try_for_each(|v| storable(v, backend))?;
             match i.op.kind() {
                 Kind::Load { .. } => {
@@ -75,6 +73,14 @@ fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dy
         supported().err().map(|reason| Unsupported { line: s.id(), instruction: i.op.mnemonic().to_string(), reason })
     };
     program.steps.iter().filter_map(refused).collect()
+}
+
+/// Whether the device has the memory that a value is in.
+fn reachable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
+    let known = backend.memories();
+    let Some(memory) = v.ty.memory.as_ref().filter(|m| !known.contains(m)) else { return Ok(()) };
+    let (value, memory) = (v.name.clone(), memory.clone());
+    Err(if known.is_empty() { Error::Memory { value, memory } } else { Error::OtherMemory { value: value.into(), memory, known: known.into() } })
 }
 
 /// Whether the backend knows the element type of a value, and that has the number in the padded cells.

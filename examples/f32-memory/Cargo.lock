@@ -37,6 +37,7 @@ dependencies = [
  "moonlet",
  "moonlet-device",
  "moonlet-runtime",
+ "moonlet-split",
  "test-case",
 ]
 

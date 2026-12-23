@@ -8,7 +8,7 @@ use std::ops::Range;
 /// a memory of the device, such as that of a GPU.
 ///
 /// The executor finds the place for every value and says where to read and where to write ([`Store`]). It also does what only
-/// moves cells, so a device never sees `rename`, `unflatten`, `flatten`, `select`, `pad` and `trim`.
+/// moves cells, so a device never sees `copy`, `rename`, `unflatten`, `flatten`, `select`, `pad` and `trim`.
 ///
 /// **Element types.** A device computes in the types of its memory, and rounds. So its last digits can differ from those of
 /// another device. [`Device::codec`] refuses the element types that the memory does not have.
@@ -19,7 +19,14 @@ pub trait Device {
     /// Whether [`Store::run`] can execute this instruction; if not, why. Asked about every instruction before a run starts.
     fn supports(&self, c: &Compute) -> Result<(), Reason>;
 
-    /// The memory for one run. It is empty.
+    /// The names of the memories that this device has besides the default one, as in the topology: `memory scratch of core …`. A program with
+    /// a value in another one is refused before it starts. Whoever writes the topology chooses the names, so a device should get them when
+    /// it is made. Without an implementation there is only the default memory.
+    fn memories(&self) -> &[Name] {
+        &[]
+    }
+
+    /// What the device has for one run: all its memories, which are empty.
     fn open(&self) -> Result<Box<dyn Store + '_>, Reason>;
 
     /// Like [`Backend::exchange`]. The values go through the memory of the host.
@@ -69,7 +76,8 @@ impl<B: Backend> Device for B {
 /// Work can be left to the device: only [`Store::read`] has to wait for it. What is given back with [`Store::free`] can still be in use by
 /// work that has not ended.
 pub trait Store {
-    /// Finds a place for a value. What is in it does not matter.
+    /// Finds a place for a value, in the memory that `room` names. What is in it does not matter. If there is none, the run stops with this
+    /// error. The verifier has counted only the values (ME4), so this can happen in a program without violations.
     fn make(&mut self, room: &Room) -> Result<Buffer, Reason>;
 
     /// Nobody needs this place any more.
@@ -89,7 +97,7 @@ pub trait Store {
     /// It is not called if there is nothing to write.
     fn run(&mut self, c: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason>;
 
-    /// Copies cells within the device. Both have the same shape. Without an implementation they go through the host.
+    /// Copies cells within the device, also from one of its memories to another. Both have the same shape. Without an implementation they go through the host.
     fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
         let x = self.read(from)?;
         self.write(to, &x)
@@ -98,7 +106,7 @@ pub trait Store {
     /// The operands, by number, whose place the first result can take: [`Store::run`] can write a cell of the result where the same cell of
     /// that operand is, because it does not read that one again. So `add` can say `[0, 1]`, and `matmul` none.
     ///
-    /// The executor takes the first that nobody reads later, under any name, and that has the same type and shape.
+    /// The executor takes the first that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
     fn over(&self, _: &Compute) -> Vec<usize> {
         vec![]
     }
@@ -120,6 +128,8 @@ pub struct Room<'a> {
     pub cells: usize,
     /// The type of the whole value.
     pub ty: &'a Type,
+    /// One of [`Device::memories`], or `None` for the default memory.
+    pub memory: Option<&'a Name>,
 }
 
 /// Cells of a buffer. The cell (i, j, …) is at `start + i · axes[0].step + j · axes[1].step + …`, counted in cells.
