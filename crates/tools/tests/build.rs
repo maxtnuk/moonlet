@@ -421,3 +421,54 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let (code, _, e) = moonlet(&["build", s(&good.parts), "-o", s(&good.inputs)]);
     assert!(code == 2 && e.contains("already exists"), "{e}");
 }
+
+/// Interpreted, built, compared and timed on the CPU, whose memory stands for the two others. That is said once, apart from the results,
+/// and bringing values there and back changes no bit.
+#[test]
+fn other_memories_are_imitated() {
+    let _alone = alone();
+    const NOTE: &str = "note: ordinary memory stands for l1, l2: the values are right, but sizes are not enforced and times are not real\n";
+    let with = system("memories");
+    // the same without the lines that only copy, and without the memories
+    let mut without = String::new();
+    for line in with.lines().filter(|l| !l.contains(": copy ") && !l.starts_with("  memory ") && !l.starts_with("  compute ")) {
+        without += &format!("{line}\n");
+    }
+    let after = [("core:cp1", "core:pd1"), ("core:cp3", "core:ld2"), ("core:cp5", "core:ld3"), ("core:cp7", "core:e1")];
+    for (old, new) in [(" in l1", ""), (" in l2", ""), (".l1", ""), ("all_gather z ", "all_gather z.p "), ("→ z :", "→ z.p :"), ("x.l2", "x.p"), ("matmul x[", "matmul x.p[")].into_iter().chain(after) {
+        assert!(without.contains(old), "{old}: {without}");
+        without = without.replace(old, new);
+    }
+    let dir = folder("other-memories");
+    let file = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        s(&dir.join(name)).to_string()
+    };
+    let (with_file, without_file) = (file("with.system.moonlet", &with), file("without.system.moonlet", &without));
+    let (code, out, err) = moonlet(&["compare", &without_file, &with_file, "--random", "1,2", "--tolerance", "0"]);
+    assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
+    assert!(out.lines().last().unwrap().contains("\"same_bits\": true") && !out.contains("ordinary"), "{out}");
+    let (code, out, err) = moonlet(&["time", &with_file, "--random", "1", "--repeat", "1"]);
+    assert_eq!((code, err.as_str()), (0, NOTE), "{out}");
+    assert!(out.lines().last().unwrap().starts_with('{') && !out.contains("ordinary"), "{out}");
+
+    let (given, _) = inputs(&dir, &with, 3);
+    let bytes = |parts: &str, to: &str, more: &[&str], note: &str| {
+        let to = dir.join(to);
+        let (code, out, err) = moonlet(&[&["run", parts, "--inputs", s(&given), "--results", s(&to)], more].concat());
+        assert_eq!((code, err.as_str()), (0, note), "{out}");
+        std::fs::read(to.join("r.npy")).unwrap()
+    };
+    let parts = |name: &str, file: &str| {
+        let to = s(&dir.join(name)).to_string();
+        assert_eq!(moonlet(&["split", file, "-o", &to]).0, 0);
+        to
+    };
+    let (with_parts, without_parts, built) = (parts("with", &with_file), parts("without", &without_file), dir.join("built"));
+    let (code, out, err) = moonlet(&["build", &with_parts, "-o", s(&built)]);
+    assert!(code == 0 && err.matches("ordinary memory").count() == 1 && err.contains(NOTE), "{out}{err}");
+    let want = bytes(&without_parts, "a", &[], "");
+    assert!(want == bytes(&with_parts, "b", &[], NOTE) && want == bytes(&with_parts, "c", &["--built", s(&built)], NOTE));
+    // what another program does with memories, it says itself
+    assert!(want == bytes(&with_parts, "d", &["--device-program", &format!("core={MOONLET}")], ""));
+}

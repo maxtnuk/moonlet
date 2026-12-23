@@ -34,7 +34,7 @@ This is an early version. What does not work is listed here, by part.
 - **Computed in `f64`, stored in the element type.** `bf16`, `f16`, `f32`, `f64`, `i32` and `i64` can be run and built: each result is rounded once to its [element type](../SPEC.md#38-element-types). So the last digits are not those of hardware that computes in `bf16` itself, and it is not faster. An input without an element type in the model is `f32`.
 - **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
-- **Values in another memory than the default one cannot be run yet.** Files with them can be checked and split.
+- **Memories besides the default one are only imitated.** The CPU keeps all values in ordinary memory: they are right, but sizes are not enforced and times are not real. `moonlet-cost` refuses such programs.
 
 ## Times
 

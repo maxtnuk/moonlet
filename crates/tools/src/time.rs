@@ -6,6 +6,7 @@
 use crate::compare::Inputs;
 use crate::error::Error;
 use crate::given::{folders, Given, Work};
+use crate::imitated;
 use crate::json::{list, or_null, text};
 use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
@@ -367,6 +368,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
     };
     let out = work.path("times");
     let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
+    imitated::say(&given.parts.devices);
     let start = Clock::new();
     quietly(&given.dir, &given.parts, &folders(&folder, work.path("results")), &more)?;
     let devices = &given.parts.devices;

@@ -55,24 +55,23 @@ fn how_much_of_a_memory_is_used() {
     assert_eq!(run(&["check", "--memories", &at("valid/hidden-chip.system.moonlet")]).0, 2);
 }
 
-/// A program with values in another memory is checked and split. It is not run, and says so before anything starts.
-#[test]
-fn another_memory_is_carried_but_not_run() {
-    let (file, dir) = (corpus().join("memory/product.system.moonlet"), tmp().join("memory"));
+/// The programs of the devices say in which memory a value is, and the CPU runs them, also the rounds of a loop.
+#[test_case("product", "f32 +core in scratch  after("; "one more memory")]
+#[test_case("layers", "f32 in l1  after("; "two more, and a loop")]
+fn other_memories_are_carried(name: &str, in_a_program: &str) {
+    let (file, dir) = (corpus().join(format!("memory/{name}.system.moonlet")), tmp().join(format!("memory-{name}")));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir(&dir).unwrap();
-    let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
-    let (file, parts) = (file.to_str().unwrap(), at("parts"));
+    let (file, parts) = (file.to_str().unwrap(), dir.join("parts").to_str().unwrap().to_string());
     assert_eq!(run(&["split", file, "-o", &parts]).0, 0);
-    assert_eq!(run(&["join", &parts]), (0, text(Path::new(file))));
-    assert!(text(&dir.join("parts/p0.prog")).contains("f32 +core in scratch  after("));
-    // the inputs are missing too, but they would not help
-    for args in [&["run", &parts, "--inputs", &at("none"), "--results", &at("results")][..], &["build", &parts, "-o", &at("built")], &["time", file, "--random", "1"]] {
-        let (code, out) = run(args);
-        assert!(code == 1 && out.contains("W.s is in scratch, and this device has only the default memory"), "{args:?}: {out}");
-        assert!(out.contains("4 instructions cannot"), "{args:?}: {out}");
+    // a loop is written out
+    let whole = System::parse(name, &text(Path::new(file))).unwrap();
+    assert_eq!(run(&["join", &parts]), (0, whole.unroll().unwrap().to_string()));
+    assert!(text(&dir.join("parts/p0.prog")).contains(in_a_program));
+    if name == "layers" {
+        let (code, out) = run(&["time", &parts, "--random", "1", "--repeat", "1"]);
+        assert!(code == 0 && out.contains("note: ordinary memory stands for l1, l2: "), "{out}");
     }
-    assert!(!dir.join("results").exists() && !dir.join("built").exists());
 }
 
 #[test]

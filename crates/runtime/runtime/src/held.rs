@@ -463,4 +463,29 @@ mod tests {
         assert!(refused.is_empty() || refused.len() == 2);
         refused.first().map(|r| r.reason.to_string())
     }
+
+    /// Has no memory of its own.
+    struct Host(bool);
+
+    impl Backend for Host {
+        fn name(&self) -> &str {
+            "host"
+        }
+        fn supports(&self, _: &Compute) -> Result<(), Reason> {
+            Ok(())
+        }
+        fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, Reason> {
+            unreachable!()
+        }
+        fn imitates_memories(&self) -> bool {
+            self.0
+        }
+    }
+
+    /// Also if only a reference to it is there.
+    #[test_case(true => 0; "imitated")]
+    #[test_case(false => 2; "refused")]
+    fn a_backend_without_memory_of_its_own(imitates: bool) -> usize {
+        crate::unsupported(&program(&format!("{IN}  chip:cp2: copy s[a, b] → y : {{a:2, b:3}} f64 ^  after(chip:cp1)")), 0, &&Host(imitates)).len()
+    }
 }

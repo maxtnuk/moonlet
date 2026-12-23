@@ -51,6 +51,13 @@ pub trait Backend {
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
         standard_codec(dtype)
     }
+
+    /// Whether values `in` a memory of the topology may be with all others in the memory of the host, whatever its name is. The results
+    /// are the same, but nothing keeps to the size of that memory, and times say nothing about it. So whoever says yes should tell its
+    /// user. Without an implementation: no, and a program with such values is refused before it starts.
+    fn imitates_memories(&self) -> bool {
+        false
+    }
 }
 
 impl<B: Backend + ?Sized> Backend for &B {
@@ -76,6 +83,10 @@ impl<B: Backend + ?Sized> Backend for &B {
 
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
         (**self).codec(dtype)
+    }
+
+    fn imitates_memories(&self) -> bool {
+        (**self).imitates_memories()
     }
 }
 

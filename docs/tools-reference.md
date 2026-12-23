@@ -66,6 +66,8 @@ The first form starts one process per device with the second form (or, with `--b
 - **No process stays behind.** The first form sets the variable `MOONLET_STOP_ON_EOF` for the processes it starts and keeps their standard input open. A device with this variable ends when its standard input ends, so it ends also if the process that started it is killed. Ctrl-C needs nothing else.
 - **Recording.** `--record` writes, for every device, `device<k>/<binary>.<id>.npy` for every communication instruction that gave it a value (`train.pcie.mv1.npy` in a named program; `nvswitch.rs1#2.npy` for the second value that one instruction receives, which none of 1.1 does), and at the end `device<k>/recording.txt` with the fingerprint and the number of the device. `--replay` takes the values from there, ignores what the device sends, and gives the same bits as the joint run if the inputs are the same. The recording does not contain the inputs, so it does not notice other ones.
 
+**Memories.** Values `in` a memory are in ordinary memory, for `moonlet run`, `build`, `compare` and `time` ([SPEC 3.10](../SPEC.md#310-memory-provisional)). One line on the standard error says for which memories: `note: ordinary memory stands for scratch: …`. The standard output is the same as without it. A kind of device with a `--device-program` is not counted: what it does with its memories is for that program to say.
+
 ## Executables
 
 ```text

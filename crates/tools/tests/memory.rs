@@ -7,7 +7,7 @@ mod common;
 use common::*;
 use moonlet::dtype::Elem;
 use moonlet::ops::Kind;
-use moonlet::{Size, SystemFile};
+use moonlet::{Name, Size, SystemFile};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
 use moonlet_runtime::{npy, standard_codec, Along, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
@@ -22,16 +22,17 @@ struct Strict {
     strided: bool,
     /// How many places it had to find.
     made: AtomicUsize,
+    memories: [Name; 2],
 }
 
 impl Strict {
     fn new(strided: bool) -> Strict {
-        Strict { strided, made: AtomicUsize::new(0) }
+        Strict { strided, made: AtomicUsize::new(0), memories: ["l1", "l2"].map(|n| Name::new(n).unwrap()) }
     }
 }
 
 /// The places, and what they are for.
-struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>, Vec<Elem>);
+struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>, Vec<(Elem, Option<Name>)>);
 
 impl Device for Strict {
     fn name(&self) -> &str {
@@ -40,6 +41,9 @@ impl Device for Strict {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         let known = ["matmul", "mul", "add", "silu", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
+    }
+    fn memories(&self) -> &[Name] {
+        &self.memories
     }
     fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
         Ok(Box::new(Memory(self, vec![], vec![])))
@@ -65,7 +69,7 @@ impl Store for Memory<'_> {
     fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
         self.0.made.fetch_add(1, Ordering::Relaxed);
         self.1.push(Some(vec![f64::NAN; room.cells]));
-        self.2.push(room.ty.elem.clone());
+        self.2.push((room.ty.elem.clone(), room.memory.cloned()));
         Ok(Buffer(self.1.len() as u32 - 1))
     }
     fn free(&mut self, b: Buffer) {
@@ -91,7 +95,10 @@ impl Store for Memory<'_> {
         assert!(self.0.strided || x.iter().chain(y).all(|v| v.is_dense()), "{}", c.op);
         let y = &y[0];
         // a cell of another type has another size
-        assert_eq!(self.2[y.buffer.0 as usize], c.out.elem, "{}", c.op);
+        assert_eq!(self.2[y.buffer.0 as usize].0, c.out.elem, "{}", c.op);
+        // every value is really in the memory that its type says
+        let types = c.inputs.iter().map(|v| &v.ty).chain([c.out]);
+        types.zip(x.iter().chain([y])).for_each(|(ty, v)| assert_eq!(self.2[v.buffer.0 as usize].1, ty.memory, "{}", c.op));
         // the cells of operand k for loops over some axes
         let over = |k: usize, axes: &[Along]| -> Result<Vec<f64>, Reason> { Ok(self.cells(&x[k].over(axes)?)) };
         let zip = |f: fn(f64, f64) -> f64| -> Result<Vec<f64>, Reason> { Ok(over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| f(*a, b)).collect()) };

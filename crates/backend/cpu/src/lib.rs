@@ -40,7 +40,7 @@ use moonlet::ops;
 use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 use std::sync::LazyLock;
 
-/// The backend. It has no state.
+/// The backend. It has no state. All memories of a topology are the memory of the host here ([`Backend::imitates_memories`]).
 pub struct Cpu;
 
 static KERNELS: LazyLock<Kernels> = LazyLock::new(kernels);
@@ -61,6 +61,10 @@ impl Backend for Cpu {
     fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         KERNELS.run_all(c, inputs)
     }
+
+    fn imitates_memories(&self) -> bool {
+        true
+    }
 }
 
 /// The functions of this backend, one for every instruction. Add more, and the table is a backend that knows them too.
@@ -79,6 +83,7 @@ pub fn kernels() -> Kernels {
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
         // the executor rounds to the element type of the result
         all.add(def("convert"), Same(cells::one)),
+        all.add(def("copy"), Same(cells::one)),
         all.add(def("rename"), Same(cells::renamed)),
         all.add(def("unflatten"), Same(regroup::regrouped)),
         all.add(def("flatten"), Same(regroup::regrouped)),
