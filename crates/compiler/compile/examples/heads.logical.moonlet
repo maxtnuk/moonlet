@@ -1,0 +1,7 @@
+dim tok:8, head:2, hd:4
+
+joined(x):
+  return flatten(x, head, hd -> hidden)
+
+heads(x : {tok, head, hd}):
+  return silu(joined(x))

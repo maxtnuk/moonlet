@@ -8,14 +8,3 @@ dim t: ..8, h:4
 f(x : {t, h}):
   return rotate_half(x, axis=t)
 #        ^ f: rotate_half is not possible, however it is divided: t:..8 can have an odd number of cells, and only an even number can be cut into two halves, in 'f = x⟨π t⟩'
-
---- a softmax over the pieces
-  chip: t
-
-dim t: ..8, h:4
-
-f(x : {t, h}):
-  return softmax(x, over=t)
-#        ^ f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:..8▹×4/chip, h:4} f32, in 'f = softmax over t (x)'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        divided in: chip: t

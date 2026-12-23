@@ -11,7 +11,7 @@ from ..errors import ModelError, Place, Problem
 from .components import Document
 from .page import Page
 from .render import render
-from .system import Given, System
+from .system import Gathered, Given, System
 
 
 @dataclass(frozen=True, eq=False)
@@ -67,13 +67,13 @@ class Model:
         compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
         devices = Given.of(topology, "topology")
         placed = Given(None, f"place {self.name} on G:\n") if placement is None else Given.of(placement, "placement")
-        text, *found = _native.compile(self.text, devices.text, placed.text, compare)
+        text, *found, gathers = _native.compile(self.text, devices.text, placed.text, compare)
         in_model, on_devices, in_placement = found
         at_code = [replace(self._problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
         problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))
         if text is None:
             raise ModelError(p for p in problems if not p.warning)
-        return System(text, problems)
+        return System(text, problems, tuple(Gathered.of(g, self._note(g)) for g in gathers))
 
     def _flatten(self) -> tuple[str, tuple[Problem, ...]]:
         flat, found = _native.flatten(self.text)
@@ -82,11 +82,17 @@ class Model:
             raise ModelError(problems)
         return flat, problems
 
+    def _place(self, at: _native.Place | None) -> Place | None:
+        return self._page.place(*at) if at else None
+
+    def _calls(self, all: list[tuple[str, _native.Place | None]]) -> tuple[tuple[str, Place | None], ...]:
+        return tuple((name, self._place(at)) for name, at in all)
+
+    def _note(self, g: _native.Gathered) -> Problem:
+        return Problem(f"note: {g.message}", self._place(g.place), calls=self._calls(g.calls))
+
     def _problem(self, p: _native.Problem) -> Problem:
         """With places in the Python code, and help in its words."""
-
-        def place(at: _native.Place | None) -> Place | None:
-            return self._page.place(*at) if at else None
 
         def words(help: str) -> str:
             help = re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", help)
@@ -94,4 +100,4 @@ class Model:
             return re.sub(r"write a number in the dim line of (\w+)", r"give build a number for \1", help)
 
         help = tuple(map(words, p.help))
-        return Problem(p.message, place(p.place), help, tuple((name, place(at)) for name, at in p.calls), warning=p.warning)
+        return Problem(p.message, self._place(p.place), help, self._calls(p.calls), warning=p.warning)

@@ -27,7 +27,7 @@
 //! ```
 
 use crate::error::{Failure, IrError, PipelineError};
-use crate::passes::divided::Divided;
+use crate::passes::divided::{Divided, Gathered};
 use crate::mistake::Mistake;
 use crate::placement::Placement;
 use crate::passes::{divide, locate, loops, lower};
@@ -323,6 +323,8 @@ pub struct Pipeline {
 pub struct Done {
     pub ir: Ir,
     pub warnings: Vec<Problem>,
+    /// What the compiler gathers in the middle of the program, which the placement does not say.
+    pub gathers: Vec<Gathered>,
     /// The time of every pass that ran, without checking its result.
     pub times: Vec<(String, Duration)>,
 }
@@ -422,7 +424,7 @@ impl Pipeline {
     pub fn watch(&self, cx: &Context, ir: impl Stage, last: Option<&str>, see: &mut dyn FnMut(&str, &Ir)) -> Result<Done, Failure> {
         let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1))?;
         ir.verify(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;
-        let mut done = Done { ir: ir.wrap(), warnings: vec![], times: vec![] };
+        let mut done = Done { ir: ir.wrap(), warnings: vec![], gathers: vec![], times: vec![] };
         for p in &self.passes[..end] {
             let info = p.info();
             let kind = done.ir.kind();
@@ -430,6 +432,9 @@ impl Pipeline {
             let made = made.map_err(|problems| Failure::Problems { pass: info.name.clone(), problems })?;
             see(&info.name, &made.ir);
             made.wrong.map_err(|what| Failure::Wrong { pass: info.name.clone(), what })?;
+            if let Ir::Divided(d) = &made.ir {
+                done.gathers = d.gathers();
+            }
             done.ir = made.ir;
             done.warnings.extend(made.warnings);
             done.times.push((info.name, made.time));

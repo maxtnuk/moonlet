@@ -92,7 +92,29 @@ Only the inputs are divided by the placement. What a device has of any other val
 - A partial sum is added up directly where it is made: `all_reduce`.
 - The returned value has to be whole: `all_gather`, at the end.
 - `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`, with the same `eps`). An instruction that you define can have such parts too, with the `parts` of `ForTools`.
-- If any other instruction, such as `softmax`, needs an axis whole that is divided, the compiler stops and says which. The placement does not ask for a gather there.
+- If an instruction cannot read the pieces that the devices have, they are [gathered](#gathering-in-the-middle) directly before it.
+
+### Gathering in the middle
+
+`softmax` needs all of the axis that it goes along. If it is divided, [the compiler](examples/scores.place.moonlet) gathers it and says so on standard error, with the bytes. The result on standard output is the same text as always.
+
+```console
+$ moonlet compile examples/scores.place.moonlet -o scores.system.moonlet
+examples/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden (x)' cannot read the pieces of x, so hidden is gathered over chip. Each chip receives 96 bytes and holds 192
+  | return softmax(x, over=hidden)
+  |        ^
+  in norm, called in line 7: return x + norm(x)
+```
+
+There is one rule, and nothing is weighed against time: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device has of it after that. So
+
+- an axis that has to be whole is gathered, and the others stay divided;
+- of two operands that do not fit each other, the smaller one is gathered, and the right one if they have the same size. In attention that is divided by tokens, these are `k` and `v`, while `q` and the scores stay divided;
+- an axis with only an upper bound counts with that.
+
+A value is gathered once for all steps that read it in this way, and without its padding. Nothing is divided again, but a step whose other operand is divided reads only that piece, as above. If this moves more than you want, divide another axis.
+
+It stops, as before, if an axis is taken apart or put together (`unflatten`, `flatten`) and a device would not have one run of the cells, because dividing the right one of these axes needs no communication; and if the layers of a `repeat` do not give what they get.
 
 ### Several levels and links
 
@@ -228,16 +250,16 @@ With `dim tok: ..4096`, `tok` has at most 4096 entries. The program is compiled 
 If a computation of the model is the reason, the error is in the logical file, with the calls that lead there. The lines of the placement that divide what it reads come after that. The computation comes first because there is always exactly one, but several lines of the placement can lead to it, or none.
 
 ```console
-$ moonlet compile examples/scores.place.moonlet
-examples/scores.logical.moonlet:4:10: scores: the placement does not fit softmax: axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip} f32, in 'norm = softmax over hidden (x)'
-  | return softmax(x, over=hidden)
+$ moonlet compile examples/heads.place.moonlet
+examples/heads.logical.moonlet:4:10: heads: the placement does not fit flatten: hd is split, but head counts more and is not split into single cells, so a device would have several separate runs of cells, in 'joined = flatten x {head, hd → hidden}'
+  | return flatten(x, head, hd -> hidden)
   |        ^
-  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-  in norm, called in line 7: return x + norm(x)
-  divided in examples/scores.place.moonlet:5: chip: hidden
+  help: divide head instead of hd
+  in joined, called in line 7: return silu(joined(x))
+  divided in examples/heads.place.moonlet:5: chip: hd
 ```
 
-In Rust, `Failure::Problems` has a `Mistake` for each: a `Problem`, and which of the two files it is in. A `Flat` that was not made from a text has no lines; then the message alone says which step it is.
+In Rust, `Done::gathers` has what was gathered, with the numbers. `Failure::Problems` has a `Mistake` for each: a `Problem`, and which of the two files it is in. A `Flat` that was not made from a text has no lines; then the message alone says which step it is.
 
 ## The result is compared with the model
 

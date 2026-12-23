@@ -202,7 +202,7 @@ struct Read {
 fn reads(plan: &Plan, step: &Step, group: Option<usize>) -> Vec<Read> {
     let read = |value: ValueId| Read { value, layer: None, by: group };
     match step {
-        Step::Pad { from, .. } => vec![read(*from)],
+        Step::Pad { from, .. } | Step::Gather { from, .. } => vec![read(*from)],
         Step::Compute { reads, .. } => reads.iter().map(|v| read(*v)).collect(),
         Step::Repeat { axis, layers, first, others, uses, makes, .. } => {
             let given = |k: usize| k.checked_sub(1).map(|k| others[k]);

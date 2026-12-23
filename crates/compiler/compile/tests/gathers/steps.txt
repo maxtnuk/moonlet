@@ -1,0 +1,104 @@
+# Steps that cannot read the pieces of a value.
+
+--- an axis that has to be whole
+  chip: t
+
+f(x : {t:8, h:4}):
+  return silu(softmax(x, over=t))
+#             ^ f: 'softmax = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+
+--- several lines of the placement divide it
+  node: t
+  chip: x.h, w.h
+
+f(x : {t:8, h:4}, w : {h}):
+  a = softmax(x * w, over=h)
+#     ^ f: 'a = softmax over h (a_mul)' cannot read the pieces of a_mul, so h is gathered over chip. Each chip receives 48 bytes and holds 64
+  return softmax(a, over=t)
+#        ^ f: 'f = softmax over t (a)' cannot read the pieces of a, so t is gathered over node. Each chip receives 64 bytes and holds 128
+
+--- an axis with another name than in the placement
+  chip: h
+
+f(x : {t:8, h:4}):
+  return softmax(rename(x, h -> k), over=k)
+#        ^ f: 'f = softmax over k (k)' cannot read the pieces of k, so k is gathered over chip. Each chip receives 96 bytes and holds 128
+
+--- in the middle of a long line
+  chip: t
+
+f(x : {t:8, h:4}, w : {h}):
+  return silu(x * w) + softmax(x, over=h) * softmax(x + w, over=t)
+#                                           ^ f: 'softmax_2 = softmax over t (add)' cannot read the pieces of add, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+
+--- one entry of a divided axis
+  chip: t
+
+f(x : {t:8, h:4}):
+  return x[t=3]
+#         ^ f: 'f = x[t=3]' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+
+--- two steps
+  chip: t
+
+f(x : {t:8, h:4}):
+  a = softmax(x, over=t)
+#     ^ f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+  b = silu(a)
+  c = softmax(rmsnorm(x, over=h), over=t)
+#     ^ f: 'c = softmax over t (c_rmsnorm)' cannot read the pieces of c_rmsnorm, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+  return b + c
+
+--- two operands that do not fit each other: the smaller one
+  chip: t
+
+f(q : {t:8, h:2}, k : {t, h}):
+  s = q *[h] rename(k, t -> u)
+#       ^ f: 's = q ·[h] s_u' cannot read the pieces of s_u, so u is gathered over chip. Each chip receives 48 bytes and holds 64
+  return s *[u] rename(silu(k), t -> u)
+#          ^ f: 'f = s ·[u] u' cannot read the pieces of u, so u is gathered over chip. Each chip receives 48 bytes and holds 64
+
+--- two operands that do not fit each other, of the same size: the right one
+  chip: t
+
+f(q : {t:8, h:2}):
+  return rename(q, t -> u) *[h] q
+#                          ^ f: 'f = u ·[h] q' cannot read the pieces of q, so t is gathered over chip. Each chip receives 48 bytes and holds 64
+
+--- the left one is smaller
+  chip: q.t, k.s
+
+f(q : {t:4, h:2}, k : {s:8, h}):
+  return q *[h] rename(rename(k, s -> r), r -> u)
+#          ^ f: 'f = q ·[h] u' cannot read the pieces of q, so t is gathered over chip. Each chip receives 24 bytes and holds 32
+
+--- both levels
+  node,chip: t
+
+f(x : {t:8, h:4}):
+  return softmax(x, over=t)
+#        ^ f: 'f = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 112 bytes and holds 128
+
+--- the same axis over other levels
+  node: x.t
+  chip: w.t
+
+f(x : {t:8, h:4}, w : {t}):
+  return x * w
+#          ^ f: 'f = x ⊙ w' cannot read the pieces of w, so t is gathered over chip. Each chip receives 24 bytes and holds 32
+
+--- one value for several readers: it is gathered once
+  chip: t
+
+f(x : {t:8, h:4}):
+  a = silu(x)
+  return softmax(a, over=t) + rotate_half(a, axis=t)
+#        ^ f: 'softmax = softmax over t (a)' cannot read the pieces of a, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+
+--- a part of a divided axis against another division
+  node: hidden
+  chip: w.head
+
+f(x : {t:4, hidden:8}, w : {head:4}):
+  return unflatten(x, hidden -> head, hd) * w
+#                                         ^ f: 'f = head_hd ⊙ w' cannot read the pieces of w, so head is gathered over chip. Each chip receives 12 bytes and holds 16

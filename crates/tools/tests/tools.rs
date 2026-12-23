@@ -163,12 +163,12 @@ fn placement_files() {
     // what cannot be compiled: said, with exit code 1
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compile-stops");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  return softmax(x, over=t)\n").unwrap();
+    std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  return flatten(rename(x, t -> u), h, u -> k)\n").unwrap();
     std::fs::write(dir.join("f.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let stops = dir.join("f.place.moonlet");
     std::fs::write(&stops, "use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
     let (code, said) = compile(&[stops.to_str().unwrap()]);
-    assert!(code == 1 && said.contains("the placement does not fit softmax"), "{said}");
+    assert!(code == 1 && said.contains("the placement does not fit flatten"), "{said}");
     // the model is in another folder, and the function of the step is not the one that is placed
     std::fs::create_dir_all(dir.join("models")).unwrap();
     std::fs::write(dir.join("models/g.logical.moonlet"), "# a comment\nturn(a):\n  return rotate_half(a, axis=h)\n\nf(x : {t:8, h:5}):\n  y = turn(x)\n  return y + x\n").unwrap();

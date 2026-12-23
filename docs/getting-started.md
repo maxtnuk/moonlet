@@ -244,20 +244,18 @@ typo.place.moonlet:5:9: there is no axis fnn in mlp
   help: did you mean ffn?
 ```
 
-A placement that the model does not allow. `softmax` over `ffn` needs all of `ffn`, but each chip has only a piece:
+This one is no mistake, but it costs something. `softmax` over `ffn` needs all of `ffn`, and each chip has only a piece, so the compiler gathers it and says how many bytes that is:
 
 ```console
 $ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
 $ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
-$ moonlet compile softmax.place.moonlet
-softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip} f32, in 'wide = softmax over ffn (wide_dot)'
+$ moonlet compile softmax.place.moonlet -o softmax.system.moonlet
+softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' cannot read the pieces of wide_dot, so ffn is gathered over chip. Each chip receives 256 bytes and holds 512
   | wide = softmax(x *[hidden] up, over=ffn)
   |        ^
-  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-  divided in softmax.place.moonlet:5: chip: ffn
 ```
 
-The compiler does not repair a placement. It says what is wrong and stops.
+The compiler looks for no better placement. If this is too much, divide another axis.
 
 ## All commands
 

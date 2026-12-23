@@ -1,7 +1,8 @@
 //! Models that a placement cannot be compiled for, and what is said about them: `tests/stops/<subject>.txt`.
 //!
 //! Each case begins with `--- <why>`, then come the lines of the placement, an empty line, and the model. A comment under a line
-//! of the model is what is said about that line.
+//! of the model is what is said about that line. `tests/gathers` has models that are compiled, but not without communication that the
+//! placement does not ask for; there the comments are what is said about that.
 //!
 //! `BLESS=1 cargo test -p moonlet-compile --test stops` writes the comments. Read the changes before you keep them.
 
@@ -27,6 +28,19 @@ fn mistakes(cx: &Context, model: Flat) -> Vec<Mistake> {
     }
 }
 
+/// The model with what is said about gathering.
+fn with_notes(title: &str, lines: &str, model: &str) -> String {
+    let (cx, _) = context(lines);
+    let done = Pipeline::standard().run(&cx, flat(model), None).unwrap_or_else(|e| panic!("{title}: {e}"));
+    assert!(!done.gathers.is_empty(), "{title}: nothing is gathered");
+    let mut under = vec![String::new(); model.lines().count()];
+    for g in &done.gathers {
+        let at = g.site.pos.place(model).unwrap_or_else(|| panic!("{title}: no place for {g}"));
+        under[at.line - 1] += &format!("#{}^ {g}\n", " ".repeat(at.column.max(2) - 2));
+    }
+    model.lines().zip(under).map(|(line, said)| format!("{line}\n{said}")).collect()
+}
+
 /// The model with its comments.
 fn with_comments(title: &str, lines: &str, model: &str) -> String {
     let (cx, placement) = context(lines);
@@ -46,14 +60,15 @@ fn with_comments(title: &str, lines: &str, model: &str) -> String {
     model.lines().zip(under).map(|(line, said)| format!("{line}\n{said}")).collect()
 }
 
-#[test]
-fn messages() {
+#[test_case("stops", with_comments, 18; "models that are not compiled")]
+#[test_case("gathers", with_notes, 15; "models with communication that the placement does not ask for")]
+fn messages(folder: &str, with: fn(&str, &str, &str) -> String, least: usize) {
     let said = |l: &str| l.strip_prefix('#').is_some_and(|l| {
         let l = l.trim_start();
         ["^ ", "help: ", "divided in: "].iter().any(|s| l.starts_with(s)) || l.starts_with("in ") && l.contains(", called in: ")
     });
     let mut n = 0;
-    for path in files(&root().join("tests/stops"), ".txt") {
+    for path in files(&root().join("tests").join(folder), ".txt") {
         let now = text(&path);
         let rest: String = now.lines().filter(|l| !said(l)).map(|l| format!("{l}\n")).collect();
         let mut parts = rest.split("\n--- ");
@@ -61,7 +76,7 @@ fn messages() {
         for part in parts {
             let (title, rest) = part.split_once('\n').unwrap();
             let (lines, model) = rest.split_once("\n\n").unwrap_or_else(|| panic!("{title}: no empty line after the placement"));
-            want += &format!("\n--- {title}\n{lines}\n\n{}", with_comments(title, lines, &format!("{}\n", model.trim_end())));
+            want += &format!("\n--- {title}\n{lines}\n\n{}", with(title, lines, &format!("{}\n", model.trim_end())));
             n += 1;
         }
         if std::env::var_os("BLESS").is_some() {
@@ -70,20 +85,20 @@ fn messages() {
             assert!(now == want, "{} should be\n{want}", path.display());
         }
     }
-    assert!(n >= 20, "{n} cases");
+    assert!(n >= least, "{n} cases");
 }
 
-const NORM: &str = "norm(a, w):\n  return softmax(a * w, over=h)\n\nf(x : {t:8, h:8}, w : {h}):\n  return norm(x, w)\n";
+const NORM: &str = "norm(a, w):\n  return unflatten(a * w, h -> p:2, r)\n\nf(x : {t:8, h:8}, w : {h}):\n  return norm(x, w)\n";
 
 /// The comments in the files leave out how it looks.
 #[test]
 fn both_files() {
     let (cx, placement) = context("  chip: h\n  node: t");
     let all: String = mistakes(&cx, flat(NORM)).iter().map(|m| m.show(("p", &placement), ("m", NORM))).collect();
-    let want = "m:2:10: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8/node, h:8/chip} f32, in 'f = softmax over h (norm_mul)'
-  | return softmax(a * w, over=h)
+    let want = "m:2:10: f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'f = unflatten norm_mul {h → p:2, r:4}'
+  | return unflatten(a * w, h -> p:2, r)
   |        ^
-  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
+  help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
   in norm, called in line 5: return norm(x, w)
   divided in p:2: chip: h
 ";
@@ -119,7 +134,7 @@ fn a_model_without_a_text() {
     assert_eq!(with.to_string(), without.to_string());
     let (cx, placement) = context("  chip: h");
     let all: String = mistakes(&cx, without).iter().map(|m| m.show(("p", &placement), ("m", ""))).collect();
-    let first = "p: f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:8/chip} f32, in 'f = softmax over h (norm_mul)'\n  help: ";
+    let first = "p: f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'f = unflatten norm_mul {h → p:2, r:4}'\n  help: ";
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 
@@ -129,6 +144,7 @@ const PRODUCT: &str = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  retur
 /// Then it is still said which computation needs the communication.
 #[test_case("node: layer", LAYERS, "5:10", "return repeat g over layer (x ; w)\n  |        ^"; "from layer to layer")]
 #[test_case("node: h", PRODUCT, "2:9", "y = x *[h] w\n  |       ^"; "the sum of a product")]
+#[test_case("node: h", "f(x : {t:8, h:8}):\n  y = softmax(x, over=h)\n  return y\n", "2:7", "y = softmax(x, over=h)\n  |     ^"; "an axis that is gathered")]
 #[test_case("node: t", PRODUCT, "3:3", "return y\n  | ^"; "the pieces of the result")]
 fn links_that_cannot_be_used(line: &str, model: &str, place: &str, code: &str) {
     let mut cx = context(&format!("  {line}")).0;

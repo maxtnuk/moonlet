@@ -5,7 +5,7 @@ use super::padding::paddings;
 use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::Context;
-use crate::passes::divided::{local, Body, Divided, Shape, Step};
+use crate::passes::divided::{local, Body, Divided, Gathering, Shape, Step};
 use crate::passes::links::Stage;
 use crate::placement::plan::Plan;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
@@ -122,6 +122,13 @@ impl<'a> Draft<'a> {
                 self.pad(*from, *makes)?;
                 *makes
             }
+            Step::Gather { from, makes, how } => {
+                self.from.insert(*makes, self.from[from]);
+                let y = &self.body.values[*makes];
+                let trimmed = |k: usize| format!("{}_t{k}", y.suffix.as_ref().map_or("", |s| s.as_str()));
+                self.gather(*makes, self.body.values[*from].shape.clone(), how, named_as(y, None), &trimmed)?;
+                *makes
+            }
             Step::Repeat { function, makes, .. } => {
                 self.calls.push((self.lines.len(), *function));
                 self.from.insert(*makes, Source::Last(*function));
@@ -164,7 +171,7 @@ impl<'a> Draft<'a> {
 
     /// Whether a value is gathered or trimmed later, so that its name is still needed.
     fn gathered(&self, v: ValueId) -> bool {
-        v == self.body.returned && !(self.body.gathered.is_empty() && self.body.trimmed.is_empty())
+        v == self.body.returned && !self.body.gathered.is_empty()
     }
 
     /// Adds up a partial sum: `y.p`, then `y.p1` between the stages of a level, then `y.c1` between levels, and at last `y`.
@@ -201,25 +208,33 @@ impl<'a> Draft<'a> {
     fn whole(mut self) -> Result<Template, LowerError> {
         // whoever reads the returned value too does not wait until it is whole
         let from = self.from.clone();
-        let (b, plan) = (self.body, self.plan);
+        let b = self.body;
         let value = &b.values[b.returned];
-        let mut shape = value.shape.clone();
-        for (k, (level, a)) in b.gathered.iter().enumerate() {
+        self.gather(b.returned, value.shape.clone(), &b.gathered, local(&value.name), &|k| format!("t{k}"))?;
+        self.groups.resize(self.lines.len(), value.place.group);
+        Ok(Template { lines: self.lines, calls: self.calls, returned: self.from[&b.returned], groups: self.groups, from })
+    }
+
+    /// Joins the pieces of `v`, of which a device has `shape`, and removes its padding. The last line makes `result`; those before it have
+    /// the names `y.g1`, with the number of the instruction, and `trimmed`, with the number of the axis.
+    fn gather(&mut self, v: ValueId, mut shape: Shape, how: &Gathering, result: ValueName, trimmed: &dyn Fn(usize) -> String) -> Result<(), LowerError> {
+        let plan = self.plan;
+        let name = &self.body.values[v].name;
+        for (k, (level, a)) in how.levels.iter().enumerate() {
             let devices = join(plan, &mut shape, *level, *a);
             let attrs = vec![Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
             let id = self.count(Series::Gather);
-            let last = k + 1 == b.gathered.len() && b.trimmed.is_empty();
-            let name = if last { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
-            self.exchange(b.returned, One { name: "all_gather", attrs, id, makes: (name, plan.shape_type(&shape)) }, None)?;
+            let last = k + 1 == how.levels.len() && how.trimmed.is_empty();
+            let name = if last { result.clone() } else { named(name, Some(&format!("g{}", id.1))) };
+            self.exchange(v, One { name: "all_gather", attrs, id, makes: (name, plan.shape_type(&shape)) }, None)?;
         }
-        for (k, a) in b.trimmed.iter().enumerate() {
+        for (k, a) in how.trimmed.iter().enumerate() {
             shape.axes.iter_mut().filter(|x| x.axis == *a).for_each(|x| x.padded = None);
-            let name = if k + 1 == b.trimmed.len() { local(&value.name) } else { named(&value.name, Some(&format!("t{}", k + 1))) };
+            let name = if k + 1 == how.trimmed.len() { result.clone() } else { named(name, Some(&trimmed(k + 1))) };
             let id = self.count(Series::Trim);
-            self.alone(b.returned, One { name: "trim", attrs: vec![Attr::Axis(plan.axes[*a].name.clone())], id, makes: (name, plan.shape_type(&shape)) })?;
+            self.alone(v, One { name: "trim", attrs: vec![Attr::Axis(plan.axes[*a].name.clone())], id, makes: (name, plan.shape_type(&shape)) })?;
         }
-        self.groups.resize(self.lines.len(), value.place.group);
-        Ok(Template { lines: self.lines, calls: self.calls, returned: self.from[&b.returned], groups: self.groups, from })
+        Ok(())
     }
 
     /// Adds a line that every device does alone, and that makes a new form of `v`.

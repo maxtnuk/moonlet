@@ -1,13 +1,14 @@
 //! What an instruction makes of divided operands. Only its rules are asked.
 
+use super::gather::{gathering, least};
 use super::padding::{pad, too_long};
-use super::refuse::{broken, without_padding, Refusal};
+use super::refuse::{broken, no_link, taken_apart, without_padding, Refusal};
 use super::{Divider, Res, Work};
 use crate::passes::blame::regrouped;
 use crate::passes::memory::{elsewhere, HELP};
 use crate::passes::divided::{Extent, Place, Shape, Step, Value};
 use crate::placement::plan::Plan;
-use crate::table::{DigitId, ValueId};
+use crate::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
 use moonlet::verify::{transfer, Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
@@ -44,18 +45,24 @@ impl Asked {
 }
 
 impl<'a> Divider<'a> {
-    /// Adds the step of a call, and those before it that pad its operands. Gives the first result.
+    /// Adds the step of a call, and those before it that gather and pad its operands. Gives the first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
         if let Some(why) = elsewhere(&self.cx.topology, call.name) {
             return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
         }
-        let asked = self.ask(w, &call).map_err(|r| self.refuse(w, &call, r))?;
+        let had: Vec<Shape> = call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect();
+        let asked = self.ask(w, &call, had.clone()).map_err(|r| self.refuse(w, &call, r))?;
         if !asked.done.broken.is_empty() {
             if let Some((axis, parts)) = over_parts(&call, &asked) {
                 return self.in_parts(w, call, axis, parts);
             }
-            let why = broken(self.plan, &call, &asked);
-            return Err(self.refuse(w, &call, why));
+            let fits = |s: &[Shape]| self.ask(w, &call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty());
+            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| least(self.plan, &had, fits)).flatten() else {
+                let why = broken(self.plan, &call, &asked);
+                return Err(self.refuse(w, &call, why));
+            };
+            self.gather(w, &mut call, &axes)?;
+            return self.compute(w, call);
         }
         let results = results(self.plan, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
         self.padding_fits(w, &call, &asked.made).map_err(|r| self.refuse(w, &call, r))?;
@@ -72,11 +79,24 @@ impl<'a> Divider<'a> {
         Ok(first)
     }
 
-    /// Builds the instruction with all that a device has of its operands, and asks its rules.
-    fn ask(&self, w: &Work<'a>, call: &Call<'a>) -> Result<Asked, Refusal> {
+    /// Lets the call read all of these axes of each operand.
+    fn gather(&mut self, w: &mut Work<'a>, call: &mut Call<'a>, axes: &[Vec<AxisId>]) -> Res<()> {
+        let mut how = vec![];
+        for (v, axes) in call.reads.iter().zip(axes) {
+            let shape = &w.body.values[*v].shape;
+            how.push(gathering(self.plan, self.links, shape, axes).map_err(|why| self.refuse(w, call, no_link(&why, shape, axes)))?);
+        }
+        for ((v, axes), how) in call.reads.iter_mut().zip(axes).zip(how).filter(|((_, axes), _)| !axes.is_empty()) {
+            *v = w.gathered(*v, axes, how);
+        }
+        Ok(())
+    }
+
+    /// Builds the instruction with all that a device has of its operands, and asks its rules. `had` is that without padding.
+    fn ask(&self, w: &Work<'a>, call: &Call<'a>, had: Vec<Shape>) -> Result<Asked, Refusal> {
         let def = self.definition(call)?;
         let parts = def.for_tools().parts;
-        let made = pad(call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
+        let made = pad(had);
         let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
         let op = Op::of(def, operands, call.attrs.clone()).map_err(|e| Refusal::new(e.to_string()))?;
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();

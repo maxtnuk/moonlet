@@ -156,6 +156,61 @@ fn cells_and_lines() {
     check_model("cells-h", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8/node", "h:5▹6/chip"]);
 }
 
+const ATTENTION: &str = "attention(x, wq, wk, wv):
+  q = x *[h] wq
+  k = x *[h] wk
+  v = x *[h] wv
+  a = softmax(q *[d] rename(k, t -> src), over=src)
+  return a *[src] rename(v, t -> src)
+
+";
+
+const HEADS: &str = "f(x : {t:8, h:4}, wq : {h, d:4}, wk : {h, d}, wv : {h, o:4}):\n  return attention(x, wq, wk, wv)\n";
+const PADDED_HEADS: &str = "f(x : {t:6, h:4}, wq : {h, d:3}, wk : {h, d}, wv : {h, o:4}):\n  return attention(x, wq, wk, wv)\n";
+const HEADS_IN_LAYERS: &str = "layer(x, wq, wk, wv, wo):
+  return x + attention(x, wq, wk, wv) *[o] wo
+
+f(x : {t:8, h:4}, wq : {n:3, h, d:4}, wk : {n, h, d}, wv : {n, h, o:4}, wo : {n, o, h}):
+  return repeat layer over n (x ; wq, wk, wv, wo)
+";
+
+/// An instruction that cannot read the pieces of a value: the compiler gathers it.
+#[test_case(HEADS, "  chip: t\n", &["all_gather attention_a_src group=chip axis=src", "matmul attention_q[t/chip, d], attention_a_src.whole1[src, d]"]; "attention")]
+#[test_case(PADDED_HEADS, "  node,chip: t\n", &["group=chip axis=src", "group=node axis=src", "trim"]; "attention over both levels with padding")]
+#[test_case(HEADS, "  node: t\n  chip: h\n", &["group=node axis=src"]; "attention with an axis for each level")]
+#[test_case(HEADS_IN_LAYERS, "  chip: t\n", &["ag2@1: all_gather", "axis=src"]; "attention in layers")]
+#[test_case(HEADS_IN_LAYERS, "  node: n\n  chip: t\n", &["ag2@1: all_gather", "axis=src", ": send "]; "attention in layers on several nodes")]
+#[test_case("f(x : {t:8, h:4}, w : {h, o:4}):\n  a = softmax(x, over=h)\n  b = softmax(a, over=t)\n  return b *[h] w\n", "  chip: t\n", &["all_gather a "]; "one axis and then the other")]
+#[test_case("f(x : {t:8, m:4}, e : {m, h:8}, w : {h, o:4}):\n  p = softmax(x *[m] e, over=h)\n  return p *[h] w\n", "  node,chip: h\n", &["all_gather p_dot ", "matmul p[t, h/(node·chip)]"]; "only a piece is read afterwards")]
+#[test_case("f(x : {t:7, h:6}, w : {t}):\n  a = silu(x)\n  b = a * w\n  return softmax(a, over=t) + rotate_half(b, axis=h) + b\n", "  node: x.t\n  chip: w.t\n", &["all_gather w.pd ", "all_gather a "]; "the same axis over other levels")]
+#[test_case("f(x : {t:8, h:6}, w : {h, o:8}):\n  return x *[h] w\n", "  chip: x.t, w.o\n", &["all_gather w "]; "both operands are divided")]
+fn gathering_in_the_middle(model: &str, lines: &str, has: &[&str]) {
+    let model = if model.contains("attention") { format!("{ATTENTION}{model}") } else { model.to_string() };
+    check_model(&this_test(), &model, NODES, lines, has);
+}
+
+/// It is told on standard error, and the program is the same with or without somebody who reads it.
+#[test]
+fn gathering_is_told() {
+    let dir = folder("compile-gather-note");
+    std::fs::write(dir.join("f.logical.moonlet"), "f(x : {t:8, h:4}):\n  a = softmax(x, over=t)\n  return a\n").unwrap();
+    std::fs::write(dir.join("g.topo.moonlet"), NODES).unwrap();
+    let place = dir.join("g.place.moonlet");
+    let on = |lines: &str| {
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        let o = Command::new(MOONLET).arg("compile").arg(&place).output().unwrap();
+        assert!(o.status.success());
+        [o.stdout, o.stderr].map(|t| String::from_utf8(t).unwrap())
+    };
+    let [out, err] = on("  node,chip: t\n");
+    assert!(out.starts_with("topology\n") && !out.contains("note"), "{out}");
+    let (place, rest) = err.split_once(": note: ").unwrap();
+    assert!(place.ends_with("f.logical.moonlet:2:7"), "{err}");
+    assert_eq!(rest.trim_end(), "f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 96 bytes and holds 128\n  | a = softmax(x, over=t)\n  |     ^");
+    // nothing has to be gathered
+    assert_eq!(on("  chip: h\n")[1], "");
+}
+
 const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):
   a = x *[h] w
   b = a *[k] v

@@ -1,7 +1,10 @@
 //! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
 
 mod check;
+mod gathers;
 mod show;
+
+pub use gathers::Gathered;
 
 use crate::passes::links::Links;
 use crate::placement::plan::Plan;
@@ -34,12 +37,25 @@ pub(crate) struct Body {
     /// The step of the model that each step comes from, by its number in the function. See [`Divided::origin`].
     pub(crate) origins: Vec<usize>,
     pub(crate) returned: ValueId,
-    /// The levels over which axes of the returned value are gathered at the end, in this order.
-    pub(crate) gathered: Vec<(LevelId, AxisId)>,
-    /// Axes of the returned value whose padding is removed after that.
-    pub(crate) trimmed: Vec<AxisId>,
+    /// How the returned value becomes whole at the end.
+    pub(crate) gathered: Gathering,
     /// What one group of devices gives to another one. Only in the function that is placed.
     pub(crate) sends: Vec<Send>,
+}
+
+/// How every device gets all of an axis that it has a piece of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Gathering {
+    /// The levels over which axes are gathered, in this order.
+    pub(crate) levels: Vec<(LevelId, AxisId)>,
+    /// Axes whose padding is removed after that.
+    pub(crate) trimmed: Vec<AxisId>,
+}
+
+impl Gathering {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.levels.is_empty() && self.trimmed.is_empty()
+    }
 }
 
 /// A value, and two groups of devices that have different layers.
@@ -81,7 +97,7 @@ pub(crate) enum Why {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Value {
     pub(crate) name: Name,
-    /// `pad1` if it is a copy of the value `name`, with padding; `ss` if it is a sum that `name` is computed from.
+    /// `pad1` if it is a copy of the value `name`, with padding; `whole1` if it was gathered; `ss` if it is a sum that `name` is computed from.
     pub(crate) suffix: Option<Name>,
     /// After partial sums are added up. If the placement pads an input, this is what a device has after that.
     pub(crate) shape: Shape,
@@ -112,7 +128,7 @@ impl Body {
     pub(crate) fn uses(&self, inputs: usize) -> Vec<usize> {
         let mut all: Vec<usize> = vec![];
         let read = self.steps.iter().flat_map(|s| match s {
-            Step::Pad { from, .. } => vec![*from],
+            Step::Pad { from, .. } | Step::Gather { from, .. } => vec![*from],
             Step::Compute { reads, .. } => reads.clone(),
             Step::Repeat { .. } => vec![],
         });
@@ -160,6 +176,8 @@ impl Shape {
 pub(crate) enum Step {
     /// Makes a copy with padding, of which a device takes its piece. It needs no communication.
     Pad { from: ValueId, makes: ValueId },
+    /// Makes a copy with all of some axes that are divided, because an instruction cannot read the pieces.
+    Gather { from: ValueId, makes: ValueId, how: Gathering },
     Compute {
         /// The line of the system IR, with the names that the values have in this function.
         op: Op,
@@ -209,7 +227,7 @@ impl Step {
     /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {
-            Step::Pad { makes, .. } | Step::Repeat { makes, .. } => vec![*makes],
+            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat { makes, .. } => vec![*makes],
             Step::Compute { makes, .. } => makes.iter().map(|(v, _)| *v).collect(),
         }
     }
@@ -239,15 +257,15 @@ impl Divided {
         self.model.functions.iter().find(|m| m.name == *name).expect("the plan has functions of this program")
     }
 
-    /// The computation of the model that a step comes from. Padding comes from the one that needs it.
+    /// The computation of the model that a step comes from. Padding and gathering come from the one that needs it.
     pub(crate) fn origin(&self, f: FunctionId, step: usize) -> &flat::Step {
         &self.function(f).steps[self.bodies[f].origins[step]]
     }
 
-    /// The layer that a step belongs to, see [`Plan::layer`]. Padding belongs to none: steps of other
-    /// layers can read it too.
+    /// The layer that a step belongs to, see [`Plan::layer`]. Copies with padding, or with all of an axis, belong to
+    /// none: steps of other layers can read them too.
     pub(crate) fn layer(&self, f: FunctionId, step: usize) -> Option<usize> {
-        if let Step::Pad { .. } = self.bodies[f].steps[step] {
+        if let Step::Pad { .. } | Step::Gather { .. } = self.bodies[f].steps[step] {
             return None;
         }
         self.plan.layer(self.origin(f, step))
@@ -377,6 +395,9 @@ mod tests {
         assert_eq!(d.bodies[FunctionId::FIRST].uses(3), [2, 0]);
         let d = looped(&context(1, 2, ""), "f(a : {t:8}, b : {t}):\n  y = a * a\n  return b\n");
         assert_eq!(d.bodies[FunctionId::FIRST].uses(2), [0, 1]);
+        // only to be gathered
+        let d = looped(&context(1, 2, "  chip: t"), "f(a : {t:8}, b : {t}):\n  y = softmax(b, over=t)\n  return y\n");
+        assert_eq!(d.bodies[FunctionId::FIRST].uses(2), [1]);
     }
 
     #[test]

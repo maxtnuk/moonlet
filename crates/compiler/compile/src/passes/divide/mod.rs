@@ -30,7 +30,7 @@
 //! - Which instruction a computation of the model is (`step`).
 //! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::verify::transfer`],
 //!   the function that the verifier uses. No instruction is known here by what it computes.
-//! - Which operands need padding first (`padding`).
+//! - Which operands need padding first (`padding`), and which have to be gathered (`gather`).
 //! - What is true of every layer of a repeat (`layers`).
 //! - How the returned value becomes whole, and its name (`result`).
 //! - The reason that is told if something is not possible (`refuse`).
@@ -42,6 +42,7 @@
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
 mod compute;
+mod gather;
 mod layers;
 mod padding;
 mod refuse;
@@ -51,7 +52,7 @@ mod step;
 use crate::mistake::Mistake;
 use crate::pass::{Context, Outcome};
 use crate::passes::blame::lines;
-use crate::passes::divided::{Body, Divided, Extent, Place, Shape, Value, TOP};
+use crate::passes::divided::{Body, Divided, Extent, Gathering, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
 use crate::placement::plan::{AxisInfo, Plan, ValueInfo};
 use crate::table::{AxisId, FunctionId, Table, ValueId};
@@ -147,12 +148,14 @@ struct Work<'a> {
     renamed: HashMap<&'a str, Name>,
     /// Copies with padding that were made already.
     copies: Vec<(ValueId, ValueId)>,
+    /// Values that were gathered already, and what came of them.
+    wholes: Vec<(ValueId, ValueId)>,
 }
 
 impl<'a> Work<'a> {
     fn new(function: &'a FlatFunction, renamed: HashMap<&'a str, Name>) -> Work<'a> {
-        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::FIRST, gathered: vec![], trimmed: vec![], sends: vec![] };
-        Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![] }
+        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::FIRST, gathered: Gathering::default(), sends: vec![] };
+        Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![], wholes: vec![] }
     }
 
     /// The name in the IR of a value of the flat program.

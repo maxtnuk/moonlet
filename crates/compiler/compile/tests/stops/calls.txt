@@ -21,15 +21,15 @@ f(x : {t:8, h:5}, w : {h}):
   chip: h
 
 part(a):
-  return softmax(a, over=h)
-#        ^ f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:8/chip} f32, in 'a = softmax over h (x)'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        in part, called in: a = part(x)
-#        divided in: chip: h
-#        ^ f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:8/chip} f32, in 'part_2 = softmax over h (silu)'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        in part, called in: return a + part(silu(x))
-#        divided in: chip: h
+  return flatten(unflatten(a, h -> p:2, r), p, r -> h)
+#                ^ f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'part_p_r = unflatten x {h → p:2, r:4}'
+#                help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
+#                in part, called in: a = part(x)
+#                divided in: chip: h
+#                ^ f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'part_2_p_r = unflatten silu {h → p:2, r:4}'
+#                help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
+#                in part, called in: return a + part(silu(x))
+#                divided in: chip: h
 
 f(x : {t:8, h:8}):
   a = part(x)
@@ -55,11 +55,11 @@ f(x : {t:8, h:5}, w : {n:3, h}):
   chip: h
 
 block(x, w):
-  return softmax(x * w, over=h)
-#        ^ block: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:4/chip} f32, in 'block = softmax over h (mul)'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        in block, called in: all = block(shift(all, n, +1, fill=x), w)
-#        divided in: chip: h
+  return flatten(unflatten(x * w, h -> p:2, r), p, r -> h)
+#                ^ block: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'p_r = unflatten mul {h → p:2, r:2}'
+#                help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
+#                in block, called in: all = block(shift(all, n, +1, fill=x), w)
+#                divided in: chip: h
 
 f(x : {t:8, h:4}, w : {n:3, h}):
   all = block(shift(all, n, +1, fill=x), w)
@@ -70,12 +70,12 @@ f(x : {t:8, h:4}, w : {n:3, h}):
   chip: h
 
 turn(a):
-  return softmax(a, over=h)
-#        ^ f: the placement does not fit softmax: axis h must exist and be neither split nor padded: {t:8, h:4/chip} f32, in 'block_l0_2 = softmax over h (block_l0_add)  # n=0'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        in turn, called in: return y, turn(z + y)
-#        in block, called in: y, z = repeat block over n (x, x ; w)
-#        divided in: chip: h
+  return flatten(unflatten(a, h -> p:2, r), p, r -> h)
+#                ^ f: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'block_l0_turn_p_r = unflatten block_l0_add {h → p:2, r:2}  # n=0'
+#                help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
+#                in turn, called in: return y, turn(z + y)
+#                in block, called in: y, z = repeat block over n (x, x ; w)
+#                divided in: chip: h
 
 block(x, z, w):
   y = x * w
@@ -91,12 +91,12 @@ f(x : {t:8, h:4}, w : {n:2, h}):
 dim t:8, h:4, n:3, m:2
 
 inner(x, v):
-  return softmax(x * v, over=t)
-#        ^ outer: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f32, in 'inner_l0 = softmax over t (inner_l0_mul)  # m=0'
-#        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-#        in inner, called in: y = repeat inner over m (x ; v)
-#        in outer, called in: return repeat outer over n (x ; w, v)
-#        divided in: chip: t
+  return flatten(unflatten(x * v, t -> p:2, r), p, r -> t)
+#                ^ outer: the placement does not fit unflatten: the 4 parts of chip cannot share 2 cells of p equally, so a piece would end inside of one, in 'inner_l0_p_r = unflatten inner_l0_mul {t → p:2, r:4}  # m=0'
+#                help: one level cannot cut two axes: use two levels, with 2 parts for p and 2 for the next axis, or at most 2 parts
+#                in inner, called in: y = repeat inner over m (x ; v)
+#                in outer, called in: return repeat outer over n (x ; w, v)
+#                divided in: chip: t
 
 outer(x, w, v):
   y = repeat inner over m (x ; v)
@@ -116,3 +116,14 @@ f(x : {t:8, h:4}, all : {n:3, h, k:4}):
   return repeat layer over n (x ; all)
 #        ^ the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} f32 ^ and give {t:8, h:4/chip} f32 ^node
 #        divided in: chip: k
+
+--- layers that gather what they get
+  chip: h
+
+block(x, w):
+  return softmax(x * w, over=h)
+
+f(x : {t:8, h:4}, w : {n:3, h}):
+  return repeat block over n (x ; w)
+#        ^ the layers of block have to give what they get, because each reads the result of the one before. They get {t:8, h:4/chip} f32 ^node and give {t:8, h:4} f32 ^
+#        divided in: chip: h

@@ -38,8 +38,10 @@ impl Work<'_> {
         if let Some(y) = copies.iter().find(|y| self.body.values[**y].shape == *to) {
             return *y;
         }
-        let suffix = Name::new(&format!("pad{}", copies.len() + 1));
-        let makes = self.body.values.add(Value { name: self.body.values[v].name.clone(), suffix, shape: to.clone(), place: Place::default() });
+        // a value and what was gathered of it have the same name
+        let name = self.body.values[v].name.clone();
+        let suffix = Name::new(&format!("pad{}", self.copies.iter().filter(|(x, _)| self.body.values[*x].name == name).count() + 1));
+        let makes = self.body.values.add(Value { name, suffix, shape: to.clone(), place: Place::default() });
         self.copies.push((v, makes));
         self.body.steps.push(Step::Pad { from: v, makes });
         makes
