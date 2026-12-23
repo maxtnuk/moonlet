@@ -1,8 +1,9 @@
 //! A backend made of one entry per instruction.
 
-use crate::{standard_exchange, Backend, Compute, Exchange, Tensor};
+use crate::codec::Codecs;
+use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, Exchange, Tensor};
 use moonlet::ops::Instruction;
-use moonlet::Op;
+use moonlet::{DType, Op};
 use std::sync::Arc;
 
 /// Something for every instruction, found by its name.
@@ -79,12 +80,13 @@ pub struct Kernels {
     name: String,
     table: OpTable<Box<dyn Kernel>>,
     exchanges: OpTable<Box<dyn Exchange>>,
+    codecs: Codecs,
 }
 
 impl Kernels {
     /// A backend without compute instructions. The name is for messages.
     pub fn new(name: &str) -> Kernels {
-        Kernels { name: name.to_string(), table: OpTable::default(), exchanges: OpTable::default() }
+        Kernels { name: name.to_string(), table: OpTable::default(), exchanges: OpTable::default(), codecs: Codecs::default() }
     }
 
     /// Adds a compute instruction. An error if there is one with the same name.
@@ -103,6 +105,14 @@ impl Kernels {
     /// Adds a collective instruction. One with the name of a standard one takes its place.
     pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, exchange: impl Exchange + 'static) -> Result<(), String> {
         self.exchanges.add(def, Box::new(exchange))
+    }
+
+    /// Adds an element type. An error if there is one with the same name; the standard ones are there already.
+    pub fn add_codec(&mut self, dtype: impl DType + 'static, codec: impl Codec + 'static) -> Result<(), CodecError> {
+        match standard_codec(&dtype) {
+            Err(CodecError::Unknown { .. }) => self.codecs.add(Arc::new(dtype), Box::new(codec)),
+            _ => Err(CodecError::Twice { dtype: dtype.name().to_string() }),
+        }
     }
 }
 
@@ -126,5 +136,12 @@ impl Backend for Kernels {
 
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, String> {
         if self.exchanges.has(op.mnemonic()) { self.exchanges.get(op).map(|e| &**e) } else { standard_exchange(op) }
+    }
+
+    fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
+        match self.codecs.get(dtype) {
+            Err(CodecError::Unknown { .. }) => standard_codec(dtype).map(|c| c as &dyn Codec),
+            found => found,
+        }
     }
 }

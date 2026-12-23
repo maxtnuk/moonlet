@@ -297,11 +297,12 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a n= eps=e | x / √(ss / n + e) |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
-| convert | x, rounded once to the element type of the result |
+| convert | x |
 | rename, pad, trim | x; what `pad` adds is its `value` |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
+- **Element types.** Everything is computed in `f64`, and each result is then rounded once to its element type, to the nearest number that the type has; of two that are equally near, the one whose last digit is even. What is too large becomes infinite. A whole-number type is not rounded to: a result with a fraction, or outside of its range, stops the run. `moonlet run` holds every number as an `f64`, so an `i64` of 2⁵³ or more stops it too.
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 
@@ -411,7 +412,9 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 
 So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gives what its line says, for example `bf16`.
 
-**What is executed today.** `moonlet compile` writes `f64` for every value. `moonlet run`, executables and `moonlet compare` compute only `f64` and refuse a program with any other element type before they start. That ids are whole numbers is checked by their values and not by their element type.
+**Rounding.** An instruction that is divided can round once more than the undivided one: every partial sum has an element type, so it is rounded, and `all_reduce` adds the rounded sums in `f64` and rounds the whole. The two results can differ in their last digits, with `f64` as with `bf16`.
+
+**What is executed today.** `moonlet compile` writes `f64` for every value. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`). That ids are whole numbers is checked by their values and not by their element type.
 
 ## 4. What can be judged, and by what
 

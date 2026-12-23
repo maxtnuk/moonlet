@@ -16,6 +16,10 @@
 //!   so all devices have the same bits.
 //! - This is simple and not fast: the first device handles the data of the whole group.
 //!
+//! # Values
+//! They travel as the bytes of their element type ([`Format::encode`]), so a cell of `bf16` takes 2 bytes. Nothing is rounded on the
+//! way: to send a number that the type does not have is an error.
+//!
 //! # Why it does not deadlock
 //! A device may have to wait until its message is taken, because a large one does not fit into the buffers of the socket.
 //! Within a collective, the first device reads everything before it writes, and the others write before they read. Between
@@ -41,8 +45,7 @@ struct Readme;
 
 use frame::{Fault, Head, Kind};
 use moonlet::InstrRef;
-use moonlet_runtime::npy::{from_bytes, to_bytes};
-use moonlet_runtime::{Call, Tensor, Transport};
+use moonlet_runtime::{Call, Format, Tensor, Transport};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::net::{Shutdown, TcpStream};
@@ -68,8 +71,8 @@ impl Tcp {
         self.peers.get(&device).ok_or_else(|| format!("there is no connection to device {device}"))
     }
 
-    fn give(&mut self, to: usize, id: &InstrRef, x: &Tensor) -> Result<(), String> {
-        let message = frame::frame(Kind::Data, &id.to_string(), to_bytes(x.data()));
+    fn give(&mut self, to: usize, id: &InstrRef, x: &Tensor, format: &Format) -> Result<(), String> {
+        let message = frame::frame(Kind::Data, &id.to_string(), format.encode(x)?.into_iter());
         let stream = self.peer(to)?;
         // While this device writes here, the other one has nothing to say to it, unless it stops or is somewhere else
         let written = frame::write(stream, &message, || if incoming(stream) { Err(Fault::Late) } else { Ok(()) });
@@ -81,17 +84,17 @@ impl Tcp {
         Err(out_of_order(to, &h, id))
     }
 
-    fn take(&mut self, from: usize, id: &InstrRef, shape: &[usize]) -> Result<Tensor, String> {
+    fn take(&mut self, from: usize, id: &InstrRef, shape: &[usize], format: &Format) -> Result<Tensor, String> {
         let h = self.next(from, None)?;
         if h.kind != Kind::Data || h.label != id.to_string() {
             return Err(out_of_order(from, &h, id));
         }
-        let size = shape.iter().product::<usize>() * 8;
+        let size = format.size(shape);
         if h.body != size {
             return Err(format!("device {from} sent {} bytes instead of {size}", h.body));
         }
         let body = frame::bytes(self.peer(from)?, size, None).map_err(|f| gone(from, &f))?;
-        Ok(Tensor::new(shape.to_vec(), from_bytes(&body).collect()))
+        Ok(format.decode(&body, shape)?)
     }
 
     /// The next message of a device. If the device has stopped, that is an error with its reason.
@@ -110,11 +113,11 @@ impl Tcp {
 
 impl Transport for Tcp {
     fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String> {
-        self.give(call.group[1], call.id, x)
+        self.give(call.group[1], call.id, x, &call.format)
     }
 
     fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
-        self.take(call.group[0], call.id, shape)
+        self.take(call.group[0], call.id, shape, &call.format)
     }
 
     fn stop(&mut self, why: &str) {

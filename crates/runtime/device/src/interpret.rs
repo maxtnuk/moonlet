@@ -4,7 +4,7 @@ use crate::options::named;
 use crate::{options, run, Folders, Others, Part, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
-use moonlet_runtime::{prepare, Backend, Ready, Tensor, Transport};
+use moonlet_runtime::{prepare, Backend, Format, Ready, Tensor, Transport};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM, SYSTEM};
 use std::path::Path;
 use std::process::ExitCode;
@@ -92,7 +92,9 @@ impl Parts {
     ) -> Result<(), String> {
         let mine = self.devices.get(device).ok_or_else(|| format!("there is no such device; there are {}", self.devices.len()))?;
         let ready = prepare(&mine.program, device, backend, &folders.inputs)?;
-        let part = Part { source: self.source, devices: self.devices.len(), device, returns: &self.returns.name.to_string() };
+        let returns = &self.returns;
+        let format = Format::new(&returns.ty, backend.codec(&*returns.ty.elem.dtype)?);
+        let part = Part { source: self.source, devices: self.devices.len(), device, returns: &returns.name.to_string(), format };
         run(&part, from, folders, |net| how(&ready, net))
     }
 }

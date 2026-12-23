@@ -1,6 +1,7 @@
 //! What the devices of a group send to each other for one line.
 
-use crate::{block, Block, Call, OpTable, Tensor, Transport};
+use crate::backend::format;
+use crate::{block, Backend, Block, Call, OpTable, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
 use moonlet_split::DeviceProgram;
 use std::sync::LazyLock;
@@ -11,14 +12,15 @@ use std::sync::LazyLock;
 /// both wait: when one sends, the other has to receive. The methods of [`Transport`] keep to that, and calling them one after the
 /// other does too, if all devices do it in the same order.
 pub trait Exchange: Send + Sync {
-    /// The local pieces of all results. `inputs` are the local pieces of the values read.
+    /// The local pieces of all results. `inputs` are the local pieces of the values read. A sum must be rounded before it is sent
+    /// on, with `m.call.format.round(sum)`.
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String>;
 }
 
 /// One line of a collective instruction as one device sees it.
 pub struct Meeting<'a> {
     pub op: &'a Op,
-    /// The devices that take part, for the methods of [`Transport`].
+    /// The devices that take part and the format of the first value read, for the methods of [`Transport`].
     pub call: Call<'a>,
     /// The types of the values read.
     pub inputs: Vec<&'a Type>,
@@ -28,10 +30,11 @@ pub struct Meeting<'a> {
 }
 
 impl<'a> Meeting<'a> {
-    pub(crate) fn new(program: &'a DeviceProgram, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize) -> Result<Meeting<'a>, String> {
+    pub(crate) fn new(program: &'a DeviceProgram, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Backend) -> Result<Meeting<'a>, String> {
         let made = |v: &ValueName| program.type_of(v).ok_or_else(|| format!("no instruction of this program makes {v}"));
-        let inputs = i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?;
-        Ok(Meeting { op: &i.op, call: Call { id, group, device }, inputs, out: &i.out.ty, program })
+        let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
+        let format = format(backend, inputs.first().ok_or("nothing is read")?)?;
+        Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program })
     }
 
     /// The block of a whole value that member `k` of the group holds, padding included.

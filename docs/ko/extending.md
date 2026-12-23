@@ -100,7 +100,9 @@ impl DType for Grouped4 {
 
 `moonlet::dtype::register(Grouped4)` 를 부르면 `W : {hidden:4096, ffn:16384/chip} grouped4(hidden)` 을 읽을 수 있고, 묶음을 자르는 나누기와 이 형식의 부분합은 어김이 된다. `register` 는 프로그램 전체에 더하고, `Instructions::dtypes_mut` 는 표 하나에만 더한다 (이름이 `_with` 로 끝나는 함수에 준다).
 
-아직 계산은 못 한다. runtime 은 `f64` 만 알고 다른 것은 시작하기 전에 거절한다. `moonlet` 명령은 기본 형식만 안다.
+이 형식으로 계산하려면 칸이 어떻게 바이트가 되고 돌아오는지도 장치 프로그램이 알아야 한다. trait `moonlet_runtime::Codec` 이다. `encode` 가 반올림까지 하고 `decode` 가 되돌린다. `along` 은 묶음이 늘어선 축의 자리다. `Kernels::add_codec(Grouped4, Grouped4)` 로 backend 에 더한다. 다른 것은 바뀌지 않는다: backend 는 `f64` 로 계산하고, 반올림은 실행기가 한다. 배율을 함께 쓰는 형식의 온전한 예는 [runtime 의 시험](../../crates/runtime/runtime/tests/codec.rs) 에 있다.
+
+`moonlet` 명령과 `moonlet build` 의 실행 파일은 기본 형식만 안다.
 
 ## 통신 명령 더하기
 
@@ -156,6 +158,7 @@ impl Exchange for ReduceScatter {
             for y in others {
                 sum.data_mut().iter_mut().zip(y.data()).for_each(|(a, b)| *a += b);
             }
+            let sum = m.call.format.round(sum.clone())?;
             for k in 0..m.call.group.len() {
                 let mut cells: Vec<_> = shape.iter().map(|n| 0..*n).collect();
                 cells[axis] = k * shape[axis]..(k + 1) * shape[axis];
@@ -173,7 +176,7 @@ fn definition() -> ReduceScatter {
 
 - **표에 넣는다.** `let mut known = Instructions::standard(); known.add(definition())?;`. 시스템을 읽는 함수에 이 표를 넘긴다: `System::parse_with(file, text, &known)`, `moonlet_split::split_with(text, &known)`. 표는 그냥 값이라 여러 스레드가 함께 쓸 수 있다. `moonlet::ops::register` 는 기본 표에 넣는다. 이름에 `_with` 가 없는 함수는 기본 표를 쓴다.
 - **backend 에 더한다.** `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`. 여기서 `all` 은 `moonlet_cpu::kernels()` 다. `main` 함수는 `moonlet_device::interpret_with(&all, &known)` 이다.
-- **통신**은 `Transport` 로 한다: `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다.
+- **통신**은 `Transport` 로 한다: `send`, `recv`, `gather`, `scatter`, `all_reduce`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다. 보내는 수는 그 원소 타입에 있는 수여야 하므로, 합은 먼저 `m.call.format.round(sum)` 으로 반올림한다.
 - **`moonlet` 명령은 이런 파일을 읽지 못한다.** 그 명령을 모르기 때문이고, 오류가 줄 번호와 할 일을 알려 준다. 그래서 예의 시험은 시스템을 직접 나누고 장치를 직접 띄운다 ([`tests/values.rs`](../../examples/reduce-scatter/tests/values.rs)). 프로세스 넷의 값을 나누지 않은 곱과 맞대고, `all_reduce` 한 뒤 자른 값과도 맞댄다.
 
 ```bash

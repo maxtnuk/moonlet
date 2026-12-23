@@ -4,7 +4,7 @@
 use moonlet::verify::verify_system;
 use moonlet::{ops, System};
 use moonlet_device::LISTENS;
-use moonlet_runtime::{assemble, block, npy, random, Tensor};
+use moonlet_runtime::{assemble, block, npy, random, Format, Tensor};
 use moonlet_split::{DeviceProgram, Files};
 use reduce_scatter::{backend, emitters, instructions};
 use std::io::{BufRead, BufReader};
@@ -44,8 +44,8 @@ fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], program: impl Fn(&Files, &P
     let _ = std::fs::remove_dir_all(&dir);
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
     ["inputs", "parts"].iter().for_each(|d| std::fs::create_dir_all(dir.join(d)).unwrap());
-    npy::write(&dir.join("inputs/x.npy"), x).unwrap();
-    npy::write(&dir.join("inputs/W.npy"), w).unwrap();
+    npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
+    npy::write(&dir.join("inputs/W.npy"), w, &Format::f64()).unwrap();
     let files = moonlet_split::split_with(text, &instructions()).unwrap();
     assert_eq!(moonlet_split::join_with(&files, &instructions()).unwrap(), text);
     files.iter().for_each(|(name, text)| std::fs::write(dir.join("parts").join(name), text).unwrap());
@@ -71,7 +71,7 @@ fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], program: impl Fn(&Files, &P
     let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &instructions()).unwrap();
     let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
     let shape = p.machine.local_shape(ty).unwrap();
-    let pieces = (0..DEVICES).map(|d| (d, npy::read(&dir.join(format!("results/y.device{d}.npy")), &shape).unwrap())).collect();
+    let pieces = (0..DEVICES).map(|d| (d, npy::read(&dir.join(format!("results/y.device{d}.npy")), &shape, &Format::f64()).unwrap())).collect();
     (p, pieces)
 }
 

@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use moonlet::SystemFile;
 use moonlet_codegen::{Library, Sources};
-use moonlet_runtime::{npy, whole_shape, Tensor};
+use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -154,7 +154,7 @@ impl Case {
     }
 
     fn is_the_product(&self, results: &str) -> Result<(), String> {
-        let y = npy::read(&self.dir.join(results).join(format!("{}.npy", self.returns)), &self.shape).unwrap();
+        let y = npy::read(&self.dir.join(results).join(format!("{}.npy", self.returns)), &self.shape, &Format::f64()).unwrap();
         let factors = match self.name.as_str() {
             "prep-train" => &["raw", "P", "W"][..],
             "sections" => &["p", "A", "B", "C"],
@@ -215,7 +215,7 @@ const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 
 fn put_ids(c: &Case, ids: [f64; 12]) {
     let file = c.inputs.join("ids.npy");
     std::fs::remove_file(&file).unwrap();
-    npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec())).unwrap();
+    npy::write(&file, &Tensor::new(vec![3, 4], ids.to_vec()), &Format::f64()).unwrap();
 }
 
 fn compiled(name: &str, model: &str, lines: &str) -> Case {
@@ -255,7 +255,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 
-    let y = npy::read(&cases[4].dir.join("joint/y.npy"), &[2, 8]).unwrap();
+    let y = npy::read(&cases[4].dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
     assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");
 
     // an id that is no row: both say the same, also about the place in the whole value
@@ -303,7 +303,7 @@ fn a_kind_with_its_own_program_does_not_need_an_executable() {
     let want = c.run("interpreted", &[]).unwrap();
     // the CPU runs p1
     let source = std::fs::read_to_string(c.dir.join("built/rust-source/src/p1.rs")).unwrap();
-    assert!(source.contains("group: &[device, 0], device }, &x.block(&[0..8, 0..2])") && source.contains("group: &[device, 1], device }, &x.block(&[0..8, 2..4])"), "{source}");
+    assert!(source.contains("group: &[device, 0], device, format: Format::standard(\"f64\") }, &x.block(&[0..8, 0..2])") && source.contains("group: &[device, 1], device, format: Format::standard(\"f64\") }, &x.block(&[0..8, 2..4])"), "{source}");
     std::fs::remove_file(c.dir.join("built/p1")).unwrap();
     assert!(c.run("missing", &["--built", &built]).unwrap_err().contains("p1 is missing"));
     assert!(c.run("mixed", &["--built", &built, "--device-program", &format!("cpu={MOONLET}")]).unwrap() == want);
@@ -425,11 +425,6 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     let (code, _, e) = moonlet(&["build", parts, "-o", &out, "--moonlet", &c.path("nothing")]);
     assert!(code == 2 && e.contains("the source of Moonlet is not at") && e.contains("--moonlet <folder>"), "{e}");
     assert!(!Path::new(&out).exists());
-
-    let c = case("bf16", &system("hidden-chip").replace(" f64", " bf16"));
-    let (code, _, e) = moonlet(&["build", s(&c.parts), "-o", &c.path("built")]);
-    assert!(code == 1 && e.contains("4 instructions cannot be built:\n") && e.contains("chip:m1: matmul: y.p is bf16, but only f64 can be computed yet"), "{e}");
-    assert!(!c.dir.join("built").exists());
 
     let good = Case::new("hidden-chip");
     let (code, _, e) = output(Command::new(MOONLET).args(["build", s(&good.parts), "-o", &good.path("built")]).env("CARGO", "/nowhere/cargo"));

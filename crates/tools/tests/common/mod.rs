@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "not every test file uses everything")]
 
 use moonlet::{ops, Size, SystemFile};
-use moonlet_runtime::{npy, Tensor};
+use moonlet_runtime::{npy, Format, Tensor};
 use std::path::{Path, PathBuf};
 
 pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
@@ -108,7 +108,7 @@ program b on chip[0]
   chip:m2: matmul u[tok, b], v[b, c] contract=b → w : {tok:8, c:6} f64 ^  after(pcie:mv1, chip:m1)
 ";
 
-/// Writes random inputs for every `load` of a system to `<dir>/inputs` and returns that folder and the inputs. Those of a named
+/// Writes random inputs for every `load` of a system, rounded to its element type, to `<dir>/inputs` and returns that folder and the inputs. Those of a named
 /// program are in a folder with its name.
 pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tensor)>) {
     let folder = dir.join("inputs");
@@ -122,8 +122,9 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
             let ops::Kind::Load { source, .. } = p.instr.op.kind() else { continue };
             let size = |s: &Size| if let Size::Exact(n) = s { *n } else { panic!("no size") };
             let shape: Vec<_> = p.instr.out.ty.axes.iter().map(|a| size(&a.size)).collect();
-            let x = Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| random.number()).collect());
-            npy::write(&folder.join(format!("{source}.npy")), &x).unwrap();
+            let format = Format::standard(p.instr.out.ty.elem.dtype.name());
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| random.number()).collect())).unwrap();
+            npy::write(&folder.join(format!("{source}.npy")), &x, &format).unwrap();
             made.push((source.to_string(), x));
         }
     }
@@ -135,6 +136,11 @@ pub fn inputs(dir: &Path, text: &str, seed: u64) -> (PathBuf, Vec<(String, Tenso
 /// The tolerance of a cell is 2·n·ε times the same product of the absolute values, where n is the number of additions on the
 /// longest way (the sum of the inner sizes). It bounds the rounding errors of both sides, for every order of summation.
 pub fn compare(y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Result<(), String> {
+    compare_in(f64::EPSILON, y, inputs, factors)
+}
+
+/// The same for values that were rounded to a type with another ε.
+pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Result<(), String> {
     let matrix = |name: &str| &inputs.iter().find(|(n, _)| n == name).unwrap().1;
     let first = matrix(factors[0]);
     let rows = first.shape()[0];
@@ -155,7 +161,7 @@ pub fn compare(y: &Tensor, inputs: &[(String, Tensor)], factors: &[&str]) -> Res
         return Err(format!("the shape is {:?}, not {:?}", y.shape(), [rows, cols]));
     }
     for (c, y) in y.data().iter().enumerate() {
-        let (want, allowed) = (exact[c], 2.0 * n as f64 * f64::EPSILON * size[c]);
+        let (want, allowed) = (exact[c], 2.0 * n as f64 * epsilon * size[c]);
         let close = (y - want).abs() <= allowed; // false for NaN
         if !close {
             return Err(format!("cell {c} is {y}, the undivided product has {want}; allowed is a difference of {allowed:e}"));

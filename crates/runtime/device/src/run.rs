@@ -1,6 +1,6 @@
 //! One device of a run.
 
-use moonlet_runtime::{npy, Record, Replay, Tensor, Transport};
+use moonlet_runtime::{npy, Format, Record, Replay, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use moonlet_tcp::{Host, Run};
 use std::fmt::Display;
@@ -39,6 +39,8 @@ pub struct Part<'a> {
     pub device: usize,
     /// The value that the system returns.
     pub returns: &'a str,
+    /// How that value is stored.
+    pub format: Format<'a>,
 }
 
 /// The file for one device's piece of the result.
@@ -84,7 +86,7 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
         return Ok(());
     };
     std::fs::create_dir_all(&folders.results).map_err(|e| format!("{}: {e}", folders.results.display()))?;
-    npy::write(&file, &x)?;
+    npy::write(&file, &x, &part.format)?;
     println!("device {device}: {} → {}", part.returns, file.display());
     Ok(())
 }

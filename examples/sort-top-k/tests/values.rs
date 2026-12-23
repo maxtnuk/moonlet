@@ -2,7 +2,7 @@
 //! undivided computation. The latter is written here a second time, in another way.
 
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, random, Kernels, Outcome, Tensor};
+use moonlet_runtime::{check_rules, npy, random, Format, Kernels, Outcome, Tensor};
 use sort_top_k::{backend, emitters};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,7 +59,7 @@ fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: 
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
     std::fs::write(at("system.moonlet"), text).unwrap();
-    npy::write(&dir.join("inputs/x.npy"), x).unwrap();
+    npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
     moonlet(&["check", &at("system.moonlet")]);
     moonlet(&["split", &at("system.moonlet"), "-o", &at("parts")]);
     let device = format!("chip={}", env!("CARGO_BIN_EXE_sort-top-k"));
@@ -74,7 +74,7 @@ fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: 
     }
     let said = moonlet(&args);
     assert!(said.starts_with("4 devices, one process each"), "{said}");
-    let y = npy::read(&dir.join(format!("results/{returns}.npy")), want.shape()).unwrap();
+    let y = npy::read(&dir.join(format!("results/{returns}.npy")), want.shape(), &Format::f64()).unwrap();
     assert!(y.same_bits(want), "{name}: {y:?}\ninstead of {want:?}");
 }
 
@@ -123,6 +123,16 @@ fn executables_on_four_processes() {
     run("built-top-k", &system("top-k-split-tok").replace("return v", "return i"), &x, "i", &largest(&x, 2)[1], true);
 }
 
+/// The indices are `i32`, also those of values that `bf16` can hold.
+#[test]
+fn indices_have_a_type_of_their_own() {
+    let (x, text) = (coarse(&[8, 6], 4), system("top-k-split-tok").replace("return v", "return i"));
+    assert!(text.contains("f64") && text.contains("i32"));
+    for build in [false, true] {
+        run(&format!("bf16-top-k-{build}"), &text.replace(" f64", " bf16"), &x, "i", &largest(&x, 2)[1], build);
+    }
+}
+
 /// Of 5 rows padded to 8 the last 3 are 0, also the indices, which would be 0 and 1.
 #[test]
 fn padded_rows_stay_0() {
@@ -133,8 +143,8 @@ fn padded_rows_stay_0() {
 program
   chip:ld1: load x ← ext → x : {{tok:5, hidden:6}} f64 ^
   chip:pd1: pad x axis=tok 5→8 value=0 → x.pd : {{tok:5▹8{{0}}/chip, hidden:6}} f64  after(chip:ld1)
-  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}} f64, i.s : {{tok:5▹8{{0}}/chip, best:2}} f64  after(chip:pd1)
-  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} f64 ^  after(chip:t1)
+  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}} f64, i.s : {{tok:5▹8{{0}}/chip, best:2}} i32  after(chip:pd1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} i32 ^  after(chip:t1)
   return i
 "
     );

@@ -4,7 +4,7 @@ mod common;
 
 use common::*;
 use moonlet::System;
-use moonlet_runtime::{npy, whole_shape, Tensor};
+use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -94,7 +94,7 @@ fn runs(name: &str, seed: u64) {
     assert_eq!(processes.split(' ').collect::<std::collections::HashSet<_>>().len(), devices);
     let sys = System::parse(name, &text).unwrap();
     let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns).unwrap().ty;
-    let y = npy::read(&results.join(format!("{}.npy", sys.returns)), &whole_shape(ty).unwrap()).unwrap();
+    let y = npy::read(&results.join(format!("{}.npy", sys.returns)), &whole_shape(ty).unwrap(), &Format::f64()).unwrap();
     compare(&y, &c.matrices, factors(name)).unwrap_or_else(|e| panic!("{name}, seed {seed}: {e}"));
     std::fs::remove_dir_all(&c.dir).unwrap();
 }
@@ -132,7 +132,7 @@ fn a_norm_over_a_split_axis() {
         let c = case("norm", &text.replace("eps=1e-5", &format!("eps={eps}")), seed);
         let (code, _, err) = moonlet(&c.args(&c.dir.join("out")));
         assert_eq!((code, err.as_str()), (0, ""));
-        let y = npy::read(&c.dir.join("out/norm.npy"), &[8, 6]).unwrap();
+        let y = npy::read(&c.dir.join("out/norm.npy"), &[8, 6], &Format::f64()).unwrap();
         let [x, w] = ["x", "w"].map(|n| c.matrices.iter().find(|m| m.0 == n).unwrap().1.data());
         for (tok, row) in x.chunks(6).enumerate() {
             let mean = row.iter().map(|x| x * x).sum::<f64>() / 6.0;
@@ -158,7 +158,7 @@ fn devices_can_be_started_one_by_one() {
     }
     let bytes = |d| std::fs::read(c.dir.join(format!("devices/y.device{d}.npy"))).unwrap();
     assert!(bytes(0) == bytes(1) && bytes(1) == bytes(2));
-    compare(&npy::read(&c.dir.join("devices/y.device0.npy"), &[8, 16]).unwrap(), &c.matrices, &["x", "W"]).unwrap();
+    compare(&npy::read(&c.dir.join("devices/y.device0.npy"), &[8, 16], &Format::f64()).unwrap(), &c.matrices, &["x", "W"]).unwrap();
 }
 
 #[test]
@@ -215,15 +215,12 @@ fn mistakes_are_found_before_anything_starts() {
     let c = case("inputs", &text, 1);
     let (x, w) = (c.inputs.join("x.npy"), c.inputs.join("W.npy"));
     std::fs::remove_file(&x).unwrap();
-    npy::write(&x, &Tensor::full(vec![4, 8], 1.0)).unwrap();
+    npy::write(&x, &Tensor::full(vec![4, 8], 1.0), &Format::f64()).unwrap();
     std::fs::remove_file(&w).unwrap();
     refused(&c, &["2 inputs cannot be used", "x.npy: the shape is [4, 8], the program needs [8, 4]", "W.npy: No such file"]);
 
     // the IR is right, but this backend cannot run it
     refused(&case("unknown", &unknown_at_the_end(), 1), &["device 0: 1 instructions cannot run on the backend 'cpu':\n  chip:h1: hop: not implemented"]);
-    // another element type: nothing is computed in f64 instead
-    let bf16 = system("hidden-chip").replace(" f64", " bf16");
-    refused(&case("bf16", &bf16, 1), &["device 0: 4 instructions cannot run", "chip:ld1: load: x is bf16, but only f64 can be computed yet; write f64 instead to run the file"]);
 
     // one device reduces in the wrong order: made by hand, because split never writes it
     let c = case("order", &system("two-reductions"), 1);

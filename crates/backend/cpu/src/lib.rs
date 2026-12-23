@@ -70,6 +70,8 @@ pub fn kernels() -> Kernels {
         all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
         all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
+        // the executor rounds to the element type of the result
+        all.add(def("convert"), Loops(cells::one, cells::copy)),
         all.add(def("rename"), Loops(cells::renamed, cells::copy)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
         all.add_fn(def("pad"), padding::pad),

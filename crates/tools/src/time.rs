@@ -8,7 +8,7 @@ use crate::given::{folders, list, text, Given, Work};
 use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
 use moonlet_device::{read_folder, Tensor};
-use moonlet_runtime::{last_uses, loads, Call, Ready, Transport, Watch};
+use moonlet_runtime::{last_uses, loads, Call, Format, Ready, Transport, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -75,7 +75,7 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
     let all: Vec<_> = (0..devices).collect();
     let together = |net: &mut dyn Transport| {
         if devices > 1 {
-            let call = Call { id: &start, group: &all, device };
+            let call = Call { id: &start, group: &all, device, format: Format::f64() };
             net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![1], 0.0)).inspect_err(|why| net.stop(why))?;
         }
         Ok::<_, String>(Instant::now())

@@ -1,7 +1,9 @@
 //! `moonlet compare`: whether a changed system still computes the values of a reference.
 
-use crate::given::{folders, list, number, shape, text, Given, Work};
+use crate::given::{folders, format, list, number, text, whole, Given, Work};
 use crate::run::quietly;
+use moonlet::dtype::Precision;
+use moonlet::ops::Kind;
 use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, Size, SystemFile, Type, ValueName};
 use moonlet_device::{Parts, Tensor};
 use moonlet_runtime::{assemble, npy, Watch};
@@ -12,11 +14,48 @@ use std::path::{Path, PathBuf};
 /// The option of a device that keeps its values. Only this module gives it.
 pub const VALUES: &str = "--values";
 
-/// How far a cell may be off, as a part of the largest absolute value of the reference, if nothing else is asked for.
+/// How far a cell may be off, as a part of the largest absolute value of the reference, if nothing else is asked for and all
+/// results are `f64`. For other element types see [`Rounding::of`].
 ///
 /// Rounding in another order changes a sum of n products by about √n·ε of its size, at most n·ε, with ε = 1.1e-16. A mistake
 /// changes random inputs' results by about their own size. This is far from both.
-pub const TOLERANCE: f64 = 1e-10;
+const TOLERANCE: f64 = 1e-10;
+
+/// The instructions that only move numbers, so that nothing is rounded.
+const MOVES: [&str; 5] = ["pad", "trim", "rename", "lookup", "rotate_half"];
+
+/// What rounding explains.
+#[derive(Debug, Clone, Copy)]
+struct Rounding {
+    /// How far a cell may be off, as a part of the largest one.
+    tolerance: f64,
+    /// The rounding of one number, as a part of its size: 2⁻⁵³ for `f64`.
+    unit: f64,
+}
+
+/// The most that one cell is expected to be off, in roundings of a typical cell.
+const ROUNDINGS: f64 = 8.0;
+
+impl Rounding {
+    /// The element type with the fewest digits decides, of all that is computed in the two systems. If nothing else is asked for,
+    /// the tolerance leaves the same part of its digits as [`TOLERANCE`] does of the 53 of `f64`: 3e-5 for `f32`, 0.8 % for `f16`, 3 %
+    /// for `bf16`. Whole numbers have to be equal.
+    fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
+        let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| &d.program.steps).map(|s| &s.placed.instr);
+        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !MOVES.contains(&i.op.mnemonic()));
+        let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
+            Precision::Digits(n) => Some(n.min(DOUBLE)),
+            Precision::Whole => None,
+        });
+        let digits = digits.min().unwrap_or(DOUBLE);
+        let whole = sides.iter().any(|g| g.parts.returns.ty.elem.dtype.precision() == Precision::Whole);
+        let tolerance = if whole { 0.0 } else { TOLERANCE.powf(digits as f64 / DOUBLE as f64) };
+        Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32) }
+    }
+}
+
+/// The digits of `f64`.
+const DOUBLE: u32 = 53;
 
 /// If more than one cell in this many is only equal because others are much larger, the comparison proves nothing.
 const HIDDEN: usize = 100;
@@ -75,12 +114,13 @@ struct Comparison {
     worst: Option<Cell>,
     allowed: f64,
     same_bits: bool,
-    /// Cells that differ by more than the tolerance of their own size, but not of that of the largest cell.
+    /// Cells that differ by more than the tolerance of their own size and than the rounding of a typical cell, but not by more
+    /// than the tolerance of the largest one.
     hidden: usize,
 }
 
 /// Compares two values of the same shape, cell by cell.
-fn compare(reference: &Tensor, changed: &Tensor, tolerance: f64) -> Comparison {
+fn compare(reference: &Tensor, changed: &Tensor, Rounding { tolerance, unit }: Rounding) -> Comparison {
     let (a, b) = (reference.data(), changed.data());
     let largest = a.iter().filter(|x| x.is_finite()).fold(0.0f64, |m, x| m.max(x.abs()));
     let allowed = tolerance * largest;
@@ -95,7 +135,9 @@ fn compare(reference: &Tensor, changed: &Tensor, tolerance: f64) -> Comparison {
         }
     }
     let off = |k: &usize| difference(a[*k], b[*k]);
-    let hidden = (0..a.len()).filter(|k| !blind(k) && off(k) <= allowed && off(k) > tolerance * a[*k].abs().max(b[*k].abs())).count();
+    // a small cell can be the sum of large ones, and is then off by the rounding of those
+    let noise = ROUNDINGS * unit * median(a);
+    let hidden = (0..a.len()).filter(|k| !blind(k) && off(k) <= allowed && off(k) > (tolerance * a[*k].abs().max(b[*k].abs())).max(noise)).count();
     let first = (0..a.len()).find(blind);
     let why = if worst.is_some_and(|w| w.1 > allowed) {
         None
@@ -118,6 +160,16 @@ fn compare(reference: &Tensor, changed: &Tensor, tolerance: f64) -> Comparison {
         None => Verdict::Same,
     };
     Comparison { verdict, why, worst: worst.map(|w| cell(w.0)), allowed, same_bits: reference.same_bits(changed), hidden }
+}
+
+/// The absolute value that half of the finite cells do not reach; the lower one of two.
+fn median(cells: &[f64]) -> f64 {
+    let mut sizes: Vec<f64> = cells.iter().filter(|x| x.is_finite()).map(|x| x.abs()).collect();
+    if sizes.is_empty() {
+        return 0.0;
+    }
+    let middle = (sizes.len() - 1) / 2;
+    *sizes.select_nth_unstable_by(middle, f64::total_cmp).1
 }
 
 /// The coordinates of cell number `k`.
@@ -146,33 +198,35 @@ struct Found {
     /// How many values, apart from the result, have the same name in both files.
     shared: usize,
     notes: Vec<String>,
+    tolerance: f64,
 }
 
 /// Compares two system files and prints what it found; the last line is JSON. `true` if the results are the same. An error is a
 /// file that cannot be read.
-pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: f64) -> Result<bool, String> {
+pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, String> {
     let read = |f: &str| std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"));
     let texts = [read(files[0])?, read(files[1])?];
     let seeds = match inputs {
         Inputs::Seeds(s) => s.clone(),
         Inputs::Folder(_) => vec![],
     };
-    let head = format!("\"tolerance\": {}, \"seeds\": {}", number(tolerance), list(seeds.iter().map(|s| s.to_string())));
+    let head = |tolerance: Option<f64>| format!("\"tolerance\": {}, \"seeds\": {}", tolerance.map_or("null".to_string(), number), list(seeds.iter().map(|s| s.to_string())));
     match both(files, &texts, inputs, tolerance) {
         Err(why) => {
             println!("not compared: {why}");
-            println!("{{\"result\": \"not compared\", \"why\": {}, {head}}}", text(&why));
+            println!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why), head(tolerance));
             Ok(false)
         }
-        Ok(found) => Ok(report(&found, &head)),
+        Ok(found) => Ok(report(&found, &head(Some(found.tolerance)))),
     }
 }
 
-fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, tolerance: f64) -> Result<Found, String> {
+fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f64>) -> Result<Found, String> {
     let work = Work::new("compare")?;
     let reference = Given::split(files[0], &texts[0], &work.path("reference"))?;
     let changed = Given::split(files[1], &texts[1], &work.path("changed"))?;
     comparable(&reference, &changed)?;
+    let rounding = Rounding::of([&reference, &changed], asked);
     let mut notes = vec![];
     if texts[0] == texts[1] {
         notes.push("the two files are the same text, so this only shows that a run can be repeated".to_string());
@@ -180,7 +234,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, tolerance: f64) 
     let sets = match inputs {
         Inputs::Folder(f) => {
             for (name, ty) in &reference.inputs {
-                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?)?;
+                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
                 if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
                     notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
                 }
@@ -213,14 +267,14 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, tolerance: f64) 
     let mut each = vec![];
     for (k, (seed, inputs)) in sets.iter().enumerate() {
         let [a, b] = results(k, inputs, false)?;
-        each.push((*seed, compare(&a, &b, tolerance)));
+        each.push((*seed, compare(&a, &b, rounding)));
     }
     let returns = reference.parts.returns.clone();
-    let mut found = Found { each, returns: returns.ty, name: returns.name, suspect: None, shared: 0, notes };
+    let mut found = Found { each, returns: returns.ty, name: returns.name, suspect: None, shared: 0, notes, tolerance: rounding.tolerance };
     if let Some(k) = found.each.iter().position(|e| e.1.verdict == Verdict::Different) {
         // the same run again, which gives the same bits, and now the devices keep all values
         results(k, &sets[k].1, true)?;
-        (found.suspect, found.shared) = suspect(&work, texts, sides, tolerance)?;
+        (found.suspect, found.shared) = suspect(&work, texts, sides, rounding)?;
     }
     Ok(found)
 }
@@ -229,8 +283,8 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, tolerance: f64) 
 fn comparable(reference: &Given, changed: &Given) -> Result<(), String> {
     let mut wrong = vec![];
     for (name, ty) in &reference.inputs {
-        let ty = shape(ty)?;
-        match changed.inputs.get(name).map(shape).transpose()? {
+        let ty = whole(ty)?;
+        match changed.inputs.get(name).map(whole).transpose()? {
             None => wrong.push(format!("the input {name} : {ty} is only in the reference")),
             Some(other) if other != ty => wrong.push(format!("the input {name} is {ty} in the reference and {other} in the changed file")),
             Some(_) => {}
@@ -238,9 +292,9 @@ fn comparable(reference: &Given, changed: &Given) -> Result<(), String> {
     }
     let new = changed.inputs.iter().filter(|(name, _)| !reference.inputs.contains_key(*name));
     for (name, ty) in new {
-        wrong.push(format!("the input {name} : {} is only in the changed file", shape(ty)?));
+        wrong.push(format!("the input {name} : {} is only in the changed file", whole(ty)?));
     }
-    let result = |g: &Given| Ok::<_, String>(format!("{} : {}", g.parts.returns.name, shape(&g.parts.returns.ty)?));
+    let result = |g: &Given| Ok::<_, String>(format!("{} : {}", g.parts.returns.name, whole(&g.parts.returns.ty)?));
     let (a, b) = (result(reference)?, result(changed)?);
     if a != b {
         wrong.push(format!("the result is {a} in the reference and {b} in the changed file"));
@@ -277,7 +331,7 @@ impl Watch for Keep<'_> {
 
     fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), String> {
         let outs = self.program.steps[line].placed.instr.outs();
-        outs.zip(made).try_for_each(|(o, x)| npy::write(&self.folder.join(format!("{}.npy", o.name)), x))
+        outs.zip(made).try_for_each(|(o, x)| npy::write(&self.folder.join(format!("{}.npy", o.name)), x, &format(&o.ty)?))
     }
 }
 
@@ -290,20 +344,20 @@ fn partial(ty: &Type) -> Vec<&Digit> {
 
 /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
 /// Also says how many values have the same name and could be compared, the result not counted.
-fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], tolerance: f64) -> Result<(Option<Suspect>, usize), String> {
+fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), String> {
     let system = SystemFile::parse("reference", &texts[0]).map_err(|e| e.to_string())?;
     let mut shared = 0;
     let mut first = None;
     let order = system.order();
     let made = order.iter().map(|(section, at)| (&system.sections[*section], *at));
     for (section, name) in made.flat_map(|(s, at)| s.program.instrs[at].instr.outs().map(move |o| (s, &o.name))) {
-        let side = |k: usize| whole(&sides[k].parts, section.name(), name, &values(work, k));
+        let side = |k: usize| value(&sides[k].parts, section.name(), name, &values(work, k));
         let (Some(a), Some(b)) = (side(0)?, side(1)?) else { continue };
         if a.axes != b.axes {
             continue; // the name means something else
         }
         shared += usize::from(section.returns.as_ref() != Some(name));
-        let comparison = compare(&a.value, &b.value, tolerance);
+        let comparison = compare(&a.value, &b.value, rounding);
         if first.is_none() && comparison.verdict == Verdict::Different {
             let name = section.name().map_or(name.to_string(), |s| format!("{s}/{name}"));
             first = Some(Suspect { name, by: [a.by.to_string(), b.by.to_string()], comparison, ty: a.ty });
@@ -322,7 +376,7 @@ struct Whole {
 }
 
 /// `None` if no device has the value, or if its type does not say what the whole value is.
-fn whole(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<Whole>, String> {
+fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<Whole>, String> {
     let mut found = None;
     // the numbers along the digits of a partial sum → the pieces of that summand
     let mut summands: BTreeMap<Vec<usize>, Vec<(usize, Tensor)>> = BTreeMap::new();
@@ -338,7 +392,7 @@ fn whole(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         }
         let local = p.local(device)?;
         let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>()?;
-        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty)?)?));
+        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty)?, &format(ty)?)?));
         found.get_or_insert((p, ty, s.id()));
     }
     let Some((p, ty, by)) = found else { return Ok(None) };
@@ -426,8 +480,10 @@ fn report(f: &Found, head: &str) -> bool {
 mod tests {
     use super::*;
 
+    const F64: Rounding = Rounding { tolerance: TOLERANCE, unit: f64::EPSILON / 2.0 };
+
     fn verdict(a: &[f64], b: &[f64]) -> (Verdict, Option<String>) {
-        let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), TOLERANCE);
+        let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), F64);
         (c.verdict, c.why)
     }
 
@@ -435,7 +491,7 @@ mod tests {
     fn rounding_is_the_same_and_more_is_not() {
         assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-15, -2.0]), (Verdict::Same, None));
         assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-9, -2.0]), (Verdict::Different, None));
-        let c = compare(&Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]), &Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.5, 4.1]), TOLERANCE);
+        let c = compare(&Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]), &Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.5, 4.1]), F64);
         assert_eq!(c.worst, Some(Cell { at: vec![1, 0], reference: 3.0, changed: 3.5 }));
         assert_eq!(c.allowed, 4e-10);
     }
@@ -469,9 +525,15 @@ mod tests {
     #[test]
     fn a_few_hidden_cells_are_counted() {
         let (mut a, mut b) = (vec![1.0; 1000], vec![1.0; 1000]);
-        (a[0], b[0], a[1]) = (1e-17, -3e-17, 2.0);
+        (a[0], b[0], a[1]) = (1e-12, -3e-12, 2.0);
         b[1] = 2.0;
-        let c = compare(&Tensor::new(vec![1000], a), &Tensor::new(vec![1000], b), TOLERANCE);
-        assert_eq!((c.verdict, c.hidden), (Verdict::Same, 1));
+        let hidden = |a: &[f64], b: &[f64]| {
+            let c = compare(&Tensor::new(vec![1000], a.to_vec()), &Tensor::new(vec![1000], b.to_vec()), F64);
+            (c.verdict, c.hidden)
+        };
+        assert_eq!(hidden(&a, &b), (Verdict::Same, 1));
+        // so little is only the rounding of the cells around
+        (a[0], b[0]) = (1e-17, -3e-17);
+        assert_eq!(hidden(&a, &b), (Verdict::Same, 0));
     }
 }

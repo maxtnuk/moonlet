@@ -1,7 +1,7 @@
 //! The transport by itself: devices are threads, and their calls are written by hand.
 
 use moonlet::{InstrRef, ReduceOp};
-use moonlet_runtime::{Call, Tensor, Transport};
+use moonlet_runtime::{Call, Format, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use moonlet_tcp::{join, Host, Run, Tcp};
 use std::io::Write;
@@ -52,11 +52,29 @@ fn all<T: Send>(devices: usize, f: impl Fn(usize, Tcp) -> T + Sync) -> Vec<T> {
 fn sums_are_made_in_the_order_of_the_devices() {
     let (x, ar) = ([1e16, 1.0, -1e16, 1.0], id("nvswitch:ar1"));
     let sums = all(4, |device, mut net| {
-        let call = Call { id: &ar, group: &[0, 1, 2, 3], device };
+        let call = Call { id: &ar, group: &[0, 1, 2, 3], device, format: Format::f64() };
         net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![2], x[device])).unwrap()
     });
     assert!(sums.iter().all(|s| s.data() == [((x[0] + x[1]) + x[2]) + x[3]; 2]), "{sums:?}");
     assert_eq!(sums[0].data()[0], 1.0);
+}
+
+/// 256 has no neighbour 257 in `bf16`: the sum is rounded once at the end, and not after every device.
+#[test]
+fn a_sum_is_rounded_once_and_sent_in_its_type() {
+    let (x, ar, sd) = ([256.0, 1.0, 1.0, 1.0], id("nvswitch:ar1"), id("nvswitch:sd1"));
+    let sums = all(4, |device, mut net| {
+        let call = Call { id: &ar, group: &[0, 1, 2, 3], device, format: Format::standard("bf16") };
+        net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![2], x[device])).unwrap()
+    });
+    // 259 is nearer to 260 than to 258, and 257 would have become 256
+    assert!(sums.iter().all(|s| s.data() == [260.0; 2]), "{sums:?}");
+    let failed = all(2, |device, mut net| {
+        let call = Call { id: &sd, group: &[0, 1], device, format: Format::standard("bf16") };
+        let done = if device == 0 { net.send(&call, &Tensor::full(vec![2], 257.0)) } else { net.recv(&call, &[2]).map(drop) };
+        done.inspect_err(|e| net.stop(e)).unwrap_err()
+    });
+    assert_eq!(failed[0], "the cell [0] is 257.0, which bf16 cannot hold");
 }
 
 /// Groups that work at the same time, a gather along the first axis, and an order that is not ascending.
@@ -65,7 +83,7 @@ fn pieces_go_where_order_says() {
     let ag = id("nvswitch:ag1");
     let got = all(4, |device, mut net| {
         let group = if device < 2 { [0, 1] } else { [2, 3] };
-        net.all_gather(&Call { id: &ag, group: &group, device }, 0, &[1, 0], &Tensor::full(vec![1, 2], device as f64)).unwrap()
+        net.all_gather(&Call { id: &ag, group: &group, device, format: Format::f64() }, 0, &[1, 0], &Tensor::full(vec![1, 2], device as f64)).unwrap()
     });
     let want = [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0], [3.0, 3.0, 2.0, 2.0], [3.0, 3.0, 2.0, 2.0]];
     assert!(got.iter().zip(want).all(|(g, w)| g.shape() == [2, 2] && g.data() == w), "{got:?}");
@@ -78,7 +96,7 @@ fn two_devices_that_both_send_get_an_error() {
     let start = Instant::now();
     let errors = all(2, |device, mut net| {
         let (id, group) = if device == 0 { (&a, [0, 1]) } else { (&b, [1, 0]) };
-        let e = net.send(&Call { id, group: &group, device }, &Tensor::full(vec![2 << 20], 1.0)).unwrap_err();
+        let e = net.send(&Call { id, group: &group, device, format: Format::f64() }, &Tensor::full(vec![2 << 20], 1.0)).unwrap_err();
         net.stop(&e);
         e
     });
@@ -91,7 +109,7 @@ fn two_devices_that_both_send_get_an_error() {
 fn a_message_of_the_wrong_size_is_an_error() {
     let sd = id("nvswitch:sd1");
     let r = all(2, |device, mut net| {
-        let call = Call { id: &sd, group: &[0, 1], device };
+        let call = Call { id: &sd, group: &[0, 1], device, format: Format::f64() };
         if device == 0 { net.send(&call, &Tensor::full(vec![3], 1.0)).map(|_| None) } else { net.recv(&call, &[2]).map(Some) }
     });
     assert_eq!(r[1], Err("device 0 sent 24 bytes instead of 16".to_string()));
@@ -105,7 +123,7 @@ fn a_device_that_is_gone_is_named() {
         if device == 2 {
             return String::new();
         }
-        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1, 2], device }, ReduceOp::Sum, &Tensor::full(vec![1 << 20], 1.0)).unwrap_err();
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1, 2], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![1 << 20], 1.0)).unwrap_err();
         net.stop(&e);
         e
     });
@@ -125,7 +143,7 @@ fn the_reason_arrives_even_if_something_was_not_read(cells: usize) {
             net.stop("out of memory");
             return String::new();
         }
-        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
         net.stop(&e);
         e
     });

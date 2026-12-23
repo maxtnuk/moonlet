@@ -1,9 +1,9 @@
 //! The interface for kinds of devices.
 
 use crate::place::{actual, block, cells, fill_value, Block};
-use crate::{standard_exchange, Exchange, Tensor};
+use crate::{standard_codec, standard_exchange, Codec, CodecError, Exchange, Format, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Op, Operand, Type, Value, ValueName};
+use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step};
 use std::ops::Range;
 
@@ -18,7 +18,10 @@ use std::ops::Range;
 /// - The padded cells of a result are the 0 that its type says, also where the formula gives something else for 0, as for `add`,
 ///   `softmax` or an index. [`Compute::fill_padding`] writes it.
 ///
-/// Later instructions rely on both. Nothing looks at the values during a run, but [`check_rules`](crate::check_rules) finds a
+/// **Element types.** Every value is a [`Tensor`] of `f64`, whatever its element type is. The executor rounds each result once
+/// to the element type of its value ([`Format::round`]), so a backend computes as if there were only `f64`.
+///
+/// Later instructions rely on the padding. Nothing looks at it during a run, but [`check_rules`](crate::check_rules) finds a
 /// backend that does otherwise.
 pub trait Backend {
     /// The name to use in messages.
@@ -40,6 +43,16 @@ pub trait Backend {
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, String> {
         standard_exchange(op)
     }
+
+    /// How values of an element type are stored, or why they cannot be. Without an implementation: the standard element types.
+    fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
+        standard_codec(dtype)
+    }
+}
+
+/// The format of the values of a type on this backend.
+pub(crate) fn format<'a>(backend: &'a dyn Backend, ty: &'a Type) -> Result<Format<'a>, CodecError> {
+    Ok(Format::new(ty, backend.codec(&*ty.elem.dtype)?))
 }
 
 /// One compute instruction as one device sees it.

@@ -13,7 +13,7 @@ seed 1: same
 {"result": "same", "why": null, "value": "y", "largest_difference": 2.220446049250313e-16, "at": {"seed": 1, "cell": {"tok": 7, "ffn": 5}, "reference": -1.8010417515160855, "changed": -1.8010417515160853}, "allowed": 1.8845053754115683e-10, "same_bits": false, "hidden_cells": 0, "first_different": null, "notes": [], "tolerance": 1e-10, "seeds": [1]}
 ```
 
-마지막 줄은 같은 내용의 JSON 이다. 결과가 같을 때만 종료 코드가 0 이다. 기준 결과에서 가장 큰 칸의 10⁻¹⁰ 까지는 달라도 된다. 반올림에는 넉넉한 폭이다 (`--tolerance` 로 다른 비율을 준다).
+마지막 줄은 같은 내용의 JSON 이다. 결과가 같을 때만 종료 코드가 0 이다. 기준 결과에서 가장 큰 칸의 10⁻¹⁰ 까지는 달라도 된다. 반올림에는 넉넉한 폭이다 (`--tolerance` 로 다른 비율을 준다). `bf16` 처럼 자릿수가 적은 형식으로 계산하는 곳이 있으면 폭이 더 넓다.
 
 [`two-products-wrong.system.moonlet`](../../examples/two-products-wrong.system.moonlet) 은 타입이 같은 두 값 가운데 틀린 쪽을 곱한다. 타입은 모두 맞아서 `check` 는 어김을 찾지 못한다. `compare` 는 찾아내고, 처음으로 달라진 값도 알려 준다.
 

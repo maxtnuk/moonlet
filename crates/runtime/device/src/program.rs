@@ -3,7 +3,7 @@
 use crate::options::named;
 use crate::{options, run, Options, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Name};
-use moonlet_runtime::{check_inputs, input, npy, Tensor, Transport};
+use moonlet_runtime::{check_inputs, input, npy, Format, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
 use std::path::Path;
@@ -21,6 +21,8 @@ pub struct Program {
     pub loads: &'static [(&'static str, &'static [usize])],
     /// The value that the system returns, also if this program does not have it.
     pub returns: &'static str,
+    /// Its element type.
+    pub stored: &'static str,
 }
 
 /// The device that generated code runs on.
@@ -31,10 +33,15 @@ pub struct Device<'a> {
 }
 
 impl Device<'_> {
-    /// Reads one block of an input that has the given shape.
-    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>]) -> Result<Tensor, String> {
-        npy::read_block(&input(self.inputs, value), shape, block)
+    /// Reads one block of an input that has the given shape and element type.
+    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, String> {
+        npy::read_block(&input(self.inputs, value), shape, block, &Format::standard(dtype))
     }
+}
+
+/// A result, rounded to its element type.
+pub fn round(x: Tensor, dtype: &str) -> Result<Tensor, String> {
+    Ok(Format::standard(dtype).round(x)?)
 }
 
 /// Puts the name of an instruction in front of an error.
@@ -103,7 +110,7 @@ fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Str
             return Err(format!("this executable is the program of other devices: {}", runs.join(", ")));
         }
         check_inputs(&o.folders.inputs, program.loads.iter().copied())?;
-        let part = Part { source, devices: program.devices, device, returns: program.returns };
+        let part = Part { source, devices: program.devices, device, returns: program.returns, format: Format::standard(program.stored) };
         run(&part, &from, &o.folders, |net| {
             let mut d = Device { number: device, net, inputs: &o.folders.inputs };
             lines(&mut d).inspect_err(|why| d.net.stop(why))
