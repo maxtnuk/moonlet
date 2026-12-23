@@ -4,7 +4,7 @@ use super::{known, rules, Attr, AttrKind, Computation, Fate, InParts, Instructio
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
-use crate::parse::{op_def, read};
+use crate::parse::{op_def, read, Signs};
 use crate::rule::Rule;
 use crate::verify::{Expected, Stored, Transfer};
 use std::fmt;
@@ -138,11 +138,31 @@ impl Pattern {
 impl OpDef {
     /// Reads the text after `op ` with the element types of this table.
     pub fn read_with(text: &str, known: &Instructions) -> Result<OpDef, ParseReason> {
-        OpDef::of_text(text, known.dtypes())
+        OpDef::of_text(text, known.dtypes(), Signs::One)
     }
 
-    pub(crate) fn of_text(text: &str, known: &DTypes) -> Result<OpDef, ParseReason> {
-        read(text, op_def(known)).map_err(|e| ParseReason::NotDefinition { text: text.to_string(), column: e.column, reason: e.reason.into() })
+    /// Like [`OpDef::read_with`], but `->` and `<=` can stand for `→` and `≤`, as in model files. A system file has only one form.
+    pub fn read_ascii(text: &str, known: &Instructions) -> Result<OpDef, ParseReason> {
+        OpDef::of_text(text, known.dtypes(), Signs::Both)
+    }
+
+    /// The text of the definition with `->` and `<=`, for model files.
+    ///
+    /// ```
+    /// use moonlet::{ops, OpDef};
+    ///
+    /// let text = "top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over";
+    /// let def = OpDef::read_ascii(text, &ops::known()).unwrap();
+    /// assert_eq!(def.ascii(), text);
+    /// assert_eq!(def.to_string(), "top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over");
+    /// ```
+    pub fn ascii(&self) -> String {
+        // no name can have these signs
+        self.to_string().replace('→', "->").replace('≤', "<=")
+    }
+
+    pub(crate) fn of_text(text: &str, known: &DTypes, signs: Signs) -> Result<OpDef, ParseReason> {
+        read(text, op_def(known, signs)).map_err(|e| ParseReason::NotDefinition { text: text.to_string(), column: e.column, reason: e.reason.into() })
     }
 
     /// The instruction name.
@@ -474,6 +494,38 @@ mod tests {
     fn one_operand_with_other_axes_is_enough() {
         let d = def("pick x{*, over}, at{over} → {*, over} whole over");
         assert_eq!((d.operands[0].pattern.rest, d.operands[1].pattern.rest), (true, false));
+    }
+
+    /// Both signs, also mixed. The definition is the same, and prints in one form.
+    #[test_case("top x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over"; "ascii")]
+    #[test_case("top x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over"; "as in a system file")]
+    #[test_case("top x{*, over} -> {*, k}, {*, k} i32 whole over, k ≤ over"; "mixed")]
+    fn a_model_file_can_write_both_signs(text: &str) {
+        let want = def("top x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over");
+        let found = OpDef::read_ascii(text, &known()).unwrap();
+        assert_eq!((&found, found.to_string()), (&want, want.to_string()));
+    }
+
+    /// The new axis can have the name of an element type.
+    #[test]
+    fn a_rule_is_not_an_element_type() {
+        let d = OpDef::read_ascii("top x{*, over} -> {*, f32} f32 <= over, whole over", &known()).unwrap();
+        assert_eq!((d.replaced("over"), &d.stored[..]), (Some("f32"), &[None][..]));
+    }
+
+    #[test_case("sort x{*, over} -> {*, over} whole over", "expected the name of a number, found '-> "; "the arrow")]
+    #[test_case("top x{*, over} → {*, k} whole over, k <= over", "expected keep, sum or whole and an axis, '<new axis> ≤ <axis>'"; "at most")]
+    fn a_system_file_has_one_form(text: &str, says: &str) {
+        let e = text.parse::<OpDef>().unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    }
+
+    #[test_case("sort x{*, over} - {*, over}", "expected ' -> ', found ' - {"; "half an arrow")]
+    #[test_case("sort x{*, over} => {*, over}", "expected the name of a number, found '=> "; "another arrow")]
+    #[test_case("top x{*, over} -> {*, k} whole over, k < over", "'<new axis> <= <axis>'"; "less")]
+    fn mistakes_in_a_model_file_show_its_signs(text: &str, says: &str) {
+        let e = OpDef::read_ascii(text, &known()).unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
     }
 
     #[test_case("top x{*, over...} → {*, k} whole over, k ≤ over", "must be one axis of an operand"; "several axes")]
