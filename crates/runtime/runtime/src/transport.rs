@@ -24,6 +24,12 @@ pub trait Transport {
     /// Gets a value of this shape from `call.group[0]`. This device is `call.group[1]`.
     fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason>;
 
+    /// Gives `x` to every device of `to`, in this order, as if each had been a [`send`](Transport::send) from this device: they get it with
+    /// [`recv`](Transport::recv). A transport that turns a value into bytes can do that once here instead of once per device.
+    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        to.iter().try_for_each(|d| self.send(&call.between(&[call.device, *d]), x))
+    }
+
     /// The first device of the group gets the values of all, its own included, in the order of the group. The others get an empty
     /// list. All values have the same shape.
     fn gather(&mut self, call: &Call, x: &Tensor) -> Result<Vec<Tensor>, Reason> {
@@ -69,7 +75,7 @@ pub trait Transport {
             sum = Some(y);
         }
         let sum = call.format.round(sum.unwrap_or_else(|| x.clone()))?;
-        rest.iter().try_for_each(|d| self.send(&call.between(&[*first, *d]), &sum))?;
+        self.send_all(call, rest, &sum)?;
         Ok(sum)
     }
 
@@ -94,7 +100,7 @@ pub trait Transport {
         for (k, d) in rest.iter().enumerate() {
             place(k + 1, &self.recv(&call.between(&[*d, *first]), x.shape())?)?;
         }
-        rest.iter().try_for_each(|d| self.send(&call.between(&[*first, *d]), &whole))?;
+        self.send_all(call, rest, &whole)?;
         Ok(whole)
     }
 
@@ -119,5 +125,56 @@ impl<'a> Call<'a> {
     /// A message of the same instruction from `ends[0]` to `ends[1]`, for [`Transport::send`] and [`Transport::recv`].
     pub fn between(&self, ends: &'a [usize; 2]) -> Call<'a> {
         Call { group: ends, ..*self }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::{BinaryName, InstrId, Name};
+
+    fn id() -> InstrRef {
+        InstrRef { section: None, binary: BinaryName::new("nvswitch").unwrap(), id: InstrId { name: Name::new("ar1").unwrap(), layer: None } }
+    }
+
+    /// Has only what a transport must have. Whom it sent what, in order.
+    #[derive(Default)]
+    struct Plain(Vec<(Vec<usize>, Vec<f64>)>);
+
+    impl Transport for Plain {
+        fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
+            if call.group[1] == 7 {
+                return Err("nobody is there".into());
+            }
+            self.0.push((call.group.to_vec(), x.data().to_vec()));
+            Ok(())
+        }
+        fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+            Ok(Tensor::full(shape.to_vec(), call.group[0] as f64))
+        }
+        fn stop(&mut self, _: &str) {}
+    }
+
+    #[test]
+    fn a_result_goes_to_the_others_in_the_order_of_the_group() {
+        let id = id();
+        let call = Call { id: &id, group: &[2, 4, 5], device: 2, format: Format::f64() };
+        let x = Tensor::full(vec![1], 1.0);
+        let mut net = Plain::default();
+        net.all_reduce(&call, ReduceOp::Sum, &x).unwrap();
+        assert_eq!(net.0, [(vec![2, 4], vec![10.0]), (vec![2, 5], vec![10.0])]);
+        let mut net = Plain::default();
+        net.all_gather(&call, 0, &[2, 0, 1], &x).unwrap();
+        assert_eq!(net.0, [(vec![2, 4], vec![5.0, 1.0, 4.0]), (vec![2, 5], vec![5.0, 1.0, 4.0])]);
+    }
+
+    /// The devices after one that is gone get nothing.
+    #[test]
+    fn to_send_to_all_ends_at_the_first_error() {
+        let id = id();
+        let call = Call { id: &id, group: &[2, 4, 7, 5], device: 2, format: Format::f64() };
+        let mut net = Plain::default();
+        assert_eq!(net.send_all(&call, &[4, 7, 5], &Tensor::full(vec![1], 1.0)).unwrap_err().to_string(), "nobody is there");
+        assert_eq!(net.0, [(vec![2, 4], vec![1.0])]);
     }
 }

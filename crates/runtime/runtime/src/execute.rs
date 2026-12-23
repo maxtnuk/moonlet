@@ -194,8 +194,10 @@ impl<'a> Ready<'a> {
             }
             Kind::Move { x, .. } => {
                 let x = values.get(x)?;
-                for (to, block) in moved(self.program, s, self.device)? {
-                    transport.send(&Call { group: &[self.device, to], ..call }, &x.part(&block))?;
+                // neighbours that get the same block get the same message
+                for same in moved(self.program, s, self.device)?.chunk_by(|a, b| a.1 == b.1) {
+                    let to: Vec<_> = same.iter().map(|(d, _)| *d).collect();
+                    transport.send_all(&call, &to, &x.part(&same[0].1))?;
                 }
                 return Ok(Some(vec![]));
             }
@@ -225,6 +227,23 @@ pub(crate) fn file_name(id: &InstrRef) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Kernels;
+    use test_case::test_case;
+
+    const MOVE: &str = "topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level rack = node × 2  nic bw=50
+  element cpu[0] device
+  edge cpu[0] — chip[n, c]  pcie bw=64
+
+program prep on cpu[0]
+  cpu:ld1: load x ← ext → x : {tok:4} f64 ^
+
+program train on chip[0..1, 0..1]
+  pcie:mv1: move x from=prep → x : {tok:4} f64 ^  after(prep/cpu:ld1)
+  return x
+";
 
     #[test]
     fn values_are_dropped_after_their_last_use() {
@@ -234,5 +253,41 @@ mod tests {
         last.sort();
         let want = [("W", 2), ("x", 2), ("y", 4), ("y.p", 3)];
         assert_eq!(last, want.map(|(v, k)| (v.to_string(), k)));
+    }
+
+    /// Keeps which devices get one message together.
+    #[derive(Default)]
+    struct Together(Vec<(Vec<usize>, Vec<f64>)>);
+
+    impl Transport for Together {
+        fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
+            unreachable!()
+        }
+        fn send_all(&mut self, _: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+            self.0.push((to.to_vec(), x.data().to_vec()));
+            Ok(())
+        }
+        fn recv(&mut self, _: &Call, _: &[usize]) -> Result<Tensor, Reason> {
+            unreachable!()
+        }
+        fn stop(&mut self, _: &str) {}
+    }
+
+    /// Four devices in two nodes get all of a value, or each node its half.
+    #[test_case("{tok:4} f64 ^", &[(&[0, 1, 2, 3], &[0.0, 1.0, 2.0, 3.0])]; "all of it")]
+    #[test_case("{tok:4/node} f64 ^chip", &[(&[0, 1], &[0.0, 1.0]), (&[2, 3], &[2.0, 3.0])]; "a half for each node")]
+    #[test_case("{tok:4/chip} f64 ^node", &[(&[0], &[0.0, 1.0]), (&[1], &[2.0, 3.0]), (&[2], &[0.0, 1.0]), (&[3], &[2.0, 3.0])]; "neighbours get different halves")]
+    fn neighbours_with_the_same_block_get_one_message(ty: &str, want: &[(&[usize], &[f64])]) {
+        let text = MOVE.replace("{tok:4} f64 ^  after", &format!("{ty}  after"));
+        let files = moonlet_split::split(&text).unwrap();
+        // the only file with the value that it makes and the move
+        let p = files.values().map(|t| DeviceProgram::parse("test", t).unwrap()).find(|p| p.steps.len() == 2).unwrap();
+        let backend = Kernels::new("test");
+        let mut held = Held::new(&backend, &p.machine).unwrap();
+        held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0])).unwrap();
+        let mut net = Together::default();
+        let ready = Ready { program: &p, device: 4, backend: &backend, inputs: Path::new("") };
+        ready.step((1, &p.steps[1]), &last_uses(&p), &mut held, &mut net).unwrap();
+        assert_eq!(net.0, want.iter().map(|(d, x)| (d.to_vec(), x.to_vec())).collect::<Vec<_>>());
     }
 }
