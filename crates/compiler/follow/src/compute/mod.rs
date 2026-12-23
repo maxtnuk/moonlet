@@ -5,7 +5,8 @@
 //!
 //! This file asks each way in turn. [`shapes`] has the operations that only move cells, [`products`] those of two tensors, and [`along`] those
 //! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
-//! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. [`made`] is for tensors without an input,
+//! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
+//! [`uneven`]. [`made`] is for tensors without an input,
 //! and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
@@ -20,6 +21,7 @@ pub(crate) mod rotate;
 pub(crate) mod rows;
 pub(crate) mod shapes;
 pub(crate) mod through;
+pub(crate) mod uneven;
 
 use moonlet_same::Expr;
 use crate::cells::Cells;
@@ -72,6 +74,8 @@ pub(crate) enum Step {
     Constant(f64),
     /// Made without any input, and nothing that the system has.
     Made(Cells),
+    /// Some rows of a tensor that are no equal part of it.
+    Uneven(Box<uneven::Uneven>),
     /// Something else, or a value of the system written in another way.
     Other(Other),
 }
@@ -84,6 +88,7 @@ impl Step {
             Step::Rows(r) => r.what().into(),
             Step::Numbers(n) => return n.lost(program, reader),
             Step::Constant(n) => format!("{n:?} in every cell"),
+            Step::Uneven(u) => return u.why.clone(),
             Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
@@ -156,6 +161,11 @@ impl Computer<'_> {
                 Ok(found) => Made::Value(Ok(self.program.alike(found))),
                 Err(_) => Made::Step(Step::Numbers(Numbers { all, elem: elem(&out.dtype).into(), place: self.call.place.clone() })),
             }];
+        }
+        if values.iter().any(|v| v.is_err())
+            && let Some(made) = self.uneven(outs)
+        {
+            return values.into_iter().zip(made).map(|(v, m)| if v.is_ok() { Made::Value(v) } else { m }).collect();
         }
         if let ([out], [Err(why)]) = (outs, &values[..])
             && (!why.sure || why.way)

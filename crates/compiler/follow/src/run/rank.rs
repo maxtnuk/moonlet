@@ -10,7 +10,7 @@ use crate::system::chains::Reader;
 impl Rank {
     /// Whether it is not known which line of the system one of its calls is. It could be any then.
     pub(super) fn went_wrong(&self) -> bool {
-        self.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| m.is_err())))
+        self.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| matches!(m, State::Lost(_)))))
     }
 
     pub(super) fn read(&self, t: &Tensor, place: &str, program: &Program, reader: Reader) -> Known {
@@ -71,8 +71,7 @@ impl Rank {
             let nodes = self.started[k].nodes.clone();
             for (j, ((t, known), still)) in targets.iter().zip(made).zip(still).enumerate() {
                 if still {
-                    let state = known.into();
-                    self.write(t, state, &place);
+                    self.write(t, known, &place);
                     nodes.get(j).copied().flatten().and_then(|n| self.nodes.insert(t.id, n));
                 }
             }

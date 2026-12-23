@@ -94,7 +94,8 @@ impl Computer<'_> {
             for made in p.added(dim, keep, &axes) {
                 let e = Expr { op: "sum".into(), attrs: vec![format!("over={}", made.over[0])], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
                 let new = self.program.whole.find(e).map(|of| made.of(of));
-                found.extend(new.filter(|p| !found.contains(p)));
+                let new = new.into_iter().flat_map(|p| [vec![p.clone()], self.program.counted_with_padding(&p, self.rank)].concat());
+                found.extend(new.filter(|p| !found.contains(p)).collect::<Vec<_>>());
             }
         }
         found

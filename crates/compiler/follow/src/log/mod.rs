@@ -94,6 +94,15 @@ impl Arg {
         }
     }
 
+    /// With other tensors in the place of these, also in lists.
+    pub(crate) fn mapped(&self, tensor: &dyn Fn(&Tensor) -> Tensor) -> Arg {
+        match self {
+            Arg::Tensor { tensor: t, written } => Arg::Tensor { tensor: Rc::new(tensor(t)), written: *written },
+            Arg::List(all) => Arg::List(all.iter().map(|a| a.mapped(tensor)).collect()),
+            other => other.clone(),
+        }
+    }
+
     pub(crate) fn whole(&self) -> Option<i64> {
         if let Arg::Number(n) = self { Some(*n as i64).filter(|k| *k as f64 == *n) } else { None }
     }

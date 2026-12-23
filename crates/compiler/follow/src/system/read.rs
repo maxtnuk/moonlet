@@ -5,10 +5,10 @@ use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
 use moonlet_split::{DeviceProgram, RunPlan};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
 use crate::cells::number::number_of;
-use crate::piece::digit::Fixed;
+use crate::piece::digit::{Digit, Fixed};
 use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Chains;
 use crate::system::points::blind;
@@ -54,6 +54,7 @@ impl Program {
             parted: vec![],
             halves: BTreeMap::new(),
             own: vec![Fixed::new(); programs.len()],
+            uneven: BTreeSet::new(),
             names: HashMap::new(),
             before: HashMap::new(),
             views: HashMap::new(),
@@ -71,6 +72,9 @@ impl Program {
                     return Err(Error::unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
                 }
                 o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
+                for (a, n) in o.ty.axes.iter().zip(p.machine.local_shape(&o.ty)?).filter(|(a, _)| a.size.is_padded() && !a.split.is_empty()) {
+                    p.uneven.insert((Digit::new(a.name.as_str(), n, p.machine.pieces(&a.split)?), a.size.actual().expect("it was looked at")));
+                }
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
                 p.names.entry(id).or_default().push((o.name.clone(), o.ty.clone()));
             }

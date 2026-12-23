@@ -13,7 +13,7 @@ pub(crate) mod views;
 use moonlet::{InstrRef, Type, ValueName};
 use moonlet_same::{Id, Whole};
 use moonlet_split::Machine;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::Error;
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed, merged_fixed};
@@ -88,6 +88,8 @@ pub(crate) struct Program {
     pub(crate) halves: BTreeMap<String, Digit>,
     /// For each device, which pieces of the axes it has.
     pub(crate) own: Vec<Fixed>,
+    /// How it divides axes that are padded, with their number of cells without the padding.
+    pub(crate) uneven: BTreeSet<(Digit, usize)>,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,

@@ -39,6 +39,9 @@ impl<'a> Run<'a> {
             Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone(), kept: kept.clone() }),
             None => run.unclear = true,
         };
+        if padded && self.has_rows(r, t, known.as_deref().unwrap_or_default(), &want, ty, &kept) {
+            return Ok(());
+        }
         match known {
             // the names of several results can be in another order
             Err(_) if !sizes.as_flattened().contains(&cells(&t.shape)) => {
@@ -113,7 +116,7 @@ mod tests {
     const ZEROS: &str = "aten::constant_pad_nd(self=%0, pad=[0, 0, 0, 1], value=0.0) -> %1:float32[4,2]&1 @ f.py:1\n";
 
     #[test_case(SAME => "matches"; "without the padding")]
-    #[test_case(ZEROS => "looks equal"; "with zeros")]
+    #[test_case(ZEROS => "matches"; "with zeros")]
     #[test_case(&ZEROS.replace("value=0.0", "value=1.0") => "different: rank 0 1, f.py:2: cell [3, 1] of y is 1, and 0 in the system, for random inputs"; "with something else")]
     #[test_case(&ZEROS.replace("0, 0, 0, 1", "0, 0, 1, 0") => "different: rank 0 1, f.py:2: cell [1, 0] of y is 1.4844, and -3.1406 in the system, for random inputs"; "in front")]
     #[test_case(&ZEROS.replace("0, 1]", "0, 2]").replace("[4,2]", "[5,2]") => "different: rank 0 1, f.py:2: the result has 10 cells, and y has 6 in the system"; "too much")]
