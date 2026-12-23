@@ -4,8 +4,8 @@
 //! All of it is read from the topology. Nothing is weighed against anything else, and no time is estimated.
 
 use crate::error::LinkError;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, LevelId, Table};
+use crate::plan::Plan;
+use crate::plan::table::{AxisId, DigitId, LevelId, Table};
 use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Bandwidth, Graph, Link};
@@ -72,7 +72,7 @@ impl Links {
         let levels: BTreeSet<LevelId> = partial.iter().map(|d| plan.digits[*d].level).collect();
         let one = |l: LevelId| {
             let whole = plan.digits.ids().filter(|d| plan.digits[*d].level == l).all(|d| partial.contains(&d));
-            let stages: &[Stage] = if whole { self.0[l].stages.as_ref().map_err(|why| cannot(plan, l, why.to_string()))? } else { &[] };
+            let stages: &[Stage] = if whole { self.0[l].stages.as_ref().map_err(|why| plan.unusable(l, why.to_string()))? } else { &[] };
             if stages.is_empty() {
                 self.usable(plan, l)?;
             }
@@ -99,12 +99,14 @@ impl Links {
 
     /// Whether devices of a level can send to each other over its link.
     pub(crate) fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), LinkError> {
-        self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(cannot(plan, l, why.clone())))
+        self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(plan.unusable(l, why.clone())))
     }
 }
 
-fn cannot(plan: &Plan, l: LevelId, why: String) -> LinkError {
-    LinkError::Unusable { level: plan.levels[l].name.clone(), devices: plan.levels[l].count, why }
+impl Plan {
+    fn unusable(&self, l: LevelId, why: String) -> LinkError {
+        LinkError::Unusable { level: self.levels[l].name.clone(), devices: self.levels[l].count, why }
+    }
 }
 
 impl Joint {
@@ -231,7 +233,7 @@ fn root(above: &mut [usize], mut x: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::plan;
+    use crate::passes::testing::plan;
     use crate::Context;
 
     /// The links of the levels, outermost first, as they are shown; or why nothing can be reduced over a level.

@@ -35,9 +35,9 @@
 //! - The lines of a loop: `lower`. This pass comes before it because the system IR no longer says which lines are a layer, and because
 //!   400 layers would be written only to be put together again.
 
+use crate::divided::{Divided, Run, Step, TOP};
 use crate::pass::{Context, Outcome};
-use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
-use crate::table::{Id, ValueId};
+use crate::plan::table::{Id, ValueId};
 use moonlet_logical::{Pos, Problem};
 
 /// See [`Run`].
@@ -48,39 +48,33 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
     let mut warnings = vec![];
     let mut number = 0;
     for k in 0..ir.bodies[TOP].steps.len() {
-        let Step::Repeat { function, .. } = &ir.bodies[TOP].steps[k] else { continue };
-        if let Some(why) = one_by_one(&ir, k) {
-            let message = format!("the layers of {} are written one by one and not as a loop: {why}", ir.plan.functions[*function].name);
+        let Step::Repeat(r) = &ir.bodies[TOP].steps[k] else { continue };
+        if let Some(why) = ir.one_by_one(k) {
+            let message = format!("the layers of {} are written one by one and not as a loop: {why}", ir.plan.functions[r.function].name);
             warnings.push(Problem { warning: true, ..Problem::error(Pos::NONE, message) });
             continue;
         }
-        let found = runs(&ir.groups(&ir.bodies[TOP].steps[k]), &mut number);
-        if let Step::Repeat { loops, .. } = &mut ir.bodies[TOP].steps[k] {
-            *loops = found;
+        let found = runs(&ir.groups(r), &mut number);
+        if let Step::Repeat(r) = &mut ir.bodies[TOP].steps[k] {
+            r.loops = found;
         }
     }
     Ok((ir, warnings))
 }
 
-/// Why the layers of step number `step` cannot be a loop.
-fn one_by_one(ir: &Divided, step: usize) -> Option<&'static str> {
-    let steps = &ir.bodies[TOP].steps;
-    let Step::Repeat { function, .. } = &steps[step] else { return None };
-    if ir.bodies[*function].passed_on().index() < ir.plan.functions[*function].values.ids().count() {
-        return Some("a layer gives back what it gets, so there is nothing to repeat");
+impl Divided {
+    /// Why the layers of step number `step` cannot be a loop.
+    fn one_by_one(&self, step: usize) -> Option<&'static str> {
+        let Step::Repeat(r) = &self.bodies[TOP].steps[step] else { return None };
+        if self.bodies[r.function].passed_on().index() < self.plan.functions[r.function].values.ids().count() {
+            return Some("a layer gives back what it gets, so there is nothing to repeat");
+        }
+        if self.repeats().any(|other| other.makes != r.makes && other.entries().any(|v| r.has_entry(v))) {
+            return Some("another repeat reads the same stack of inputs");
+        }
+        let elsewhere = |v: ValueId| (0..r.layers).any(|l| self.loaded_by(v, Some(l)) != self.group(r, l));
+        r.entries().any(elsewhere).then_some("an input that has an entry for every layer is on other devices than the layers")
     }
-    let own = entries(&steps[step]);
-    if steps.iter().enumerate().any(|(k, s)| k != step && entries(s).iter().any(|v| own.contains(v))) {
-        return Some("another repeat reads the same stack of inputs");
-    }
-    let elsewhere = |v: &ValueId| ir.groups(&steps[step]).iter().enumerate().any(|(l, g)| ir.loaded_by(*v, Some(l)) != *g);
-    own.iter().any(elsewhere).then_some("an input that has an entry for every layer is on other devices than the layers")
-}
-
-/// The inputs of which every layer reads an entry of its own.
-fn entries(s: &Step) -> Vec<ValueId> {
-    let Step::Repeat { others, .. } = s else { return vec![] };
-    others.iter().filter_map(|a| if let Argument::Entry(v) = a { Some(*v) } else { None }).collect()
 }
 
 /// Layers that follow each other in the same group are one loop. `number` counts the loops of the program.
@@ -101,7 +95,7 @@ fn runs(groups: &[Option<usize>], number: &mut usize) -> Vec<Run> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, located};
+    use crate::passes::testing::{context, located};
     use test_case::test_case;
 
     #[test_case(&[], &[]; "no layers")]
@@ -126,7 +120,7 @@ mod tests {
     fn why_not(body: &str, f: &str, want: &[Option<&str>]) {
         let cx = Context { loops: true, ..context(1, 2, "") };
         let ir = located(&cx, &format!("g(x, w):\n  return {body}\n\n{f}"));
-        let all: Vec<_> = (0..ir.bodies[TOP].steps.len()).filter(|k| matches!(ir.bodies[TOP].steps[*k], Step::Repeat { .. })).map(|k| one_by_one(&ir, k)).collect();
+        let all: Vec<_> = (0..ir.bodies[TOP].steps.len()).filter(|k| matches!(ir.bodies[TOP].steps[*k], Step::Repeat(_))).map(|k| ir.one_by_one(k)).collect();
         assert!(all.len() == want.len() && all.iter().zip(want).all(|(a, w)| a.is_some() == w.is_some() && a.unwrap_or("").starts_with(w.unwrap_or(""))), "{all:?}");
         let (after, warnings) = run(&cx, ir.clone()).unwrap();
         assert_eq!(warnings.len(), want.iter().flatten().count());

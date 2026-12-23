@@ -1,7 +1,7 @@
 //! What one group of devices sends to another one.
 
 use super::{Linker, Made};
-use crate::passes::divided::{Send, TOP};
+use crate::divided::{Send, TOP};
 use crate::passes::lower::names::Series;
 use crate::passes::lower::template::Source;
 use moonlet::{Attr, BinaryName, Hop, Instr, InstrId, InstrRef, Name, Op, Operand, Placed, Value};

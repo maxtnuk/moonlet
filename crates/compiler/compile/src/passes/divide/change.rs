@@ -17,11 +17,10 @@
 //! What stands in the way is gathered. For the pieces there is no step: a device has all of the axis, and every instruction reads
 //! only its own piece ([`Work::pieces`]).
 
-use super::gather::gathering;
-use super::{Divider, Res, Work};
-use crate::passes::divided::{Extent, Shape};
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, LevelId, ValueId};
+use super::{Divider, Work};
+use crate::error::Res;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::ValueId;
 use moonlet::Name;
 use moonlet_logical::Problem;
 
@@ -38,7 +37,7 @@ impl<'a> Divider<'a> {
         }
         self.done.insert(k);
         let joined = self.plan.joined(&had, &to);
-        let how = match gathering(self.plan, self.links, &had, &joined) {
+        let how = match self.plan.gathering(self.links, &had, &joined) {
             Ok(how) => how,
             Err(why) => {
                 let axes: Vec<Extent> = had.divided().filter(|x| !joined.axes.contains(x)).cloned().collect();
@@ -92,90 +91,14 @@ impl Work<'_> {
     }
 }
 
-impl Plan {
-    /// What a line of the placement makes of this: nothing stays divided over `levels`, or over any level, but for the new pieces. If only
-    /// the parts that count least go away, the padding is as before, so that nobody else has to be asked.
-    pub(in crate::passes) fn changed(&self, had: &Shape, levels: Option<&[LevelId]>, to: Option<&(AxisId, Vec<DigitId>)>) -> Shape {
-        let stays = |d: &DigitId| levels.is_some_and(|l| !l.contains(&self.digits[*d].level));
-        let axis = |x: &Extent| {
-            let mut digits: Vec<_> = x.digits.iter().copied().filter(|d| stays(d)).collect();
-            if let Some((_, more)) = to.filter(|(a, _)| *a == x.axis) {
-                digits.extend(more);
-                // the outer level counts most, unless the axis has this division already
-                digits.sort();
-                if x.digits.len() == digits.len() && digits.iter().all(|d| x.digits.contains(d)) {
-                    return x.clone();
-                }
-            }
-            let padded = if !digits.is_empty() && x.digits.starts_with(&digits) { x.padded } else { self.padding(x, &digits) };
-            Extent { axis: x.axis, padded, digits }
-        };
-        Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
-    }
-
-    /// As in [`Extent::padded`], for these pieces.
-    fn padding(&self, x: &Extent, digits: &[DigitId]) -> Option<usize> {
-        let (a, pieces) = (&self.axes[x.axis], self.pieces(digits));
-        if a.bounded {
-            return (pieces > 1).then_some(pieces);
-        }
-        a.size.filter(|n| !n.is_multiple_of(pieces)).map(|n| n.next_multiple_of(pieces))
-    }
-
-    /// What a device has after gathering and before it takes its new pieces. If only the parts that count least go away, the others can
-    /// stay; an axis that changes in another way is gathered as a whole.
-    fn joined(&self, had: &Shape, to: &Shape) -> Shape {
-        let axis = |(x, y): (&Extent, &Extent)| match () {
-            _ if x == y => x.clone(),
-            _ if x.digits.starts_with(&y.digits) => y.clone(),
-            _ => Extent { axis: x.axis, digits: vec![], padded: None },
-        };
-        Shape { axes: had.axes.iter().zip(&to.axes).map(axis).collect(), ..had.clone() }
-    }
-}
-
-impl Shape {
-    /// This, but an axis that needs no padding is as in `had`: a device that has all of it reads its piece.
-    pub(super) fn without_cuts(&self, had: &Shape) -> Shape {
-        let axis = |(y, x): (&Extent, &Extent)| if y.padded.is_none() { x.clone() } else { y.clone() };
-        Shape { axes: self.axes.iter().zip(&had.axes).map(axis).collect(), ..self.clone() }
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::divided::Value;
     use crate::passes::divide;
-    use crate::passes::divided::Value;
-    use crate::table::{DigitId, Id};
-    use crate::testing::{context, divided, extent, flat, plan, shape};
+    use crate::passes::testing::{context, divided, flat, plan};
+    use crate::plan::table::{DigitId, Id};
     use moonlet::Name;
     use test_case::test_case;
-
-    type Axes<'a> = &'a [(&'a str, &'a [usize], Option<usize>)];
-
-    /// What a device has of `x` after the line, and what it gathers for that. `node` is digit 0 and `chip` is digit 1.
-    #[test_case("x → whole", &[("t", &[0, 1], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)]; "all levels")]
-    #[test_case("x → chip: h", &[("t", &[0, 1], None), ("h", &[], None)], &[("t", &[0], None), ("h", &[1], None)], &[("t", &[0], None), ("h", &[], None)]; "the outer level stays")]
-    #[test_case("x → node: h", &[("t", &[0, 1], None), ("h", &[], None)], &[("t", &[1], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[], None)]; "the inner level stays, but its pieces are other ones")]
-    #[test_case("x → chip: h", &[("t", &[1], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[0, 1], None)], &[("t", &[], None), ("h", &[], None)]; "smaller pieces")]
-    #[test_case("x → node: h", &[("t", &[0], None), ("h", &[1], None)], &[("t", &[], None), ("h", &[0, 1], None)], &[("t", &[], None), ("h", &[], None)]; "the outer level counts most")]
-    #[test_case("x → chip: t", &[("t", &[1, 0], None), ("h", &[], None)], &[("t", &[1, 0], None), ("h", &[], None)], &[("t", &[1, 0], None), ("h", &[], None)]; "an order that stays")]
-    #[test_case("x → chip: p", &[("t", &[1], None), ("p", &[], None)], &[("t", &[], None), ("p", &[1], Some(8))], &[("t", &[], None), ("p", &[], None)]; "new padding")]
-    #[test_case("x → chip: h", &[("p", &[0, 1], Some(8)), ("h", &[], None)], &[("p", &[0], Some(8)), ("h", &[1], None)], &[("p", &[0], Some(8)), ("h", &[], None)]; "the padding stays")]
-    #[test_case("x → node: h", &[("p", &[0, 1], Some(8)), ("h", &[], None)], &[("p", &[1], Some(8)), ("h", &[0], None)], &[("p", &[], None), ("h", &[], None)]; "the padding of other pieces")]
-    #[test_case("x → chip: whole", &[("u", &[0, 1], Some(8)), ("h", &[], None)], &[("u", &[0], Some(8)), ("h", &[], None)], &[("u", &[0], Some(8)), ("h", &[], None)]; "whole over the inner level, with an upper bound")]
-    #[test_case("x → chip: whole", &[("t", &[1], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[0], None)]; "whole over a level, and another axis stays")]
-    #[test_case("x → node: whole", &[("t", &[0, 1], None), ("h", &[], None)], &[("t", &[1], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)]; "whole over the outer level")]
-    #[test_case("x → node,chip: whole", &[("t", &[0], None), ("h", &[1], None)], &[("t", &[], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)]; "whole over all levels by name")]
-    #[test_case("x → chip: h", &[("u", &[1], Some(4)), ("h", &[], None)], &[("u", &[], None), ("h", &[1], None)], &[("u", &[], None), ("h", &[], None)]; "an upper bound")]
-    #[test_case("x → chip: u", &[("t", &[], None), ("u", &[], None)], &[("t", &[], None), ("u", &[1], Some(4))], &[("t", &[], None), ("u", &[], None)]; "an upper bound is always padded")]
-    fn what_a_line_makes(line: &str, had: Axes, to: Axes, joined: Axes) {
-        let cx = context(2, 4, &format!("  {line}"));
-        let p = plan(&cx, "dim u: ..7\nf(x : {t:8, h:8, p:5, u}):\n  return silu(x)\n");
-        let of = |axes: Axes| shape(axes.iter().map(|(a, d, n)| extent(&p, a, d, *n)).collect());
-        assert_eq!(p.changed(&of(had), p.changes[0].levels.as_deref(), p.changes[0].to.as_ref()), of(to));
-        assert_eq!(p.joined(&of(had), &of(to)), of(joined));
-    }
 
     /// Whoever comes later sees the pieces, and a step that cannot read them has the whole value without communication.
     #[test_case("chip", "softmax(a, over=t)", "softmax a.whole1[t, h/chip] over=t", 2, 0; "reads the pieces")]
@@ -235,7 +158,7 @@ mod tests {
     #[test]
     fn an_input_and_another_value() {
         let cx = context(1, 4, "  chip: t\n  x → whole");
-        let all = crate::bind(&cx.placement, &flat("f(x : {t:8, h:4}):\n  x = silu(x)\n  return silu(x)\n"), &cx.topology).unwrap_err();
+        let all = cx.placement.bind(&flat("f(x : {t:8, h:4}):\n  x = silu(x)\n  return silu(x)\n"), &cx.topology).unwrap_err();
         assert!(all.len() == 1 && all[0].message.starts_with("x is the name of 2 values"), "{all:?}");
     }
 
@@ -243,7 +166,7 @@ mod tests {
     fn an_axis_with_the_name_whole() {
         let bound = |line: &str| {
             let cx = context(1, 4, &format!("  chip: whole\n  {line}"));
-            crate::bind(&cx.placement, &flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
+            cx.placement.bind(&flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
         };
         assert_eq!(bound("x → chip: whole").unwrap_err(), "x has an axis with the name whole, so this can mean two things");
         assert_eq!((bound("x → whole"), bound("x → chip: h")), (Ok(()), Ok(())));

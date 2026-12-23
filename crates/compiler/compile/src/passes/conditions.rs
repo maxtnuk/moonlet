@@ -31,7 +31,7 @@
 //!
 //! - How the positions are divided: `divide`, which takes them like inputs.
 
-use crate::mistake::{Mistake, Within};
+use crate::error::{Mistake, Within};
 use crate::pass::{Context, Outcome};
 use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
 

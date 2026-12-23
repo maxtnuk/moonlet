@@ -1,8 +1,8 @@
 //! The groups of devices that have their own layers.
 
-use crate::passes::divided::Extent;
-use crate::placement::plan::{Layers, Plan};
-use crate::table::{AxisId, DigitId, LevelId};
+use crate::plan::shape::Extent;
+use crate::plan::table::{AxisId, DigitId, LevelId};
+use crate::plan::{Layers, Plan};
 use moonlet::Coord;
 use moonlet_logical::flat;
 
@@ -71,7 +71,7 @@ impl Layers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, flat, plan};
+    use crate::passes::testing::{context, flat, plan};
     use test_case::test_case;
 
     fn layers(lines: &str) -> Plan {

@@ -1,15 +1,27 @@
-//! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
+//! How a program is divided over a topology: what [`crate::Placement::bind`] gives, and all that the steps after it look at.
+//!
+//! Everything here is about the plan, and nothing about the steps of a program. `table` has the numbers that point to its parts, and all
+//! others use it. `bind` makes a plan; `shape` says what a device has of a value, `groups` which devices compute a layer, `links` what joins
+//! the devices, `results` what the returned values are called, and `blame` which lines of the placement are the reason of a mistake.
+
+mod bind;
+pub(crate) mod blame;
+mod groups;
+pub(crate) mod links;
+pub(crate) mod results;
+pub(crate) mod shape;
+pub(crate) mod table;
 
 use crate::error::IrError;
-use crate::passes::divide::NEW;
-use crate::passes::divided::{Extent, Shape};
-use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
+use crate::plan::results::NEW;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type, ValueName};
 use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 
-/// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
+/// A placement that fits its program and its topology. Only [`crate::Placement::bind`] makes one, and nothing changes it afterwards.
 ///
 /// The functions here give names and types of the IR. Inside, the parts are in tables and point to each other by number.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -358,13 +370,13 @@ impl Display for Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::Id;
+    use crate::plan::table::Id;
     use test_case::test_case;
 
     fn plan(place: &str) -> Plan {
         let model = "dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n";
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\nlevel all = node × 2  ib bw=1\n").unwrap();
-        crate::testing::plan(&crate::Context::new(place.parse().unwrap(), topology), model)
+        crate::passes::testing::plan(&crate::Context::new(place.parse().unwrap(), topology), model)
     }
 
     #[test_case("w", "h" => "node by node: w.h"; "a line for this input")]

@@ -1,10 +1,11 @@
 //! What the unit tests of the passes are made of: small programs, and single parts of them.
 
+use crate::divided::Divided;
 use crate::pass::Context;
-use crate::passes::divided::{Divided, Extent, Shape};
 use crate::passes::{divide, locate, loops};
-use crate::placement::plan::Plan;
-use crate::table::{DigitId, FunctionId, Id, ValueId};
+use crate::plan::Plan;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{DigitId, FunctionId, Id, ValueId};
 use moonlet::Topology;
 use moonlet_logical::{flatten, File, Flat};
 
@@ -19,7 +20,7 @@ pub(crate) fn flat(model: &str) -> Flat {
 }
 
 pub(crate) fn plan(cx: &Context, model: &str) -> Plan {
-    crate::bind(&cx.placement, &flat(model), &cx.topology).unwrap().0
+    cx.placement.bind(&flat(model), &cx.topology).unwrap().0
 }
 
 /// After the pass `divide`.

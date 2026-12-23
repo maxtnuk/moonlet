@@ -1,9 +1,10 @@
 //! What is gathered although the placement does not say so, for those who want to know what it costs.
 
-use super::{Divided, Extent, Shape, Step, TOP};
-use crate::placement::plan::Plan;
-use crate::passes::divide::result_names;
-use crate::table::{AxisId, FunctionId, Id, LevelId, ValueId};
+use super::{Divided, Step, TOP};
+use crate::plan::Plan;
+use crate::plan::results::result_names;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, FunctionId, Id, LevelId, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{LineName, Site};
 use moonlet_logical::Problem;
@@ -60,7 +61,7 @@ impl Divided {
             value: b.values[*from].name.to_string(),
             axes: once(how.levels.iter().map(|(_, a)| *a)).into_iter().map(|a: AxisId| plan.axes[a].name.clone()).collect(),
             levels: once(how.levels.iter().map(|(l, _)| *l)).into_iter().map(|l: LevelId| plan.levels[l].name.clone()).collect(),
-            received: received(plan, had, has),
+            received: plan.received(had, has),
             held: plan.bytes(has),
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
@@ -107,11 +108,13 @@ fn once<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<T> {
     found
 }
 
-/// The pieces of the others come with their padding, which is removed afterwards.
-fn received(plan: &Plan, had: &Shape, has: &Shape) -> u64 {
-    let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
-    let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };
-    plan.bytes(&all).saturating_sub(plan.bytes(had))
+impl Plan {
+    /// The bytes that a device gets. The pieces of the others come with their padding, which is removed afterwards.
+    fn received(&self, had: &Shape, has: &Shape) -> u64 {
+        let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
+        let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };
+        self.bytes(&all).saturating_sub(self.bytes(had))
+    }
 }
 
 impl Gathered {
@@ -134,7 +137,7 @@ impl Display for Gathered {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, divided};
+    use crate::passes::testing::{context, divided};
     use crate::{Context, Placement};
     use moonlet::Topology;
     use test_case::test_case;

@@ -1,9 +1,10 @@
 //! Cells that are added so that pieces are equal: which operand needs them, and how many. They are 0 in every value (SPEC 3.3).
 
 use super::Work;
-use crate::passes::divided::{Extent, Place, Shape, Step, Value};
-use crate::placement::plan::Plan;
-use crate::table::ValueId;
+use crate::divided::{Place, Step, Value};
+use crate::plan::Plan;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::ValueId;
 use moonlet::Name;
 
 /// If the pieces have padding, the one that has all of the axis needs the same padding first.
@@ -17,16 +18,18 @@ pub(super) fn pad(mut all: Vec<Shape>) -> Vec<Shape> {
     all
 }
 
-/// An axis that would be padded from `now` to `to`, but to more cells than the smallest number that can be divided (L3), and that number.
-/// `flatten` can make such an axis: 4 heads of 2 cells over 3 devices are 6 heads with padding, so 12 cells and not 9.
-pub(super) fn too_long(plan: &Plan, now: &Shape, to: &Shape) -> Option<(Extent, usize)> {
-    now.paddings(to).iter().find_map(|(a, _)| {
-        let x = to.axis(*a)?;
-        let pieces: usize = plan.pieces(&x.digits);
-        // with an upper bound, the padding is not a size but what that is a multiple of
-        let least = if plan.axes[*a].bounded { pieces } else { plan.axes[*a].size?.next_multiple_of(pieces) };
-        (x.padded? != least).then(|| (x.clone(), least))
-    })
+impl Plan {
+    /// An axis that would be padded from `now` to `to`, but to more cells than the smallest number that can be divided (L3), and that number.
+    /// `flatten` can make such an axis: 4 heads of 2 cells over 3 devices are 6 heads with padding, so 12 cells and not 9.
+    pub(super) fn too_long(&self, now: &Shape, to: &Shape) -> Option<(Extent, usize)> {
+        now.paddings(to).iter().find_map(|(a, _)| {
+            let x = to.axis(*a)?;
+            let pieces: usize = self.pieces(&x.digits);
+            // with an upper bound, the padding is not a size but what that is a multiple of
+            let least = if self.axes[*a].bounded { pieces } else { self.axes[*a].size?.next_multiple_of(pieces) };
+            (x.padded? != least).then(|| (x.clone(), least))
+        })
+    }
 }
 
 impl Work<'_> {
@@ -52,7 +55,7 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, plan, shape};
+    use crate::passes::testing::{context, extent, plan, shape};
     use test_case::test_case;
 
     const PRODUCT: &str = "f(x : {t:8, h:7}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
@@ -78,9 +81,9 @@ mod tests {
     fn how_far_an_axis_can_be_padded(to: usize, want: Option<usize>) {
         let p = over_h();
         let (now, to) = (shape(vec![extent(&p, "h", &[], None)]), shape(vec![extent(&p, "h", &[0], Some(to))]));
-        assert_eq!(too_long(&p, &now, &to).map(|(_, least)| least), want);
+        assert_eq!(p.too_long(&now, &to).map(|(_, least)| least), want);
         // what is padded already is not padded again
-        assert_eq!(too_long(&p, &to, &to), None);
+        assert_eq!(p.too_long(&to, &to), None);
     }
 
     /// `padded` is the number of pieces, whatever the size will be.
@@ -88,13 +91,13 @@ mod tests {
     fn an_upper_bound_is_padded_for_every_size() {
         let p = plan(&context(1, 4, "  chip: x.h"), "dim h: ..10\nf(x : {h}, w : {h}):\n  return x + w\n");
         let (now, to) = (shape(vec![extent(&p, "h", &[], None)]), shape(vec![extent(&p, "h", &[0], Some(4))]));
-        assert_eq!(too_long(&p, &now, &to), None);
+        assert_eq!(p.too_long(&now, &to), None);
     }
 
     #[test]
     fn copies_are_made_once() {
         let p = over_h();
-        let model = crate::testing::flat(PRODUCT);
+        let model = crate::passes::testing::flat(PRODUCT);
         let mut w = Work::new(&model.functions[0], Default::default());
         let whole = shape(vec![extent(&p, "h", &[], None)]);
         let v = w.body.values.add(Value { name: Name::new("w").unwrap(), suffix: None, shape: whole.clone(), place: Place::default() });

@@ -5,7 +5,7 @@
 pub mod changes;
 
 use moonlet::Topology;
-use moonlet_compile::{bind, Placement, Plan, Problem};
+use moonlet_compile::{Placement, Plan, Problem};
 use moonlet_logical::{flatten, File, Flat, Options};
 use std::path::{Path, PathBuf};
 
@@ -33,7 +33,7 @@ pub fn shown(all: &[Problem], text: &str) -> String {
 pub fn check(dir: &Path, text_of: &str) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
     let p = Placement::parse(text_of)?;
     let uses = p.uses.clone().expect("it has use lines");
-    bind(&p, &flat(&text(&dir.join(&uses.logical.file))), &topology(&text(&dir.join(&uses.topology.file))))
+    p.bind(&flat(&text(&dir.join(&uses.logical.file))), &topology(&text(&dir.join(&uses.topology.file))))
 }
 
 /// A placement in a file of `tests/mistakes`.

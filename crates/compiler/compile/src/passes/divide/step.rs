@@ -1,15 +1,13 @@
 //! The instruction that a computation of the model is.
 
 use super::compute::Call;
-use super::{Divider, Res, Work};
-use crate::passes::divided::Extent;
-use crate::table::ValueId;
+use super::{Divider, Work};
+use crate::error::Res;
+use crate::plan::shape::Extent;
+use crate::plan::table::ValueId;
 use moonlet::{Attr, Name};
 use moonlet_logical::flat::{self, Compute};
 use thiserror::Error;
-
-/// The name of an instruction, the values that it reads, and its attributes.
-type Instruction<'a> = (&'a str, Vec<&'a str>, Vec<Attr>);
 
 /// A computation that no instruction does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -81,8 +79,9 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// The one table of what the symbols and functions of the logical file are in the IR.
-fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
+/// The one table of what the symbols and functions of the logical file are in the IR: the name of an instruction, the values that it reads,
+/// and its attributes.
+fn instruction(c: &Compute) -> Result<(&str, Vec<&str>, Vec<Attr>), NoInstruction> {
     let axis_of = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
     let name = |a: &str| Name::new(a).ok_or(NoInstruction::Name);
     Ok(match c {
@@ -118,7 +117,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::flat;
+    use crate::passes::testing::flat;
     use moonlet_logical::flat::Until;
     use test_case::test_case;
 

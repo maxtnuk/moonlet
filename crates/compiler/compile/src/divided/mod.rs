@@ -1,4 +1,7 @@
 //! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
+//!
+//! The types are here. `check` says whether they fit together, `show` writes them for people, and `gathers` what is gathered without a line
+//! of the placement.
 
 mod check;
 mod gathers;
@@ -6,11 +9,11 @@ mod show;
 
 pub use gathers::Gathered;
 
-use crate::passes::links::Links;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
-use moonlet::verify::{State, Stored};
-use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
+use crate::plan::Plan;
+use crate::plan::links::Links;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
+use moonlet::{Name, Op, Type, ValueName};
 use moonlet_logical::flat::{self, Flat, FlatFunction};
 
 /// The function that is placed. Only it has layers, and values of its own devices.
@@ -119,25 +122,6 @@ pub(crate) struct Value {
     pub(crate) place: Place,
 }
 
-/// What a device has of a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Shape {
-    pub(crate) axes: Vec<Extent>,
-    /// Digits over which it is a partial sum.
-    pub(crate) partial: Vec<DigitId>,
-    pub(crate) elem: Elem,
-}
-
-/// An axis of a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Extent {
-    pub(crate) axis: AxisId,
-    /// The digits that divide it, the one that counts most first.
-    pub(crate) digits: Vec<DigitId>,
-    /// As in [`Division::padded`](crate::placement::plan::Division::padded).
-    pub(crate) padded: Option<usize>,
-}
-
 impl Body {
     /// What a repeated function gives to the next layer.
     pub(crate) fn passed_on(&self) -> ValueId {
@@ -155,7 +139,7 @@ impl Body {
         let read = self.steps.iter().flat_map(|s| match s {
             Step::Pad { from, .. } | Step::Gather { from, .. } => vec![*from],
             Step::Compute { reads, .. } => reads.clone(),
-            Step::Repeat { .. } => vec![],
+            Step::Repeat(_) => vec![],
         });
         for v in read.chain(self.returned.iter().map(|r| r.value)).map(|v| v.index()) {
             if v < inputs && !all.contains(&v) {
@@ -164,37 +148,6 @@ impl Body {
         }
         all
     }
-}
-
-impl Shape {
-    pub(crate) fn axis(&self, a: AxisId) -> Option<&Extent> {
-        self.axes.iter().find(|x| x.axis == a)
-    }
-
-    /// The axes that a device has only a piece of.
-    pub(crate) fn divided(&self) -> impl Iterator<Item = &Extent> {
-        self.axes.iter().filter(|x| !x.digits.is_empty())
-    }
-
-    /// The same without padding. Axes that had some are whole.
-    pub(crate) fn unpadded(&self) -> Shape {
-        let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
-        Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
-    }
-
-    /// The axes to pad, one after the other, to get from this to `to`; and what a device has after each. Only the last
-    /// step takes the pieces.
-    pub(crate) fn paddings(&self, to: &Shape) -> Vec<(AxisId, Shape)> {
-        let mut now = self.clone();
-        let mut all = vec![];
-        for (k, x) in to.axes.iter().enumerate().filter(|(k, x)| x.padded.is_some() && self.axes[*k].padded.is_none()) {
-            now.axes[k] = Extent { digits: vec![], ..x.clone() };
-            all.push((x.axis, now.clone()));
-        }
-        all.last_mut().into_iter().for_each(|(_, s)| *s = to.clone());
-        all
-    }
-
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -214,12 +167,34 @@ pub(crate) enum Step {
         /// It is the first part of this instruction, which needs an axis whole that is divided.
         part_of: Option<Name>,
     },
-    /// Every layer of `axis` calls the function with the result of the one before.
-    Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>,
-        /// The inputs that a layer reads, by their number, in this order.
-        uses: Vec<usize>, makes: ValueId,
-        /// The loops that all layers are written as. Empty: one by one.
-        loops: Vec<Run> },
+    Repeat(Repeat),
+}
+
+/// Every layer of `axis` calls the function with the result of the one before.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Repeat {
+    pub(crate) function: FunctionId,
+    pub(crate) axis: AxisId,
+    pub(crate) layers: usize,
+    pub(crate) first: ValueId,
+    pub(crate) others: Vec<Argument>,
+    /// The inputs that a layer reads, by their number, in this order.
+    pub(crate) uses: Vec<usize>,
+    pub(crate) makes: ValueId,
+    /// The loops that all layers are written as. Empty: one by one.
+    pub(crate) loops: Vec<Run>,
+}
+
+impl Repeat {
+    /// The inputs of which every layer reads an entry of its own.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = ValueId> {
+        self.others.iter().filter_map(|a| if let Argument::Entry(v) = a { Some(*v) } else { None })
+    }
+
+    /// Whether every layer reads an entry of its own of this input.
+    pub(crate) fn has_entry(&self, v: ValueId) -> bool {
+        self.others.contains(&Argument::Entry(v))
+    }
 }
 
 /// Layers that follow each other on the same devices: one loop.
@@ -261,7 +236,7 @@ impl Step {
     /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {
-            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat { makes, .. } => vec![*makes],
+            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat(Repeat { makes, .. }) => vec![*makes],
             Step::Compute { makes, .. } => makes.iter().map(|(v, _)| *v).collect(),
         }
     }
@@ -306,10 +281,18 @@ impl Divided {
     }
 
     /// The group of devices for each layer of a repeat in the function that is placed.
-    pub(crate) fn groups(&self, repeat: &Step) -> Vec<Option<usize>> {
-        let Step::Repeat { axis, layers, makes, .. } = repeat else { return vec![] };
-        let all = self.bodies[TOP].values[*makes].place.group;
-        (0..*layers).map(|l| if self.plan.divides_layers(*axis) { self.plan.group(l) } else { all }).collect()
+    pub(crate) fn groups(&self, r: &Repeat) -> Vec<Option<usize>> {
+        (0..r.layers).map(|l| self.group(r, l)).collect()
+    }
+
+    /// The group of devices that computes a layer of a repeat in the function that is placed.
+    pub(crate) fn group(&self, r: &Repeat, layer: usize) -> Option<usize> {
+        if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes].place.group }
+    }
+
+    /// The repeats in the function that is placed. No other one has any.
+    pub(crate) fn repeats(&self) -> impl Iterator<Item = &Repeat> {
+        self.bodies[TOP].steps.iter().filter_map(|s| if let Step::Repeat(r) = s { Some(r) } else { None })
     }
 
     /// The group that loads an input, or its entry for a layer, which is where the layer is.
@@ -320,107 +303,14 @@ impl Divided {
 
     /// The axis of the layers, if each reads an entry of its own of this input.
     pub(crate) fn stack(&self, v: ValueId) -> Option<AxisId> {
-        self.bodies[TOP].steps.iter().find_map(|s| match s {
-            Step::Repeat { axis, others, .. } if others.contains(&Argument::Entry(v)) => Some(*axis),
-            _ => None,
-        })
+        self.repeats().find(|r| r.has_entry(v)).map(|r| r.axis)
     }
-
-    /// The axis of layers, if they are divided and `v` has an entry for each.
-    fn divided_entry(&self, s: &Step, v: ValueId) -> Option<&Name> {
-        let Step::Repeat { axis, others, .. } = s else { return None };
-        (self.plan.divides_layers(*axis) && others.contains(&Argument::Entry(v))).then(|| &self.plan.axes[*axis].name)
-    }
-}
-
-impl Plan {
-    /// The type of the system IR.
-    pub(crate) fn shape_type(&self, s: &Shape) -> Type {
-        let axis = |x: &Extent| {
-            let a = &self.axes[x.axis];
-            Axis { name: a.name.clone(), size: a.size_with(x.padded), split: self.names(&x.digits) }
-        };
-        let split: Vec<DigitId> = s.axes.iter().flat_map(|x| x.digits.iter().copied()).collect();
-        let placement = if split.is_empty() && s.partial.is_empty() {
-            Tail::Full
-        } else {
-            let kind = |d: &DigitId| if s.partial.contains(d) { MarkKind::Partial } else { MarkKind::Replicated };
-            let marks = self.digits.ids().filter(|d| !split.contains(d));
-            Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
-        };
-        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
-    }
-
-    /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.
-    pub(crate) fn shape_of(&self, s: &State, said: &Elem) -> Option<Shape> {
-        let digit = |d: &moonlet::Digit| self.digits.ids().find(|i| self.names(&[*i])[0] == *d);
-        let digits = |all: &[moonlet::Digit]| all.iter().map(digit).collect::<Option<Vec<_>>>();
-        let axis = |a: &Axis| {
-            let id = self.axes.ids().find(|i| self.axes[*i].name == a.name)?;
-            let (size, padded) = match a.size {
-                Size::Padded { actual, to, .. } => (Some(actual), Some(to)),
-                Size::Exact(n) => (Some(n), None),
-                Size::UpTo(max) => (Some(max), None),
-                Size::PaddedUpTo { max, parts, .. } => (Some(max), Some(parts)),
-                Size::Unknown => (None, None),
-            };
-            (size == self.axes[id].size && a.size.bound().is_some() == self.axes[id].bounded).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
-        };
-        let elem = if let Stored::As(elem) = &s.elem { elem.clone() } else { said.clone() };
-        let mut partial = digits(&s.partial)?;
-        partial.sort();
-        s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial, elem })
-    }
-
-    /// An operand that is read as `s` says.
-    pub(crate) fn operand(&self, name: &Name, s: &Shape) -> Operand {
-        let axes = s.axes.iter().map(|x| OperandAxis { name: self.axes[x.axis].name.clone(), split: self.names(&x.digits) });
-        Operand { value: local(name), axes: axes.collect() }
-    }
-}
-
-/// The name of a value that belongs to no layer.
-pub(crate) fn local(name: &Name) -> ValueName {
-    ValueName { base: name.clone(), layer: None, suffix: vec![] }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, looped, plan, shape, value};
-
-    fn over_chips() -> Plan {
-        plan(&context(2, 4, "  chip: h\n  node: t"), "f(x : {t:8, h:7, k:3}):\n  return x\n")
-    }
-
-    /// One axis after the other, and only the last step takes the pieces.
-    #[test]
-    fn padding_of_two_axes() {
-        let p = over_chips();
-        let whole = shape(vec![extent(&p, "h", &[], None), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]);
-        let to = shape(vec![extent(&p, "h", &[1], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[0], Some(4))]);
-        let steps = whole.paddings(&to);
-        assert_eq!(steps.len(), 2);
-        assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
-        assert_eq!(steps[1].1, to);
-        assert_eq!(to.unpadded(), whole);
-        assert!(to.paddings(&to).is_empty());
-    }
-
-    #[test]
-    fn types_and_back() {
-        let p = over_chips();
-        let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some(8))]) };
-        let ty = p.shape_type(&s);
-        assert_eq!(ty.to_string(), "{t:8, h:7▹8/chip} f32 +node");
-        assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(s.clone()));
-        // an axis that the plan does not know, and a size that is not that of the plan
-        let mut other = State::of(&ty);
-        other.axes[0].size = Size::Exact(9);
-        assert_eq!(p.shape_of(&other, &s.elem), None);
-        other.axes[0].name = Name::new("new").unwrap();
-        assert_eq!(p.shape_of(&other, &s.elem), None);
-    }
+    use crate::passes::testing::{context, looped, value};
 
     #[test]
     fn inputs_that_are_read() {
@@ -432,6 +322,19 @@ mod tests {
         // only to be gathered
         let d = looped(&context(1, 2, "  chip: t"), "f(a : {t:8}, b : {t}):\n  y = softmax(b, over=t)\n  return y\n");
         assert_eq!(d.bodies[FunctionId::FIRST].uses(2), [1]);
+    }
+
+    /// The axis of the layers divides the first repeat, and nothing says where the second one is but its inputs.
+    #[test]
+    fn layers_and_their_groups() {
+        let functions = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:3, t}, v : {other:2, t}):\n  y = repeat g over layer (x ; w)\n";
+        let d = looped(&context(2, 2, "  node: layer"), &format!("{functions}  return repeat g over other (y ; v)\n"));
+        let all: Vec<&Repeat> = d.repeats().collect();
+        assert_eq!(all.len(), 2);
+        assert_eq!((d.groups(all[0]), d.groups(all[1])), (vec![Some(0), Some(0), Some(1)], vec![Some(1); 2]));
+        assert_eq!((d.group(all[0], 0), d.group(all[1], 0)), (Some(0), Some(1)));
+        assert_eq!(all[0].entries().collect::<Vec<_>>(), [value(&d, "w")]);
+        assert_eq!((all[1].has_entry(value(&d, "v")), all[1].has_entry(value(&d, "w"))), (true, false));
     }
 
     #[test]

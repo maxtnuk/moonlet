@@ -1,8 +1,9 @@
 //! A placement file as types. The parser makes them, and so can a program; [`std::fmt::Display`] writes the canonical form.
+//!
+//! `parse` reads the text, and `sizes` looks for axes without a size. What the names mean is not known here: [`Placement::bind`] says that.
 
-pub(crate) mod bind;
 mod parse;
-pub(crate) mod plan;
+mod sizes;
 
 use moonlet::Name;
 use moonlet_logical::syntax::Comments;

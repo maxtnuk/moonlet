@@ -1,14 +1,14 @@
 //! What an instruction makes of divided operands. Only its rules are asked.
 
-use super::gather::{gathering, least};
-use super::padding::{pad, too_long};
-use super::refuse::{broken, no_link, taken_apart, without_padding, Refusal};
-use super::{Divider, Res, Work};
-use crate::passes::blame::regrouped;
-use crate::passes::memory::{elsewhere, HELP};
-use crate::passes::divided::{Extent, Place, Shape, Step, Value};
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, ValueId};
+use super::padding::pad;
+use super::refuse::Refusal;
+use super::{Divider, Work};
+use crate::divided::{Place, Step, Value};
+use crate::error::Res;
+use crate::pass::memory::HELP;
+use crate::plan::Plan;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
 use moonlet::verify::{transfer, Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
@@ -35,6 +35,13 @@ impl<'a> Call<'a> {
         let all = &self.step.outputs;
         self.part.map_or(all, |k| &all[k..=k])
     }
+
+    /// The divided axis over which the instruction can be done in parts, if it says how. Its parts have no parts.
+    fn over_parts(&self, asked: &Asked) -> Option<(Name, InParts)> {
+        let (Some(parts), Some(Attr::Axis(a)), None) = (asked.parts, self.attrs.first(), self.part_of) else { return None };
+        let divided = asked.types.iter().flat_map(|t| &t.axes).any(|x| x.name == *a && !x.split.is_empty());
+        divided.then(|| (a.clone(), parts))
+    }
 }
 
 /// What the rules of the instruction say about a call.
@@ -48,6 +55,32 @@ pub(super) struct Asked {
     parts: Option<InParts>,
 }
 
+impl Asked {
+    /// What a device has of each result. `None` for one that the plan has no numbers for.
+    fn results(&self, plan: &Plan, call: &Call) -> Result<Vec<Option<Shape>>, Refusal> {
+        let name = call.name;
+        let first: State = match &self.done.expected {
+            Some(Expected::Stated { axes, elem }) => {
+                let axes = axes.iter().map(|a| plan.alone(a)).collect::<Option<_>>();
+                return Ok(vec![axes.map(|axes| Shape { axes, partial: vec![], elem: elem.clone() })]);
+            }
+            Some(Expected::Exact(first)) => first.clone(),
+            Some(Expected::Regrouped { state, read, made }) => state.clone().regrouped(read, made, &|d| plan.count(d)).map_err(|e| {
+                Refusal::new(format!("the placement does not fit {name}: {e}")).help(e.help()).divided(plan.regrouped(&call.attrs, &self.made))
+            })?,
+            Some(Expected::Outside(what)) => return Err(Refusal::new(format!("not supported yet: {what}, for which the IR has no rule"))),
+            _ => return Err(Refusal::new(format!("not supported yet: {name} does not say what its result is"))),
+        };
+        let outputs = call.outputs();
+        let said = |k: usize| &outputs.get(k).unwrap_or(&outputs[0]).elem;
+        let all: Vec<_> = [&first].into_iter().chain(&self.done.more).enumerate().map(|(k, x)| plan.shape_of(x, said(k))).collect();
+        if call.part_of.is_none() && all.len() != outputs.len() {
+            return Err(Refusal::new(format!("{name} has {} results", all.len())));
+        }
+        Ok(all)
+    }
+}
+
 #[cfg(test)]
 impl Asked {
     /// Of an instruction that cannot be done in parts.
@@ -59,16 +92,16 @@ impl Asked {
 impl<'a> Divider<'a> {
     /// Adds the step of a call, and those before it that gather and pad its operands. Gives the first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
-        if let Some(why) = elsewhere(&self.cx.topology, call.name) {
+        if let Some(why) = self.cx.elsewhere(call.name) {
             return Err(self.refuse(w, &call, Refusal::new(why).help(HELP)));
         }
         let asked = self.ask(w, &call, call.had.clone()).map_err(|r| self.refuse(w, &call, r))?;
         if !asked.done.broken.is_empty() {
-            if let Some((axis, parts)) = over_parts(&call, &asked) {
+            if let Some((axis, parts)) = call.over_parts(&asked) {
                 return self.in_parts(w, call, axis, parts);
             }
-            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| self.least(w, &call)).flatten() else {
-                let why = broken(self.plan, &call, &asked);
+            let Some(axes) = asked.taken_apart(self.plan).is_empty().then(|| self.least(w, &call)).flatten() else {
+                let why = asked.broken(self.plan, &call);
                 return Err(self.refuse(w, &call, why));
             };
             self.gather(w, &mut call, &axes)?;
@@ -79,7 +112,7 @@ impl<'a> Divider<'a> {
             self.gather(w, &mut call, &axes)?;
             return self.compute(w, call);
         }
-        let results = results(self.plan, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
+        let results = asked.results(self.plan, &call).map_err(|r| self.refuse(w, &call, r))?;
         for (v, to) in call.reads.iter_mut().zip(&asked.made) {
             let to = to.without_cuts(&w.body.values[*v].shape);
             *v = w.padded(*v, &to);
@@ -97,7 +130,7 @@ impl<'a> Divider<'a> {
     /// The axes to gather so that the instruction is possible, and that no operand needs padding that the IR cannot add.
     fn least(&self, w: &Work<'a>, call: &Call<'a>) -> Option<Vec<Vec<AxisId>>> {
         let fits = |s: &[Shape]| self.ask(w, call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty() && self.padding_fits(w, call, s, &a.made).is_ok());
-        least(self.plan, &call.had, fits)
+        self.plan.least(&call.had, fits)
     }
 
     /// Lets the call read all of these axes of each operand.
@@ -106,7 +139,7 @@ impl<'a> Divider<'a> {
         for (v, axes) in call.reads.iter().zip(axes) {
             let shape = &w.body.values[*v].shape;
             let to = shape.whole(axes);
-            let links = gathering(self.plan, self.links, shape, &to).map_err(|why| self.refuse(w, call, no_link(&why, shape, axes)))?;
+            let links = self.plan.gathering(self.links, shape, &to).map_err(|why| self.refuse(w, call, Refusal::no_link(&why, shape, axes)))?;
             how.push((to, links));
         }
         for (k, (to, how)) in how.into_iter().enumerate() {
@@ -160,10 +193,10 @@ impl<'a> Divider<'a> {
         let name = call.name;
         for ((v, now), to) in call.reads.iter().zip(had).zip(made) {
             let value = &w.body.values[*v];
-            if let Some((x, least)) = too_long(self.plan, now, to) {
+            if let Some((x, least)) = self.plan.too_long(now, to) {
                 let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.unwrap_or_default());
                 let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", value.name);
-                return Err(Refusal::new(message).help(without_padding(self.plan, a)).divided(vec![x]));
+                return Err(Refusal::new(message).help(self.plan.without_padding(a)).divided(vec![x]));
             }
         }
         Ok(())
@@ -215,37 +248,6 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// The divided axis over which the instruction can be done in parts, if it says how. Its parts have no parts.
-fn over_parts(call: &Call, asked: &Asked) -> Option<(Name, InParts)> {
-    let (Some(parts), Some(Attr::Axis(a)), None) = (asked.parts, call.attrs.first(), call.part_of) else { return None };
-    let divided = asked.types.iter().flat_map(|t| &t.axes).any(|x| x.name == *a && !x.split.is_empty());
-    divided.then(|| (a.clone(), parts))
-}
-
-/// What a device has of each result. `None` for one that the plan has no numbers for.
-fn results(plan: &Plan, call: &Call, asked: &Asked) -> Result<Vec<Option<Shape>>, Refusal> {
-    let name = call.name;
-    let first: State = match &asked.done.expected {
-        Some(Expected::Stated { axes, elem }) => {
-            let axes = axes.iter().map(|a| plan.alone(a)).collect::<Option<_>>();
-            return Ok(vec![axes.map(|axes| Shape { axes, partial: vec![], elem: elem.clone() })]);
-        }
-        Some(Expected::Exact(first)) => first.clone(),
-        Some(Expected::Regrouped { state, read, made }) => state.clone().regrouped(read, made, &|d| plan.count(d)).map_err(|e| {
-            Refusal::new(format!("the placement does not fit {name}: {e}")).help(e.help()).divided(regrouped(plan, &call.attrs, &asked.made))
-        })?,
-        Some(Expected::Outside(what)) => return Err(Refusal::new(format!("not supported yet: {what}, for which the IR has no rule"))),
-        _ => return Err(Refusal::new(format!("not supported yet: {name} does not say what its result is"))),
-    };
-    let outputs = call.outputs();
-    let said = |k: usize| &outputs.get(k).unwrap_or(&outputs[0]).elem;
-    let all: Vec<_> = [&first].into_iter().chain(&asked.done.more).enumerate().map(|(k, x)| plan.shape_of(x, said(k))).collect();
-    if call.part_of.is_none() && all.len() != outputs.len() {
-        return Err(Refusal::new(format!("{name} has {} results", all.len())));
-    }
-    Ok(all)
-}
-
 /// If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read.
 fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
     let divided: Vec<Extent> = all.iter().flat_map(|s| s.divided()).cloned().collect();
@@ -260,7 +262,7 @@ fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
 
     #[test]
     fn only_the_same_piece_is_read() {
@@ -285,7 +287,7 @@ mod tests {
             let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();
             let types = made.iter().map(|s| p.shape_type(s)).collect();
             let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], had: vec![], attrs: vec![Attr::Axis(h.clone())], part: None, part_of };
-            over_parts(&call, &Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
+            call.over_parts(&Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
         };
         assert_eq!(of(&[0], parts, None), Some(h.clone()));
         assert_eq!(of(&[], parts, None), None);

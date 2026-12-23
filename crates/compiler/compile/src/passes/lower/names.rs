@@ -1,6 +1,7 @@
 //! The names of instructions and values.
 
-use crate::passes::divided::local;
+use crate::divided::Value;
+use crate::plan::shape::local;
 use moonlet::{Name, ValueName};
 
 /// What an instruction is called: `m1` is the first product.
@@ -42,18 +43,20 @@ pub(super) fn named(name: &Name, suffix: Option<&str>) -> ValueName {
     ValueName { suffix: suffix.into_iter().collect(), ..local(name) }
 }
 
-/// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
-pub(super) fn named_as(value: &crate::passes::divided::Value, suffix: Option<&str>) -> ValueName {
-    let mut name = named(&value.name, suffix);
-    name.suffix.splice(0..0, value.suffix.clone());
-    name
+impl Value {
+    /// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
+    pub(super) fn named(&self, suffix: Option<&str>) -> ValueName {
+        let mut name = named(&self.name, suffix);
+        name.suffix.splice(0..0, self.suffix.clone());
+        name
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::divided::{Place, Value};
-    use crate::testing::shape;
+    use crate::divided::Place;
+    use crate::passes::testing::shape;
     use test_case::test_case;
 
     #[test_case(None, None, "y"; "the value")]
@@ -62,7 +65,7 @@ mod tests {
     #[test_case(Some("ss"), Some("p"), "y.ss.p"; "the partial sum of that")]
     fn values_on_their_way(own: Option<&str>, suffix: Option<&str>, want: &str) {
         let value = Value { name: Name::new("y").unwrap(), suffix: own.map(|s| Name::new(s).unwrap()), shape: shape(vec![]), place: Place::default() };
-        assert_eq!(named_as(&value, suffix).to_string(), want);
+        assert_eq!(value.named(suffix).to_string(), want);
     }
 
     /// Two series with one name would make two instructions with one name.

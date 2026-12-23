@@ -19,43 +19,46 @@
 //! is the smaller one. If they have the same size, it is the right one. It is always all of an axis. Nothing is divided again.
 
 use super::Work;
+use crate::divided::{Gathering, Place, Step, Value};
 use crate::error::LinkError;
-use crate::passes::divided::{Extent, Gathering, Place, Shape, Step, Value};
-use crate::passes::links::Links;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, ValueId};
+use crate::plan::Plan;
+use crate::plan::links::Links;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::Name;
 use std::cmp::Reverse;
 
-/// The axes of each operand to gather, so that `fits` is true of what the devices have then. `None` if nothing helps.
-///
-/// This looks at every set of divided axes. There are few: a digit divides only one axis of an operand.
-pub(super) fn least(plan: &Plan, operands: &[Shape], fits: impl Fn(&[Shape]) -> bool) -> Option<Vec<Vec<AxisId>>> {
-    let divided: Vec<(usize, AxisId)> = operands.iter().enumerate().flat_map(|(k, s)| s.divided().map(move |x| (k, x.axis))).collect();
-    let axes = |set: u64| -> Vec<Vec<AxisId>> {
-        let of = |k: usize| divided.iter().enumerate().filter(|(n, (o, _))| set >> n & 1 == 1 && *o == k).map(|(_, (_, a))| *a).collect();
-        (0..operands.len()).map(of).collect()
-    };
-    let after = |axes: &[Vec<AxisId>]| -> Vec<Shape> { operands.iter().zip(axes).map(|(s, a)| s.whole(a)).collect() };
-    // how many operands, and what a device has of them
-    let cost = |set: u64| -> (usize, u64) {
-        let axes = axes(set);
-        after(&axes).iter().zip(&axes).filter(|(_, a)| !a.is_empty()).fold((0, 0), |(n, held), (s, _)| (n + 1, held.saturating_add(plan.bytes(s))))
-    };
-    let mut sets: Vec<u64> = (1..1u64 << divided.len()).collect();
-    // operands to the right have the higher bits
-    sets.sort_by_cached_key(|s| (cost(*s), s.count_ones(), Reverse(*s)));
-    sets.into_iter().map(axes).find(|a| fits(&after(a)))
-}
+impl Plan {
+    /// The axes of each operand to gather, so that `fits` is true of what the devices have then. `None` if nothing helps.
+    ///
+    /// This looks at every set of divided axes. There are few: a digit divides only one axis of an operand.
+    pub(super) fn least(&self, operands: &[Shape], fits: impl Fn(&[Shape]) -> bool) -> Option<Vec<Vec<AxisId>>> {
+        let divided: Vec<(usize, AxisId)> = operands.iter().enumerate().flat_map(|(k, s)| s.divided().map(move |x| (k, x.axis))).collect();
+        let axes = |set: u64| -> Vec<Vec<AxisId>> {
+            let of = |k: usize| divided.iter().enumerate().filter(|(n, (o, _))| set >> n & 1 == 1 && *o == k).map(|(_, (_, a))| *a).collect();
+            (0..operands.len()).map(of).collect()
+        };
+        let after = |axes: &[Vec<AxisId>]| -> Vec<Shape> { operands.iter().zip(axes).map(|(s, a)| s.whole(a)).collect() };
+        // how many operands, and what a device has of them
+        let cost = |set: u64| -> (usize, u64) {
+            let axes = axes(set);
+            after(&axes).iter().zip(&axes).filter(|(_, a)| !a.is_empty()).fold((0, 0), |(n, held), (s, _)| (n + 1, held.saturating_add(self.bytes(s))))
+        };
+        let mut sets: Vec<u64> = (1..1u64 << divided.len()).collect();
+        // operands to the right have the higher bits
+        sets.sort_by_cached_key(|s| (cost(*s), s.count_ones(), Reverse(*s)));
+        sets.into_iter().map(axes).find(|a| fits(&after(a)))
+    }
 
-/// How a device that has `had` gets all of some axes, or a larger piece: of the digits that divide an axis, the first ones stay.
-pub(super) fn gathering(plan: &Plan, links: &Links, had: &Shape, to: &Shape) -> Result<Gathering, LinkError> {
-    let of = || had.axes.iter().zip(&to.axes);
-    let pieces: Vec<(AxisId, Vec<DigitId>)> = of().filter(|(x, y)| x.digits.len() > y.digits.len()).map(|(x, y)| (x.axis, x.digits[y.digits.len()..].to_vec())).collect();
-    let mut trimmed: Vec<AxisId> = of().filter(|(x, y)| x.padded.is_some() && y.padded.is_none()).map(|(x, _)| x.axis).collect();
-    // each is removed by itself, and any order gives the same values
-    trimmed.sort_by(|a, b| plan.axes[*a].name.as_str().cmp(plan.axes[*b].name.as_str()));
-    Ok(Gathering { levels: links.gathering(plan, &pieces)?, trimmed })
+    /// How a device that has `had` gets all of some axes, or a larger piece: of the digits that divide an axis, the first ones stay.
+    pub(super) fn gathering(&self, links: &Links, had: &Shape, to: &Shape) -> Result<Gathering, LinkError> {
+        let of = || had.axes.iter().zip(&to.axes);
+        let pieces: Vec<(AxisId, Vec<DigitId>)> = of().filter(|(x, y)| x.digits.len() > y.digits.len()).map(|(x, y)| (x.axis, x.digits[y.digits.len()..].to_vec())).collect();
+        let mut trimmed: Vec<AxisId> = of().filter(|(x, y)| x.padded.is_some() && y.padded.is_none()).map(|(x, _)| x.axis).collect();
+        // each is removed by itself, and any order gives the same values
+        trimmed.sort_by(|a, b| self.axes[*a].name.as_str().cmp(self.axes[*b].name.as_str()));
+        Ok(Gathering { levels: links.gathering(self, &pieces)?, trimmed })
+    }
 }
 
 impl Shape {
@@ -85,7 +88,7 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
     use test_case::test_case;
 
     const MODEL: &str = "f(x : {t:8, h:4}, y : {u:8, h}, z : {k:4, h}):\n  return x *[h] z\n";
@@ -95,7 +98,7 @@ mod tests {
         let p = plan(&context(2, 4, "  chip: t"), MODEL);
         let all: Vec<Shape> = operands.iter().map(|axes| shape(axes.iter().map(|(a, d)| extent(&p, a, d, None)).collect())).collect();
         let names = |axes: Vec<AxisId>| axes.into_iter().map(|a| p.axes[a].name.to_string()).collect();
-        least(&p, &all, fits).map(|all| all.into_iter().map(names).collect())
+        p.least(&all, fits).map(|all| all.into_iter().map(names).collect())
     }
 
     /// No digit divides axes of both.
@@ -132,12 +135,12 @@ mod tests {
         let links = Links::of(&cx.topology, &p).unwrap();
         let x = shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[0, 1], Some(8))]);
         let h = x.axes[1].axis;
-        let how = gathering(&p, &links, &x, &x.whole(&[h])).unwrap();
+        let how = p.gathering(&links, &x, &x.whole(&[h])).unwrap();
         let levels: Vec<&str> = how.levels.iter().map(|(l, _)| p.levels[*l].name.as_str()).collect();
         assert_eq!((levels, how.trimmed), (vec!["chip", "node"], vec![h]));
         assert_eq!(x.whole(&[h]), shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[], None)]));
         // another axis stays as it is
-        assert_eq!(gathering(&p, &links, &x, &x.whole(&[x.axes[0].axis])).unwrap(), Gathering::default());
+        assert_eq!(p.gathering(&links, &x, &x.whole(&[x.axes[0].axis])).unwrap(), Gathering::default());
     }
 
     /// And a value and its copies never have the same name, with padding or without.

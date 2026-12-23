@@ -49,13 +49,12 @@ mod names;
 mod padding;
 mod template;
 
-use crate::error::LowerError;
-use crate::mistake::Mistake;
+use crate::divided::{Divided, TOP};
+use crate::error::{LowerError, Mistake};
+use crate::pass::jobs::in_order;
+use crate::pass::memory::HELP;
 use crate::pass::{Context, Outcome};
-use crate::passes::divided::{Divided, TOP};
-use crate::passes::jobs::in_order;
-use crate::passes::memory::{elsewhere, HELP};
-use crate::table::{FunctionId, Table};
+use crate::plan::table::{FunctionId, Table};
 use linker::Linker;
 use moonlet::error::{DefinitionError, TopologyError};
 use moonlet::ops::Instructions;
@@ -63,17 +62,16 @@ use moonlet::verify::{verify_system, Rule};
 use moonlet::{OpDef, Program, System};
 use moonlet_logical::{Pos, Problem};
 use std::sync::Arc;
-use template::Maker;
+use template::Template;
 
 /// See [`System`].
 pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
     let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
-    let maker = Maker { cx, ir: &ir, levels: &levels };
     let ids: Vec<FunctionId> = ir.bodies.ids().collect();
     let mut templates = Table::new();
     let mut problems = vec![];
-    for t in in_order(cx.threads, ids, |f| maker.template(f)) {
+    for t in in_order(cx.threads, ids, |f| Template::of(cx, &ir, &levels, f)) {
         match t {
             Ok(t) => {
                 let _: FunctionId = templates.add(t);
@@ -87,7 +85,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
     // `divide` has looked at all others, but these are added here
-    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| elsewhere(&cx.topology, name)) {
+    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| cx.elsewhere(name)) {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
     }
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();
@@ -141,7 +139,7 @@ mod tests {
         let topology = |level: &str| Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 4  nvswitch bw=900\n")).unwrap();
         for (axis, line) in [("h", 2), ("t", 3)] {
             let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology("chip"));
-            let divided = crate::testing::divided(&cx, text);
+            let divided = crate::passes::testing::divided(&cx, text);
             let all = run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
             assert_eq!(all.len(), 1);
             assert!(all[0].within == Within::Model && all[0].problem.message.contains("no link of the topology"), "{all:?}");

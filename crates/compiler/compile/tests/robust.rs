@@ -4,7 +4,7 @@ mod common;
 use common::changes::{change, Random, Work};
 use common::*;
 use moonlet::Topology;
-use moonlet_compile::{bind, Placement, MAX_PROBLEMS};
+use moonlet_compile::{Placement, MAX_PROBLEMS};
 use moonlet_logical::Flat;
 use std::time::Duration;
 
@@ -24,13 +24,13 @@ fn all(text: &str, models: &[Flat], topologies: &[Topology]) -> usize {
     assert_eq!(again.to_string(), printed);
     let mut fits = false;
     for (m, t) in models.iter().flat_map(|m| topologies.iter().map(move |t| (m, t))) {
-        match bind(&p, m, t) {
+        match p.bind(m, t) {
             Ok((plan, warnings)) => {
                 fits = true;
                 assert!(!plan.to_string().is_empty());
                 shown(&warnings, text);
                 // the canonical text means the same
-                assert_eq!(bind(&again, m, t).unwrap().0, plan);
+                assert_eq!(again.bind(m, t).unwrap().0, plan);
             }
             Err(all) => {
                 assert!(!all.is_empty() && all.len() <= MAX_PROBLEMS, "{text}");

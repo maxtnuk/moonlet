@@ -4,7 +4,7 @@ use crate::error::Error;
 use crate::or_print;
 use moonlet::ops::known;
 use moonlet::{System, Topology};
-use moonlet_compile::{bind, check_sizes, Mistake, Placement, Plan};
+use moonlet_compile::{Mistake, Placement, Plan};
 use moonlet_logical::{flatten, File, Flat, Options, Problem};
 use moonlet_same::{same, Answer, Unclear};
 use std::path::Path;
@@ -52,13 +52,13 @@ impl Sources {
     }
 
     pub fn check_sizes(&self, flat: &Flat) -> Result<(), Error> {
-        check_sizes(&self.placement, flat).map_err(|all| self.mistakes(&all))
+        self.placement.check_sizes(flat).map_err(|all| self.mistakes(&all))
     }
 
     /// How the placement divides the model, and warnings about that.
     pub fn plan(&self, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Error> {
         self.check_sizes(flat)?;
-        bind(&self.placement, flat, topology).map_err(|all| self.file.mistakes(&all))
+        self.placement.bind(flat, topology).map_err(|all| self.file.mistakes(&all))
     }
 
     /// Whether a system computes what the function of the placement does. `trust` are instructions that the model does not have.

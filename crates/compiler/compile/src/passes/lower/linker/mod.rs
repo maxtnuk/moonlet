@@ -6,17 +6,16 @@ mod sends;
 
 use super::names::Series;
 use super::template::{Line, Source, Template};
-use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
-use crate::table::{FunctionId, Id, Table, ValueId};
+use crate::divided::{Argument, Divided, Repeat, TOP};
+use crate::plan::Plan;
+use crate::plan::table::{FunctionId, Id, Table, ValueId};
+use inputs::Loaded;
 use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
 /// Something to write: a value and the instruction that makes it.
 type Made = (ValueName, InstrRef);
-
-/// A line, which of its results, the function and the layer.
-type Origin = (usize, usize, FunctionId, Which);
 
 /// Which copy of a function a line belongs to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -40,51 +39,38 @@ pub(super) enum Job {
     Loop(FunctionId, usize),
 }
 
-/// How a repeated function is called.
-struct Call<'a> {
-    first: ValueId,
-    others: &'a [Argument],
-    layers: usize,
-    /// The group of devices for each layer.
-    groups: Vec<Option<usize>>,
-    /// Empty if the layers are written one by one.
-    loops: &'a [Run],
-}
-
 /// Puts templates together.
 pub(super) struct Linker<'a> {
     ir: &'a Divided,
     pub(super) templates: Table<FunctionId, Template>,
     leaf: &'a BinaryName,
-    calls: HashMap<FunctionId, Call<'a>>,
-    /// For every input that is loaded: its number, and how many layers have an entry of their own.
-    loads: HashMap<ValueId, (usize, Option<usize>)>,
-    /// For those that are padded: the number of the first instruction for it, and how many there are.
-    pads: HashMap<ValueId, (usize, usize)>,
+    /// How the repeated functions are called.
+    calls: HashMap<FunctionId, &'a Repeat>,
+    loads: HashMap<ValueId, Loaded>,
     known: &'a Instructions,
     /// How many instructions of a series come before those of this function: in other repeated functions, or for the inputs.
     before: HashMap<(FunctionId, Series), usize>,
     /// What a group reads in place of a value that it does not have.
     sent: HashMap<(ValueName, usize), Made>,
     /// What makes each returned value: the line, which of its results, the function and the layer. `None` if it is an input.
-    results: Vec<Option<Origin>>,
+    results: Vec<Option<(usize, usize, FunctionId, Which)>>,
     /// What stands for the layer in the names inside of a loop.
     round: Name,
 }
 
 impl<'a> Linker<'a> {
     pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions) -> Linker<'a> {
-        let calls = calls(ir);
-        let (loads, pads, padded) = inputs::numbers(ir, &calls);
-        let before = before(&templates, padded);
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), results: vec![], round: round(ir) };
+        let calls = ir.repeats().map(|r| (r.function, r)).collect();
+        let (loads, padded) = Loaded::all(ir);
+        let before = Linker::before(&templates, padded);
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, before, sent: HashMap::new(), results: vec![], round: ir.plan.round() };
         l.results = l.templates[TOP].returned.iter().map(|s| l.origin(*s)).collect();
         l.find_sent();
         l
     }
 
     /// The line that makes a value of the function that is placed.
-    fn origin(&self, mut s: Source) -> Option<Origin> {
+    fn origin(&self, mut s: Source) -> Option<(usize, usize, FunctionId, Which)> {
         loop {
             s = match s {
                 Source::Input(_) => return None,
@@ -121,7 +107,7 @@ impl<'a> Linker<'a> {
         let mut at = 0;
         for (line, f) in &self.templates[TOP].calls {
             all.push(Job::Lines(at, *line));
-            match self.calls[f].loops {
+            match &self.calls[f].loops[..] {
                 [] => all.extend((0..self.calls[f].layers).map(|l| Job::Layer(*f, l))),
                 runs => all.extend((0..runs.len()).map(|k| Job::Loop(*f, k))),
             }
@@ -139,7 +125,7 @@ impl<'a> Linker<'a> {
                 let t = &self.templates[TOP];
                 (a..b).map(|l| self.line(l, TOP, Which::Top, t.groups[l])).collect()
             }
-            Job::Layer(f, layer) => (0..self.templates[f].lines.len()).map(|l| self.line(l, f, Which::Layer(layer), self.calls[&f].groups[layer])).collect(),
+            Job::Layer(f, layer) => (0..self.templates[f].lines.len()).map(|l| self.line(l, f, Which::Layer(layer), self.ir.group(self.calls[&f], layer))).collect(),
             Job::Loop(f, k) => vec![self.looped(f, self.calls[&f].loops[k])],
         }
     }
@@ -233,42 +219,36 @@ impl<'a> Linker<'a> {
             s => self.inner(s, f, Which::Layer(layers - 1)),
         }
     }
-}
 
-fn calls<'a>(ir: &'a Divided) -> HashMap<FunctionId, Call<'a>> {
-    let one = |s: &'a Step| {
-        let Step::Repeat { function, layers, first, others, loops, .. } = s else { return None };
-        Some((*function, Call { first: *first, others, layers: *layers, groups: ir.groups(s), loops }))
-    };
-    ir.bodies[TOP].steps.iter().filter_map(one).collect()
-}
-
-/// How many instructions of each series come before those of a function: names are counted through the program, but by themselves for
-/// those with and without a layer. `padded` is the number of `pad` instructions for inputs without and with a layer.
-fn before(templates: &Table<FunctionId, Template>, padded: [usize; 2]) -> HashMap<(FunctionId, Series), usize> {
-    let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
-    let mut sum = HashMap::from([(Series::Pad, padded[1])]);
-    for (_, f) in &templates[TOP].calls {
-        for l in &templates[*f].lines {
-            let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
-            sum.insert(l.id.0, start + l.id.1);
+    /// How many instructions of each series come before those of a function: names are counted through the program, but by themselves for
+    /// those with and without a layer. `padded` is the number of `pad` instructions for inputs without and with a layer.
+    fn before(templates: &Table<FunctionId, Template>, padded: [usize; 2]) -> HashMap<(FunctionId, Series), usize> {
+        let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
+        let mut sum = HashMap::from([(Series::Pad, padded[1])]);
+        for (_, f) in &templates[TOP].calls {
+            for l in &templates[*f].lines {
+                let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
+                sum.insert(l.id.0, start + l.id.1);
+            }
         }
+        before
     }
-    before
 }
 
-/// `l`, unless a level has this name.
-fn round(ir: &Divided) -> Name {
-    let free = |n: &String| ir.plan.levels.iter().all(|l| l.name.as_str() != n);
-    let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);
-    Name::new(&name.expect("there are more names than levels")).expect("letters and digits")
+impl Plan {
+    /// What stands for the layer in the names inside of a loop: `l`, unless a level has this name.
+    fn round(&self) -> Name {
+        let free = |n: &String| self.levels.iter().all(|l| l.name.as_str() != n);
+        let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);
+        Name::new(&name.expect("there are more names than levels")).expect("letters and digits")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::divided::local;
-    use crate::testing::{context, looped};
+    use crate::passes::testing::{context, looped};
+    use crate::plan::shape::local;
     use moonlet::{Attr, Op, Operand, Topology};
 
     fn line(id: (Series, usize)) -> Line {
@@ -288,7 +268,7 @@ mod tests {
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1))], vec![(0, g), (0, h)]));
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Product, 2)), line((Series::Pad, 1))], vec![]));
         let _: FunctionId = all.add(template(vec![line((Series::Product, 1)), line((Series::Pad, 1)), line((Series::Other, 1))], vec![]));
-        let b = before(&all, [3, 5]);
+        let b = Linker::before(&all, [3, 5]);
         assert_eq!((b[&(g, Series::Product)], b[&(h, Series::Product)], b[&(h, Series::Other)]), (0, 2, 0));
         // after the padding of the inputs: those without a layer, and those with one
         assert_eq!((b[&(TOP, Series::Pad)], b[&(g, Series::Pad)], b[&(h, Series::Pad)]), (3, 5, 6));
@@ -301,7 +281,7 @@ mod tests {
         let of = |level: &str| {
             let mut cx = context(1, 2, "");
             cx.topology = Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 2  nvswitch bw=900\n")).unwrap();
-            round(&looped(&cx, "f(x : {t:8}):\n  return silu(x)\n")).to_string()
+            looped(&cx, "f(x : {t:8}):\n  return silu(x)\n").plan.round().to_string()
         };
         assert_eq!((of("chip"), of("l")), ("l".to_string(), "l_2".to_string()));
     }

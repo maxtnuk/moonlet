@@ -1,9 +1,11 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Extent, Gathering, Returned, Run, Step, Why};
-use crate::passes::links::Stage;
-use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
+use super::{Body, Divided, Gathering, Repeat, Returned, Run, Step, Why};
+use crate::plan::links::Stage;
+use crate::plan::shape::Extent;
+use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::{Name, Op, Operand, Size, Type};
+use moonlet_utils::text::join;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
@@ -11,22 +13,15 @@ fn layers_from(first: usize, count: usize) -> String {
     if count == 1 { format!("layer {first}") } else { format!("layers {first} to {}", first + count - 1) }
 }
 
-fn digits(all: &[moonlet::Digit]) -> String {
-    all.iter().map(|d| d.to_string()).collect::<Vec<_>>().join("·")
-}
-
-/// The axes of a type that are divided, and over what.
-fn divisions(ty: &Type) -> Divisions {
-    ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), digits(&a.split))).collect()
+/// The axes of a type that are divided, by name, and over what.
+fn divisions(ty: &Type) -> BTreeMap<String, String> {
+    ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), join(&a.split, "·"))).collect()
 }
 
 /// `x[tok, hidden/chip]` says how an operand is read; here is the same as a table.
-fn read_as(x: &Operand) -> Divisions {
-    x.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), digits(&a.split))).collect()
+fn read_as(x: &Operand) -> BTreeMap<String, String> {
+    x.axes.iter().filter(|a| !a.split.is_empty()).map(|a| (a.name.to_string(), join(&a.split, "·"))).collect()
 }
-
-/// The axes that are divided, by name.
-type Divisions = BTreeMap<String, String>;
 
 impl Display for Divided {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
@@ -111,8 +106,8 @@ impl Part<'_> {
         }
         let said: Vec<String> = divisions(&ty).iter().map(|(a, d)| format!("{a} over {d}")).collect();
         writeln!(f, "input: the placement divides {}", if said.is_empty() { "none of its axes".to_string() } else { said.join(", ") })?;
-        match self.b.steps.iter().find_map(|s| self.ir.divided_entry(s, v)) {
-            Some(axis) => writeln!(f, "      each device loads the entries for its own layers of {axis}")?,
+        match self.ir.stack(v).filter(|a| self.ir.plan.divides_layers(*a)) {
+            Some(a) => writeln!(f, "      each device loads the entries for its own layers of {}", self.axis(a))?,
             None => self.place(v, f)?,
         }
         ty.axes.iter().try_for_each(|a| self.input_padding(v, a, f))
@@ -142,9 +137,9 @@ impl Part<'_> {
                 self.gather(*from, *makes, how, *asked, told, f)?;
                 *makes
             }
-            Step::Repeat { makes, .. } => {
-                self.repeat(s, f)?;
-                *makes
+            Step::Repeat(r) => {
+                self.repeat(r, f)?;
+                r.makes
             }
             Step::Compute { op, reads, makes, part_of } => {
                 self.compute(op, reads, makes, part_of.as_ref(), told, f)?;
@@ -181,8 +176,8 @@ impl Part<'_> {
         format!("{}{why}", steps.join(", then "))
     }
 
-    fn repeat(&self, s: &Step, f: &mut Formatter) -> fmt::Result {
-        let Step::Repeat { function, axis, layers, first, makes, loops, .. } = s else { return Ok(()) };
+    fn repeat(&self, r: &Repeat, f: &mut Formatter) -> fmt::Result {
+        let Repeat { function, axis, layers, first, makes, loops, .. } = r;
         let plan = &self.ir.plan;
         writeln!(f, "  {} : {}\n      {}, {layers} times over {}, from {}; every layer gives what it gets", self.name(*makes), self.ty(*makes), plan.functions[*function].name, self.axis(*axis), self.name(*first))?;
         if plan.divides_layers(*axis) {
@@ -208,7 +203,7 @@ impl Part<'_> {
         if let Some(p) = part_of {
             writeln!(f, "      {p} needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device")?;
         }
-        let from: Vec<(String, Divisions)> = reads.iter().zip(op.operands()).map(|(v, x)| (self.name(*v), read_as(x))).collect();
+        let from: Vec<_> = reads.iter().zip(op.operands()).map(|(v, x)| (self.name(*v), read_as(x))).collect();
         for (v, (n, now)) in reads.iter().zip(&from) {
             let had = divisions(&self.ty(*v));
             for (a, d) in now.iter().filter(|(a, _)| !had.contains_key(*a)) {
@@ -240,7 +235,7 @@ impl Part<'_> {
         };
         let steps: Vec<String> = order.iter().map(step).collect();
         let why = if steps.len() > 1 { " (the inner level first)" } else { "" };
-        writeln!(f, "      {gone} is summed away but divided, so each device has a part of the sum (+{}): all_reduce over {}{why}", digits(&plan.names(partial)), steps.join(", then "))?;
+        writeln!(f, "      {gone} is summed away but divided, so each device has a part of the sum (+{}): all_reduce over {}{why}", join(plan.names(partial), "·"), steps.join(", then "))?;
         let part = |l: &LevelId| self.ir.links.joint(*l).staged() && plan.digits.ids().any(|d| plan.digits[d].level == *l && !partial.contains(&d));
         for (l, _) in order.iter().filter(|(l, _)| part(l)) {
             writeln!(f, "      only a part of {} is added up. The IR has stages only for all of it, so this is one step over the links of the level", self.level(*l))?;
@@ -262,7 +257,7 @@ impl Part<'_> {
             }
             let kept: Vec<&Extent> = b.values[*value].shape.divided().filter(|x| !how.levels.iter().any(|(_, a)| *a == x.axis)).collect();
             for x in kept {
-                writeln!(f, "  {} is returned with {} divided over {}, as the placement says", self.name(*value), self.axis(x.axis), digits(&plan.names(&x.digits)))?;
+                writeln!(f, "  {} is returned with {} divided over {}, as the placement says", self.name(*value), self.axis(x.axis), join(plan.names(&x.digits), "·"))?;
             }
             for a in &how.trimmed {
                 writeln!(f, "  {} is padded in it, and the added cells do not belong to the result: trim", self.axis(*a))?;
@@ -274,7 +269,7 @@ impl Part<'_> {
 }
 
 /// Why the result has a piece of the axis `a` over `d`. `from` says how the operands are read.
-fn stays(from: &[(String, Divisions)], a: &str, d: &str) -> String {
+fn stays(from: &[(String, BTreeMap<String, String>)], a: &str, d: &str) -> String {
     if let Some((n, _)) = from.iter().find(|(_, x)| x.get(a).is_some_and(|y| y == d)) {
         return format!("{a} stays divided over {d}, as in {n}");
     }
@@ -286,7 +281,7 @@ fn stays(from: &[(String, Divisions)], a: &str, d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, divided};
+    use crate::passes::testing::{context, divided};
 
     #[test]
     fn one_layer_or_several() {
@@ -306,7 +301,7 @@ mod tests {
     /// The operand that has the axis is named, and only if there is none one that has another axis over the same devices.
     #[test]
     fn why_an_axis_is_divided() {
-        let of = |n: &str, a: &str| (n.to_string(), Divisions::from([(a.to_string(), "chip".to_string())]));
+        let of = |n: &str, a: &str| (n.to_string(), BTreeMap::from([(a.to_string(), "chip".to_string())]));
         let from = [of("x", "k"), of("y", "h")];
         assert_eq!(stays(&from, "h", "chip"), "h stays divided over chip, as in y");
         assert_eq!(stays(&from, "t", "chip"), "t is divided over chip, as k in x");

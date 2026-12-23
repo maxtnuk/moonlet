@@ -8,7 +8,7 @@
 //! | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
 //! | `lower` | divided IR | system IR | Writes the instructions, with their names, links and order. |
 //!
-//! There is no pass for reading the placement: [`crate::bind`] makes a [`crate::Plan`] of it, which is no program, and `divide` begins
+//! There is no pass for reading the placement: [`crate::Placement::bind`] makes a [`crate::Plan`] of it, which is no program, and `divide` begins
 //! with that. Padding is a part of `divide`, because an instruction can only be asked about pieces that have it already.
 //!
 //! # A small program in every step
@@ -111,23 +111,18 @@
 //!   chip: hd
 //! ```
 //!
-//! # What the passes share
+//! # How the modules fit together
 //!
-//! `divided` is the IR between them. `links` says what joins the devices, `groups` which devices compute a layer, `blame` which lines of
-//! the placement are the reason of a mistake, and `jobs` does independent work on several threads. `examples` tests the texts in these
-//! comments: a block that begins with `# <program> after <pass>` is in what the pass gives, and `…` stands for lines that are left out.
+//! Each pass is a module, and none uses another one. What they share is outside: [`crate::Divided`] is the IR between them, and
+//! [`crate::Plan`] says what the placement asks for. `testing` has the small programs of the unit tests. `examples` tests the texts in
+//! these comments: a block that begins with `# <program> after <pass>` is in what the pass gives, and `…` stands for lines that are left out.
 
-mod blame;
 pub(crate) mod conditions;
 pub(crate) mod divide;
-pub(crate) mod divided;
 #[cfg(test)]
 mod examples;
-mod groups;
-mod jobs;
-mod links;
 pub(crate) mod locate;
 pub(crate) mod loops;
 pub(crate) mod lower;
-mod memory;
-
+#[cfg(test)]
+pub(crate) mod testing;
