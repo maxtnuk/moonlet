@@ -80,14 +80,13 @@ impl Work<'_> {
         self.pieces.get(&v).unwrap_or(&self.body.values[v].shape)
     }
 
-    /// Only the last form of the result has its name. If a line changes the value that is returned, it is first `f.s`.
-    pub(super) fn name_result(&mut self) {
-        let id = self.body.returned;
+    /// Only the last form of a result has its name. If a line changes a value that is returned, it is first `f.s`.
+    pub(super) fn name_result(&mut self, id: ValueId) {
         let from = |v: ValueId| self.body.steps.iter().find_map(|s| s.copied(v));
         let first = std::iter::successors(Some(id), |v| from(*v)).last().filter(|v| *v != id);
         let Some(first) = first else { return };
         self.body.values[first].suffix = Name::new("s");
-        if self.body.gathered.is_empty() {
+        if self.body.made_whole(id).is_none() {
             self.body.values[id].suffix = None;
         }
     }

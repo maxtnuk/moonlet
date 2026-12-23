@@ -1,40 +1,62 @@
-//! The value that is returned: its name, and how it becomes whole.
+//! The values that are returned: their names, and how they become whole.
 
 use super::gather::gathering;
 use super::{Divider, Res, Work};
-use crate::passes::divided::{Shape, Step};
+use crate::passes::divided::{local, Gathering, Returned, Shape, Step};
 use crate::table::{AxisId, Id, ValueId};
-use moonlet::Name;
+use moonlet::{Name, ValueName};
 use moonlet_logical::flat::FlatFunction;
 use std::collections::HashMap;
 
+/// What a result has after its name if an input is called like it.
+pub(crate) const NEW: &str = "new";
+
 impl<'a> Divider<'a> {
-    /// Notes what makes the result whole. `repeated`: it is that of a layer, which the next one reads as it is.
+    /// Notes what makes each result whole. `repeated`: it is that of a layer, which the next one reads as it is. Gives what a device
+    /// has of the first one.
     pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Shape> {
         let f = w.function;
-        let [name] = &f.returns[..] else {
-            return self.fail(w.site, format!("not supported yet: {} returns {} values. The IR has one result", f.name, f.returns.len()), "");
-        };
-        let id = self.read(w, name)?;
-        w.body.returned = id;
-        let shape = w.body.values[id].shape.clone();
-        if repeated {
-            self.no_pieces(w, id, "the next layer reads")?;
-            return Ok(shape);
+        if f.returns.is_empty() || repeated && f.returns.len() > 1 {
+            return self.fail(w.site, format!("not supported yet: {} returns {} values", f.name, f.returns.len()), "a function that is repeated can return one, and that which is placed any number but none");
         }
-        let source = self.source(w, id);
-        if (shape.divided().next().is_some() || w.body.values[id].suffix.is_some()) && source.index() < f.inputs.len() {
+        let mut sources: Vec<(ValueId, &str)> = vec![];
+        let new = if repeated { HashMap::new() } else { new_names(f) };
+        for name in &f.returns {
+            let id = self.read(w, name)?;
+            let source = self.source(w, id);
+            if let Some((_, other)) = sources.iter().find(|(s, _)| *s == source) {
+                let what = if other == name { format!("{name} twice") } else { format!("{other} and {name}, which are one value") };
+                return self.fail(w.site, format!("{} returns {what}. A result is found by its name, so it can be there only once", f.name), "return it once");
+            }
+            sources.push((source, name));
+            if f.returns.len() > 1 && !is_input(f, name) && own_name(f, name).is_none() {
+                return self.fail(w.site, format!("{} returns several values, and result {} has no name in it", f.name, sources.len()), "write a line 'name = …' for it, and return the name: the file with the result is called so");
+            }
+            let how = if repeated { Gathering::default() } else { self.made_whole(w, id, source)? };
+            let name = new.get(name.as_str()).map_or_else(|| local(&w.body.values[id].name), |input| ValueName { suffix: vec![Name::new(NEW).expect("letters")], ..local(input) });
+            w.body.returned.push(Returned { value: id, how, name });
+        }
+        let first = w.body.returned[0].value;
+        if repeated {
+            self.no_pieces(w, first, "the next layer reads")?;
+        } else {
+            (0..w.body.returned.len()).for_each(|k| w.name_result(w.body.returned[k].value));
+        }
+        Ok(w.body.values[first].shape.clone())
+    }
+
+    /// How a returned value becomes whole. It is `source`, perhaps changed by a line of the placement.
+    fn made_whole(&mut self, w: &Work<'a>, id: ValueId, source: ValueId) -> Res<Gathering> {
+        let (f, value) = (w.function, &w.body.values[id]);
+        if (value.shape.divided().next().is_some() || value.suffix.is_some()) && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
             return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
-        let all: Vec<AxisId> = shape.axes.iter().map(|x| x.axis).collect();
-        let whole = shape.whole(&all);
-        w.body.gathered = match gathering(self.plan, self.links, &shape, &whole) {
-            Ok(how) => how,
-            Err(why) => return self.fail(w.site, why.to_string(), ""),
-        };
-        w.name_result();
-        Ok(shape)
+        let all: Vec<AxisId> = value.shape.axes.iter().map(|x| x.axis).collect();
+        match gathering(self.plan, self.links, &value.shape, &value.shape.whole(&all)) {
+            Ok(how) => Ok(how),
+            Err(why) => self.fail(w.site, why.to_string(), ""),
+        }
     }
 
     /// The value that this one is: layers can give back what they get, and a line of the placement can change a value.
@@ -47,7 +69,7 @@ impl<'a> Divider<'a> {
             _ => None,
         }) {
             let body = &self.bodies.iter().find(|(f, _)| f == function).expect("a repeat looks at its function first").1;
-            v = match body.returned.index() {
+            v = match body.passed_on().index() {
                 0 => *first,
                 k if k <= others.len() => others[k - 1].value(),
                 _ => return v,
@@ -57,27 +79,41 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// The result of the function that is placed has the name of the function, whatever the model calls it, so that it does
-/// not depend on the placement. The names of inputs come from outside, so they stay: an input that is returned keeps its
-/// own, and next to an input with the name of the function the result is `f_2`. Another value with that name takes the one
-/// that the result had.
+/// What the results of the function that is placed are to be called, with their names in the flat program. This does not depend on
+/// the placement. A single one has the name of the function, whatever the model calls it. If there are several, each has the name
+/// that a line of this function gives it. An input that is returned is not here: it keeps its name, which comes from outside.
+fn wishes(f: &FlatFunction) -> Vec<(&str, &str)> {
+    let made = f.returns.iter().filter(|r| !is_input(f, r));
+    made.map(|r| (r.as_str(), if f.returns.len() == 1 { &f.name } else { own_name(f, r).unwrap_or(r) })).collect()
+}
+
+fn is_input(f: &FlatFunction, name: &str) -> bool {
+    f.inputs.iter().any(|i| i.value.name == name)
+}
+
+/// Results that would have the name of an input, and that name: next to the input `kc`, the result is `kc.new`. Until it is whole, it
+/// has the name of the flat program.
+pub(crate) fn new_names(f: &FlatFunction) -> HashMap<&str, Name> {
+    wishes(f).into_iter().filter(|(_, wish)| is_input(f, wish)).filter_map(|(r, wish)| Some((r, Name::new(wish)?))).collect()
+}
+
+/// Values that have another name in the IR than in the flat program: the other [`wishes`], and what had such a name. That takes one
+/// that a result had.
 pub(crate) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
-    let input = |n: &str| f.inputs.iter().any(|i| i.value.name == n);
-    let [returned] = &f.returns[..] else { return HashMap::new() };
-    if input(returned) {
-        return HashMap::new();
-    }
-    let mut result = f.name.clone();
-    let mut k = 1;
-    while input(&result) {
-        k += 1;
-        result = format!("{}_{k}", f.name);
-    }
-    let other = f.steps.iter().flat_map(|s| &s.outputs).find(|v| v.name == result && v.name != *returned);
-    let mut names = HashMap::new();
-    names.extend(other.and_then(|v| Some((v.name.as_str(), Name::new(returned)?))));
-    names.extend(Name::new(&result).map(|n| (returned.as_str(), n)));
-    names
+    let results: Vec<(&str, &str)> = wishes(f).into_iter().filter(|(_, wish)| !is_input(f, wish)).collect();
+    let mut left = results.iter().map(|(r, _)| *r).filter(|r| !results.iter().any(|(_, wish)| wish == r));
+    let others = f.steps.iter().flat_map(|s| &s.outputs).map(|v| v.name.as_str()).filter(|v| results.iter().all(|(r, _)| r != v) && results.iter().any(|(_, wish)| wish == v));
+    let others: Vec<(&str, &str)> = others.filter_map(|v| Some((v, left.next()?))).collect();
+    let all = others.into_iter().chain(results.iter().copied());
+    all.filter(|(from, to)| from != to).filter_map(|(from, to)| Some((from, Name::new(to)?))).collect()
+}
+
+/// What the function itself calls a value at its end. A name that a later line gives to another value is no longer one.
+fn own_name<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a str> {
+    let all = || f.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)).flat_map(|(v, w)| w.0.iter().map(move |n| (v, n))).filter(|(_, n)| n.function == f.name);
+    let last = |name: &str| all().filter(|(_, n)| n.name == name).max_by_key(|(_, n)| n.pos.byte());
+    let is_last = |name: &str| last(name).is_some_and(|(v, _)| v.name == value);
+    all().filter(|(v, _)| v.name == value).map(|(_, n)| n.name.as_str()).find(|n| is_last(n))
 }
 
 #[cfg(test)]
@@ -87,14 +123,30 @@ mod tests {
     use test_case::test_case;
 
     #[test_case("y : {t}", "z = silu(y)\n  return z", &[("z", "f")]; "the result has the name of the function")]
-    #[test_case("f : {t}", "z = silu(f)\n  return z", &[("z", "f_2")]; "an input has that name")]
-    #[test_case("f : {t}, f_2 : {t}", "z = f + f_2\n  return z", &[("z", "f_3")]; "two inputs have it")]
+    #[test_case("f : {t}", "z = silu(f)\n  return z", &[]; "an input has that name")]
     #[test_case("y : {t}", "f = silu(y)\n  z = silu(f)\n  return z", &[("f", "z"), ("z", "f")]; "another value has it")]
     #[test_case("y : {t}", "z = silu(y)\n  return y", &[]; "an input is returned")]
+    #[test_case("y : {t}", "z = silu(y)\n  f = exp(z)\n  return f, y, z", &[]; "several have the names of the model")]
+    #[test_case("y : {t}", "z = silu(y)\n  z = exp(z)\n  return z, y", &[("z", "z_2"), ("z_2", "z")]; "the last of two lines with one name")]
+    #[test_case("y : {t}", "y = silu(y)\n  z = exp(y)\n  return z, y", &[]; "a name that an input has")]
+    #[test_case("y : {t}", "z = silu(y)\n  return exp(z), z", &[]; "one without a name")]
+    #[test_case("y : {t}", "z = silu(y)\n  a = z\n  z = exp(z)\n  return a, z", &[("z", "a"), ("z_2", "z")]; "a name that means something else later")]
+    #[test_case("y : {t}", "y = silu(y)\n  y_2 = exp(y)\n  return y, y_2", &[("y_2", "y_2_2"), ("y_2_2", "y_2")]; "a result has the name that another one had")]
     fn names(inputs: &str, body: &str, want: &[(&str, &str)]) {
+        assert_eq!(found(inputs, body, result_names), want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+    }
+
+    fn found(inputs: &str, body: &str, names: for<'a> fn(&'a FlatFunction) -> HashMap<&'a str, Name>) -> Vec<(String, String)> {
         let model = flat(&format!("dim t:8\nf({inputs}):\n  {body}\n"));
-        let mut all: Vec<(String, String)> = result_names(&model.functions[0]).into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let mut all: Vec<(String, String)> = names(&model.functions[0]).into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         all.sort();
-        assert_eq!(all, want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+        all
+    }
+
+    #[test_case("f : {t}", "z = silu(f)\n  return z", &[("z", "f")]; "the function is called like an input")]
+    #[test_case("y : {t}, k : {t}", "y = silu(y)\n  k = exp(k)\n  z = y * k\n  return z, k, y", &[("k_2", "k"), ("y_2", "y")]; "two of three results")]
+    #[test_case("y : {t}, k : {t}", "y = silu(y)\n  z = y * k\n  return z, k", &[]; "a value that is not returned, and an input that is")]
+    fn next_to_an_input(inputs: &str, body: &str, want: &[(&str, &str)]) {
+        assert_eq!(found(inputs, body, new_names), want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
     }
 }

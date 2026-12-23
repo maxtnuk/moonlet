@@ -16,6 +16,63 @@ const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\
 const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie bw=64\nedge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\n";
 const ALONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
 
+/// Attention with a cache: the one of the examples of the model language, for single tokens and for five.
+const DECODE: &str = include_str!("../../frontend/logical/examples/decode.logical.moonlet");
+
+/// Five tokens one by one, each reading the caches that the program before returned, are five tokens at once.
+#[test_case(ALONE, "  chip: kv\n"; "one device")]
+#[test_case(NODES, "  node,chip: kv\n"; "heads over four")]
+#[test_case(NODES, "  node: kv\n  chip: g\n"; "heads and groups")]
+fn a_cache_that_is_returned(topology: &str, lines: &str) {
+    const TOKENS: usize = 5;
+    let (kv, g, hd, ctx) = (8, 4, 4, 16);
+    let dir = folder(&this_test());
+    std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
+    let mut random = Random(7);
+    let mut some = |shape: &[usize]| Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| random.number()).collect());
+    let (q, k, v) = (some(&[TOKENS, kv, g, hd]), some(&[TOKENS, kv, hd]), some(&[TOKENS, kv, hd]));
+    let run = |tok: usize, first: usize, kc: &Tensor, vc: &Tensor| -> [Tensor; 3] {
+        let at = dir.join(format!("{tok}-{first}"));
+        let inputs = at.join("inputs");
+        std::fs::create_dir_all(&inputs).unwrap();
+        std::fs::write(at.join("m.logical.moonlet"), DECODE.replace("tok:2", &format!("tok:{tok}")).replace("hd},", "hd} f64,").replace("hd},\n", "hd} f64,\n")).unwrap();
+        std::fs::write(at.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse ../g.topo.moonlet\n\nplace attn on G:\n{lines}")).unwrap();
+        let text = compile(&at.join("p.place.moonlet"));
+        assert!(text.ends_with("  return y, kc.new, vc.new\n"), "{text}");
+        let part = |x: &Tensor| {
+            let row = x.data().len() / TOKENS;
+            Tensor::new([&[tok], &x.shape()[1..]].concat(), x.data()[first * row..(first + tok) * row].to_vec())
+        };
+        for (name, x) in [("q", &part(&q)), ("k", &part(&k)), ("v", &part(&v)), ("kc", kc), ("vc", vc)] {
+            npy::write(&inputs.join(format!("{name}.npy")), x, &Format::f64()).unwrap();
+        }
+        npy::write(&inputs.join("slot.npy"), &Tensor::new(vec![tok], (first..first + tok).map(|t| t as f64).collect()), &Format::standard("i32")).unwrap();
+        let out = at.join("out");
+        let o = Command::new(MOONLET).args(["run", s(&split(&at, &text)), "--inputs", s(&inputs), "--results", s(&out)]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let read = |name: &str, shape: &[usize]| npy::read(&out.join(format!("{name}.npy")), shape, &Format::f64()).unwrap();
+        [read("y", &[tok, kv, g, hd]), read("kc.new", &[ctx, kv, hd]), read("vc.new", &[ctx, kv, hd])]
+    };
+    let empty = Tensor::new(vec![ctx, kv, hd], vec![0.0; ctx * kv * hd]);
+    let [whole, all_k, all_v] = run(TOKENS, 0, &empty, &empty);
+    let (mut kc, mut vc, mut y) = (empty.clone(), empty, vec![]);
+    for t in 0..TOKENS {
+        let one;
+        [one, kc, vc] = run(1, t, &kc, &vc);
+        y.extend_from_slice(one.data());
+    }
+    assert!(kc.same_bits(&all_k) && vc.same_bits(&all_v));
+    let far = y.iter().zip(whole.data()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    assert!(far < 1e-14, "{far}");
+    // the same without any code of the compiler
+    for (n, found) in whole.data().iter().enumerate() {
+        let (d, b, h, t) = (n % hd, n / hd % g, n / hd / g % kv, n / hd / g / kv);
+        let key = |s: usize| (0..hd).map(|d| q.data()[(((t * kv) + h) * g + b) * hd + d] * k.data()[(s * kv + h) * hd + d]).sum::<f64>().exp();
+        let want = (0..=t).map(|s| key(s) * v.data()[(s * kv + h) * hd + d]).sum::<f64>() / (0..=t).map(key).sum::<f64>();
+        assert!((found - want).abs() < 1e-13, "{found} {want}");
+    }
+}
+
 fn compile(place: &Path) -> String {
     compile_with(&[], place)
 }

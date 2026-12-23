@@ -60,7 +60,8 @@ f(x : {t:8, h:4}, doc : {t} i32):
 f(x : {t:8, h:4}):
   y = silu(x)
   return y, x + y
-# ^ not supported yet: f returns 2 values. The IR has one result
+# ^ f returns several values, and result 2 has no name in it
+# help: write a line 'name = …' for it, and return the name: the file with the result is called so
 
 --- an input is returned
   chip: h

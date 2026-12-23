@@ -1,6 +1,6 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Gathering, Run, Step, Why};
+use super::{Body, Divided, Gathering, Returned, Run, Step, Why};
 use crate::passes::links::Stage;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::{Name, Op, Operand, Size, Type};
@@ -248,21 +248,24 @@ impl Part<'_> {
         Ok(())
     }
 
-    /// What is sent besides the results of layers, and how the result becomes whole.
+    /// What is sent besides the results of layers, and how the results become whole.
     fn end(&self, told: &mut Told, f: &mut Formatter) -> fmt::Result {
         let (b, plan) = (self.b, &self.ir.plan);
         for s in b.sends.iter().filter(|s| s.layer.is_none()) {
             writeln!(f, "  {} is on {}, and {} reads it too: send", self.name(s.value), plan.group_name(s.from), plan.group_name(s.to))?;
         }
         told.levels.extend(b.sends.iter().map(|s| plan.crosses(s.from, s.to)));
-        told.levels.extend(b.gathered.levels.iter().map(|(l, _)| *l));
-        if !b.gathered.levels.is_empty() {
-            writeln!(f, "  {} is returned, so it has to be whole: all_gather of {}", self.name(b.returned), self.levels(&b.gathered))?;
+        for Returned { value, how, .. } in &b.returned {
+            told.levels.extend(how.levels.iter().map(|(l, _)| *l));
+            if !how.levels.is_empty() {
+                writeln!(f, "  {} is returned, so it has to be whole: all_gather of {}", self.name(*value), self.levels(how))?;
+            }
+            for a in &how.trimmed {
+                writeln!(f, "  {} is padded in it, and the added cells do not belong to the result: trim", self.axis(*a))?;
+            }
         }
-        for a in &b.gathered.trimmed {
-            writeln!(f, "  {} is padded in it, and the added cells do not belong to the result: trim", self.axis(*a))?;
-        }
-        writeln!(f, "  return {}", self.name(b.returned))
+        let names: Vec<String> = b.returned.iter().map(|r| r.name.to_string()).collect();
+        writeln!(f, "  return {}", names.join(", "))
     }
 }
 

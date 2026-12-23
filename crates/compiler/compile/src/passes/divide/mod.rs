@@ -33,7 +33,7 @@
 //! - Which operands need padding first (`padding`), and which have to be gathered (`gather`).
 //! - What happens where a line of the placement changes a value (`change`).
 //! - What is true of every layer of a repeat (`layers`).
-//! - How the returned value becomes whole, and its name (`result`).
+//! - How the returned values become whole, and their names (`result`).
 //! - The reason that is told if something is not possible (`refuse`).
 //!
 //! # What is not decided here
@@ -54,14 +54,14 @@ mod step;
 use crate::mistake::Mistake;
 use crate::pass::{Context, Outcome};
 use crate::passes::blame::lines;
-use crate::passes::divided::{Body, Divided, Extent, Gathering, Place, Shape, Value, TOP};
+use crate::passes::divided::{Body, Divided, Extent, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
 use crate::placement::plan::{AxisInfo, Division, Plan, ValueInfo};
 use crate::table::{AxisId, FunctionId, Table, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
-pub(crate) use result::result_names;
+pub(crate) use result::{new_names, result_names, NEW};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// See [`Divided`].
@@ -164,7 +164,7 @@ struct Work<'a> {
 
 impl<'a> Work<'a> {
     fn new(function: &'a FlatFunction, renamed: HashMap<&'a str, Name>) -> Work<'a> {
-        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::FIRST, gathered: Gathering::default(), sends: vec![] };
+        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: vec![], sends: vec![] };
         Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![], wholes: vec![], changes: BTreeMap::new(), pieces: HashMap::new() }
     }
 
@@ -187,7 +187,7 @@ impl<'a> Divider<'a> {
         Reported
     }
 
-    /// Looks at a function, and gives what a device has of its result. `given` is what it has of the inputs, if the function
+    /// Looks at a function, and gives what a device has of its first result: a repeated function has no other. `given` is what it has of the inputs, if the function
     /// is repeated.
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
         let info = &self.plan.functions[id];

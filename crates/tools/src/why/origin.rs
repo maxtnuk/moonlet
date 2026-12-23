@@ -63,7 +63,7 @@ impl<'a> Origin<'a> {
         let levels = self.plan.levels();
         for (input, ty) in self.plan.inputs(function)? {
             let own = lines.iter().map(|l| &l.placed.instr).filter(|i| matches!(i.op.kind(), Kind::Load { .. } | Kind::Compute));
-            let own: Vec<&Value> = own.flat_map(|i| i.outs()).filter(|o| o.name.base.as_str() == input).collect();
+            let own: Vec<&Value> = own.flat_map(|i| i.outs()).filter(|o| Plan::base(&o.name) == *input).collect();
             for a in &ty.axes {
                 // the rounds of a loop are digits too
                 let device = |d: &&Digit| levels.iter().any(|(l, _)| **l == d.level);
@@ -140,11 +140,12 @@ impl Asked<'_> {
                 add(&mut other, format!("no line: the rules do not say where {} has it from", self.line(*k)));
                 continue;
             };
-            if let Some(at) = o.plan.changed_by(v.base.as_str(), axis, &split) {
+            let name = Plan::base(v);
+            if let Some(at) = o.plan.changed_by(&name, axis, &split) {
                 lines.insert(at.byte(), at);
                 continue;
             }
-            match o.plan.divided_by(v.base.as_str(), axis) {
+            match o.plan.divided_by(&name, axis) {
                 // two positions are always equal, so it has to be the byte
                 Some((ds, at)) if ds == split => _ = lines.insert(at.byte(), at),
                 there @ Some(_) => add(&mut other, format!("no line: {}", o.other(&v.to_string(), axis, &split, there))),

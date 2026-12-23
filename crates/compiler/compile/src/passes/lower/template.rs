@@ -41,7 +41,8 @@ pub(super) struct Template {
     pub(super) lines: Vec<Line>,
     /// Repeated functions, and the number of lines before each.
     pub(super) calls: Vec<(usize, FunctionId)>,
-    pub(super) returned: Source,
+    /// In the order of the model.
+    pub(super) returned: Vec<Source>,
     /// The group of devices for each line. Only of the function that is placed.
     pub(super) groups: Vec<Option<usize>>,
     /// Where every value comes from, for those that call this function.
@@ -76,6 +77,13 @@ struct Draft<'a> {
     /// The line that has the newest form of each value: first the partial sum, then the whole one.
     from: HashMap<ValueId, Source>,
     counts: HashMap<Series, usize>,
+}
+
+impl Template {
+    /// What a repeated function gives to the next layer.
+    pub(super) fn passed_on(&self) -> Source {
+        self.returned[0]
+    }
 }
 
 /// An instruction with one operand, before it is known what can execute it.
@@ -171,7 +179,7 @@ impl<'a> Draft<'a> {
 
     /// Whether a value is gathered or trimmed later, so that its name is still needed.
     fn gathered(&self, v: ValueId) -> bool {
-        v == self.body.returned && !self.body.gathered.is_empty()
+        self.body.made_whole(v).is_some()
     }
 
     /// Adds up a partial sum: `y.p`, then `y.p1` between the stages of a level, then `y.c1` between levels, and at last `y`.
@@ -204,15 +212,18 @@ impl<'a> Draft<'a> {
         Ok(())
     }
 
-    /// Ends the template. The value that is returned has to be whole: it is gathered, and loses its padding.
+    /// Ends the template. The values that are returned have to be whole: they are gathered, and lose their padding.
     fn whole(mut self) -> Result<Template, LowerError> {
-        // whoever reads the returned value too does not wait until it is whole
+        // whoever reads a returned value too does not wait until it is whole
         let from = self.from.clone();
         let b = self.body;
-        let value = &b.values[b.returned];
-        self.gather(b.returned, value.shape.clone(), &b.gathered, local(&value.name), &|k| format!("t{k}"))?;
-        self.groups.resize(self.lines.len(), value.place.group);
-        Ok(Template { lines: self.lines, calls: self.calls, returned: self.from[&b.returned], groups: self.groups, from })
+        for r in &b.returned {
+            let value = &b.values[r.value];
+            self.gather(r.value, value.shape.clone(), &r.how, r.name.clone(), &|k| format!("t{k}"))?;
+            self.groups.resize(self.lines.len(), value.place.group);
+        }
+        let returned = b.returned.iter().map(|r| self.from[&r.value]).collect();
+        Ok(Template { lines: self.lines, calls: self.calls, returned, groups: self.groups, from })
     }
 
     /// Joins the pieces of `v`, of which a device has `shape`, and removes its padding. The last line makes `result`; those before it have

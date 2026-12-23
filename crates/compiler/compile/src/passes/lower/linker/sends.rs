@@ -37,7 +37,7 @@ impl<'a> Linker<'a> {
             Source::Input(v) => plan.shape_type(&self.ir.bodies[TOP].values[v].shape),
             Source::Line(l, k) => self.templates[TOP].lines[l].makes[k].1.clone(),
             Source::Last(f) => {
-                let Source::Line(l, k) = self.templates[f].returned else { unreachable!("divide stops at layers that compute nothing") };
+                let Source::Line(l, k) = self.templates[f].passed_on() else { unreachable!("divide stops at layers that compute nothing") };
                 self.templates[f].lines[l].makes[k].1.clone()
             }
         };

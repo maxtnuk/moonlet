@@ -1,6 +1,6 @@
 //! Fits a placement to a program and a topology.
 
-use crate::passes::divide::result_names;
+use crate::passes::divide::{new_names, result_names, NEW};
 use crate::placement::plan::{AxisInfo, Change, DigitInfo, Division, FunctionInfo, Layers, LevelInfo, Plan, ValueInfo};
 use crate::placement::{InputAxis, LevelRef, LineKind, Placement, Target, ValueRef, What};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
@@ -521,6 +521,9 @@ impl<'a> Binder<'a> {
             for (f, value) in found {
                 let renamed = if f == FunctionId::FIRST { result_names(self.reached[0]).remove(value.name.as_str()) } else { None };
                 names.push(renamed.map_or(value.name.clone(), |n| n.to_string()));
+                if f == FunctionId::FIRST {
+                    names.extend(new_names(self.reached[0]).get(value.name.as_str()).map(|n| format!("{n}.{NEW}")));
+                }
                 if self.plan.functions[f].changes.insert(value.name.clone(), k).is_some() {
                     return self.fail(pos, format!("{v} is changed twice"), "one line says all that becomes of a value");
                 }

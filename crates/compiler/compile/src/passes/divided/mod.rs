@@ -36,11 +36,19 @@ pub(crate) struct Body {
     pub(crate) steps: Vec<Step>,
     /// The step of the model that each step comes from, by its number in the function. See [`Divided::origin`].
     pub(crate) origins: Vec<usize>,
-    pub(crate) returned: ValueId,
-    /// How the returned value becomes whole at the end.
-    pub(crate) gathered: Gathering,
+    /// In the order of the model. A repeated function has one.
+    pub(crate) returned: Vec<Returned>,
     /// What one group of devices gives to another one. Only in the function that is placed.
     pub(crate) sends: Vec<Send>,
+}
+
+/// A returned value, and how it becomes whole at the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Returned {
+    pub(crate) value: ValueId,
+    pub(crate) how: Gathering,
+    /// What its last form is called.
+    pub(crate) name: ValueName,
 }
 
 /// How every device gets all of an axis that it has a piece of.
@@ -124,6 +132,16 @@ pub(crate) struct Extent {
 }
 
 impl Body {
+    /// What a repeated function gives to the next layer.
+    pub(crate) fn passed_on(&self) -> ValueId {
+        self.returned[0].value
+    }
+
+    /// How a value becomes whole at the end, if it is returned and is not whole before that.
+    pub(crate) fn made_whole(&self, v: ValueId) -> Option<&Gathering> {
+        self.returned.iter().find(|r| r.value == v).map(|r| &r.how).filter(|how| !how.is_empty())
+    }
+
     /// Which of the first `inputs` values are read, by their number, in the order in which that happens.
     pub(crate) fn uses(&self, inputs: usize) -> Vec<usize> {
         let mut all: Vec<usize> = vec![];
@@ -132,7 +150,7 @@ impl Body {
             Step::Compute { reads, .. } => reads.clone(),
             Step::Repeat { .. } => vec![],
         });
-        for v in read.chain([self.returned]).map(|v| v.index()) {
+        for v in read.chain(self.returned.iter().map(|r| r.value)).map(|v| v.index()) {
             if v < inputs && !all.contains(&v) {
                 all.push(v);
             }

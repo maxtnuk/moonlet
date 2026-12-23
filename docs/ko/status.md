@@ -7,7 +7,7 @@
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
 - **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), 반복 ([1.7](../../SPEC.md#17-loops-provisional)), 장치의 메모리 ([3.10](../../SPEC.md#310-memory-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다. KV 캐시에 새 칸을 쓸 수는 있다 (`update`). 하지만 프로그램 하나는 값 하나만 돌려주므로, 결과와 새 캐시마다 프로그램이 하나씩 든다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. mixture-of-experts 의 갈래 고르기는 없다. KV 캐시에 새 칸을 쓰고 (`update`) 결과와 함께 돌려줄 수 있다. 캐시는 파일로 나가고 파일로 들어온다.
 - **학습은 안 된다.** 모델에도 IR 에도 역전파, gradient, loss, optimizer 가 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
@@ -17,7 +17,7 @@
 - **프로그램 중간에서는 정해진 규칙으로 모으고**, 바이트와 함께 알려 준다 ([더 보기](../../crates/compiler/compile/README.md#gathering-in-the-middle)). 배치에 값마다 적을 수도 있다: 모으기는 `k → whole`, 한 단계만이면 `k → chip: whole`, 다시 나누기는 `a → chip: h`. `all_to_all` 은 없다: 장치마다 먼저 값 전체를 받는다.
 - **한 level 의 묶음은 모두 장치 수가 같아야 한다.**
 - **고리를 어떻게 도는지는 말하지 않는다.** level 은 스위치로 이어지거나, 줄 끝에 `ring` · `line` · `full` 을 적으면 옆끼리만 또는 모두 서로 이어진다 ([SPEC 1.2](../../SPEC.md#12-the-system-file)). 격자는 방향마다 level 하나다. 묶음을 같은 크기로 잇는 더 빠른 연결이 있으면 먼저 단계로 쓴다. 프로그램은 어느 장치가 함께하는지만 말하고, 어떤 차례로 넘기는지는 돌리는 쪽의 일이다. 이 셋이 아닌 연결 (비틀린 원환 등) 은 level 의 연결을 대신하는 `edge` 줄로 적을 수 있지만, 이름이 달라야 한다. 그러면 장치가 통신해야 하는 곳에서 `moonlet compile` 이 멈춘다.
-- **컴파일할 수 있는 것보다 많이 읽는다.** 값을 여럿 돌려주는 모델은 쓰고 검사할 수 있지만 `moonlet compile` 은 거기서 멈추고, 그렇다고 말한다.
+- **돌려주는 값은 모은다.** 나뉜 캐시도 프로그램이 끝날 때마다 하나로 모으고, 다음 프로그램이 다시 나눈다.
 - [Llama 3 8B 예](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet) 는 크기를 작게 줄인 것이고, `ffn` 을 chip 둘에 나누면 어김 없는 명령 1367 개로, `--loops` 로는 66 개로 컴파일된다. 이것을 돌리는 시험은 없다.
 - **상한만 있는 축** (`dim tok: ..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) 은 `moonlet run` 과 `build` 에서 된다. `compare` 와 `time` 에서는 아직 안 된다. 가중치나 층의 축이 될 수 없고, 쪼개기 · 합치기 · 반으로 자르기 · 한 칸 읽기도 안 된다. 그 축이 나뉘어 있으면 그것을 따라 하는 `rmsnorm` 은 부분으로 하지 않고 축을 모아서 한다.
 - **층은 하나씩 적는다.** `--loops` 를 주면 반복으로 적지만, 나누거나 세는 도구는 먼저 다시 펼친다 ([더 보기](../../crates/compiler/compile/README.md#loops)).

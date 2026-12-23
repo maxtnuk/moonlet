@@ -76,13 +76,14 @@ rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divid
   silu x{*} → {*}
 ```
 
-### The name of the result
+### The names of the results
 
-The value that is returned has the name of the function, here `mlp`, whatever the model calls it and however it is divided. So results of two placements can be compared, and `moonlet run` writes a file of the same name.
+A single value that is returned has the name of the function, here `mlp`, whatever the model calls it and however it is divided. So results of two placements can be compared, and `moonlet run` writes a file of the same name.
 
+- If the function returns several values, `return y, k`, each has the name that a line of this function gives it. If a later line gives the name to something else, it does not count. So `return x + y, k` is refused: write `z = x + y` first.
 - In layers, only the last one gives this name. The others give `<function of the layer>@0`, `@1` and so on.
-- If another value of the model has the name of the function, it takes the one that the result had.
-- The names of inputs come from outside, so they stay. If an input has the name of the function, the result is `mlp_2`. If an input is returned, also through layers that give back what they get, the result has its name. Such an input cannot be divided: the whole value would need a second name.
+- If another value of the model has the name of a result, it takes one that a result had.
+- The names of inputs come from outside, so they stay. A result with the name of an input has `.new` after it: next to an input `kc`, `return y, kc` gives `kc.new`, and next to an input with the name of the function a single result is `mlp.new`. If an input is returned, also through layers that give back what they get, the result has its name. Such an input cannot be divided: the whole value would need a second name.
 
 ### How communication is chosen
 
@@ -90,7 +91,7 @@ The placement divides the inputs, and [single values](#dividing-a-value-again) i
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.
-- The returned value has to be whole: `all_gather`, at the end.
+- Returned values have to be whole: `all_gather`, at the end.
 - `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`, with the same `eps`). An instruction that you define can have such parts too, with the `parts` of `ForTools`.
 - If an instruction cannot read the pieces that the devices have, they are [gathered](#gathering-in-the-middle) directly before it.
 
