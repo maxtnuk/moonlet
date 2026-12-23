@@ -5,25 +5,39 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 
-/// A finite number that is not negative. So every number equals itself, and it has one text: the shortest one that is read as the
-/// same `f64`, with or without an exponent, and without if both are equally long.
+/// A finite number. So every number equals itself, and it has one text: the shortest one that is read as the same `f64`, with or
+/// without an exponent, and without if both are equally long.
 ///
 /// ```
 /// use moonlet::Decimal;
 ///
-/// for (text, printed) in [("1e-5", "1e-5"), ("0.00001", "1e-5"), ("1E-05", "1e-5"), ("0.010", "0.01"), ("0.5", "0.5"), ("0", "0")] {
+/// for (text, printed) in [("1e-5", "1e-5"), ("0.00001", "1e-5"), ("1E-05", "1e-5"), ("0.010", "0.01"), ("0.5", "0.5"), ("-0.50", "-0.5"), ("-0", "0")] {
 ///     assert_eq!(text.parse::<Decimal>().unwrap().to_string(), printed);
 /// }
-/// assert!("-1".parse::<Decimal>().is_err() && "nan".parse::<Decimal>().is_err() && "1e400".parse::<Decimal>().is_err());
+/// assert!("+1".parse::<Decimal>().is_err() && "nan".parse::<Decimal>().is_err() && "1e400".parse::<Decimal>().is_err());
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Decimal(f64);
 
 impl Decimal {
-    /// `None` if `n` is negative or not finite.
+    /// `None` if `n` is not finite.
     pub const fn new(n: f64) -> Option<Decimal> {
         // −0 becomes 0
-        if n.is_finite() && n >= 0.0 { Some(Decimal(n.abs())) } else { None }
+        if n.is_finite() { Some(Decimal(if n == 0.0 { 0.0 } else { n })) } else { None }
+    }
+
+    /// Whether an attribute with this name can be this number: `eps` cannot be negative.
+    pub fn fits(self, key: &str) -> bool {
+        key != "eps" || self.0 >= 0.0
+    }
+
+    /// Reads the number of an attribute. `eps` cannot be negative, and is written without a sign.
+    pub fn read(key: &str, text: &str) -> Result<Decimal, DecimalError> {
+        if key != "eps" {
+            return text.parse();
+        }
+        let least = |e| if let DecimalError::Not { text } = e { DecimalError::Negative { text } } else { e };
+        if text.starts_with('-') { Err(least(DecimalError::Not { text: shown(text) })) } else { text.parse().map_err(least) }
     }
 
     pub fn get(self) -> f64 {
@@ -46,13 +60,13 @@ impl fmt::Display for Decimal {
     }
 }
 
-/// Digits, `.` and more digits, and an exponent. The last two can be left out.
+/// A `-`, digits, `.` and more digits, and an exponent. Only the digits have to be there.
 impl FromStr for Decimal {
     type Err = DecimalError;
     fn from_str(s: &str) -> Result<Decimal, DecimalError> {
         let (number, exponent) = s.split_once(['e', 'E']).map_or((s, None), |(n, e)| (n, Some(e)));
         let (whole, part) = number.split_once('.').map_or((number, None), |(w, p)| (w, Some(p)));
-        let good = digits(whole) && part.is_none_or(digits) && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
+        let good = digits(whole.strip_prefix('-').unwrap_or(whole)) && part.is_none_or(digits) && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
         let n = s.parse::<f64>().ok().filter(|_| good).ok_or_else(|| DecimalError::Not { text: shown(s) })?;
         if n == 0.0 && number.bytes().any(|b| matches!(b, b'1'..=b'9')) {
             return Err(DecimalError::TooSmall { text: shown(s) });
@@ -76,18 +90,39 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    #[test_case("", "at least 0"; "nothing")]
-    #[test_case("+1", "at least 0"; "a sign")]
-    #[test_case("-0", "at least 0"; "minus zero")]
-    #[test_case(".5", "at least 0"; "no digit before the point")]
-    #[test_case("5.", "at least 0"; "no digit after the point")]
-    #[test_case("1e", "at least 0"; "no digit in the exponent")]
-    #[test_case("infinity", "at least 0"; "a word that f64 can read")]
+    #[test_case("", "expected a number"; "nothing")]
+    #[test_case("+1", "expected a number"; "a plus")]
+    #[test_case("--1", "expected a number"; "two signs")]
+    #[test_case("-", "expected a number"; "only a sign")]
+    #[test_case(".5", "expected a number"; "no digit before the point")]
+    #[test_case("5.", "expected a number"; "no digit after the point")]
+    #[test_case("1e", "expected a number"; "no digit in the exponent")]
+    #[test_case("infinity", "expected a number"; "a word that f64 can read")]
+    #[test_case("-1e400", "too large"; "too far below 0")]
     #[test_case("1e400", "too large"; "too large")]
     #[test_case("1e-400", "too small"; "too small")]
     fn refused(text: &str, why: &str) {
         let e = text.parse::<Decimal>().unwrap_err().to_string();
         assert!(e.contains(why), "{e}");
+    }
+
+    #[test_case("eps", "-1" => true; "a negative eps")]
+    #[test_case("eps", "-0" => true; "a sign before zero")]
+    #[test_case("eps", "x" => true; "no number")]
+    #[test_case("eps", "0" => false; "zero")]
+    #[test_case("by", "-1" => false; "another attribute")]
+    fn at_least_0(key: &str, text: &str) -> bool {
+        Decimal::read(key, text).is_err_and(|e| e.to_string().contains("at least 0"))
+    }
+
+    /// Also if the instruction is not read from a text.
+    #[test_case("rmsnorm x[h] over=h eps=1", 1 => false; "eps")]
+    #[test_case("scale x[h] by=1", 0 => true; "by")]
+    fn below_0_in_an_instruction(line: &str, at: usize) -> bool {
+        let op: crate::Op = line.parse().unwrap();
+        let mut attrs = op.attrs().to_vec();
+        attrs[at] = crate::Attr::Decimal(Decimal::new(-1.0).unwrap());
+        crate::Op::of(op.def().clone(), op.operands().to_vec(), attrs).is_ok()
     }
 
     #[test]

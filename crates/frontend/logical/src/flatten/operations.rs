@@ -83,7 +83,7 @@ impl<'a> Checker<'a> {
                     return Err(self.fail(sc, n.name.pos, format!("{} has to be a whole number that is at least 0, such as 2, not {v}", n.name)));
                 }
                 (Some(AttrKind::Decimal), NamedValue::Axis(a)) => {
-                    return Err(self.fail(sc, a.pos, format!("{} has to be a number that is at least 0, such as 1e-5, not {a}", n.name)));
+                    return Err(self.fail(sc, a.pos, format!("{} has to be a number{}, such as 1e-5, not {a}", n.name, if n.name.as_str() == "eps" { " that is at least 0" } else { "" })));
                 }
                 _ => return Err(self.fail(sc, n.name.pos, format!("{name} does not take {n}. It is called as {}", ops::usage(def)))),
             };

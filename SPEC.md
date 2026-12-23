@@ -41,7 +41,8 @@ The core instructions:
 |---|---|
 | leaf | `load X ← ext` |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
-| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `silu A[…]` |
+| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `silu A[…]` |
+| leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
@@ -54,7 +55,7 @@ The core instructions:
 
 Only compute instructions write operands with brackets. `load`, `pad`, `trim` and communication write just the name of the value.
 
-**Decimals.** `eps=` is a finite number that is not negative, an `f64`. It is always written; without it, the line is an error that says what to add. There is one canonical text: the shortest one that is read as the same `f64`, with an exponent (`1e-5`) or without (`0.5`), and without if both are equally long (`0.01`). Other forms, such as `0.00001`, `1E-5` and `1e-05`, can be read and are printed in the canonical one. A number that is too large for an `f64`, or so small that it would be read as 0, is an error.
+**Decimals.** `eps=` and `by=` are finite numbers, each an `f64`. They are always written; without one, the line is an error that says what to add. `by=` can be negative (`by=-0.5`), and `eps=` cannot. Zero has no sign. There is one canonical text: the shortest one that is read as the same `f64`, with an exponent (`1e-5`) or without (`0.5`), and without if both are equally long (`0.01`). Other forms, such as `0.00001`, `1E-5` and `1e-05`, can be read and are printed in the canonical one. A number that is too large for an `f64`, or so small that it would be read as 0, is an error.
 
 **Outside the core form.** The following can be read and printed, but this document defines no state rules for them, and the verifier only notes them:
 
@@ -359,6 +360,10 @@ The input state is the split written in the brackets, i.e. after cutting. An axi
 op matmul a{*, contract...}, b{*, contract...} → {*} sum contract, linear a, linear b
 op mul a{*}, b{*} → {*} linear a, linear b
 op add a{*}, b{*} → {*} linear (a, b)
+op sub a{*}, b{*} → {*} linear (a, b)
+op div a{*}, b{*} → {*} linear a
+op scale x{*} by=decimal → {*} linear x
+op offset x{*} by=decimal → {*}
 op silu x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
@@ -402,7 +407,8 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | Instruction | A cell of the result |
 |---|---|
 | matmul | the sum of a · b over the contract axes |
-| mul, add | a · b, a + b |
+| mul, add, sub, div | a · b, a + b, a − b, a / b |
+| scale by=c, offset by=c | x · c, x + c |
 | silu | x / (1 + exp(−x)) |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
@@ -417,6 +423,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
 - **Element types.** Everything is computed in `f64`, and each result is then rounded once to its element type, to the nearest number that the type has; of two that are equally near, the one whose last digit is even. What is too large becomes infinite. A whole-number type is not rounded to: a result with a fraction, or outside of its range, stops the run. `moonlet run` holds every number as an `f64`, so an `i64` of 2⁵³ or more stops it too.
+- **Numbers on a line.** There is one form for each: x / 2 is `scale` with `by=0.5`, and x − 1 is `offset` with `by=-1`. So x / 3 is x times the `f64` that is nearest to 1/3, which can differ from the quotient in the last digit of an `f64`. A division by 0 gives an infinity or NaN and does not stop the run.
 - **An id** must be an integer and the number of an actual row, not of a padded one. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
 
@@ -662,7 +669,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 22 programs without mistakes; they cover all 22 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 23 programs without mistakes; they cover all 26 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

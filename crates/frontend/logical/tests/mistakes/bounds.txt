@@ -33,7 +33,6 @@ net(x : {tok, hidden}):
 --- a bound of 0
 dim t: ..0
 #        ^ a size has to be at least 1
-#        help: a number cannot stand here, because there are no constants yet
 net(x : {t, hidden}):
   return x
 

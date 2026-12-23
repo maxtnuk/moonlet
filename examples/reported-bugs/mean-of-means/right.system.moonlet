@@ -2,8 +2,6 @@ topology
   level chip device
   level node = chip × 2  nvswitch bw=900
 
-op div x{*}, d{} → {*}
-
 program
   chip:ld1: load nll ← ext → nll : {tok:6/chip} f64
   chip:ld2: load valid ← ext → valid : {tok:6/chip} f64

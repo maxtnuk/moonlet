@@ -44,7 +44,8 @@ The names of the values come from the text around them, so they stay when you ad
 | Text | Meaning |
 |---|---|
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
-| `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
+| `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
+| `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](#numbers). |
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)` and `silu(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
@@ -55,9 +56,18 @@ The names of the values come from the text around them, so they stay when you ad
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
 | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
 
-`*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` last.
+`*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` and `-` last.
 
 An axis has one size in the whole file. It can be left out, in a file without `dim` lines, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places, and stops without it. If a value needs the same axis twice, as in attention, rename one of them.
+
+### Numbers
+
+A number is one that is written (`2`, `0.5`, `1e-5`), the size of an axis (`size(hd)`), `sqrt(…)` of a number, or what `*`, `/`, `+` and `-` make of two of them. It stands next to a value and one of these four signs.
+
+- **It is computed when the file is read**, as an `f64`. The flat program has only the result: `x / sqrt(size(hd))` with `hd:4` is `x ⊙ 0.5`. So `x / 3` is `x` times the `f64` that is nearest to 1/3.
+- **`size(hd)` is the whole size**, also if `hd` is divided over devices. An axis whose size is [known only when the program starts](#sizes-that-differ-from-run-to-run) has none.
+- **A function of the file** that is called `size` or `sqrt` comes first.
+- **Whole numbers** cannot be divided, or have a factor such as `0.5`. Convert them first.
 
 ### Element types
 
@@ -166,7 +176,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 ## What it cannot do
 
-- **Constants, subtraction and division.** The only number in a formula is the `eps` of `rmsnorm`, so a factor such as `1/sqrt(hd)` in attention cannot be written.
+- **A number divided by a value**, as in `1 / x`, and tables of numbers. A table that a formula reads, such as cosines, has to be an input.
 - **Training.** There are no gradients, losses or optimizers.
 - **Convolution**, pooling, and anything else where neighbours along an axis matter.
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.

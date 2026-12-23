@@ -5,7 +5,7 @@
 use crate::bounds::{nums, span, Num};
 use crate::emit::{line, plain, product, strings, Cases, Emit};
 use crate::Error;
-use moonlet_cpu::loops::{applied, halves, over, rows, selected, Lines, Loop, Lookup, Plan};
+use moonlet_cpu::loops::{applied, halves, one, over, rows, selected, Lines, Loop, Lookup, Plan};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
@@ -84,6 +84,12 @@ impl<'a> Emit<'a> {
             e.close(1, depth);
             Ok(())
         })
+    }
+
+    /// `scale` and `offset`.
+    pub(crate) fn with_number(&mut self, s: &Step, sign: char) -> Result<(), Error> {
+        let by = s.placed.instr.op.decimal("by")?;
+        self.cells(s, one, &format!("{{y}} = {{a}} {sign} {by:?};"))
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {

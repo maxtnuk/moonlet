@@ -176,8 +176,8 @@ impl Display for Bound {
 /// How strongly an expression holds together: sums, products, everything else.
 fn strength(e: &Expr) -> u8 {
     match e.kind {
-        ExprKind::Add(..) => 0,
-        ExprKind::Mul(..) | ExprKind::Contract { .. } => 1,
+        ExprKind::Add(..) | ExprKind::Sub(..) => 0,
+        ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Contract { .. } => 1,
         _ => 2,
     }
 }
@@ -200,7 +200,10 @@ impl Display for Expr {
             ExprKind::Contract { left: a, right: b, over } => {
                 write!(f, "{} *[{}] {}", left(a, matches!(a.kind, ExprKind::Contract { .. })), join(over, ", "), Part(b, 2))
             }
-            ExprKind::Mul(a, b) => write!(f, "{} * {}", left(a, matches!(a.kind, ExprKind::Mul(..))), Part(b, 2)),
+            ExprKind::Mul(a, b) => write!(f, "{} * {}", left(a, matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..))), Part(b, 2)),
+            ExprKind::Div(a, b) => write!(f, "{} / {}", left(a, matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..))), Part(b, 2)),
+            ExprKind::Sub(a, b) => write!(f, "{a} - {}", Part(b, 1)),
+            ExprKind::Number(n) => write!(f, "{n}"),
             ExprKind::Add(a, b) => write!(f, "{a} + {}", Part(b, 1)),
             ExprKind::Call { function, args, named } => {
                 let all: Vec<_> = args.iter().map(|a| a.to_string()).chain(named.iter().map(|n| n.to_string())).collect();

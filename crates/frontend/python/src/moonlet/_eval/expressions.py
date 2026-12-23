@@ -47,7 +47,7 @@ class Expressions(Part):
             case Tensor():
                 return e.value, e
             case Setting(value=v) if isinstance(v, (int, float)):
-                self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}", "a formula cannot have constants yet")
+                self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}")
             case Setting():
                 self.wrong(f, node, f"a tensor is needed here, but this is {what(e.value)}")
             case Weights():
@@ -102,8 +102,8 @@ class Expressions(Part):
                 values = [self.setting(f, n, "a value in a tuple or list") for n in all]
                 return Expr(Setting(tuple(values) if isinstance(node, ast.Tuple) else values))
             case ast.UnaryOp(op=op, operand=x):
-                if isinstance(op, ast.USub) and isinstance(self.eval(f, x).value, Tensor):
-                    return self.wrong(f, node, "there is no subtraction yet")
+                if isinstance(op, ast.USub) and isinstance((e := self.eval(f, x)).value, Tensor):
+                    return Expr(e.value, concat(e.inside("*"), " * -1"), "*")
                 return self.compute(f, node, UNARY[type(op)], self.setting(f, x, "a condition" if isinstance(op, ast.Not) else "a number"))
             case ast.BoolOp(op=op, values=all):
                 known: Any = None
@@ -238,10 +238,14 @@ class Expressions(Part):
                     "a matrix product needs the axis to sum over",
                     f"write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over=<axis>)",
                 )
-            case ast.Sub() | ast.Div():
-                return self.wrong(f, node, "there is no subtraction or division yet")
+            case ast.Sub():
+                sign = "-"
+            case ast.Div():
+                sign = "/"
             case _:
-                return self.wrong(f, node, "only + and * can be used with tensors")
+                return self.wrong(f, node, "only +, -, * and / can be used with tensors")
+        if isinstance(a.value, Setting) or isinstance(b.value, Setting):
+            return self.with_number(f, node, sign, a, b)
         x, a, y, b = self.two(f, node.left, node.right)
         if not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes)):
             both = [ax.name for ax in x.axes if ax in y.axes]
@@ -253,6 +257,25 @@ class Expressions(Part):
                 *([help] if both and sign == "*" else []),
             )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
-        if sign == "+":
-            return Expr(v, concat(a.text, " + ", b.inside("*", "*[")), "+")
-        return Expr(v, concat(a.inside("*"), " * ", b.inside()), "*")
+        return self.signed(v, a, sign, b)
+
+    def signed(self, v: Tensor, a: Expr, sign: str, b: Expr) -> Expr:
+        if sign in "+-":
+            return Expr(v, concat(a.text, f" {sign} ", b.inside("*", "*[")), "+")
+        return Expr(v, concat(a.inside("*"), f" {sign} ", b.inside()), "*")
+
+    def with_number(self, f: Frame, node: ast.BinOp, sign: str, a: Expr, b: Expr) -> Expr:
+        """A tensor and a setting on both sides of a sign. The setting is written as the number that it is."""
+        first = isinstance(a.value, Setting)
+        n, x = (node.left, node.right) if first else (node.right, node.left)
+        v, e = self.tensor(f, x)
+        number = a.value.value if isinstance(a.value, Setting) else b.value.value if isinstance(b.value, Setting) else None
+        if sign == "/" and first:
+            return self.wrong(f, node, "a number divided by a tensor is not supported yet")
+        text = self.b.operations.number(number)
+        if text is None:
+            return self.wrong(f, n, f"a tensor or a number is needed here, but this is {what(Setting(number))}")
+        if sign == "/" and number == 0:
+            return self.wrong(f, n, "this would divide by 0")
+        c = Expr(Setting(number), Mark(f.d.file, n, text))
+        return self.signed(v, c, sign, e) if first else self.signed(v, e, sign, c)

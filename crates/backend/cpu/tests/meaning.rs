@@ -181,7 +181,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
     };
     let mut inputs = vec![x];
     match name {
-        "matmul" | "mul" | "add" => {
+        "matmul" | "mul" | "add" | "sub" => {
             let of = some(d, &all, 0);
             inputs.push(operand(d, &of));
         }
@@ -210,6 +210,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             let n = 1 + d.below(both.len().max(1));
             format!(" contract={}", if both.is_empty() { one.to_string() } else { both[..n].join(",") })
         }
+        "scale" | "offset" => " by=-0.25".to_string(),
         "softmax" | "sumsq" => format!(" over={one}"),
         "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
@@ -267,7 +268,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             if taken.iter().any(|t| overlap(t, digit)) {
                 continue;
             }
-            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "mul" | "matmul" | "copy") { 3 } else { 10 };
+            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "sub" | "scale" | "mul" | "matmul" | "copy") { 3 } else { 10 };
             if d.one_in(more) {
                 ty += &format!(" +{digit}");
                 taken.push(digit);
@@ -519,6 +520,9 @@ fn system(text: &str) -> System {
 #[test_case("matmul")]
 #[test_case("mul")]
 #[test_case("add")]
+#[test_case("sub")]
+#[test_case("scale")]
+#[test_case("offset")]
 #[test_case("silu")]
 #[test_case("softmax")]
 #[test_case("rmsnorm")]

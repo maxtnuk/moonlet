@@ -59,7 +59,8 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | Python | Meaning |
 |---|---|
 | `dot(a, b, over=hidden)` | Multiplies and sums over an axis, or over several: `over=(kv, hd)`. The matrix product. |
-| `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
+| `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
+| `x * 0.5`, `x * cfg.hd**-0.5`, `1 - x`, `-x` | One side can be a number or a setting. `1 / x` is not possible yet. |
 | `silu(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
 | `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
@@ -252,8 +253,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 - **Run anything.** There are no values, so no breakpoints and no `print` in a model function. Look at the text instead.
 - **Conditions on tensors.** `if x > 0` is an error, and so is a loop whose length depends on a tensor.
 - **Training.** There are no gradients, losses or optimizers.
-- **Constants, subtraction and division**, because a logical program has none yet. So `attention` has no factor `1/sqrt(hd)`, and the Llama example is not yet the published model.
-- **Most of Python.** A model function has assignments to names, calls, `+` and `*`, `return`, `if`, and `for`. Everything else is refused, also in a branch that is not taken: `while`, `+=`, `with`, lambdas, methods, comprehensions, and calls of other Python functions.
+- **Most of Python.** A model function has assignments to names, calls, `+`, `-`, `*` and `/`, `return`, `if`, and `for`. Everything else is refused, also in a branch that is not taken: `while`, `+=`, `with`, lambdas, methods, comprehensions, and calls of other Python functions.
 
 ## What to know
 

@@ -13,11 +13,22 @@ use std::sync::{Arc, LazyLock};
 /// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
 const CALLED: [&str; 4] = ["rmsnorm", "rotate_half", "silu", "softmax"];
 
-static STANDARD: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| {
+/// Those that it writes with a sign, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
+const WRITTEN: [&str; 4] = ["sub", "div", "scale", "offset"];
+
+static STANDARD: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(CALLED));
+static SIGNS: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(WRITTEN));
+
+fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static str, Arc<OpDef>> {
     let all = Instructions::standard();
     let def = |name| all.find(name).and_then(|d| d.definition().cloned()).expect("a standard instruction with a definition");
-    CALLED.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
-});
+    names.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
+}
+
+/// The definitions of the standard instructions that a file writes with a sign, by name.
+pub(crate) fn signs() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
+    &SIGNS
+}
 
 /// The definitions of operations that are often needed and are not standard, for help: a file that calls one has to have its line.
 pub const LINES: [&str; 2] = ["sort x{*, over} -> {*, over} whole over", "top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over"];

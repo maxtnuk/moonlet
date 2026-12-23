@@ -148,6 +148,7 @@ impl Writer<'_> {
             Compute::Contract { over, .. } => ExprKind::Contract { left: one(), right: two(), over: idents(over) },
             Compute::Mul(..) => ExprKind::Mul(one(), two()),
             Compute::Add(..) => ExprKind::Add(one(), two()),
+            Compute::Op { def, attrs, .. } if let Some(kind) = arithmetic(def.name(), attrs, one, two) => kind,
             Compute::Op { def, attrs, .. } => {
                 let named = def.attributes().zip(attrs).filter_map(|((key, _), a)| Named::new(key, named(a)?)).collect();
                 ExprKind::Call { function: ident(def.name()), args: (0..m.reads.len()).map(read).collect(), named }
@@ -160,6 +161,18 @@ impl Writer<'_> {
             Compute::Entry { .. } | Compute::Update { .. } | Compute::Repeat { .. } => unreachable!("these are not kept as steps"),
         })
     }
+}
+
+/// The instructions that a model writes with a sign.
+fn arithmetic(name: &str, attrs: &[Attr], one: impl Fn() -> Box<Expr>, two: impl Fn() -> Box<Expr>) -> Option<ExprKind> {
+    let number = || if let [Attr::Decimal(by)] = attrs { Some(Box::new(Expr::new(ExprKind::Number(*by)))) } else { None };
+    Some(match name {
+        "sub" => ExprKind::Sub(one(), two()),
+        "div" => ExprKind::Div(one(), two()),
+        "scale" => ExprKind::Mul(one(), number()?),
+        "offset" => ExprKind::Add(one(), number()?),
+        _ => return None,
+    })
 }
 
 fn elem(e: &Elem) -> syntax::Elem {
@@ -225,6 +238,7 @@ program
     const ALL: (&str, &str) = ("p{*}, q{*}, r{*} → {*}", "x[t, h], w[h], b[t, h]");
 
     #[test_case("  return x * w + b\n", "  return p * q + r\n"; "a line")]
+    #[test_case("  return (x - w) * 0.5 / (b + 2) - 1\n", "  return (p - q) * 0.5 / (r + 2) + -1\n"; "signs and numbers")]
     #[test_case("  return b + w * x\n", "  return r + q * p\n"; "in the order of the model")]
     #[test_case("  return x * (w + b)\n", "  return p * (q + r)\n"; "parentheses")]
     #[test_case("  s = silu(x * w)\n  return s * s + b\n", "  s = silu(p * q)\n  return s * s + r\n"; "a value that is read twice")]

@@ -31,9 +31,9 @@ fn for_tools(name: &str) -> ForTools {
     let computed = |muls| ForTools { muls, ..ForTools::default() };
     match name {
         "matmul" => computed(Muls::PerCombination),
-        "mul" => computed(Muls::PerCellWritten),
+        "mul" | "scale" => computed(Muls::PerCellWritten),
         "sumsq" => computed(Muls::PerCellRead),
-        "add" => computed(Muls::None),
+        "add" | "sub" | "offset" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
         "rotate_half" | "lookup" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },

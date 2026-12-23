@@ -1,10 +1,9 @@
 # Lines that cannot be read. Nothing else is checked then, so the names in them do not have to exist.
 
---- a minus sign
+--- a sign without a value
 f(x):
-  return x - x
-#          ^ expected the end of the line, found '- x'
-#          help: there is no subtraction, division or constant yet
+  return x -
+#           ^ expected a value to subtract, found the end of the line
 
 --- a sign for the product of matrices
 f(x, p):
@@ -46,14 +45,11 @@ f(x : {tok}):
 use (x : {tok} y : {tok}):
 #              ^ expected ')', found 'y : {tok}):'
   return x - y
-#          ^ expected the end of the line, found '- y'
-#          help: there is no subtraction, division or constant yet
 
 --- a value that is called from, with another mistake
 f(x : {tok}):
-  from = x / x
-#          ^ expected the end of the line, found '/ x'
-#          help: there is no subtraction, division or constant yet
+  from = x x
+#          ^ expected the end of the line, found 'x'
   return from
 
 --- a function that begins with def
@@ -105,22 +101,18 @@ params 2P:
 #          ^ '2w' cannot be a name, because it begins with a digit
 #          help: a name begins with a letter or _
 
---- a number as a value
+--- a number without a value
 f(x : {tok}):
-  y = x * 2
-#         ^ expected a value to multiply by, found '2'
-#         help: a number cannot stand here, because there are no constants yet
-  y = 0.5 * x
-#     ^ expected a value, found '0.5 * x'
-#     help: a number cannot stand here, because there are no constants yet
-  return x + 1
-#            ^ expected a value to add, found '1'
-#            help: a number cannot stand here, because there are no constants yet
+  y = x *
+#        ^ expected a value to multiply by, found the end of the line
+  y = 0.5x * x
+#     ^ expected a value, found '0.5x * x'
+  return x + .5
+#            ^ expected a value to add, found '.5'
 
 --- a number as a name
 f(x : {2:8}):
 #      ^ expected an axis, found '2:8}):'
-#      help: a number cannot stand here, because there are no constants yet
   return rmsnorm(x, over=tok, eps=1e-5x)
 #                                 ^ expected a number that is at least 0, such as 1e-5 or 0.5, found '1e-5x'
 #                                 help: a number is written like 1e-5 or 0.5
@@ -166,11 +158,8 @@ f(x : {tok, hidden}, ids : {ffn:3}):
 #       ^ '2ids' cannot be a name, because it begins with a digit
 #       help: a name begins with a letter or _
   b = x[2 ids]
-#       ^ expected what to select, as [axis=number] or [axis=value], found '2 ids]'
-#       help: a number cannot stand here, because there are no constants yet
+#         ^ expected ']', found 'ids]'
   c = x[2]
-#       ^ expected what to select, as [axis=number] or [axis=value], found '2]'
-#       help: a number cannot stand here, because there are no constants yet
   d = x[tok=2ids]
 #           ^ '2ids' cannot be a name, because it begins with a digit
 #           help: a name begins with a letter or _

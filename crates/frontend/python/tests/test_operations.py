@@ -142,6 +142,18 @@ def test_the_usual_number():
     assert flat(text_of(normed_as_usual)) == flat(text_of(normed, eps=usual))
 
 
+def numbers[tok, hidden](x: {tok, hidden}, *, size: int):
+    a = x * size**-0.5 - 1
+    b = 2 * (a + x) * 0.5 / (x - a)
+    return 1 - -(a - (b - x))
+
+
+def test_numbers():
+    text = text_of(numbers, size=16)
+    assert "x * 0.25 - 1" in text and "2 * (a + x) * 0.5 / (x - a)" in text and "1 - (a - (b - x)) * -1" in text
+    assert "= x ⊙ 0.25" in _native.flatten(text)[0]
+
+
 @pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])
 def test_what_is_no_such_number(eps):
     fails("eps has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)
@@ -189,16 +201,20 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     b = x @ p.gate
 #       ^^^^^^^^^^ a matrix product needs the axis to sum over
 #       help: write dot(x, p.gate, over=<axis>)
-    c = x * 0.5
-#           ^^^ a tensor is needed here, but this is 0.5
-#           help: a formula cannot have constants yet
-    d = x - x
-#       ^^^^^ there is no subtraction or division yet
+    c = x * "2"
+#           ^^^ a tensor or a number is needed here, but this is '2'
+    d = 1 / x
+#       ^^^^^ a number divided by a tensor is not supported yet
+    d = x / 0
+#           ^ this would divide by 0
+    d = x // 2
+#       ^^^^^^ only +, -, * and / can be used with tensors
     e = x + p
 #           ^ a tensor is needed here, but this is the weights Mlp
 #           help: it has gate, up, down
-    g = -x
-#       ^^ there is no subtraction yet
+    g = -p
+#        ^ a number has to be known when the text is written, but this is the weights Mlp
+#        help: it can depend on settings, but not on tensors or weights
     return x
 
 

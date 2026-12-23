@@ -15,11 +15,11 @@ use crate::syntax::{
 use moonlet::error::{DecimalError, ParseReason};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Decimal, Name, OpDef};
-use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
+use winnow::combinator::{alt, cut_err, eof, not as not_next, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::stream::{Location, LocatingSlice};
-use winnow::token::{any, literal, take_while};
+use winnow::token::{any, literal, one_of, take_while};
 
 // ---------------- words ----------------
 
@@ -66,12 +66,23 @@ fn number(i: &mut In) -> Res<usize> {
     s.parse().or_else(|_| not(at, "this number is too large", ""))
 }
 
-/// What begins like a number has to be one that is at least 0, such as 1e-5.
-fn decimal(i: &mut In) -> Res<Decimal> {
+/// `0.5` or `-2` in a formula. In contrast to [`decimal`], a sign ends it: `1-x`.
+fn constant(i: &mut In) -> Res<Option<Decimal>> {
+    let at = i.current_token_start();
+    let digits = || take_while(1.., |c: char| c.is_ascii_digit());
+    let exponent = (one_of(['e', 'E']), opt(one_of(['+', '-'])), digits());
+    let number = (opt(literal("-")), digits(), opt((literal("."), digits())), opt(exponent), not_next(one_of(|c: char| c.is_alphanumeric() || c == '_' || c == '.'))).take();
+    let Some(s) = opt(terminated(number, space)).parse_next(i)? else { return Ok(None) };
+    let s: &str = s;
+    s.parse().map(Some).or_else(|e: DecimalError| not(at, e.to_string(), ""))
+}
+
+/// The value of an attribute. What begins like a number has to be one.
+fn decimal(key: &str, i: &mut In) -> Res<Decimal> {
     let at = i.current_token_start();
     let first = |c: char| c.is_ascii_digit() || matches!(c, '.' | '+' | '-');
     let s: &str = terminated(take_while(1.., |c: char| c.is_ascii_alphanumeric() || first(c)), space).verify(|s: &str| s.starts_with(first)).parse_next(i)?;
-    s.parse().or_else(|e: DecimalError| match digit_first(&mut LocatingSlice::new(s)) {
+    Decimal::read(key, s).or_else(|e: DecimalError| match digit_first(&mut LocatingSlice::new(s)) {
         Ok(Some(word)) if word.len() == s.len() => not(at, format!("'{}' is not a number, and it cannot be a name, because it begins with a digit", short(s)), NAMES),
         _ => not(at, e.to_string(), "a number is written like 1e-5 or 0.5"),
     })
@@ -125,11 +136,14 @@ fn expr(i: &mut In) -> Res<Expr> {
     let mut a = product(i)?;
     loop {
         let at = i.current_token_start();
-        if !yes(i, "+")? {
+        let add = yes(i, "+")?;
+        // not the arrow
+        if !add && opt((literal("-"), not_next(">"), space)).parse_next(i)?.is_none() {
             return Ok(a);
         }
-        let b = cut_err(product).context(Why::Want("a value to add")).parse_next(i)?;
-        a = node(at, ExprKind::Add(Box::new(a), Box::new(b)));
+        let b = cut_err(product).context(Why::Want(if add { "a value to add" } else { "a value to subtract" })).parse_next(i)?;
+        let (left, right) = (Box::new(a), Box::new(b));
+        a = node(at, if add { ExprKind::Add(left, right) } else { ExprKind::Sub(left, right) });
     }
 }
 
@@ -144,17 +158,18 @@ fn product(i: &mut In) -> Res<Expr> {
     loop {
         let at = i.current_token_start();
         let contract = opt((alt((literal("*"), literal("·"))), space, literal("["), space)).parse_next(i)?.is_some();
-        if !contract && opt(alt((t("*"), t("⊙")))).parse_next(i)?.is_none() {
+        let divide = !contract && yes(i, "/")?;
+        if !contract && !divide && opt(alt((t("*"), t("⊙")))).parse_next(i)?.is_none() {
             return Ok(a);
         }
         if before.is_some_and(|b| b != contract) {
-            return not(at, "* and *[…] are mixed without parentheses", "put parentheses around what is computed first");
+            return not(at, if divide { "*[…] and / are mixed without parentheses" } else { "* and *[…] are mixed without parentheses" }, "put parentheses around what is computed first");
         }
         before = Some(contract);
         let over = if contract { axes(i)? } else { vec![] };
-        let b = cut_err(postfix).context(Why::Want("a value to multiply by")).parse_next(i)?;
+        let b = cut_err(postfix).context(Why::Want(if divide { "a value to divide by" } else { "a value to multiply by" })).parse_next(i)?;
         let (left, right) = (Box::new(a), Box::new(b));
-        a = node(at, if contract { ExprKind::Contract { left, right, over } } else { ExprKind::Mul(left, right) });
+        a = node(at, if contract { ExprKind::Contract { left, right, over } } else if divide { ExprKind::Div(left, right) } else { ExprKind::Mul(left, right) });
     }
 }
 
@@ -200,6 +215,9 @@ fn primary(i: &mut In) -> Res<Expr> {
     if yes(i, "(")? {
         return terminated(value("a value"), need(")")).parse_next(i);
     }
+    if let Some(n) = constant(i)? {
+        return Ok(node(at, ExprKind::Number(n)));
+    }
     match peek(opt(raw)).parse_next(i)? {
         Some("repeat") => return repeat(i, at),
         Some("rename") => return rename(i, at),
@@ -235,7 +253,8 @@ fn named(i: &mut In) -> Res<Named> {
         Ok(Ident::read("over", at))
     }));
     let name = terminated(word, t("=")).parse_next(i)?;
-    if let Some(n) = opt(decimal).parse_next(i)? {
+    let number = opt(|i: &mut In| decimal(name.as_str(), i)).parse_next(i)?;
+    if let Some(n) = number {
         return Ok(Named { name, value: NamedValue::Decimal(n) });
     }
     let axis = cut_err(ident).context(Why::Want("an axis")).parse_next(i)?;
@@ -595,8 +614,6 @@ fn guess(rest: &str, line: &str) -> &'static str {
     let first = line.split_whitespace().next().unwrap_or("");
     match rest.chars().next() {
         _ if first == "def" => "a function starts with its name: mlp(x, p):",
-        Some('-' | '/') => "there is no subtraction, division or constant yet",
-        Some(c) if c.is_ascii_digit() => "a number cannot stand here, because there are no constants yet",
         Some('@') => "a matrix product is written a *[axis] b, with the axis to sum over",
         _ => "",
     }

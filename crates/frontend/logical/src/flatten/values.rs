@@ -5,9 +5,11 @@ use super::{
     MAX_DEPTH,
 };
 use crate::flat::{Compute, Until};
+use crate::ops::signs;
 use moonlet::near;
 use crate::problem::{shape, some, Problem};
 use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
+use moonlet::dtype::Precision;
 use moonlet::Name;
 use std::rc::Rc;
 
@@ -105,8 +107,13 @@ impl<'a> Checker<'a> {
             return Err(self.report(p, &sc.calls));
         }
         self.depth += 1;
+        if self.numeric(e) {
+            self.depth -= 1;
+            return Err(self.only_number(e, sc));
+        }
         // all of them, so that mistakes in each are found
-        let parts = self.parts(parts(e), b, sc);
+        let values = parts(e).into_iter().filter(|x| !e.kind.arithmetic() || !self.numeric(x)).collect();
+        let parts = self.parts(values, b, sc);
         let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;
         r
@@ -121,8 +128,12 @@ impl<'a> Checker<'a> {
         let v = match &e.kind {
             ExprKind::Path(p) => self.path(p, w.scope)?,
             ExprKind::Contract { left, right, over } => self.contract(e, left, right, over, w)?,
-            ExprKind::Mul(x, y) => self.matching(e, x, y, true, w)?,
-            ExprKind::Add(x, y) => self.matching(e, x, y, false, w)?,
+            ExprKind::Mul(x, y) | ExprKind::Div(x, y) | ExprKind::Add(x, y) | ExprKind::Sub(x, y) => match (self.numeric(x), self.numeric(y)) {
+                (false, false) => self.matching(e, x, y, w)?,
+                (true, _) => self.with_number(e, y, x, true, w)?,
+                (_, true) => self.with_number(e, x, y, false, w)?,
+            },
+            ExprKind::Number(_) => return Err(self.only_number(e, w.scope)),
             ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, w)?,
             ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, w)?,
             ExprKind::Convert { value, to } => self.convert(e, value, to, w)?,
@@ -190,16 +201,16 @@ impl<'a> Checker<'a> {
         self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
     }
 
-    /// `*` and `+`
-    fn matching(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, mul: bool, w: &mut Work) -> Res<Val> {
+    /// `*`, `/`, `+` and `-` of two values
+    fn matching(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let (x, y) = self.two(left, right, w)?;
         let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
-        let sign = if mul { '*' } else { '+' };
+        let (sign, label) = e.kind.sign();
         if !within(&x, &y) && !within(&y, &x) {
             let mut p = Problem::error(e.pos, format!("{sign} needs one side to have all axes of the other. Left is {}, right is {}", shape(&x.axes), shape(&y.axes)));
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
-            if mul && !both.is_empty() {
+            if sign == '*' && !both.is_empty() {
                 p = p.help(format!("to multiply matrices, write *[{}]", both.join(", ")));
             }
             return Err(self.report(p, &sc.calls));
@@ -207,8 +218,13 @@ impl<'a> Checker<'a> {
         let mut axes = x.axes.clone();
         axes.extend(y.axes.iter().filter(|a| !x.axes.contains(a)).cloned());
         let elem = self.computed(sc, e.pos, &[&x, &y])?;
-        self.make(w, if mul { "mul" } else { "add" }, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| {
-            if mul { Compute::Mul(r[0].clone(), r[1].clone()) } else { Compute::Add(r[0].clone(), r[1].clone()) }
+        if sign == '/' && elem.dtype.precision() == Precision::Whole {
+            return Err(self.fail(sc, e.pos, format!("the quotient of two values of {elem} need not be a whole number")));
+        }
+        self.make(w, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| match sign {
+            '*' => Compute::Mul(r[0].clone(), r[1].clone()),
+            '+' => Compute::Add(r[0].clone(), r[1].clone()),
+            _ => Compute::Op { def: signs()[label].clone(), inputs: r.to_vec(), attrs: vec![] },
         })
     }
 

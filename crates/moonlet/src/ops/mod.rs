@@ -126,7 +126,7 @@ impl Op {
     /// Like [`Op::new`], for an instruction that a file defines.
     pub fn of(def: Def, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
-        let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a));
+        let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a) && !matches!(a, Attr::Decimal(n) if !n.fits(d.key)));
         if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
             return Err(OpError::Misfit { definition: def.to_string() });
         }
