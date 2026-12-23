@@ -198,14 +198,16 @@ impl Computer<'_> {
         let values = Some(tables.find_rows(self.program, &cells, elem, dim, span)).filter(|v| !v.is_empty()).map(|v| Ok(self.program.alike(v)));
         let masks = tables.whole_masks(&cells, elem, dim, span).into_iter().map(|m| Err(Box::new(Step::Made(m))));
         let rows = |whole| Uneven { whole, dim, span: Span::new(span.start, span.len, span.size, false), why: like.why.clone() };
-        values.into_iter().chain(masks).map(rows).collect()
+        // if all rows are here, these are the numbers themselves
+        let own = Some(span).filter(|s| s.is_all()).and_then(|s| cells.first(dim, s.size)).map(|c| Err(Box::new(Step::Made(c))));
+        values.into_iter().chain(masks).chain(own).map(rows).collect()
     }
 
-    /// `x + mask`, `x.masked_fill(hidden, -inf)` and `torch.where(seen, x, -inf)`, if the system has it as `causal_inf`.
-    pub(crate) fn hidden(&self, out: &Tensor) -> Option<Vec<Piece>> {
+    /// What `x + mask`, `x.masked_fill(hidden, -inf)` and `torch.where(seen, x, -inf)` hide, and of which tensor.
+    pub(super) fn masking(&self) -> Option<(&Tensor, Cells)> {
         let arg = |a: &str| self.call.arg(a).tensor().map(|t| &**t);
         let below = |t: &Tensor| matches!((self.step)(t), Some(Step::Constant(n)) if n == f64::NEG_INFINITY);
-        let (x, mask) = match self.op().trim_end_matches('_') {
+        Some(match self.op().trim_end_matches('_') {
             "add" if *self.call.arg("alpha") == Arg::Number(1.0) => {
                 let (a, b) = (arg("self")?, arg("other")?);
                 let (x, m) = if self.cells(b).is_some() { (a, b) } else { (b, a) };
@@ -215,7 +217,12 @@ impl Computer<'_> {
             "where" if below(arg("other")?) => (arg("self")?, self.cells(arg("condition")?)?.turned()),
             "where" if below(arg("self")?) => (arg("other")?, self.cells(arg("condition")?)?),
             _ => return None,
-        };
+        })
+    }
+
+    /// The same, if the system has it as `causal_inf`.
+    pub(crate) fn hidden(&self, out: &Tensor) -> Option<Vec<Piece>> {
+        let (x, mask) = self.masking()?;
         if x.dtype != out.dtype || x.shape != out.shape {
             return None;
         }
@@ -249,6 +256,13 @@ impl Computer<'_> {
 }
 
 impl Cells {
+    /// The first `n` cells along `dim`.
+    pub(super) fn first(&self, dim: usize, n: usize) -> Option<Cells> {
+        let mut shape = self.shape.clone();
+        *shape.get_mut(dim)? = n;
+        Cells::new(&shape, |i| self.at(&i))
+    }
+
     fn turned(&self) -> Cells {
         Cells { shape: self.shape.clone(), cells: Rc::new(self.cells.iter().map(|c| (f64::from(c.0 == 0.0), 0.0)).collect()) }
     }

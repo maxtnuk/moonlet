@@ -6,12 +6,13 @@
 //! This file asks each way in turn. [`shapes`] has the operations that only move cells, [`products`] those of two tensors, and [`along`] those
 //! along an axis. What several operations of a run do for one of the system is put together first: numbers in [`numbers`] and [`through`],
 //! `rmsnorm` in [`norm`], `rotate_half` in [`rotate`], and a lookup in a divided table in [`rows`]. Pieces that are no equal part of an axis are in
-//! [`uneven`], and sums over their rows in [`added`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
+//! [`uneven`], sums over their rows in [`added`], and padding that is hidden in [`hidden`]. [`made`] is for tensors without an input, and [`other`] says whether a tensor that is not found can still be a value of the system.
 //!
 //! [`Whole::find`]: moonlet_same::Whole::find
 
 pub(crate) mod added;
 pub(crate) mod along;
+pub(crate) mod hidden;
 pub(crate) mod made;
 pub(crate) mod norm;
 pub(crate) mod numbers;

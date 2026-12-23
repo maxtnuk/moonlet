@@ -76,7 +76,7 @@ impl<'a> Run<'a> {
             }
             let wholes: Vec<Vec<Piece>> = all.iter().map(|u| u.whole.clone().ok()).collect::<Option<_>>()?;
             let pieces: Vec<Vec<Piece>> = wholes.iter().zip(calls).map(|(w, (r, _))| w.iter().flat_map(|p| self.program.divided(p, first, *r)).collect()).collect();
-            let rows = Uneven { span: Span { zero: all.iter().all(|u| u.span.zero), ..first.span }, ..first.clone() };
+            let rows = Uneven { span: Span::new(first.span.start, first.span.len, first.span.size, all.iter().all(|u| u.span.zero)), ..first.clone() };
             pieces.iter().all(|p| !p.is_empty()).then_some(Alike { rows, wholes, pieces })
         };
         if let Some(first) = uneven {
