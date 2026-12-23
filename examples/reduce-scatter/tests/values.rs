@@ -97,9 +97,9 @@ fn executables() {
     let (x, w) = (Tensor::random(&[12, 8], 7), Tensor::random(&[8, 16], 8));
     let built = |files: &Files, dir: &Path| {
         let out = dir.join("built");
-        let sources = moonlet_codegen::sources_from(files, &emitters(), &instructions()).unwrap();
+        let sources = moonlet_codegen::Sources::with_table(files, &emitters(), &instructions()).unwrap();
         std::fs::create_dir(&out).unwrap();
-        moonlet_codegen::build(&sources, &moonlet_codegen::Library::find(None).unwrap(), &out).unwrap();
+        sources.build(&moonlet_codegen::Library::find(None).unwrap(), &out).unwrap();
         Start::Built(out)
     };
     for (name, text) in [("chip-4", CHIP), ("node-chip", NODE_CHIP)] {

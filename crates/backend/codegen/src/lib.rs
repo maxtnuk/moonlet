@@ -1,6 +1,6 @@
 //! Turns device programs into Rust source, and builds one executable per program.
 //!
-//! [`sources`] gives one source file per program. It is meant to be read: every instruction is preceded by its line of the
+//! [`Sources::of`] gives one source file per program. It is meant to be read: every instruction is preceded by its line of the
 //! IR, computation is written out as loops, and nothing interprets the program any more. Instructions with the same loops share
 //! a function, and no function has more than 32 lines of the IR, because `rustc` is slow with long ones. The device
 //! number is only known when the executable starts, so whatever depends on it (the cells of a piece, the members of a group)
@@ -14,10 +14,10 @@
 //!
 //! # What can be built
 //! All instructions that `moonlet-cpu` computes, `load`, `all_reduce`, `all_gather`, `send` and `move`. The loops are those of
-//! `moonlet-cpu` ([`moonlet_cpu::loops`]), so the results have the same bits. [`sources`] refuses other programs with a list of what
+//! `moonlet-cpu` ([`moonlet_cpu::loops`]), so the results have the same bits. [`Sources::of`] refuses other programs with a list of what
 //! is missing.
 //!
-//! More instructions can be added to [`Emitters`], for [`sources_with`]. The command `moonlet build` has only the standard ones.
+//! More instructions can be added to [`Emitters`], for [`Sources::with`]. The command `moonlet build` has only the standard ones.
 //!
 //! # Limits
 //! - Only for the CPU, on one thread. Instructions follow each other; nothing overlaps.
@@ -25,29 +25,15 @@
 //! - Code that [`Emitters`] got from somebody else needs numbers, so it cannot have an axis with an upper bound.
 //! - A `match` has one entry per different piece or group, so the source grows with the number of devices.
 
-mod bounds;
-mod build;
 mod emit;
-mod emitters;
 mod error;
-mod loops;
+mod numbers;
+mod source;
 
-pub use build::{build, compile, write, Library};
-pub use emit::{sources, sources_from, sources_with};
-pub use emitters::{Emitter, Emitters, Site};
 pub use error::{BuildError, Error, Refused};
+pub use source::{Emitter, Emitters, Library, Site, Sources};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
-
-use std::collections::BTreeMap;
-
-/// The Rust source of every program, by the name of the program.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sources {
-    /// The system that the programs were made from.
-    pub system: moonlet_split::Fingerprint,
-    pub programs: BTreeMap<String, String>,
-}

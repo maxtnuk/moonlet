@@ -77,7 +77,7 @@ fn along(x: &Tensor, axis: usize, n: usize, f: impl Fn(&[f64]) -> Vec<f64>) -> T
     Tensor::new(shape, y)
 }
 
-/// What `moonlet build` knows, with `sort` and `top_k` added. For [`moonlet_codegen::sources_with`].
+/// What `moonlet build` knows, with `sort` and `top_k` added. For [`moonlet_codegen::Sources::with`].
 pub fn emitters() -> Emitters {
     let mut all = Emitters::standard();
     all.add_fn(def(SORT), write_sort).expect("a new name");

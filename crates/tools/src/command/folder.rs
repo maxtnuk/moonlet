@@ -38,9 +38,9 @@ pub fn build() -> Result<bool, Error> {
     }
     let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new))?;
     let files = read_folder(dir)?;
-    let Some(sources) = or_print(moonlet_codegen::sources(&files).map_err(Error::file(dir))) else { return Ok(false) };
+    let Some(sources) = or_print(moonlet_codegen::Sources::of(&files).map_err(Error::file(dir))) else { return Ok(false) };
     moonlet_device::Planned::say_imitated(&Parts::read(dir, &files)?.devices);
-    let built = or_print(moonlet_codegen::build(&sources, &library, out).map_err(Error::from));
+    let built = or_print(sources.build(&library, out).map_err(Error::from));
     built.iter().for_each(|names| println!("{}: {}", out.display(), names.join(" ")));
     Ok(built.is_some())
 }

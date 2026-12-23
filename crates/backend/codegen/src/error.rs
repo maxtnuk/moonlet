@@ -66,6 +66,13 @@ pub enum Error {
     DifferentReads { value: ValueName },
 }
 
+impl Error {
+    /// The error of a line.
+    pub(crate) fn at(self, line: InstrRef) -> Error {
+        Error::Line { line, reason: self.into() }
+    }
+}
+
 /// An instruction that cannot be built, and the program that has it.
 #[derive(Debug, Error)]
 #[error("{program}{PROGRAM}: {line}")]

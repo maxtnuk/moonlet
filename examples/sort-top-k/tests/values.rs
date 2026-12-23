@@ -88,10 +88,10 @@ fn run_with(name: &str, text: &str, given: &[(&str, &Tensor)], returns: &str, wa
 
 fn executables(parts: &Path, out: &PathBuf) {
     let files = moonlet_device::read_folder(parts.to_str().unwrap()).unwrap();
-    let sources = moonlet_codegen::sources_with(&files, &emitters()).unwrap();
+    let sources = moonlet_codegen::Sources::with(&files, &emitters()).unwrap();
     let library = moonlet_codegen::Library::find(None).unwrap();
     std::fs::create_dir(out).unwrap();
-    moonlet_codegen::build(&sources, &library, out).unwrap();
+    sources.build(&library, out).unwrap();
 }
 
 /// Few different values, so that many are equal.
@@ -234,7 +234,7 @@ fn other_backends_refuse_before_the_run() {
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
     let missing = moonlet_runtime::Unsupported::of(&program, 0, &moonlet_cpu::Cpu);
     assert!(missing.len() == 1 && missing[0].to_string().contains("chip:t1: top_k"), "{missing:?}");
-    let e = moonlet_codegen::sources(&files).unwrap_err().to_string();
+    let e = moonlet_codegen::Sources::of(&files).unwrap_err().to_string();
     assert!(e.contains("chip:t1: top_k") && e.contains("not implemented"), "{e}");
     assert!(moonlet_runtime::Unsupported::of(&program, 0, &backend()).is_empty());
 }
