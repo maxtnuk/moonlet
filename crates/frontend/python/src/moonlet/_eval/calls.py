@@ -25,6 +25,8 @@ class Calls(Part):
             return self.wrong(f, node.func, f"{name} cannot be called in a model function", "import at the top of the file")
         if isinstance(fn, FunctionType) and fn in ops.ALL:
             return self.b.operations.apply(f, node, fn, name)
+        if isinstance(fn, ops.Operation):
+            return self.b.definitions.call(f, node, fn, name)
         if isinstance(fn, FunctionType):
             return self.call_function(f, node, self.function(f, node, fn))
         if any(fn is b for b in BUILTINS):

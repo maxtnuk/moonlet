@@ -6,8 +6,8 @@ use crate::ops;
 use crate::problem::{shape, some, Problem};
 use crate::syntax::{Expr, Ident, Named, NamedValue, Pos};
 use moonlet::ops::AttrKind;
-use moonlet::verify::{transfer, Expected, Rule, Stored};
-use moonlet::{near, Attr, Axis, Name, Op, OpDef, Operand, OperandAxis, Placement, Size, Type, ValueName};
+use moonlet::verify::{Rule, Stored};
+use moonlet::{near, Attr, Axis, Name, OpDef, Placement, Size, Type};
 use std::sync::Arc;
 
 /// The largest whole number below which a decimal has all others too.
@@ -101,21 +101,12 @@ impl<'a> Checker<'a> {
         // what a standard operation says about sizes, such as an odd one, the compiler says too, and with the placement
         let sizes = !ops::standard().contains_key(def.name());
         let types: Vec<Type> = read.iter().map(|t| self.whole_type(t, sizes)).collect();
-        let operand = |(name, t): (&Name, &Type)| Operand {
-            value: ValueName { base: name.clone(), layer: None, suffix: vec![] },
-            axes: t.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: vec![] }).collect(),
-        };
-        let op = Op::of(def.clone().into(), def.operands().zip(&types).map(operand).collect(), attrs.to_vec()).map_err(|e| self.fail(sc, pos, e.to_string()))?;
-        let done = transfer(&op, &types.iter().collect::<Vec<_>>());
-        if let Some(r) = done.broken.into_iter().next() {
+        let done = ops::results(def, &types, attrs.to_vec()).map_err(|(rule, message)| {
             // a function that is looked at by itself can be meant for other element types
-            return Err(if self.assumed && r.rule == Rule::DT5 { Reported } else { self.fail(sc, pos, format!("{}: {}", def.name(), r.detail)) });
-        }
-        let Some(Expected::Exact(first)) = done.expected else {
-            return Err(self.fail(sc, pos, format!("the definition of {} does not say what its result is", def.name())));
-        };
+            if self.assumed && rule == Some(Rule::DT5) { Reported } else { self.fail(sc, pos, message) }
+        })?;
         let mut made = vec![];
-        for s in [first].into_iter().chain(done.more) {
+        for s in done {
             let elem = if let Stored::As(e) = s.elem { e } else { self.computed(sc, pos, &read.iter().collect::<Vec<_>>())? };
             made.push((s.axes.iter().map(|a| a.name.to_string()).collect(), elem));
         }

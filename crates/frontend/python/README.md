@@ -70,7 +70,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 
-`sort` and `top_k` are not standard in the IR. If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
+`sort` and `top_k` are not standard in the IR, and neither is [an operation of your own](#operations-of-your-own). If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
 
@@ -94,6 +94,52 @@ def net[tok, vocab, hidden](ids: {tok} @ i32, p: Net[vocab, hidden] @ bf16) -> {
 - An input or weight that says nothing is `f32`. A function that is called takes what it is given; if it says an element type, it must be given that one.
 - Nothing is converted by itself: `a * b` needs the same type on both sides.
 - `DType("nvfp4")` is one that another program adds. If cells along an axis share a scale, write `nvfp4(hidden)`. `check` and `compile` in this package know only the types in `moonlet.dtypes`.
+
+### Operations of your own
+
+`op` says which shapes go into an operation and come out, and what happens to each axis. The name and the inputs are those of the function below it. This is [`examples/own_operation.py`](examples/own_operation.py):
+
+```python
+"""A model with two operations that moonlet does not have."""
+
+from moonlet.model import build
+from moonlet.ops import Axis, NewAxis, op, take
+from moonlet.weights import Tensor
+
+
+@op("x{*} -> {*}")
+def gelu(x: Tensor): ...
+
+
+@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
+def largest(x: Tensor, *, over: Axis, k: NewAxis): ...
+
+
+def strongest[tok, expert, best](x: {tok, expert}, weight: {expert}) -> {tok, best}:
+    v, i = largest(gelu(x), over=expert, k=(best, 2))
+    return v * take(weight, i, over=expert)
+
+
+if __name__ == "__main__":
+    print(build(strongest, {"tok": 8, "expert": 6}).text, end="")
+```
+
+```console
+$ python examples/own_operation.py
+dim tok:8, expert:6
+
+op gelu x{*} -> {*}
+op largest x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+strongest(x : {tok, expert}, weight : {expert}) -> {tok, best}:
+  v, i = largest(gelu(x), over=expert, k=best:2)
+  return v * weight[expert=i]
+```
+
+- `{*, over}` is a shape with the axis `over` and any others. `whole over` says that a device needs all of that axis. `{*, k} i32` has whole numbers. [The logical program](../logical/README.md#operations-of-your-own) has the same line.
+- The head repeats the definition for your editor: values first, and after the `*` what a call says by name. If the two differ, `build` shows the head that fits.
+- A new axis gets its size in the call: `k=(best, 2)`. For `n=number` and `eps=decimal`, the head has `n: int` and `eps: float`, which can have a default.
+- There is nothing to run, so the body is `...` or a text about the operation.
 
 ### Functions and layers
 
@@ -212,7 +258,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 ## What to know
 
 - **Source is needed.** Functions typed into the Python prompt, made with `exec`, or written as a lambda are refused. If a file has changed since it was imported, that is an error too.
-- **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused.
+- **Decorators:** what counts is the function that comes out. If it is a wrapper, it is refused. `op` is the only one that means something here, and has to stand alone.
 - **From outside of a function**, only what cannot change may be used: numbers, texts, tuples, enums, frozen dataclasses, functions and modules. The same goes for defaults. Pass everything else as an argument.
 - **Imports are statements at the top of a file.** What comes from `importlib.import_module`, `__import__` or a module made by a program is refused in a model, so that the file always says what the model is made of.
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
@@ -266,7 +312,7 @@ Inside of `src/moonlet`, each part only imports those above it:
 | `weights.py`, `ops.py`, `layers.py` | what models are written with; nothing in them runs |
 | `_source/` | finds and reads the source: files, imports, grammar, the types in heads |
 | `_text/` | text as components, writing it at the end, which Python code wrote each part, checking and compiling it |
-| `_eval/` | evaluates the source: names, expressions, operations, calls, lines, loops, groups of weights |
+| `_eval/` | evaluates the source: names, expressions, operations and their definitions, calls, lines, loops, groups of weights |
 | `model.py` | `build`, which puts them together |
 
 Users import from the modules without `_`: `from moonlet.ops import dot`. The package itself shows only these modules.

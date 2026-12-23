@@ -69,7 +69,7 @@ A backend that does not have an instruction refuses the program before the run, 
 
 - **What happens to the numbers**: without an answer, they count as computed. `with_exact` says that none is rounded, as in `sort`, so that `moonlet compare` allows no more than it needs to, and `with_cells_of(0)` that the cells are those of the first operand. An instruction that is a type of its own answers `Instruction::exact` and `cells_of`.
 
-A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)).
+A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
 
 ## An element type
 

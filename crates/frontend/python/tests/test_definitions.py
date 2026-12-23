@@ -1,0 +1,221 @@
+"""Operations that a model defines with `op`."""
+
+import pytest
+from helpers import fails, text_of
+
+from moonlet import ops
+from moonlet.model import build
+from moonlet.ops import Axis, NewAxis, op, silu, sort
+from moonlet.weights import Tensor
+
+SIZES = {"tok": 8, "hidden": 4}
+
+
+@op("x{*} -> {*}")
+def gelu(x: Tensor):
+    """A text is no code."""
+
+
+@op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
+def top_k(x: Tensor, *, over: Axis, k: NewAxis): ...
+
+
+@op("x{*, over}, at{over} n=number eps=decimal -> {*} whole over")
+def pick(x: Tensor, at: Tensor, *, over: Axis, eps: float = 1e-6, n: int): ...
+
+
+def best_of[tok, hidden, best](x: {tok, hidden}, k: int):
+    v, i = top_k(gelu(x), over=hidden, k=(best, k))
+    return sort(v, over=best)
+
+
+def test_lines_and_calls():
+    text = text_of(best_of, SIZES, warnings=["nothing reads i"], k=2)
+    assert text.startswith("""dim tok:8, hidden:4
+
+op gelu x{*} -> {*}
+op sort x{*, over} -> {*, over} whole over
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+best_of(""")
+    assert "  v, i = top_k(gelu(x), over=hidden, k=best:2)\n" in text
+
+
+def picked[tok, hidden](x: {tok, hidden}, at: {hidden}):
+    return pick(x, at, n=3, over=hidden) + pick(at=at, x=x, over=hidden, n=0, eps=0.5)
+
+
+def test_values_in_order_and_numbers_by_name():
+    """The order is that of the definition, and the usual number of the head is written too."""
+    line = "return pick(x, at, over=hidden, n=3, eps=1e-6) + pick(x, at, over=hidden, n=0, eps=0.5)"
+    assert line in text_of(picked, SIZES)
+
+
+def test_for_two_chips():
+    """The same line is in the system, and says that `hidden` cannot be divided."""
+    m = build(best_of, SIZES, k=2)
+    topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
+    system = m.compile(topology, "place best_of on G:\n  chip: tok\n").text
+    assert "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over" in system
+    with pytest.raises(Exception, match="hidden must exist and be neither split nor padded"):
+        m.compile(topology, "place best_of on G:\n  chip: hidden\n")
+
+
+def used[tok, hidden](x: {tok, hidden}, act):
+    return act(x)
+
+
+def test_as_a_setting():
+    assert "return gelu(x)" in text_of(used, SIZES, act=gelu)
+    assert "return silu(x)" in text_of(used, SIZES, act=silu)
+
+
+def test_from_another_file(written):
+    head = "from moonlet.ops import op\nfrom moonlet.weights import Tensor\n\n"
+    written("their_ops", head + '@op("x{*} -> {*}")\ndef relu(x: Tensor): ...\n')
+    _, m = written(
+        "their_model", "from their_ops import relu\nimport their_ops\n\ndef f[a](x: {a}):\n    return relu(x) + their_ops.relu(x)\n"
+    )
+    assert "op relu x{*} -> {*}" in (text := text_of(m.f, {"a": 2}))
+    assert "return relu(x) + relu(x)" in text
+
+
+def test_nothing_is_run():
+    with pytest.raises(TypeError, match="gelu is not computed by Python"):
+        gelu(None)
+    with pytest.raises(TypeError, match="op needs a definition"):
+        op(best_of)
+    with pytest.raises(TypeError, match="from a function, not from Operation"):
+        op("x{*} -> {*}")(gelu)
+
+
+def test_the_file_has_changed(written):
+    head = "from moonlet.ops import op\n\ndef f[a](x: {a}):\n    return g(x)\n\n"
+    path, m = written("changing", head + '@op("x{*} -> {*}")\ndef g(x): ...\n')
+    path.write_text(head + '@op("x{a} -> {a}")\ndef g(x): ...\n', encoding="utf-8")
+    fails("g was defined with another text: x{*} -> {*}", f=m.f, sizes={"a": 2})
+
+
+# ---------------- mistakes ----------------
+# fmt: off
+
+
+@op("x{*, over}, at{over} n=number -> {*, over} whole over")
+def short(x: Tensor, *, over: Axis, n: int): ...
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the head of short does not say the same as its definition
+#help: write def short(x: Tensor, at: Tensor, *, over: Axis, n: int): ...
+
+
+@op("x{*} -> {*, k}")
+#   ^^^^^^^^^^^^^^^^ no operand has the axis k; a new axis needs 'k ≤ <axis of an operand>'
+#   help: a definition is written like "x{*, over} -> {*, over} whole over"
+def rule(x: Tensor, *, k: NewAxis): ...
+
+
+@op("x{*} => {*}")
+#         ^ expected the name of a number, found '=> {*}'
+#         help: a definition is written like "x{*, over} -> {*, over} whole over"
+def signs(x: Tensor): ...
+
+
+@op("twice x{*} -> {*}")
+#    ^^^^^ twice is the name already, so leave it out here
+def twice(x: Tensor): ...
+
+
+@op("x{*} -> {*}")
+def softmax(x: Tensor): ...
+#^^^^^^^^^^^^^^^^^^^^^^^^^^ softmax is always there, so no op line can define it
+#help: choose another name
+
+
+@op("x{*} -> {*}")
+def body(x: Tensor):
+    return x
+#   ^^^^^^^^ nothing would run this: what body computes is up to the device program
+#   help: write ... here
+
+
+@op("x{*, over} -> {*} whole over")
+def usual(x: Tensor, *, over: Axis = "hidden"): ...
+#                       ^^^^^^^^^^ over is no number, so it can have no default
+
+
+TEXT = "x{*} -> {*}"
+
+
+@op(TEXT)
+#   ^^^^ the definition of elsewhere has to be written here, in quotes
+def elsewhere(x: Tensor): ...
+
+
+def definitions[tok, hidden, best](x: {tok, hidden}):
+    a = short(x, over=hidden, n=3)
+    b = rule(x, k=(best, 2))
+    c = signs(x)
+    d = twice(x)
+    e = softmax(x)
+    g = body(x)
+    h = usual(x)
+    i = elsewhere(x)
+    return x
+
+
+def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
+    a, _ = top_k(x, over=hidden, k=2)
+#                                  ^ k has to be a new axis and its size, not 2
+#                                  help: write k=(best, 2)
+    b, _ = top_k(x, over=hidden, k=(best, 0))
+#                                         ^ a size has to be a number from 1, not 0
+    c, _ = top_k(x, over=hidden, k=(best, 9))
+#          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ top_k: the new axis best:9 must not be longer than hidden:4
+#          help: x is {tok, hidden}
+    d, _ = top_k(x, over=hidden, k=(tok, 8))
+#                                   ^^^ the value has an axis tok already: {tok, hidden}
+    e, _ = top_k(w, over=tok, k=(best, 2))
+#                        ^^^ there is no axis tok in the value {hidden}
+    g = gelu(x, over=hidden)
+#               ^^^^^^^^^^^ gelu does not take over
+#               help: it is called as gelu(x)
+    h = pick(x, w, over=hidden, n=1.5)
+#                                 ^^^ n has to be a whole number that is at least 0, not 1.5
+    i = pick(x, x, over=hidden, n=1)
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ pick: the definition of pick allows no axis tok in at: {tok:8, hidden:4} f32
+#       help: x is {tok, hidden}
+#       help: at is {tok, hidden}
+    j = pick(x, w, over=tok, n=1)
+#                       ^^^ there is no axis tok in at {hidden}
+    k, _ = ops.top_k(x, over=hidden, k=2, to=best)
+    return x
+
+
+# fmt: on
+
+
+def test_mistakes(mistakes):
+    mistakes({definitions: {"sizes": SIZES}, calls: {"sizes": SIZES}})
+
+
+def test_two_with_one_name():
+    @op("x{*, over} -> {*} whole over")
+    def gelu(x: Tensor, *, over: Axis): ...
+
+    def both[tok, hidden](x: {tok, hidden}, other):
+        return other(x, over=hidden) + mine(x)
+
+    mine = globals()["gelu"]
+    fails(
+        "the model has two operations gelu: op gelu x{*, over} -> {*} whole over and op gelu x{*} -> {*}", f=both, sizes=SIZES, other=gelu
+    )
+
+
+def test_one_name_with_a_function():
+    @op("x{*} -> {*}")
+    def model(x: Tensor): ...
+
+    mine = model
+
+    def model[tok](x: {tok}):
+        return mine(x)
+
+    fails("model is also a function or a class of the model", f=model, sizes={"tok": 8})

@@ -5,7 +5,8 @@
 //! computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
 
 use moonlet::ops::{AttrKind, Instructions};
-use moonlet::{Decimal, OpDef};
+use moonlet::verify::{transfer, Expected, Rule, State};
+use moonlet::{Attr, Decimal, Name, Op, OpDef, Operand, OperandAxis, Type, ValueName};
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
@@ -49,6 +50,34 @@ pub fn usage(def: &OpDef) -> String {
         };
     }
     s + ")"
+}
+
+/// What the results are for values of these types, with `attrs` in the order of the definition. If a rule is broken, which
+/// one, and what to say.
+///
+/// ```
+/// use moonlet::{ops::known, Attr, Name, OpDef, Type};
+/// use std::sync::Arc;
+///
+/// let def = Arc::new(OpDef::read_ascii("sum x{*, over} -> {*} sum over", &known()).unwrap());
+/// let x: Type = "{tok:8, hidden:4} f32 ^".parse().unwrap();
+/// let made = moonlet_logical::ops::results(&def, &[x], vec![Attr::Axis(Name::new("hidden").unwrap())]).unwrap();
+/// assert_eq!(made[0].axes[0].to_string(), "tok:8");
+/// ```
+pub fn results(def: &Arc<OpDef>, types: &[Type], attrs: Vec<Attr>) -> Result<Vec<State>, (Option<Rule>, String)> {
+    let operand = |(name, t): (&Name, &Type)| Operand {
+        value: ValueName { base: name.clone(), layer: None, suffix: vec![] },
+        axes: t.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: vec![] }).collect(),
+    };
+    let op = Op::of(def.clone().into(), def.operands().zip(types).map(operand).collect(), attrs).map_err(|e| (None, e.to_string()))?;
+    let done = transfer(&op, &types.iter().collect::<Vec<_>>());
+    if let Some(r) = done.broken.into_iter().next() {
+        return Err((Some(r.rule), format!("{}: {}", def.name(), r.detail)));
+    }
+    let Some(Expected::Exact(first)) = done.expected else {
+        return Err((None, format!("the definition of {} does not say what its result is", def.name())));
+    };
+    Ok([first].into_iter().chain(done.more).collect())
 }
 
 #[cfg(test)]
