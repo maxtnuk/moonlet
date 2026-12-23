@@ -1,18 +1,34 @@
 # Moonlet
 
-**Many small pieces, one orbit. 여러 장치에 나눠 돌리는 프로그램을 위한 IR 과 컴파일러.**
+**Many small pieces, one orbit. 모델을 여러 장치에 어떻게 나누는지 적는 글과, 그것을 돌리기 전에 검사하는 도구.**
 
 moonlet 은 아주 작은 위성이다. 수많은 조각 사이에 moonlet 이 많이 모여 토성의 고리를 이룬다.
 
 [English](README.md) · [문서](#문서) · [명세 (영어)](SPEC.md)
 
-장치 하나에서 도는 것처럼 모델을 쓰고, 그것을 여러 장치에 어떻게 나눌지 적는다. Moonlet 은 장치마다의 프로그램을 통신까지 넣어 만들고, 그것을 이 컴퓨터에서 돌려 볼 수 있다.
+모델의 계산은 그대로 둔다. 그 옆에 장치들이 어떻게 이어져 있는지, 어느 축을 어느 장치들에 나누는지 적는다. Moonlet 은 이것으로 글 파일 하나를 만든다. 이것이 *IR* (중간 표현) 이고, 누가 값마다 어느 부분을 갖고 어디서 통신하는지 적은 계획이다.
 
-그 사이에 *IR* (중간 표현) 이라는 글 파일이 있다. 값마다 어느 장치가 어느 부분을 갖는지, 일마다 무엇을 기다리는지가 적혀 있다. 합치기를 빠뜨린 것 같은 잘못은 `moonlet check` 가 실행하지 않고 찾는다. 이런 결정이 라이브러리 호출 안에 묻혀 있으면, 잘못되어도 그대로 돌면서 틀린 수를 내는 일이 많다.
+이런 결정이 라이브러리 호출 안에 묻혀 있으면, 잘못되어도 그대로 돌면서 틀린 수를 내는 일이 많다.
+
+**이런 사람이 쓴다:** 새 모델을 여러 장치에 올리면서 어떻게 나눌지 스스로 정하려는 사람, 자기 장비의 장치들이 어떻게 이어져 있는지 적으려는 사람.
+
+| 명령 | 해 주는 일 |
+|---|---|
+| [`moonlet check`](docs/ko/reading-the-ir.md#파일-검사하기) | 합치기를 빠뜨린 것 같은 계획의 잘못을 돌리기 전에 찾는다 |
+| [`moonlet why`](docs/ko/reading-the-ir.md#통신이-왜-있는지) | 그 줄에서 장치들이 왜 통신해야 하는지 말한다 |
+| [`moonlet show`](docs/ko/reading-the-ir.md#장치마다-하는-일) | 장치마다 하는 일을 보여 준다: 모양, 바이트, 누구와 통신하는지 |
+| [`moonlet follow`](docs/ko/comparing.md#pytorch-프로그램이-ir-이-말하는-대로-했는가) | PyTorch 프로그램이 계획대로 했는지, 그 프로그램이 쓴 기록을 보고 말한다. 아직 아는 연산이 적다 |
+
+**하지 않는 것:**
+
+- 모델을 가장 좋게 나누는 방법을 찾아 주지 않는다. 그것은 쓰는 사람이 정한다.
+- 역전파를 모른다. 그래서 학습은 계획할 수 없다.
+- PyTorch 에서 모델을 읽어 오지 않는다. 모델은 짧은 글이나 Python 으로 쓴다.
+- 실제로 쓰는 큰 모델로 해 보지 않았다. Llama 3 8B 는 컴파일만 했고 돌리지 않았다.
 
 ## 예
 
-입력은 짧은 파일 셋이다. 모델은 곱하고, `silu` 를 하고, 다시 곱한다. `*[hidden]` 은 축 `hidden` 을 따라 더하는 행렬 곱이다. 직접 돌려 보려면 먼저 `moonlet` 을 [설치](#설치)한다.
+입력은 짧은 파일 셋이다: 모델, *토폴로지* (어떤 장치가 있고 무엇으로 이어져 있는가), *배치* (축 `ffn` 을 chip 들에 나눈다). `*[hidden]` 은 축 `hidden` 을 따라 더하는 행렬 곱이다. 직접 돌려 보려면 먼저 `moonlet` 을 [설치](#설치)한다.
 
 ```console
 $ cp -r examples/small-mlp first-look && cd first-look
@@ -32,7 +48,7 @@ place mlp on G:
   chip: ffn
 ```
 
-둘째 파일은 *토폴로지* 다: 어떤 장치가 있고 무엇으로 이어져 있는가. 셋째는 *배치* 다: 축 `ffn` 을 chip 들에 나눈다. 나머지는 컴파일러가 알아낸다. 다음은 컴파일러가 쓴 글의 마지막 두 단계다.
+나머지는 컴파일러가 알아낸다. 다음은 계획의 마지막 두 단계다.
 
 ```console
 $ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
@@ -45,42 +61,45 @@ $ grep -E ':m2:|:ar1:' mlp.system.moonlet
 - `+chip`: chip 마다 제 조각만 더했다. 그래서 모든 chip 의 값을 아직 더해야 한다.
 - `all_reduce … ^`: 연결이 그것을 더하고, 그 뒤에는 모든 chip 이 온전한 같은 값을 갖는다.
 
-`moonlet show` 는 같은 것을 장치 하나의 자리에서 말한다: 실제 모양 (괄호 안은 전체 크기), 들고 있는 바이트, 누구와 통신하는지.
+`all_reduce` 는 왜 있는가?
 
 ```console
-$ moonlet show --device 1 mlp.system.moonlet
-device 1  chip:1      7 steps, the same on devices 0 1
-its cells: ffn 8..15 of 16
-step              from     makes     shape here(whole)   bytes  held
-ld1   load                 x         tok:8 hidden:4        128   128
-ld2   load                 up        hidden:4 ffn:8(16)    128   256
-ld3   load                 down      ffn:8(16) hidden:4    128   384
-m1    matmul      ld1 ld2  wide_dot  tok:8 ffn:8(16)       256   640
-e1    silu        m1       wide      tok:8 ffn:8(16)       256   640
-m2    matmul      e1 ld3   mlp.p     tok:8 hidden:4        128   512
-ar1   all_reduce  m2       mlp       tok:8 hidden:4        128   256
-      └ with 0, over nvswitch
-returns mlp
-most held: 640, at m1: wide_dot 256, x 128, up 128, down 128
+$ moonlet why mlp.system.moonlet nvswitch:ar1 --place split-ffn.place.moonlet
+nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
+  state      +chip: each chip has only a part of the sum
+  made by    m2 matmul sums over ffn (sum ffn), and ffn is split over chip
+             m1 matmul, e1 silu keep ffn
+             ld2 load up, ld3 load down read only the device's piece of ffn
+  needed by  the result mlp must be the complete sum
+  begins at  split-ffn.place.moonlet:5: chip: ffn
 ```
 
-이제 chip 마다 프로세스 하나로 돌리고, 모델을 나누지 않고 계산한 NumPy 의 값과 맞댄다.
+이런 합을 빠뜨린 프로그램은 chip 마다 합의 일부만 가진 채 그대로 도는 일이 많다. 여기서 그 줄을 빼 보면, `check` 가 아무것도 돌리지 않고 찾는다.
 
 ```console
-$ moonlet split mlp.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
-$ moonlet run parts --inputs inputs --results out
-2 devices, one process each: 3209587 3209589
-mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
-$ python3 -c "
-> import numpy as np
-> x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])
-> h = x @ up
-> print(np.allclose(np.load('out/mlp.npy'), h / (1 + np.exp(-h)) @ down))"
-True
+$ sed '/all_reduce/d; s/return mlp/return mlp.p/' mlp.system.moonlet > forgotten.system.moonlet
+$ moonlet check forgotten.system.moonlet | sed '$d'
+forgotten.system.moonlet: 6 instructions, 1 violations, 0 notes
+  violation RT4  (line 12): the returned value mlp.p is still a partial sum over chip where chip:m2 makes it: {tok:8, hidden:4} f32 +chip; return the result of all_reduce mlp.p group=chip op=sum instead
 ```
 
-[시작하기](docs/ko/getting-started.md) 에서 이것을 한 단계씩 따라 한다. 다른 배치와 틀린 배치도 해 본다.
+다음은 두 chip 이 하는 일이다. 크기는 바이트다.
+
+```console
+$ moonlet show mlp.system.moonlet
+mlp.system.moonlet: 2 devices, all do the same
+
+         devices 0 1
+load     3 values, 384
+compute  3: matmul ×2, silu
+ar1      all_reduce mlp  tok:8 hidden:4, 128  among 0 1
+return   mlp
+
+in all   nvswitch ×1, gives 128, gets 128
+held     640, at m1
+```
+
+[시작하기](docs/ko/getting-started.md) 가 여기서 이어진다. 계획을 chip 마다 프로세스 하나로 돌리고, 결과를 NumPy 와 맞대고, 다른 배치도 해 본다.
 
 ## 설치
 
@@ -118,19 +137,16 @@ Moonlet 의 생각은 대부분 새것이 아니다. [Shardy](https://github.com
 | PyTorch 학습 코드를 gradient 까지 검사하기 | [spmd_types](https://github.com/meta-pytorch/spmd_types) |
 | 나눈 모델이 원래 모델과 같은 것을 계산하는지 검증하기 | [TrainVerify](https://arxiv.org/abs/2506.15961), [Scalify](https://arxiv.org/abs/2509.10694) |
 | 좋은 배치를 찾아 주기를 바랄 때 | [PartIR](https://arxiv.org/abs/2401.11202), [DistIR](https://arxiv.org/abs/2111.05426) |
-| 나뉜 프로그램 자체를 짧은 글로 읽고, 고치고, 검사하기 | Moonlet |
 
-Moonlet 은 기계와 프로그램을 글 파일 하나에 둔다. level, 연결, 메모리가 있고, 모든 단계가 통신까지 적혀 있다. `moonlet check` 에는 이 파일만 있으면 된다. 부분합 말고도 덧댐, 통신이 맞는 연결에 있는지, 값이 메모리에 들어가는지를 본다. 틀린 것이 있으면 규칙과 줄을 말하고, 아무것도 고치지 않는다.
-
-두 프로그램이 같다고 증명하지는 않는다. `moonlet compare` 는 고른 입력으로 둘을 돌려 견준다. 학습은 없고, 이미 있는 PyTorch 나 JAX 코드를 읽지 않는다.
+부분합 말고도 `moonlet check` 는 덧댐, 통신이 맞는 연결에 있는지, 값이 메모리에 들어가는지를 본다. `moonlet same` 은 계획이 모델이 말하는 것을 계산하는지 아무것도 돌리지 않고 본다. 다만 Moonlet 용으로 쓴 모델에서만 된다.
 
 ## 상태
 
 초기 버전이고 형식은 바뀔 수 있다.
 
 - **되는 것:** 여러 level 의 장치로 모델을 컴파일하기, 검사하기, 작은 프로그램을 컴퓨터 한 대의 CPU 에서 장치마다 프로세스 하나로 돌리기.
-- **안 되는 것:** GPU 나 다른 하드웨어용 backend 가 없고, 컴퓨터 여러 대에서 돌지 않고, 빠르게 만들지 않았다. transformer 는 컴파일만 했고 돌려 보지 않았다.
-- **일부러 안 하는 것:** 컴파일러는 배치에 적힌 대로 한다. 더 나은 배치를 찾지 않는다.
+- **예만 있는 것:** [`examples/cuda`](examples/cuda/src/lib.rs) 는 [미리 컴파일한 커널 (영어)](examples/cuda/kernels/README.md) 로 NVIDIA GPU 하나에서 프로그램을 돌린다. 커널이 없는 명령이 있고, GPU 여러 개로는 해 보지 않았다.
+- **안 되는 것:** GPU 나 다른 하드웨어용으로 지원하는 backend 가 없고, KV 캐시가 없고, 컴퓨터 여러 대에서 돌지 않는다. CPU backend 는 빠르게 만들지 않았다. 큰 모델은 돌려 보지 않았다.
 
 전체 목록은 [상태와 한계](docs/ko/status.md) 에 있다.
 

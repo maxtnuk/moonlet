@@ -1,18 +1,34 @@
 # Moonlet
 
-**Many small pieces, one orbit. An IR and a compiler for programs split across many devices.**
+**Many small pieces, one orbit. A text that says how a model is divided over many devices, and the tools that check it before it runs.**
 
 A moonlet is a tiny moon; many of them, among countless other pieces, make up Saturn's rings.
 
 [한국어](README.ko.md) · [Documents](#documents) · [Specification](SPEC.md)
 
-You write a model for one device, and say how it is divided over many. Moonlet makes one program for each device, with the communication between them, and can run these programs on your computer.
+The computation of the model stays as it is. Beside it you write how the devices are joined, and which axis is divided over which of them. Moonlet makes one text file from this, the *IR* (intermediate representation): the plan of who has which part of each value, and where the devices communicate.
 
-In between is a text file, the *IR* (intermediate representation). For every value it says which part each device has, and for every step what it waits for. `moonlet check` finds mistakes in it, such as a forgotten sum, without running anything. When these decisions are buried in library calls, a wrong one often still runs and gives wrong numbers.
+When these decisions are buried in library calls, a wrong one often still runs and gives wrong numbers.
+
+**It is for you if** you want to put a new model on several devices and decide yourself how it is divided, or if you have a machine of your own and want to write down how its devices are joined.
+
+| Command | What it does for you |
+|---|---|
+| [`moonlet check`](docs/reading-the-ir.md#checking-a-file) | finds mistakes in the plan before it runs, such as a forgotten sum |
+| [`moonlet why`](docs/reading-the-ir.md#why-a-line-communicates) | says why the devices have to communicate at a line |
+| [`moonlet show`](docs/reading-the-ir.md#what-each-device-does) | shows what each device does: shapes, bytes, and with whom it communicates |
+| [`moonlet follow`](docs/comparing.md#did-a-pytorch-program-do-what-the-ir-says) | says whether a PyTorch program did what the plan says, from logs that the program writes. It knows few operations so far |
+
+**What it does not do:**
+
+- It does not look for the best way to divide a model. You decide that.
+- It knows no backward pass, so it cannot plan training.
+- It does not read a model from PyTorch. You write the model as a short text or in Python.
+- It has not been tried on a large model in use: Llama 3 8B has only been compiled, not run.
 
 ## An example
 
-The input is three short files. The model multiplies, applies `silu`, and multiplies again. `*[hidden]` is a matrix product that sums over the axis `hidden`. To run this yourself, [install](#install) `moonlet` first.
+The input is three short files: the model, the *topology* (which devices there are, and what joins them) and the *placement* (divide the axis `ffn` over the chips). `*[hidden]` is a matrix product that sums over the axis `hidden`. To run this yourself, [install](#install) `moonlet` first.
 
 ```console
 $ cp -r examples/small-mlp first-look && cd first-look
@@ -32,7 +48,7 @@ place mlp on G:
   chip: ffn
 ```
 
-The second file is the *topology*: which devices there are, and what joins them. The third is the *placement*: divide the axis `ffn` over the chips. The compiler works out the rest. These are the last steps of what it writes:
+The compiler works out the rest. These are the last steps of the plan:
 
 ```console
 $ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
@@ -45,42 +61,45 @@ $ grep -E ':m2:|:ar1:' mlp.system.moonlet
 - `+chip`: each chip summed only over its piece, so the values of all chips still have to be added.
 - `all_reduce … ^`: the links add them, and then every chip has the same whole value.
 
-`moonlet show` says the same from the side of one device: the real shapes, with the whole size in parentheses, the bytes that it holds, and with whom it communicates.
+Why is the `all_reduce` there?
 
 ```console
-$ moonlet show --device 1 mlp.system.moonlet
-device 1  chip:1      7 steps, the same on devices 0 1
-its cells: ffn 8..15 of 16
-step              from     makes     shape here(whole)   bytes  held
-ld1   load                 x         tok:8 hidden:4        128   128
-ld2   load                 up        hidden:4 ffn:8(16)    128   256
-ld3   load                 down      ffn:8(16) hidden:4    128   384
-m1    matmul      ld1 ld2  wide_dot  tok:8 ffn:8(16)       256   640
-e1    silu        m1       wide      tok:8 ffn:8(16)       256   640
-m2    matmul      e1 ld3   mlp.p     tok:8 hidden:4        128   512
-ar1   all_reduce  m2       mlp       tok:8 hidden:4        128   256
-      └ with 0, over nvswitch
-returns mlp
-most held: 640, at m1: wide_dot 256, x 128, up 128, down 128
+$ moonlet why mlp.system.moonlet nvswitch:ar1 --place split-ffn.place.moonlet
+nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
+  state      +chip: each chip has only a part of the sum
+  made by    m2 matmul sums over ffn (sum ffn), and ffn is split over chip
+             m1 matmul, e1 silu keep ffn
+             ld2 load up, ld3 load down read only the device's piece of ffn
+  needed by  the result mlp must be the complete sum
+  begins at  split-ffn.place.moonlet:5: chip: ffn
 ```
 
-Now run it, with one process for each chip, and compare with NumPy, which computes the model undivided:
+A program that forgets such a sum often still runs, with only a part of it on each chip. Here the line is taken out, and `check` finds that without running anything:
 
 ```console
-$ moonlet split mlp.system.moonlet -o parts
-parts: p0.prog run.plan system.moonlet
-$ moonlet run parts --inputs inputs --results out
-2 devices, one process each: 3209587 3209589
-mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
-$ python3 -c "
-> import numpy as np
-> x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])
-> h = x @ up
-> print(np.allclose(np.load('out/mlp.npy'), h / (1 + np.exp(-h)) @ down))"
-True
+$ sed '/all_reduce/d; s/return mlp/return mlp.p/' mlp.system.moonlet > forgotten.system.moonlet
+$ moonlet check forgotten.system.moonlet | sed '$d'
+forgotten.system.moonlet: 6 instructions, 1 violations, 0 notes
+  violation RT4  (line 12): the returned value mlp.p is still a partial sum over chip where chip:m2 makes it: {tok:8, hidden:4} f32 +chip; return the result of all_reduce mlp.p group=chip op=sum instead
 ```
 
-[Getting started](docs/getting-started.md) does this step by step, with another placement and with mistakes.
+And this is what the two chips do, with the sizes in bytes:
+
+```console
+$ moonlet show mlp.system.moonlet
+mlp.system.moonlet: 2 devices, all do the same
+
+         devices 0 1
+load     3 values, 384
+compute  3: matmul ×2, silu
+ar1      all_reduce mlp  tok:8 hidden:4, 128  among 0 1
+return   mlp
+
+in all   nvswitch ×1, gives 128, gets 128
+held     640, at m1
+```
+
+[Getting started](docs/getting-started.md) goes on from here: it runs the plan with one process for each chip, compares the result with NumPy, and tries other placements.
 
 ## Install
 
@@ -118,19 +137,16 @@ Most ideas in Moonlet are not new. [Shardy](https://github.com/openxla/shardy/bl
 | check PyTorch training code, with its gradients | [spmd_types](https://github.com/meta-pytorch/spmd_types) |
 | verify that a divided model computes the same as the original | [TrainVerify](https://arxiv.org/abs/2506.15961), [Scalify](https://arxiv.org/abs/2509.10694) |
 | have a good placement found for you | [PartIR](https://arxiv.org/abs/2401.11202), [DistIR](https://arxiv.org/abs/2111.05426) |
-| read, change and check the divided program itself, as a short text | Moonlet |
 
-Moonlet puts the machine and the program into one text file: levels, links and memories, and every step with its communication. `moonlet check` needs only this file. Besides partial sums, it checks padding, whether each communication is on the right link, and whether the values fit into a memory. If something is wrong, it names the rule and the line, and changes nothing.
-
-It does not prove that two programs are equal: `moonlet compare` runs both on inputs that you choose. There is no training, and it does not read existing PyTorch or JAX code.
+Besides partial sums, `moonlet check` looks at padding, at whether each communication is on the right link, and at whether the values fit into a memory. `moonlet same` checks without running anything that a plan computes what its model says, but only for a model written for Moonlet.
 
 ## Status
 
 This is an early version, and the format may change.
 
 - **Works:** compiling a model for several levels of devices, checking, and running small programs on the CPU of one computer, with one process for each device.
-- **Does not work:** there is no backend for GPUs or other hardware, nothing runs over several computers, and nothing is optimised. No transformer has been run yet, only compiled.
-- **On purpose:** the compiler does what the placement says. It does not look for a better one.
+- **Only an example:** [`examples/cuda`](examples/cuda/src/lib.rs) runs a program on one NVIDIA GPU, with [kernels that are compiled before](examples/cuda/kernels/README.md). Some instructions have no kernel yet, and several GPUs have not been tried.
+- **Does not work:** there is no supported backend for GPUs or other hardware, no KV cache, and nothing runs over several computers. The CPU backend is not optimised. No large model has been run.
 
 [Status and limits](docs/status.md) has the whole list.
 
