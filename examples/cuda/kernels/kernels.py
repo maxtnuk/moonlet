@@ -119,33 +119,47 @@ def matmul_f32_kernel(
 
 
 @gluon.jit
-def of_two(x, y, OP: gl.constexpr):
+def number(x, c):
+    """The cells as the kernel computes with them: whole numbers stay what they are if the result, at `c`, has whole numbers."""
+    if c.dtype.element_ty.is_int():
+        return x
+    else:
+        return x.to(gl.float32)
+
+
+@gluon.jit
+def of_two(x, y, OP: gl.constexpr, NAN: gl.constexpr):
+    """`NAN` says that a NaN stays one: otherwise the GPU gives the other number."""
     if OP == "add":
         return x + y
     elif OP == "sub":
         return x - y
     elif OP == "div":
         return x / y
+    elif OP == "maximum":
+        return gl.maximum(x, y, propagate_nan=NAN)
+    elif OP == "minimum":
+        return gl.minimum(x, y, propagate_nan=NAN)
     else:
         gl.static_assert(OP == "mul")
         return x * y
 
 
 @gluon.jit
-def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.constexpr, NAN: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
     """c[g, m, n] = a[g, m, n] op b[g, m, n], cell by cell."""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
     m = gl.program_id(1)
     g = gl.program_id(2)
     n = gl.program_id(0) * BN + gl.arange(0, BN, l)
-    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
-    y = gl.load(b + g * sbg + m * sbm + n * sbn, mask=n < N, other=0.0).to(gl.float32)
-    z = of_two(x, y, OP)
+    x = number(gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0), c)
+    y = number(gl.load(b + g * sbg + m * sbm + n * sbn, mask=n < N, other=0), c)
+    z = of_two(x, y, OP, NAN)
     gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
 
 
 @gluon.jit
-def tile_kernel(a, b, c, M, N, sag, sam, sbg, sbm, scg, scm, OP: gl.constexpr, BM: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+def tile_kernel(a, b, c, M, N, sag, sam, sbg, sbm, scg, scm, OP: gl.constexpr, NAN: gl.constexpr, BM: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
     """The same as `cells_kernel` for short lines: a program computes `BM` of them."""
     l: gl.constexpr = gl.BlockedLayout([1, BN // 8], [BM // num_warps, 8], [num_warps, 1], [1, 0])
     m = gl.program_id(1) * BM + gl.arange(0, BM, gl.SliceLayout(1, l))
@@ -154,18 +168,18 @@ def tile_kernel(a, b, c, M, N, sag, sam, sbg, sbm, scg, scm, OP: gl.constexpr, B
     ok = (m < M)[:, None] & (n < N)[None, :]
     x = gl.load(a + g * sag + m[:, None] * sam + n[None, :], mask=ok, other=0.0).to(gl.float32)
     y = gl.load(b + g * sbg + m[:, None] * sbm + n[None, :], mask=ok, other=0.0).to(gl.float32)
-    z = of_two(x, y, OP)
+    z = of_two(x, y, OP, NAN)
     gl.store(c + g * scg + m[:, None] * scm + n[None, :], z.to(c.dtype.element_ty), mask=ok)
 
 
 @gluon.jit
-def each_kernel(a, c, by, N, sag, sam, san, scg, scm, OP: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
-    """c[g, m, n] = OP of a[g, m, n], cell by cell. `by` is the number on the line, which only `scale` and `offset` have."""
+def each_kernel(a, c, by, N, sag, sam, san, scg, scm, OP: gl.constexpr, NAN: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = OP of a[g, m, n], cell by cell. `by` is the number on the line, if it has one."""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
     m = gl.program_id(1)
     g = gl.program_id(2)
     n = gl.program_id(0) * BN + gl.arange(0, BN, l)
-    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0).to(gl.float32)
+    x = number(gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0), c)
     if OP == "silu":
         z = x / (1.0 + gl.exp(-x))
     elif OP == "exp":
@@ -178,6 +192,12 @@ def each_kernel(a, c, by, N, sag, sam, san, scg, scm, OP: gl.constexpr, BN: gl.c
         z = x * by
     elif OP == "offset":
         z = x + by
+    elif OP == "clamp_min":
+        z = gl.maximum(x, by, propagate_nan=NAN)
+    elif OP == "clamp_max":
+        z = gl.minimum(x, by, propagate_nan=NAN)
+    elif OP == "sqrt":
+        z = gl.sqrt_rn(x)  # `sqrt` is only near the root
     else:
         gl.static_assert(OP == "convert")
         z = x
@@ -271,15 +291,40 @@ def rmsnorm_kernel(a, c, N, sag, sam, scg, scm, eps, BN: gl.constexpr, num_warps
 
 
 @gluon.jit
-def sumsq_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
-    """c[g, m] = sum over n of a[g, m, n]²"""
+def sum_kernel(a, c, N, sag, sam, scg, scm, SQUARES: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m] = sum over n of a[g, m, n], or of a[g, m, n]²"""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
     x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
     total = 0.0
     for n0 in range(0, N, BN):
         n = n0 + gl.arange(0, BN, l)
         x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
-        total += gl.sum(x * x, axis=0)
+        if SQUARES:
+            x = x * x
+        total += gl.sum(x, axis=0)
+    gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, total.to(c.dtype.element_ty))
+
+
+@gluon.jit
+def sum_whole_kernel(a, c, wrong, N, sag, sam, scg, scm, BITS: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m] = sum over n of a[g, m, n], whole numbers. `wrong` becomes 1 if one is outside of -2^BITS .. 2^BITS - 1.
+
+    A cell is high * 2^32 + low. The two are summed apart, so no sum on the way is too large for 64 bits.
+    """
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
+    high = gl.to_tensor(0).to(gl.int64)
+    low = gl.to_tensor(0).to(gl.int64)
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        x = gl.load(x0 + n, mask=n < N, other=0).to(gl.int64)
+        high += gl.sum(x >> 32, axis=0)
+        low += gl.sum(x & 0xFFFFFFFF, axis=0)
+    high += low >> 32
+    total = (high << 32) + (low & 0xFFFFFFFF)
+    # what is below 2^63 has a high part below 2^31; only then is `total` the sum
+    if (high >= 2147483648) | (high < -2147483648) | ((total >> BITS) > 0) | ((total >> BITS) < -1):
+        gl.store(wrong, 1)
     gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, total.to(c.dtype.element_ty))
 
 

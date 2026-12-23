@@ -162,6 +162,8 @@ pub enum Value {
     First(Of, String),
     /// How many cells the whole axis in this attribute has in an operand or in the result, on all devices and without padding.
     Count(Of, String),
+    /// An `i32` that is 0. The kernel makes it 1 if a whole number of the result is too large for its type.
+    Wrong,
     Null,
 }
 
@@ -208,6 +210,7 @@ impl TryFrom<String> for Value {
         let words: Vec<&str> = text.split(' ').collect();
         let value = match words[..] {
             ["null"] => Some(Value::Null),
+            ["wrong"] => Some(Value::Wrong),
             ["size", l] => At::parse(l).map(Value::Size),
             ["step", of, l] => Of::parse(of).zip(At::parse(l)).map(|(of, l)| Value::Step(of, l)),
             ["attr", key] => Some(Value::Attr(key.to_string())),
@@ -255,7 +258,7 @@ impl Kernel {
         }
         for a in &self.args {
             let fits = match a.value {
-                Value::Cells(_) => a.ty == Type::Ptr,
+                Value::Cells(_) | Value::Wrong => a.ty == Type::Ptr,
                 Value::Size(_) | Value::Step(..) => matches!(a.ty, Type::I32 | Type::I64),
                 Value::Attr(_) => a.ty != Type::Ptr && a.multiple == 1,
                 Value::First(..) | Value::Count(..) => matches!(a.ty, Type::I32 | Type::I64) && a.multiple == 1,
@@ -441,6 +444,7 @@ mod tests {
     #[test_case(|k| k["args"][0]["value"] = json!("x7") => "the kernel 'p': there is no operand x7"; "no such operand")]
     #[test_case(|k| k["args"][0]["value"] = json!("sise m") => "'sise m' is not the value of an argument"; "a value that nobody knows")]
     #[test_case(|k| k["args"][0]["type"] = json!("i32") => "the kernel 'p': the type or `multiple` of 'a' does not fit its value"; "an address in 32 bits")]
+    #[test_case(|k| (k["args"][0]["type"], k["args"][0]["value"]) = (json!("i32"), json!("wrong")) => "the kernel 'p': the type or `multiple` of 'a' does not fit its value"; "what is wrong is said at an address")]
     #[test_case(|k| k["block"][0] = json!(128) => "the kernel 'p': `block` is not 32 threads for each of the `warps`"; "threads and warps")]
     #[test_case(|k| drop(k["needs"].as_object_mut().unwrap().remove("step x1 k")) => "the kernel 'p': neither `args` nor `needs` has 'step x1 k', so the kernel may expect something that is not said"; "a step that nobody mentions")]
     #[test_case(|k| k["args"][3]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop m, and does not start once for each of its cells"; "it would write behind the end")]

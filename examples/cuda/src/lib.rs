@@ -7,7 +7,8 @@
 //!
 //! The numbers of rows that `lookup` and `update` read can be wrong, and that has to be an error. A kernel leaves out a number that is no
 //! row. The numbers are kept, and checked when the device waits anyway: before the next value leaves it. So no result of a wrong number is
-//! ever seen, but if no value leaves the device afterwards, nobody hears of it.
+//! ever seen, but if no value leaves the device afterwards, nobody hears of it. The same holds for a sum of whole numbers that is too large
+//! for its type: the kernel says so in a place of its own.
 
 pub mod driver;
 pub mod kernels;
@@ -46,6 +47,10 @@ pub enum CudaError {
     NoAxis { instruction: String, what: String, axis: Name },
     #[error("the size of the axis {0} is not known")]
     NoSize(Name),
+    #[error("the '{key}' of '{instruction}' is {value}, but the values are of {ty}, so it has to be a whole number that this type has")]
+    Whole { instruction: String, key: String, value: f64, ty: String },
+    #[error("a result of '{instruction}' is too large for {ty}")]
+    Range { instruction: String, ty: String },
     #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
     NothingFits(String),
 }
@@ -106,6 +111,15 @@ impl Drop for Cuda {
 /// The value of an attribute that is a number, whole or not.
 fn number(c: &Compute, key: &str) -> Result<f64, Reason> {
     Ok(c.op.decimal(key).or_else(|_| c.op.number(key).map(|n| n as f64))?)
+}
+
+/// The same for a kernel that computes with whole numbers. It never rounds one.
+fn whole<T: TryFrom<i64>>(c: &Compute, key: &str) -> Result<T, Reason> {
+    let value = number(c, key)?;
+    // an `f64` has every whole number up to here
+    let exact = value.fract() == 0.0 && value.abs() < (1u64 << 53) as f64;
+    let found = exact.then(|| T::try_from(value as i64).ok()).flatten();
+    Ok(found.ok_or_else(|| CudaError::Whole { instruction: c.op.to_string(), key: key.to_string(), value, ty: c.out.elem.dtype.name().to_string() })?)
 }
 
 /// The type of an operand or of the result, and the place of an axis in it.
@@ -215,6 +229,8 @@ impl Device for Cuda {
             taken |= takes(&self.kernels[k], &self.kernels[k].shape(c.op)?, &x, &y).is_some();
             for a in &self.kernels[k].args {
                 match &a.value {
+                    Value::Attr(key) if a.ty == Type::I32 => drop(whole::<i32>(c, key)?),
+                    Value::Attr(key) if a.ty == Type::I64 => drop(whole::<i64>(c, key)?),
                     Value::Attr(key) => drop(number(c, key)?),
                     Value::First(of, key) => drop(first(c, *of, key)?),
                     Value::Count(of, key) => drop(count(c, *of, key)?),
@@ -231,13 +247,13 @@ impl Device for Cuda {
 
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
         match dtype.name() {
-            "f32" | "f16" | "bf16" | "i32" => standard_codec(dtype),
-            other => Err(CodecError::Other(format!("this device holds only f32, f16, bf16 and i32, not {other}"))),
+            "f32" | "f16" | "bf16" | "i32" | "i64" => standard_codec(dtype),
+            other => Err(CodecError::Other(format!("this device holds only f32, f16, bf16, i32 and i64, not {other}"))),
         }
     }
 
     fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
-        Ok(Box::new(Memory { cuda: self, share: Share::find(shares, None), places: vec![], free: vec![], unchecked: vec![] }))
+        Ok(Box::new(Memory { cuda: self, share: Share::find(shares, None), places: vec![], free: vec![], unchecked: vec![], wrong: None }))
     }
 }
 
@@ -254,8 +270,27 @@ struct Memory<'a> {
     places: Vec<Option<Place>>,
     /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
     free: Vec<Block>,
-    /// Copies of numbers of rows that nobody has looked at yet.
-    unchecked: Vec<(Numbers, View)>,
+    /// Values that nobody has looked at yet: copies of numbers of rows, and what kernels say about their results.
+    unchecked: Vec<(Check, View)>,
+    /// Where the kernel that runs now says that a result is too large.
+    wrong: Option<Buffer>,
+}
+
+/// What has to be right about a value before another one leaves the device.
+enum Check {
+    /// They are rows.
+    Rows(Numbers),
+    /// It is 0. If not, a result was too large for its type.
+    Zero(CudaError),
+}
+
+impl Check {
+    fn check(self, found: &Tensor) -> Result<(), Reason> {
+        match self {
+            Check::Rows(numbers) => Ok(numbers.check(found)?),
+            Check::Zero(error) => if found.data().iter().all(|x| *x == 0.0) { Ok(()) } else { Err(error.into()) },
+        }
+    }
 }
 
 struct Place {
@@ -347,6 +382,10 @@ impl Memory<'_> {
             args.push(match (&a.value, a.ty) {
                 (Value::Null, Type::Ptr) => Arg::Null,
                 (Value::Null, _) => Arg::I64(0),
+                (Value::Wrong, _) => {
+                    let buffer = self.wrong.ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
+                    Arg::At(&self.place(buffer)?.block, 0)
+                }
                 (Value::Cells(of), _) => {
                     let place = self.place(view(*of).buffer)?;
                     Arg::At(&place.block, view(*of).start * place.cell)
@@ -359,8 +398,8 @@ impl Memory<'_> {
                 (Value::Count(of, key), _) => Arg::I32(small(&a.value, count(c, *of, key)?)?),
                 (Value::First(of, key), Type::I64) => Arg::I64(first(c, *of, key)? as i64),
                 (Value::First(of, key), _) => Arg::I32(small(&a.value, first(c, *of, key)?)?),
-                (Value::Attr(key), Type::I32) => Arg::I32(small(&a.value, c.op.number(key)? as usize)?),
-                (Value::Attr(key), Type::I64) => Arg::I64(c.op.number(key)? as i64),
+                (Value::Attr(key), Type::I32) => Arg::I32(whole(c, key)?),
+                (Value::Attr(key), Type::I64) => Arg::I64(whole(c, key)?),
                 (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),
             });
         }
@@ -413,7 +452,16 @@ impl Memory<'_> {
             // a copy, because something else can be there soon
             let kept = self.dense(ids)?;
             self.copy(ids, &kept)?;
-            self.unchecked.push((Numbers::new(c, rows)?, kept));
+            self.unchecked.push((Check::Rows(Numbers::new(c, rows)?), kept));
+        }
+        self.wrong = None;
+        if fitting.iter().any(|k| cuda.kernels[*k].args.iter().any(|a| a.value == Value::Wrong)) {
+            // the type of the result, which has at least the 32 bits that the kernel writes; it is one of whole numbers
+            let said = View::whole(self.put(1, &c.out.elem)?, []);
+            self.clear(&said)?;
+            self.wrong = Some(said.buffer);
+            let error = CudaError::Range { instruction: c.op.to_string(), ty: c.out.elem.dtype.name().to_string() };
+            self.unchecked.push((Check::Zero(error), said));
         }
         let mut x = x.to_vec();
         if let Some(k) = fitting.iter().find_map(|k| cuda.kernels[*k].keeps) {
@@ -569,10 +617,10 @@ impl Store for Memory<'_> {
     }
 
     fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
-        for (numbers, ids) in std::mem::take(&mut self.unchecked) {
-            let found = self.read(&ids)?;
-            self.free(ids.buffer);
-            numbers.check(&found)?;
+        for (check, v) in std::mem::take(&mut self.unchecked) {
+            let found = self.read(&v)?;
+            self.free(v.buffer);
+            check.check(&found)?;
         }
         let elem = self.place(from.buffer)?.elem.clone();
         if !from.is_dense() {
@@ -656,11 +704,11 @@ mod tests {
             Err(e) if std::env::var_os("CUDA_DEVICE_REQUIRED").is_none() => return eprintln!("nothing is checked: {e}"),
             Err(e) => panic!("{e}"),
         };
-        for dtype in ["bf16", "f16", "f32", "i32"] {
+        for dtype in ["bf16", "f16", "f32", "i32", "i64"] {
             let ty: moonlet::Type = format!("{{a:3, b:4, c:5}} {dtype} ^").parse().unwrap();
             // the axes also in the other order, so that the lines are not always along the last one
             for steps in [[20, 5, 1], [1, 3, 12]] {
-                let mut store = Memory { cuda: &device, share: None, places: vec![], free: vec![], unchecked: vec![] };
+                let mut store = Memory { cuda: &device, share: None, places: vec![], free: vec![], unchecked: vec![], wrong: None };
                 let buffer = store.put(60, &ty.elem).unwrap();
                 let mut view = View::whole(buffer, ty.axes.iter().map(|a| a.name.clone()).zip([3, 4, 5]));
                 view.axes.iter_mut().zip(steps).for_each(|(a, step)| a.step = step);

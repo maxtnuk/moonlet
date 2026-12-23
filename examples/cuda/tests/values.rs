@@ -122,6 +122,10 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "sumsq")]
 #[test_case("sumsq a[tok, hidden, heads] over=hidden", &["{tok:5, hidden:48, heads:3}"], "{tok:5, heads:3}"; "sumsq in the middle")]
 #[test_case("sumsq a[hidden] over=hidden", &["{hidden:1312}"], "{}"; "sumsq of one line")]
+#[test_case("sum a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "sum")]
+#[test_case("sum a[tok, hidden] over=tok", &["{tok:37, hidden:20}"], "{hidden:20}"; "sum of the first axis")]
+#[test_case("sum a[tok, hidden, heads] over=hidden", &["{tok:5, hidden:48, heads:3}"], "{tok:5, heads:3}"; "sum in the middle")]
+#[test_case("sum a[hidden] over=hidden", &["{hidden:1312}"], "{}"; "sum of one line")]
 #[test_case("rotate_half a[tok, heads, d] axis=d", &["{tok:37, heads:3, d:22}"], "{tok:37, heads:3, d:22}"; "rotate_half")]
 // these fit the kernels for multiples of 16
 #[test_case("matmul a[tok, hidden], b[ffn, hidden] contract=hidden", &["{tok:37, hidden:64}", "{ffn:48, hidden:64}"], "{tok:37, ffn:48}"; "lines of both operands")]
@@ -142,6 +146,114 @@ fn as_on_the_cpu(op: &str, types: &[&str], y: &str) {
         same(&own, &cpu, digits);
         assert_eq!(device.allocated(), 0, "memory is left");
     }
+}
+
+/// The bits of both are the same. All NaN count as one.
+fn same_bits(own: &Tensor, cpu: &Tensor) {
+    assert_eq!(own.shape(), cpu.shape());
+    for (k, (a, b)) in own.data().iter().zip(cpu.data()).enumerate() {
+        assert!(a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(), "cell {k}: {a:?}, and {b:?} on the CPU");
+    }
+}
+
+/// NaN stays, −0 is below 0, nothing is rounded but the result, and numbers that are nearly 0 do not become 0.
+#[test_case("maximum a[t, n], b[t, n]"; "maximum")]
+#[test_case("minimum a[t, n], b[t, n]"; "minimum")]
+#[test_case("maximum a[t, n], a[t, n]"; "a value and itself")]
+#[test_case("clamp_min a[t, n] by=0"; "clamp_min")]
+#[test_case("clamp_max a[t, n] by=0"; "clamp_max")]
+#[test_case("clamp_max a[t, n] by=0.3"; "a number that no type has")]
+#[test_case("sqrt a[t, n]"; "sqrt")]
+fn to_the_last_bit(op: &str) {
+    let Some(device) = device() else { return };
+    // the kernels for long lines, for short ones, and for all others
+    for (t, n) in [(3, 1040), (40, 48), (13, 169)] {
+        for dtype in ["bf16", "f16", "f32"] {
+            let ty = format!("{{t:{t}, n:{n}}} {dtype}");
+            let some = random(&[t, n], 5);
+            let small = if dtype == "f16" { 2f64.powi(-24) } else { 2f64.powi(-130) };
+            let odd = [f64::NAN, 0.0, -0.0, 1.0, -1.0, 2.5, -2.5, f64::INFINITY, f64::NEG_INFINITY, small, -small, 3.0, 4096.0];
+            // every odd one next to every other one, and then ordinary numbers
+            let cell = |k: usize, at: usize, sign: f64| if k < 400 { odd[at % 13] } else { (some.data()[k] * 64.0).round() / 32.0 * sign };
+            let cells = |at: &dyn Fn(usize) -> usize, sign: f64| Tensor::new(vec![t, n], (0..t * n).map(|k| cell(k, at(k), sign)).collect());
+            let own = [("a", cells(&|k| k, 1.0)), ("b", cells(&|k| k / 13, -1.0))];
+            let line = format!("  chip:e1: {op} → y : {ty} ^  after(chip:la)\n");
+            let run = |d: &dyn Device, on: &str| with(d, &format!("bits {} {t} {dtype} {on}", op.replace(['[', ']', ','], " ")), &[&ty, &ty], &line, &own).unwrap();
+            same_bits(&run(&device, "gpu"), &run(&moonlet_cpu::kernels(), "cpu"));
+        }
+    }
+}
+
+/// Numbers that an `f32` does not have: it would lose the last digit of them.
+#[test_case("maximum a[t, n], b[t, n]", "{t:3, n:NN}"; "maximum")]
+#[test_case("minimum a[t, n], b[t, n]", "{t:3, n:NN}"; "minimum")]
+#[test_case("clamp_min a[t, n] by=16777217", "{t:3, n:NN}"; "clamp_min")]
+#[test_case("clamp_max a[t, n] by=-16777217", "{t:3, n:NN}"; "clamp_max")]
+#[test_case("sum a[t, n] over=n", "{t:3}"; "sum")]
+#[test_case("sum a[t, n] over=t", "{n:NN}"; "sum of the first axis")]
+fn whole_numbers_to_the_last_one(op: &str, y: &str) {
+    let Some(device) = device() else { return };
+    for (dtype, base) in [("i32", 16777216.0), ("i64", 1099511627776.0)] {
+        for n in [5, 1040] {
+            let ty = format!("{{t:3, n:{n}}} {dtype}");
+            let cells = |by: usize| Tensor::new(vec![3, n], (0..3 * n).map(|k| if (k + by).is_multiple_of(3) { -2.0 * base } else { base } + (k * by % 7) as f64).collect());
+            let line = format!("  chip:e1: {op} → y : {} {dtype} ^  after(chip:la)\n", y.replace("NN", &n.to_string()));
+            let run = |d: &dyn Device, on: &str| with(d, &format!("whole {} {n} {dtype} {on}", op.replace(['[', ']', ','], " ")), &[&ty, &ty], &line, &[("a", cells(1)), ("b", cells(2))]).unwrap();
+            same_bits(&run(&device, "gpu"), &run(&moonlet_cpu::kernels(), "cpu"));
+            assert!(cells(1).data().iter().any(|x| *x as f32 as f64 != *x), "an f32 would do");
+        }
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// A sum on the way can be too large, but not the last one.
+#[test_case("i32", &[2147483647.0, 1.0, -1.0], Some(2147483647.0); "the largest i32")]
+#[test_case("i32", &[-2147483647.0, -1.0], Some(-2147483648.0); "the smallest i32")]
+#[test_case("i32", &[2147483647.0, 1.0], None; "one more than an i32 has")]
+#[test_case("i32", &[-2147483648.0, -1.0], None; "one less than an i32 has")]
+#[test_case("i32", &[2147483647.0, 2147483647.0, 2.0], None; "a multiple of 2^32, which looks like 0")]
+#[test_case("i64", &[9007199254740991.0, 1.0, -1.0], Some(9007199254740991.0); "the largest i64 that the runtime holds")]
+#[test_case("i64", &[9007199254740991.0, 1.0], None; "one more than that")]
+#[test_case("i64", &[-9007199254740991.0, -2.0], None; "less than that")]
+fn a_sum_that_is_too_large(dtype: &str, cells: &[f64], want: Option<f64>) {
+    let Some(device) = device() else { return };
+    let ty = format!("{{n:{}}} {dtype}", cells.len());
+    let a = Tensor::new(vec![cells.len()], cells.to_vec());
+    // a later value is right, and only that one leaves the device
+    let lines = format!("  chip:e1: sum a[n] over=n → s : {{}} {dtype} ^  after(chip:la)\n  chip:e2: clamp_max s[] by=5 → y : {{}} {dtype} ^  after(chip:e1)\n");
+    let run = |d: &dyn Device, on: &str| with(d, &format!("large {cells:?} {on}"), &[&ty], &lines, &[("a", a.clone())]);
+    let (own, cpu) = (run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
+    match want {
+        Some(sum) => {
+            assert_eq!((own.unwrap().data(), cpu.unwrap().data()), (&[sum.min(5.0)][..], &[sum.min(5.0)][..]));
+        }
+        None => {
+            let (e, _) = (own.unwrap_err().to_string(), cpu.unwrap_err());
+            assert!(e.contains(&format!("a result of 'sum a[n] over=n' is too large for {dtype}")), "{e}");
+        }
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// 2^63 is reached by 1025 cells, and 2^64 by 2049: the sum would be small again.
+#[test]
+fn a_sum_that_is_too_large_for_64_bits() {
+    let Some(device) = device() else { return };
+    for n in [1025, 2049, 3000] {
+        let a = Tensor::full(vec![n], 9007199254740991.0);
+        let e = with(&device, &format!("64 bits {n}"), &[&format!("{{n:{n}}} i64")], "  chip:e1: sum a[n] over=n → y : {} i64 ^  after(chip:la)\n", &[("a", a)]).unwrap_err().to_string();
+        assert!(e.contains("is too large for i64"), "{n}: {e}");
+    }
+}
+
+/// Before anything runs.
+#[test_case("i32", "0.5"; "a fraction")]
+#[test_case("i32", "3e9"; "more than the type has")]
+fn a_limit_that_the_type_does_not_have(dtype: &str, by: &str) {
+    let Some(device) = device() else { return };
+    let line = format!("  chip:e1: clamp_min a[t] by={by} → y : {{t:4}} {dtype} ^  after(chip:la)\n");
+    let e = both(&device, &format!("limit {by}"), &[&format!("{{t:4}} {dtype}")], &line).unwrap_err().to_string();
+    assert!(e.contains(&format!("is {}, but the values are of i32, so it has to be a whole number that this type has", by.parse::<f64>().unwrap())), "{e}");
 }
 
 /// Also a divisor of 0: an infinity with the sign of the other operand, and NaN for 0 / 0.
@@ -454,6 +566,11 @@ fn a_size_that_was_a_constant() {
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:4, hidden:6}"]; "rmsnorm")]
 #[test_case("rotate_half a[tok, hidden] axis=hidden", &["{tok:4, hidden:6}"]; "rotate_half")]
 #[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sumsq")]
+#[test_case("sum a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sum")]
+#[test_case("maximum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "maximum")]
+#[test_case("minimum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "minimum")]
+#[test_case("clamp_min a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "clamp_min above 0")]
+#[test_case("clamp_max a[tok, hidden] by=-0.3", &["{tok:4, hidden:6}"]; "clamp_max below 0")]
 fn every_split(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
