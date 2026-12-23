@@ -11,7 +11,7 @@
 
 use moonlet::ops::Attr;
 use moonlet::{DType, Name};
-use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
+use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Share, Store, Tensor, View};
 use std::ops::Range;
 
 /// The kind of device.
@@ -38,6 +38,8 @@ impl Single {
 /// The memories for one run.
 pub struct Memory<'a> {
     device: &'a Single,
+    /// What the topology gives this device of the default memory, if it says so.
+    share: Option<Share<'a>>,
     /// The default memory: one `Vec` for every place, empty if nobody needs it any more.
     dram: Vec<Vec<f32>>,
     scratch: Vec<f32>,
@@ -82,8 +84,10 @@ impl Device for Single {
         }
     }
 
-    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        Ok(Box::new(Memory { device: self, dram: vec![], scratch: vec![f32::NAN; self.cells], places: vec![] }))
+    /// The second memory has its own size, or that of the topology if it is less.
+    fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
+        let promised = self.scratch.first().and_then(|name| Share::find(shares, Some(name))).map_or(self.cells, |s| s.bytes() as usize / 4);
+        Ok(Box::new(Memory { device: self, share: Share::find(shares, None), dram: vec![], scratch: vec![f32::NAN; self.cells.min(promised)], places: vec![] }))
     }
 }
 
@@ -91,10 +95,12 @@ impl Store for Memory<'_> {
     fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
         let place = match room.memory {
             None => {
+                let used: usize = self.dram.iter().map(Vec::len).sum();
+                self.share.map_or(Ok(()), |s| s.room(used as u64 * 4, room.cells as u64 * 4))?;
                 self.dram.push(vec![0.0; room.cells]);
                 Place::Dram(self.dram.len() - 1)
             }
-            Some(name) => Place::Scratch(self.gap(room.cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other", room.cells * 4))?),
+            Some(name) => Place::Scratch(self.gap(room.cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other; this device has {} in all", room.cells * 4, self.scratch.len() * 4))?),
         };
         self.places.push(place);
         Ok(Buffer(self.places.len() as u32 - 1))

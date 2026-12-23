@@ -3,6 +3,7 @@
 
 use crate::{CodecError, NumPy};
 use moonlet::error::OpError;
+use moonlet::topology::MemoryLine;
 use moonlet::{InstrRef, Name, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
 use std::io;
@@ -81,6 +82,10 @@ pub enum Error {
     /// A device has memories besides the default one, but not this one.
     #[error("{value} is in {memory}, and besides the default memory this device has only {}", .known.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", "))]
     OtherMemory { value: Box<ValueName>, memory: Name, known: Box<[Name]> },
+
+    /// The topology gives this device only `bytes` of the memory.
+    #[error("{} has no room: a value needs {more} bytes, and {used} of {} are taken. The topology says: {memory}", .memory.name, if *.devices == 1 { format!("{bytes}") } else { format!("the {bytes} that each of {devices} devices has") })]
+    NoRoom { memory: Box<MemoryLine>, devices: usize, bytes: u64, used: u64, more: u64 },
 
     /// A result of a backend. `ty` is the type of the whole value.
     #[error("a result has the shape {found:?} instead of {expected:?}, which is {ty}")]

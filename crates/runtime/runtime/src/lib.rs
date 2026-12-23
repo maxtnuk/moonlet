@@ -59,7 +59,7 @@ pub use place::{block, row, whole_shape, Block, RowsOnce};
 pub use record::{Record, Replay};
 pub use result::assemble;
 pub use rules::{check_rules, random, Outcome, Tried};
-pub use store::{Along, Buffer, Device, Room, Store, View};
+pub use store::{Along, Buffer, Device, Room, Share, Store, View};
 pub use tensor::Tensor;
 pub use transport::{Call, Transport};
 pub use watch::Watch;

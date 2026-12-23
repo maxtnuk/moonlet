@@ -17,7 +17,7 @@ use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Shapes, Store, Tensor, View};
+use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Shapes, Share, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -236,8 +236,8 @@ impl Device for Cuda {
         }
     }
 
-    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        Ok(Box::new(Memory { cuda: self, places: vec![], free: vec![], unchecked: vec![] }))
+    fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
+        Ok(Box::new(Memory { cuda: self, share: Share::find(shares, None), places: vec![], free: vec![], unchecked: vec![] }))
     }
 }
 
@@ -248,6 +248,8 @@ const GRID: usize = 65520;
 /// The memory for one run.
 struct Memory<'a> {
     cuda: &'a Cuda,
+    /// What the topology gives this device, if it says so.
+    share: Option<Share<'a>>,
     /// Where every buffer is; `None` if nobody needs it any more.
     places: Vec<Option<Place>>,
     /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
@@ -273,7 +275,8 @@ impl Memory<'_> {
         Ok(self.places.get(buffer.0 as usize).and_then(Option::as_ref).ok_or_else(|| format!("nothing is in the buffer {}", buffer.0))?)
     }
 
-    fn block(&mut self, bytes: usize) -> Result<Block, CudaError> {
+    /// What it takes of the GPU, free places included, is never more than the limit and what the topology says.
+    fn block(&mut self, bytes: usize) -> Result<Block, Reason> {
         let size = rounded(bytes);
         // the smallest that is large enough, but not one that would be wasted
         let near = self.free.iter().enumerate().filter(|(_, b)| (size..=size * 2).contains(&b.size())).min_by_key(|(_, b)| b.size());
@@ -281,17 +284,22 @@ impl Memory<'_> {
             return Ok(self.free.swap_remove(k));
         }
         let gpu = &self.cuda.gpu;
-        for again in [true, false] {
-            let used = gpu.allocated();
-            let found = if used + size > self.cuda.limit { Err(DriverError::Full(size)) } else { gpu.alloc(size) };
-            match found {
-                Err(DriverError::Full(_)) if again && !self.free.is_empty() => self.free.drain(..).try_for_each(|b| gpu.free(b))?,
-                Err(DriverError::Full(_)) if used + size > self.cuda.limit => return Err(CudaError::Limit { size, used, limit: self.cuda.limit }),
-                Err(DriverError::Full(_)) => return Err(CudaError::Full { size, used }),
-                other => return Ok(other?),
-            }
+        let limit = self.share.map_or(self.cuda.limit, |s| self.cuda.limit.min(s.bytes() as usize));
+        let place = |size: usize| if gpu.allocated() + size > limit { Err(DriverError::Full(size)) } else { gpu.alloc(size) };
+        let mut found = place(size);
+        if let Err(DriverError::Full(_)) = found {
+            self.free.drain(..).try_for_each(|b| gpu.free(b)).map_err(CudaError::from)?;
+            // the last bytes are not lost because sizes are rounded
+            found = place(size).or_else(|e| if let DriverError::Full(_) = e { place(bytes.max(1)) } else { Err(e) });
         }
-        unreachable!("the second round returns")
+        let used = gpu.allocated();
+        match found {
+            Err(DriverError::Full(size)) => {
+                self.share.map_or(Ok(()), |s| s.room(used as u64, size as u64))?;
+                Err(if used + size > limit { CudaError::Limit { size, used, limit } } else { CudaError::Full { size, used } }.into())
+            }
+            other => Ok(other.map_err(CudaError::from)?),
+        }
     }
 
     fn put(&mut self, cells: usize, elem: &Elem) -> Result<Buffer, Reason> {
@@ -652,7 +660,7 @@ mod tests {
             let ty: moonlet::Type = format!("{{a:3, b:4, c:5}} {dtype} ^").parse().unwrap();
             // the axes also in the other order, so that the lines are not always along the last one
             for steps in [[20, 5, 1], [1, 3, 12]] {
-                let mut store = Memory { cuda: &device, places: vec![], free: vec![], unchecked: vec![] };
+                let mut store = Memory { cuda: &device, share: None, places: vec![], free: vec![], unchecked: vec![] };
                 let buffer = store.put(60, &ty.elem).unwrap();
                 let mut view = View::whole(buffer, ty.axes.iter().map(|a| a.name.clone()).zip([3, 4, 5]));
                 view.axes.iter_mut().zip(steps).for_each(|(a, step)| a.step = step);

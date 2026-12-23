@@ -2,7 +2,7 @@
 
 use f32_memory::Single;
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, prepare, random, unsupported, Call, Compute, Device, Format, Outcome, Reason, Store, Tensor, Transport};
+use moonlet_runtime::{check_rules, npy, prepare, random, unsupported, Call, Compute, Device, Format, Outcome, Reason, Share, Store, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -161,10 +161,14 @@ program
 
 /// Splits a system, and writes its inputs.
 fn system(name: &str, program: &str, inputs: &[(&str, &[usize])]) -> Runs {
+    system_on(TOPOLOGY, name, program, inputs)
+}
+
+fn system_on(topology: &str, name: &str, program: &str, inputs: &[(&str, &[usize])]) -> Runs {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
-    std::fs::write(dir.join("s.system.moonlet"), format!("{TOPOLOGY}{program}")).unwrap();
+    std::fs::write(dir.join("s.system.moonlet"), format!("{topology}{program}")).unwrap();
     for (k, (name, shape)) in inputs.iter().enumerate() {
         npy::write(&dir.join(format!("inputs/{name}.npy")), &input(shape, k as u64), &Format::f64()).unwrap();
     }
@@ -197,6 +201,49 @@ fn a_value_that_has_no_place_stops_the_run() {
     let program = "\nprogram\n  core:ld1: load x ← ext → x : {t:3, h:50000} f32 ^\n  core:cp1: copy x[t, h] → x.s : {t:3, h:50000} f32 ^ in scratch  after(core:ld1)\n  core:cp2: copy x.s[t, h] → y : {t:3, h:50000} f32 ^  after(core:cp1)\n  return y\n";
     let o = system("full", program, &[("x", &[3, 50000])]).run("own", &["--device-program", SCRATCH]);
     assert!(!o.status.success() && text(&o).contains("core:cp1: scratch has no 600000 free bytes next to each other"), "{}", text(&o));
+}
+
+/// Core 0 alone has `x` and `y`, of 20000 bytes each, and the result can take the place of one. The verifier counts what both cores have
+/// together, so it lets all of these through.
+#[test_case(80, "" ; "both have room in its half")]
+#[test_case(64, "core:e1: dram has no room: a value needs 20000 bytes, and 20000 of the 32768 that each of 2 devices has are taken"; "the second value stops the run")]
+#[test_case(32, "core:ld1: load: dram has no room: a value needs 20000 bytes, and 0 of the 16384 that each of 2 devices has are taken"; "the first value alone is too large, which is seen before the start")]
+fn a_half_of_the_default_memory(kib: usize, why: &str) {
+    let topology = TOPOLOGY.replace("size=1GiB", &format!("size={kib}KiB")).replace("  memory scratch of core  scratchpad size=1MiB  from dram bw=32\n", "");
+    let more = "  core:e1: silu x[h] → y : {h:5000} f32 @core:0  after(core:ld1)\n  core:e2: add x[h], y[h] → z : {h:5000} f32 @core:0  after(core:ld1, core:e1)\n  return z\n";
+    let program = format!("\nprogram\n  core:ld1: load x ← ext → x : {{h:5000}} f32 @core:0\n{}", if kib == 32 { "  return x\n" } else { more });
+    let r = system_on(&topology, &format!("half-{kib}"), &program, &[("x", &[5000])]);
+    let o = r.run("own", &["--device-program", PLAIN]);
+    assert_eq!(o.status.success(), why.is_empty(), "{}", text(&o));
+    assert!(text(&o).contains(why), "{}", text(&o));
+}
+
+/// The device has 512 KiB, but keeps to what the topology says. The verifier would refuse the first of these, so it is read as a device program.
+#[test_case(256, "core:cp2: scratch has no 160000 free bytes next to each other; this device has 262144 in all"; "less than the device has")]
+#[test_case(512, ""; "as much as the device has")]
+#[test_case(1024, ""; "more than the device has, but it needs less")]
+fn a_second_memory_of_the_topology(kib: usize, why: &str) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("second-{kib}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    npy::write(&dir.join("x.npy"), &input(&[40000], 1), &Format::f64()).unwrap();
+    let text = format!("moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels core × 1
+memory dram of core  dram size=1GiB
+memory scratch of core  scratchpad size={}  from dram
+
+program
+  core:ld1: load x ← ext → x : {{a:40000}} f32 ^
+  core:cp1: copy x[a] → s : {{a:40000}} f32 ^ in scratch  after(core:ld1)
+  core:cp2: copy x[a] → t : {{a:40000}} f32 ^ in scratch  after(core:ld1)
+  core:e1: add s[a], t[a] → r : {{a:40000}} f32 ^ in scratch  after(core:cp1, core:cp2)
+  core:cp3: copy r[a] → y : {{a:40000}} f32 ^  after(core:e1)
+  return y
+", if kib == 1024 { "1MiB".to_string() } else { format!("{kib}KiB") });
+    let (p, device) = (DeviceProgram::parse("test", &text).unwrap(), Single::with("scratch", 512 << 10));
+    let made = prepare(&p, 0, &device, &dir).unwrap().run(&mut Nobody);
+    assert_eq!(made.map_or_else(|e| e.to_string(), |_| String::new()), why);
 }
 
 /// The product needs 896 KiB in the second memory, which has 512. In four rounds it needs 416 at once. The device really has no more: with a
@@ -275,8 +322,8 @@ impl Device for Trusting {
     fn memories(&self) -> &[moonlet::Name] {
         self.0.memories()
     }
-    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        self.0.open()
+    fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
+        self.0.open(shares)
     }
 }
 

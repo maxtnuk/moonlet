@@ -63,6 +63,15 @@ impl Topology {
     }
 }
 
+impl MemoryLine {
+    /// Reads one line, as a device program has it: `memory dram of chip  dram size=16GiB`. Spacing is free. Whether the level and the memory after
+    /// `from` are there is not checked.
+    pub fn read_with(text: &str, known: &Instructions) -> Result<MemoryLine, ParseReason> {
+        let words: Vec<_> = text.split_whitespace().collect();
+        read(&words.join(" "), preceded("memory ", cut_err(|i: &mut _| memory(known, i)))).map_err(|e| e.reason)
+    }
+}
+
 /// Turns a column of the line with runs of spaces collapsed into the column of the line as written.
 fn column(raw: &str, collapsed: usize) -> usize {
     let (mut seen, mut last) = (0, ' ');
@@ -103,7 +112,7 @@ fn line<'a>(known: &Instructions) -> impl Parser<&'a str, Line, ErrMode<Fail>> {
             preceded("insert ", cut_err(insert)),
             preceded("element ", cut_err(element)),
             preceded("edge ", cut_err(edge)),
-            preceded("memory ", cut_err(|i: &mut _| memory(known, i))),
+            preceded("memory ", cut_err(|i: &mut _| memory(known, i))).map(Line::Memory),
             preceded("compute ", cut_err(compute)),
             fail.context(Why::Item("a topology line, which starts with level, insert, element, edge, memory or compute")),
         ))
@@ -152,7 +161,7 @@ fn edge(i: &mut &str) -> Res<Line> {
 }
 
 /// ` scratch of core scratchpad size=512KiB align=64 from dram bw=32`, without the first space.
-fn memory(known: &Instructions, i: &mut &str) -> Res<Line> {
+fn memory(known: &Instructions, i: &mut &str) -> Res<MemoryLine> {
     let (new, _, of, _) = (name("name of a memory"), text(" of "), name("level name"), text(" ")).parse_next(i)?;
     let at = *i;
     let kind = name("kind of memory").parse_next(i)?;
@@ -172,7 +181,7 @@ fn memory(known: &Instructions, i: &mut &str) -> Res<Line> {
     }
     keys.sort_by_key(|(k, _)| kind.keys().iter().position(|x| *x == k.as_str()));
     let from = after(" from ", seq!(From { memory: name("name of a memory"), bw: after(" bw=", bandwidth) })).parse_next(i)?;
-    Ok(Line::Memory(MemoryLine { name: new, of, kind, kib, keys, from }))
+    Ok(MemoryLine { name: new, of, kind, kib, keys, from })
 }
 
 /// `512KiB`, in KiB.

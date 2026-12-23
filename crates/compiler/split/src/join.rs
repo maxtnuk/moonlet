@@ -48,6 +48,9 @@ pub(crate) fn joined(files: &Files, text: &str, system: SystemFile, layout: &Lay
         if p.crews != layout.crews || own.is_none_or(|k| p.machine != layout.machines[k]) {
             return wrong(format!("{file} does not have the levels of {SYSTEM}"));
         }
+        if p.memories != system.topology.memories {
+            return wrong(format!("{file} does not have the memories of {SYSTEM}"));
+        }
         if p.ops != system.ops {
             return wrong(format!("{file} does not have the definitions (op) of {SYSTEM}"));
         }

@@ -262,7 +262,7 @@ $ cmp scattered/results/y.npy scattered-again/y.npy
 
 ### Backend 가 제 메모리를 가질 때
 
-`Backend` 는 입력을 호스트의 메모리에서 받고 결과도 거기에 돌려준다. GPU 처럼 값을 장치의 메모리에 두려면 [`moonlet_runtime::Device`](../../crates/runtime/runtime/src/store.rs) 를 대신 구현한다. 이것은 한 번 돌리는 동안의 메모리인 `Store` 를 준다:
+`Backend` 는 입력을 호스트의 메모리에서 받고 결과도 거기에 돌려준다. GPU 처럼 값을 장치의 메모리에 두려면 [`moonlet_runtime::Device`](../../crates/runtime/runtime/src/store.rs) 를 대신 구현한다. 그 `open` 이 한 번 돌리는 동안의 메모리인 `Store` 를 준다:
 
 | 함수 | 하는 일 |
 |---|---|
@@ -301,6 +301,7 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 
 **메모리가 여럿일 때.** 토폴로지는 장치 하나에 메모리를 여럿 줄 수 있다 ([SPEC 3.10](../../SPEC.md#310-memory-provisional)). 기본 메모리 말고 어떤 이름의 메모리가 있는지는 `Device::memories` 가 말한다. 그 밖의 메모리에 있는 값이 있으면 프로그램을 시작하기 전에 거절한다. 이름은 토폴로지를 쓰는 사람이 고르므로, 장치를 만들 때 받는 것이 좋다: `Single::with("scratch", 512 << 10)`.
 
+- `open` 은 토폴로지의 `memory` 줄마다 `Share` 를 하나 받는다: 그 줄과, 그 메모리를 함께 쓰는 장치의 수. 크기를 그 수로 나눈 `Share::bytes` 가 이 장치가 써도 되는 몫이다. `Share::find(shares, None)` 은 기본 메모리의 것이다. 값을 둘 자리가 없으면 `share.room(used, more)` 가 메모리의 이름과 크기를 말하는 오류를 준다. 장치가 실제로 가진 것이 더 적으면 그것도 지켜야 한다. `memory` 줄이 없으면 `Share` 도 없다. 혼자서도 몫보다 큰 값은 장치에 묻지 않고 시작하기 전에 거절한다.
 - `make` 는 어느 메모리인지를 `room.memory` 로 받는다. 자리가 없으면 그 오류로 멈추고, 다른 장치들도 알게 된다. 검증기는 값의 크기를 더해 보았을 뿐이라 (ME4), 위반이 없는 프로그램에서도 생길 수 있다.
 - 값이 다른 메모리로 갈 때는 실행기가 늘 베낀다. `pad` 와 `trim` 도 그렇다. 이름 있는 메모리에서는 값의 한 조각도 베낀다. 그러지 않으면 나머지가 검증기가 센 것보다 오래 남는다.
 - 명령이 어느 메모리를 읽어도 되는지는 장치가 말한다. `f32-memory` 는 둘째 메모리가 있으면 `matmul`, `mul`, `add` 를 거기서만 계산한다. 다른 프로그램은 시작하기 전에 거절하고, 계산할 때 값이 정말 어디 있는지 다시 본다.

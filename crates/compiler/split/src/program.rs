@@ -4,6 +4,7 @@
 
 use crate::{Crew, Error, Fingerprint, Machine, MachineError};
 use moonlet::ops::{Instructions, Kind, Party};
+use moonlet::topology::MemoryLine;
 use moonlet::{ops, Coord, Digit, Instr, InstrRef, Name, Op, OpDef, ParseError, ParseReason, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 use std::fmt::{self, Display};
@@ -23,6 +24,8 @@ pub struct DeviceProgram {
     pub crews: Vec<Crew>,
     /// The levels of this program. For a named program, devices are numbered within it here; see [`DeviceProgram::local`].
     pub machine: Machine,
+    /// The `memory` lines of the topology, unchanged. A program with a name has none (SPEC 1.2).
+    pub memories: Vec<MemoryLine>,
     /// The definitions that the system brings (`op` lines).
     pub ops: Vec<Arc<OpDef>>,
     /// In the order of the system. All devices follow this order when they communicate.
@@ -100,7 +103,7 @@ impl DeviceProgram {
         read(file, text, |c| {
             c.exact(PROGRAM_TITLE)?;
             let source = fingerprint(c)?;
-            let (mut section, mut crews, mut splits, mut ops) = (None, vec![], vec![], vec![]);
+            let (mut section, mut crews, mut splits, mut memories, mut ops) = (None, vec![], vec![], vec![], vec![]);
             let first = c.next()?;
             let machine = if let Some(name) = first.strip_prefix("section ") {
                 let name = Name::new(name).ok_or_else(|| form("expected the name of a program"))?;
@@ -118,12 +121,16 @@ impl DeviceProgram {
                 let levels = levels(first.strip_prefix("levels ").ok_or_else(|| form("expected a line that starts with 'levels '"))?)?;
                 let mut line = c.next()?;
                 while !line.is_empty() {
-                    if !defines(line, &mut ops, known)? {
+                    if line.starts_with("memory ") {
+                        memories.push(MemoryLine::read_with(line, known)?);
+                    } else if !defines(line, &mut ops, known)? {
                         splits.push(line.parse()?);
                     }
                     line = c.next()?;
                 }
-                Machine::new(levels, splits).map_err(misfit)?
+                let machine = Machine::new(levels, splits).map_err(misfit)?;
+                fit(&memories, &machine)?;
+                machine
             };
             c.exact("program")?;
             let (mut steps, mut returns) = (vec![], vec![]);
@@ -143,7 +150,7 @@ impl DeviceProgram {
                     None => steps.push(step(line, section.as_ref(), &ops, known)?),
                 }
             }
-            Ok(DeviceProgram { source, section, crews, machine, ops, steps, returns })
+            Ok(DeviceProgram { source, section, crews, machine, memories, ops, steps, returns })
         })
     }
 
@@ -272,7 +279,11 @@ impl Display for DeviceProgram {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "{PROGRAM_TITLE}\nsource {}\n", self.source)?;
         match &self.section {
-            None => write!(f, "{}", self.machine)?,
+            None => {
+                writeln!(f, "levels {}", self.machine.levels())?;
+                self.memories.iter().try_for_each(|m| writeln!(f, "{m}"))?;
+                self.machine.splits().iter().try_for_each(|s| writeln!(f, "{s}"))?;
+            }
             Some(name) => {
                 writeln!(f, "section {name}")?;
                 self.crews.iter().try_for_each(|c| writeln!(f, "{c}"))?;
@@ -437,6 +448,31 @@ fn form(reason: impl Into<String>) -> ParseReason {
     ParseReason::Form(reason.into())
 }
 
+/// Whether it is clear which memory a value is in, and who shares it.
+fn fit(memories: &[MemoryLine], machine: &Machine) -> Result<(), ParseReason> {
+    let default = memories.iter().filter(|m| m.from.is_none()).count();
+    if default != 1 && !memories.is_empty() {
+        return Err(form(format!("one memory must have no from, the default one, but {default} have none")));
+    }
+    let mut outermost: Option<&MemoryLine> = None;
+    for (k, m) in memories.iter().enumerate() {
+        if memories[..k].iter().any(|o| o.name == m.name) {
+            return Err(form(format!("there are two memories {}", m.name)));
+        }
+        if let Some(from) = m.from.as_ref().filter(|f| memories.iter().all(|o| o.name != f.memory)) {
+            return Err(form(format!("there is no memory {}: {m}", from.memory)));
+        }
+        if machine.has(&m.of) {
+            continue;
+        }
+        let first = outermost.get_or_insert(m);
+        if first.of != m.of {
+            return Err(form(format!("{} and {} are not among the levels, but only one can be the name of the outermost group", first.of, m.of)));
+        }
+    }
+    Ok(())
+}
+
 /// Levels that are written well, but do not make a machine.
 fn misfit(e: MachineError) -> ParseReason {
     form(e.to_string())
@@ -549,6 +585,41 @@ program
         assert!(matches!(p.local(0), Err(Error::NotRunning { device: 0, .. })));
         p.section = None;
         assert_eq!(p.local(2).unwrap(), 2);
+    }
+
+    const MEMORIES: &str = "moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels chip × 2, core × 6
+memory ram of board  dram size=16GiB
+memory hbm of chip  dram size=1536MiB align=64  from ram bw=32
+memory scratch of core  scratchpad size=512KiB  from hbm
+split core = core⟨3⟩ × core⟨2⟩
+op twice x{*} → {*}
+
+program
+  core:ld1: load x ← ext → x : {tok:8} f64 ^
+  return x
+";
+
+    /// `board` is not among the levels, so it is the group of all devices.
+    #[test]
+    fn memories_of_every_level() {
+        let p = DeviceProgram::parse("t", MEMORIES).unwrap();
+        assert_eq!(p.to_string(), MEMORIES);
+        assert_eq!(p.memories.iter().map(|m| (m.name.as_str(), p.machine.sharing(&m.of))).collect::<Vec<_>>(), [("ram", 12), ("hbm", 6), ("scratch", 1)]);
+    }
+
+    #[test_case("of core", "of rack" => "board and rack are not among the levels, but only one can be the name of the outermost group"; "two groups without a level")]
+    #[test_case("size=16GiB", "size=16GiB  from hbm" => "one memory must have no from, the default one, but 0 have none"; "no default memory")]
+    #[test_case(" align=64  from ram bw=32", "" => "one memory must have no from, the default one, but 2 have none"; "two default memories")]
+    #[test_case("memory scratch", "memory hbm" => "there are two memories hbm"; "a name twice")]
+    #[test_case("  from hbm", "  from l2" => "there is no memory l2: memory scratch of core  scratchpad size=512KiB  from l2"; "from nowhere")]
+    #[test_case("scratchpad size", "sram size" => "unknown kind of memory 'sram'; there are cache, dram, scratchpad. Another one has to be registered in the program that reads the file (moonlet::memory::register)"; "an unknown kind")]
+    #[test_case("16GiB", "16384MiB" => "the canonical form has 'memory ram of board  dram size=16GiB' here"; "a size in another unit")]
+    #[test_case("memory ram of board  dram size=16GiB\n", "" => "one memory must have no from, the default one, but 0 have none"; "the default memory is missing")]
+    fn wrong_memories(old: &str, new: &str) -> String {
+        assert!(MEMORIES.contains(old));
+        DeviceProgram::parse("t", &MEMORIES.replacen(old, new, 1)).unwrap_err().reason.to_string()
     }
 
     /// An instruction that puts pieces together, but has no `order=`.

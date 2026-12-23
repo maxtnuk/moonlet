@@ -49,7 +49,7 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
                 returns.push(v.clone());
             }
         }
-        let new = DeviceProgram { source, section: section.name().cloned(), crews: layout.crews.clone(), machine: machine.clone(), ops: system.ops.clone(), steps, returns };
+        let new = DeviceProgram { source, section: section.name().cloned(), crews: layout.crews.clone(), machine: machine.clone(), memories: system.topology.memories.clone(), ops: system.ops.clone(), steps, returns };
         let k = programs.iter().position(|p| *p == new).unwrap_or(programs.len());
         if k == programs.len() {
             programs.push(new);
