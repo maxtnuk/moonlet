@@ -1,7 +1,7 @@
 //! A device that interprets its program, with any backend.
 
 use crate::options::{exit, named, Ended};
-use crate::{options, run, Error, Folders, OptionsError, Others, Part, DEVICE};
+use crate::{options, output, run, Error, Folders, OptionsError, Others, Part, Start, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
 use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
@@ -10,6 +10,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: a device program for `moonlet run --device-program <kind>=<this file>`, which can also be started by itself:
+  run <folder> --inputs <folder> --results <new folder> [--record <new folder>] [--timeout <seconds>]
   run <folder> --inputs <folder> --results <folder> --device <number> --join <address> [--record <folder>] [--timeout <seconds>]
   run <folder> --inputs <folder> --results <folder> --device <number> --replay <recording>";
 
@@ -138,8 +139,9 @@ impl Parts {
     }
 }
 
-/// The `main` function of a program that is one device with a backend of its own. It takes the arguments that `moonlet run` takes
-/// for one device. The exit code is 1 if the run fails and 2 for wrong usage.
+/// The `main` function of a program that is one device with a backend of its own, or all devices of a system. It takes the arguments
+/// that `moonlet run` takes. Without `--device` it starts itself once for every device, and prints and writes what `moonlet run` does:
+/// `my-device run parts --inputs in --results out`. The exit code is 1 if the run fails and 2 for wrong usage.
 ///
 /// A new kind of device needs no change in the crates of Moonlet: write one that implements [`Backend`](moonlet_runtime::Backend), or [`Device`] if it has memory of its own, with this `main`,
 ///
@@ -168,9 +170,16 @@ pub fn interpret_with(backend: &dyn Device, known: &Instructions) -> ExitCode {
 fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Ended {
     let (Some("run"), Some(dir)) = (args.next().as_deref(), args.next()) else { return Err(OptionsError::Usage(USAGE.to_string())) };
     let o = options(&named(args, &DEVICE, USAGE)?, USAGE)?;
-    let (device, from) = o.device.ok_or_else(|| OptionsError::Usage(USAGE.to_string()))?;
-    let done = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known)).and_then(|p| p.run(device, &from, &o.folders, backend));
-    Ok(done.map_err(|e| format!("device {device}: {e}")))
+    let parts = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known));
+    Ok(match o.device {
+        None => parts.and_then(|p| {
+            if backend.backend().is_some_and(|b| b.imitates_memories()) {
+                output::say_imitated(&p.devices);
+            }
+            output::run_all(&p, &dir, &o.folders, backend, |_| Start::Myself(vec![]))
+        }).map_err(|e| e.to_string()),
+        Some((device, from)) => parts.and_then(|p| p.run(device, &from, &o.folders, backend)).map_err(|e| format!("device {device}: {e}")),
+    })
 }
 
 #[cfg(test)]

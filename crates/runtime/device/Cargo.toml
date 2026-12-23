@@ -17,5 +17,8 @@ moonlet-split.workspace = true
 moonlet-runtime.workspace = true
 moonlet-tcp.workspace = true
 
+[dev-dependencies]
+test-case.workspace = true
+
 [lints]
 workspace = true

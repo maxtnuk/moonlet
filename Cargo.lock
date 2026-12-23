@@ -140,6 +140,7 @@ dependencies = [
  "moonlet-runtime",
  "moonlet-split",
  "moonlet-tcp",
+ "test-case",
  "thiserror",
 ]
 

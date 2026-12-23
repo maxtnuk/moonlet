@@ -5,7 +5,9 @@
 //! a panic, which ends the program with an error.
 
 use crate::{Error, Folders, Parts, Planned, Start};
+use moonlet::Name;
 use moonlet_runtime::Device;
+use std::collections::BTreeSet;
 use std::fmt::Arguments;
 use std::io::{self, ErrorKind, Write};
 
@@ -35,6 +37,24 @@ pub fn run_all(parts: &Parts, dir: &str, folders: &Folders, backend: &dyn Device
     Ok(())
 }
 
+/// Says once, on the standard error, which memories are only imitated. Nothing if no value is in one.
+pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
+    if let Some(line) = imitated(&memories(devices)) {
+        crate::eprintln!("{line}");
+    }
+}
+
+/// The memories that values of these devices are in, without the default one.
+fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
+    let values = devices.into_iter().flat_map(|d| &d.program.steps).flat_map(|s| s.placed.instr.outs());
+    values.filter_map(|v| v.ty.memory.as_ref()).collect()
+}
+
+fn imitated(names: &BTreeSet<&Name>) -> Option<String> {
+    let all: Vec<_> = names.iter().map(|n| n.as_str()).collect();
+    (!all.is_empty()).then(|| format!("note: ordinary memory stands for {}: the values are right, but sizes are not enforced and times are not real", all.join(", ")))
+}
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! print {
@@ -52,4 +72,17 @@ macro_rules! println {
 #[macro_export]
 macro_rules! eprintln {
     ($($t:tt)*) => { $crate::output::err(format_args!("{}\n", format_args!($($t)*))) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case(&[] => None; "nothing to say")]
+    #[test_case(&["scratch", "l1", "scratch"] => Some("note: ordinary memory stands for l1, scratch: the values are right, but sizes are not enforced and times are not real".to_string()); "each once")]
+    fn what_is_said(names: &[&str]) -> Option<String> {
+        let names: Vec<_> = names.iter().map(|n| Name::new(n).unwrap()).collect();
+        imitated(&names.iter().collect())
+    }
 }

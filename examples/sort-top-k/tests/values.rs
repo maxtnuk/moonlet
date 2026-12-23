@@ -4,6 +4,7 @@
 use moonlet::Op;
 use moonlet_runtime::{check_rules, npy, random, Format, Kernels, Outcome, Tensor};
 use sort_top_k::{backend, emitters};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -194,4 +195,55 @@ fn other_backends_refuse_before_the_run() {
     let e = moonlet_codegen::sources(&files).unwrap_err().to_string();
     assert!(e.contains("chip:t1: top_k") && e.contains("not implemented"), "{e}");
     assert!(moonlet_runtime::unsupported(&program, 0, &backend()).is_empty());
+}
+
+/// What a command says, its exit code, and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
+fn said(command: &mut Command, out: &Path) -> (Option<i32>, String, String, BTreeMap<String, Vec<u8>>) {
+    let done = command.output().unwrap();
+    let [text, errors] = [done.stdout, done.stderr].map(|x| String::from_utf8(x).unwrap());
+    let line = |l: &str| l.split_once("one process each: ").map_or(l.to_string(), |(head, ids)| format!("{head}{} numbers", ids.split(' ').count())) + "\n";
+    let file = |f: std::io::Result<std::fs::DirEntry>| f.map(|f| (f.file_name().into_string().unwrap(), std::fs::read(f.path()).unwrap())).unwrap();
+    let files = std::fs::read_dir(out).map_or(BTreeMap::new(), |all| all.map(file).collect());
+    let _ = std::fs::remove_dir_all(out);
+    (done.status.code(), text.lines().map(line).collect(), errors, files)
+}
+
+/// Without `--device`, the device program runs all devices as `moonlet run` does with it.
+#[test]
+fn it_runs_all_devices_as_moonlet_does() {
+    const ME: &str = env!("CARGO_BIN_EXE_sort-top-k");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("all-devices");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    std::fs::create_dir(dir.join("empty")).unwrap();
+    npy::write(&dir.join("inputs/x.npy"), &random(&[5, 8], 1), &Format::f64()).unwrap();
+    std::fs::write(dir.join("s.system.moonlet"), system("sort-split-hidden")).unwrap();
+    let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
+    moonlet(&["split", &at("s.system.moonlet"), "-o", &at("parts")]);
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+    let both = |inputs: &str, out: &str| {
+        let args = ["run", &at("parts"), "--inputs", &at(inputs), "--results", &at(out)].map(str::to_string);
+        let mut command = Command::new(env!("CARGO"));
+        command.args(["run", "--quiet", "--manifest-path", manifest, "--bin", "moonlet", "--"]).args(&args).args(["--device-program", &format!("chip={ME}")]);
+        // what is there before the run stays
+        let gone = dir.join(if out == "empty" { "nothing" } else { out });
+        [said(&mut command, &gone), said(Command::new(ME).args(&args), &gone)]
+    };
+    let [theirs, mine] = both("inputs", "out");
+    assert_eq!(mine, theirs);
+    assert!(mine.0 == Some(0) && mine.1.starts_with("4 devices, 4 numbers\ny : {tok:5, hidden:8} f64 ^ → ") && mine.3.len() == 5, "{}", mine.1);
+    let [theirs, mine] = both("inputs", "empty");
+    assert_eq!(mine, theirs);
+    assert!(mine.0 == Some(1) && mine.2.ends_with("empty already exists, not written\n") && dir.join("empty").exists(), "{mine:?}");
+
+    // this program knows what it can do, so nothing starts if something is missing; moonlet has to leave that to the devices
+    let [theirs, mine] = both("nowhere", "out");
+    assert!(mine.0 == Some(1) && mine.1.is_empty() && mine.2.contains("nowhere/x.npy") && !mine.2.contains("the run failed"), "{mine:?}");
+    assert!(theirs.0 == Some(1) && theirs.2.contains("the run failed") && mine.3.is_empty() && theirs.3.is_empty(), "{theirs:?}");
+
+    // these belong to one device, or to moonlet
+    for more in [&["--join", "127.0.0.1:0"][..], &["--device-program", "chip=x"]] {
+        let wrong = said(Command::new(ME).args(["run", "parts", "--inputs", "inputs", "--results", "out"]).args(more), &dir.join("out"));
+        assert!(wrong.0 == Some(2) && wrong.2.starts_with("usage: a device program"), "{wrong:?}");
+    }
 }
