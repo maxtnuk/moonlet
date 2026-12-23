@@ -42,7 +42,19 @@ assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the piece
 - **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.
 - **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same.
-- **`Unclear`** is the answer whenever something is not understood. These are: matrix products, `add`, `mul`, `div`, `silu`, `softmax`, `topk`, `cat`, conversions, views, `all_reduce` and `all_gather`. Of the system, those with padding, sizes that are known only later, or other communication are refused.
+- **`Unclear`** is the answer whenever something is not understood. Of the system, padding, sizes that are known only later, and other communication than `all_reduce` and `all_gather` are refused.
+
+What is understood, of the operations that PyTorch does:
+
+| In the system | In the run |
+|---|---|
+| `matmul`, `add`, `mul`, `div`, `silu`, `softmax`, `top_k`, `convert` | the same, also `addmm`, and views and `cat` in between |
+| `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
+| `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
+| an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
+| `matmul`, `softmax`, `matmul` | `F.scaled_dot_product_attention` with `scale=1.0`, and no mask or dropout. Seen on a CPU only |
+
+A step of an `rmsnorm` that is used for something else, attention with a scale or a mask, and a number in the text of the program where the system loads one are `unclear`.
 
 Not seen: cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
 

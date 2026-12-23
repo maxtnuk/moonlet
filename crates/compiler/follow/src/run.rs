@@ -1,10 +1,11 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
-use crate::compute::{elem, joined, only_views, Computer, Known, Lost};
+use crate::compute::{elem, joined, only_views, Computer, Known, Lost, Made};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
-use crate::piece::{Piece, Unreduced};
+use crate::norm::Step;
+use crate::piece::{Digit, Piece, Unreduced};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -14,8 +15,19 @@ use std::rc::Rc;
 enum State {
     Is(Vec<Piece>),
     Lost(Lost),
+    /// No value of the system, but on the way to one.
+    Step(Step),
     /// A collective writes to it, and the rank has not waited for that: the number of the call.
     Waiting(usize),
+}
+
+impl From<Made> for State {
+    fn from(made: Made) -> State {
+        match made {
+            Made::Value(k) => k.into(),
+            Made::Step(s) => State::Step(s),
+        }
+    }
 }
 
 impl From<Known> for State {
@@ -227,7 +239,7 @@ impl<'a> Run<'a> {
         let rank = &self.ranks[r];
         let get = |t: &Tensor| rank.read(t, &call.place, self.program);
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
-        let results = Computer { program: self.program, call, get: &get }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
+        let results = Computer { program: self.program, call, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
                 let e = lost(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
@@ -456,6 +468,7 @@ impl<'a> Run<'a> {
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
+                    Some(p) if p.dims.iter().flatten().any(Digit::is_copy) => format!("the result is {name} with some of its cells repeated"),
                     Some(p) if p.fixed != want.fixed => format!("the result is another piece of {name} than in the system"),
                     Some(_) => format!("the result is {name} with its cells in another order"),
                     None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
@@ -581,6 +594,7 @@ impl Rank {
                 Ok(all.clone())
             }
             Some(State::Lost(e)) => Err(e.clone()),
+            Some(State::Step(_)) => Err(lost(false, "a part of an rmsnorm that is used for something else", place)),
             Some(State::Waiting(k)) => {
                 let s = &self.started[*k];
                 Err(match &s.asked {
@@ -589,6 +603,13 @@ impl Rank {
                 })
             }
             None => Err(lost(false, format!("a tensor {}{:?} that the log does not explain", elem(&t.dtype), t.shape), place)),
+        }
+    }
+
+    fn step(&self, t: &Tensor) -> Option<Step> {
+        match self.states.get(&t.id) {
+            Some(State::Step(s)) if !self.shared.contains_key(&t.memory) => Some(s.clone()),
+            _ => None,
         }
     }
 

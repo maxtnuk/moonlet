@@ -11,6 +11,7 @@ mod compute;
 mod inputs;
 mod ir;
 mod log;
+mod norm;
 mod piece;
 mod run;
 

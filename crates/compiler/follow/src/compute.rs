@@ -7,7 +7,8 @@
 
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
-use crate::piece::{Digit, Dim, Fixed, Piece};
+use crate::norm::{self, Step};
+use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use moonlet_same::Expr;
 
 /// A tensor that is no value of the system.
@@ -46,7 +47,7 @@ const VIEWS: [&str; 17] = [
 
 /// Whether an operation only makes another tensor for cells, so that it does not matter when they are written.
 pub(crate) fn only_views(op: &str) -> bool {
-    matches!(op, "view" | "_unsafe_view" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "detach" | "alias" | "_reshape_alias" | "slice" | "select" | "split" | "split_with_sizes" | "unbind")
+    matches!(op, "view" | "_unsafe_view" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "detach" | "alias" | "_reshape_alias" | "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "expand")
 }
 
 pub(crate) struct Computer<'a> {
@@ -54,10 +55,18 @@ pub(crate) struct Computer<'a> {
     pub(crate) call: &'a Call,
     /// What is known of a tensor.
     pub(crate) get: &'a dyn Fn(&Tensor) -> Known,
+    /// What a tensor is that is only a step on the way to a value.
+    pub(crate) step: &'a dyn Fn(&Tensor) -> Option<Step>,
+}
+
+/// What an operation made.
+pub(crate) enum Made {
+    Value(Known),
+    Step(Step),
 }
 
 impl Computer<'_> {
-    fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
+    pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
         Lost { why: why.into(), place: self.call.place.clone(), sure, told: false }
     }
 
@@ -65,20 +74,34 @@ impl Computer<'_> {
         self.lost(false, format!("{}{what}, which is not understood here", self.op()))
     }
 
-    fn op(&self) -> &str {
+    pub(crate) fn op(&self) -> &str {
         self.call.op.split_once("::").map_or(&self.call.op, |x| x.1)
     }
 
     fn read(&self, arg: &str) -> Known {
         match self.call.arg(arg) {
-            Arg::Tensor { tensor, .. } => (self.get)(tensor),
-            Arg::Number(_) => Err(self.lost(self.program.understood, format!("{} with a number, which the system does not compute", self.op()))),
+            Arg::Tensor { tensor, .. } => self.known(tensor),
+            Arg::Number(_) => Err(self.lost(self.program.understood && !self.program.has_numbers, format!("{} with a number, which the system does not compute", self.op()))),
             _ => Err(self.unknown("")),
         }
     }
 
+    pub(crate) fn known(&self, t: &Tensor) -> Known {
+        (self.get)(t)
+    }
+
     /// The results, of which `outs` are the tensors.
-    pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Known> {
+    pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
+        let values = self.values(outs);
+        if let ([out], [Err(_)]) = (outs, &values[..])
+            && let Some(step) = norm::step(self, out)
+        {
+            return vec![Made::Step(step)];
+        }
+        values.into_iter().map(Made::Value).collect()
+    }
+
+    fn values(&self, outs: &[&Tensor]) -> Vec<Known> {
         let found = self.found(outs).unwrap_or_else(|e| vec![Err(e); outs.len()]);
         outs.iter().zip(found).map(|(t, found)| {
             let mut pieces = found?;
@@ -99,11 +122,17 @@ impl Computer<'_> {
             return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
         }
         let plain = op.strip_suffix('_').unwrap_or(op);
+        if let Some(done) = outs.first().and_then(|o| norm::last(self, o)) {
+            return Ok(vec![done]);
+        }
         let one = Arg::Number(1.0);
         Ok(match plain {
             "empty" | "empty_like" | "new_empty" => vec![Err(self.lost(true, "memory that nothing was written to"))],
             "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "narrow" => return self.parts(op, outs),
             "cat" => vec![self.cat()],
+            "expand" | "repeat" if same_type("self") => vec![self.repeated(plain, outs[0])],
+            // so does the attention of PyTorch with its scale
+            "mul" | "div" if *self.call.arg("other") == one && same_type("self") && *self.call.arg("rounding_mode") == Arg::None => vec![self.read("self")],
             "copy" => {
                 let (to, from) = (self.call.arg("self").tensor(), self.call.arg("src").tensor());
                 if to.zip(from).is_none_or(|(a, b)| a.shape != b.shape || a.dtype != b.dtype) {
@@ -112,6 +141,10 @@ impl Computer<'_> {
                 vec![self.read("src")]
             }
             "_to_copy" if same_type("self") => vec![self.read("self")],
+            // the same numbers, if they fit
+            "_to_copy" if outs.iter().copied().chain(self.call.arg("self").tensor().map(|t| &**t)).all(|t| matches!(elem(&t.dtype), "i64" | "i32")) => {
+                vec![self.unary("convert", outs[0], None).map_err(|e| Lost { sure: false, ..e })]
+            }
             "_to_copy" => vec![self.unary("convert", outs[0], None)],
             "mm" => vec![self.binary("matmul", ("self", "mat2"), ["ik", "kj", "ij"], outs[0])],
             "bmm" => vec![self.binary("matmul", ("self", "mat2"), ["bik", "bkj", "bij"], outs[0])],
@@ -125,9 +158,26 @@ impl Computer<'_> {
             "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
             "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
             "silu" => vec![self.unary("silu", outs[0], None)],
-            "softmax" | "_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
+            "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.top_k(outs),
-            _ => return Err(self.unknown("")),
+            "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
+            "index_select" => vec![self.lookup("self", self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, outs[0])],
+            "index" => {
+                let Arg::List(all) = self.call.arg("indices") else { return Err(self.unknown("")) };
+                let given: Vec<usize> = (0..all.len()).filter(|k| all[*k] != Arg::None).collect();
+                let [k] = given[..] else { return Err(self.unknown(" with several tensors")) };
+                vec![self.lookup("self", &all[k], k as i64, outs[0])]
+            }
+            _ if plain.starts_with("_scaled_dot_product_") && !plain.ends_with("backward") => {
+                let mut all = vec![Err(self.unknown(", of which this is not the first result")); outs.len()];
+                all[0] = self.attention(outs[0]);
+                all
+            }
+            _ => {
+                // what was not understood first says more
+                let before = self.call.args.first().and_then(|a| a.1.tensor()).and_then(|t| self.known(t).err()).filter(|e| !e.told);
+                return Err(before.map_or_else(|| self.unknown(""), |e| Lost { sure: false, ..e }));
+            }
         })
     }
 
@@ -175,18 +225,105 @@ impl Computer<'_> {
 
     fn cat(&self) -> Known {
         let Arg::List(all) = self.call.arg("tensors") else { return Err(self.unknown("")) };
-        let parts = all.iter().map(|a| (self.get)(a.tensor().ok_or_else(|| self.unknown(""))?)).collect::<Result<Vec<_>, _>>()?;
+        let parts = all.iter().map(|a| self.known(a.tensor().ok_or_else(|| self.unknown(""))?)).collect::<Result<Vec<_>, _>>()?;
         let n = parts[0][0].dims.len();
         let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(n.max(1) as i64) as usize;
+        if parts.len() > 1 && parts.iter().all(|p| *p == parts[0]) {
+            return Ok(parts[0].iter().map(|p| p.repeated(dim, parts.len())).collect());
+        }
         joined(self.program, &parts, |p| Some(p.clone()), dim).map_err(|why| self.lost(why.0, why.1))
     }
 
-    /// `over`: a dimension that the operation needs all of.
-    fn unary(&self, name: &str, out: &Tensor, over: Option<i64>) -> Known {
+    /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
+    /// each dimension again as often as it says.
+    fn repeated(&self, op: &str, out: &Tensor) -> Known {
         let all = self.read("self")?;
-        self.whole_sums(name, &all)?;
+        let new = out.shape.len().checked_sub(all[0].dims.len()).ok_or_else(|| self.unknown(""))?;
+        let shape = [vec![1; new], all[0].shape()].concat();
+        let times: Option<Vec<usize>> = match self.call.arg("repeats") {
+            Arg::List(n) if op == "repeat" => n.iter().map(|n| n.whole().and_then(|n| usize::try_from(n).ok())).collect(),
+            _ => shape.iter().zip(&out.shape).map(|(a, b)| if a == b { Some(1) } else { (*a == 1).then_some(*b) }).collect(),
+        };
+        let times = times.filter(|t| t.len() == shape.len()).ok_or_else(|| self.unknown(""))?;
+        Ok(all.into_iter().map(|mut p| {
+            p.dims.splice(0..0, vec![vec![]; new]);
+            times.iter().enumerate().fold(p, |p, (k, n)| p.repeated(k, *n))
+        }).collect())
+    }
+
+    /// The rows of a table with these numbers, or its cells along another dimension.
+    fn lookup(&self, table: &str, ids: &Arg, dim: i64, out: &Tensor) -> Known {
+        let numbers = ids.tensor().filter(|t| matches!(elem(&t.dtype), "i64" | "i32")).ok_or_else(|| self.unknown(" without numbers of cells"))?;
+        let (tables, numbers) = (self.read(table)?, self.known(numbers)?);
+        self.whole_sums("lookup", &tables)?;
+        self.whole_sums("lookup", &numbers)?;
+        let at = dim.rem_euclid(tables[0].dims.len().max(1) as i64) as usize;
+        let mut found: Vec<Piece> = vec![];
+        for t in &tables {
+            let Some(axis) = self.axis(t, dim) else { continue };
+            for n in numbers.iter().filter(|n| self.shared(t, n).is_empty()) {
+                let e = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(&out.dtype).into() };
+                let Some(of) = self.program.whole.find(e) else { continue };
+                let mut dims = t.dims.clone();
+                dims.splice(at..=at, n.dims.iter().cloned());
+                let fixed = t.fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
+                let p = Piece { of, dims, fixed, sums: vec![] };
+                if !found.contains(&p) {
+                    found.push(p);
+                }
+            }
+        }
+        match found.is_empty() {
+            false => Ok(found),
+            // a program can look up in its piece of the table, and set to 0 what it does not have
+            true if tables.iter().all(|t| self.axis(t, dim).is_none()) => Err(self.lost(false, format!("lookup in {}, over cells that are not all of an axis", self.program.name(&tables[0])))),
+            true => Err(self.not_there("lookup", &[&tables[0], &numbers[0]], out, 0)),
+        }
+    }
+
+    /// `softmax(query · key) · value`, which PyTorch does at once, in an operation for each kind of device. With a scale or a mask it is
+    /// something that a system cannot say yet.
+    fn attention(&self, out: &Tensor) -> Known {
+        for (name, value) in &self.call.args {
+            let plain = match name.as_str() {
+                "query" | "key" | "value" | "compute_log_sumexp" | "return_debug_mask" | "enable_gqa" => true,
+                "dropout_p" => *value == Arg::Number(0.0),
+                "is_causal" => *value == Arg::Bool(false),
+                "attn_mask" | "attn_bias" | "dropout_mask" => *value == Arg::None,
+                "scale" => *value == Arg::Number(1.0),
+                _ => false,
+            };
+            if !plain {
+                let what = if name == "scale" && *value == Arg::None { " with its own scale 1/√d".into() } else { format!(" with this {name}") };
+                return Err(self.unknown(&what));
+            }
+        }
+        if *self.call.arg("scale") == Arg::None {
+            return Err(self.unknown(" without a scale"));
+        }
+        let (q, k, v) = (self.read("query")?, self.read("key")?, self.read("value")?);
+        let batch: String = ('a'..='h').take(q[0].dims.len().saturating_sub(2)).collect();
+        let part = |two: &str| format!("{batch}{two}");
+        let (last, before) = (|s: Vec<usize>| s.last().copied().unwrap_or(1), |s: Vec<usize>| s.iter().rev().nth(1).copied().unwrap_or(1));
+        let shape = [&q[0].shape()[..batch.len()], &[before(q[0].shape()), before(k[0].shape())]].concat();
+        if [&k, &v].iter().any(|x| x[0].dims.len() != q[0].dims.len()) || last(q[0].shape()) != last(k[0].shape()) {
+            return Err(self.unknown(" of these shapes"));
+        }
+        let weights = Tensor { shape, ..out.clone() };
+        let scores = self.pairs("matmul", &q, &k, [&part("qd"), &part("kd"), &part("qk")], &weights)?;
+        let weights = self.unary_of("softmax", &self.program.alike(scores), &weights, Some(-1))?;
+        self.pairs("matmul", &self.program.alike(weights), &v, [&part("qk"), &part("kd"), &part("qd")], out)
+    }
+
+    fn unary(&self, name: &str, out: &Tensor, over: Option<i64>) -> Known {
+        self.unary_of(name, &self.read("self")?, out, over)
+    }
+
+    /// `over`: a dimension that the operation needs all of.
+    fn unary_of(&self, name: &str, all: &[Piece], out: &Tensor, over: Option<i64>) -> Known {
+        self.whole_sums(name, all)?;
         let mut found = vec![];
-        for p in &all {
+        for p in all {
             let attrs = match over {
                 None => vec![],
                 Some(d) => match self.axis(p, d) {
@@ -216,7 +353,7 @@ impl Computer<'_> {
     }
 
     /// The axis that this dimension is all of.
-    fn axis(&self, p: &Piece, dim: i64) -> Option<String> {
+    pub(crate) fn axis(&self, p: &Piece, dim: i64) -> Option<String> {
         let d = &p.dims[dim.rem_euclid(p.dims.len().max(1) as i64) as usize];
         let axes = self.program.axes(p.of);
         // of an axis with one cell nothing is left to see
@@ -304,19 +441,24 @@ impl Computer<'_> {
 
     fn not_there(&self, name: &str, reads: &[&Piece], out: &Tensor, result: usize) -> Lost {
         let names: Vec<String> = reads.iter().map(|p| self.program.name(p)).collect();
-        let near = |e: &&Expr| e.op == name && e.result == result && e.reads.len() == reads.len() && reads.iter().all(|r| e.reads.contains(&r.of));
+        let sorted = |mut ids: Vec<moonlet_same::Id>| {
+            ids.sort_unstable();
+            ids
+        };
+        let near = |e: &&Expr| e.op == name && e.result == result && sorted(e.reads.clone()) == sorted(reads.iter().map(|p| p.of).collect());
         let why = match self.program.whole.all().iter().find(near) {
             Some(e) if e.elem != elem(&out.dtype) && result == 0 => format!("but the result is {}, and {} in the system", elem(&out.dtype), e.elem),
             Some(_) => "but the system does this along other axes".into(),
             None => "which the system does not compute".into(),
         };
-        self.lost(self.program.understood, format!("{name} of {}, {why}", names.join(" and ")))
+        let sure = self.program.understood && !norm::can_begin(self, name, reads);
+        self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }
 }
 
 /// A piece of a product or of something elementwise.
 #[derive(Debug, PartialEq, Eq)]
-struct Made {
+struct Paired {
     /// The axes that were summed.
     over: Vec<String>,
     dims: Vec<Dim>,
@@ -326,23 +468,34 @@ struct Made {
 
 /// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
 /// cell of, nothing says whether it is summed. None if this is no computation over named axes.
-fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Made> {
+fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Paired> {
     let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
     let has = |d: &Dim, axis: &str| d.iter().any(|x| x.axis == axis);
     let mut letters: Vec<char> = la.chars().chain(lb.chars()).collect();
     letters.sort_unstable();
     letters.dedup();
     let (mut over, mut open) = (vec![], vec![]);
+    // what each dimension of the result is, and the axes in it that `a` has too
+    let mut kept_dims: Vec<(char, Dim)> = vec![];
+    let mut kept_axes: Vec<String> = vec![];
     for l in &letters {
         let (x, y, summed) = (dim(a, la, *l), dim(b, lb, *l), !lo.contains(*l));
-        if !x.is_empty() && !y.is_empty() && x != y || summed && x != y {
+        // a sum over cells that are repeated counts them several times
+        if summed && (x != y || x.iter().any(Digit::is_copy)) {
             return vec![];
         }
+        let Some(parts) = aligned(&x, &y) else { return vec![] };
         // a shared axis has one place, and one that is not shared cannot be in the same dimension of both
-        if x.iter().chain(&y).any(|d| shared.contains(&d.axis) != (has(&x, &d.axis) && has(&y, &d.axis))) {
+        let one_place = |[x, y]: &[Dim; 2]| x.iter().chain(y).all(|d| d.is_copy() || shared.contains(&d.axis) == (has(x, &d.axis) && has(y, &d.axis)));
+        if !parts.iter().all(one_place) {
             return vec![];
         }
-        over.extend(x.iter().filter(|_| summed).map(|d| d.axis.clone()));
+        if summed {
+            over.extend(x.iter().map(|d| d.axis.clone()));
+        } else {
+            kept_axes.extend(parts.iter().flat_map(|[x, _]| x).map(|d| d.axis.clone()));
+            kept_dims.push((*l, merged(parts.into_iter().flat_map(|[x, y]| if x.iter().all(Digit::is_copy) && !y.is_empty() { y } else { x }))));
+        }
     }
     let sums_exist = letters.iter().any(|l| !lo.contains(*l));
     for axis in shared {
@@ -350,7 +503,7 @@ fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) ->
         if of(a) != of(b) {
             return vec![];
         }
-        let kept = letters.iter().filter(|l| lo.contains(**l)).any(|l| has(&dim(a, la, *l), axis));
+        let kept = kept_axes.contains(axis);
         let summed = over.contains(axis);
         if kept && summed {
             return vec![];
@@ -361,7 +514,7 @@ fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) ->
     }
     over.sort_unstable();
     over.dedup();
-    let dims: Vec<Dim> = lo.chars().map(|l| Some(dim(a, la, l)).filter(|d| !d.is_empty()).unwrap_or_else(|| dim(b, lb, l))).collect();
+    let dims: Vec<Dim> = lo.chars().map(|l| kept_dims.iter().find(|(k, _)| *k == l).map_or(vec![], |(_, d)| d.clone())).collect();
     let mut all = vec![];
     for choice in 0..1usize << open.len().min(8) {
         let mut over = over.clone();
@@ -377,7 +530,7 @@ fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) ->
             continue;
         }
         sums.iter_mut().for_each(|s| s.extend(terms.clone()));
-        all.push(Made { over, dims: dims.clone(), fixed, sums });
+        all.push(Paired { over, dims: dims.clone(), fixed, sums });
     }
     all
 }
@@ -432,6 +585,26 @@ mod tests {
     #[test_case(&[("b", 1)], &[("b", 1)], &["h", "b"] => vec!["[\"h\"] 0", "[\"h\", \"b\"] 1"]; "an axis that nobody sees")]
     fn products(a: &[(&str, usize)], b: &[(&str, usize)], shared: &[&str]) -> Vec<String> {
         over(&piece(&[&["t"], &["h"]], a), &piece(&[&["h"], &["f"]], b), shared)
+    }
+
+    /// `a` has h whole, and is repeated along the first dimension. With `b` cut in two there, each half of `b` goes with all of h.
+    #[test_case(&["", "t"], &["g", "t"], &["t"] => Some(vec!["g".to_string(), "t".into()]); "repeated for the groups")]
+    #[test_case(&["t", ""], &["t", "g"], &["t"] => Some(vec!["t".to_string(), "g".into()]); "the other order")]
+    #[test_case(&["t", ""], &["g", "t"], &["t"] => None; "repeated in another order than the groups")]
+    #[test_case(&["", "t"], &["t", "g"], &["t"] => None; "the other way round")]
+    #[test_case(&["", "t"], &["u", "t"], &["t", "u"] => None; "repeated where both have an axis")]
+    #[test_case(&["", "t"], &["", "t"], &["t"] => Some(vec![String::new(), "t".into()]); "both repeated")]
+    fn repeated_cells(a: &[&str], b: &[&str], shared: &[&str]) -> Option<Vec<String>> {
+        let shared: Vec<String> = shared.iter().map(|s| s.to_string()).collect();
+        let made = combined(&piece(&[a, &["h"]], &[]), &piece(&[b, &["h"]], &[]), ["bh", "bh", "bh"], &[&shared[..], &["h".into()]].concat());
+        made.first().map(|m| m.dims[0].iter().map(|d| d.axis.clone()).collect())
+    }
+
+    #[test]
+    fn a_sum_over_repeated_cells_is_not_known() {
+        let x = piece(&[&["t"], &["", "h"]], &[]);
+        assert!(combined(&x, &x, ["ti", "ti", "t"], &["t".into(), "h".into()]).is_empty());
+        assert_eq!(combined(&x, &x, ["ti", "ti", "ti"], &["t".into(), "h".into()]).len(), 1);
     }
 
     #[test]
