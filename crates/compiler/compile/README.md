@@ -239,6 +239,12 @@ examples/scores.logical.moonlet:4:10: scores: the placement does not fit softmax
 
 In Rust, `Failure::Problems` has a `Mistake` for each: a `Problem`, and which of the two files it is in. A `Flat` that was not made from a text has no lines; then the message alone says which step it is.
 
+## The result is compared with the model
+
+`moonlet compile` writes a system only if it computes what the model says. It finds this out [without running anything](../../../docs/comparing.md#does-it-compute-what-the-model-says), and with code that is not a part of the compiler ([`moonlet-same`](../same/README.md)). If the system computes something else, that is a mistake of the compiler: the message has the first line that is wrong, nothing is written, and the exit code is 1. If it cannot be told, there is a warning and the system is written. `--no-same` leaves the comparison out, and `--times` shows how long it takes.
+
+A `Pipeline` in Rust does not do this. Call `moonlet_same::same` with what it gives.
+
 ## In Rust
 
 A `Context` has everything that does not change: placement, topology, instructions, number of threads. A `Pipeline` has the passes.

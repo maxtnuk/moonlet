@@ -54,9 +54,17 @@ ALL = sorted(p.name.split(".")[0] for p in SYSTEMS.glob("*.system.moonlet"))
 def test_the_systems_of_the_compiler(name):
     place = SYSTEMS / f"{name}.place.moonlet"
     texts = [p.read_text(encoding="utf-8") for p in (used(place, "logical"), used(place, "topo"), place)]
-    text, *problems = _native.compile(*texts)
+    text, *problems = _native.compile(*texts, True)
     assert all(p.warning for found in problems for p in found)
     assert text == (SYSTEMS / f"{name}.system.moonlet").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("compare", [True, False])
+def test_the_result_is_compared_with_the_model(compare):
+    place = SYSTEMS / "product-ffn.place.moonlet"
+    system = model_of(product).compile(used(place, "topo"), place, compare=compare)
+    assert system.text == (SYSTEMS / "product-ffn.system.moonlet").read_text(encoding="utf-8")
+    assert not system.warnings
 
 
 # one level; two levels and padding; stages
@@ -239,7 +247,7 @@ def test_deep_text_in_a_thread_with_a_small_stack():
     out = []
     before = threading.stack_size(256 * 1024)
     try:
-        t = threading.Thread(target=lambda: out.append(_native.compile(text, two_chips.TOPOLOGY, "place f on G:\n  chip: t\n")))
+        t = threading.Thread(target=lambda: out.append(_native.compile(text, two_chips.TOPOLOGY, "place f on G:\n  chip: t\n", True)))
         t.start()
     finally:
         threading.stack_size(before)

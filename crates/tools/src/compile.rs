@@ -4,8 +4,10 @@ use crate::error::Error;
 use crate::logical::{mistakes, show, show_all};
 use crate::or_print;
 use crate::sources::Sources;
-use moonlet::Topology;
+use moonlet::{System, Topology};
 use moonlet_compile::{bind, check_sizes, Context, Failure, Ir, Mistake, Pipeline};
+use moonlet_logical::Flat;
+use moonlet_same::{same, Answer};
 use std::path::Path;
 
 /// Reading the logical file and calling its functions, before any pass. It can be named like a pass.
@@ -22,6 +24,8 @@ struct Asked {
     print_after: Vec<String>,
     stop_after: Option<String>,
     threads: Option<usize>,
+    /// Whether the result is compared with the model.
+    no_same: bool,
 }
 
 impl Asked {
@@ -34,6 +38,7 @@ impl Asked {
                 "--list-passes" => a.list = true,
                 "--loops" => a.loops = true,
                 "--times" => a.times = true,
+                "--no-same" => a.no_same = true,
                 "--print-after" => a.print_after.push(it.next()?),
                 "--stop-after" if a.stop_after.is_none() => a.stop_after = Some(it.next()?),
                 "--threads" if a.threads.is_none() => a.threads = Some(it.next()?.parse().ok().filter(|n| *n > 0)?),
@@ -42,7 +47,7 @@ impl Asked {
                 _ => a.file = Some(x),
             }
         }
-        let compiles = a.out.is_some() || a.loops || a.times || !a.print_after.is_empty() || a.stop_after.is_some() || a.threads.is_some();
+        let compiles = a.out.is_some() || a.loops || a.times || !a.print_after.is_empty() || a.stop_after.is_some() || a.threads.is_some() || a.no_same;
         let fits = if a.list { a.file.is_none() && !a.check && !compiles } else { a.file.is_some() && !(a.check && compiles) };
         fits.then_some(a)
     }
@@ -101,7 +106,7 @@ pub fn run() -> Result<bool, Error> {
         Ir::Logical(flat)
     } else {
         let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement.clone(), topology) };
-        let done = pipeline.watch(&cx, flat, asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
+        let done = pipeline.watch(&cx, flat.clone(), asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
             Failure::Problems { problems, .. } => in_files(&problems),
             other => Error::file(file)(other),
@@ -111,6 +116,16 @@ pub fn run() -> Result<bool, Error> {
             eprintln!("{}", show(&done.warnings, file, text));
         }
         times.extend(done.times);
+        if let (Ir::System(system), false) = (&done.ir, asked.no_same) {
+            let start = std::time::Instant::now();
+            let fits = or_print(fits_model(&sources, &flat, system));
+            times.push(("same".to_string(), start.elapsed()));
+            match fits {
+                Some(None) => {}
+                Some(Some(why)) => eprintln!("{file}: warning: {why}"),
+                None => return Ok(false),
+            }
+        }
         done.ir
     };
     if asked.times {
@@ -122,4 +137,34 @@ pub fn run() -> Result<bool, Error> {
         None => print!("{ir}"),
     }
     Ok(true)
+}
+
+/// Compares what the compiler made with the model. An error if it computes something else, and a text if that cannot be told.
+fn fits_model(sources: &Sources, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
+    match same(flat, sources.placement.function.as_str(), system, &moonlet::ops::known(), &[]) {
+        Ok(Answer::Same(_)) => Ok(None),
+        Ok(Answer::Different(d)) => Err(Error::Miscompiled { shown: d.problem.show(&sources.logical, &sources.logical_text).trim_end().to_string() }),
+        Err(why) if why.is_broken() => Err(Error::Miscompiled { shown: why.to_string() }),
+        Err(why) => Ok(Some(format!("the result was not compared with the model: {why}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// The compiler makes none of these from the model, so the texts are written by hand.
+    #[test_case("two-products" => String::new(); "the same")]
+    #[test_case("two-products-in-one" => "Ok: the result was not compared with the model: chip:c1: nothing says what chain computes. The model does not have it"; "not known")]
+    #[test_case("two-products-wrong" => "Err: the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it"; "different")]
+    fn the_model_and_the_result(name: &str) -> String {
+        let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
+        let sources = Sources::read(&at("two-products.place.moonlet")).unwrap().unwrap();
+        let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
+        match fits_model(&sources, &sources.flat().unwrap().0, &system) {
+            Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),
+            Err(e) => format!("Err: {}", e.to_string().lines().next().unwrap()),
+        }
+    }
 }

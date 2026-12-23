@@ -43,10 +43,11 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
-def compile(model: str, topology: str, placement: str) -> tuple[str | None, list[Problem], list[Problem], list[Problem]]:
+def compile(model: str, topology: str, placement: str, compare: bool) -> tuple[str | None, list[Problem], list[Problem], list[Problem]]:
     """Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
-    stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed."""
+    stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed.
+    With `compare`, the system is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for

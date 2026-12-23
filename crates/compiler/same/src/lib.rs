@@ -14,6 +14,7 @@ mod system;
 mod trust;
 
 use expr::Exprs;
+use moonlet::error::UnrollError;
 use moonlet::ops::Instructions;
 use moonlet::{InstrRef, System};
 use moonlet_logical::{Flat, Problem};
@@ -72,7 +73,19 @@ pub enum Unclear {
     #[error("{at} reads {value}, which is not there")]
     Unread { at: String, value: String },
     #[error(transparent)]
-    Unroll(#[from] moonlet::error::UnrollError),
+    Unroll(#[from] UnrollError),
+}
+
+impl Unclear {
+    /// Whether the system is at fault and not the comparison: it reads what is not there, or its loops cannot be written out, so that no
+    /// tool can run it.
+    pub fn is_broken(&self) -> bool {
+        match self {
+            Unclear::Unread { .. } => true,
+            Unclear::Unroll(e) => matches!(e, UnrollError::Line { .. } | UnrollError::Value { .. } | UnrollError::Body { .. }),
+            _ => false,
+        }
+    }
 }
 
 fn indented(text: &str) -> String {
@@ -93,3 +106,18 @@ pub fn same(model: &Flat, function: &str, system: &System, known: &Instructions,
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::{Name, ValueName};
+    use test_case::test_case;
+
+    #[test_case(Unclear::Unroll(UnrollError::TooLong { most: 1 }) => false; "too long to write out")]
+    #[test_case(Unclear::Unroll(UnrollError::Value { value: Box::new(ValueName { base: Name::new("x").unwrap(), layer: None, suffix: vec![] }) }) => true; "two values with one name")]
+    #[test_case(Unclear::Unread { at: "chip:e1".into(), value: "x".into() } => true; "a value that is not there")]
+    #[test_case(Unclear::Op { at: "chip:e1".into(), op: "both".into() } => false; "an instruction that is not known")]
+    fn a_system_that_is_broken(why: Unclear) -> bool {
+        why.is_broken()
+    }
+}

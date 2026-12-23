@@ -21,7 +21,9 @@ fn compile(place: &Path) -> String {
 
 fn compile_with(options: &[&str], place: &Path) -> String {
     let o = Command::new(MOONLET).arg("compile").args(options).arg(s(place)).output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let err = String::from_utf8(o.stderr).unwrap();
+    // it is compared with the model too, which must be able to tell
+    assert!(o.status.success() && !err.contains("not compared"), "{err}");
     String::from_utf8(o.stdout).unwrap()
 }
 

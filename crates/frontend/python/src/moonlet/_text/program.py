@@ -55,16 +55,19 @@ class Model:
         """The program with one computation in each line."""
         return self._flatten()[0]
 
-    def compile(self, topology: str | os.PathLike[str], placement: str | os.PathLike[str] | None = None) -> System:
+    def compile(self, topology: str | os.PathLike[str], placement: str | os.PathLike[str] | None = None, *, compare: bool = True) -> System:
         """Makes a program for all devices of the topology, divided as the placement says.
 
         A `Path` is a file, a `str` is the text itself. Without a placement, nothing is divided: every device computes
         everything. The `use` lines of a placement are not followed, because its model and topology are given here.
         Mistakes raise `ModelError`: what cannot be computed like this at the Python code, with the lines of the placement
-        that divide it, and mistakes in the topology and the placement at their own lines."""
+        that divide it, and mistakes in the topology and the placement at their own lines.
+
+        The result is compared with the model, without running it. If it computes something else, that is a mistake of the
+        compiler and raises `RuntimeError`; if that cannot be told, there is a warning. `compare=False` leaves this out."""
         devices = Given.of(topology, "topology")
         placed = Given(None, f"place {self.name} on G:\n") if placement is None else Given.of(placement, "placement")
-        text, *found = _native.compile(self.text, devices.text, placed.text)
+        text, *found = _native.compile(self.text, devices.text, placed.text, compare)
         in_model, on_devices, in_placement = found
         at_code = [replace(self._problem(p), divided=tuple(filter(None, map(placed.place, p.divided)))) for p in in_model]
         problems = (*at_code, *map(devices.problem, on_devices), *map(placed.problem, in_placement))

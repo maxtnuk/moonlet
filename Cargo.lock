@@ -161,6 +161,7 @@ dependencies = [
  "moonlet",
  "moonlet-compile",
  "moonlet-logical",
+ "moonlet-same",
  "pyo3",
 ]
 
