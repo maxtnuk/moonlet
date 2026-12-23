@@ -415,3 +415,102 @@ fn read<T: Display>(file: &str, text: &str, item: impl FnOnce(&mut Cursor) -> Re
     }
     Ok(x)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use moonlet::ops::{AttrKind, Collective, Instruction, Syntax};
+    use moonlet::verify::{Expected, Transfer};
+    use test_case::test_case;
+
+    /// Chip 1 of a program on chips 0 and 1; device 2 is the processor that prepares its input.
+    const TRAIN: &str = "moonlet device program (provisional)
+source fnv1a64:0000000000000000
+section train
+devices prep on cpu 2
+devices train on chip 0 1  levels chip × 2
+op twice x{*} → {*}
+
+program
+  pcie:mv1: move x from=prep → x : {tok:8} f64 @chip:1  after(prep/cpu:m1)
+  chip:e1: twice x[tok] → y : {tok:8} f64 @chip:1  after(pcie:mv1)
+  return y
+";
+
+    fn train() -> DeviceProgram {
+        DeviceProgram::parse("t", TRAIN).unwrap()
+    }
+
+    #[test]
+    fn definitions_are_there_in_a_named_program_too() {
+        assert_eq!(train().ops.len(), 1);
+        assert_eq!(train().to_string(), TRAIN);
+    }
+
+    #[test_case("section train", "section test", 7; "a program without devices")]
+    #[test_case("× 2", "× 3", 5; "too few devices")]
+    #[test_case("  chip:e1: twice", "  chip:e1: thrice", 10; "an unknown instruction")]
+    #[test_case("tok:8} f64 @chip:1  after(p", "tok:8} f64  @chip:1  after(p", 9; "a space too many")]
+    fn errors_are_on_their_line(old: &str, new: &str, line: usize) {
+        assert_eq!(DeviceProgram::parse("t", &TRAIN.replacen(old, new, 1)).unwrap_err().line, line);
+    }
+
+    #[test]
+    fn a_move_goes_from_the_sender_to_the_devices_that_hold_the_result() {
+        let p = train();
+        assert_eq!(p.members(&p.steps[0], 1).unwrap(), Some(vec![2, 1]));
+        assert_eq!(p.members(&p.steps[1], 1).unwrap(), None);
+    }
+
+    #[test]
+    fn only_the_side_that_sends_reads() {
+        let mut step = train().steps.remove(0);
+        assert_eq!(step.reads(), Vec::<&ValueName>::new());
+        step.receives = false;
+        assert_eq!(step.reads(), [&"x".parse().unwrap()]);
+    }
+
+    #[test]
+    fn devices_are_counted_within_their_program() {
+        let text = TRAIN.replace("cpu 2", "cpu 0").replace("chip 0 1", "chip 1 2");
+        let mut p = DeviceProgram::parse("t", &text).unwrap();
+        assert_eq!([p.local(1).unwrap(), p.local(2).unwrap()], [0, 1]);
+        assert!(matches!(p.local(0), Err(Error::NotRunning { device: 0, .. })));
+        p.section = None;
+        assert_eq!(p.local(2).unwrap(), 2);
+    }
+
+    /// An instruction that puts pieces together, but has no `order=`.
+    struct Join(Syntax);
+
+    impl Instruction for Join {
+        fn syntax(&self) -> &Syntax {
+            &self.0
+        }
+        fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
+            Kind::Collective(self)
+        }
+        fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+            None
+        }
+    }
+
+    impl Collective for Join {
+        fn party<'a>(&self, _: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
+            Party::Pieces(inputs[0].axes[0].split.clone())
+        }
+    }
+
+    #[test_case("node·chip" => Ok(Some(vec![0, 1, 2, 3])); "in the order of the devices")]
+    #[test_case("chip·node" => Err("pieces over several digits in another order".to_string()); "in another order")]
+    fn pieces_without_an_order(split: &str) -> Result<Option<Vec<usize>>, String> {
+        let mut known = Instructions::standard();
+        known.add(Join(Syntax::names("join", 1).attr("group", AttrKind::Level))).unwrap();
+        let text = format!("{PROGRAM_TITLE}\nsource fnv1a64:0000000000000000\nlevels node × 2, chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4/({split})}} f64\n  ib:j1: join x group=node → y : {{t:4}} f64 ^  after(chip:ld1)\n");
+        let p = DeviceProgram::parse_with("t", &text, &known).unwrap();
+        p.members(&p.steps[1], 3).map_err(|e| {
+            let Error::Unsupported { what, .. } = e else { panic!("{e}") };
+            what.split(" than ").next().unwrap().to_string()
+        })
+    }
+}
