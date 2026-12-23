@@ -13,6 +13,7 @@
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounded, rounding};
 use crate::cells::number::{elem, is_whole};
+use crate::compute::uneven::{CELLWISE, Rows, Span, Uneven, is_attention};
 use crate::compute::{Computer, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
@@ -171,6 +172,35 @@ impl Computer<'_> {
         })
     }
 
+    /// With what the numbers can be that the run made for these rows only, such as the angles of its tokens or the rows of a mask.
+    pub(super) fn with_made_rows<'t>(&self, op: &str, tensors: &[&'t Rc<Tensor>], uneven: Vec<Rows<'t>>) -> Vec<Vec<Rows<'t>>> {
+        let Some((x, first)) = uneven.first().cloned() else { return vec![] };
+        let mut all = vec![uneven];
+        if CELLWISE.contains(&op) || is_attention(op) {
+            // dimensions are paired from the last one on
+            let after = x.shape.len() - first.dim;
+            for t in tensors.iter().filter(|t| self.uneven_of(t).is_none()) {
+                let rows = t.shape.len().checked_sub(after).map_or(vec![], |dim| self.made_rows(t, dim, &first));
+                if !rows.is_empty() {
+                    all = all.iter().flat_map(|a| rows.iter().map(|u| [a.clone(), vec![(*t, u.clone())]].concat())).collect();
+                }
+            }
+        }
+        all
+    }
+
+    /// What numbers without an input can be as the rows of `like` along `dim`: those of a value of the system, and those of whole masks. Each of them
+    /// is right, and which one it is meant to be is seen from what reads it.
+    fn made_rows(&self, t: &Tensor, dim: usize, like: &Uneven) -> Vec<Uneven> {
+        let span = &like.span;
+        let Some(cells) = self.cells(t).filter(|_| t.shape.get(dim) == Some(&span.len)) else { return vec![] };
+        let (tables, elem) = (&self.program.tables, elem(&t.dtype));
+        let values = Some(tables.find_rows(self.program, &cells, elem, dim, span)).filter(|v| !v.is_empty()).map(|v| Ok(self.program.alike(v)));
+        let masks = tables.whole_masks(&cells, elem, dim, span).into_iter().map(|m| Err(Box::new(Step::Made(m))));
+        let rows = |whole| Uneven { whole, dim, span: Span::new(span.start, span.len, span.size, false), why: like.why.clone() };
+        values.into_iter().chain(masks).map(rows).collect()
+    }
+
     /// `x + mask`, `x.masked_fill(hidden, -inf)` and `torch.where(seen, x, -inf)`, if the system has it as `causal_inf`.
     pub(crate) fn hidden(&self, out: &Tensor) -> Option<Vec<Piece>> {
         let arg = |a: &str| self.call.arg(a).tensor().map(|t| &**t);
@@ -294,6 +324,76 @@ program
     fn masks(cells: &[f64]) -> Option<Vec<f64>> {
         let cells: Vec<Cell> = cells.iter().map(|c| (*c, 0.0)).collect();
         made(&[2], &cells).hides().map(|m| m.cells.iter().map(|c| c.0).collect())
+    }
+
+    /// `y = softmax(f(x, numbers))` with 5 tokens, or its sum over them, on two ranks with 3 and 2, and on four, of which the last one has none.
+    /// `s[tok, k]` is `tok · 2 + k`. `«N»`: how many rows a rank has; `«A»`: the first one; `«M»`: how many are missing to `«P»`.
+    fn rows(line: &str, sum: bool, run: &[&str]) -> [&'static str; 2] {
+        [2, 4].map(|ranks: usize| {
+            let one = 5usize.div_ceil(ranks);
+            let (tok, list) = (format!("tok:5▹{}/chip", one * ranks), |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by));
+            let end = if sum {
+                format!("chip:e7: sum a[tok/chip, k] over=tok → y.p : {{k:5}} f32 +chip  after(chip:e6)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[{}] → y : {{k:5}} f32 ^  after(chip:e7)", list(" "))
+            } else {
+                format!("chip:e7: softmax a[tok/chip, k] over=k → y : {{{tok}, k:5}} f32  after(chip:e6)")
+            };
+            let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:5, k:5}} f32 ^\n  chip:pd1: pad x axis=tok 5→{all} → x.s : {{{tok}, k:5}} f32  after(chip:ld1)\n  \
+                chip:e1: position axis=tok → p : {{{tok}}} i32\n  chip:e2: position axis=k → q : {{k:5}} i32 ^\n  chip:e3: scale p[tok/chip] by=2 → r : {{{tok}}} i32  after(chip:e1)\n  chip:e4: add r[tok/chip], q[k] → s : {{{tok}, k:5}} i32  after(chip:e3, chip:e2)\n  \
+                chip:e5: convert s[tok/chip, k] → n : {{{tok}, k:5}} f32  after(chip:e4)\n  chip:e6: {line} → a : {{{tok}, k:5}} f32  after(chip:pd1, chip:e5, chip:e1, chip:e2)\n  {end}\n  return y\n", all = one * ranks);
+            let log = |r: usize| {
+                let (from, to) = ((r * one).min(5), ((r + 1) * one).min(5));
+                let n = to - from;
+                let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
+                let lines = lines.replace("«N»", &n.to_string()).replace("«A»", &from.to_string()).replace("«P»", &one.to_string()).replace("«M»", &(one - n).to_string());
+                let end = if sum {
+                    format!("aten::sum(self=%9, dim=[0], keepdim=false, dtype=none) -> %10:float32[5]&99 @ f.py:2\nbegin 0 c10d::allreduce_(tensors=[%10]) group 0 [{}] reduce sum @ f.py:2\nwaited 0\n", list(","))
+                } else {
+                    format!("aten::_softmax(self=%9, dim=-1, half_to_float=false) -> %10:float32[{n},5]&99 @ f.py:2\n")
+                };
+                (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[5,5]&0 at [0,0]\naten::slice(self=%0, dim=0, start={from}, end={to}, step=1) -> %1:float32[{n},5]&0 @ f.py:1\n{lines}{end}result %10 @ f.py:3\nfinished\n"))
+            };
+            match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
+                crate::Answer::Matches(_) => "matches",
+                crate::Answer::Different(_) => "different",
+                crate::Answer::LooksEqual(_) => "looks equal",
+                crate::Answer::Unclear(_) => "unclear",
+            }
+        })
+    }
+
+    const OWN: [&str; 4] = ["arange(end=«N», dtype=none) -> %2:int64[«N»]&2", "add(self=%2, other=«A», alpha=1) -> %3:int64[«N»]&3", "unsqueeze(self=%3, dim=1) -> %4:int64[«N»,1]&3", "arange(end=5, dtype=none) -> %5:int64[5]&5"];
+    const TABLE: [&str; 3] = ["mul(self=%4, other=2) -> %6:int64[«N»,1]&6", "add(self=%6, other=%5, alpha=1) -> %7:int64[«N»,5]&7", "_to_copy(self=%7, dtype=?dtype) -> %8:float32[«N»,5]&8"];
+    const MUL: &str = "mul(self=%1, other=%8) -> %9:float32[«N»,5]&9";
+    const GT: &str = "gt(self=%5, other=%4) -> %6:bool[«N»,5]&6";
+    const NOT: &str = "bitwise_not(self=%6) -> %7:bool[«N»,5]&7";
+    const LOW: [&str; 2] = ["zeros(size=[«N», 5], dtype=?dtype) -> %7:float32[«N»,5]&7", "masked_fill(self=%7, mask=%6, value=-inf) -> %8:float32[«N»,5]&8"];
+
+    #[test_case(&[&OWN[..], &TABLE, &[MUL]] => ["matches"; 2]; "own rows of a table")]
+    #[test_case(&[&OWN[..1], &["add(self=%2, other=0, alpha=1) -> %3:int64[«N»]&3"], &OWN[2..], &TABLE, &[MUL]] => ["different"; 2]; "each rank from 0 on")]
+    #[test_case(&[&OWN[..], &["mul(self=%4, other=3) -> %6:int64[«N»,1]&6"], &TABLE[1..], &[MUL]] => ["different"; 2]; "another table")]
+    fn numbers_of_some_rows(run: &[&[&str]]) -> [&'static str; 2] {
+        rows("mul x.s[tok/chip, k], n[tok/chip, k]", false, &run.concat())
+    }
+
+    /// The numbers go on in the padding, or they are 0 there. Then a sum has them too.
+    #[test_case(&[] => ["different"; 2]; "numbers that go on")]
+    #[test_case(&["slice(self=%9, dim=0, start=0, end=«N», step=1) -> %11:float32[«N»,5]&9", "constant_pad_nd(self=%11, pad=[0, 0, 0, «M»], value=0.0) -> %9:float32[«P»,5]&12"] => ["matches"; 2]; "rows that are taken before the sum")]
+    fn numbers_in_the_padding(end: &[&str]) -> [&'static str; 2] {
+        let all = ["constant_pad_nd(self=%1, pad=[0, 0, 0, «M»], value=0.0) -> %12:float32[«P»,5]&11"].iter().chain(&OWN).chain(&TABLE).map(|l| l.replace("«N»", "«P»")).collect::<Vec<_>>();
+        let add = ["add(self=%12, other=%8, alpha=1) -> %9:float32[«P»,5]&9"];
+        rows("add x.s[tok/chip, k], n[tok/chip, k]", true, &all.iter().map(|l| l.as_str()).chain(add).chain(end.iter().copied()).collect::<Vec<_>>())
+    }
+
+    /// A mask can be written in several ways, and a rank makes only the rows of its tokens.
+    #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is hidden")]
+    #[test_case(&[&OWN[..], &[GT], &LOW, &["add(self=%1, other=%8, alpha=1) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "minus infinity")]
+    #[test_case(&[&OWN[..], &[GT, NOT, "lift_fresh(self=%8:float32[]&8, value=-inf) -> %8", "where(condition=%7, self=%1, other=%8) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is seen")]
+    #[test_case(&[&OWN[..], &[GT, NOT, "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the other cells")]
+    #[test_case(&[&OWN[..], &["ge(self=%5, other=%4) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the token itself is hidden")]
+    #[test_case(&[&OWN[..], &["unsqueeze(self=%2, dim=1) -> %7:int64[«N»,1]&2", "gt(self=%5, other=%7) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "each rank from the first row on")]
+    #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-1e9) -> %9:float32[«N»,5]&9"]] => ["unclear"; 2]; "a large number")]
+    fn a_mask_for_some_rows(run: &[&[&str]]) -> [&'static str; 2] {
+        rows("causal_inf x.s[tok/chip, k], p[tok/chip], q[k]", false, &run.concat())
     }
 
     /// Of a mask over one cell nothing is hidden, and a program can leave it out.

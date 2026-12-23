@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (305, 108));
+    assert_eq!((RUNS.len(), matching(true).count()), (310, 110));
 }
 
 /// The system is the one of the run, or the one given.
@@ -119,6 +119,11 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("padded piece/right", "matches"; "a piece without its padding")]
 #[test_case("padded piece/with zeros", "matches"; "a piece with its padding")]
 #[test_case("padded piece/with other cells", "of y is 0.25, and 0 in the system"; "padding that is not 0")]
+#[test_case("layer/right", "matches"; "a layer whose tokens are divided unevenly")]
+#[test_case("layer/padded, sdpa", "matches"; "a layer whose tokens are padded, with attention in one operation")]
+#[test_case("layer/positions from 0", "different: rank 0 1, torch_runs.py:"; "a layer in which each rank counts from 0")]
+#[test_case("layer/mask one further", "different: rank 0 1, torch_runs.py:"; "a layer in which a token sees the next one")]
+#[test_case("layer/padding is seen", "different: rank 0 1, torch_runs.py:"; "a layer in which padding is seen")]
 #[test_case("stages/one more", "unclear: rank 0, torch_runs.py:"; "a message too many")]
 #[test_case("stages/in two parts", "unclear: rank 0, torch_runs.py:"; "a value in two messages")]
 #[test_case("stages/in one message", "looks equal: "; "two values in one message")]

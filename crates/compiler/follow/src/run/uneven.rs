@@ -57,12 +57,11 @@ impl<'a> Run<'a> {
             let t = &**self.ranks[*r].started[*k].sent.as_ref()?;
             Some((t, if let Some(Step::Uneven(u)) = &self.ranks[*r].started[*k].step { Some((**u).clone()) } else { None }))
         }).collect::<Option<_>>()?;
-        let axis = first.axis(first.whole.as_ref().ok()?.first()?)?.to_string();
         let mut all = vec![];
         for ((t, u), (r, k)) in steps.iter().zip(calls) {
             let u = match u {
                 Some(u) => u.clone(),
-                None => self.ranks[*r].started[*k].given.as_ref().ok()?.iter().find_map(|p| Uneven::of(p, first.dim, &axis, first.span.size, &first.why))?,
+                None => first.even(self.ranks[*r].started[*k].given.as_ref().ok()?, &first.why)?,
             };
             if (u.dim, u.span.size, Some(&u.span.len)) != (first.dim, first.span.size, t.shape.get(first.dim)) {
                 return None;
@@ -164,6 +163,26 @@ mod tests {
         let own = [0, one, 2 * one, 3 * one];
         assert_eq!(levels(rows, 4, own, NODES, CAT), "matches");
         assert_eq!(levels(rows, 4_000_000, own, NODES, CAT), "matches", "too large to compute");
+    }
+
+    /// A value that is renamed is the same to a run. Of 4 rows on three ranks, two have a half each and the last one has nothing.
+    #[test_case(4, 3; "a rank without rows")]
+    #[test_case(5, 2; "3 and 2")]
+    #[test_case(5, 3; "a single row at the end")]
+    fn rows_with_another_name(rows: usize, ranks: usize) {
+        let one = rows.div_ceil(ranks);
+        let list = |by: &str| (0..ranks).map(|r| r.to_string()).collect::<Vec<_>>().join(by);
+        let system = format!("topology\n  level chip device\n  level node = chip × {ranks}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:{rows}, h:4}} f32 ^\n  chip:pd1: pad x axis=t {rows}→{all} → x.s : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:ld1)\n  chip:e1: silu x.s[t/chip, h] → a : {{t:{rows}▹{all}/chip, h:4}} f32  after(chip:pd1)\n  \
+            chip:e2: rename a[t/chip, h] t→u → b : {{u:{rows}▹{all}/chip, h:4}} f32  after(chip:e1)\n  nvswitch:ag1: all_gather b group=chip axis=u order=[{}] → c : {{u:{rows}▹{all}, h:4}} f32 ^  after(chip:e2)\n  chip:tr1: trim c axis=u → y : {{u:{rows}, h:4}} f32 ^  after(nvswitch:ag1)\n  return y\n", list(" "), all = one * ranks);
+        let log = |r: usize| {
+            let (a, b) = ((r * one).min(rows), ((r + 1) * one).min(rows));
+            let parts = |typed: bool| (0..ranks).map(|k| if typed { format!("%{0}:float32[{one},4]&{0}", 10 + k) } else { format!("%{}", 10 + k) }).collect::<Vec<_>>().join(", ");
+            (format!("{r}"), format!("moonlet log 1\nrank {r} of {ranks}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={a}, end={b}, step=1) -> %1:float32[{n},4]&0 @ f.py:1\naten::silu(self=%1) -> %2:float32[{n},4]&2 @ f.py:1\n\
+                aten::constant_pad_nd(self=%2, pad=[0, 0, 0, {}], value=0.0) -> %3:float32[{one},4]&3 @ f.py:1\nbegin 0 c10d::allgather_(output_tensors=[[{}]], input_tensors=[%3]) group 0 [{}] @ f.py:2\nwaited 0\n\
+                aten::cat(tensors=[{}], dim=0) -> %4:float32[{},4]&4 @ f.py:3\naten::slice(self=%4, dim=0, start=0, end={rows}, step=1) -> %5:float32[{rows},4]&4 @ f.py:3\nresult %5 @ f.py:4\nfinished\n", one - (b - a), parts(true), list(","), parts(false), one * ranks, n = b - a))
+        };
+        let answer = follow(&moonlet::System::parse("s", &system).unwrap(), &(0..ranks).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap();
+        assert!(matches!(answer, Answer::Matches(_)), "{answer:?}");
     }
 
     /// What is wrong is never the system, also if nothing can be computed.

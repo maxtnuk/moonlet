@@ -1563,6 +1563,70 @@ for how in ["right", "with zeros", "with other cells", "the other piece"]:
     case(f"padded piece/{how}", "padded-piece", padded_piece, how=how)
 
 
+# a whole layer with 5 tokens for two ranks, each of which makes the angles and the mask of its own tokens
+
+
+def layer(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 5, 8)
+    sizes = {
+        "w1": (8,),
+        "w2": (8,),
+        "wq": (8, 2, 4),
+        "wk": (8, 2, 4),
+        "wv": (8, 2, 4),
+        "wo": (2, 4, 8),
+        "wg": (8, 6),
+        "wu": (8, 6),
+        "wd": (6, 8),
+        "bd": (8,),
+    }
+    w = {n: rand(seed, *size) for seed, (n, size) in enumerate(sizes.items(), 2)}
+
+    def norm(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+        return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + 1e-5) * w
+
+    def turned(x: torch.Tensor, pos: torch.Tensor) -> torch.Tensor:
+        angle = pos[:, None, None] * torch.exp(torch.arange(2) * (-math.log(10000) / 2))
+        angle = torch.cat([angle, angle], -1)
+        return x * angle.cos() + torch.cat([-x[..., 2:], x[..., :2]], -1) * angle.sin()
+
+    def rows(x: torch.Tensor) -> torch.Tensor:
+        whole = gather(F.pad(x, [0, 0] * (x.dim() - 1) + [0, 3 - len(x)]), 0)
+        return whole if how == "padding is seen" and x.dim() == 3 else whole[:5]
+
+    def block(x: torch.Tensor, pos: torch.Tensor, rows: Callable[[torch.Tensor], torch.Tensor], how: str) -> torch.Tensor:
+        a = norm(x, w["w1"])
+        q, key, v = ((a @ w[n].flatten(1)).view(-1, 2, 4) for n in ["wq", "wk", "wv"])
+        at = torch.arange(len(x)) if how == "positions from 0" else pos
+        q, key, v = (t.transpose(0, 1) for t in [turned(q, at), rows(turned(key, at)), rows(v)])
+        last = pos + 1 if how == "mask one further" else pos
+        hidden = torch.arange(key.shape[1]) > last[:, None]
+        if how == "padding is seen":
+            hidden = hidden & (torch.arange(6) < 5)
+        if how == "padded, sdpa":
+            y = F.scaled_dot_product_attention(q[None], key[None], v[None], attn_mask=~hidden)[0]
+        else:
+            y = (q @ key.transpose(1, 2) / 2).masked_fill(hidden, -math.inf).softmax(-1) @ v
+        x = x + y.transpose(0, 1).flatten(1) @ w["wo"].flatten(0, 1)
+        m = norm(x, w["w2"])
+        return x + F.linear(F.silu(m @ w["wg"]) * (m @ w["wu"]), w["wd"].T, w["bd"])
+
+    right = unseen(block)(x, unseen(torch.arange)(5), lambda t: t, "right")
+    log.input("x", x, [0, 0])
+    for n, t in w.items():
+        log.input(n, t, [0] * t.dim())
+    mine, pos = x[3 * k : 3 * k + 3], torch.arange(3) + 3 * k
+    if how == "padded, sdpa":
+        mine = F.pad(mine, (0, 0, 0, 3 - len(mine)))
+    y = rows(block(mine, pos[: len(mine)], rows, how))
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "padded, sdpa", "positions from 0", "mask one further", "padding is seen"]:
+    case(f"layer/{how}", "layer", layer, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)
