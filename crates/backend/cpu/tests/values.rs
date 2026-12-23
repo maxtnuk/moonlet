@@ -3,7 +3,8 @@
 
 use moonlet::ops::Kind;
 use moonlet_cpu::{Cpu, PlanError};
-use moonlet_runtime::{block, random, unsupported, Backend, Compute, Tensor};
+use moonlet::OpDef;
+use moonlet_runtime::{block, random, unsupported, Backend, Compute, Kernels, Tensor};
 use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
 use test_case::test_case;
@@ -37,6 +38,17 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
         Ok(values.remove(&p.returns.as_ref().unwrap().to_string()).unwrap())
     };
     (0..devices).map(one).collect()
+}
+
+/// A backend made from the table of this one keeps values `in` a memory with all others, as this one does. A table of somebody else has to ask for it.
+#[test_case(moonlet_cpu::kernels() => 0; "the table of this backend")]
+#[test_case(Kernels::new("other") => 3; "another table")]
+fn other_memories(mut backend: Kernels) -> usize {
+    let def: OpDef = "twice x{*} → {*}".parse().unwrap();
+    backend.add_fn(def, |_, _| unreachable!()).unwrap();
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1KiB  from dram bw=64\n\nop twice x{*} → {*}\n\nprogram\n  \
+        chip:ld1: load x ← ext → x : {a:4} f64 ^\n  chip:cp1: copy x[a] → x.l1 : {a:4} f64 ^ in l1  after(chip:ld1)\n  chip:t1: twice x.l1[a] → y.l1 : {a:4} f64 ^ in l1  after(chip:cp1)\n  chip:cp2: copy y.l1[a] → y : {a:4} f64 ^  after(chip:t1)\n  return y\n";
+    unsupported(&DeviceProgram::parse("p0.prog", &moonlet_split::split(text).unwrap()["p0.prog"]).unwrap(), 0, &backend).len()
 }
 
 /// What this backend says about the lines that it cannot compute.

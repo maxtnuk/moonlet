@@ -63,7 +63,7 @@ impl Backend for Cpu {
     }
 
     fn imitates_memories(&self) -> bool {
-        true
+        KERNELS.imitates_memories()
     }
 }
 
@@ -93,6 +93,7 @@ pub fn kernels() -> Kernels {
         all.add_fn(def("trim"), padding::trim),
     ];
     added.into_iter().collect::<Result<(), _>>().expect("different names");
+    all.imitate_memories();
     all
 }
 

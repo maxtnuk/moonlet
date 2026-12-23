@@ -71,12 +71,13 @@ pub struct Kernels {
     table: OpTable<Box<dyn Kernel>>,
     exchanges: OpTable<Box<dyn Exchange>>,
     codecs: Codecs,
+    imitates_memories: bool,
 }
 
 impl Kernels {
     /// A backend without compute instructions. The name is for messages.
     pub fn new(name: &str) -> Kernels {
-        Kernels { name: name.to_string(), table: OpTable::default(), exchanges: OpTable::default(), codecs: Codecs::default() }
+        Kernels { name: name.to_string(), table: OpTable::default(), exchanges: OpTable::default(), codecs: Codecs::default(), imitates_memories: false }
     }
 
     /// Adds a compute instruction. An error if there is one with the same name.
@@ -95,6 +96,11 @@ impl Kernels {
     /// Adds a collective instruction. One with the name of a standard one takes its place.
     pub fn add_exchange(&mut self, def: impl Into<Def>, exchange: impl Exchange + 'static) -> Result<(), EntryError> {
         self.exchanges.add(def, Box::new(exchange))
+    }
+
+    /// Says yes to [`Backend::imitates_memories`]. `moonlet_cpu::kernels` has done so.
+    pub fn imitate_memories(&mut self) {
+        self.imitates_memories = true;
     }
 
     /// Adds an element type. An error if there is one with the same name; the standard ones are there already.
@@ -133,5 +139,9 @@ impl Backend for Kernels {
             Err(CodecError::Unknown { .. }) => standard_codec(dtype).map(|c| c as &dyn Codec),
             found => found,
         }
+    }
+
+    fn imitates_memories(&self) -> bool {
+        self.imitates_memories
     }
 }

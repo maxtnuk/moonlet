@@ -171,14 +171,22 @@ fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &I
     let (Some("run"), Some(dir)) = (args.next().as_deref(), args.next()) else { return Err(OptionsError::Usage(USAGE.to_string())) };
     let o = options(&named(args, &DEVICE, USAGE)?, USAGE)?;
     let parts = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known));
+    let imitates = backend.backend().is_some_and(|b| b.imitates_memories());
     Ok(match o.device {
         None => parts.and_then(|p| {
-            if backend.backend().is_some_and(|b| b.imitates_memories()) {
+            if imitates {
                 output::say_imitated(&p.devices);
             }
             output::run_all(&p, &dir, &o.folders, backend, |_| Start::Myself(vec![]))
         }).map_err(|e| e.to_string()),
-        Some((device, from)) => parts.and_then(|p| p.run(device, &from, &o.folders, backend)).map_err(|e| format!("device {device}: {e}")),
+        Some((device, from)) => parts.and_then(|p| {
+            // whoever started this process does not know it; the first device of the kind says it for all of them
+            let alike = |d: &&Planned| p.devices.get(device).is_some_and(|own| own.kind == d.kind);
+            if imitates && p.devices.iter().position(|d| alike(&d)) == Some(device) {
+                output::say_imitated(p.devices.iter().filter(alike));
+            }
+            p.run(device, &from, &o.folders, backend)
+        }).map_err(|e| format!("device {device}: {e}")),
     })
 }
 
