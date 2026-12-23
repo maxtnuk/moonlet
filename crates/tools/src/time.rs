@@ -4,6 +4,7 @@
 //! one computer, so these times can be compared, and [`waits`] uses that to tell waiting from moving.
 
 use crate::compare::Inputs;
+use crate::error::Error;
 use crate::given::{folders, list, text, Given, Work};
 use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
@@ -100,7 +101,7 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
         out.push('\n');
     }
     let write = std::fs::create_dir_all(times).and_then(|_| std::fs::write(file(times, device), out));
-    write.map_err(|e| format!("{}: {e}", times.display()))?;
+    write.map_err(Error::io(times))?;
     Ok(result)
 }
 
@@ -212,14 +213,14 @@ struct Line {
 /// `began` are the times at which the devices that it needs came to the same instruction, by device. Until the last of them is
 /// there, the device waits; what is left of its time counts as moving data. A sender does not need the receiver if the message
 /// fits into the buffers on the way, so it waited only if it was still sending when the last receiver came.
-fn waits(lap: Lap, does: Does, began: impl Iterator<Item = (usize, u64)>) -> Result<(u64, Option<usize>), String> {
+fn waits(lap: Lap, does: Does, began: impl Iterator<Item = (usize, u64)>) -> Result<(u64, Option<usize>), Error> {
     let Some((device, last)) = began.max_by_key(|b| b.1) else { return Ok((0, None)) };
     if last > lap.ended {
         if does == Does::Sends {
             return Ok((0, None));
         }
         if last - lap.ended > SKEW {
-            return Err(format!("the clocks of the devices disagree: device {device} came {} ns after the end", last - lap.ended));
+            return Err(Error::Clocks { device, late: last - lap.ended });
         }
     }
     let wait = last.min(lap.ended).saturating_sub(lap.began);
@@ -272,10 +273,10 @@ struct Row<'a> {
     waits_for: Option<usize>,
 }
 
-fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, String> {
+fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, Error> {
     let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
     let line = |(k, s): (usize, &moonlet_split::Step)| {
-        let group = p.members(s, device).map_err(|e| e.to_string())?.unwrap_or_default();
+        let group = p.members(s, device)?.unwrap_or_default();
         let made = t.watched.iter().all(|w| w.2[k].made);
         let does = match (group.is_empty(), files.contains(&k)) {
             (true, true) => Does::ReadsFile,
@@ -290,7 +291,7 @@ fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, Strin
 }
 
 /// `lines` and `times` per device.
-fn rows<'a>(lines: &'a [Vec<Line>], times: &[Times]) -> Result<Vec<Row<'a>>, String> {
+fn rows<'a>(lines: &'a [Vec<Line>], times: &[Times]) -> Result<Vec<Row<'a>>, Error> {
     let place: Vec<HashMap<&str, usize>> = lines.iter().map(|l| l.iter().enumerate().map(|(k, l)| (l.id.as_str(), k)).collect()).collect();
     let mut rows = vec![];
     for (device, own) in lines.iter().enumerate() {
@@ -301,10 +302,10 @@ fn rows<'a>(lines: &'a [Vec<Line>], times: &[Times]) -> Result<Vec<Row<'a>>, Str
                 Does::Sends => &line.group[1..],
                 Does::Receives => &line.group[..1],
             };
-            let needs: Vec<_> = needs.iter().filter(|d| **d != device).map(|d| place[*d].get(line.id.as_str()).map(|at| (*d, *at)).ok_or_else(|| format!("device {d} does not have {}", line.id))).collect::<Result<_, _>>()?;
+            let needs: Vec<_> = needs.iter().filter(|d| **d != device).map(|d| place[*d].get(line.id.as_str()).map(|at| (*d, *at)).ok_or_else(|| Error::NoLine { device: *d, line: line.id.to_string() })).collect::<Result<_, _>>()?;
             let (mut time, mut wait, mut late) = (vec![], vec![], BTreeMap::<usize, usize>::new());
             for (run, (_, _, laps)) in times[device].watched.iter().enumerate() {
-                let (w, last) = waits(laps[k], line.does, needs.iter().map(|(d, at)| (*d, times[*d].watched[run].2[*at].began))).map_err(|e| format!("{}: {e}", line.id))?;
+                let (w, last) = waits(laps[k], line.does, needs.iter().map(|(d, at)| (*d, times[*d].watched[run].2[*at].began))).map_err(|e| Error::Line { line: line.id.to_string(), error: e.into() })?;
                 time.push(laps[k].ended - laps[k].began);
                 wait.push(w);
                 last.iter().for_each(|d| *late.entry(*d).or_default() += 1);
@@ -325,16 +326,16 @@ fn rows<'a>(lines: &'a [Vec<Line>], times: &[Times]) -> Result<Vec<Row<'a>>, Str
 
 /// The most bytes of values that a device holds at once, and the line at which it does. Counted from the shapes: buffers for
 /// messages and copies inside an instruction are not in it.
-fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), String> {
+fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> {
     let last = last_uses(p);
     let mut now = HashMap::new();
     let mut most = (0, String::new());
     for (k, s) in p.steps.iter().enumerate() {
         for out in s.placed.instr.outs() {
-            if s.section != p.section || !p.machine.holds(&out.ty.owner, p.local(device).map_err(|e| e.to_string())?).map_err(|e| e.to_string())? {
+            if s.section != p.section || !p.machine.holds(&out.ty.owner, p.local(device)?)? {
                 continue;
             }
-            now.insert(&out.name, p.machine.local_shape(&out.ty).map_err(|e| e.to_string())?.iter().product::<usize>() * 8);
+            now.insert(&out.name, p.machine.local_shape(&out.ty)?.iter().product::<usize>() * 8);
         }
         let bytes = now.values().sum();
         if bytes > most.0 {
@@ -346,13 +347,13 @@ fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), String> {
 }
 
 /// Measures a system and prints the times; the last line is JSON.
-pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), String> {
+pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
     let work = Work::new("time")?;
     let path = Path::new(system);
     let given = if path.is_dir() {
-        Given::read(system, &read_folder(system).map_err(|e| e.to_string())?, path)?
+        Given::read(system, &read_folder(system)?, path)?
     } else {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{system}: {e}"))?;
+        let text = std::fs::read_to_string(path).map_err(Error::io(system))?;
         Given::split(system, &text, &work.path("parts"))?
     };
     let folder = match inputs {
@@ -363,7 +364,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), String> {
         }
     };
     let out = work.path("times");
-    let more = [TIMES.to_string(), out.to_str().ok_or("not Unicode")?.to_string(), REPEAT.to_string(), repeat.to_string()];
+    let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
     let start = Clock::new();
     quietly(&given.dir, &given.parts, &folders(&folder, work.path("results")), &more)?;
     let devices = &given.parts.devices;
@@ -371,14 +372,14 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), String> {
         let file = file(&out, device);
         let t = std::fs::read_to_string(&file).ok().and_then(|t| Times::parse(&t));
         let steps = devices[device].program.steps.len();
-        t.filter(|t| t.plain.len() == repeat && t.watched.len() == repeat && t.watched.iter().all(|w| w.2.len() == steps)).ok_or_else(|| format!("{} is not complete", file.display()))
+        t.filter(|t| t.plain.len() == repeat && t.watched.len() == repeat && t.watched.iter().all(|w| w.2.len() == steps)).ok_or(Error::NotComplete { file })
     };
     let times: Vec<_> = (0..devices.len()).map(read).collect::<Result<_, _>>()?;
     let lines: Vec<_> = devices.iter().enumerate().map(|(k, d)| lines(&d.program, k, &times[k])).collect::<Result<_, _>>()?;
     report(&given, &times, &rows(&lines, &times)?, start.wall, repeat)
 }
 
-fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usize) -> Result<(), String> {
+fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usize) -> Result<(), Error> {
     // from the moment when the first device begins until the last one has finished
     let whole = |runs: &dyn Fn(&Times, usize) -> (u64, u64)| {
         Spread::of((0..repeat).map(|r| {
@@ -488,7 +489,7 @@ mod tests {
         assert_eq!(w(lap(100, 900), Does::Computes, &[]), (0, None));
         // nobody can receive before the other one has begun to send, but for what the clocks are off
         assert_eq!(w(lap(100, 900), Does::Receives, &[(1, 950)]), (800, Some(1)));
-        assert!(waits(lap(100, 900), Does::Receives, [(1, 90_000)].into_iter()).unwrap_err().contains("the clocks of the devices disagree"));
+        assert!(waits(lap(100, 900), Does::Receives, [(1, 90_000)].into_iter()).unwrap_err().to_string().contains("the clocks of the devices disagree"));
     }
 
     #[test]

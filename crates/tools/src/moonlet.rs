@@ -40,11 +40,13 @@ extern crate moonlet_device;
 
 mod compare;
 mod compile;
+mod error;
 mod given;
 mod logical;
 mod run;
 mod time;
 
+use error::Error;
 use std::collections::BTreeMap;
 use std::path::Path;
 use moonlet::verify::{verify_file, Rule, SystemFinding};
@@ -76,16 +78,16 @@ struct Args {
     rest: Vec<String>,
 }
 
-fn args(allowed: &[&str]) -> Result<Args, String> {
+fn args(allowed: &[&str]) -> Result<Args, Error> {
     let mut a = Args { named: BTreeMap::new(), programs: vec![], rest: vec![] };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         if !x.starts_with('-') {
             a.rest.push(x);
         } else if !allowed.contains(&x.as_str()) {
-            return Err(USAGE.to_string());
+            return Err(Error::Usage);
         } else {
-            let v = it.next().ok_or(USAGE)?;
+            let v = it.next().ok_or(Error::Usage)?;
             if x == "--device-program" {
                 a.programs.push(v);
             } else {
@@ -96,130 +98,130 @@ fn args(allowed: &[&str]) -> Result<Args, String> {
     Ok(a)
 }
 
-fn read(p: &Path) -> Result<String, String> {
-    std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))
+fn read(p: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(p).map_err(Error::io(p))
 }
 
-fn topology(p: &str) -> Result<Topology, String> {
-    Topology::parse(p, &read(Path::new(p))?).map_err(|e| e.to_string())
+fn topology(p: &str) -> Result<Topology, Error> {
+    Ok(Topology::parse(p, &read(Path::new(p))?)?)
 }
 
 /// A mistake in the content is printed and gives exit code 1.
-fn or_print<T>(r: Result<T, String>) -> Option<T> {
+fn or_print<T>(r: Result<T, Error>) -> Option<T> {
     r.map_err(|e| eprintln!("{e}")).ok()
 }
 
-fn split() -> Result<bool, String> {
+fn split() -> Result<bool, Error> {
     let a = args(&["-o"])?;
-    let ([file], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(USAGE.to_string()) };
+    let ([file], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {
-        return Err(format!("{} already exists, not written", out.display()));
+        return Err(Error::Exists { path: out.into() });
     }
-    let Some(files) = or_print(moonlet_split::split(&read(Path::new(file))?).map_err(|e| format!("{file}: {e}"))) else { return Ok(false) };
-    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let Some(files) = or_print(moonlet_split::split(&read(Path::new(file))?).map_err(Error::file(file))) else { return Ok(false) };
+    std::fs::create_dir_all(out).map_err(Error::io(out))?;
     for (name, text) in &files {
-        std::fs::write(out.join(name), text).map_err(|e| format!("{name}: {e}"))?;
+        std::fs::write(out.join(name), text).map_err(Error::io(name))?;
     }
     let names: Vec<_> = files.keys().map(|n| n.as_str()).collect();
     println!("{}: {}", out.display(), names.join(" "));
     Ok(true)
 }
 
-fn join() -> Result<bool, String> {
+fn join() -> Result<bool, Error> {
     let a = args(&[])?;
-    let [dir] = &a.rest[..] else { return Err(USAGE.to_string()) };
-    let files = read_folder(dir).map_err(|e| e.to_string())?;
-    let joined = or_print(moonlet_split::join(&files).map_err(|e| format!("{dir}: {e}")));
+    let [dir] = &a.rest[..] else { return Err(Error::Usage) };
+    let files = read_folder(dir)?;
+    let joined = or_print(moonlet_split::join(&files).map_err(Error::file(dir)));
     joined.iter().for_each(|text| print!("{text}"));
     Ok(joined.is_some())
 }
 
-fn run() -> Result<bool, String> {
+fn run() -> Result<bool, Error> {
     let a = args(&[&moonlet_device::DEVICE[..], &["--built", "--device-program", compare::VALUES, time::TIMES, time::REPEAT]].concat())?;
-    let [dir] = &a.rest[..] else { return Err(USAGE.to_string()) };
+    let [dir] = &a.rest[..] else { return Err(Error::Usage) };
     let watched = [compare::VALUES, time::TIMES, time::REPEAT].iter().any(|o| a.named.contains_key(*o));
     let mut others = run::DevicePrograms::new();
     for p in &a.programs {
-        let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| format!("--device-program needs <kind>=<file>: {p}"))?;
+        let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| Error::DeviceProgram { given: p.clone() })?;
         if others.insert(kind, file.into()).is_some() {
-            return Err(format!("--device-program names the same kind twice: {p}"));
+            return Err(Error::KindTwice { given: p.clone() });
         }
     }
-    let o = moonlet_device::options(&a.named, USAGE).map_err(|e| e.to_string())?;
-    let parts = || read_folder(dir).and_then(|f| Parts::read(dir, &f)).map_err(|e| e.to_string());
+    let o = moonlet_device::options(&a.named, USAGE)?;
+    let parts = || -> Result<Parts, Error> { Ok(Parts::read(dir, &read_folder(dir)?)?) };
     let done = match (o.device, a.named.get("--built")) {
         (None, built) if !watched => parts().and_then(|p| run::all(dir, &p, &o.folders, built.map(Path::new), &others)),
-        (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(|e| format!("device {device}: {e}")),
+        (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
         // one device with another program is started as that program, and only the commands that need values or times ask for them
-        _ => return Err(USAGE.to_string()),
+        _ => return Err(Error::Usage),
     };
     Ok(or_print(done).is_some())
 }
 
 /// Is one device. `moonlet compare` and `moonlet time` start it with an option of their own, which says what else to write.
-fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named: &BTreeMap<String, String>) -> Result<(), String> {
-    let program = || p.devices.get(device).map(|d| &d.program).ok_or_else(|| format!("there is no such device; there are {}", p.devices.len()));
+fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named: &BTreeMap<String, String>) -> Result<(), Error> {
+    let program = || p.devices.get(device).map(|d| &d.program).ok_or(Error::NoDevice { devices: p.devices.len() });
     if let Some(values) = named.get(compare::VALUES) {
         let mut keep = compare::Keep::new(program()?, Path::new(values), device)?;
-        return p.run_with(device, from, folders, &Cpu, |ready, net| Ok(ready.watched(net, &mut keep)?)).map_err(|e| e.to_string());
+        return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| Ok(ready.watched(net, &mut keep)?))?);
     }
     if let Some(times) = named.get(time::TIMES) {
-        let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or_else(|| format!("{} needs {}", time::TIMES, time::REPEAT))?;
+        let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or(Error::Together { option: time::TIMES, other: time::REPEAT })?;
         let (devices, lines) = (p.devices.len(), program()?.steps.len());
-        return p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times))).map_err(|e| e.to_string());
+        return Ok(p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times)))?);
     }
-    p.run(device, from, folders, &Cpu).map_err(|e| e.to_string())
+    Ok(p.run(device, from, folders, &Cpu)?)
 }
 
 /// The seeds of `--random 1,2,3`.
-fn seeds(text: &str) -> Result<Vec<u64>, String> {
-    let seeds = text.split(',').map(|s| s.parse()).collect::<Result<Vec<u64>, _>>().map_err(|_| format!("--random needs numbers, such as 1 or 1,2,3: {text}"))?;
+fn seeds(text: &str) -> Result<Vec<u64>, Error> {
+    let seeds = text.split(',').map(|s| s.parse()).collect::<Result<Vec<u64>, _>>().map_err(|_| Error::Random { given: text.to_string() })?;
     if seeds.iter().enumerate().any(|(k, s)| seeds[..k].contains(s)) {
-        return Err(format!("--random has a seed twice: {text}"));
+        return Err(Error::SeedTwice { given: text.to_string() });
     }
     Ok(seeds)
 }
 
-fn inputs(named: &BTreeMap<String, String>) -> Result<compare::Inputs, String> {
+fn inputs(named: &BTreeMap<String, String>) -> Result<compare::Inputs, Error> {
     match (named.get("--inputs"), named.get("--random")) {
         (Some(folder), None) => Ok(compare::Inputs::Folder(folder.into())),
         (None, Some(s)) => seeds(s).map(compare::Inputs::Seeds),
-        _ => Err(USAGE.to_string()),
+        _ => Err(Error::Usage),
     }
 }
 
-fn compare() -> Result<bool, String> {
+fn compare() -> Result<bool, Error> {
     let a = args(&["--inputs", "--random", "--tolerance"])?;
-    let [reference, changed] = &a.rest[..] else { return Err(USAGE.to_string()) };
-    let read = |t: &String| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| format!("--tolerance needs a number from 0 to less than 1: {t}"));
+    let [reference, changed] = &a.rest[..] else { return Err(Error::Usage) };
+    let read = |t: &String| t.parse().ok().filter(|t| (0.0..1.0).contains(t)).ok_or_else(|| Error::Tolerance { given: t.clone() });
     let tolerance = a.named.get("--tolerance").map(read).transpose()?;
     compare::run([reference, changed], &inputs(&a.named)?, tolerance)
 }
 
-fn time() -> Result<bool, String> {
+fn time() -> Result<bool, Error> {
     let a = args(&["--inputs", "--random", "--repeat"])?;
-    let [system] = &a.rest[..] else { return Err(USAGE.to_string()) };
+    let [system] = &a.rest[..] else { return Err(Error::Usage) };
     let repeat = a.named.get("--repeat").map_or(Ok(time::RUNS), |n| {
-        n.parse().ok().filter(|n| *n > 0).ok_or_else(|| format!("--repeat needs a number of runs: {n}"))
+        n.parse().ok().filter(|n| *n > 0).ok_or_else(|| Error::Repeat { given: n.clone() })
     })?;
     let inputs = inputs(&a.named)?;
     if matches!(&inputs, compare::Inputs::Seeds(s) if s.len() != 1) {
-        return Err("moonlet time takes one seed".to_string());
+        return Err(Error::OneSeed);
     }
     Ok(or_print(time::run(system, &inputs, repeat)).is_some())
 }
 
-fn build() -> Result<bool, String> {
+fn build() -> Result<bool, Error> {
     let a = args(&["-o", "--moonlet"])?;
-    let ([dir], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(USAGE.to_string()) };
+    let ([dir], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {
-        return Err(format!("{} already exists, not written", out.display()));
+        return Err(Error::Exists { path: out.into() });
     }
-    let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new)).map_err(|e| e.to_string())?;
-    let Some(sources) = or_print(moonlet_codegen::sources(&read_folder(dir).map_err(|e| e.to_string())?).map_err(|e| format!("{dir}: {e}"))) else { return Ok(false) };
-    let built = or_print(moonlet_codegen::build(&sources, &library, out).map_err(|e| e.to_string()));
+    let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new))?;
+    let Some(sources) = or_print(moonlet_codegen::sources(&read_folder(dir)?).map_err(Error::file(dir))) else { return Ok(false) };
+    let built = or_print(moonlet_codegen::build(&sources, &library, out).map_err(Error::from));
     built.iter().for_each(|names| println!("{}: {}", out.display(), names.join(" ")));
     Ok(built.is_some())
 }
@@ -229,10 +231,10 @@ fn json(m: &BTreeMap<Rule, usize>) -> String {
     format!("{{\"n\": {}, \"rules\": {{{}}}}}", m.values().sum::<usize>(), each.join(", "))
 }
 
-fn check() -> Result<bool, String> {
+fn check() -> Result<bool, Error> {
     let a = args(&[])?;
     if a.rest.is_empty() {
-        return Err(USAGE.to_string());
+        return Err(Error::Usage);
     }
     let (mut instrs, mut differ, mut errors, mut bad, mut notes) = (0, 0, 0, BTreeMap::new(), BTreeMap::new());
     let count = |to: &mut BTreeMap<Rule, usize>, found: &[SystemFinding]| found.iter().for_each(|f| *to.entry(f.rule).or_default() += 1);
@@ -255,7 +257,7 @@ fn check() -> Result<bool, String> {
                 None => println!("{file}: prints back differently"),
             }
         }
-        let r = verify_file(&s).map_err(|e| e.to_string())?;
+        let r = verify_file(&s)?;
         let n = s.sections.iter().map(|s| s.program.instrs.len()).sum::<usize>();
         instrs += n;
         println!("{file}: {n} instructions, {} violations, {} notes", r.violations.len(), r.notes.len());
@@ -277,10 +279,10 @@ fn check() -> Result<bool, String> {
     Ok(bad.is_empty() && differ == 0)
 }
 
-fn topo() -> Result<bool, String> {
+fn topo() -> Result<bool, Error> {
     let a = args(&[])?;
     if a.rest.is_empty() {
-        return Err(USAGE.to_string());
+        return Err(Error::Usage);
     }
     let mut ok = true;
     for file in &a.rest {
@@ -290,10 +292,10 @@ fn topo() -> Result<bool, String> {
                 println!("cannot be read: {e}");
             }
             Ok(t) => {
-                let g = t.graph().map_err(|e| e.to_string())?;
+                let g = t.graph()?;
                 // the levels of the graph are in the same order, and have the shape
                 let shapes = g.levels.iter().map(|l| l.shape.word().map_or(String::new(), |w| format!(" {w}")));
-                let levels: Vec<_> = t.levels().map_err(|e| e.to_string())?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
+                let levels: Vec<_> = t.levels()?.levels.iter().zip(shapes).map(|(l, s)| format!("{} {} {}{s}", l.name, l.count, l.link)).collect();
                 let bins: Vec<_> = g.binaries().iter().map(|b| b.to_string()).collect();
                 println!("{file}: {} elements, {} links, levels: {}; binaries: {}", g.elements.len(), g.edges.len(), levels.join(", "), bins.join(" "));
                 print!("{t}");
@@ -315,7 +317,7 @@ fn main() {
         Some("check") => check(),
         Some("topo") => topo(),
         Some("logical") => logical::run(),
-        _ => Err(USAGE.to_string()),
+        _ => Err(Error::Usage),
     };
     match r {
         Ok(clean) => std::process::exit(!clean as i32),
