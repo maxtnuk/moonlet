@@ -10,8 +10,8 @@
 //! the verifier.
 
 use moonlet::ops::Attr;
-use moonlet::{DType, Name};
-use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Share, Store, Tensor, View};
+use moonlet::{DType, Name, Type};
+use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Share, Store, Tensor, View};
 use std::ops::Range;
 
 /// The kind of device.
@@ -92,15 +92,15 @@ impl Device for Single {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
-        let place = match room.memory {
+    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+        let place = match &ty.memory {
             None => {
                 let used: usize = self.dram.iter().map(Vec::len).sum();
-                self.share.map_or(Ok(()), |s| s.room(used as u64 * 4, room.cells as u64 * 4))?;
-                self.dram.push(vec![0.0; room.cells]);
+                self.share.map_or(Ok(()), |s| s.room(used as u64 * 4, cells as u64 * 4))?;
+                self.dram.push(vec![0.0; cells]);
                 Place::Dram(self.dram.len() - 1)
             }
-            Some(name) => Place::Scratch(self.gap(room.cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other; this device has {} in all", room.cells * 4, self.scratch.len() * 4))?),
+            Some(name) => Place::Scratch(self.gap(cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other; this device has {} in all", cells * 4, self.scratch.len() * 4))?),
         };
         self.places.push(place);
         Ok(Buffer(self.places.len() as u32 - 1))

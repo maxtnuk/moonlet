@@ -7,7 +7,7 @@ use moonlet::sizes::Given;
 use moonlet::{Sizes, Type};
 use moonlet_cpu::Cpu;
 use moonlet_device::{read_folder, Parts, Running, Start, StepsError};
-use moonlet_runtime::{assemble, npy, pieces, whole_shape, Carry, Format, Inputs, Kernels, Steps, Tensor};
+use moonlet_runtime::{assemble, npy, whole_shape, Carry, Format, Inputs, Kernels, Needed, Steps, Tensor};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Caller, Key, Message, TcpError};
 use std::collections::BTreeMap;
@@ -353,7 +353,7 @@ fn dropping_ends_the_devices() {
 #[cfg(target_os = "linux")]
 fn long_run(dir: &Path) -> (Running<'static>, BTreeMap<String, Tensor>) {
     let (folder, parts) = parts(dir, &system("there-and-back").replace("tok:8", "tok:2000").replace("b:5", "b:2000").replace("c:6", "c:2000"));
-    let needed = parts.devices.iter().enumerate().flat_map(|(device, d)| pieces(&d.program, device, &Sizes::default()).unwrap());
+    let needed = parts.devices.iter().enumerate().flat_map(|(device, d)| Needed::of(&d.program, device, &Sizes::default()).unwrap());
     let inputs = needed.map(|n| (n.input, Tensor::full(whole_shape(&n.ty).unwrap(), 1.0))).collect();
     (parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), BTreeMap::new(), vec![], LIMIT).unwrap(), inputs)
 }

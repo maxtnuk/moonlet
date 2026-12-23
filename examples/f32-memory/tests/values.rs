@@ -2,7 +2,7 @@
 
 use f32_memory::Single;
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, prepare, random, unsupported, Call, Compute, Device, Format, Outcome, Reason, Share, Store, Tensor, Transport};
+use moonlet_runtime::{check_rules, npy, Call, Compute, Device, Format, Ready, Reason, Share, Store, Tensor, Transport, Unsupported};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -18,10 +18,10 @@ fn every_split(op: &str, types: &[&str]) {
     let input = |(k, ty): (usize, &&str)| {
         let ty: moonlet::Type = ty.parse().unwrap();
         let shape: Vec<usize> = ty.axes.iter().map(|a| if let moonlet::Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect();
-        (ty, random(&shape, k as u64))
+        (ty, Tensor::random(&shape, k as u64))
     };
     let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &Single::default()).unwrap();
-    assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+    assert!(tried.iter().any(|t| t.refused.is_none() && t.padded.is_some()), "{tried:?}");
 }
 
 /// `moonlet` of the workspace around this example.
@@ -43,7 +43,7 @@ const MODEL: &str = "f(x : {t:5, h:8}, w : {h, m:12}, v : {m, h:8}):
 
 /// Numbers that `f32` can hold.
 fn input(shape: &[usize], seed: u64) -> Tensor {
-    let x = random(shape, seed);
+    let x = Tensor::random(shape, seed);
     Tensor::new(shape.to_vec(), x.data().iter().map(|x| f64::from(*x as f32)).collect())
 }
 
@@ -242,7 +242,7 @@ program
   return y
 ", if kib == 1024 { "1MiB".to_string() } else { format!("{kib}KiB") });
     let (p, device) = (DeviceProgram::parse("test", &text).unwrap(), Single::with("scratch", 512 << 10));
-    let made = prepare(&p, 0, &device, &dir).unwrap().run(&mut Nobody);
+    let made = Ready::new(&p, 0, &device, &dir).unwrap().run(&mut Nobody);
     assert_eq!(made.map_or_else(|e| e.to_string(), |_| String::new()), why);
 }
 
@@ -302,7 +302,7 @@ fn alone(lines: &str) -> DeviceProgram {
 #[test_case("  core:cp1: copy x[a] → s : {a:2} f32 ^ in l1  after(core:ld1)" => "core:cp1: copy: s is in l1, and besides the default memory this device has only scratch"; "a memory that it does not have")]
 #[test_case(MIXED => "core:e1: add: add is computed only in scratch, not with {a:2} f32 ^"; "an operand in the default memory")]
 fn refused_before_the_start(lines: &str) -> String {
-    let refused = unsupported(&alone(lines), 0, &Single::with("scratch", 64));
+    let refused = Unsupported::of(&alone(lines), 0, &Single::with("scratch", 64));
     assert_eq!(refused.len(), 1);
     refused[0].to_string()
 }
@@ -346,6 +346,6 @@ fn an_operand_in_the_wrong_memory_is_noticed_where_it_is() {
     std::fs::create_dir_all(&inputs).unwrap();
     npy::write(&inputs.join("x.npy"), &input(&[2], 1), &Format::f64()).unwrap();
     let (p, device) = (alone(MIXED), Trusting(Single::with("scratch", 64)));
-    let e = prepare(&p, 0, &device, &inputs).unwrap().run(&mut Nobody).unwrap_err();
+    let e = Ready::new(&p, 0, &device, &inputs).unwrap().run(&mut Nobody).unwrap_err();
     assert_eq!(e.to_string(), "core:e1: add got a value that is not in scratch");
 }

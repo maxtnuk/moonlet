@@ -3,7 +3,7 @@
 mod common;
 
 use common::{folder, moonlet};
-use moonlet_runtime::{npy, random, Format, Tensor};
+use moonlet_runtime::{npy, Format, Tensor};
 use std::path::Path;
 use test_case::test_case;
 
@@ -218,7 +218,7 @@ fn the_parts_have_the_same_sum(name: &str, whole: &str, rounds: &str, shapes: &[
 }
 
 fn whole_numbers(folder: &Path, name: &str, shape: &[usize], seed: u64) {
-    let x = random(shape, seed);
+    let x = Tensor::random(shape, seed);
     let x = Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 9.0).round() + 0.0).collect());
     npy::write(&folder.join(format!("{name}.npy")), &x, &Format::f64()).unwrap();
 }
@@ -244,7 +244,7 @@ fn a_state_from_round_to_round() {
   core:e3: mul y[t, h], s8[h] → z : {t:8, h:4} f64 ^  after(core:lp1)
   return z
 ";
-    let (x, first) = (random(&[8, 4], 1), random(&[4], 2));
+    let (x, first) = (Tensor::random(&[8, 4], 1), Tensor::random(&[4], 2));
     let inputs = dir.join("inputs");
     std::fs::create_dir(&inputs).unwrap();
     npy::write(&inputs.join("x.npy"), &x, &Format::f64()).unwrap();

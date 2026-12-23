@@ -4,7 +4,7 @@
 use moe::{backend, experts, top_softmax, Weights, EXPERTS, TOP_SOFTMAX};
 use moonlet::{Op, System};
 use moonlet_cost::Work;
-use moonlet_runtime::{check_rules, npy, random, Format, Outcome, Tensor};
+use moonlet_runtime::{check_rules, npy, Format, Tensor};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -117,16 +117,16 @@ fn the_rules_are_right() {
         let tried = check_rules(&op.parse::<Op>().unwrap(), &inputs, &backend()).unwrap();
         let [mut same, mut refused] = [vec![], vec![]];
         for t in tried {
-            let to = if t.outcome == Outcome::Same { &mut same } else { assert!(matches!(t.outcome, Outcome::Refused(_))); &mut refused };
+            let to = if t.refused.is_none() { &mut same } else { &mut refused };
             if !to.contains(&t.axis.to_string()) { to.push(t.axis.to_string()) }
         }
         (same, refused)
     };
-    let scores = random(&[2, 3, 4], 1);
+    let scores = Tensor::random(&[2, 3, 4], 1);
     let (same, refused) = tried("top_softmax x[b, tok, e] over=e n=2", &[("{b:2, tok:3, e:4} f64", scores.clone())]);
     assert_eq!((same, refused), (vec!["b".into(), "tok".into()], vec!["e".into()]));
 
-    let w = |seed, shape| random(shape, seed);
+    let w = |seed, shape| Tensor::random(shape, seed);
     let given = [("{b:2, tok:3, e:4} f64", top_softmax(&scores, 2, 2)), ("{b:2, tok:3, h:5} f64", w(2, &[2, 3, 5])), ("{e:4, f:6, h:5} f64", w(3, &[4, 6, 5])), ("{e:4, f:6, h:5} f64", w(4, &[4, 6, 5])), ("{e:4, h:5, f:6} f64", w(5, &[4, 5, 6]))];
     let (mut same, mut refused) = tried("experts s[b, tok, e], x[b, tok, h], g[e, f, h], u[e, f, h], d[e, h, f] over=e hid=h wide=f", &given);
     same.sort();

@@ -4,7 +4,7 @@ use super::start::{Process, Started};
 use crate::one::{LISTENS, STOP_ON_EOF};
 use crate::{Error, Folders, Parts, Planned, Start};
 use moonlet::{DType, Op, Type, Value};
-use moonlet_runtime::{assemble, npy, prepare, Backend, Codec, CodecError, Compute, Device, Exchange, Format, Reason, Tensor};
+use moonlet_runtime::{assemble, npy, Backend, Codec, CodecError, Compute, Device, Exchange, Format, Ready, Reason, Tensor};
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
@@ -74,7 +74,7 @@ impl Parts {
                 Start::Program(_) => continue,
                 Start::Built(_) => &built,
             };
-            prepare(&d.program, device, backend, &folders.inputs).map_err(|e| Error::Device { device, error: Box::new(e.into()) })?;
+            Ready::new(&d.program, device, backend, &folders.inputs).map_err(|e| Error::Device { device, error: Box::new(e.into()) })?;
         }
         // an executable finds the sizes itself, so it is told the fingerprint without them
         let processes = parts.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
@@ -84,7 +84,7 @@ impl Parts {
         }
         let done = Started::run(&processes, folders, started).and_then(|_| {
             let whole = |v: &Value| {
-                let format = Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?);
+                let format = Format::on(backend, &v.ty)?;
                 let whole = parts.whole(v, folders, &format)?;
                 // the pieces of y are in y.device0.npy, …, and another value can have that name
                 let file = folders.whole(&v.name);

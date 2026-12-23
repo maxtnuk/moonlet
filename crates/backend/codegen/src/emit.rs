@@ -5,8 +5,7 @@ use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::{Error, Refused, Sources};
 use moonlet::ops::{self, Instructions, Kind};
 use moonlet::{dtype, Addend, Axis, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
-use moonlet_cpu::{pad_cells, trim_cells};
-use moonlet_runtime::{block, input_name, last_uses, moved, unsupported, whole_shape, Compute, Unsupported};
+use moonlet_runtime::{block, input_name, last_uses, moved, whole_shape, Compute, Unsupported};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, Values, PLAN, PROGRAM};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
@@ -58,7 +57,7 @@ pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) ->
         // devices with the same program differ in their numbers only, but a group can be impossible for one of them alone
         let mut seen = HashSet::new();
         // what the sizes change is only a number in the reason, so each line is there once
-        let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| unsupported(p, *d, emitters)));
+        let all = versions[name].iter().rev().flat_map(|p| runs.iter().flat_map(|d| Unsupported::of(p, *d, emitters)));
         let all = loops(p).chain(given_sizes(p, emitters)).chain(all).filter(|line| seen.insert(if bounded.is_empty() { line.to_string() } else { line.line.to_string() }));
         refused.extend(all.map(|line| Refused { program: name.clone(), line }));
     }
@@ -666,7 +665,7 @@ fn lines({d}: &mut Device) -> Result<Vec<Tensor>, Error> {{
         let cells = self.cases(|d| {
             let each = self.versions(|p, s| {
                 let c = p.compute(s, d)?;
-                Ok((pad_cells(&c, &p.local_shape(&c.inputs[0].ty)?)?, c.block(c.out)?))
+                Ok((c.pad_cells(&p.local_shape(&c.inputs[0].ty)?)?, c.block(c.out)?))
             })?;
             let (copied, pieces): (Vec<_>, Vec<_>) = each.into_iter().unzip();
             Ok(spans(&copied).into_iter().zip(spans(&pieces)).collect::<Vec<_>>())
@@ -688,7 +687,7 @@ fn lines({d}: &mut Device) -> Result<Vec<Tensor>, Error> {{
         let cells = self.cases(|d| {
             Ok(spans(&self.versions(|p, s| {
                 let c = p.compute(s, d)?;
-                Ok(trim_cells(&c, axis, &p.local_shape(&c.inputs[0].ty)?))
+                Ok(c.trim_cells(axis, &p.local_shape(&c.inputs[0].ty)?))
             })?))
         })?;
         cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;

@@ -4,7 +4,7 @@
 use moonlet::verify::verify_system;
 use moonlet::{ops, System};
 use moonlet_device::{write_folder, Folders, Parts, Start};
-use moonlet_runtime::{npy, random, Format, Tensor};
+use moonlet_runtime::{npy, Format, Tensor};
 use moonlet_split::{DeviceProgram, Files};
 use reduce_scatter::{backend, emitters, instructions};
 use std::path::Path;
@@ -15,7 +15,7 @@ const NODE_CHIP: &str = include_str!("../systems/node-chip.system.moonlet");
 
 /// Small whole numbers, so that sums are exact in any order.
 fn whole(shape: &[usize], seed: u64) -> Tensor {
-    let x = random(shape, seed);
+    let x = Tensor::random(shape, seed);
     Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 50.0).round() + 0.0).collect())
 }
 
@@ -84,7 +84,7 @@ fn four_processes_compute_the_undivided_product() {
 #[test]
 fn the_same_as_all_reduce_and_cutting() {
     // two levels add in another order than one all_reduce, so there the numbers are whole
-    for (name, text, x, w) in [("chip-4", CHIP, random(&[12, 8], 3), random(&[8, 16], 4)), ("node-chip", NODE_CHIP, whole(&[12, 8], 5), whole(&[8, 16], 6))] {
+    for (name, text, x, w) in [("chip-4", CHIP, Tensor::random(&[12, 8], 3), Tensor::random(&[8, 16], 4)), ("node-chip", NODE_CHIP, whole(&[12, 8], 5), whole(&[8, 16], 6))] {
         let scattered = run(&format!("scattered-{name}"), text, [&x, &w], interpreted);
         let reduced = run(&format!("reduced-{name}"), &all_reduce(text), [&x, &w], interpreted);
         assert!(scattered.same_bits(&reduced), "{name}");
@@ -94,7 +94,7 @@ fn the_same_as_all_reduce_and_cutting() {
 /// Executables from generated source give the same bits as the interpreter.
 #[test]
 fn executables() {
-    let (x, w) = (random(&[12, 8], 7), random(&[8, 16], 8));
+    let (x, w) = (Tensor::random(&[12, 8], 7), Tensor::random(&[8, 16], 8));
     let built = |files: &Files, dir: &Path| {
         let out = dir.join("built");
         let sources = moonlet_codegen::sources_from(files, &emitters(), &instructions()).unwrap();
@@ -136,9 +136,9 @@ fn mistakes_are_found() {
 fn other_backends_refuse_before_the_run() {
     let files = moonlet_split::split_with(CHIP, &instructions()).unwrap();
     let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &instructions()).unwrap();
-    let missing = moonlet_runtime::unsupported(&p, 0, &moonlet_cpu::Cpu);
+    let missing = moonlet_runtime::Unsupported::of(&p, 0, &moonlet_cpu::Cpu);
     assert!(missing.len() == 1 && missing[0].to_string().starts_with("nvswitch:rs1: reduce_scatter: the runtime has no such communication") && missing[0].to_string().contains("add_exchange"), "{missing:?}");
-    assert!(moonlet_runtime::unsupported(&p, 0, &backend()).is_empty());
+    assert!(moonlet_runtime::Unsupported::of(&p, 0, &backend()).is_empty());
     // nothing here needs the default table
     assert!(ops::find("reduce_scatter").is_none());
     assert!(System::parse("t", CHIP).unwrap_err().to_string().contains("unknown instruction 'reduce_scatter'"));

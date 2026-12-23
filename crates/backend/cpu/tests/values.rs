@@ -5,7 +5,7 @@ use std::f64::consts::{E, FRAC_PI_2, FRAC_PI_3, FRAC_PI_6};
 use moonlet::ops::Kind;
 use moonlet_cpu::{Cpu, PlanError};
 use moonlet::OpDef;
-use moonlet_runtime::{block, random, unsupported, Backend, Compute, Kernels, Tensor};
+use moonlet_runtime::{block, Backend, Compute, Kernels, Tensor, Unsupported};
 use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
 use test_case::test_case;
@@ -51,12 +51,12 @@ fn other_memories(mut backend: Kernels) -> usize {
     backend.add_fn(def, |_, _| unreachable!()).unwrap();
     let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1KiB  from dram bw=64\n\nop twice x{*} → {*}\n\nprogram\n  \
         chip:ld1: load x ← ext → x : {a:4} f64 ^\n  chip:cp1: copy x[a] → x.l1 : {a:4} f64 ^ in l1  after(chip:ld1)\n  chip:t1: twice x.l1[a] → y.l1 : {a:4} f64 ^ in l1  after(chip:cp1)\n  chip:cp2: copy y.l1[a] → y : {a:4} f64 ^  after(chip:t1)\n  return y\n";
-    unsupported(&DeviceProgram::parse("p0.prog", &moonlet_split::split(text).unwrap()["p0.prog"]).unwrap(), 0, &backend).len()
+    Unsupported::of(&DeviceProgram::parse("p0.prog", &moonlet_split::split(text).unwrap()["p0.prog"]).unwrap(), 0, &backend).len()
 }
 
 /// What this backend says about the lines that it cannot compute.
 fn refused(p: &DeviceProgram) -> Vec<String> {
-    unsupported(p, 0, &Cpu).iter().map(|line| line.to_string()).collect()
+    Unsupported::of(p, 0, &Cpu).iter().map(|line| line.to_string()).collect()
 }
 
 /// One instruction on one device. `inputs` are names, types and cells.
@@ -266,7 +266,7 @@ fn rotate_half() {
     let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} f64 ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} f64 ^  after(chip:ld1)\n  return y\n");
     let p = DeviceProgram::parse("p0.prog", &text.replace("t:4", "t:3")).unwrap();
     assert_eq!(refused(&p), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
-    let why = &unsupported(&p, 0, &Cpu)[0].reason;
+    let why = &Unsupported::of(&p, 0, &Cpu)[0].reason;
     assert!(matches!(why.downcast_ref(), Some(PlanError::Halves { cells: 3, .. })), "{why:?}");
 }
 
@@ -460,13 +460,13 @@ fn padded_cells_stay_0(op: &str) {
     let b = match op.split(' ').next().unwrap() {
         "rmsnorm_apply" => Tensor::new(vec![2], vec![4.0, 9.0]),
         "lookup" => Tensor::new(vec![2], vec![7.0, 8.0]),
-        _ => random(&[2], 2),
+        _ => Tensor::random(&[2], 2),
     };
     let ids = Tensor::new(vec![2, 5], vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
     let x = match op.split(' ').next().unwrap() {
         "lookup" => ids,
-        "sqrt" | "log" => Tensor::new(vec![2, 5], random(&[2, 5], 1).data().iter().map(|v| v.abs()).collect()),
-        _ => random(&[2, 5], 1),
+        "sqrt" | "log" => Tensor::new(vec![2, 5], Tensor::random(&[2, 5], 1).data().iter().map(|v| v.abs()).collect()),
+        _ => Tensor::random(&[2, 5], 1),
     };
     let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };
     let lines = |devices: &str, op: &str, pad: bool| {

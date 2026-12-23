@@ -3,7 +3,7 @@
 use crate::{Error, Parts, Planned};
 use moonlet::sizes::{Given, Renamed};
 use moonlet::{Name, Sizes, Type, Value};
-use moonlet_runtime::{input, loads, npy};
+use moonlet_runtime::{loads, npy, Inputs};
 use moonlet_split::Fingerprint;
 use std::path::Path;
 
@@ -11,7 +11,7 @@ impl Parts {
     /// The sizes that the inputs in a folder give to the axes with an upper bound, from the heads of the files. Every device that sees the
     /// same files finds the same.
     pub fn sizes(&self, inputs: &Path) -> Result<Sizes, Error> {
-        self.sizes_of(|name| Ok(npy::shape(&input(inputs, name))?))
+        self.sizes_of(|name| Ok(npy::shape(&Inputs::file(inputs, name))?))
     }
 
     /// The same, and `shape` says the shape of an input.
@@ -73,7 +73,7 @@ impl Bounds {
     pub(crate) fn sizes(&self, folder: &Path) -> Result<Sizes, Error> {
         let name = |text: &str| Name::new(text).unwrap_or_else(|| panic!("not the name of an axis: {text}"));
         let types = self.types();
-        let given = types.iter().map(|(v, ty)| Ok(Given { name: v.to_string(), ty, shape: npy::shape(&input(folder, v))? })).collect::<Result<Vec<_>, Error>>()?;
+        let given = types.iter().map(|(v, ty)| Ok(Given { name: v.to_string(), ty, shape: npy::shape(&Inputs::file(folder, v))? })).collect::<Result<Vec<_>, Error>>()?;
         let renamed: Vec<_> = self.renamed.iter().map(|(from, to, max)| Renamed { from: name(from), to: name(to), max: *max }).collect();
         Ok(Sizes::of_inputs(&given, &renamed)?)
     }

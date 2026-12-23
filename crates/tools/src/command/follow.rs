@@ -6,7 +6,7 @@ use super::{sound, Args};
 use crate::{or_print, read};
 use moonlet::System;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
-use moonlet_runtime::{input, npy, whole_shape, Tensor};
+use moonlet_runtime::{npy, whole_shape, Inputs, Tensor};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -89,7 +89,7 @@ fn cells(i: &Input, whole: &Path, logs: &Path) -> Result<Option<Finding>, Error>
     let format = format(&i.ty)?;
     let sizes: Vec<usize> = i.block.iter().map(|r| r.len()).collect();
     let had = npy::read(&had, &i.order.iter().map(|k| sizes[*k]).collect::<Vec<_>>(), &format)?;
-    let file = input(whole, &i.name);
+    let file = Inputs::file(whole, &i.name);
     let want = npy::read_block(&file, &whole_shape(&i.ty)?, &i.block, &format)?;
     let had = in_order(&had, &i.order, &sizes);
     let differ: Vec<usize> = (0..had.len()).filter(|k| had[*k] != want.data()[*k] && !(had[*k].is_nan() && want.data()[*k].is_nan())).collect();

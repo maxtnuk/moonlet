@@ -2,7 +2,7 @@
 //! inputs to a new folder, and runs all devices.
 
 use moonlet_device::{interpret_with, write_folder, Folders, Parts};
-use moonlet_runtime::{npy, random, Format, Tensor};
+use moonlet_runtime::{npy, Format, Tensor};
 use reduce_scatter::{backend, instructions};
 use std::error::Error;
 use std::path::Path;
@@ -37,8 +37,8 @@ fn whole(folder: &Path) -> Result<Tensor, Box<dyn Error>> {
     let files = moonlet_split::split_with(TEXT, &known)?;
     write_folder(parts, &files)?;
     std::fs::create_dir(&inputs)?;
-    npy::write(&inputs.join("x.npy"), &random(&[12, 8], 1), &Format::f64())?;
-    npy::write(&inputs.join("W.npy"), &random(&[8, 16], 2), &Format::f64())?;
+    npy::write(&inputs.join("x.npy"), &Tensor::random(&[12, 8], 1), &Format::f64())?;
+    npy::write(&inputs.join("W.npy"), &Tensor::random(&[8, 16], 2), &Format::f64())?;
 
     let folders = Folders { inputs, results: folder.join("results"), record: None, limit: Duration::from_secs(30) };
     let mut results = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;

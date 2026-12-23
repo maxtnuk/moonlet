@@ -3,7 +3,7 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::{ops, DType, InstrRef, ReduceOp};
-use moonlet_runtime::{npy, prepare, unsupported, Backend, Call, Codec, CodecError, Format, Kernels, Reason, Tensor, Transport};
+use moonlet_runtime::{npy, Backend, Call, Codec, CodecError, Format, Kernels, Ready, Reason, Tensor, Transport, Unsupported};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
 use test_case::test_case;
@@ -82,11 +82,11 @@ fn a_type_with_shared_scales_can_be_added() {
 
     let mut backend = Kernels::new("test");
     backend.add_fn(ops::find("convert").unwrap(), |_, x| Ok(vec![x[0].clone()])).unwrap();
-    let e = prepare(&p, 0, &backend, &inputs).err().unwrap();
+    let e = Ready::new(&p, 0, &backend, &inputs).err().unwrap();
     assert!(e.to_string().contains("chip:e1: convert: there is no codec for the element type pairs4; a device program can add it"), "{e}");
     backend.add_codec(Pairs, Pairs).unwrap();
     assert_eq!(backend.add_codec(Pairs, Pairs), Err(CodecError::Twice { dtype: "pairs4".to_string() }));
-    let y = prepare(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().remove(0);
+    let y = Ready::new(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().remove(0);
     // 0.3 is lost next to 100, which becomes 6 · 16; 2.6 is between 2.5 and 3
     assert_eq!(y.data(), [1.0, 7.0, 0.0, 96.0, 0.0, 0.0, -3.0, 2.5]);
 
@@ -146,7 +146,7 @@ fn a_type_with_padding_needs_a_0(dtype: &str, padded: bool) -> String {
     backend.add_fn(ops::find("pad").unwrap(), |_, x| Ok(vec![x[0].clone()])).unwrap();
     backend.add_codec(Powers, Powers).unwrap();
     backend.add_codec(Pairs, Pairs).unwrap();
-    unsupported(&p, 0, &backend).iter().map(|u| u.to_string()).collect()
+    Unsupported::of(&p, 0, &backend).iter().map(|u| u.to_string()).collect()
 }
 
 /// A transport of which only `send` and `recv` are written must round the sum itself.

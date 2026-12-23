@@ -9,7 +9,7 @@ use moonlet::ops::Kind;
 use moonlet::verify::{transfer, verify_system, Expected, State, Stored};
 use moonlet::{Axis, Coord, Digit, Instr, Op, System, Type};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{block, random, whole_shape, Backend, Compute, Tensor};
+use moonlet_runtime::{block, whole_shape, Backend, Compute, Tensor};
 use moonlet_split::{DeviceProgram, Machine};
 use std::collections::BTreeMap;
 use test_case::test_case;
@@ -407,7 +407,7 @@ fn sum<'a>(mut all: impl Iterator<Item = &'a Tensor>) -> Tensor {
 /// A whole value of the type, whose padded cells are 0.
 fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     let actual: Vec<usize> = ty.axes.iter().map(|a| a.size.actual().unwrap()).collect();
-    let mut x = random(&actual, seed);
+    let mut x = Tensor::random(&actual, seed);
     if ty.elem.dtype.precision() == Precision::Whole {
         x.data_mut().iter_mut().for_each(|v| *v = ((*v + 1.0) / 2.0 * rows as f64).floor().min(rows as f64 - 1.0));
     }

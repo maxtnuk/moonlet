@@ -1,7 +1,7 @@
 //! The numbers of `nvfp4`, against values that are worked out by hand.
 
 use moonlet::DType;
-use moonlet_runtime::{random, Codec, CodecError, Tensor};
+use moonlet_runtime::{Codec, CodecError, Tensor};
 use nvfp4::{Nvfp4, BLOCK};
 use test_case::test_case;
 
@@ -41,7 +41,7 @@ fn numbers(x: &[f64], want: &[f64]) {
 fn a_stored_value_stays_the_same(factor: f64) {
     for seed in 0..200 {
         for (shape, along) in [(vec![3, 64], 1), (vec![64, 3], 0), (vec![2, 32, 3], 1)] {
-            let mut x = random(&shape, seed);
+            let mut x = Tensor::random(&shape, seed);
             let step: usize = shape[along + 1..].iter().product();
             x.data_mut().iter_mut().enumerate().for_each(|(k, v)| *v *= factor.powi((k / step % shape[along] / BLOCK) as i32));
             let y = round(&x, along);
@@ -53,7 +53,7 @@ fn a_stored_value_stays_the_same(factor: f64) {
 /// Blocks along the first axis are the ones along the last axis of the turned matrix.
 #[test]
 fn the_axis_says_which_cells_are_neighbours() {
-    let x = random(&[32, 16], 5);
+    let x = Tensor::random(&[32, 16], 5);
     let turned = |x: &Tensor| {
         let (n, m) = (x.shape()[0], x.shape()[1]);
         Tensor::new(vec![m, n], (0..n * m).map(|k| x.data()[k % n * m + k / n]).collect())
@@ -66,7 +66,7 @@ fn the_axis_says_which_cells_are_neighbours() {
 #[test]
 fn how_far_off_a_cell_can_be() {
     for seed in 0..200 {
-        let x = random(&[4, 32], seed);
+        let x = Tensor::random(&[4, 32], seed);
         for (a, b) in x.data().chunks(BLOCK).zip(round(&x, 1).data().chunks(BLOCK)) {
             let largest = a.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
             assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() <= largest / 6.0 * 17.0 / 16.0));

@@ -9,7 +9,7 @@
 //! - [`Codec`] is how the cells of an element type are stored. [`Kernels::add_codec`] adds one.
 //! - [`Transport`] is a way to communicate, at the level of whole values: `send` and `recv`, and what is made of them, such as
 //!   `gather` and `all_reduce`, for which a library can have something faster.
-//! - [`prepare`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
+//! - [`Ready::new`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
 //!   line by line: it loads the device's own pieces, drops every value after its last use and returns the result.
 //! - [`Steps`] runs a program again and again, and keeps values such as a cache in the memory of the device in between.
 //! - [`Record`] keeps what a device receives, and [`Replay`] plays it back, so that the device can run alone.
@@ -26,48 +26,21 @@
 //!   value in and out, until the traits can speak about values that stay on the device.
 //! - The executor does one instruction after the other. It does not use the freedom that `after` leaves.
 
-mod axis_lines;
-mod backend;
-mod codec;
+mod compute;
 mod error;
 mod exchange;
 mod execute;
-mod extremes;
-mod held;
-mod inputs;
-mod kernels;
-mod moves;
-pub mod npy;
-mod place;
-mod record;
-mod rules;
-mod result;
-mod rounds;
-mod steps;
+mod pieces;
 mod store;
 mod tensor;
-mod transport;
-mod watch;
 
-pub use axis_lines::AxisLines;
-pub use backend::{Backend, Compute, Shapes};
-pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
+pub use compute::{check_rules, Backend, Compute, Kernel, Kernels, OpTable, Tried};
 pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
-pub use exchange::{standard_exchange, Exchange, Meeting};
-pub use execute::{check_inputs, input, input_name, last_uses, last_uses_inside, loads, moved, prepare, unsupported, Ready};
-pub use extremes::{largest, maximum, minimum};
-pub use inputs::{pieces, Inputs, Needed, Piece};
-pub use kernels::{Kernel, Kernels, OpTable};
-pub use moves::{pad_cells, trim_cells};
-pub use place::{block, row, whole_shape, Block, RowsOnce};
-pub use record::{Record, Replay};
-pub use result::assemble;
-pub use rules::{check_rules, random, Outcome, Tried};
-pub use steps::{Carry, Steps};
-pub use store::{Along, Buffer, Device, Room, Share, Store, View};
-pub use tensor::Tensor;
-pub use transport::{Call, Transport};
-pub use watch::Watch;
+pub use exchange::{standard_exchange, Call, Exchange, Meeting, Record, Replay, Transport};
+pub use execute::{last_uses, last_uses_inside, moved, Carry, Ready, Steps, Watch};
+pub use pieces::{assemble, block, input_name, loads, row, whole_shape, Block, Inputs, Needed, RowsOnce};
+pub use store::{Along, Buffer, Device, Share, Store, View};
+pub use tensor::{largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

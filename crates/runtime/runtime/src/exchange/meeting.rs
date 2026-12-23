@@ -1,7 +1,6 @@
 //! What the devices of a group send to each other for one line.
 
-use crate::backend::format;
-use crate::{block, Device, Block, Call, Error, OpTable, Reason, Tensor, Transport};
+use crate::{block, Device, Block, Call, Error, Format, OpTable, Reason, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Values};
 use std::sync::LazyLock;
@@ -45,7 +44,7 @@ impl<'a> Meeting<'a> {
     pub(crate) fn new(program: &'a DeviceProgram, machine: &'a Machine, values: &Values<'a>, i: &'a Instr, call: (&'a InstrRef, &'a [usize], usize), backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
         let made = |v: &ValueName| values.get(v).map(|v| &v.ty).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
-        let format = format(backend, inputs.first().ok_or(Error::NothingRead)?)?;
+        let format = Format::on(backend, inputs.first().ok_or(Error::NothingRead)?)?;
         let (id, group, device) = call;
         Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program, machine })
     }
@@ -87,9 +86,7 @@ impl Exchange for AllGather {
     }
 }
 
-type Exchanges = OpTable<Box<dyn Exchange>>;
-
-static STANDARD: LazyLock<Exchanges> = LazyLock::new(|| {
+static STANDARD: LazyLock<OpTable<Box<dyn Exchange>>> = LazyLock::new(|| {
     let mut all = OpTable::default();
     let mut add = |name, e| all.add(ops::find(name).expect("a standard instruction"), e).expect("different names");
     add("all_reduce", Box::new(AllReduce) as Box<dyn Exchange>);
@@ -132,7 +129,7 @@ mod tests {
         if own {
             backend.add_exchange(ops::find("all_reduce").unwrap(), Own).unwrap();
         }
-        crate::unsupported(&p, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n")
+        crate::Unsupported::of(&p, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n")
     }
 
     /// In round 1 of 2, chip 1 has the last quarter of an axis that the chips have halves of.

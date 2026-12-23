@@ -3,7 +3,6 @@
 //! The folder of a device, `device1`, has one `.npy` file per communication instruction that gave it a value
 //! (`nvswitch.ar1.npy`; `nvswitch.ar1#2.npy` for the second value of the same one), and `recording.txt`, which is written last and therefore only there if the run finished.
 
-use crate::execute::file_name;
 use crate::{npy, Call, Error, NpyError, Reason, Tensor, Transport};
 use moonlet::{InstrRef, ReduceOp, ReduceOrder};
 use moonlet_split::Fingerprint;
@@ -11,55 +10,29 @@ use std::path::{Path, PathBuf};
 
 const HEAD: &str = "recording.txt";
 
-fn folder(recording: &Path, device: usize) -> PathBuf {
-    recording.join(format!("device{device}"))
-}
-
-fn head(source: Fingerprint, device: usize) -> String {
-    format!("moonlet recording (provisional)\nsource {source}\ndevice {device}\n")
-}
-
-/// Gives a file to every value that an instruction receives.
-#[derive(Default)]
-struct Received {
-    last: Option<InstrRef>,
-    /// How many values the last instruction has received.
-    count: usize,
-}
-
-impl Received {
-    fn file(&mut self, folder: &Path, call: &Call) -> PathBuf {
-        self.count = if self.last.as_ref() == Some(call.id) { self.count + 1 } else { 1 };
-        self.last = Some(call.id.clone());
-        let more = if self.count > 1 { format!("#{}", self.count) } else { String::new() };
-        folder.join(format!("{}{more}.npy", file_name(call.id)))
-    }
-}
-
 /// Communicates through another transport and stores what this device receives.
 pub struct Record<T> {
     inner: T,
-    folder: PathBuf,
-    head: String,
-    received: Received,
+    /// Has the names of the files.
+    received: Replay,
 }
 
 impl<T: Transport> Record<T> {
     /// Creates the folder of the device inside `recording`. An error if it exists.
     pub fn new(inner: T, recording: &Path, source: Fingerprint, device: usize) -> Result<Record<T>, Error> {
-        let folder = folder(recording, device);
-        std::fs::create_dir_all(recording).and_then(|_| std::fs::create_dir(&folder)).map_err(|error| Error::Io { path: folder.clone(), error })?;
-        Ok(Record { inner, folder, head: head(source, device), received: Received::default() })
+        let received = Replay::new(recording, source, device);
+        std::fs::create_dir_all(recording).and_then(|_| std::fs::create_dir(&received.folder)).map_err(|error| Error::Io { path: received.folder.clone(), error })?;
+        Ok(Record { inner, received })
     }
 
     /// Marks the recording as complete.
     pub fn finish(self) -> Result<(), Error> {
-        let file = self.folder.join(HEAD);
-        std::fs::write(&file, self.head).map_err(|error| Error::Io { path: file, error })
+        let file = self.received.folder.join(HEAD);
+        std::fs::write(&file, self.received.head).map_err(|error| Error::Io { path: file, error })
     }
 
     fn keep(&mut self, call: &Call, x: Tensor) -> Result<Tensor, Reason> {
-        npy::write(&self.received.file(&self.folder, call), &x, &call.format)?;
+        npy::write(&self.received.file(call), &x, &call.format)?;
         Ok(x)
     }
 }
@@ -102,24 +75,42 @@ impl<T: Transport> Transport for Record<T> {
 ///
 /// The recording belongs to the inputs of the recorded run. It does not contain them, so other inputs are not noticed.
 pub struct Replay {
+    /// That of the device in the recording.
     folder: PathBuf,
-    received: Received,
+    head: String,
+    last: Option<InstrRef>,
+    /// How many values the last instruction has received.
+    count: usize,
 }
 
 impl Replay {
+    fn new(recording: &Path, source: Fingerprint, device: usize) -> Replay {
+        let head = format!("moonlet recording (provisional)\nsource {source}\ndevice {device}\n");
+        Replay { folder: recording.join(format!("device{device}")), head, last: None, count: 0 }
+    }
+
     /// An error if the recording is of another system, or incomplete.
     pub fn open(recording: &Path, source: Fingerprint, device: usize) -> Result<Replay, Error> {
-        let folder = folder(recording, device);
-        let file = folder.join(HEAD);
+        let replay = Replay::new(recording, source, device);
+        let file = replay.folder.join(HEAD);
         let found = std::fs::read_to_string(&file).map_err(|error| Error::NoRecording { file: file.clone(), device, error })?;
-        if found != head(source, device) {
+        if found != replay.head {
             return Err(Error::OtherRecording { file, device, system: source });
         }
-        Ok(Replay { folder, received: Received::default() })
+        Ok(replay)
+    }
+
+    /// The file of the next value that an instruction receives.
+    fn file(&mut self, call: &Call) -> PathBuf {
+        self.count = if self.last.as_ref() == Some(call.id) { self.count + 1 } else { 1 };
+        self.last = Some(call.id.clone());
+        let more = if self.count > 1 { format!("#{}", self.count) } else { String::new() };
+        // `nvswitch.ar1` for `nvswitch:ar1`, `train.pcie.mv1` for `train/pcie:mv1`
+        self.folder.join(format!("{}{more}.npy", call.id.to_string().replace(['/', ':'], ".")))
     }
 
     fn next(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, NpyError> {
-        npy::read(&self.received.file(&self.folder, call), shape, &call.format)
+        npy::read(&self.file(call), shape, &call.format)
     }
 }
 
@@ -176,7 +167,7 @@ mod tests {
     fn the_other_transport_sends_to_all_at_once() {
         let id = InstrRef { section: None, binary: BinaryName::new("pcie").unwrap(), id: InstrId { name: Name::new("mv1").unwrap(), layer: None } };
         let call = Call { id: &id, group: &[0, 1, 2], device: 0, format: Format::f64() };
-        let mut net = Record { inner: Several(vec![]), folder: PathBuf::new(), head: String::new(), received: Received::default() };
+        let mut net = Record { inner: Several(vec![]), received: Replay::new(Path::new(""), Fingerprint::of(""), 0) };
         net.send_all(&call, &[1, 2], &Tensor::full(vec![1], 0.0)).unwrap();
         assert_eq!(net.inner.0, [1, 2]);
     }

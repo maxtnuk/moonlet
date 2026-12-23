@@ -18,7 +18,7 @@ use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Shapes, Share, Store, Tensor, View};
+use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, RowError, RowsOnce, Share, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -201,7 +201,7 @@ impl Numbers {
 
 /// Views of the sizes that an instruction gets, as if every value was in a place of its own. The steps are not those of the run.
 fn views(c: &Compute) -> Result<(Vec<View>, Vec<View>), Reason> {
-    let Shapes { inputs, results, .. } = c.shapes()?;
+    let [inputs, results] = c.shapes()?;
     let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));
     Ok((c.inputs.iter().zip(&inputs).map(|(v, sizes)| own(&v.ty, sizes)).collect(), made(c).zip(&results).map(|(ty, sizes)| own(ty, sizes)).collect()))
 }
@@ -601,8 +601,8 @@ fn pieces(from: &View, to: &View) -> Pieces {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
-        self.put(room.cells, &room.ty.elem)
+    fn make(&mut self, cells: usize, ty: &moonlet::Type) -> Result<Buffer, Reason> {
+        self.put(cells, &ty.elem)
     }
 
     fn free(&mut self, buffer: Buffer) {

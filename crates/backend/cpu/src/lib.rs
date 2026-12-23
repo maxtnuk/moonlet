@@ -18,7 +18,6 @@ mod regroup;
 mod select;
 
 pub use error::PlanError;
-pub use moonlet_runtime::{pad_cells, trim_cells};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

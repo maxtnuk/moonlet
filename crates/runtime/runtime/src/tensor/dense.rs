@@ -27,6 +27,23 @@ impl Tensor {
         Tensor { shape, data: Arc::new(vec![value; n]) }
     }
 
+    /// Values between −1 and 1 that depend only on the seed.
+    pub fn random(shape: &[usize], mut seed: u64) -> Tensor {
+        Tensor::drawn(shape, &mut seed)
+    }
+
+    /// Like [`Tensor::random`], for several tensors from one seed: `state` begins as the seed, and the next tensor goes on where this one ends.
+    pub fn drawn(shape: &[usize], state: &mut u64) -> Tensor {
+        // splitmix64
+        let mut next = || {
+            *state = state.wrapping_add(0x9e3779b97f4a7c15);
+            let z = (*state ^ (*state >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+            let z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+            ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 52) as f64 - 1.0
+        };
+        Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|_| next()).collect())
+    }
+
     pub fn shape(&self) -> &[usize] {
         &self.shape
     }

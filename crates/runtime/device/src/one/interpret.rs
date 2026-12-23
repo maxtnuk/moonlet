@@ -4,7 +4,7 @@ use super::options::{code, exit, named, Ended, Options, CALLER, DEVICE};
 use super::run::{Folders, Others, Part};
 use crate::{read_folder, stay, Error, OptionsError, Parts, Planned, Start};
 use moonlet::ops::{self, Instructions};
-use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
+use moonlet_runtime::{Device, Format, Ready, Reason, Tensor, Transport};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage: a device program for `moonlet run --device-program <kind>=<this file>`, which can also be started by itself:
@@ -42,9 +42,9 @@ impl Parts {
         how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Vec<Tensor>, Reason>,
     ) -> Result<(), Error> {
         let mine = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
-        let ready = prepare(&mine.program, device, backend, &folders.inputs)?;
+        let ready = Ready::new(&mine.program, device, backend, &folders.inputs)?;
         let here = self.returns.iter().filter(|v| mine.program.returns.contains(&v.name));
-        let returns = here.map(|v| Ok((v.name.to_string(), Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?)))).collect::<Result<_, Error>>()?;
+        let returns = here.map(|v| Ok((v.name.to_string(), Format::on(backend, &v.ty)?))).collect::<Result<_, Error>>()?;
         let part = Part { source: self.source, devices: self.devices.len(), device, returns };
         part.run(from, folders, |net| how(&ready, net))
     }

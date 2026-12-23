@@ -2,7 +2,7 @@
 
 use moonlet::{Op, Size, Type};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{check_rules, random, Backend, Compute, Outcome};
+use moonlet_runtime::{check_rules, Backend, Compute, Tensor};
 use test_case::test_case;
 
 /// For every axis, the numbers of devices over which it can be split. If there are more than cells, some devices have only padding.
@@ -19,8 +19,8 @@ fn splits(op: &str, ty: &str) -> String {
     let op: Op = op.parse().unwrap();
     let ty: Type = format!("{ty} f64").parse().unwrap();
     let shape: Vec<usize> = ty.axes.iter().map(|a| if let Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect();
-    let tried = check_rules(&op, &[(ty.clone(), random(&shape, 1))], &Cpu).unwrap_or_else(|e| panic!("{e}"));
-    let of = |name: &moonlet::Name| tried.iter().filter(|t| t.axis == *name && t.outcome == Outcome::Same).map(|t| format!(" {}", t.devices)).collect::<String>();
+    let tried = check_rules(&op, &[(ty.clone(), Tensor::random(&shape, 1))], &Cpu).unwrap_or_else(|e| panic!("{e}"));
+    let of = |name: &moonlet::Name| tried.iter().filter(|t| t.axis == *name && t.refused.is_none()).map(|t| format!(" {}", t.devices)).collect::<String>();
     ty.axes.iter().map(|a| format!("{}{}", a.name, of(&a.name))).collect::<Vec<_>>().join(", ")
 }
 
@@ -40,7 +40,7 @@ fn cells_are_shared(op: &str, x: &str, y: &str) -> bool {
     let p = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
     let c = Compute::new(&p, p.steps.iter().find(|s| s.id().to_string() == "chip:m1").unwrap(), 0).unwrap();
     // the padding is 0, as its type says
-    let mut given = random(&p.machine.local_shape(&c.inputs[0].ty).unwrap(), 1);
+    let mut given = Tensor::random(&p.machine.local_shape(&c.inputs[0].ty).unwrap(), 1);
     if !more.is_empty() {
         given.data_mut()[6..].fill(0.0);
     }

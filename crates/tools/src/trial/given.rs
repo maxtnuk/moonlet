@@ -48,36 +48,23 @@ impl Given {
     /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
     /// what is in `ids` changes no other input.
     pub fn random(&self, seed: u64, ids: &BTreeMap<String, Ids>, to: &Path) -> Result<(), Error> {
-        let mut random = Random(seed);
+        let mut state = seed;
         for (name, ty) in &self.inputs {
             let shape = whole_shape(ty)?;
             let integer = ty.elem.dtype.precision() == Precision::Whole;
-            let drawn: Vec<f64> = (0..shape.iter().product()).map(|_| random.number()).collect();
+            let drawn = Tensor::drawn(&shape, &mut state);
             let cells = match ids.get(name) {
-                Some(ids) => ids.numbers(&drawn),
-                None => drawn.into_iter().map(|x| if integer { (x * 128.0).floor() } else { x }).collect(),
+                Some(ids) => ids.numbers(drawn.data()),
+                None => drawn.data().iter().map(|&x| if integer { (x * 128.0).floor() } else { x }).collect(),
             };
             let format = format(ty)?;
             let x = format.round(Tensor::new(shape, cells))?;
-            let file = moonlet_runtime::input(to, name);
+            let file = moonlet_runtime::Inputs::file(to, name);
             let folder = file.parent().unwrap_or(to);
             std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
             npy::write(&file, &x, &format)?;
         }
         Ok(())
-    }
-}
-
-/// Pseudo-random numbers (splitmix64).
-struct Random(u64);
-
-impl Random {
-    fn number(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 52) as f64 - 1.0
     }
 }
 
@@ -195,8 +182,8 @@ mod tests {
 ";
         let (work, g) = given("only", &format!("{TOP}{lines}"));
         g.random(7, &g.ids, &work.path("inputs")).unwrap();
-        let read = |name: &str, shape: &[usize]| npy::read(&moonlet_runtime::input(&work.path("inputs"), name), shape, &Format::f64()).unwrap();
-        let old = moonlet_runtime::random(&[28 + 500 + 4], 7);
+        let read = |name: &str, shape: &[usize]| npy::read(&moonlet_runtime::Inputs::file(&work.path("inputs"), name), shape, &Format::f64()).unwrap();
+        let old = moonlet_runtime::Tensor::random(&[28 + 500 + 4], 7);
         assert_eq!(read("A", &[7, 4]).data(), &old.data()[..28]);
         assert_eq!(read("w", &[4]).data(), &old.data()[528..]);
         let i = read("i", &[500]);
