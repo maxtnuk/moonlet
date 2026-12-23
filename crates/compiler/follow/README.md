@@ -42,7 +42,7 @@ assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the piece
 - **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.
 - **Pieces.** A rank that does not say where its piece of an input begins is taken to have the one of the system, and `inputs` says which inputs these are. Their axes are found by their sizes. If two have the same number of cells, the answer is `unclear`.
 - **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
-- **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same.
+- **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same. So it is also the answer if a rank sends other values, and a later step removes the difference.
 - **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out.
 - **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either. Of the system, padding, sizes that are known only later, and other communication than `all_reduce` and `all_gather` are refused.
 
@@ -55,6 +55,7 @@ What is understood, of the operations that PyTorch does:
 | `maximum`, `minimum` | also with the same numbers in both operands: `-torch.minimum(-x, -w)` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum, and `torch.einsum("th->t", x)`. `mean` is a `sum` and a `scale` |
 | `amax` | `amax` and `max` along one dimension that the rank has whole |
+| the first number of a `topk` | `argmax`, and the second result of `max` |
 | `mul x, x`, `sqrt` | also `x ** 2`, `x.pow(2)`, `x.square()` and `x ** 0.5` |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
 | `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25`. The number can be in a tensor that is made while the log is open: `x * torch.tensor(0.5)`. It can be anywhere in a product: `(q / 2) @ k`, and `q / 2**0.5` with `k / 2**0.5`, are `(q @ k) / 2`. In a sum both terms have it. Not in `f16`, where a product can be too large without it |

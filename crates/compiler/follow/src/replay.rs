@@ -286,6 +286,34 @@ fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) ->
             let x = read("self")?;
             if which == 0 { over(x, &largest) } else { lines(&x, dim(&x)?, budget, |l| best(l, 1).map(|b| b.1))?.reshaped(shape) }
         }
+        "argmax" | "argmin" => {
+            let mut x = read("self")?;
+            if op == "argmin" {
+                x = both("mul", 0.0, &x.shape, &x, &one(-1.0), budget)?;
+            }
+            // without a dimension the cells are counted in one line
+            let (x, d) = if *arg("dim") == Arg::None { (x.reshaped(&[x.cells.len()])?, 0) } else { let d = dim(&x)?; (x, d) };
+            lines(&x, d, budget, |l| best(l, 1).map(|b| b.1))?.reshaped(shape)
+        }
+        "linalg_vector_norm" | "norm" => {
+            let (x, order) = (read("self")?, arg(if op == "norm" { "p" } else { "ord" }));
+            match order {
+                Arg::Number(2.0) => {
+                    let sum = over(both("mul", digit, &x.shape, &x, &x, budget)?, &|l| Some(summed(l, digit)))?;
+                    both("sqrt", digit, shape, &sum, &one(0.0), budget)
+                }
+                Arg::Number(1.0) => over(both("abs", digit, &x.shape, &x, &one(0.0), budget)?, &|l| Some(summed(l, digit))),
+                Arg::Number(f64::INFINITY) => over(both("abs", digit, &x.shape, &x, &one(0.0), budget)?, &largest),
+                _ => None,
+            }
+        }
+        // the gradient of an entry: 0 for all others
+        "select_backward" => {
+            let (x, d) = (read("grad_output")?, arg("dim").whole()?.rem_euclid(shape.len().max(1) as i64) as usize);
+            let at = arg("index").whole()?.rem_euclid(*shape.get(d)? as i64) as usize;
+            budget.take(shape.iter().product())?;
+            Cells::new(shape, |mut i| if i.remove(d) == at { x.at(&i) } else { (0.0, 0.0) })
+        }
         "topk" if [arg("largest"), arg("sorted")] == [&Arg::Bool(true); 2] => {
             let (x, k) = (read("self")?, arg("k").whole()? as usize);
             lines(&x, dim(&x)?, budget, |l| best(l, k).map(|b| if which == 0 { b.0 } else { b.1 }))
@@ -436,6 +464,39 @@ mod tests {
     #[test_case("f32", &["ge(self=%0, other=0) -> %3:bool[6]&3", "where(condition=%3, self=%0, other=%0) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9"] => "unclear"; "an input that can be a mask")]
     fn the_same_as_x(elem: &str, run: &[&str]) -> String {
         word(&alone(elem, &["maximum x[t], x[t] → y : {t:6}"], run)).into()
+    }
+
+    /// Norms, of which the system has the formula, and mistakes in them. The last line of the system makes y.
+    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=2.0, dim=none, keepdim=false, dtype=none)" => "looks equal"; "of all cells")]
+    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "norm(self=%0, p=2, dim=[0], keepdim=false)" => "looks equal"; "by the older name")]
+    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=1, dim=none, keepdim=false, dtype=none)" => "different"; "another order")]
+    #[test_case("sum a[t] over=t → b : {}", "sqrt b[] → y : {}", "linalg_vector_norm(self=%0, ord=3, dim=none, keepdim=false, dtype=none)" => "unclear"; "an order that is not known")]
+    #[test_case("sqrt a[t] → c : {t:6}", "sum c[t] over=t → y : {}", "linalg_vector_norm(self=%0, ord=1, dim=[-1], keepdim=false, dtype=none)" => "looks equal"; "the first order")]
+    #[test_case("sqrt a[t] → c : {t:6}", "amax c[t] over=t → y : {}", "linalg_vector_norm(self=%0, ord=inf, dim=[0], keepdim=false, dtype=none)" => "looks equal"; "the largest cell")]
+    fn norms(second: &str, last: &str, run: &str) -> String {
+        word(&alone("f32", &["mul x[t], x[t] → a : {t:6}", second, last], &[&format!("{run} -> %9:T[]&9")])).into()
+    }
+
+    /// The gradient of an entry goes back to its place.
+    #[test_case("dim=0, index=1" => "looks equal"; "the second row")]
+    #[test_case("dim=-2, index=-1" => "looks equal"; "counted from the end")]
+    #[test_case("dim=0, index=0" => "different"; "the first one")]
+    fn the_gradient_of_a_row(at: &str) -> String {
+        let system = "  chip:ld1: load g ← ext → g : {h:3} ELEM\n  chip:ld2: load w ← ext → w : {r:2, h:3} ELEM\n  chip:e1: select w[r, h] axis=r index=1 → a : {h:3} ELEM  after(chip:ld2)
+  chip:e2: matmul g[h], a[h] contract=h → y : {} ELEM  after(chip:ld1, chip:e1)\n  return y\n";
+        let back = format!("select_backward(grad_output=%0, input_sizes=[2, 3], {at}) -> %3:T[2,3]&3");
+        word(&said("f32", 1, system, &["input g %0:T[3]&0 at [0]", "input w %1:T[2,3]&1 at [0,0]", &back, "mul(self=%3, other=%1) -> %4:T[2,3]&4", "sum(self=%4, dtype=none) -> %9:T[]&9", END])).into()
+    }
+
+    /// Which cell is the largest or the smallest one, of a value that the system writes in another way.
+    #[test_case("argmax(self=%4, dim=-1, keepdim=false) -> %9:int64[2]&9" => "looks equal"; "in each row")]
+    #[test_case("argmin(self=%3, dim=1, keepdim=false) -> %9:int64[2]&9" => "looks equal"; "the smallest of the negative")]
+    #[test_case("argmin(self=%4, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest")]
+    #[test_case("argmax(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "without the size")]
+    fn where_the_largest_is(last: &str) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {t:2, h:4} ELEM\n  chip:e1: mul x[t, h], x[t, h] → a : {t:2, h:4} ELEM  after(chip:ld1)\n  chip:e2: sqrt a[t, h] → b : {t:2, h:4} ELEM  after(chip:e1)
+  chip:e3: topk b[t, h] over=h k=best:1 → v : {t:2, best:1} ELEM, id : {t:2, best:1} i32  after(chip:e2)\n  chip:e4: select id[t, best] axis=best index=0 → y : {t:2} i32  after(chip:e3)\n  return y\n";
+        word(&said("f32", 1, system, &["input x %0:T[2,4]&0 at [0,0]", "abs(self=%0) -> %4:T[2,4]&4", "neg(self=%4) -> %3:T[2,4]&3", last, END])).into()
     }
 
     /// The largest of many cells is only negative if all of them are.
