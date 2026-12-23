@@ -15,11 +15,13 @@
 
 use moonlet_same::Expr;
 use std::ops::Range;
+use crate::cells::Cells;
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Known, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 use crate::piece::digit::{Digit, Fixed, size};
+use crate::system::Program;
 
 /// What a tensor is on the way from token numbers to their rows.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +53,18 @@ impl Rows {
             Stage::Looked { .. } => "rows of a table, with some row for each token whose row is on another rank",
             _ => "a part of a lookup that is used for something else",
         }
+    }
+
+    /// The cells of `ids < n` and `ids >= n`, if the ids are numbers that no input is in.
+    pub(super) fn compared(&self, program: &Program) -> Option<Cells> {
+        let ids = self.ids.iter().find_map(|p| program.tables.cells(p))?;
+        let holds = |v: f64| match self.stage {
+            Stage::Below(n) => Some(v < n as f64),
+            Stage::From(n) => Some(v >= n as f64),
+            _ => None,
+        };
+        let cells = ids.cells.iter().map(|c| Some((f64::from(holds(c.0)?), 0.0))).collect::<Option<Vec<_>>>()?;
+        Some(Cells { shape: ids.shape, cells: cells.into() })
     }
 }
 
@@ -283,6 +297,27 @@ begin 0 c10d::allreduce_(tensors=[%7]) group 0 [0,1] reduce sum @ f.py:6\nwaited
             (format!("rank{r}.log"), log)
         });
         match follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    /// The ids are positions, which the program makes by itself. Their comparisons are numbers, and still steps of a lookup.
+    #[test_case(8 => "matches"; "as it has to be")]
+    #[test_case(7 => "different"; "another end")]
+    fn positions(end: usize) -> &'static str {
+        let system = SYSTEM.replace("load ids ← ext → ids : {tok:4} i64 ^", "load w ← ext → w : {tok:4} i64 ^").replace("  chip:e1: lookup", "  chip:e2: position axis=tok → ids : {tok:4} i32 ^\n  chip:e1: lookup").replace("chip:ld2, chip:ld1", "chip:ld2, chip:e2")
+            .replace("chip:e1", "chip:e9").replace("chip:e2", "chip:e1").replace("chip:e9", "chip:e2").replace("v:8", "v:6").replace("tok:4", "tok:6");
+        let logs = [0, 1].map(|r| {
+            let (lo, hi) = (3 * r, if r == 1 { end - 2 } else { 3 });
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\ninput w %10:int64[6]&10\ninput u %11:int64[6]&11\ninput t %1:float32[3,4]&1 at [{lo},0]\naten::arange(end=6, dtype=none) -> %0:int64[6]&0 @ f.py:1\n\
+                aten::lt(self=%0, other={lo}) -> %2:bool[6]&2 @ f.py:1\naten::ge(self=%0, other={hi}) -> %3:bool[6]&3 @ f.py:1\naten::bitwise_or(self=%2, other=%3) -> %4:bool[6]&4 @ f.py:1\n\
+                aten::sub(self=%0, other={lo}, alpha=1) -> %5:int64[6]&5 @ f.py:2\naten::masked_fill(self=%5, mask=%4, value=0) -> %6:int64[6]&6 @ f.py:3\naten::embedding(weight=%1, indices=%6) -> %7:float32[6,4]&7 @ f.py:4\n\
+                aten::unsqueeze(self=%4, dim=-1) -> %8:bool[6,1]&4 @ f.py:5\naten::masked_fill(self=%7, mask=%8, value=0) -> %9:float32[6,4]&9 @ f.py:5\nbegin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %9 @ f.py:7\nfinished\n"))
+        });
+        match follow(&moonlet::System::parse("s", &system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
             Answer::LooksEqual(_) => "looks equal",

@@ -23,6 +23,8 @@ impl Computer<'_> {
     pub(crate) fn cells(&self, t: &Tensor) -> Option<Cells> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
+            // `arange(n) < 5` can be a mask, and not only the first step of a lookup
+            Some(Step::Rows(r)) => r.compared(self.program)?.reshaped(&t.shape),
             Some(Step::Constant(n)) => Cells::new(&t.shape, |_| (n, rounded(n, rounding(elem(&t.dtype)).unwrap_or(0.0)))),
             Some(_) => None,
             None => {
@@ -130,6 +132,9 @@ impl Computer<'_> {
                         };
                         Cells::new(shape, |i| (f64::from(holds(x.at(&i).0, y.at(&i).0)), 0.0))
                     }
+                    // of whole numbers `&` takes the bits
+                    "bitwise_and" | "bitwise_or" if elem != "bool" => None,
+                    "bitwise_and" | "bitwise_or" | "logical_and" | "logical_or" => x.joined(op.ends_with("and"), shape, &operand("other")?),
                     "logical_not" => Cells::new(shape, |i| (f64::from(x.at(&i).0 == 0.0), 0.0)),
                     "bitwise_not" if elem == "bool" => Cells::new(shape, |i| (1.0 - x.at(&i).0, 0.0)),
                     "masked_fill" => {
@@ -332,6 +337,17 @@ program
         said(lines)
     }
 
+    const ONES: [&str; 3] = [SIX, "view(self=%1, size=[2, 3]) -> %3:int64[2,3]", "ones_like(self=%3, dtype=none) -> %4:int64[2,3]"];
+
+    /// The cells of t are 0 and 5 others: `t ⊙ (t & 1)` is t, and `1 + t - (t | 1)` too.
+    #[test_case(&["logical_and(self=%3, other=%4) -> %6:bool[2,3]", "mul(self=%6, other=%3) -> %7:int64[2,3]"] => "matches"; "and")]
+    #[test_case(&["logical_or(self=%3, other=%4) -> %6:bool[2,3]", "add(self=%3, other=%4, alpha=1) -> %8:int64[2,3]", "_to_copy(self=%6, dtype=?dtype) -> %5:int64[2,3]", "sub(self=%8, other=%5, alpha=1) -> %7:int64[2,3]"] => "matches"; "or")]
+    #[test_case(&["logical_and(self=%3, other=%4) -> %6:bool[2,3]", "add(self=%3, other=%4, alpha=1) -> %8:int64[2,3]", "_to_copy(self=%6, dtype=?dtype) -> %5:int64[2,3]", "sub(self=%8, other=%5, alpha=1) -> %7:int64[2,3]"] => "different"; "and for or")]
+    #[test_case(&["bitwise_and(self=%3, other=%4) -> %7:int64[2,3]"] => "unclear"; "the bits of whole numbers")]
+    fn both_of_two(run: &[&str]) -> &'static str {
+        said(&[&ONES[..], run, &["_to_copy(self=%7, dtype=?dtype) -> %9:float32[2,3]"]].concat())
+    }
+
     #[test_case(&[0.0, f64::NEG_INFINITY] => Some(vec![0.0, 1.0]); "a mask")]
     #[test_case(&[0.0, -1e9] => None; "a large number is no mask")]
     #[test_case(&[1.0, f64::NEG_INFINITY] => None; "a mask that also adds")]
@@ -341,7 +357,7 @@ program
     }
 
     /// `y = softmax(f(x, numbers))` with 5 tokens, or its sum over them, on two ranks with 3 and 2, and on four, of which the last one has none.
-    /// `s[tok, k]` is `tok · 2 + k`. `«N»`: how many rows a rank has; `«A»`: the first one; `«M»`: how many are missing to `«P»`.
+    /// `s[tok, k]` is `tok · 2 + k`. `«N»`: how many rows a rank has; `«A»`: the first one, and `«B»` the one after them; `«M»`: how many are missing to `«P»`.
     fn rows(line: &str, sum: bool, run: &[&str]) -> [&'static str; 2] {
         [2, 4].map(|ranks: usize| {
             let one = 5usize.div_ceil(ranks);
@@ -358,7 +374,7 @@ program
                 let (from, to) = ((r * one).min(5), ((r + 1) * one).min(5));
                 let n = to - from;
                 let lines: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
-                let lines = lines.replace("«N»", &n.to_string()).replace("«A»", &from.to_string()).replace("«P»", &one.to_string()).replace("«M»", &(one - n).to_string());
+                let lines = lines.replace("«N»", &n.to_string()).replace("«A»", &from.to_string()).replace("«B»", &to.to_string()).replace("«P»", &one.to_string()).replace("«M»", &(one - n).to_string());
                 let end = if sum {
                     format!("aten::sum(self=%9, dim=[0], keepdim=false, dtype=none) -> %10:float32[5]&99 @ f.py:2\nbegin 0 c10d::allreduce_(tensors=[%10]) group 0 [{}] reduce sum @ f.py:2\nwaited 0\n", list(","))
                 } else {
@@ -402,6 +418,14 @@ program
     #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is hidden")]
     #[test_case(&[&OWN[..], &[GT], &LOW, &["add(self=%1, other=%8, alpha=1) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "minus infinity")]
     #[test_case(&[&OWN[..], &[GT, NOT, "lift_fresh(self=%8:float32[]&8, value=-inf) -> %8", "where(condition=%7, self=%1, other=%8) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is seen")]
+    #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=5) -> %7:bool[5]&7", "bitwise_or(self=%6, other=%7) -> %8:bool[«N»,5]&8", "masked_fill(self=%1, mask=%8, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "later or padding")]
+    #[test_case(&[&OWN[..], &["le(self=%5, other=%4) -> %6:bool[«N»,5]&6", "lt(self=%5, other=4) -> %8:bool[5]&8", "bitwise_and(self=%6, other=%8) -> %10:bool[«N»,5]&10", "bitwise_not(self=%10) -> %7:bool[«N»,5]&7", "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the last token is not seen")]
+    #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=5) -> %7:bool[5]&7", "bitwise_or_(self=!%6, other=%7) -> %6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "later or padding in place")]
+    #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=5) -> %7:bool[5]&7", "bitwise_and(self=%6, other=%7) -> %8:bool[«N»,5]&8", "masked_fill(self=%1, mask=%8, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "later and padding")]
+    #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=4) -> %7:bool[5]&7", "logical_or(self=%6, other=%7) -> %8:bool[«N»,5]&8", "masked_fill(self=%1, mask=%8, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "a token is taken for padding")]
+    #[test_case(&[&["ones(size=[5, 5], dtype=?dtype) -> %2:bool[5,5]&2", "triu(self=%2, diagonal=1) -> %3:bool[5,5]&3", "slice(self=%3, dim=0, start=«A», end=«B», step=1) -> %6:bool[«N»,5]&3", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "rows of triu")]
+    #[test_case(&[&["ones(size=[5, 5], dtype=none) -> %2:float32[5,5]&2", "tril(self=%2, diagonal=0) -> %3:float32[5,5]&3", "slice(self=%3, dim=0, start=«A», end=«B», step=1) -> %4:float32[«N»,5]&3", "eq(self=%4, other=0) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "rows of tril")]
+    #[test_case(&[&["ones(size=[5, 5], dtype=?dtype) -> %2:bool[5,5]&2", "triu(self=%2, diagonal=0) -> %3:bool[5,5]&3", "slice(self=%3, dim=0, start=«A», end=«B», step=1) -> %6:bool[«N»,5]&3", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "triu from the diagonal on")]
     #[test_case(&[&OWN[..], &[GT, NOT, "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the other cells")]
     #[test_case(&[&OWN[..], &["ge(self=%5, other=%4) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the token itself is hidden")]
     #[test_case(&[&OWN[..], &["unsqueeze(self=%2, dim=1) -> %7:int64[«N»,1]&2", "gt(self=%5, other=%7) -> %6:bool[«N»,5]&6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "each rank from the first row on")]

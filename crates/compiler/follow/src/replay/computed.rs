@@ -136,8 +136,10 @@ impl Computer<'_> {
                     (if open { f64::NAN } else { f64::from(holds) }, 0.0)
                 })
             }
-            "bitwise_or" | "logical_or" if out.dtype == "bool" => read("self")?.both_within("maximum", 0.0, shape, &read("other")?, budget),
-            "bitwise_and" | "logical_and" if out.dtype == "bool" => read("self")?.both_within("mul", 0.0, shape, &read("other")?, budget),
+            "bitwise_or" | "logical_or" | "bitwise_and" | "logical_and" if out.dtype == "bool" => {
+                budget.take(shape.iter().product())?;
+                read("self")?.joined(op.ends_with("and"), shape, &read("other")?)
+            }
             "copy" if arg("self").tensor()?.dtype == arg("src").tensor()?.dtype => {
                 let x = read("src")?;
                 Cells::new(shape, |i| x.at(&i))

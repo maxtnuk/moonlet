@@ -42,6 +42,20 @@ impl Cells {
         (!lost).then_some(made)
     }
 
+    /// `x & y` and `x | y`, where every number but 0 is true. A cell is no number if it is not known: what was rounded can be 0 or not.
+    pub(crate) fn joined(&self, and: bool, shape: &[usize], y: &Cells) -> Option<Cells> {
+        let truth = |c: Cell| if c.0 != 0.0 && c.0.abs() > c.1 { Some(true) } else { (c == (0.0, 0.0)).then_some(false) };
+        Cells::new(shape, |i| {
+            let made = match (truth(self.at(&i)), truth(y.at(&i))) {
+                // one of them says it all
+                (Some(a), _) | (_, Some(a)) if a != and => Some(a),
+                (Some(_), Some(_)) => Some(and),
+                _ => None,
+            };
+            (made.map_or(f64::NAN, f64::from), 0.0)
+        })
+    }
+
     /// The same, if the budget has that many steps.
     pub(crate) fn both_within(&self, op: &str, digit: f64, shape: &[usize], y: &Cells, budget: &Budget) -> Option<Cells> {
         budget.take(shape.iter().product())?;
@@ -210,6 +224,16 @@ mod tests {
         assert_eq!(numbers(&Cells::product((&x, &[1, 0]), (&exact(&[2], &[1., 10.]), &[1]), &[0], 0.0, &b).unwrap()), [41., 52., 63.]);
         assert_eq!(numbers(&Cells::product((&x, &[0, 1]), (&exact(&[2, 1], &[1., 10.]), &[0, 1]), &[1, 0], 0.0, &b).unwrap()), [1., 40., 2., 50., 3., 60.]);
         assert!(Cells::product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &Budget::new(5)).is_none());
+    }
+
+    /// Of 0 and of a number that can be 0.
+    #[test_case(true => [Some(0.), Some(0.), Some(0.), Some(1.), None, None, None]; "and")]
+    #[test_case(false => [Some(0.), Some(1.), None, Some(1.), Some(1.), Some(1.), Some(1.)]; "or")]
+    fn truths(and: bool) -> [Option<f64>; 7] {
+        let open = (0.1, 0.2);
+        let (x, y) = (Cells::of(vec![7], vec![(0., 0.), (0., 0.), (0., 0.), (3., 1.), (3., 1.), (f64::NAN, 0.), (0., 0.1)]), Cells::of(vec![7], vec![(0., 0.), (2., 0.), open, (-1., 0.), open, (1., 0.), (1., 0.)]));
+        let made: Vec<Option<f64>> = x.joined(and, &[7], &y).unwrap().cells.iter().map(|c| (!c.0.is_nan()).then_some(c.0)).collect();
+        made.try_into().unwrap()
     }
 
     #[test]

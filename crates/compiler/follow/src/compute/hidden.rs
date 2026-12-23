@@ -166,6 +166,9 @@ program
     const WHERE: [&str; 3] = ["bitwise_not(self=%6) -> %10:bool[«N»,«P»]&10", "lift_fresh(self=%11:float32[]&11, value=-inf) -> %11", "where(condition=%10, self=%9, other=%11) -> %12:float32[«N»,«P»]&12"];
     const CALL: [&str; 2] = ["bitwise_not(self=%6) -> %10:bool[«N»,«P»]&10", "_scaled_dot_product_flash_attention_for_cpu(query=%1, key=%20, value=%21, dropout_p=0.0, is_causal=false, attn_mask=%10, scale=none) -> [%30:float32[«N»,«D»]&30, %31:float32[«N»]&31]"];
 
+    /// Which keys are not after the queries, and which are no padding.
+    const VALID: [&str; 2] = ["le(self=%5, other=%4) -> %14:bool[«N»,«P»]&14", "lt(self=%5, other=«T») -> %15:bool[«P»]&15"];
+
     /// Too large to compute, only the steps say what it is.
     const LARGE: usize = 4_000_000;
 
@@ -173,6 +176,8 @@ program
     #[test_case(&[&SCORES[..], &LOW, &[ADD], &END]; "minus infinity is added")]
     #[test_case(&[&SCORES[..], &WHERE, &END]; "what is seen")]
     #[test_case(&[&CALL]; "in one call")]
+    #[test_case(&[&VALID, &["bitwise_and(self=%14, other=%15) -> %10:bool[«N»,«P»]&10", CALL[1]]]; "seen and no padding")]
+    #[test_case(&[&VALID, &["logical_and(self=%14, other=%15) -> %16:bool[«N»,«P»]&16", "logical_not(self=%16) -> %17:bool[«N»,«P»]&17"], &SCORES, &["masked_fill(self=%9, mask=%17, value=-inf) -> %12:float32[«N»,«P»]&12"], &END]; "not seen and no padding")]
     #[test_case(&[&LOW[..], &["_scaled_dot_product_flash_attention_for_cpu(query=%1, key=%20, value=%21, dropout_p=0.0, is_causal=false, attn_mask=%11, scale=none) -> [%30:float32[«N»,«D»]&30, %31:float32[«N»]&31]"]]; "in one call with numbers")]
     fn keys_that_are_hidden(run: &[&[&str]]) {
         for (divided, tokens) in [(true, 5), (true, 3), (false, 5)] {
@@ -186,6 +191,8 @@ program
 
     #[test_case(&[&SEEN[..], &SCORES, &["masked_fill(self=%9, mask=%16, value=-inf) -> %12:float32[«N»,«P»]&12"], &END]; "the padding is seen")]
     #[test_case(&[&SEEN[..], &["bitwise_not(self=%16) -> %10:bool[«N»,«P»]&10", CALL[1]]]; "the padding is seen in one call")]
+    #[test_case(&[&VALID, &["bitwise_or(self=%14, other=%15) -> %10:bool[«N»,«P»]&10", CALL[1]]]; "seen or no padding")]
+    #[test_case(&[&["lt(self=%5, other=«T») -> %15:bool[«P»]&15", "bitwise_and(self=%6, other=%15) -> %16:bool[«N»,«P»]&16"], &SCORES, &["masked_fill(self=%9, mask=%16, value=-inf) -> %12:float32[«N»,«P»]&12"], &END]; "hidden and no padding")]
     #[test_case(&[&["ge(self=%5, other=%4) -> %16:bool[«N»,«P»]&16"], &SCORES[..], &["masked_fill(self=%9, mask=%16, value=-inf) -> %12:float32[«N»,«P»]&12"], &END]; "the token itself is hidden")]
     #[test_case(&[&SCORES[..], &["masked_fill(self=%9, mask=%6, value=-1.0) -> %12:float32[«N»,«P»]&12"], &END]; "another number")]
     #[test_case(&[&SCORES[..2], &["mul(self=%8, other=2.0) -> %9:float32[«N»,«P»]&9", FILL], &END]; "another scale")]
