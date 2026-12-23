@@ -1,12 +1,12 @@
 //! All devices of a system, which stay and run their programs again and again.
 
-use super::serve::{encoded, format};
+use super::serve::encoded;
 use super::words::{kept, say, shapes, DONE, READ, RUN};
 use crate::launch::Started;
 use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{Sizes, Type, Value};
-use moonlet_runtime::{loads, pieces, unsupported, whole_shape, Carry, CodecError, Device, Steps, Tensor};
+use moonlet_runtime::{loads, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
 use moonlet_tcp::Talk;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -123,7 +123,7 @@ impl Parts {
                 Start::Built(_) => return Err(failed(StepsError::Built.into())),
                 Start::Program(_) => {}
                 Start::Myself(_) | Start::Through { .. } => {
-                    let lines = unsupported(&largest.devices[device].program, device, backend);
+                    let lines = Unsupported::of(&largest.devices[device].program, device, backend);
                     if !lines.is_empty() {
                         return Err(failed(moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines }.into()));
                     }
@@ -151,7 +151,7 @@ fn fits(name: &str, ty: &Type, x: &Tensor, backend: &(dyn Device + Sync)) -> Res
     if x.shape() != expected {
         return Err(StepsError::Shape { input: name.to_string(), found: x.shape().to_vec(), expected }.into());
     }
-    Ok(format(ty, backend)?.check(x).map_err(|error| StepsError::Value { input: name.to_string(), error })?)
+    Ok(Format::on(backend, ty)?.check(x).map_err(|error| StepsError::Value { input: name.to_string(), error })?)
 }
 
 impl Running<'_> {
@@ -198,7 +198,7 @@ impl Running<'_> {
         let mut messages = vec![];
         for (device, d) in self.parts.devices.iter().enumerate() {
             let mut all = vec![];
-            for n in pieces(&d.program, device, &sizes)? {
+            for n in Needed::of(&d.program, device, &sizes)? {
                 if let Some(x) = inputs.get(&n.input).or_else(|| first.get(&n.input)) {
                     all.push(encoded(&n.input, &n.ty, &x.part(&n.block), self.backend)?);
                 }
@@ -232,7 +232,7 @@ impl Running<'_> {
 
     /// Puts what some devices have together.
     fn whole(&self, ty: &Type, found: Vec<(usize, Vec<u8>)>) -> Result<Tensor, Error> {
-        let format = format(ty, self.backend)?;
+        let format = Format::on(self.backend, ty)?;
         let mut bytes = found.iter();
         self.parts.assembled(ty, found.iter().map(|(device, _)| *device), |_, shape| Ok(format.decode(&bytes.next().ok_or(Error::NothingReturned)?.1, shape)?))
     }

@@ -7,10 +7,10 @@ mod common;
 use common::*;
 use moonlet::dtype::Elem;
 use moonlet::ops::{Attr, Kind};
-use moonlet::{Name, Size, SystemFile};
+use moonlet::{Name, Size, SystemFile, Type};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
-use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Room, Share, Store, Tensor, View, Watch};
+use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Share, Store, Tensor, View, Watch};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -68,10 +68,10 @@ impl Drop for Memory<'_> {
 }
 
 impl Store for Memory<'_> {
-    fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
         self.0.made.fetch_add(1, Ordering::Relaxed);
-        self.1.push(Some(vec![f64::NAN; room.cells]));
-        self.2.push((room.ty.elem.clone(), room.memory.cloned()));
+        self.1.push(Some(vec![f64::NAN; cells]));
+        self.2.push((ty.elem.clone(), ty.memory.clone()));
         Ok(Buffer(self.1.len() as u32 - 1))
     }
     fn free(&mut self, b: Buffer) {
@@ -97,8 +97,7 @@ impl Store for Memory<'_> {
         assert!(self.0.strided || x.iter().chain(y).all(|v| v.is_dense()), "{}", c.op);
         // what a device could ask before the run
         let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
-        let said = c.shapes()?;
-        assert_eq!((said.inputs, said.results), (shapes(x), shapes(y)), "{}", c.op);
+        assert_eq!(c.shapes()?, [shapes(x), shapes(y)], "{}", c.op);
         let (y, second) = (&y[0], y.get(1));
         let mut numbers = vec![];
         // a cell of another type has another size

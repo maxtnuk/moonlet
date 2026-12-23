@@ -1,7 +1,7 @@
 //! What is wrong with a run can be matched, without a look at the text.
 
 use moonlet_device::{Error, Options, OptionsError, Parts};
-use moonlet_runtime::{npy, prepare, Compute, Format, Kernels, NpyReason, Reason, Tensor, Transport};
+use moonlet_runtime::{npy, Compute, Format, Kernels, NpyReason, Ready, Reason, Tensor, Transport};
 use moonlet_split::{split, DeviceProgram, Files, Fingerprint};
 use moonlet_tcp::{Host, Run, Tcp, TcpError};
 use std::collections::BTreeMap;
@@ -53,19 +53,19 @@ fn backend(run: fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason>) -> Kern
 #[test]
 fn errors_before_and_during_a_run() {
     let (p, inputs) = (program(), folder("run"));
-    let e = prepare(&p, 0, &Kernels::new("none"), &inputs).err().unwrap();
+    let e = Ready::new(&p, 0, &Kernels::new("none"), &inputs).err().unwrap();
     assert!(matches!(&e, moonlet_runtime::Error::Unsupported { lines, .. } if lines.len() == 1 && lines[0].line.to_string() == "chip:e1"));
 
     let fails = backend(|_, _| Err(Memory { bytes: 9 }.into()));
-    let e = prepare(&p, 0, &fails, &inputs).err().unwrap();
+    let e = Ready::new(&p, 0, &fails, &inputs).err().unwrap();
     assert!(matches!(&e, moonlet_runtime::Error::Inputs { wrong } if matches!(wrong[0].reason, NpyReason::Io(_))));
     npy::write(&inputs.join("x.npy"), &Tensor::full(vec![3], 1.0), &Format::f64()).unwrap();
-    assert!(matches!(prepare(&p, 0, &fails, &inputs), Err(moonlet_runtime::Error::Inputs { wrong }) if wrong.len() == 1));
+    assert!(matches!(Ready::new(&p, 0, &fails, &inputs), Err(moonlet_runtime::Error::Inputs { wrong }) if wrong.len() == 1));
 
     // the error of the backend itself comes back, not only its text
     std::fs::remove_file(inputs.join("x.npy")).unwrap();
     npy::write(&inputs.join("x.npy"), &Tensor::full(vec![2], 1.0), &Format::f64()).unwrap();
-    let e = prepare(&p, 0, &fails, &inputs).unwrap().run(&mut Alone).unwrap_err();
+    let e = Ready::new(&p, 0, &fails, &inputs).unwrap().run(&mut Alone).unwrap_err();
     assert_eq!(e.to_string(), "chip:e1: out of memory: 9 bytes");
     assert!(e.source().is_none(), "its text is there already");
     let moonlet_runtime::Error::Line { line, reason } = e else { panic!("{e}") };

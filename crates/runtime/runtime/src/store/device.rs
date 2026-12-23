@@ -78,9 +78,10 @@ impl<B: Backend> Device for B {
 /// Work can be left to the device: only [`Store::read`] has to wait for it. What is given back with [`Store::free`] can still be in use by
 /// work that has not ended.
 pub trait Store {
-    /// Finds a place for a value, in the memory that `room` names. What is in it does not matter. If there is none, the run stops with this
+    /// Finds a place for so many cells of a value with the type `ty`, in the memory that this names: one of [`Device::memories`], or the default one if
+    /// [`Type::memory`] is `None`. What is in it does not matter. If there is none, the run stops with this
     /// error. The verifier has counted only the values (ME4), so this can happen in a program without violations.
-    fn make(&mut self, room: &Room) -> Result<Buffer, Reason>;
+    fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason>;
 
     /// Nobody needs this place any more.
     fn free(&mut self, buffer: Buffer);
@@ -114,7 +115,7 @@ pub trait Store {
     /// Adds the cells of `from` to those of `to`, which has the same shape, and rounds every sum to the element type `format`. A loop adds the parts of
     /// a sum with this, one round after the other. Without an implementation they go through the host.
     fn add(&mut self, from: &View, to: &View, format: &Format) -> Result<(), Reason> {
-        let sum = sum(self.read(to)?, &self.read(from)?, format)?;
+        let sum = format.sum(self.read(to)?, &self.read(from)?)?;
         self.write(to, &sum)
     }
 
@@ -132,26 +133,9 @@ pub trait Store {
     }
 }
 
-/// `a + b` for every cell, rounded once.
-pub(crate) fn sum(mut a: Tensor, b: &Tensor, format: &Format) -> Result<Tensor, CodecError> {
-    a.data_mut().iter_mut().zip(b.data()).for_each(|(a, b)| *a += b);
-    format.round(a)
-}
-
 /// A place in the memory of a [`Store`], which gives it its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Buffer(pub u32);
-
-/// What a value needs.
-#[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct Room<'a> {
-    pub cells: usize,
-    /// The type of the whole value.
-    pub ty: &'a Type,
-    /// One of [`Device::memories`], or `None` for the default memory.
-    pub memory: Option<&'a Name>,
-}
 
 #[cfg(test)]
 mod tests {
@@ -163,7 +147,7 @@ mod tests {
     struct Least(Vec<f64>);
 
     impl Store for Least {
-        fn make(&mut self, _: &Room) -> Result<Buffer, Reason> {
+        fn make(&mut self, _: usize, _: &Type) -> Result<Buffer, Reason> {
             unreachable!()
         }
         fn free(&mut self, _: Buffer) {}

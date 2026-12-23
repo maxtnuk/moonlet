@@ -8,7 +8,6 @@ mod backend;
 mod kernels;
 mod rules;
 
-pub(crate) use backend::format;
-pub use backend::{Backend, Compute, Shapes};
+pub use backend::{Backend, Compute};
 pub use kernels::{Kernel, Kernels, OpTable};
-pub use rules::{check_rules, random, Outcome, Tried};
+pub use rules::{check_rules, Tried};

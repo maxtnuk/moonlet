@@ -12,10 +12,8 @@ mod share;
 mod stored;
 mod view;
 
-pub use device::{Buffer, Device, Room, Store};
+pub use device::{Buffer, Device, Store};
 pub(crate) use held::{Held, Memories};
-pub use moves::{pad_cells, trim_cells};
-pub(crate) use moves::operand;
 pub use share::Share;
-pub(crate) use stored::{once, supports, whole};
+pub(crate) use stored::Stored;
 pub use view::{Along, View};

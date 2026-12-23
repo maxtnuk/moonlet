@@ -13,10 +13,9 @@ mod steps;
 mod uses;
 mod watch;
 
-pub use checks::unsupported;
 pub use line::moved;
-pub use ready::{prepare, Ready};
-pub(crate) use rounds::{source, Round};
+pub use ready::Ready;
+pub(crate) use rounds::Round;
 pub use steps::{Carry, Steps};
 pub use uses::{last_uses, last_uses_inside};
 pub use watch::Watch;

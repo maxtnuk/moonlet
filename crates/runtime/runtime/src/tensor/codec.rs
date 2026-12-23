@@ -31,6 +31,16 @@ pub enum CodecError {
     Other(String),
 }
 
+impl CodecError {
+    /// The cell `k` of a value, in row-major order, has a number that the element type does not have.
+    pub(super) fn cannot(shape: &[usize], mut k: usize, number: f64, dtype: &str) -> CodecError {
+        let mut cell: Vec<_> = shape.iter().rev().map(|n| (k % n, k /= n).0).collect();
+        cell.reverse();
+        let shown = format!("{number:?}");
+        if dtype == "i64" && number.is_finite() && number.fract() == 0.0 { CodecError::Large { cell, number: shown } } else { CodecError::Cell { cell, number: shown, dtype: dtype.to_string() } }
+    }
+}
+
 /// How the cells of one [`DType`] are stored. `along` is the position of the axis whose cells share a scale, `None` if they do not.
 ///
 /// To store what [`decode`](Codec::decode) gave must change nothing: every device that rounds a value again has to keep the same bits.
@@ -53,7 +63,7 @@ pub trait Codec: Send + Sync {
     ///
     /// Without another implementation this rounds the value, compares and encodes it. It can be faster to do all that in one go.
     fn encode_exact(&self, x: &Tensor, along: Option<usize>, out: &mut Vec<u8>) -> Result<Option<usize>, CodecError> {
-        let lost = first_lost(x, &self.round(x.clone(), along)?);
+        let lost = x.first_lost(&self.round(x.clone(), along)?);
         if lost.is_none() {
             out.extend(self.encode(x, along)?);
         }
@@ -66,10 +76,12 @@ pub trait Codec: Send + Sync {
     }
 }
 
-/// The first cell that rounding has changed.
-pub(super) fn first_lost(x: &Tensor, rounded: &Tensor) -> Option<usize> {
-    let differs = |(a, b): (&f64, &f64)| a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan());
-    x.data().iter().zip(rounded.data()).position(differs)
+impl Tensor {
+    /// The first cell that rounding has changed.
+    pub(super) fn first_lost(&self, rounded: &Tensor) -> Option<usize> {
+        let differs = |(a, b): (&f64, &f64)| a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan());
+        self.data().iter().zip(rounded.data()).position(differs)
+    }
 }
 
 /// An element type of NumPy that files can have. All are little-endian.

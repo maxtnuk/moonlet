@@ -2,7 +2,7 @@
 //! undivided computation. The latter is written here a second time, in another way.
 
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, random, Format, Kernels, Outcome, Tensor};
+use moonlet_runtime::{check_rules, npy, Format, Kernels, Tensor};
 use sort_top_k::{backend, emitters, SORT, TOP_K};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -96,7 +96,7 @@ fn executables(parts: &Path, out: &PathBuf) {
 
 /// Few different values, so that many are equal.
 fn coarse(shape: &[usize], seed: u64) -> Tensor {
-    let x = random(shape, seed);
+    let x = Tensor::random(shape, seed);
     Tensor::new(shape.to_vec(), x.data().iter().map(|v| (v * 3.0).round() + 0.0).collect())
 }
 
@@ -106,7 +106,7 @@ const INPUTS: [(&str, [usize; 2]); 2] = [("tok", [8, 6]), ("expert", [5, 8])];
 #[test]
 fn sort_on_four_processes() {
     for (name, shape) in [("sort-split-tok", [8, 6]), ("sort-split-hidden", [5, 8])] {
-        for (seed, x) in [(1, random(&shape, 1)), (2, coarse(&shape, 2))] {
+        for (seed, x) in [(1, Tensor::random(&shape, 1)), (2, coarse(&shape, 2))] {
             run(&format!("{name}-{seed}"), &system(name), &x, "y", &sorted(&x), false);
         }
     }
@@ -134,7 +134,7 @@ fn sort_in_another_memory() {
 #[test]
 fn top_k_on_four_processes() {
     for ((axis, shape), k) in INPUTS.into_iter().zip([2, 3]) {
-        for (seed, x) in [(1, random(&shape, 1)), (2, coarse(&shape, 2))] {
+        for (seed, x) in [(1, Tensor::random(&shape, 1)), (2, coarse(&shape, 2))] {
             let [v, i] = largest(&x, k);
             let text = system(&format!("top-k-split-{axis}"));
             run(&format!("top-k-{axis}-v-{seed}"), &text, &x, "v", &v, false);
@@ -149,7 +149,7 @@ fn a_model_on_four_processes() {
     let place = concat!(env!("CARGO_MANIFEST_DIR"), "/models/strongest.place.moonlet");
     let text = moonlet(&["compile", place]);
     assert!(text.contains(&format!("\nop {SORT}\nop {TOP_K}\n")), "{text}");
-    let (x, weight) = (coarse(&[8, 6], 5), random(&[6], 6));
+    let (x, weight) = (coarse(&[8, 6], 5), Tensor::random(&[6], 6));
     let [mut v, i] = largest(&x, 2);
     v.data_mut().iter_mut().zip(i.data()).for_each(|(v, i)| *v *= weight.data()[*i as usize]);
     for build in [false, true] {
@@ -207,11 +207,11 @@ fn the_rules_are_right() {
     }
     for op in ["sort x[tok, hidden, z] over=hidden", "top_k x[tok, hidden, z] over=hidden k=best:2"] {
         let op: Op = op.parse().unwrap();
-        let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2} f64".parse().unwrap(), random(&[4, 6, 2], 5))], &backend()).unwrap();
-        let split: Vec<_> = tried.iter().filter(|t| t.outcome == Outcome::Same).map(|t| (t.axis.as_str(), t.devices)).collect();
+        let tried = check_rules(&op, &[("{tok:4, hidden:6, z:2} f64".parse().unwrap(), Tensor::random(&[4, 6, 2], 5))], &backend()).unwrap();
+        let split: Vec<_> = tried.iter().filter(|t| t.refused.is_none()).map(|t| (t.axis.as_str(), t.devices)).collect();
         // with padding, the size is not a multiple of the number of devices
         assert_eq!(split, [("tok", 2), ("tok", 3), ("tok", 4), ("tok", 5), ("z", 2), ("z", 3)]);
-        assert!(tried.iter().all(|t| (t.axis.as_str() == "hidden") == matches!(t.outcome, Outcome::Refused(_))));
+        assert!(tried.iter().all(|t| (t.axis.as_str() == "hidden") == t.refused.is_some()));
     }
 }
 
@@ -223,7 +223,7 @@ fn a_wrong_rule_is_found() {
     let mut backend = Kernels::new("test");
     backend.add_fn(wrong, |_, x| Ok(vec![sort_top_k::sort(x[0], 1)])).unwrap();
     let op: Op = "piecewise_sort x[tok, hidden] over=hidden".parse().unwrap();
-    let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err().to_string();
+    let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), Tensor::random(&[4, 6], 5))], &backend).unwrap_err().to_string();
     assert!(e.starts_with("hidden split over 2 devices"), "{e}");
 }
 
@@ -232,11 +232,11 @@ fn a_wrong_rule_is_found() {
 fn other_backends_refuse_before_the_run() {
     let files = moonlet_split::split(&system("top-k-split-tok")).unwrap();
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-    let missing = moonlet_runtime::unsupported(&program, 0, &moonlet_cpu::Cpu);
+    let missing = moonlet_runtime::Unsupported::of(&program, 0, &moonlet_cpu::Cpu);
     assert!(missing.len() == 1 && missing[0].to_string().contains("chip:t1: top_k"), "{missing:?}");
     let e = moonlet_codegen::sources(&files).unwrap_err().to_string();
     assert!(e.contains("chip:t1: top_k") && e.contains("not implemented"), "{e}");
-    assert!(moonlet_runtime::unsupported(&program, 0, &backend()).is_empty());
+    assert!(moonlet_runtime::Unsupported::of(&program, 0, &backend()).is_empty());
 }
 
 /// What a command says, its exit code, and the files that it wrote to `out`, which is removed. Without the numbers of the processes.
@@ -258,7 +258,7 @@ fn it_runs_all_devices_as_moonlet_does() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
     std::fs::create_dir(dir.join("empty")).unwrap();
-    npy::write(&dir.join("inputs/x.npy"), &random(&[5, 8], 1), &Format::f64()).unwrap();
+    npy::write(&dir.join("inputs/x.npy"), &Tensor::random(&[5, 8], 1), &Format::f64()).unwrap();
     std::fs::write(dir.join("s.system.moonlet"), system("sort-split-hidden")).unwrap();
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
     moonlet(&["split", &at("s.system.moonlet"), "-o", &at("parts")]);

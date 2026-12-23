@@ -4,7 +4,7 @@ use moonlet::verify::verify_system;
 use moonlet::{System, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_device::{write_folder, Folders, Parts, Planned, Start};
-use moonlet_runtime::{npy, random, Codec, Format, Tensor};
+use moonlet_runtime::{npy, Codec, Format, Tensor};
 use nvfp4::{backend, instructions, Nvfp4};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -68,7 +68,7 @@ fn the_product(name: &str, model: &str, line: &str) {
     let text = s.to_string();
     assert!(text.contains("nvfp4(hidden)") && verify_system(&s).unwrap().violations.is_empty(), "{text}");
     assert_eq!(System::parse_with("f", &text, &instructions()).unwrap().to_string(), text);
-    let (x, w) = (f32s(random(&[6, 32], 1)), f32s(random(&[32, 8], 2)));
+    let (x, w) = (f32s(Tensor::random(&[6, 32], 1)), f32s(Tensor::random(&[32, 8], 2)));
     let rounded = Nvfp4.round(w.clone(), Some(0)).unwrap();
     assert!(!rounded.same_bits(&w));
     let want = if line == "chip: hidden" {
@@ -87,7 +87,7 @@ fn the_product(name: &str, model: &str, line: &str) {
 #[test]
 fn a_result_of_this_type() {
     let text = format!("topology\n  {}\n\nprogram\n  chip:ld1: load w ← ext → w : {{hidden:32, ffn:8}} nvfp4(hidden) ^\n  return w\n", TOPOLOGY.replace('\n', "\n  ").trim_end());
-    let w = Nvfp4.round(f32s(random(&[32, 8], 2)), Some(0)).unwrap();
+    let w = Nvfp4.round(f32s(Tensor::random(&[32, 8], 2)), Some(0)).unwrap();
     let (whole, results) = run("returned", &text, &[("w", &w)]);
     let ty = System::parse_with("f", &text, &instructions()).unwrap().program.instrs[0].instr.out.ty.clone();
     let written = npy::read(&results.join("w.npy"), &[32, 8], &Format::new(&ty, &Nvfp4)).unwrap();

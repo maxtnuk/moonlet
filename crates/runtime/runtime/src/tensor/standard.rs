@@ -1,7 +1,6 @@
 //! The standard element types: `bf16`, `f16`, `f32`, `f64`, `i32` and `i64`.
 
-use super::codec::{first_lost, Codec, CodecError, Codecs, NumPy};
-use super::format::cannot;
+use super::codec::{Codec, CodecError, Codecs, NumPy};
 use super::Tensor;
 use moonlet::dtype::DTypes;
 use moonlet::DType;
@@ -80,7 +79,7 @@ impl<const N: usize> Codec for Each<N> {
     fn encode(&self, x: &Tensor, _: Option<usize>) -> Result<Vec<u8>, CodecError> {
         let mut bytes = Vec::with_capacity(x.data().len() * N);
         for (k, n) in x.data().iter().enumerate() {
-            bytes.extend((self.bytes)((self.round)(*n).ok_or_else(|| cannot(x.shape(), k, *n, self.name))?));
+            bytes.extend((self.bytes)((self.round)(*n).ok_or_else(|| CodecError::cannot(x.shape(), k, *n, self.name))?));
         }
         Ok(bytes)
     }
@@ -95,7 +94,7 @@ impl<const N: usize> Codec for Each<N> {
         let Some(first) = x.data().iter().position(changes) else { return Ok(x) };
         let shape = x.shape().to_vec();
         for (k, n) in x.data_mut().iter_mut().enumerate().skip(first) {
-            *n = (self.round)(*n).ok_or_else(|| cannot(&shape, k, *n, self.name))?;
+            *n = (self.round)(*n).ok_or_else(|| CodecError::cannot(&shape, k, *n, self.name))?;
         }
         Ok(x)
     }
@@ -106,7 +105,7 @@ impl<const N: usize> Codec for Each<N> {
             match (self.round)(*n) {
                 Some(y) if y.to_bits() == n.to_bits() || n.is_nan() => out.extend((self.bytes)(y)),
                 // a later cell can be worse: one that cannot even be rounded is named first
-                _ => return Ok(first_lost(x, &self.round(x.clone(), along)?)),
+                _ => return Ok(x.first_lost(&self.round(x.clone(), along)?)),
             }
         }
         Ok(None)

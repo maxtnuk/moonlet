@@ -1,6 +1,6 @@
 //! Runs a program again and again, with values that stay on the device.
 
-use super::ready::prepare_without;
+use super::ready::Ready;
 use crate::store::Memories;
 use crate::{loads, CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
@@ -15,6 +15,39 @@ pub struct Carry {
     pub result: String,
 }
 
+impl Carry {
+    /// The value that the input is loaded as, and the result.
+    fn pair<'a>(&self, program: &'a DeviceProgram) -> Result<Option<(&'a ValueName, &'a ValueName)>, Box<CarryError>> {
+        let (input, result) = (self.input.clone(), self.result.clone());
+        let returned = program.returns.iter().find(|r| r.to_string() == result);
+        let made = returned.and_then(|r| Some((r, program.values().get(r)?.ty.clone())));
+        match (Carry::loaded(program, &input)?, made) {
+            (None, None) => Ok(None),
+            (None, Some(_)) => Err(CarryError::NotLoaded { input, result }.into()),
+            (Some(_), None) => Err(CarryError::NotReturned { input, result }.into()),
+            (Some((v, ty)), Some((r, made))) if Carry::alike(&made, ty) => Ok(Some((v, r))),
+            (Some((_, ty)), Some((_, made))) => Err(CarryError::Types { input, result, found: Box::new(made), expected: Box::new(ty.clone()) }.into()),
+        }
+    }
+
+    /// The value that an input is loaded as, and its type. `None` if this device does not load it.
+    fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(&'a ValueName, &'a Type)>, Box<CarryError>> {
+        let found: Vec<_> = loads(program).into_iter().filter(|(_, name, _)| name == input).collect();
+        let input = input.to_string();
+        match found[..] {
+            [] => Ok(None),
+            [(_, _, ty)] if ty.axes.iter().any(|a| a.size.bound().is_some()) => Err(CarryError::Bound { input, ty: Box::new(ty.clone()) }.into()),
+            [(step, _, ty)] if matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. }) => Ok(Some((&program.steps[step].placed.instr.out.name, ty))),
+            _ => Err(CarryError::Lines { input, lines: found.len() }.into()),
+        }
+    }
+
+    /// Whether every device has the same cells of both, in the same form. Neither is a partial sum: one is loaded, and the other is returned.
+    fn alike(a: &Type, b: &Type) -> bool {
+        (&a.axes, &a.elem, &a.owner, &a.memory) == (&b.axes, &b.elem, &b.owner, &b.memory)
+    }
+}
+
 /// One device that runs its program many times. What [`Carry`] names stays in the memory of the device from run to run, and is not copied:
 /// after a run, the name of the input means what the result was. Other inputs, such as weights, can stay as they are.
 ///
@@ -27,24 +60,17 @@ pub struct Steps<'a> {
     carry: Vec<(&'a ValueName, &'a ValueName)>,
     inputs: Vec<String>,
     memory: Memories<'a>,
-    state: State,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum State {
-    New,
-    Kept,
     /// A run failed, and nobody knows what is in the memory.
-    Lost,
+    lost: bool,
 }
 
 impl<'a> Steps<'a> {
     /// Finds what is carried and the inputs that `stay` as they are, and opens the memory of the device. A pair of which this device has neither
     /// value is left out, and so is an input that it does not have: other devices can have them.
     pub fn new(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, carry: &[Carry], stay: &[String]) -> Result<Steps<'a>, Error> {
-        let (inputs, carry) = Steps::kept(program, carry, stay)?;
+        let (inputs, carry) = Steps::kept(program, carry, stay)?.into_iter().map(|(input, v, next)| (input, (v, next))).unzip();
         let memory = Memories::open(backend, &Share::all(program)).map_err(Error::Store)?;
-        Ok(Steps { program, device, backend, carry, inputs, memory, state: State::New })
+        Ok(Steps { program, device, backend, carry, inputs, memory, lost: false })
     }
 
     /// Whether [`Steps::new`] can keep these values, without a device.
@@ -53,20 +79,19 @@ impl<'a> Steps<'a> {
     }
 
     /// The inputs that are kept, and what stands for them.
-    #[allow(clippy::type_complexity)]
-    fn kept(program: &'a DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<(Vec<String>, Vec<(&'a ValueName, &'a ValueName)>), Error> {
+    fn kept(program: &'a DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<Vec<(String, &'a ValueName, &'a ValueName)>, Error> {
         let names: Vec<&String> = carry.iter().map(|c| &c.input).chain(stay).collect();
         if let Some(k) = (0..names.len()).find(|k| names[..*k].contains(&names[*k])) {
             return Err(Box::new(CarryError::Twice { input: names[k].clone() }).into());
         }
         let mut found = vec![];
         for c in carry {
-            found.extend(pair(program, c)?.map(|p| (c.input.clone(), p)));
+            found.extend(c.pair(program)?.map(|(v, next)| (c.input.clone(), v, next)));
         }
         for input in stay {
-            found.extend(loaded(program, input)?.map(|(v, _)| (input.clone(), (v, v))));
+            found.extend(Carry::loaded(program, input)?.map(|(v, _)| (input.clone(), v, v)));
         }
-        Ok(found.into_iter().unzip())
+        Ok(found)
     }
 
     /// Runs the program once with these inputs, and returns this device's pieces of the values in [`Steps::returns`]. `sizes` are those
@@ -74,18 +99,19 @@ impl<'a> Steps<'a> {
     ///
     /// If it fails, it tells the others through the transport, and every later run is an error.
     pub fn run(&mut self, sizes: &Sizes, inputs: Inputs, transport: &mut dyn Transport) -> Result<Vec<Tensor>, Error> {
-        if self.state == State::Lost {
+        if self.lost {
             return Err(Error::Lost);
         }
-        let there: Vec<&ValueName> = if self.state == State::Kept { self.carry.iter().map(|c| c.0).collect() } else { vec![] };
-        self.state = State::Lost;
+        // the first run loads everything
+        let there: Vec<&ValueName> = if self.memory.is_empty() { vec![] } else { self.carry.iter().map(|c| c.0).collect() };
+        self.lost = true;
         let sized = if sizes.is_empty() { Ok(None) } else { self.program.with_sizes(sizes).map(Some) };
         let done = sized.map_err(Error::from).and_then(|sized| {
-            let ready = prepare_without(sized.as_ref().unwrap_or(self.program), self.device, self.backend, inputs, &there)?;
+            let ready = Ready::unchecked(sized.as_ref().unwrap_or(self.program), self.device, self.backend, inputs).checked(&there)?;
             ready.lines(&mut self.memory, &there, &self.carry, transport, &mut ())
         });
         let results = done.inspect_err(|why| transport.stop(&why.to_string()))?;
-        self.state = State::Kept;
+        self.lost = false;
         Ok(results)
     }
 
@@ -97,7 +123,7 @@ impl<'a> Steps<'a> {
     /// This device's piece of what the next run gets for a carried input. `None` if it is not one of this device. Copies it to the host.
     pub fn read(&mut self, input: &str) -> Result<Option<Tensor>, Reason> {
         match self.inputs.iter().position(|i| i == input) {
-            Some(_) if self.state == State::Lost => Err(Error::Lost.into()),
+            Some(_) if self.lost => Err(Error::Lost.into()),
             Some(k) => self.memory.read(self.carry[k].0).map(Some),
             None => Ok(None),
         }
@@ -105,45 +131,14 @@ impl<'a> Steps<'a> {
 }
 
 /// Whether a returned value is kept for the next run instead of being returned.
-pub(crate) fn carried(carry: &[(&ValueName, &ValueName)], returned: &ValueName) -> bool {
+pub(super) fn carried(carry: &[(&ValueName, &ValueName)], returned: &ValueName) -> bool {
     carry.iter().any(|(input, result)| input != result && *result == returned)
-}
-
-/// The value that an input is loaded as, and its type. `None` if this device does not load it.
-fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(&'a ValueName, &'a Type)>, Box<CarryError>> {
-    let found: Vec<_> = loads(program).into_iter().filter(|(_, name, _)| name == input).collect();
-    let input = input.to_string();
-    match found[..] {
-        [] => Ok(None),
-        [(_, _, ty)] if ty.axes.iter().any(|a| a.size.bound().is_some()) => Err(CarryError::Bound { input, ty: Box::new(ty.clone()) }.into()),
-        [(step, _, ty)] if matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. }) => Ok(Some((&program.steps[step].placed.instr.out.name, ty))),
-        _ => Err(CarryError::Lines { input, lines: found.len() }.into()),
-    }
-}
-
-/// The value that the input is loaded as, and the result.
-fn pair<'a>(program: &'a DeviceProgram, c: &Carry) -> Result<Option<(&'a ValueName, &'a ValueName)>, Box<CarryError>> {
-    let (input, result) = (c.input.clone(), c.result.clone());
-    let returned = program.returns.iter().find(|r| r.to_string() == result);
-    let made = returned.and_then(|r| Some((r, program.values().get(r)?.ty.clone())));
-    match (loaded(program, &input)?, made) {
-        (None, None) => Ok(None),
-        (None, Some(_)) => Err(CarryError::NotLoaded { input, result }.into()),
-        (Some(_), None) => Err(CarryError::NotReturned { input, result }.into()),
-        (Some((v, ty)), Some((r, made))) if alike(&made, ty) => Ok(Some((v, r))),
-        (Some((_, ty)), Some((_, made))) => Err(CarryError::Types { input, result, found: Box::new(made), expected: Box::new(ty.clone()) }.into()),
-    }
-}
-
-/// Whether every device has the same cells of both, in the same form. Neither is a partial sum: one is loaded, and the other is returned.
-fn alike(a: &Type, b: &Type) -> bool {
-    (&a.axes, &a.elem, &a.owner, &a.memory) == (&b.axes, &b.elem, &b.owner, &b.memory)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{npy, Buffer, Call, Compute, Format, Room, Store, View};
+    use crate::{npy, Buffer, Call, Compute, Format, Store, View};
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
     use test_case::test_case;
@@ -173,11 +168,11 @@ mod tests {
     }
 
     impl Store for Cells<'_> {
-        fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+        fn make(&mut self, cells: usize, _: &Type) -> Result<Buffer, Reason> {
             let mut n = self.0.0.borrow_mut();
             n.places += 1;
             n.most = n.most.max(n.places);
-            self.1.push(Some(vec![f64::NAN; room.cells]));
+            self.1.push(Some(vec![f64::NAN; cells]));
             Ok(Buffer(self.1.len() as u32 - 1))
         }
         fn free(&mut self, buffer: Buffer) {

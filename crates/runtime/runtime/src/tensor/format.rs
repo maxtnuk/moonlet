@@ -1,8 +1,9 @@
 //! The element type of one value, with the codec for it.
 
-use super::codec::{first_lost, Codec, CodecError, NumPy};
+use super::codec::{Codec, CodecError, NumPy};
 use super::standard::STANDARD;
 use super::Tensor;
+use crate::Device;
 use moonlet::{DType, Type};
 use std::sync::LazyLock;
 
@@ -19,6 +20,11 @@ impl<'a> Format<'a> {
     pub fn new(ty: &'a Type, codec: &'a dyn Codec) -> Format<'a> {
         let along = ty.elem.along.as_ref().and_then(|a| ty.axes.iter().position(|x| x.name == *a));
         Format { dtype: &*ty.elem.dtype, codec, along }
+    }
+
+    /// The format of the values of a type on this device.
+    pub fn on(device: &'a (impl Device + ?Sized), ty: &'a Type) -> Result<Format<'a>, CodecError> {
+        Ok(Format::new(ty, device.codec(&*ty.elem.dtype)?))
     }
 
     /// The bytes of a value that was rounded to this format. An error if it was not: what is read back would be another value.
@@ -54,16 +60,22 @@ impl<'a> Format<'a> {
         self.codec.round(x, self.along)
     }
 
+    /// `a + b` for every cell, rounded once.
+    pub(crate) fn sum(&self, mut a: Tensor, b: &Tensor) -> Result<Tensor, CodecError> {
+        a.data_mut().iter_mut().zip(b.data()).for_each(|(a, b)| *a += b);
+        self.round(a)
+    }
+
     /// An error if the element type does not have all numbers of `x`. A NaN is one, whatever its bits are.
     pub fn check(&self, x: &Tensor) -> Result<(), CodecError> {
         if self.is_f64() {
             return Ok(());
         }
-        first_lost(x, &self.round(x.clone())?).map_or(Ok(()), |k| Err(self.lost(x, k)))
+        x.first_lost(&self.round(x.clone())?).map_or(Ok(()), |k| Err(self.lost(x, k)))
     }
 
     fn lost(&self, x: &Tensor, k: usize) -> CodecError {
-        cannot(x.shape(), k, x.data()[k], self.dtype.name())
+        CodecError::cannot(x.shape(), k, x.data()[k], self.dtype.name())
     }
 
     pub fn numpy(&self) -> NumPy {
@@ -95,11 +107,4 @@ impl Format<'static> {
         static F64: LazyLock<Format<'static>> = LazyLock::new(|| Format::standard("f64"));
         *F64
     }
-}
-
-pub(super) fn cannot(shape: &[usize], mut k: usize, number: f64, dtype: &str) -> CodecError {
-    let mut cell: Vec<_> = shape.iter().rev().map(|n| (k % n, k /= n).0).collect();
-    cell.reverse();
-    let shown = format!("{number:?}");
-    if dtype == "i64" && number.is_finite() && number.fract() == 0.0 { CodecError::Large { cell, number: shown } } else { CodecError::Cell { cell, number: shown, dtype: dtype.to_string() } }
 }

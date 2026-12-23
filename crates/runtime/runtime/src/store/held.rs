@@ -1,10 +1,9 @@
 //! The values that a device has during a run, and those that stay for the next one.
 
-use super::device::sum;
 use super::stored::Stored;
 use super::{Device, Share, Store, View};
 use crate::{Backend, Block, Error, Format, Reason, Tensor};
-use moonlet::{Value, ValueName};
+use moonlet::{Instr, Value, ValueName};
 use moonlet_split::Machine;
 use std::collections::HashMap;
 
@@ -19,48 +18,46 @@ pub(crate) struct Memories<'s> {
     device: &'s dyn Device,
     /// `None` if the values are in the memory of the host.
     store: Option<Box<dyn Store + 's>>,
-    kept: Vec<(ValueName, Kept)>,
-}
-
-pub(crate) enum Kept {
-    Host(Tensor),
-    Device(View),
+    /// The values that stay in the memory of the host, and none if there is a `store`.
+    tensors: HashMap<ValueName, Tensor>,
+    /// The values that stay in the `store`.
+    views: HashMap<ValueName, View>,
 }
 
 impl<'s> Memories<'s> {
     /// Opens the memories, which are empty.
     pub fn open(device: &'s dyn Device, shares: &[Share<'s>]) -> Result<Memories<'s>, Reason> {
         let store = if device.backend().is_some() { None } else { Some(device.open(shares)?) };
-        Ok(Memories { device, store, kept: vec![] })
+        Ok(Memories { device, store, tensors: HashMap::new(), views: HashMap::new() })
     }
 
     /// The values that a run begins with: those that [`Memories::keep`] was given.
     pub fn held<'a>(&'a mut self, names: &[&'a ValueName]) -> Result<Held<'a>, Error> {
-        let mut kept = std::mem::take(&mut self.kept);
-        let mut take = |v: &ValueName| kept.iter().position(|(k, _)| k == v).map(|k| kept.swap_remove(k).1).ok_or_else(|| Error::NotHere { value: v.clone() });
-        let (mut host, mut views) = (HashMap::new(), HashMap::new());
-        for v in names {
-            match take(v)? {
-                Kept::Host(x) => drop(host.insert(*v, x)),
-                Kept::Device(x) => drop(views.insert(*v, x)),
-            }
+        fn these<'a, X>(mut kept: HashMap<ValueName, X>, names: &[&'a ValueName]) -> Result<HashMap<&'a ValueName, X>, Error> {
+            names.iter().map(|v| Ok((*v, kept.remove(*v).ok_or_else(|| Error::NotHere { value: (*v).clone() })?))).collect()
         }
+        let (tensors, views) = (std::mem::take(&mut self.tensors), std::mem::take(&mut self.views));
         Ok(match (&mut self.store, self.device.backend()) {
-            (Some(store), _) => Held::Device(Stored { store: &mut **store, views, aimed: HashMap::new() }),
-            (None, Some(b)) => Held::Host(b, host),
+            (Some(store), _) => Held::Device(Stored { store: &mut **store, views: these(views, names)?, aimed: HashMap::new() }),
+            (None, Some(b)) => Held::Host(b, these(tensors, names)?),
             (None, None) => return Err(Error::HostOnly { backend: self.device.name().to_string() }),
         })
     }
 
-    pub fn keep(&mut self, kept: Vec<(ValueName, Kept)>) {
-        self.kept = kept;
+    pub fn keep(&mut self, (tensors, views): (HashMap<ValueName, Tensor>, HashMap<ValueName, View>)) {
+        (self.tensors, self.views) = (tensors, views);
+    }
+
+    /// Whether no value has stayed.
+    pub fn is_empty(&self) -> bool {
+        self.tensors.is_empty() && self.views.is_empty()
     }
 
     /// Copies a kept value to the host.
     pub fn read(&mut self, v: &ValueName) -> Result<Tensor, Reason> {
-        match (self.kept.iter().find(|(k, _)| k == v), &mut self.store) {
-            (Some((_, Kept::Host(x))), _) => Ok(x.clone()),
-            (Some((_, Kept::Device(x))), Some(store)) => store.read(x),
+        match (self.tensors.get(v), self.views.get(v), &mut self.store) {
+            (Some(x), ..) => Ok(x.clone()),
+            (_, Some(x), Some(store)) => store.read(x),
             _ => Err(Error::NotHere { value: v.clone() }.into()),
         }
     }
@@ -68,10 +65,10 @@ impl<'s> Memories<'s> {
 
 impl<'a> Held<'a> {
     /// All values, for [`Memories::keep`].
-    pub fn end(self) -> Vec<(ValueName, Kept)> {
+    pub fn end(self) -> (HashMap<ValueName, Tensor>, HashMap<ValueName, View>) {
         match self {
-            Held::Host(_, all) => all.into_iter().map(|(v, x)| (v.clone(), Kept::Host(x))).collect(),
-            Held::Device(s) => s.views.into_iter().map(|(v, x)| (v.clone(), Kept::Device(x))).collect(),
+            Held::Host(_, all) => (all.into_iter().map(|(v, x)| (v.clone(), x)).collect(), HashMap::new()),
+            Held::Device(s) => (HashMap::new(), s.views.into_iter().map(|(v, x)| (v.clone(), x)).collect()),
         }
     }
 
@@ -82,6 +79,18 @@ impl<'a> Held<'a> {
             Held::Host(_, all) => Ok(all.get(v).ok_or_else(none)?.clone()),
             Held::Device(s) => s.store.read(s.views.get(v).ok_or_else(none)?),
         }
+    }
+
+    /// Stores what a line has made.
+    pub fn keep(&mut self, i: &'a Instr, made: Vec<Tensor>, machine: &Machine) -> Result<(), Reason> {
+        for (out, x) in i.outs().zip(made) {
+            let want = machine.local_shape(&out.ty)?;
+            if x.shape() != want {
+                return Err(Error::Shape { found: x.shape().to_vec(), expected: want }.into());
+            }
+            self.put(out, x, machine)?;
+        }
+        Ok(())
     }
 
     /// `x` has the shape of the local piece.
@@ -178,7 +187,7 @@ impl<'a> Held<'a> {
             Held::Host(_, all) => {
                 let x = all.get(v).ok_or_else(|| none(v))?.clone();
                 let y = all.get_mut(whole).ok_or_else(|| none(whole))?;
-                *y = sum(std::mem::replace(y, Tensor::new(vec![0], vec![])), &x, format)?;
+                *y = format.sum(std::mem::replace(y, Tensor::new(vec![0], vec![])), &x)?;
             }
             Held::Device(s) => s.store.add(s.views.get(v).ok_or_else(|| none(v))?, s.views.get(whole).ok_or_else(|| none(whole))?, format)?,
         }

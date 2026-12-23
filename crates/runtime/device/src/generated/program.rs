@@ -4,7 +4,7 @@ use crate::one::{exit, named, Ended};
 use crate::parts::sized;
 use crate::{Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
-use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};
+use moonlet_runtime::{npy, whole_shape, CodecError, Format, Inputs, NpyError, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
 use std::path::Path;
@@ -44,7 +44,7 @@ impl Program {
             let inputs = bounds.types().iter().map(|(v, ty)| Ok((*v, sizes.ty(ty)?))).collect::<Result<Vec<_>, Error>>()?;
             let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
             let loads = self.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
-            check_inputs(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
+            Inputs::check(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
             let returns = self.returns.iter().map(|(value, dtype)| (value.to_string(), Format::standard(dtype))).collect();
             let part = Part { source: sized(source, &sizes), devices: self.devices, device, returns };
             part.run(&from, &o.folders, |net| {
@@ -72,7 +72,7 @@ impl Device<'_> {
 
     /// Reads one block of an input that has the given shape and element type.
     pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
-        npy::read_block(&input(self.inputs, value), shape, block, &Format::standard(dtype))
+        npy::read_block(&Inputs::file(self.inputs, value), shape, block, &Format::standard(dtype))
     }
 }
 

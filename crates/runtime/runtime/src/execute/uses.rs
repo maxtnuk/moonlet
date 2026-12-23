@@ -1,9 +1,9 @@
 //! When values are used for the last time.
 
 use moonlet::ops::Kind;
-use moonlet::{Body, Carry, Instr, ValueName};
+use moonlet::{Instr, ValueName};
 use moonlet_split::DeviceProgram;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
 /// a line after the end for the returned values.
@@ -22,32 +22,15 @@ pub fn last_uses(p: &DeviceProgram) -> HashMap<&ValueName, usize> {
 /// line inside of it that uses each. That is the number of lines for a yielded value.
 pub fn last_uses_inside(i: &Instr) -> HashMap<&ValueName, usize> {
     let (Kind::Loop { carry, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return HashMap::new() };
-    Uses::of(body, carry).own
-}
-
-/// When the values of a round are read for the last time.
-pub(crate) struct Uses<'a> {
-    /// The values that belong to the round, which are those that the lines make and those that the loop carries: the number of the last line that uses
-    /// each, or the number of lines if it is yielded.
-    pub own: HashMap<&'a ValueName, usize>,
-    /// The values from outside that the lines read. Every round needs them.
-    pub outside: HashSet<&'a ValueName>,
-}
-
-impl<'a> Uses<'a> {
-    pub fn of(body: &'a Body, carry: &'a [Carry]) -> Uses<'a> {
-        let mut own: HashMap<_, _> = carry.iter().map(|c| (&c.name, 0)).collect();
-        own.extend(body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (&o.name, k))));
-        let mut outside = HashSet::new();
-        let reads = body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.reads().into_iter().map(move |v| (v, k)));
-        for (v, k) in reads.chain(body.yields.iter().map(|v| (v, body.lines.len()))) {
-            match own.get_mut(v) {
-                Some(last) => *last = k.max(*last),
-                None => drop(outside.insert(v)),
-            }
+    let mut own: HashMap<_, _> = carry.iter().map(|c| (&c.name, 0)).collect();
+    own.extend(body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.outs().map(move |o| (&o.name, k))));
+    let reads = body.lines.iter().enumerate().flat_map(|(k, p)| p.instr.reads().into_iter().map(move |v| (v, k)));
+    for (v, k) in reads.chain(body.yields.iter().map(|v| (v, body.lines.len()))) {
+        if let Some(last) = own.get_mut(v) {
+            *last = k.max(*last);
         }
-        Uses { own, outside }
     }
+    own
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! One line, and what the sending device of a `move` gives away.
 
+use super::Ready;
 use crate::{block, Block, Error};
 use moonlet::{Instr, InstrRef, Placed};
 use moonlet_split::{DeviceProgram, Step, Values};
@@ -17,10 +18,10 @@ impl<'a> Line<'a> {
         Line { id: InstrRef { section: program.section.clone(), binary: p.binary.clone(), id: p.instr.id.clone() }, instr: &p.instr, step: None }
     }
 
-    pub fn group(&self, program: &DeviceProgram, device: usize, values: &Values) -> Result<Option<Vec<usize>>, moonlet_split::Error> {
+    pub fn group(&self, ready: &Ready, values: &Values) -> Result<Option<Vec<usize>>, moonlet_split::Error> {
         match self.step {
-            Some(s) => program.members_with(s, device, values),
-            None => program.group_with(self.instr, device, values),
+            Some(s) => ready.program.members_with(s, ready.device, values),
+            None => ready.program.group_with(self.instr, ready.device, values),
         }
     }
 

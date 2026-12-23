@@ -9,6 +9,6 @@ mod inputs;
 mod place;
 
 pub use assemble::assemble;
-pub use inputs::{check_inputs, input, input_name, loads, pieces, Inputs, Needed, Piece};
+pub use inputs::{input_name, loads, Inputs, Needed};
 pub use place::{block, row, whole_shape, Block, RowsOnce};
 pub(crate) use place::{actual, cells};

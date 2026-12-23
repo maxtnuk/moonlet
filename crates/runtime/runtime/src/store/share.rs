@@ -19,7 +19,7 @@ impl<'a> Share<'a> {
         program.memories.iter().map(|memory| Share { memory, devices: program.machine.sharing(&memory.of) }).collect()
     }
 
-    /// The share of the memory with this name, or of the default memory, as in [`Room::memory`].
+    /// The share of the memory with this name, or of the default memory, as in [`Store::make`](crate::Store::make).
     pub fn find(shares: &[Share<'a>], memory: Option<&Name>) -> Option<Share<'a>> {
         shares.iter().find(|s| memory.map_or(s.memory.from.is_none(), |m| s.memory.name == *m)).copied()
     }

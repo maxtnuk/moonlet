@@ -1,7 +1,7 @@
 //! The values that are in the memory of the device, and what one instruction does with them.
 
-use super::moves::{moves, operand, Move};
-use super::{Buffer, Device, Room, Store, View};
+use super::moves::Move;
+use super::{Device, Store, View};
 use crate::{Compute, Error, Reason, Tensor};
 use moonlet::{Name, Type, Value, ValueName};
 use moonlet_split::Machine;
@@ -16,9 +16,37 @@ pub(crate) struct Stored<'a> {
 }
 
 impl<'a> Stored<'a> {
+    /// Whether a device with memory of its own can execute an instruction; if not, why.
+    pub fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
+        let held = c.inputs.iter().map(|v| View::local(c.machine, &v.ty)).collect::<Result<Vec<_>, _>>()?;
+        match c.moves(&held, &View::local(c.machine, c.out)?)? {
+            Some(_) => Ok(()),
+            None => {
+                held.iter().enumerate().try_for_each(|(k, x)| c.operand(k, x).map(drop))?;
+                device.supports(c)
+            }
+        }
+    }
+
+    /// What one instruction makes from the local pieces of its inputs, in the memory of a device that has its own.
+    pub fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
+        let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
+        let mut store = device.open(&[])?;
+        let mut stored = Stored { store: &mut *store, views: HashMap::new(), aimed: HashMap::new() };
+        for (v, x) in c.inputs.iter().zip(inputs) {
+            let y = stored.make(&v.ty, c.machine)?;
+            stored.store.write(&y, &x)?;
+            stored.views.insert(&v.name, y);
+        }
+        // nobody needs the inputs again, so this also tries what the device says in `Store::over`
+        stored.run(c, outs.iter(), |_| true)?;
+        outs.iter().map(|v| stored.store.read(&stored.views[&v.name])).collect()
+    }
+
     fn make(&mut self, ty: &Type, machine: &Machine) -> Result<View, Reason> {
-        let y = whole(machine, ty)?;
-        let buffer = self.store.make(&room(y.cells(), ty))?;
+        let y = View::local(machine, ty)?;
+        let buffer = self.store.make(y.cells(), ty)?;
         Ok(View { buffer, ..y })
     }
 
@@ -37,8 +65,8 @@ impl<'a> Stored<'a> {
         let mut made = vec![];
         let first = outs.peek().ok_or(Error::Results { found: 0, expected: 1 })?;
         let aimed = self.aimed.contains_key(&first.name);
-        let y = self.aimed.get(&first.name).cloned().map_or_else(|| whole(c.machine, &first.ty), Ok)?;
-        match moves(c, &held, &y)?.as_deref() {
+        let y = self.aimed.get(&first.name).cloned().map_or_else(|| View::local(c.machine, &first.ty), Ok)?;
+        match c.moves(&held, &y)?.as_deref() {
             // the result is nothing but cells of the operand
             Some([Move { from, to }]) if *to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, from) => {
                 self.views.insert(&first.name, from.clone());
@@ -71,7 +99,7 @@ impl<'a> Stored<'a> {
 
     /// The place of an operand, if the first result can be written there. `y` is all of that, in a new place.
     fn over(&self, c: &Compute, held: &[View], y: &View, done: impl Fn(&ValueName) -> bool) -> Result<Option<View>, Reason> {
-        let inputs = held.iter().enumerate().map(|(k, x)| operand(c, k, x)).collect::<Result<Vec<_>, _>>()?;
+        let inputs = held.iter().enumerate().map(|(k, x)| c.operand(k, x)).collect::<Result<Vec<_>, _>>()?;
         for k in self.store.over(c) {
             let (Some(x), Some(v)) = (held.get(k), c.inputs.get(k)) else { continue };
             let y = View { buffer: x.buffer, start: x.start, axes: y.axes.clone() };
@@ -89,7 +117,7 @@ impl<'a> Stored<'a> {
     }
 
     fn compute(&mut self, c: &Compute, held: &[View], made: &[(&Value, View)]) -> Result<(), Reason> {
-        let mut inputs = held.iter().enumerate().map(|(k, x)| operand(c, k, x)).collect::<Result<Vec<_>, _>>()?;
+        let mut inputs = held.iter().enumerate().map(|(k, x)| c.operand(k, x)).collect::<Result<Vec<_>, _>>()?;
         let mut outputs = made.iter().map(|(v, y)| Ok(y.part(&c.actual(&v.ty)?))).collect::<Result<Vec<_>, Error>>()?;
         if outputs.iter().all(|y| y.cells() == 0) {
             return Ok(());
@@ -119,7 +147,7 @@ impl<'a> Stored<'a> {
 
     /// A new place for as many cells as `x` has.
     fn near(&mut self, x: &View, ty: &Type) -> Result<View, Reason> {
-        let buffer = self.store.make(&room(x.cells(), ty))?;
+        let buffer = self.store.make(x.cells(), ty)?;
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
@@ -138,53 +166,16 @@ impl<'a> Stored<'a> {
     }
 }
 
-fn room(cells: usize, ty: &Type) -> Room<'_> {
-    Room { cells, ty, memory: ty.memory.as_ref() }
-}
-
 /// Whether a result that is nothing but the cells `from` of an operand can stay where they are. Not if it belongs into another memory. And not
 /// if it is a part of a value in a memory with a name: the rest would stay there with it, and the verifier has not counted that.
 fn shares(operand: &Type, held: &View, result: &Type, from: &View) -> bool {
     operand.memory == result.memory && (result.memory.is_none() || from.cells() == held.cells())
 }
 
-/// All that a device has of a value, in a buffer that does not exist yet.
-pub(crate) fn whole(machine: &Machine, ty: &Type) -> Result<View, Error> {
-    Ok(View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(machine.local_shape(ty)?)))
-}
-
-/// Whether a device with memory of its own can execute an instruction; if not, why.
-pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
-    let held = c.inputs.iter().map(|v| whole(c.machine, &v.ty)).collect::<Result<Vec<_>, _>>()?;
-    match moves(c, &held, &whole(c.machine, c.out)?)? {
-        Some(_) => Ok(()),
-        None => {
-            held.iter().enumerate().try_for_each(|(k, x)| operand(c, k, x).map(drop))?;
-            device.supports(c)
-        }
-    }
-}
-
-/// What one instruction makes from the local pieces of its inputs, in the memory of a device that has its own.
-pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-    let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
-    let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
-    let mut store = device.open(&[])?;
-    let mut stored = Stored { store: &mut *store, views: HashMap::new(), aimed: HashMap::new() };
-    for (v, x) in c.inputs.iter().zip(inputs) {
-        let y = stored.make(&v.ty, c.machine)?;
-        stored.store.write(&y, &x)?;
-        stored.views.insert(&v.name, y);
-    }
-    // nobody needs the inputs again, so this also tries what the device says in `Store::over`
-    stored.run(c, outs.iter(), |_| true)?;
-    outs.iter().map(|v| stored.store.read(&stored.views[&v.name])).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{Held, Memories};
+    use crate::store::{Buffer, Held, Memories};
     use crate::{Backend, Format, Share};
     use moonlet::ops::Kind;
     use moonlet_split::DeviceProgram;
@@ -224,9 +215,9 @@ mod tests {
     }
 
     impl Store for Memory<'_> {
-        fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
-            self.1.push(vec![f64::NAN; room.cells]);
-            let place = room.memory.map_or(String::new(), |m| format!(" in {m}"));
+        fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+            self.1.push(vec![f64::NAN; cells]);
+            let place = ty.memory.as_ref().map_or(String::new(), |m| format!(" in {m}"));
             self.log(format!("make #{}{place}", self.1.len() - 1));
             Ok(Buffer(self.1.len() as u32 - 1))
         }
@@ -252,8 +243,7 @@ mod tests {
         fn run(&mut self, c: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason> {
             // what a device could ask before the run
             let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
-            let said = c.shapes()?;
-            assert_eq!((said.inputs, said.results), (shapes(inputs), shapes(outputs)));
+            assert_eq!(c.shapes()?, [shapes(inputs), shapes(outputs)]);
             self.log(format!("run {} → {}", names(inputs), names(outputs)));
             let x: Vec<_> = inputs.iter().map(|x| self.cells(x)).collect();
             let y: Vec<_> = (0..outputs[0].cells()).map(|k| 1.0 + x.iter().map(|x| x[k % x.len()]).sum::<f64>()).collect();
@@ -272,8 +262,8 @@ mod tests {
     struct Clearing<'a>(Memory<'a>);
 
     impl Store for Clearing<'_> {
-        fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
-            self.0.make(room)
+        fn make(&mut self, cells: usize, ty: &Type) -> Result<Buffer, Reason> {
+            self.0.make(cells, ty)
         }
         fn free(&mut self, buffer: Buffer) {
             self.0.free(buffer);
@@ -385,7 +375,7 @@ mod tests {
     #[test_case("{a:2, d:2}" => "d has 2 cells, but the operands have 4 together"; "not even the first operand has room")]
     fn cells_that_are_not_those_of_the_operands(ty: &str) -> String {
         let p = program(&format!("{X}{W}  chip:e1: join x[a, b], w[c, a] b,c→d → y : {ty} f64 ^  after(chip:ld1, chip:ld2)"));
-        supports(&Diary::default(), &Compute::new(&p, &p.steps[2], 0).unwrap()).map_or_else(|e| e.to_string(), |()| "ok".to_string())
+        Stored::supports(&Diary::default(), &Compute::new(&p, &p.steps[2], 0).unwrap()).map_or_else(|e| e.to_string(), |()| "ok".to_string())
     }
 
     /// `b` is not next to `a` in `y`, so no steps of one size go through both.
@@ -445,7 +435,7 @@ mod tests {
     #[test]
     fn a_device_need_not_support_what_is_only_a_move() {
         let p = program(&format!("{V}  chip:e1: rename x[a] a→b → r : {{b:2}} f64 ^  after(chip:ld1)\n  chip:e2: silu x[a] → y : {{a:2}} f64 ^  after(chip:ld1)"));
-        let asked = |k: usize| supports(&Diary::default(), &Compute::new(&p, &p.steps[k], 0).unwrap());
+        let asked = |k: usize| Stored::supports(&Diary::default(), &Compute::new(&p, &p.steps[k], 0).unwrap());
         assert!(asked(1).is_ok());
         assert_eq!(asked(2).unwrap_err().to_string(), "nothing is supported");
     }
@@ -455,7 +445,7 @@ mod tests {
     fn an_instruction_that_reads_nothing() {
         let line = |size: &str| format!("  chip:e1: position axis=a → y : {{a:{size}/chip}} i32");
         let p = program(&line("3▹4"));
-        assert!(supports(&Diary { able: true, ..Diary::default() }, &Compute::new(&p, &p.steps[0], 1).unwrap()).is_ok());
+        assert!(Stored::supports(&Diary { able: true, ..Diary::default() }, &Compute::new(&p, &p.steps[0], 1).unwrap()).is_ok());
         assert_eq!(run(&Diary { strided: true, ..Diary::default() }, &line("3▹4")), ("make #0, run  → #0, write #0".to_string(), vec![1.0, 0.0]));
         assert_eq!(run(&Diary::default(), &line("1▹2")), ("make #0, write #0".to_string(), vec![0.0]));
     }
@@ -463,7 +453,7 @@ mod tests {
     #[test]
     fn one_instruction_alone() {
         let p = program(&format!("{V}  chip:e1: silu x[a] → y : {{a:2}} f64 ^  after(chip:ld1)"));
-        let made = once(&Diary::default(), &Compute::new(&p, &p.steps[1], 0).unwrap(), vec![Tensor::new(vec![2], vec![5.0, 7.0])]).unwrap();
+        let made = Stored::once(&Diary::default(), &Compute::new(&p, &p.steps[1], 0).unwrap(), vec![Tensor::new(vec![2], vec![5.0, 7.0])]).unwrap();
         assert_eq!(made, [Tensor::new(vec![2], vec![6.0, 8.0])]);
     }
 
@@ -502,7 +492,7 @@ mod tests {
     fn a_program_with_a_memory(names: &[&str]) -> Option<String> {
         let p = program(&format!("{IN}  chip:e1: rename s[a, b] a→c → y : {{c:2, b:3}} f64 ^ in l1  after(chip:cp1)"));
         let device = Diary { memories: names.iter().map(|n| Name::new(n).unwrap()).collect(), ..Diary::default() };
-        let refused = crate::unsupported(&p, 0, &device);
+        let refused = crate::Unsupported::of(&p, 0, &device);
         // the line that makes it, and the one that reads it
         assert!(refused.is_empty() || refused.len() == 2);
         refused.first().map(|r| r.reason.to_string())
@@ -515,7 +505,7 @@ mod tests {
         let x = Tensor::new(shape.to_vec(), (1..=shape.iter().product()).map(|n: usize| n as f64).collect());
         crate::npy::write(&dir.join("x.npy"), &x, &Format::f64()).unwrap();
         let p = program(lines);
-        let y = crate::prepare(&p, 1, device, &dir).unwrap().run(&mut Alone).unwrap().remove(0);
+        let y = crate::Ready::new(&p, 1, device, &dir).unwrap().run(&mut Alone).unwrap().remove(0);
         std::fs::remove_dir_all(&dir).unwrap();
         let log = device.log.take().join(", ");
         // without loading, and reading what is returned
@@ -636,6 +626,6 @@ mod tests {
     #[test_case(true => 0; "imitated")]
     #[test_case(false => 2; "refused")]
     fn a_backend_without_memory_of_its_own(imitates: bool) -> usize {
-        crate::unsupported(&program(&format!("{IN}  chip:cp2: copy s[a, b] → y : {{a:2, b:3}} f64 ^  after(chip:cp1)")), 0, &&Host(imitates)).len()
+        crate::Unsupported::of(&program(&format!("{IN}  chip:cp2: copy s[a, b] → y : {{a:2, b:3}} f64 ^  after(chip:cp1)")), 0, &&Host(imitates)).len()
     }
 }

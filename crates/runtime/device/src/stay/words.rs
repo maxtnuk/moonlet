@@ -9,7 +9,7 @@
 //! join     <address>                                                     to all others
 //!                                             ready
 //! run      <input> <size> <size> …            one line for each input with an upper bound
-//! a value for every block that pieces() names, in that order
+//! a value for every block that Needed::of names, in that order
 //!                                             a value for everything that it returns, then: done
 //! read     <input>
 //!                                             a value, or none

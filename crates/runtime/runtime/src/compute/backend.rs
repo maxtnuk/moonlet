@@ -1,8 +1,7 @@
 //! The interface for kinds of devices.
 
 use crate::pieces::{actual, block, cells, Block};
-use crate::store::{operand, whole};
-use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
+use crate::{standard_codec, standard_exchange, Codec, CodecError, Error, Exchange, PlaceError, Reason, Tensor, View};
 use moonlet::ops::Kind;
 use moonlet::{DType, Instr, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step, Values};
@@ -11,7 +10,7 @@ use std::ops::Range;
 
 /// A kind of device: executes compute instructions on the values of one device.
 ///
-/// The values are in the memory of the host. If they are to stay in a memory of the device, implement [`Device`] instead.
+/// The values are in the memory of the host. If they are to stay in a memory of the device, implement [`Device`](crate::Device) instead.
 ///
 /// The executor does `load`, `send` and `move` itself.
 ///
@@ -23,7 +22,7 @@ use std::ops::Range;
 ///   `softmax` or an index. [`Compute::fill_padding`] writes it.
 ///
 /// **Element types.** Every value is a [`Tensor`] of `f64`, whatever its element type is. The executor rounds each result once
-/// to the element type of its value ([`Format::round`]), so a backend computes as if there were only `f64`.
+/// to the element type of its value ([`Format::round`](crate::Format::round)), so a backend computes as if there were only `f64`.
 ///
 /// Later instructions rely on the padding. Nothing looks at it during a run, but [`check_rules`](crate::check_rules) finds a
 /// backend that does otherwise.
@@ -102,11 +101,6 @@ impl<B: Backend + ?Sized> Backend for &B {
     }
 }
 
-/// The format of the values of a type on this backend.
-pub(crate) fn format<'a>(backend: &'a dyn Device, ty: &'a Type) -> Result<Format<'a>, CodecError> {
-    Ok(Format::new(ty, backend.codec(&*ty.elem.dtype)?))
-}
-
 /// One compute instruction as one device sees it.
 pub struct Compute<'a> {
     pub id: InstrRef,
@@ -120,14 +114,6 @@ pub struct Compute<'a> {
     pub(crate) machine: &'a Machine,
     /// Its number within the program.
     pub(crate) device: usize,
-}
-
-/// The sizes that a device with memory of its own gets for one instruction, see [`Compute::shapes`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Shapes {
-    pub inputs: Vec<Vec<usize>>,
-    pub results: Vec<Vec<usize>>,
 }
 
 impl<'a> Compute<'a> {
@@ -162,16 +148,16 @@ impl<'a> Compute<'a> {
         Ok(actual(ty, &self.block(ty)?))
     }
 
-    /// How many cells [`Store::run`](crate::Store::run) gets along the axes of every operand, and of every result: only those that this
+    /// `[inputs, results]`: how many cells [`Store::run`](crate::Store::run) gets along the axes of every operand, and of every result, only those that this
     /// device reads or writes, without padding. The axes are in the order of the types.
     ///
     /// For a device that has to know before the run whether it can do this. There is nothing here about where the cells will be, or how far
     /// apart: that is known only in `run`. And in a loop over pieces, a round can have fewer cells than the first one, which is the only one
     /// that [`Device::supports`](crate::Device::supports) is asked about.
-    pub fn shapes(&self) -> Result<Shapes, Error> {
-        let inputs = self.inputs.iter().enumerate().map(|(k, v)| Ok(operand(self, k, &whole(self.machine, &v.ty)?)?.shape()));
+    pub fn shapes(&self) -> Result<[Vec<Vec<usize>>; 2], Error> {
+        let inputs = self.inputs.iter().enumerate().map(|(k, v)| Ok(self.operand(k, &View::local(self.machine, &v.ty)?)?.shape()));
         let results = [self.out].into_iter().chain(self.more.iter().copied()).map(|ty| Ok(self.actual(ty)?.iter().map(|r| r.len()).collect()));
-        Ok(Shapes { inputs: inputs.collect::<Result<_, Error>>()?, results: results.collect::<Result<_, Error>>()? })
+        Ok([inputs.collect::<Result<_, Error>>()?, results.collect::<Result<_, Error>>()?])
     }
 
     /// Writes into the padded cells of all results 0. Most kernels end with this, so it gives the
@@ -269,13 +255,13 @@ program
     }
 
     /// Chip 1 of 2. It cuts its piece out of a whole value, and padding does not count.
-    #[test_case("silu x[a, h/chip] → y : {a:3, h:4/chip} f64" => (vec![vec![3, 2]], vec![vec![3, 2]]); "a piece of a whole value")]
-    #[test_case("silu z[a, h/chip] → y : {a:3, h:5▹8/chip} f64" => (vec![vec![3, 1]], vec![vec![3, 1]]); "a piece with padding")]
-    #[test_case("sumsq z[a, h/chip] over=h → y : {a:3} f64 +chip" => (vec![vec![3, 1]], vec![vec![3]]); "a result without the axis")]
-    #[test_case("lookup x[a, h], i[n] axis=a → y : {n:7, h:4} f64 ^" => (vec![vec![3, 4], vec![7]], vec![vec![7, 4]]); "operands with other axes")]
-    #[test_case("position axis=h → y : {h:5▹8/chip} i32" => (vec![], vec![vec![1]]); "no operand")]
-    #[test_case("top_k x[a, h] over=h k=best:2 → y : {a:3, best:2} f64 ^, j : {a:3, best:2} i32 ^" => (vec![vec![3, 4]], vec![vec![3, 2], vec![3, 2]]); "several results")]
-    fn sizes_before_the_run(line: &str) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+    #[test_case("silu x[a, h/chip] → y : {a:3, h:4/chip} f64" => [vec![vec![3, 2]], vec![vec![3, 2]]]; "a piece of a whole value")]
+    #[test_case("silu z[a, h/chip] → y : {a:3, h:5▹8/chip} f64" => [vec![vec![3, 1]], vec![vec![3, 1]]]; "a piece with padding")]
+    #[test_case("sumsq z[a, h/chip] over=h → y : {a:3} f64 +chip" => [vec![vec![3, 1]], vec![vec![3]]]; "a result without the axis")]
+    #[test_case("lookup x[a, h], i[n] axis=a → y : {n:7, h:4} f64 ^" => [vec![vec![3, 4], vec![7]], vec![vec![7, 4]]]; "operands with other axes")]
+    #[test_case("position axis=h → y : {h:5▹8/chip} i32" => [vec![], vec![vec![1]]]; "no operand")]
+    #[test_case("top_k x[a, h] over=h k=best:2 → y : {a:3, best:2} f64 ^, j : {a:3, best:2} i32 ^" => [vec![vec![3, 4]], vec![vec![3, 2], vec![3, 2]]]; "several results")]
+    fn sizes_before_the_run(line: &str) -> [Vec<Vec<usize>>; 2] {
         let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\nop top_k x{{*, over}} → {{*, k}}, {{*, k}} i32 whole over, k ≤ over\n\nprogram
   chip:l1: load x ← ext → x : {{a:3, h:4}} f64 ^
   chip:l2: load z ← ext → z : {{a:3, h:5▹8/chip}} f64
@@ -283,8 +269,7 @@ program
   chip:e1: {line}  after(chip:l1, chip:l2, chip:l3)
 ");
         let p = DeviceProgram::parse("test", &text).unwrap();
-        let s = Compute::new(&p, p.steps.last().unwrap(), 1).unwrap().shapes().unwrap();
-        (s.inputs, s.results)
+        Compute::new(&p, p.steps.last().unwrap(), 1).unwrap().shapes().unwrap()
     }
 
     /// With a table of the values, a line is the same, also what is wrong with it.

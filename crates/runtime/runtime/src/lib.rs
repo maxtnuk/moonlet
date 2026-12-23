@@ -9,7 +9,7 @@
 //! - [`Codec`] is how the cells of an element type are stored. [`Kernels::add_codec`] adds one.
 //! - [`Transport`] is a way to communicate, at the level of whole values: `send` and `recv`, and what is made of them, such as
 //!   `gather` and `all_reduce`, for which a library can have something faster.
-//! - [`prepare`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
+//! - [`Ready::new`] checks everything that can be checked before a device starts, and [`Ready::run`] executes the program
 //!   line by line: it loads the device's own pieces, drops every value after its last use and returns the result.
 //! - [`Steps`] runs a program again and again, and keeps values such as a cache in the memory of the device in between.
 //! - [`Record`] keeps what a device receives, and [`Replay`] plays it back, so that the device can run alone.
@@ -34,12 +34,12 @@ mod pieces;
 mod store;
 mod tensor;
 
-pub use compute::{check_rules, random, Backend, Compute, Kernel, Kernels, OpTable, Outcome, Shapes, Tried};
+pub use compute::{check_rules, Backend, Compute, Kernel, Kernels, OpTable, Tried};
 pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
 pub use exchange::{standard_exchange, Call, Exchange, Meeting, Record, Replay, Transport};
-pub use execute::{last_uses, last_uses_inside, moved, prepare, unsupported, Carry, Ready, Steps, Watch};
-pub use pieces::{assemble, block, check_inputs, input, input_name, loads, pieces, row, whole_shape, Block, Inputs, Needed, Piece, RowsOnce};
-pub use store::{pad_cells, trim_cells, Along, Buffer, Device, Room, Share, Store, View};
+pub use execute::{last_uses, last_uses_inside, moved, Carry, Ready, Steps, Watch};
+pub use pieces::{assemble, block, input_name, loads, row, whole_shape, Block, Inputs, Needed, RowsOnce};
+pub use store::{Along, Buffer, Device, Share, Store, View};
 pub use tensor::{largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
 
 /// Runs the Rust example of the README.

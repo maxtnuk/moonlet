@@ -3,7 +3,7 @@
 #![allow(dead_code, reason = "not every test file uses everything")]
 
 use moonlet::{dtype::Precision, ops, Size, SystemFile};
-use moonlet_runtime::{assemble, npy, prepare, Device, Format, Reason, Tensor, Transport, Watch};
+use moonlet_runtime::{assemble, npy, Device, Format, Ready, Reason, Tensor, Transport, Watch};
 use moonlet_split::{DeviceProgram, RunPlan};
 use moonlet_tcp::{Host, Run, Tcp};
 use std::path::{Path, PathBuf};
@@ -257,7 +257,7 @@ pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Devi
 /// The same, and `watch` gives what looks at the lines of a device.
 pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Vec<Tensor>, Reason>> {
     on_threads(programs, |device, connect| {
-        let ready = prepare(&programs[device], device, backend, inputs)?;
+        let ready = Ready::new(&programs[device], device, backend, inputs)?;
         Ok(ready.watched(&mut wrap(device, connect()?), &mut watch(device))?)
     })
 }

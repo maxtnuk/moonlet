@@ -5,7 +5,7 @@ use crate::one::{stop_on_eof, Ended, STOP_ON_EOF};
 use crate::{read_folder, Error, OptionsError, Parts};
 use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
-use moonlet_runtime::{loads, pieces, Device, Format, Inputs, Piece, Steps, Tensor, Transport};
+use moonlet_runtime::{loads, Device, Format, Inputs, Needed, Steps, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Host, Key, Message, Run, Talk, Tcp, TcpError};
 use std::collections::BTreeMap;
@@ -16,11 +16,7 @@ use std::time::Duration;
 
 /// The bytes of the block of a value that a device gets or gives.
 pub(super) fn encoded(name: &str, ty: &Type, x: &Tensor, backend: &(impl Device + ?Sized)) -> Result<Message, Error> {
-    Ok(Message::Value { name: name.to_string(), bytes: format(ty, backend)?.encode(x)? })
-}
-
-pub(super) fn format<'a>(ty: &'a Type, backend: &'a (impl Device + ?Sized)) -> Result<Format<'a>, Error> {
-    Ok(Format::new(ty, backend.codec(&*ty.elem.dtype)?))
+    Ok(Message::Value { name: name.to_string(), bytes: Format::on(backend, ty)?.encode(x)? })
 }
 
 /// Is the device that the options name.
@@ -99,15 +95,16 @@ impl Served<'_> {
         Ok(talk.tell(&say(DONE, String::new()))?)
     }
 
-    fn inputs(&self, shapes: &str, talk: &mut Talk) -> Result<(Sizes, Vec<Piece>), Error> {
+    fn inputs(&self, shapes: &str, talk: &mut Talk) -> Result<(Sizes, Vec<(Needed, Tensor)>), Error> {
         let shapes = read_shapes(shapes)?;
         let missing = |input: &str| moonlet_runtime::Error::NotGiven { input: input.to_string() };
         let sizes = self.parts.sizes_of(|name| Ok(shapes.get(name).cloned().ok_or_else(|| missing(name))?))?;
-        let needed = pieces(self.program, self.device, &sizes)?.into_iter().filter(|n| self.first || !self.kept.contains(&n.input));
+        let needed = Needed::of(self.program, self.device, &sizes)?.into_iter().filter(|n| self.first || !self.kept.contains(&n.input));
         let given = needed.map(|n| match talk.hear(None)? {
             Message::Value { name, bytes } if name == n.input => {
                 let shape: Vec<_> = n.block.iter().map(|b| b.len()).collect();
-                Ok(Piece { cells: format(&n.ty, self.backend)?.decode(&bytes, &shape)?, input: n.input, block: n.block })
+                let x = Format::on(self.backend, &n.ty)?.decode(&bytes, &shape)?;
+                Ok((n, x))
             }
             _ => Err(TcpError::FromCaller { what: "not the input that comes next" }.into()),
         });

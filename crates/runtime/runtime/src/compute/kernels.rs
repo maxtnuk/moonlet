@@ -60,12 +60,10 @@ pub trait Kernel: Send + Sync {
     }
 }
 
-/// A closure as a [`Kernel`].
-struct Function<F>(F);
-
-impl<F: Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync> Kernel for Function<F> {
+/// A closure supports every line of the instruction.
+impl<F: Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync> Kernel for F {
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        self.0(c, inputs)
+        self(c, inputs)
     }
 }
 
@@ -95,7 +93,7 @@ impl Kernels {
     /// Like [`Kernels::add`], for a function that supports every line of the instruction. If it does not look at padding itself, it
     /// can end with [`Compute::fill_padding`].
     pub fn add_fn(&mut self, def: impl Into<Def>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
-        self.add(def, Function(run))
+        self.add(def, run)
     }
 
     /// Adds a collective instruction. One with the name of a standard one takes its place.

@@ -2,7 +2,7 @@
 
 use moonlet::{Op, OpDef};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{check_rules, random, Backend, Compute, Kernels, Outcome, Reason, Tensor};
+use moonlet_runtime::{check_rules, Backend, Compute, Kernels, Reason, Tensor};
 use test_case::test_case;
 
 /// What was tried: the axis, the number of devices, and whether the rules refused it.
@@ -14,11 +14,11 @@ fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String
         .map(|(k, ty)| {
             let ty: moonlet::Type = ty.parse().unwrap();
             let shape: Vec<usize> = ty.axes.iter().map(|a| if let moonlet::Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect();
-            let x = random(&shape, k as u64);
+            let x = Tensor::random(&shape, k as u64);
             (ty, x)
         })
         .collect();
-    Ok(check_rules(&op, &inputs, &backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, matches!(t.outcome, Outcome::Refused(_)))).collect())
+    Ok(check_rules(&op, &inputs, &backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, t.refused.is_some())).collect())
 }
 
 /// Every split that the rules allow must give the undivided result. `whole` are the axes that must not be split.
@@ -81,20 +81,19 @@ fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
 fn lookup() {
     let op: Op = "lookup table[z, row, hidden], ids[tok, q] axis=row".parse().unwrap();
     let ids = Tensor::new(vec![2, 3], vec![5.0, 0.0, 2.0, 2.0, 3.0, 1.0]);
-    let inputs = [("{z:2, row:6, hidden:4} f64".parse().unwrap(), random(&[2, 6, 4], 1)), ("{tok:2, q:3} i32".parse().unwrap(), ids)];
+    let inputs = [("{z:2, row:6, hidden:4} f64".parse().unwrap(), Tensor::random(&[2, 6, 4], 1)), ("{tok:2, q:3} i32".parse().unwrap(), ids)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
-    assert!(all.len() == 17 && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
+    assert!(all.len() == 17 && all.iter().all(|t| t.refused.is_none()), "{all:?}");
 }
 
 /// Only the axis of the numbers must be whole: a device has to know all that is written into its rows.
 #[test]
 fn update() {
     let op: Op = "update table[z, row, hidden], ids[tok], x[tok, z, hidden] axis=row".parse().unwrap();
-    let inputs = [("{z:2, row:6, hidden:4} f64", random(&[2, 6, 4], 1)), ("{tok:3} i32", Tensor::new(vec![3], vec![5.0, 0.0, 2.0])), ("{tok:3, z:2, hidden:4} f64", random(&[3, 2, 4], 2))];
+    let inputs = [("{z:2, row:6, hidden:4} f64", Tensor::random(&[2, 6, 4], 1)), ("{tok:3} i32", Tensor::new(vec![3], vec![5.0, 0.0, 2.0])), ("{tok:3, z:2, hidden:4} f64", Tensor::random(&[3, 2, 4], 2))];
     let all = check_rules(&op, &inputs.map(|(ty, x)| (ty.parse().unwrap(), x)), &Cpu).unwrap();
     assert!(all.iter().any(|t| t.axis.as_str() == "row"), "{all:?}");
-    all.iter().for_each(|t| assert_eq!(matches!(t.outcome, Outcome::Refused(_)), t.axis.as_str() == "tok", "{t:?}"));
-    assert!(all.iter().all(|t| matches!(t.outcome, Outcome::Same | Outcome::Refused(_))), "{all:?}");
+    all.iter().for_each(|t| assert_eq!(t.refused.is_some(), t.axis.as_str() == "tok", "{t:?}"));
 }
 
 #[test_case("causal_inf"; "with -∞")]
@@ -102,9 +101,9 @@ fn update() {
 fn causal(name: &str) {
     let op: Op = format!("{name} s[head, tok, t], pos[tok], n[t]").parse().unwrap();
     let count = |n: usize| Tensor::new(vec![n], (0..n).map(|k| k as f64).collect());
-    let inputs = [("{head:2, tok:5, t:5} f64", random(&[2, 5, 5], 1)), ("{tok:5} i32", count(5)), ("{t:5} i32", count(5))];
+    let inputs = [("{head:2, tok:5, t:5} f64", Tensor::random(&[2, 5, 5], 1)), ("{tok:5} i32", count(5)), ("{t:5} i32", count(5))];
     let all = check_rules(&op, &inputs.map(|(ty, x)| (ty.parse().unwrap(), x)), &Cpu).unwrap();
-    assert!(["head", "tok", "t"].iter().all(|a| all.iter().any(|t| t.axis.as_str() == *a)) && all.iter().all(|t| t.outcome == Outcome::Same), "{all:?}");
+    assert!(["head", "tok", "t"].iter().all(|a| all.iter().any(|t| t.axis.as_str() == *a)) && all.iter().all(|t| t.refused.is_none()), "{all:?}");
 }
 
 #[test]
@@ -203,10 +202,10 @@ fn a_backend_that_computes_with_padding_is_found() {
 fn padded_inputs() {
     let op: Op = "softmax x[t, h] over=t".parse().unwrap();
     let mut x = Tensor::full(vec![2, 4], 0.0);
-    x.put(&[0, 0], &random(&[2, 3], 1));
+    x.put(&[0, 0], &Tensor::random(&[2, 3], 1));
     let inputs = [("{t:2, h:3▹4} f64".parse().unwrap(), x)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
-    assert!(all.iter().all(|t| t.axis.as_str() == "t" && matches!(t.outcome, Outcome::Refused(_))), "{all:?}");
+    assert!(all.iter().all(|t| t.axis.as_str() == "t" && t.refused.is_some()), "{all:?}");
     let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();
     assert_eq!(e.to_string(), "on device 0 cell 3 of the result 0 is padding, which must be 0, but it is 0.5");
 }
@@ -249,7 +248,7 @@ program
 ";
     let files = moonlet_split::split(text).unwrap();
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-    let missing = |backend: &dyn Backend| moonlet_runtime::unsupported(&program, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+    let missing = |backend: &dyn Backend| moonlet_runtime::Unsupported::of(&program, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
     let all = missing(&Cpu);
     assert!(all.contains("chip:f1: flip") && all.contains("chip:h1: hop") && all.contains("not implemented; there are matmul, mul, add,"), "{all}");
 

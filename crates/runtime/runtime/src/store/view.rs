@@ -2,7 +2,8 @@
 
 use super::Buffer;
 use crate::Error;
-use moonlet::Name;
+use moonlet::{Name, Type};
+use moonlet_split::Machine;
 use std::ops::Range;
 
 /// Cells of a buffer. The cell (i, j, …) is at `start + i · axes[0].step + j · axes[1].step + …`, counted in cells.
@@ -23,6 +24,11 @@ pub struct Along {
 }
 
 impl View {
+    /// All that a device has of a value, in a buffer that does not exist yet.
+    pub(crate) fn local(machine: &Machine, ty: &Type) -> Result<View, Error> {
+        Ok(View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(machine.local_shape(ty)?)))
+    }
+
     /// All cells of a buffer in row-major order.
     pub fn whole(buffer: Buffer, axes: impl IntoIterator<Item = (Name, usize)>) -> View {
         let mut axes: Vec<Along> = axes.into_iter().map(|(name, size)| Along { name, size, step: 1 }).collect();

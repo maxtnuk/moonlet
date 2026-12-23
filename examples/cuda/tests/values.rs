@@ -5,7 +5,7 @@
 
 use cuda::Cuda;
 use moonlet::Op;
-use moonlet_runtime::{check_rules, npy, prepare, random, Call, Device, Format, Outcome, Reason, Tensor, Transport};
+use moonlet_runtime::{check_rules, npy, Call, Device, Format, Ready, Reason, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
 use test_case::test_case;
@@ -67,12 +67,12 @@ fn with(device: &dyn Device, name: &str, types: &[&str], lines: &str, own: &[(&s
     let p = program(types, lines);
     for (k, (n, ty)) in ["a", "b", "c", "d"].iter().zip(types).enumerate() {
         // numbers that every one of the types has
-        let x = random(&shape(ty), k as u64);
+        let x = Tensor::random(&shape(ty), k as u64);
         let x = Tensor::new(x.shape().to_vec(), x.data().iter().map(|v| (v * 64.0).round() / 32.0).collect());
         let x = own.iter().find(|(o, _)| o == n).map_or(x, |(_, x)| x.clone());
         npy::write(&dir.join(format!("{n}.npy")), &x, &Format::f64())?;
     }
-    Ok(prepare(&p, 0, device, &dir)?.run(&mut Nobody)?.pop().ok_or("no result")?)
+    Ok(Ready::new(&p, 0, device, &dir)?.run(&mut Nobody)?.pop().ok_or("no result")?)
 }
 
 /// The kernels compute in `f32` and round once. So a cell of `bf16` can be one last digit off, and where a sum cancels, a little of its parts.
@@ -178,7 +178,7 @@ fn to_the_last_bit(op: &str) {
     for (t, n) in [(3, 1040), (40, 48), (13, 169)] {
         for dtype in ["bf16", "f16", "f32"] {
             let ty = format!("{{t:{t}, n:{n}}} {dtype}");
-            let some = random(&[t, n], 5);
+            let some = Tensor::random(&[t, n], 5);
             let small = if dtype == "f16" { 2f64.powi(-24) } else { 2f64.powi(-130) };
             let odd = [f64::NAN, 0.0, -0.0, 1.0, -1.0, 2.5, -2.5, f64::INFINITY, f64::NEG_INFINITY, small, -small, 3.0, 4096.0];
             // every odd one next to every other one, and then ordinary numbers
@@ -816,9 +816,9 @@ fn every_split(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
     for dtype in ["bf16", "f32"] {
-        let input = |(k, ty): (usize, &&str)| (format!("{ty} {dtype}").parse().unwrap(), random(&shape(&format!("{ty} {dtype}")), k as u64));
+        let input = |(k, ty): (usize, &&str)| (format!("{ty} {dtype}").parse().unwrap(), Tensor::random(&shape(&format!("{ty} {dtype}")), k as u64));
         let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &device).unwrap();
-        assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+        assert!(tried.iter().any(|t| t.refused.is_none() && t.padded.is_some()), "{tried:?}");
     }
     assert_eq!(device.allocated(), 0, "memory is left");
 }
@@ -829,9 +829,9 @@ fn every_split_of_the_second_half_of_rmsnorm() {
     let Some(device) = device() else { return };
     let op: Op = "rmsnorm_apply a[tok, h], b[tok] over=h eps=1e-5".parse().unwrap();
     for dtype in ["bf16", "f32"] {
-        let x = [(format!("{{tok:4, h:6}} {dtype}").parse().unwrap(), random(&[4, 6], 1)), (format!("{{tok:4}} {dtype}").parse().unwrap(), whole_numbers(&[4], |k| k + 1))];
+        let x = [(format!("{{tok:4, h:6}} {dtype}").parse().unwrap(), Tensor::random(&[4, 6], 1)), (format!("{{tok:4}} {dtype}").parse().unwrap(), whole_numbers(&[4], |k| k + 1))];
         let tried = check_rules(&op, &x, &device).unwrap();
-        assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+        assert!(tried.iter().any(|t| t.refused.is_none() && t.padded.is_some()), "{tried:?}");
     }
 }
 
@@ -848,11 +848,11 @@ fn every_split_with_numbers(op: &str, types: &[&str]) {
         let input = |(k, ty): (usize, &&str)| {
             let whole = if update { k == 1 } else { k > 0 };
             let ty = format!("{ty} {}", if whole { "i32" } else { dtype });
-            let x = if whole { whole_numbers(&shape(&ty), |i| if update { 5 - 4 * i } else { i }) } else { random(&shape(&ty), k as u64) };
+            let x = if whole { whole_numbers(&shape(&ty), |i| if update { 5 - 4 * i } else { i }) } else { Tensor::random(&shape(&ty), k as u64) };
             (ty.parse().unwrap(), x)
         };
         let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &device).unwrap();
-        assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+        assert!(tried.iter().any(|t| t.refused.is_none() && t.padded.is_some()), "{tried:?}");
     }
     assert_eq!(device.allocated(), 0, "memory is left");
 }
@@ -866,7 +866,7 @@ fn positions_of_a_piece(axis: &str, want: &[&[usize]]) {
     let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 4\n\nprogram\n  chip:e1: position axis=tok → y : {{{axis}}} i32\n  return y\n");
     let p = DeviceProgram::parse("test", &text).unwrap();
     for (k, want) in want.iter().enumerate() {
-        let y = prepare(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().remove(0);
+        let y = Ready::new(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().remove(0);
         assert_eq!(y, whole_numbers(&[want.len()], |i| want[i]), "chip {k}");
     }
 }
@@ -899,7 +899,7 @@ fn a_memory_of_the_topology(limit: usize, size: &str, devices: usize, why: &str)
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     npy::write(&dir.join("a.npy"), &whole_numbers(&[1024, 1024], |k| k % 7), &Format::f64()).unwrap();
-    let made = prepare(&p, 0, &device, &dir).and_then(|r| r.run(&mut Nobody));
+    let made = Ready::new(&p, 0, &device, &dir).and_then(|r| r.run(&mut Nobody));
     let said = made.map_or_else(|e| e.to_string(), |_| String::new());
     assert!(said.contains(why) && said.is_empty() == why.is_empty(), "{said}");
     assert_eq!(device.allocated(), 0, "memory is left");
