@@ -97,6 +97,9 @@ impl Parts {
             return Err(Error::StartedAsDevice);
         }
         let inputs = self.inputs();
+        for name in first.keys() {
+            known(name, &inputs)?;
+        }
         for c in &carry {
             known(&c.input, &inputs)?;
             if self.returns.iter().all(|v| v.name.to_string() != c.result) {
@@ -106,11 +109,10 @@ impl Parts {
                 return Err(StepsError::NoFirst { input: c.input.clone(), result: c.result.clone() }.into());
             }
         }
-        for name in first.keys() {
-            known(name, &inputs)?;
-        }
         let stay: Vec<String> = first.keys().filter(|name| carry.iter().all(|c| c.input != **name)).cloned().collect();
         let starts: Vec<_> = self.devices.iter().map(start).collect();
+        // whether a backend can do something does not depend on the size, but it has to have one
+        let largest = self.with_sizes(&self.sizes_of(|name| Ok(inputs[name].axes.iter().map(|a| a.size.bound().or(a.size.cells()).unwrap_or(0)).collect()))?)?;
         for (device, (d, start)) in self.devices.iter().zip(&starts).enumerate() {
             let failed = |error: Error| Error::Device { device, error: Box::new(error) };
             Steps::check(&d.program, &carry, &stay).map_err(|e| failed(e.into()))?;
@@ -118,7 +120,7 @@ impl Parts {
                 Start::Built(_) => return Err(failed(StepsError::Built.into())),
                 Start::Program(_) => {}
                 Start::Myself(_) => {
-                    let lines = unsupported(&d.program, device, backend);
+                    let lines = unsupported(&largest.devices[device].program, device, backend);
                     if !lines.is_empty() {
                         return Err(failed(moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines }.into()));
                     }
