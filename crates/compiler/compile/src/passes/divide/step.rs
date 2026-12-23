@@ -70,7 +70,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
     let name = |a: &str| Name::new(a).ok_or(NoInstruction::Name);
     Ok(match c {
         Compute::Contract { left, right, over } => ("matmul", vec![left, right], vec![Attr::Axes(over.iter().filter_map(|a| Name::new(a)).collect())]),
-        Compute::Mul(a, b) => ("mul", vec![a, b], vec![]),
+        Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![a, b], vec![]),
         Compute::Add(a, b) => ("add", vec![a, b], vec![]),
         Compute::Lookup { table, axis, ids } => ("lookup", vec![table, ids], vec![axis_of(axis)]),
         Compute::Rename { until: Some(_), .. } | Compute::Rename { same: Some(_), .. } => return Err(NoInstruction::Condition),
@@ -105,11 +105,12 @@ mod tests {
 
     #[test_case("x *[h] w", "matmul", &["x", "w"]; "product")]
     #[test_case("x * w", "mul", &["x", "w"]; "product of cells")]
+    #[test_case("outer(w, u)", "mul", &["w", "u"]; "product of all cells")]
     #[test_case("x + w", "add", &["x", "w"]; "sum")]
     #[test_case("rename(x, h -> k)", "rename", &["x"]; "rename")]
     #[test_case("softmax(x, over=h)", "softmax", &["x"]; "a function")]
     fn instructions(text: &str, name: &str, reads: &[&str]) {
-        let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}):\n  return {text}\n"));
+        let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}, u : {{t}}):\n  return {text}\n"));
         let c = &f.functions[0].steps[0].compute;
         let (n, r, _) = instruction(c).unwrap();
         assert_eq!((n, &r[..]), (name, reads));

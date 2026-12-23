@@ -22,7 +22,7 @@ from .program import Program
 from .values import Frame
 
 MAX_WORK = 1_000_000
-OPERATIONS = frozenset(name for name, *_ in _native.operations())
+OPERATIONS = frozenset(name for name, *_ in _native.operations()) | {"outer"}
 """What is called by name in the text. No function can have such a name there."""
 
 

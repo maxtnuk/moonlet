@@ -212,6 +212,8 @@ impl<'a> Checker<'a> {
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
             if sign == '*' && !both.is_empty() {
                 p = p.help(format!("to multiply matrices, write *[{}]", both.join(", ")));
+            } else if sign == '*' {
+                p = p.help("to multiply each cell of one with each of the other, write outer(a, b). A matrix product, a *[axis] b, needs an axis that both have");
             }
             return Err(self.report(p, &sc.calls));
         }

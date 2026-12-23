@@ -31,7 +31,8 @@ impl<'a> Checker<'a> {
         if let Some(line) = ops::line(name.as_str()) {
             return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
         }
-        let operations: Vec<&str> = self.operations.keys().copied().collect();
+        let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer"]).collect();
+        operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
         if near(name.as_str(), all.iter().copied()).is_none() {
             let help = format!("the operations are {}. An op line defines another one", some(operations.into_iter()));
@@ -52,6 +53,27 @@ impl<'a> Checker<'a> {
         let made = self.results(name.pos, &def, &read, &attrs, sc)?;
         let ids = read.iter().map(|t| t.id).collect();
         self.make_all(w, name.as_str(), name.pos, made, ids, move |_, r| Compute::Op { def: def.clone(), inputs: r.to_vec(), attrs: attrs.clone() })
+    }
+
+    /// Whether a call is of the product of all cells, and not of something that the file calls so.
+    pub(super) fn is_outer(&self, name: &Ident) -> bool {
+        name.as_str() == "outer" && !self.functions.contains_key("outer") && !self.operations.contains_key("outer")
+    }
+
+    /// `outer(a, b)`: each cell of `a` with each of `b`. It has a name of its own, because `*` for this is mostly a forgotten axis.
+    pub(super) fn outer(&mut self, name: &Ident, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let ([a, b], []) = (args, named) else {
+            return Err(self.fail(sc, name.pos, "outer takes two values and nothing else. It is called as outer(a, b)"));
+        };
+        let (x, y) = (self.one(a, w)?, self.one(b, w)?);
+        let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
+        if !both.is_empty() {
+            let p = Problem::error(name.pos, format!("outer needs two values without a common axis, but both have {}", both.join(", ")));
+            return Err(self.report(p.help(format!("to multiply matching cells, write a * b; to sum over the axis too, a *[{}] b", both.join(", "))), &sc.calls));
+        }
+        let elem = self.computed(sc, name.pos, &[&x, &y])?;
+        self.make(w, "outer", name.pos, ([x.axes, y.axes].concat(), elem), vec![x.id, y.id], |_, r| Compute::Outer(r[0].clone(), r[1].clone()))
     }
 
     /// What the call says by name, in the order of the definition.

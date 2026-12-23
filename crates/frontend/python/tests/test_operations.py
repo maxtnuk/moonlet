@@ -11,12 +11,12 @@ from models import Mlp
 
 from moonlet import _native, ops
 from moonlet.dtypes import i32
-from moonlet.ops import dot, flatten, put, rename, rmsnorm, silu, softmax, sort, top_k, unflatten
+from moonlet.ops import dot, flatten, outer, put, rename, rmsnorm, silu, softmax, sort, top_k, unflatten
 
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"convert", "dot", "flatten", "unflatten", "rename", "take", "put"}
+GRAMMAR = {"convert", "dot", "outer", "flatten", "unflatten", "rename", "take", "put"}
 
 
 def test_same_names():
@@ -142,6 +142,14 @@ def test_the_usual_number():
     assert flat(text_of(normed_as_usual)) == flat(text_of(normed, eps=usual))
 
 
+def angles[tok, hidden](pos: {tok}, freq: {hidden}):
+    return outer(pos, freq)
+
+
+def test_outer():
+    assert "return outer(pos, freq)" in text_of(angles)
+
+
 def numbers[tok, hidden](x: {tok, hidden}, *, size: int):
     a = x * size**-0.5 - 1
     b = 2 * (a + x) * 0.5 / (x - a)
@@ -198,6 +206,9 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     a = x * p.gate
 #       ^^^^^^^^^^ * needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
 #       help: to multiply matrices, write dot(x, p.gate, over=hidden)
+    b = outer(x, p.gate)
+#       ^^^^^^^^^^^^^^^^ outer needs two values without a common axis, but both have hidden
+#       help: to multiply matching cells, write x * p.gate; to sum over an axis too, dot(x, p.gate, over=hidden)
     b = x @ p.gate
 #       ^^^^^^^^^^ a matrix product needs the axis to sum over
 #       help: write dot(x, p.gate, over=<axis>)
@@ -218,8 +229,14 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     return x
 
 
+def apart[tok, hidden](x: {tok}, w: {hidden}):
+    return x * w
+#          ^^^^^ * needs one side to have all axes of the other. Left is {tok}, right is {hidden}
+#          help: to multiply each cell of one with each of the other, write outer(x, w). A matrix product, dot(…, over=<axis>), needs an axis that both have
+
+
 # fmt: on
 
 
 def test_mistakes(mistakes):
-    mistakes({arguments: {}, formulas: {}})
+    mistakes({arguments: {}, formulas: {}, apart: {}})

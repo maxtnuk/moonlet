@@ -88,6 +88,8 @@ pub enum Compute {
     Contract { left: String, right: String, over: Vec<String> },
     Mul(String, String),
     Add(String, String),
+    /// The product of two values that have no axis in common.
+    Outer(String, String),
     /// A call of an instruction that has a definition ([`crate::ops`]). `attrs` are all of its attributes, in the order of
     /// [`OpDef::attributes`], also those that the call did not say.
     Op { def: Arc<OpDef>, inputs: Vec<String>, attrs: Vec<Attr> },
@@ -190,6 +192,7 @@ impl Display for Step {
             Compute::Contract { left, right, over } => write!(f, "{left} ·[{}] {right}", over.join(", "))?,
             Compute::Mul(a, b) => write!(f, "{a} ⊙ {b}")?,
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
+            Compute::Outer(a, b) => write!(f, "outer({a}, {b})")?,
             // those with a symbol of their own
             Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
                 ([a, b], [], _) if def.name() == "sub" => write!(f, "{a} - {b}")?,
