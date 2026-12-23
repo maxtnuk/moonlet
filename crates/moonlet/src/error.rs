@@ -239,6 +239,9 @@ pub enum UnrollError {
     Value { value: Box<ValueName> },
     #[error("without loops, the program would have more than {most} instructions")]
     TooLong { most: usize },
+    /// A loop whose rounds make pieces.
+    #[error("the rounds of {line} make pieces of a value, and no instruction could cut and join them if each round had lines of its own")]
+    Pieces { line: Box<InstrRef> },
     /// Only in a program that has violations.
     #[error("{line} does not have the lines of one round")]
     Body { line: Box<InstrRef> },

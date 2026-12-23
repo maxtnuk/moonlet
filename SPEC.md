@@ -249,7 +249,7 @@ pad x axis=tok ..4096→×8 value=0                           makes the second f
 Layers that do the same work can be written once:
 
 ```
-loop line  = id ": loop " name ":" rounds " carry " value "=" value (", " value "=" value)*
+loop line  = id ": loop " name ":" rounds [" carry " value "=" value (", " value "=" value)*]
              " → " result (", " result)* ["  after(" ref (", " ref)* ")"]
 rounds     = number                                            that many, counted from 0
            | number ".." number                                both ends included; the first is not 0
@@ -266,7 +266,9 @@ The leaf executes a loop line. Its body follows it, with every line indented by 
 ```
 
 - **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`.
-- **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. A loop has one yielded value and one result for each value that it carries, in the same order. It carries at least one.
+- **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. The first yielded values and results are those of what the loop carries, in the same order.
+- **Pieces.** The name of a loop can stand where a digit stands: `tok:256/i` is the i-th of the pieces of `tok`, `/(core·i)` the i-th piece of what each core holds, and `+i` a part of a sum over the rounds. Every device does all rounds, so the name of a loop cannot stand in `^`, `@` or `group`, and that a value is the same in every round is not marked.
+- **What a loop does not carry.** The other yielded values and results come after those. If the yielded value has `/i`, the result is the pieces of all rounds, joined in the order of the rounds. If it has `+i`, the result is their sum: they are added in the order of the rounds, and rounded to the element type after each one. A yielded value with neither is an error, because only that of the last round would remain.
 - **What the body sees.** Its own values, those that the loop carries, and all values around the loop. What the body makes is not seen outside; only results are.
 - **`after`** in the body names only lines of the same body. The loop line waits for everything that its body reads from outside, and lines outside wait for the loop.
 - **Order.** The canonical order of 1.2 applies to every body by itself. In the lines around it, a loop is one instruction of the leaf.
@@ -318,7 +320,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 | Rule | Content | Class |
 |---|---|---|
 | O1 | The axes in brackets, and their order, are those of the line that makes the value | T |
-| O2 | The splits in brackets are those of the line that makes the value. If the axis is whole there, a device may cut its own copy and read only a piece. An axis that is already split can be neither cut further nor read as whole | T |
+| O2 | The splits in brackets are those of the line that makes the value. If the axis is whole there, a device may cut its own copy and read only a piece. An axis that is already split can be neither cut further nor read as whole, except that loops may cut the piece of a device further: `/core` is read as `/(core·i)` | T |
 | O3 | A partial sum is read only by `all_reduce`, `switch_reduce` and `send` (see 6.4 and 6.11) | T |
 | O4 | A value with owners is read only by those owners | T |
 
@@ -493,16 +495,16 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 | Rule | Content |
 |---|---|
 | LP1 | The name of a loop is not a number, and differs from those of the levels, of the memories and of the loops around it. There is at least one round |
-| LP2 | `@l`, and what the body of a loop makes or the loop carries, appear only inside of that loop |
+| LP2 | `@l`, `/l`, `+l`, and what the body of a loop makes or the loop carries, appear only inside of that loop. The name of a loop is not in `^`, `@` or `group` |
+| LP3 | A result that the loop i does not carry has the type of the yielded value without `/i` and `+i`, and its memory; the yielded value has at least one of them. `/i` is the last digit of its axis. A loop whose name splits something begins at 0 |
 | LP4 | For each value that a loop carries, the first value, the yielded one and the result have the same axes, sizes, padding, splits, partial sums, element type and memory. The owners of the yielded value and the result are the same; the first value can be on more devices |
 | LP5 | Everything in a body has the owner of the result of the loop. There is no `send` and no `move` in it |
 | LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
-
-The number between LP2 and LP4 is kept for loops that go through the pieces of an axis.
+| LP7 | What the rounds of i take pieces of is the same value in all of them: a line does not cut with `/i` what the loop i carries, an input named with `@i`, or what is computed from these or from pieces, and the result of a `load` or `pad` that reads such a value is no piece `/i`. A line can read them whole, also together with pieces |
 
 **Refused because it is not known:** padding other than 0 that goes into a loop or out of one, because the axis may be summed there (PD4), and a value between two stages of a sum that a loop carries (AR4).
 
-**What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+**What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. A loop that goes through pieces cannot be written out so, and is refused. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
 
 ### 3.10 Memory (provisional)
 

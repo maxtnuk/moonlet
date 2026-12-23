@@ -1,0 +1,19 @@
+topology
+  level core device
+  level chip = core × 4  noc bw=64
+
+program
+  core:ld1: load x ← ext → x : {tok:256/core, h:512} f32
+  core:ld2: load W ← ext → W : {h:512, o:512} f32 ^
+  core:ld3: load c ← ext → c : {o:512} f32 ^
+  core:lp1: loop i:4 → product : {tok:256/core, o:512} f32  after(core:ld1, core:ld2, core:ld3)
+    core:lp2: loop j:8 → product.i : {tok:256/(core·i), o:512} f32
+      core:m1: matmul x[tok/(core·i), h/j], W[h/j, o] contract=h → product.j : {tok:256/(core·i), o:512} f32 +j
+      yield product.j
+    core:e1: mul product.i[tok/(core·i), o], c[o] → scaled.i : {tok:256/(core·i), o:512} f32  after(core:lp2)
+    core:lp3: loop j:2 carry a=scaled.i → twice.i : {tok:256/(core·i), o:512} f32  after(core:e1)
+      core:e2: silu a[tok/(core·i), o] → b : {tok:256/(core·i), o:512} f32
+      yield b
+    yield twice.i
+  noc:ag1: all_gather product group=core axis=tok order=[0 1 2 3] → y : {tok:256, o:512} f32 ^  after(core:lp1)
+  return y

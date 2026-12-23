@@ -343,7 +343,11 @@ fn instr<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, 
         " → ".context(Why::Arrow(op.mnemonic())).parse_next(i)?;
         let value = |i: &mut &'a str| value(known.dtypes(), i);
         let out = value(i)?;
-        let more = (1..op.results()).map(|_| preceded(text(", "), value).parse_next(i)).collect::<Res<_>>()?;
+        let mut more = (1..op.results()).map(|_| preceded(text(", "), value).parse_next(i)).collect::<Res<Vec<_>>>()?;
+        // what a loop puts together comes after what it carries, and only the body says how much that is
+        while matches!(op.kind(), Kind::Loop { .. }) && i.starts_with(", ") {
+            more.push(preceded(text(", "), value).parse_next(i)?);
+        }
         let after = after("  after(", terminated(list(", ", instr_ref), text(")"))).parse_next(i)?.unwrap_or_default();
         Ok(Instr { id, op, out, more, after, bodies: vec![] })
     }
@@ -384,6 +388,10 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
     match a.kind {
         AttrKind::Coords => return after(a.text, list(",", coord)).map(|at| Attr::Coords(at.unwrap_or_default())).parse_next(i),
         AttrKind::Hops => return hops(i).map(Attr::Hops),
+        AttrKind::Carry => {
+            let one = |i: &mut _| seq!(Carry { name: value_name, _: text("="), first: value_name }).parse_next(i);
+            return after(a.text, list(", ", one)).map(|all| Attr::Carry(all.unwrap_or_default())).parse_next(i);
+        }
         _ if a.key.is_empty() => text(a.text).void().parse_next(i)?,
         AttrKind::Decimal => a.text.context(Why::Decimal(a.text.trim_start())).void().parse_next(i)?,
         _ => field(a.text, winnow::combinator::empty).parse_next(i)?,
@@ -408,11 +416,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
         AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
         AttrKind::Rounds => rounds(i).map(Attr::Rounds),
-        AttrKind::Carry => {
-            let one = |i: &mut _| seq!(Carry { name: value_name, _: text("="), first: value_name }).parse_next(i);
-            list(", ", one).map(Attr::Carry).parse_next(i)
-        }
-        AttrKind::Coords | AttrKind::Hops => unreachable!("read above"),
+        AttrKind::Coords | AttrKind::Hops | AttrKind::Carry => unreachable!("read above"),
     }
 }
 
@@ -552,6 +556,9 @@ fn hops(i: &mut &str) -> Res<Vec<Hop>> {
 fn rounds(i: &mut &str) -> Res<Rounds> {
     let (name, _) = (name("the name of a loop"), text(":")).parse_next(i)?;
     let at = *i;
+    if i.starts_with("..") {
+        return not(at, Rule::F1, format!("the number of rounds of {name} must be a number; one that is known only when the program starts is not supported yet"));
+    }
     let n: usize = num(i)?;
     let Some(last) = after("..", num).parse_next(i)? else { return Ok(Rounds { name, first: 0, count: n }) };
     let count = usize::checked_sub(last, n).and_then(|d| d.checked_add(1));

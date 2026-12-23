@@ -244,6 +244,9 @@ impl Lines {
     /// All rounds of the loop `p`, whose body starts at line `first`.
     fn rounds_of(&mut self, p: &Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin, Placed)>) -> Result<(), UnrollError> {
         let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(line(p)) }) };
+        if crate::pieces::makes(&rounds.name, body) {
+            return Err(UnrollError::Pieces { line: Box::new(line(p)) });
+        }
         // to load a value under another name would read another input
         let loads = |p: &&Placed| matches!(p.instr.op.kind(), Kind::Load { .. });
         let own: HashSet<&ValueName> = body.lines.iter().filter(|p| !loads(p)).flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();

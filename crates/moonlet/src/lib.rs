@@ -64,6 +64,7 @@ pub mod memory;
 mod near;
 pub mod ops;
 pub mod parse;
+mod pieces;
 pub mod print;
 pub mod rule;
 pub mod sections;
