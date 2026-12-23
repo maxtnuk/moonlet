@@ -214,10 +214,10 @@ fn positive(i: &mut &str) -> Res<usize> {
 }
 
 /// A number that need not be whole. Other forms than the one that is printed can be read too.
-fn decimal(i: &mut &str) -> Res<Decimal> {
+fn decimal(key: &str, i: &mut &str) -> Res<Decimal> {
     let at = *i;
     let s: &str = take_while(1.., |c: char| !c.is_whitespace()).context(Why::Item("a number such as 1e-5")).parse_next(i)?;
-    s.parse().or_else(|e| refuse(at, Rule::F1, e))
+    Decimal::read(key, s).or_else(|e| refuse(at, Rule::F1, e))
 }
 
 /// The value of the field that starts with `key` (` axis=`).
@@ -426,7 +426,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Axes => list(",", axis_name).map(Attr::Axes).parse_next(i),
         AttrKind::NewAxis => (axis_name, text(":"), num).map(|(name, _, size)| Attr::NewAxis { name, size }).parse_next(i),
         AttrKind::Number => num.map(Attr::Number).parse_next(i),
-        AttrKind::Decimal => decimal.map(Attr::Decimal).parse_next(i),
+        AttrKind::Decimal => decimal(a.key, i).map(Attr::Decimal),
         AttrKind::Resize => {
             let bounded = preceded("..", (num, text("→×"), positive)).map(|(max, _, parts)| Attr::ResizeUpTo { max, parts });
             let known = (num, text("→"), num).map(|(from, _, to)| Attr::Resize { from, to });

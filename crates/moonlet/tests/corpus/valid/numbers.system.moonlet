@@ -1,0 +1,15 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4/chip} f64
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:4} f64
+  chip:ld3: load b ← ext → b : {tok:4, ffn:4} f64 ^
+  chip:e1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → a.p : {tok:4, ffn:4} f64 +chip  after(chip:ld1, chip:ld2)
+  chip:e2: scale a.p[tok, ffn] by=0.5 → s.p : {tok:4, ffn:4} f64 +chip  after(chip:e1)
+  chip:e3: offset b[tok, ffn] by=-1 → c : {tok:4, ffn:4} f64 ^  after(chip:ld3)
+  chip:e4: div s.p[tok, ffn], c[tok, ffn] → d.p : {tok:4, ffn:4} f64 +chip  after(chip:e2, chip:e3)
+  chip:e5: sub d.p[tok, ffn], a.p[tok, ffn] → y.p : {tok:4, ffn:4} f64 +chip  after(chip:e4, chip:e1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} f64 ^  after(chip:e5)
+  return y

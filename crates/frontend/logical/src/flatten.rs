@@ -10,6 +10,7 @@ mod axes;
 mod calls;
 mod declarations;
 mod functions;
+mod numbers;
 mod operations;
 mod regroup;
 mod values;
@@ -322,8 +323,8 @@ fn expressions(s: &StatementKind) -> Vec<&Expr> {
 /// The expressions directly in an expression.
 fn parts(e: &Expr) -> Vec<&Expr> {
     match &e.kind {
-        ExprKind::Path(_) => vec![],
-        ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Add(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
+        ExprKind::Path(_) | ExprKind::Number(_) => vec![],
+        ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Div(a, b) | ExprKind::Add(a, b) | ExprKind::Sub(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
         ExprKind::Call { args, .. } => args.iter().collect(),
         ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Entry { value, .. } => vec![value],
         ExprKind::Update { table, ids, value, .. } => vec![table, ids, value],

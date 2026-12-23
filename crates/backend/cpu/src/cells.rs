@@ -1,4 +1,4 @@
-//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `silu` and `rename`.
+//! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `silu` and `rename`.
 
 use crate::plan::{axes, reads, Plan};
 use crate::PlanError;
@@ -31,9 +31,30 @@ pub(crate) fn add(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[a, b, k]| y[k] = x[0][a] + x[1][b]);
 }
 
+pub(crate) fn sub(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[a, b, k]| y[k] = x[0][a] - x[1][b]);
+}
+
+pub(crate) fn div(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[a, b, k]| y[k] = x[0][a] / x[1][b]);
+}
+
 /// The loops over the cells of one operand.
 pub fn one(c: &Compute) -> Result<Plan<2>, PlanError> {
     Plan::new([reads(c, 0)?, axes(c, c.out)?], &[])
+}
+
+/// The loops of `scale` and `offset`, and the number on the line.
+pub(crate) fn by(c: &Compute) -> Result<(Plan<2>, f64), PlanError> {
+    Ok((one(c)?, c.op.decimal("by")?))
+}
+
+pub(crate) fn scale((p, by): &(Plan<2>, f64), x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i] * by);
+}
+
+pub(crate) fn offset((p, by): &(Plan<2>, f64), x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i] + by);
 }
 
 pub(crate) fn silu(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {

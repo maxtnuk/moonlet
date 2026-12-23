@@ -64,8 +64,11 @@ pub enum ParseReason {
 /// Why text is not a [`crate::Decimal`]. `text` is shortened if it is long.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum DecimalError {
-    #[error("expected a number that is at least 0, such as 1e-5 or 0.5, found '{text}'")]
+    #[error("expected a number such as 1e-5 or 0.5, found '{text}'")]
     Not { text: String },
+    /// For an attribute that cannot be negative. The text can also be no number at all.
+    #[error("expected a number that is at least 0, such as 1e-5 or 0.5, found '{text}'")]
+    Negative { text: String },
     #[error("number too small: {text} would be read as 0")]
     TooSmall { text: String },
     #[error("number too large: {text}")]

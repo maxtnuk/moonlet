@@ -1,7 +1,7 @@
 //! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
 //! what a compiler reads to place the computations on devices.
 
-use crate::ops::standard;
+use crate::ops::{signs, standard};
 use crate::print::head;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem;
@@ -117,7 +117,7 @@ impl Flat {
     /// The definitions that the text needs, because not every file can call them. Sorted by name.
     pub fn definitions(&self) -> Vec<&Arc<OpDef>> {
         let all = self.functions.iter().flat_map(|g| &g.steps).filter_map(|s| if let Compute::Op { def, .. } = &s.compute { Some((def.name(), def)) } else { None });
-        let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name)).collect();
+        let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name) && !signs().contains_key(name)).collect();
         all.into_values().collect()
     }
 
@@ -190,8 +190,12 @@ impl Display for Step {
             Compute::Contract { left, right, over } => write!(f, "{left} ·[{}] {right}", over.join(", "))?,
             Compute::Mul(a, b) => write!(f, "{a} ⊙ {b}")?,
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
-            // the one operation with a symbol of its own
+            // those with a symbol of their own
             Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
+                ([a, b], [], _) if def.name() == "sub" => write!(f, "{a} - {b}")?,
+                ([a, b], [], _) if def.name() == "div" => write!(f, "{a} / {b}")?,
+                ([x], [Attr::Decimal(by)], _) if def.name() == "scale" => write!(f, "{x} ⊙ {by}")?,
+                ([x], [Attr::Decimal(by)], _) if def.name() == "offset" => write!(f, "{x} + {by}")?,
                 ([x], [Attr::Axis(a)], _) if def.name() == "rotate_half" => write!(f, "{x}⟨π {a}⟩")?,
                 ([x], [Attr::Axis(a)], Some(("over", _))) => write!(f, "{} over {a} ({x})", def.name())?,
                 _ => {

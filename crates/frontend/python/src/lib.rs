@@ -266,7 +266,7 @@ mod _native {
         })
     }
 
-    /// How a number is written, or `None` if it is negative or not finite.
+    /// How a number is written, or `None` if it is not finite.
     #[pyfunction]
     fn decimal(n: f64) -> Option<String> {
         Decimal::new(n).map(|d| d.to_string())

@@ -41,13 +41,18 @@ class Operations(Part):
         options = [concat(k, "=", Mark(f.d.file, n, value(k, n))) for k, n in args.items()]
         return Expr(t, concat(name, "(", join(", ", [x.text, *options]), ")"))
 
-    def decimal(self, f: Frame, node: ast.AST, name: str, n: Any) -> str:
+    def number(self, n: Any) -> str | None:
+        """How a number is written, or `None` if it is not a finite one."""
         try:
-            text = _native.decimal(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
+            return _native.decimal(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
         except OverflowError:  # an int that no float can hold
-            text = None
-        if text is None:
-            self.wrong(f, node, f"{name} has to be a number that is at least 0, such as 1e-5, not {what(Setting(n))}")
+            return None
+
+    def decimal(self, f: Frame, node: ast.AST, name: str, n: Any) -> str:
+        text = self.number(n)
+        if text is None or name == "eps" and n < 0:
+            least = " that is at least 0" if name == "eps" else ""
+            self.wrong(f, node, f"{name} has to be a number{least}, such as 1e-5, not {what(Setting(n))}")
             raise Reported
         return text
 

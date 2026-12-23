@@ -2,7 +2,7 @@
 
 use super::{calls, expressions, walk, Callee, Checker, Res, Scope};
 use crate::problem::{some, Problem};
-use crate::syntax::{Elem, ExprKind, Function, Ident, Named, NamedValue, Pos, StatementKind, Type};
+use crate::syntax::{Elem, Expr, ExprKind, Function, Ident, Named, NamedValue, Pos, StatementKind, Type};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -60,6 +60,11 @@ impl<'a> Checker<'a> {
                     ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
+                    ExprKind::Call { args, .. } if self.numeric(e) => {
+                        if let [Expr { kind: ExprKind::Path(p), .. }] = &args[..] {
+                            p.iter().for_each(&mut add);
+                        }
+                    }
                     ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),
                     ExprKind::Repeat { layers, named, .. } => named.iter().filter_map(|n| n.axis()).chain([&layers.axis]).for_each(&mut add),
                     _ => {}

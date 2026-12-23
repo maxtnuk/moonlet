@@ -220,6 +220,12 @@ pub enum ExprKind {
     Mul(Box<Expr>, Box<Expr>),
     /// `a + b`
     Add(Box<Expr>, Box<Expr>),
+    /// `a - b`
+    Sub(Box<Expr>, Box<Expr>),
+    /// `a / b`
+    Div(Box<Expr>, Box<Expr>),
+    /// `0.5`: only next to one of the four signs above, and in `sqrt(…)`. `size(hd)` is a number too, and written as a call.
+    Number(Decimal),
     /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation ([`crate::ops`]).
     Call { function: Ident, args: Vec<Expr>, named: Vec<Named> },
     /// `unflatten(x, hidden -> head:4, hd)`: one axis becomes several, the first of which counts most.

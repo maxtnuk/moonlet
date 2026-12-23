@@ -100,7 +100,7 @@ fn very_many_layers_and_lines() {
 #[test]
 fn very_many_mistakes() {
     // many mistakes: only the first ones are kept
-    error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n  y = x -\n".repeat(50_000)), "there is no subtraction");
+    error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n  y = x -\n".repeat(50_000)), "a value to subtract");
     error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n".repeat(50_000)), "there is no value z");
 }
 

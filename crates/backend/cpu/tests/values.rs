@@ -106,6 +106,25 @@ fn mul_and_add() {
 }
 
 #[test]
+fn differences_and_quotients() {
+    let x = ("x", "{t:2, h:2} f64", &[1.0, 2.0, 3.0, 4.0][..]);
+    let w = ("w", "{h:2} f64", &[4.0, 0.0][..]);
+    assert_eq!(alone("sub x[t, h], w[h]", &[x, w], "{t:2, h:2} f64").unwrap(), [-3.0, 2.0, -1.0, 4.0]);
+    assert_eq!(alone("sub w[h], x[t, h]", &[w, x], "{h:2, t:2} f64").unwrap(), [3.0, 1.0, -2.0, -4.0]);
+    assert_eq!(alone("div w[h], x[t, h]", &[w, x], "{h:2, t:2} f64").unwrap(), [4.0, 4.0 / 3.0, 0.0, 0.0]);
+    // a division by 0 does not stop the run
+    assert_eq!(alone("div x[t, h], w[h]", &[x, w], "{t:2, h:2} f64").unwrap(), [0.25, f64::INFINITY, 0.75, f64::INFINITY]);
+}
+
+#[test_case("scale x[t] by=-0.5", "f64", &[1.0, -3.0], &[-0.5, 1.5]; "scale")]
+#[test_case("offset x[t] by=-0.5", "f64", &[1.0, -3.0], &[0.5, -3.5]; "offset")]
+#[test_case("scale x[t] by=3", "i32", &[3.0, -1.0], &[9.0, -3.0]; "whole numbers")]
+fn with_a_number(op: &str, elem: &str, x: &[f64], want: &[f64]) {
+    let ty = format!("{{t:2}} {elem}");
+    assert_eq!(alone(op, &[("x", &ty, x)], &ty).unwrap(), want);
+}
+
+#[test]
 fn silu() {
     // 1 / (1 + e⁻¹) = 0.7310585786300049, −2 / (1 + e²) = −0.2384058440442351
     let y = alone("silu x[t]", &[("x", "{t:4} f64", &[0.0, 1.0, -2.0, -1000.0])], "{t:4} f64").unwrap();
@@ -247,6 +266,10 @@ fn sumsq() {
 /// those of the undivided computation, and the others 0.
 #[test_case("add x.pd[t, h/chip], b[t]"; "add")] // would be b
 #[test_case("mul x.pd[t, h/chip], b[t]"; "mul")]
+#[test_case("sub x.pd[t, h/chip], b[t]"; "sub")]
+#[test_case("div x.pd[t, h/chip], b[t]"; "div")]
+#[test_case("scale x.pd[t, h/chip] by=3"; "scale")]
+#[test_case("offset x.pd[t, h/chip] by=3"; "offset")] // would be 3
 #[test_case("softmax x.pd[t, h/chip] over=t"; "softmax")] // would be 1/2
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]

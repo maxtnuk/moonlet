@@ -31,8 +31,6 @@ mlp(x p):
 
 net(x : {tok, hidden}, p : Mlp):
   y = 2 * x
-#     ^ expected a value, found '2 * x'
-#     help: a number cannot stand here, because there are no constants yet
   z : {tok hidden} = x
 #          ^ expected '}', found 'hidden} = x'
   if x:

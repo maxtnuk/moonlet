@@ -16,11 +16,26 @@ class Tensor:
     def __init__(self) -> None:
         not_run("a tensor")
 
-    def __add__(self, other: Tensor) -> Tensor:
+    def __add__(self, other: Tensor | float) -> Tensor:
         not_run("+")
 
-    def __mul__(self, other: Tensor) -> Tensor:
+    __radd__ = __add__
+
+    def __sub__(self, other: Tensor | float) -> Tensor:
+        not_run("-")
+
+    __rsub__ = __sub__
+
+    def __mul__(self, other: Tensor | float) -> Tensor:
         not_run("*")
+
+    __rmul__ = __mul__
+
+    def __truediv__(self, other: Tensor | float) -> Tensor:
+        not_run("/")
+
+    def __neg__(self) -> Tensor:
+        not_run("-")
 
 
 class Params:
