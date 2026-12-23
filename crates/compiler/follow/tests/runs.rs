@@ -65,13 +65,13 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (261, 94));
+    assert_eq!((RUNS.len(), matching(true).count()), (261, 95));
 }
 
 /// The system is the one of the run, or the one given.
 #[test_case("product/right", None => "matches"; "a product")]
 #[test_case("product/async and wait", None => "matches"; "waited for")]
-#[test_case("product/no start", None => "unclear: rank 0 1: the log does not say which piece of w this is"; "which piece")]
+#[test_case("product/no start", None => "matches"; "the piece of the system")]
 #[test_case("product/same piece", None => "different: rank 1: its piece of w begins at [0, 0], and at [2, 0] in the system"; "the wrong piece")]
 #[test_case("softmax/right", None => "matches"; "softmax")]
 #[test_case("gathers-without-order/b first, groups 1", None => "matches\nevery rank does nvswitch:ag2 before nvswitch:ag1, and the system has them in the other order; no value depends on it"; "another order")]
@@ -309,10 +309,10 @@ fn a_mistake_in_a_log() {
             one(format!("a sum in {line}"), exchanged(&log, k, "aten::mean(", "aten::sum("));
             one(format!("a root in {line}"), exchanged(&log, k, "aten::rsqrt(", "aten::sqrt("));
             if let Some(rest) = line.strip_prefix("input ") {
-                // a value that is not cut has only one piece
-                let cut = rest.split(" at ").nth(1).is_some_and(|at| at.contains(|c: char| c.is_ascii_digit() && c != '0'));
-                if cut {
-                    one(format!("no start in {line}"), log.iter().map(|l| l.split(" at ").next().unwrap()).zip(&log).map(|(cut, l)| if l == line { cut } else { l }.to_string()).collect());
+                // without a start it is the piece of the system, and with that of another rank it is not
+                if let Some((tensor, at)) = rest.split_once(" at ").filter(|(_, at)| at.contains(|c: char| c.is_ascii_digit() && c != '0')) {
+                    let zero: String = at.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>().replace("00", "0");
+                    one(format!("the first piece in {line}"), exchanged(&log, k, rest, &format!("{tensor} at {zero}")));
                 }
                 for other in log.iter().filter_map(|l| l.strip_prefix("input ")).filter(|o| *o != rest) {
                     let (a, b) = (rest.split_once(' ').unwrap(), other.split_once(' ').unwrap());

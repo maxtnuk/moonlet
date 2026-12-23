@@ -2,7 +2,7 @@
 
 use crate::compute::{Computer, elem, is_whole, joined, Known, Lost, Made, only_shapes, only_views, Step};
 use crate::count::{all_is_shown, counted, Sent};
-use crate::inputs::order;
+use crate::fit::{order, Said};
 use crate::ir::{Exchange, Moves, Program};
 use crate::linear::Reader;
 use crate::number::Compared;
@@ -202,36 +202,32 @@ impl<'a> Run<'a> {
     fn input(&mut self, r: usize, name: &str, t: &Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>>) -> Result<(), Error> {
         let p = self.program;
         self.ranks[r].given.insert(name.into());
-        let mut pieces = vec![];
+        let (mut pieces, mut sure) = (vec![], true);
         for (id, ty) in p.loads.get(name).into_iter().flatten() {
-            let own: Vec<&str> = ty.axes.iter().map(|a| a.name.as_str()).collect();
-            let given: Vec<&str> = axes.as_ref().map_or(own.clone(), |a| a.iter().map(|a| a.as_str()).collect());
-            let Some(order) = order(ty, axes.as_deref()) else {
-                self.say(true, r, "", format!("the input {name} has the axes {} in the system, and {} in the run", own.join(", "), given.join(", ")));
-                continue;
-            };
             let mut piece = p.piece(*id, ty, r)?;
+            let order = match order(ty, &piece.shape(), Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() }) {
+                Ok(order) => order,
+                Err(e) => {
+                    sure &= e.sure();
+                    self.say(e.sure(), r, "", format!("the input {name} {e}"));
+                    continue;
+                }
+            };
             piece.dims = order.iter().map(|k| piece.dims[*k].clone()).collect();
             let cells = p.start(ty, r)?;
             let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
-            if piece.shape() != t.shape {
-                self.say(true, r, "", format!("the input {name} has the shape {:?}, and {:?} in the system", t.shape, piece.shape()));
-            } else if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
+            if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
             } else if start.as_ref().is_some_and(|s| *s != want) {
                 self.say(true, r, "", format!("its piece of {name} begins at {:?}, and at {want:?} in the system", start.as_ref().expect("it was there")));
             } else {
-                // the shape of a piece does not say which one it is
-                if start.is_none() && !piece.fixed.is_empty() {
-                    self.say(false, r, "", format!("the log does not say which piece of {name} this is"));
-                }
                 pieces.push(piece);
             }
         }
         if !p.loads.contains_key(name) {
             self.say(true, r, "", format!("the run has an input {name}, which the system does not load"));
         }
-        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(true, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
+        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
         self.ranks[r].write(t, state, "");
         Ok(())
     }
@@ -762,7 +758,11 @@ program
     }
 
     fn said(rest: [String; 2]) -> String {
-        match follow(&moonlet::System::parse("f", SYSTEM).unwrap(), &logs(rest), &moonlet::ops::known()) {
+        told(SYSTEM, &logs(rest))
+    }
+
+    fn told(system: &str, logs: &[(String, String)]) -> String {
+        match follow(&moonlet::System::parse("f", system).unwrap(), logs, &moonlet::ops::known()) {
             Ok(Answer::Matches(notes)) => format!("matches{}", notes.join(" ")),
             Ok(Answer::Different(f)) => format!("different: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Ok(Answer::Unclear(f)) => format!("unclear: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
@@ -800,6 +800,15 @@ program
         assert_eq!(error(&two[..1]), "the system has 2 devices, and there are logs of 1 ranks");
         two[1] = two[0].clone();
         assert_eq!(error(&two), "there must be one log for each of the ranks 0 … 1, all from one run");
+    }
+
+    /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
+    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. axes=[\"h\", \"k\"] says it if they are in the order of the system"; "not said")]
+    #[test_case(" axes h,k" => "matches"; "in the order of the system")]
+    #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
+    fn a_square(axes: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32  after(chip:ld1)\n  return y\n";
+        told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
     }
 
     /// The system makes the result larger at the end, or smaller.

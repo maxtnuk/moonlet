@@ -7,6 +7,7 @@ use moonlet::verify::verify_system;
 use moonlet::System;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
 use moonlet_runtime::{input, npy, whole_shape, Tensor};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The end of the names of the logs: `rank0.log`.
@@ -24,14 +25,22 @@ pub fn run() -> Result<bool, Error> {
     let (logs, known) = (logs(Path::new(folder))?, moonlet::ops::known());
     let mut answer = follow(&system, &logs, &known);
     let whole = a.named.get("--inputs").map(Path::new);
+    let named = if answer.is_ok() { inputs(&system, &logs, &known).expect("they were followed") } else { vec![] };
     if let (Some(whole), Ok(before)) = (whole, &mut answer) {
-        let named = inputs(&system, &logs, &known).expect("they were followed");
         let wrong = named.iter().map(|i| cells(i, whole, Path::new(folder))).filter_map(Result::transpose).collect::<Result<Vec<_>, _>>()?;
         *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
     }
     let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
     let (first, says) = match answer {
-        Ok(Answer::Matches(notes)) => (if whole.is_some() { "matches" } else { "matches, if the inputs have the cells that the run says" }, notes.iter().map(|n| format!("note: {n}")).collect()),
+        Ok(Answer::Matches(notes)) => {
+            let taken = if whole.is_none() { taken(&named) } else { None };
+            let first = match (whole, &taken) {
+                (Some(_), _) => "matches",
+                (None, None) => "matches, if the inputs have the cells that the run says",
+                (None, Some(_)) => "matches, if the inputs have the cells that the system says",
+            };
+            (first, taken.iter().chain(&notes).map(|n| format!("note: {n}")).collect())
+        }
         Ok(Answer::Different(found)) => ("different", all(found)),
         Ok(Answer::Unclear(found)) => ("unclear", all(found)),
         Err(e) => ("unclear", vec![e.to_string()]),
@@ -39,6 +48,17 @@ pub fn run() -> Result<bool, Error> {
     println!("{first}");
     says.iter().for_each(|s| println!("  {s}"));
     Ok(first.starts_with("matches"))
+}
+
+/// So many inputs are named in the note.
+const NAMED: usize = 5;
+
+/// What is said if the log leaves open which cells some of the inputs have.
+fn taken(inputs: &[Input]) -> Option<String> {
+    let open: BTreeSet<&str> = inputs.iter().filter(|i| !i.said).map(|i| i.name.as_str()).collect();
+    let more = if open.len() > NAMED { format!(" and {} more", open.len() - NAMED) } else { String::new() };
+    let names = open.iter().take(NAMED).copied().collect::<Vec<_>>().join(", ");
+    (!open.is_empty()).then(|| format!("the run does not say which cells of {names}{more} each rank has, and they are taken for those of the system. --inputs compares them"))
 }
 
 /// An answer, with what was found about the cells of the inputs.

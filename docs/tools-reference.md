@@ -159,6 +159,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 - **Order.** Ranks that begin two exchanges in different orders are `different`, even if this run went well: with some libraries they wait for each other for ever. If all ranks have the same order and the system has another one, that is a note.
 - **`wait()`** is followed. A result that is used before it, and a tensor that is written before it, are `different`. If the program finds out in another way whether a collective is done, such as `is_completed()` or a future, the answer is `unclear`.
 
+- **Pieces of the inputs.** `log.input("W", w)` without `start` leaves open which piece this is. It is taken for the one that the system gives this device, and `matches` then has the condition `if the inputs have the cells that the system says`, with a note that names these inputs. Two ranks that both have the first piece are not seen without `--inputs`. Without `start` and `axes`, the axes are found by their sizes: `nn.Linear` keeps a weight as {out, in}, and the system can have {in, out}. If two axes have the same number of cells, both ways fit, and the answer is `unclear` until `axes` names them. A shape that does not fit is `different`.
 - **Cells of the inputs.** Whether an input had the right cells is not in a log, and `matches` says so. `Log(folder, cells=True)` writes them too, as `rank<k>.<input>.npy`, when `log.input` is called. With `--inputs`, the same folder as for `moonlet run`, they are compared with the files of the whole inputs. They must be equal, also in the last digit. One that differs makes the answer `different`, and one that was not written makes it `unclear`.
 
 `Log(folder)` in `moonlet.torch` writes `rank<k>.log`, a line for each thing that happens, and at once, so that a rank that hangs has a log too:
@@ -166,7 +167,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 | Line | Meaning |
 |---|---|
 | `moonlet log 1`, `torch <version>`, `rank 0 of 2` | the head |
-| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell; `axes tok,hidden` if it has them in another order than the system |
+| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell; without `at` it is not said which piece. `axes tok,hidden` if it has them in another order than the system |
 | `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
 | `aten::lift_fresh(self=%3:float32[]&3, value=0.5) -> %3 @ f.py:9` | `torch.tensor(0.5)`. The number is written if the tensor has one cell and is on the CPU, also if the program took it from another tensor with `item()` |
 | `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order |

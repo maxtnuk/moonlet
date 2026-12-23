@@ -26,10 +26,15 @@ fn answers(system: &str, logs: &str, code: i32, first: &str, says: &str) {
 
 /// The logs of the right run, with the cells of every rank from the whole inputs, of which one is changed.
 fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
+    with_logs(name, change, |log| log)
+}
+
+fn with_logs(name: &str, change: Option<(&str, usize)>, of: impl Fn(String) -> String) -> String {
     let to = folder(name);
     let (x, w) = (whole("x", &[8, 4]), whole("W", &[4, 16]));
     for rank in 0..2 {
-        std::fs::copy(example(&format!("examples/followed/right/rank{rank}.log")), to.join(format!("rank{rank}.log"))).unwrap();
+        let log = std::fs::read_to_string(example(&format!("examples/followed/right/rank{rank}.log"))).unwrap();
+        std::fs::write(to.join(format!("rank{rank}.log")), of(log)).unwrap();
         let mine = 2 * rank..2 * rank + 2;
         for (input, piece) in [("x", x.block(&[0..8, mine.clone()])), ("W", w.block(&[mine.clone(), 0..16]))] {
             let (mut piece, file) = (piece, format!("rank{rank}.{input}.npy"));
@@ -57,4 +62,20 @@ fn cells(name: &str, change: Option<(&str, usize)>, code: i32, first: &str) {
 fn cells_that_were_not_written() {
     let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &example("examples/followed/right"), "--inputs", &example("examples/matmul-2-chips.inputs")]);
     assert!(code == 1 && out.starts_with("unclear\n  rank 0: did not write the cells of x. Log(folder, cells=True) does that\n"), "{out}");
+}
+
+/// Nobody says which cells `W` has, so that is a condition of the answer until the cells are compared.
+#[test]
+fn a_piece_that_is_not_said() {
+    let unsaid = |log: String| log.lines().map(|l| if l.starts_with("input W ") { l.split(" at ").next().unwrap() } else { l }.to_string() + "\n").collect();
+    let inputs = example("examples/matmul-2-chips.inputs");
+    let right = with_logs("follow-unsaid", None, unsaid);
+    let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right]);
+    let taken = "matches, if the inputs have the cells that the system says\n  note: the run does not say which cells of W each rank has, and they are taken for those of the system. --inputs compares them\n";
+    assert_eq!((code, &out[..]), (0, taken));
+    let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &right, "--inputs", &inputs]);
+    assert_eq!((code, &out[..]), (0, "matches\n"));
+    let wrong = with_logs("follow-unsaid-wrong", Some(("rank1.W.npy", 19)), unsaid);
+    let (code, out, _) = moonlet(&["follow", &example(SYSTEM), &wrong, "--inputs", &inputs]);
+    assert!(code == 1 && out.starts_with("different\n  rank 1: 1 of 32 cells of W are not those of "), "{out}");
 }
