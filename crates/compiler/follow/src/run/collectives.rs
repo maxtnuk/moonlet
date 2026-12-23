@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost, Step};
+use crate::compute::{Known, Lost};
 use crate::log::{Arg, Call, Group, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -111,7 +111,7 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(Lost { sure: false, ..told(place) }));
         };
-        if moves == Moves::Gather && calls.iter().any(|c| matches!(of(c).step, Some(Step::Uneven(_)))) && self.gather_rows(calls, &places) {
+        if moves == Moves::Gather && self.gather_rows(calls, &places) {
             return;
         }
         let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
