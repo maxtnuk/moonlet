@@ -527,6 +527,34 @@ fn a_limit(limit: usize, why: &str) {
     assert_eq!(device.allocated(), 0, "memory is left");
 }
 
+/// The same program with a topology that gives this device a part of its memory. The smaller limit counts, and says what it is.
+#[test_case(1 << 30, "size=12MiB", 2, "dram has no room: a value needs 4194304 bytes, and 4194304 of the 6291456 that each of 2 devices has are taken. The topology says: memory dram of node  dram size=12MiB"; "a half that is too small")]
+#[test_case(1 << 30, "size=16MiB", 2, ""; "a half that is just enough")]
+#[test_case(1 << 30, "size=6MiB", 2, "dram has no room: a value needs 4194304 bytes, and 0 of the 3145728 that each of 2 devices has are taken. The topology says: memory dram of node  dram size=6MiB"; "too small for one value")]
+#[test_case(6 << 20, "size=16MiB", 1, FULL; "the limit of the device is smaller")]
+fn a_memory_of_the_topology(limit: usize, size: &str, devices: usize, why: &str) {
+    let Some(device) = device_with(limit) else { return };
+    let ty = "{t:1024, h:1024} f32 ^";
+    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × {devices}\nmemory dram of node  dram {size}\n\nprogram\n  chip:la: load a ← ext → a : {ty}\n  chip:e1: silu a[t, h] → z : {ty}  after(chip:la)\n  chip:e2: add z[t, h], a[t, h] → y : {ty}  after(chip:e1)\n  return y\n");
+    let p = DeviceProgram::parse("test", &text).unwrap();
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("topology-{limit}-{size}-{devices}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    npy::write(&dir.join("a.npy"), &whole_numbers(&[1024, 1024], |k| k % 7), &Format::f64()).unwrap();
+    let made = prepare(&p, 0, &device, &dir).and_then(|r| r.run(&mut Nobody));
+    let said = made.map_or_else(|e| e.to_string(), |_| String::new());
+    assert!(said.contains(why) && said.is_empty() == why.is_empty(), "{said}");
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// Sizes are rounded up for the next owner, but not if a value has room only without that: two times 300 cells are 2400 bytes.
+#[test]
+fn the_last_bytes_of_a_memory() {
+    let Some(device) = device_with(2400) else { return };
+    let (own, cpu) = both(&device, "last bytes", &["{t:300} f32"], "  chip:e1: silu a[t] → z : {t:300} f32 ^  after(chip:la)\n  chip:e2: add z[t], a[t] → y : {t:300} f32 ^  after(chip:e1)\n").unwrap();
+    same(&own, &cpu, 20);
+}
+
 /// Memory is used again: with the cells of others still in it, also behind the 7 cells of a line, where the kernel needs zeros.
 #[test]
 fn zeros_where_other_values_were() {

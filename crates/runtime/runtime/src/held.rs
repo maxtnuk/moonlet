@@ -1,7 +1,7 @@
 //! The values that a device has during a run.
 
 use crate::moves::{moves, operand, Move};
-use crate::store::{sum, Buffer, Device, Room, Store, View};
+use crate::store::{sum, Buffer, Device, Room, Share, Store, View};
 use crate::{Backend, Block, Compute, Error, Format, Reason, Tensor};
 use moonlet::{Name, Type, Value, ValueName};
 use moonlet_split::Machine;
@@ -14,10 +14,10 @@ pub(crate) enum Held<'a> {
 }
 
 impl<'a> Held<'a> {
-    pub fn new(device: &'a dyn Device) -> Result<Held<'a>, Reason> {
+    pub fn new(device: &'a dyn Device, shares: &[Share<'a>]) -> Result<Held<'a>, Reason> {
         Ok(match device.backend() {
             Some(b) => Held::Host(b, HashMap::new()),
-            None => Held::Device(Stored { store: device.open()?, views: HashMap::new(), aimed: HashMap::new() }),
+            None => Held::Device(Stored { store: device.open(shares)?, views: HashMap::new(), aimed: HashMap::new() }),
         })
     }
 
@@ -292,7 +292,7 @@ pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
 pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
     let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
     let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
-    let mut stored = Stored { store: device.open()?, views: HashMap::new(), aimed: HashMap::new() };
+    let mut stored = Stored { store: device.open(&[])?, views: HashMap::new(), aimed: HashMap::new() };
     for (v, x) in c.inputs.iter().zip(inputs) {
         let y = stored.make(&v.ty, c.machine)?;
         stored.store.write(&y, &x)?;
@@ -424,7 +424,7 @@ mod tests {
         fn supports(&self, _: &Compute) -> Result<(), Reason> {
             if self.able { Ok(()) } else { Err("nothing is supported".into()) }
         }
-        fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+        fn open<'a>(&'a self, _: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
             let memory = Memory(self, vec![]);
             Ok(if self.clears { Box::new(Clearing(memory)) } else { Box::new(memory) })
         }
@@ -441,7 +441,7 @@ mod tests {
     /// Returns what the device was asked after that, and the last value.
     fn run(device: &Diary, lines: &str) -> (String, Vec<f64>) {
         let p = program(lines);
-        let mut held = Held::new(device).unwrap();
+        let mut held = Held::new(device, &[]).unwrap();
         let last = &p.steps.last().unwrap().placed.instr.out.name;
         let mut log = vec![];
         for (k, step) in p.steps.iter().enumerate() {

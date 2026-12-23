@@ -2,7 +2,6 @@
 
 use crate::MachineError;
 use moonlet::{Coord, Digit, Hop, Name, Split, System, Type};
-use std::fmt;
 
 /// The levels of a system, all groups of a level being equally large.
 ///
@@ -79,6 +78,23 @@ impl Machine {
     /// Number of devices.
     pub fn devices(&self) -> usize {
         self.levels.iter().map(|l| l.1).product()
+    }
+
+    /// How many devices share a memory that is `of` this level. A name that is not among the levels is that of the outermost group, which holds all
+    /// devices and has no number.
+    pub fn sharing(&self, of: &Name) -> usize {
+        let inside = self.levels.iter().position(|l| l.0 == *of).map_or(0, |at| at + 1);
+        self.levels[inside..].iter().map(|l| l.1).product()
+    }
+
+    /// Whether a level has this name.
+    pub(crate) fn has(&self, level: &Name) -> bool {
+        self.levels.iter().any(|l| l.0 == *level)
+    }
+
+    /// The `split` lines of the system.
+    pub(crate) fn splits(&self) -> &[Split] {
+        &self.splits
     }
 
     /// The coordinates of a device, outermost level first.
@@ -214,18 +230,20 @@ impl Machine {
     }
 }
 
-/// The line `levels node × 2, chip × 4`, and the `split` lines of the system.
-impl fmt::Display for Machine {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        writeln!(f, "levels {}", self.levels())?;
-        self.splits.iter().try_for_each(|s| writeln!(f, "{s}"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    /// 2 nodes of 4 chips of 3 cores.
+    #[test_case("core" => 1; "the device has it alone")]
+    #[test_case("chip" => 3; "the devices of an inner group")]
+    #[test_case("node" => 12; "the devices of an outer group")]
+    #[test_case("pod" => 24; "all devices, under the name of the outermost group")]
+    fn devices_that_share(of: &str) -> usize {
+        let levels = [("node", 2), ("chip", 4), ("core", 3)].map(|(l, n)| (Name::new(l).unwrap(), n));
+        Machine::new(levels.to_vec(), vec![]).unwrap().sharing(&Name::new(of).unwrap())
+    }
 
     /// 12 cells over 2 chips and the 3 rounds of i: the first digit counts most.
     #[test_case("{a:12/(chip·i)}", 1 => (vec![2], 5); "pieces of what a device holds")]

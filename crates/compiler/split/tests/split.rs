@@ -5,6 +5,7 @@ use moonlet::ops::Instructions;
 use moonlet_split::{join, join_with, split, split_with, Files, Fingerprint};
 use test_case::test_case;
 
+const FOUR_CORES: &str = include_str!("../../../../examples/matmul-4-cores.system.moonlet");
 const TWO_CHIPS: &str = include_str!("../../../../examples/matmul-2-chips.system.moonlet");
 
 /// Node 0 computes a and b and sends b to node 1, which goes on. All chips reduce over their own node.
@@ -332,6 +333,8 @@ fn join_rejects_missing_or_swapped_communication() {
 #[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z\n  return z\n", "p1.prog:"; "return twice")]
 // several programs
 #[test_case(PREP_TRAIN, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1", "does not have the levels of system.moonlet"; "a program on other devices")]
+#[test_case(FOUR_CORES, "p0.prog", "size=16GiB", "size=8GiB", "p0.prog does not have the memories of system.moonlet"; "another size of a memory")]
+#[test_case(FOUR_CORES, "p0.prog", "memory scratch of core  scratchpad size=512KiB  from dram bw=32\n", "", "p0.prog does not have the memories of system.moonlet"; "a memory that is missing")]
 #[test_case(PREP_TRAIN, "run.plan", "chip:1 runs p0", "chip:1 runs p1", "this is a program for other devices"; "a chip runs the program of the cpu")]
 #[test_case(PREP_TRAIN, "run.plan", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 chip cpu:0 runs p1'"; "another kind of device")]
 #[test_case(PREP_TRAIN, "run.plan", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 cpu:0 runs p1'"; "no kind of device")]
@@ -373,6 +376,16 @@ fn join_rejects_other_results(file: &str, from: &str, to: &str, why: &str) {
     let mut files = split(RESULTS).unwrap();
     edit(&mut files, file, from, to);
     rejected(&files, why);
+}
+
+/// The devices get the lines of the topology, letter for letter, and nothing without them.
+#[test]
+fn memories_of_the_topology() {
+    let files = split(FOUR_CORES).unwrap();
+    let head = "levels core × 4\nmemory dram of chip  dram size=16GiB\nmemory scratch of core  scratchpad size=512KiB  from dram bw=32\n\nprogram\n";
+    assert!(files["p0.prog"].contains(head), "{}", files["p0.prog"]);
+    assert_eq!(join(&files).unwrap(), FOUR_CORES);
+    assert!(!split(TWO_CHIPS).unwrap()["p0.prog"].contains("memory"));
 }
 
 #[test_case("system.moonlet"; "the system")]

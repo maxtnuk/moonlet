@@ -2,7 +2,8 @@
 
 use crate::backend::format;
 use crate::held::{self, Held};
-use crate::{block, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
+use crate::{block, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Share, Tensor, Transport, Unsupported, Watch};
+use moonlet::memory::Piece;
 use moonlet::ops::Kind;
 use crate::rounds::{self, source, Around, Round, Uses};
 use moonlet::{Instr, InstrRef, Placed, Type, Value, ValueName};
@@ -80,6 +81,7 @@ fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usi
     let supported = || -> Result<(), Reason> {
         i.reads().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| around.values.get(v)).try_for_each(|v| reachable(v, backend))?;
         i.outs().try_for_each(|v| storable(v, backend))?;
+        i.outs().try_for_each(|v| fits(v, program, around.machine, backend))?;
         match i.op.kind() {
             Kind::Load { .. } => {
                 whole_shape(&i.out.ty)?;
@@ -117,6 +119,16 @@ fn reachable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
     let Some(memory) = v.ty.memory.as_ref().filter(|m| !known.contains(m)) else { return Ok(()) };
     let (value, memory) = (v.name.clone(), memory.clone());
     Err(if known.is_empty() { Error::Memory { value, memory } } else { Error::OtherMemory { value: value.into(), memory, known: known.into() } })
+}
+
+/// Whether a value alone has room in its memory. Whether all values together have is found when the program runs: only the device knows how many
+/// places it needs. A memory that is only imitated has room for everything.
+fn fits(v: &Value, program: &DeviceProgram, machine: &Machine, backend: &dyn Device) -> Result<(), Error> {
+    let shares = if backend.backend().is_some() { vec![] } else { Share::all(program) };
+    // a shape that is not known is the matter of others
+    let (Some(share), Ok(shape)) = (Share::find(&shares, v.ty.memory.as_ref()), machine.local_shape(&v.ty)) else { return Ok(()) };
+    let piece = Piece { axes: v.ty.axes.iter().zip(shape).map(|(a, n)| (&a.name, n as u64)).collect(), elem: &v.ty.elem };
+    share.room(0, piece.bytes())
 }
 
 /// Whether the backend knows the element type of a value, and that has a 0 if there are padded cells.
@@ -173,7 +185,7 @@ impl<'a> Ready<'a> {
 
     fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
         let last = last_uses(self.program);
-        let mut held = Held::new(self.backend).map_err(Error::Store)?;
+        let mut held = Held::new(self.backend, &Share::all(self.program)).map_err(Error::Store)?;
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
@@ -371,6 +383,7 @@ pub(crate) fn file_name(id: &InstrRef) -> String {
 mod tests {
     use super::*;
     use crate::Kernels;
+    use moonlet::Name;
     use test_case::test_case;
 
     const MOVE: &str = "topology
@@ -387,6 +400,63 @@ program train on chip[0..1, 0..1]
   pcie:mv1: move x from=prep → x : {tok:4} f64 ^  after(prep/cpu:ld1)
   return x
 ";
+
+    /// Can do everything, and says no word about what it gets.
+    struct Own;
+
+    impl Device for Own {
+        fn name(&self) -> &str {
+            "own"
+        }
+        fn supports(&self, _: &Compute) -> Result<(), Reason> {
+            Ok(())
+        }
+        fn memories(&self) -> &[Name] {
+            static ALL: std::sync::LazyLock<[Name; 1]> = std::sync::LazyLock::new(|| [Name::new("l1").unwrap()]);
+            &*ALL
+        }
+        fn open<'a>(&'a self, shares: &[Share<'a>]) -> Result<Box<dyn crate::Store + 'a>, Reason> {
+            Err(shares.iter().map(|s| format!("{} {}", s.memory.name, s.bytes())).collect::<Vec<_>>().join(", ").into())
+        }
+    }
+
+    const SHARED: &str = "moonlet device program (provisional)
+source fnv1a64:0000000000000000
+levels core × 2
+memory dram of chip  dram size=2KiB
+memory l1 of core  scratchpad size=1KiB  from dram
+
+program
+  core:ld1: load x ← ext → x : {a:512/core} f32
+  core:cp1: copy x[a/core] → s : {a:512/core} f32 in l1  after(core:ld1)
+  core:lp1: loop i:2 → y : {a:512/core} f32 in l1  after(core:cp1)
+    core:e1: silu s[a/(core·i)] → p : {a:512/(core·i)} f32 in l1
+    yield p
+";
+
+    /// Each core has 1024 bytes of both memories, as many as its piece of `x` needs.
+    #[test_case("", "" => ""; "all fit")]
+    #[test_case("size=2KiB", "size=1KiB" => "core:ld1: dram has no room: a value needs 1024 bytes, and 0 of the 512 that each of 2 devices has are taken"; "the part of a shared memory is too small")]
+    #[test_case("a:512/core} f32\n  core:cp1", "a:512/core} f64\n  core:cp1" => "core:ld1: dram has no room: a value needs 2048 bytes, and 0 of the 1024 that each of 2 devices has are taken"; "larger cells")]
+    #[test_case("f32 in l1  after(core:ld1)", "f64 in l1  after(core:ld1)" => "core:cp1: l1 has no room: a value needs 2048 bytes, and 0 of 1024 are taken"; "a memory with a name")]
+    #[test_case("a:512/(core·i)} f32", "a:512/(core·i), b:3} f32" => "core:e1: l1 has no room: a value needs 1536 bytes, and 0 of 1024 are taken"; "a line of a loop")]
+    fn values_that_have_no_room(old: &str, new: &str) -> String {
+        assert!(SHARED.contains(old));
+        let p = DeviceProgram::parse("t", &SHARED.replacen(old, new, 1)).unwrap();
+        // the memory of the host stands for all others, whatever their sizes are
+        let mut host = Kernels::new("test");
+        host.imitate_memories();
+        assert!(unsupported(&p, 0, &host).iter().all(|u| !u.to_string().contains("no room")));
+        unsupported(&p, 0, &Own).iter().map(|u| format!("{}: {}", u.line, u.reason.to_string().split(". The").next().unwrap())).collect::<Vec<_>>().join("; ")
+    }
+
+    #[test]
+    fn a_device_is_told_its_shares() {
+        let text = SHARED.lines().filter(|l| !l.contains("core:ld1: ")).take(7).map(|l| format!("{l}\n")).collect::<String>() + "  core:e1: position axis=a → y : {a:2} i32 ^\n  return y\n";
+        let p = DeviceProgram::parse("t", &text).unwrap();
+        let e = prepare(&p, 0, &Own, Path::new("")).unwrap().run(&mut Together::default()).unwrap_err();
+        assert!(e.to_string().ends_with("dram 1024, l1 1024"), "{e}");
+    }
 
     #[test]
     fn values_are_dropped_after_their_last_use() {
@@ -426,7 +496,7 @@ program train on chip[0..1, 0..1]
         // the only file with the value that it makes and the move
         let p = files.values().map(|t| DeviceProgram::parse("test", t).unwrap()).find(|p| p.steps.len() == 2).unwrap();
         let backend = Kernels::new("test");
-        let mut held = Held::new(&backend).unwrap();
+        let mut held = Held::new(&backend, &[]).unwrap();
         held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0]), &p.machine).unwrap();
         let mut net = Together::default();
         let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Path::new("") };

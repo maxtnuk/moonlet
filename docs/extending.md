@@ -263,7 +263,7 @@ Give the program to `moonlet run` with `--device-program <kind>=<file>` ([Runnin
 
 ### A backend with memory of its own
 
-A `Backend` gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../crates/runtime/runtime/src/store.rs) instead. It gives a `Store`, the memory for one run:
+A `Backend` gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../crates/runtime/runtime/src/store.rs) instead. Its `open` gives a `Store`, the memory for one run:
 
 | Function | What it does |
 |---|---|
@@ -305,6 +305,7 @@ Such a device computes in the types of its memory, so its last digits differ fro
 
 **Several memories.** A topology can give a device more than one ([SPEC 3.10](../SPEC.md#310-memory-provisional)). `Device::memories` says the names of those besides the default one, and a program with a value in another is refused before it starts. The names are chosen by whoever writes the topology, so a device should get them when it is made: `Single::with("scratch", 512 << 10)`. Then:
 
+- `open` gets a `Share` for every `memory` line of the topology: the line, and how many devices share this memory. `Share::bytes` is the size divided by that number, which is what this device may use. `Share::find(shares, None)` is the default memory. `share.room(used, more)` is an error with the name and the size of the memory if a value has no room. A device also keeps to what it really has, if that is less. Without `memory` lines there are no shares. A value that is larger than the share all by itself is refused before the start, without asking the device.
 - `make` is told the memory in `room.memory`. If it finds no place, the run stops with its error, and the other devices are told. The verifier has only added up the values (ME4), so this can happen to a program without violations.
 - The executor copies whenever a value goes into another memory, also in `pad` and `trim`. A part of a value in a memory with a name is copied too, so that the rest does not stay there longer than the verifier counted.
 - Whether an instruction may read a memory is for the device to say. `f32-memory` computes `matmul`, `mul` and `add` only in its second memory, if it has one. It refuses other programs before they start, and looks again at where the values are when it computes.

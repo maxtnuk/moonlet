@@ -1,6 +1,7 @@
 //! A device with an NVIDIA GPU, for `moonlet run --device-program chip=<this file>`.
 //!
-//! `CUDA_DEVICE_KERNELS` is the folder with `kernels.json`, and `CUDA_DEVICE_MIB` how much memory of the GPU the values may take.
+//! `CUDA_DEVICE_KERNELS` is the folder with `kernels.json`. The values take no more memory of the GPU than the
+//! topology gives this device. `CUDA_DEVICE_MIB` can make that less, and is the only limit if the topology has no `memory` lines.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -10,7 +10,7 @@ use moonlet::ops::Kind;
 use moonlet::{Name, Size, SystemFile};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
-use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
+use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Room, Share, Store, Tensor, View, Watch};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -47,7 +47,7 @@ impl Device for Strict {
     fn memories(&self) -> &[Name] {
         &self.memories
     }
-    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+    fn open<'a>(&'a self, _: &[Share<'a>]) -> Result<Box<dyn Store + 'a>, Reason> {
         Ok(Box::new(Memory(self, vec![], vec![])))
     }
 }
