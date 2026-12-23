@@ -124,11 +124,11 @@ pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
     all
 }
 
-/// Which values of the system have no numbers because of a sum, the largest along an axis, or a root of a negative one. That a tensor of the run is none of these cannot be said.
+/// Which values of the system have no numbers because of a sum, the largest cells along an axis, or a root of a negative one. That a tensor of the run is none of these cannot be said.
 pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
     let mut blind: Vec<bool> = vec![];
     for (e, p) in all.iter().zip(points) {
-        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "sum" | "amax") || e.reads.iter().any(|r| blind[*r])));
+        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "sum" | "amax" | "topk" | "top_k") || e.reads.iter().any(|r| blind[*r])));
     }
     blind
 }
@@ -489,6 +489,10 @@ program
     #[test_case("sum x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a factor before a sum")]
     #[test_case("scale x[t] by=2 → a : {t:6} f32\namax a[t] over=t → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %3:float32[]&3", "mul(self=%3, other=2) -> %9:float32[]&9"] => "unclear"; "a factor after the largest")]
     #[test_case("amax x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "amax(self=%3, dim=[0], keepdim=false) -> %9:float32[]&9"] => "unclear"; "a factor before the largest")]
+    #[test_case("amax x[t] over=t → y : {} f32", &["topk(self=%0, k=1, dim=0, largest=true, sorted=true) -> [%3:float32[1]&3, %4:int64[1]&4]", "select(self=%3, dim=0, index=0) -> %9:float32[]&3"] => "unclear"; "the first of the largest")]
+    #[test_case("topk x[t] over=t k=q:1 → a : {q:1} f32, i : {q:1} i32\nselect a[q] axis=q index=0 → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %9:float32[]&9"] => "unclear"; "the largest for the first of them")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32\ntopk a[t] over=t k=q:2 → y : {q:2} f32, i : {q:2} i32", &["topk(self=%0, k=2, dim=0, largest=true, sorted=true) -> [%3:float32[2]&3, %4:int64[2]&4]", "mul(self=%3, other=2) -> %9:float32[2]&9"] => "unclear"; "a factor after the two largest")]
+    #[test_case("topk x[t] over=t k=q:3 → a : {q:3} f32, i : {q:3} i32\nmul a[q], n[] → y : {q:3} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "topk(self=%3, k=3, dim=0, largest=true, sorted=true) -> [%9:float32[3]&9, %4:int64[3]&4]"] => "unclear"; "a factor before the three largest")]
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "unclear"; "a product and a sum at once")]
     #[test_case("matmul x[t], w[t] contract=t → y : {} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a product and then a sum")]
     #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "unclear"; "a number once for each cell")]

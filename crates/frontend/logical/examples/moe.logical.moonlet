@@ -2,8 +2,6 @@
 # weights would travel between devices. examples/moe in the repository compares this with two other ways.
 dim tok:8, hidden:4, ffn:16, expert:8
 
-op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
-
 params Mlp:
   gate, up : {hidden, ffn}
   down     : {ffn, hidden}
@@ -16,6 +14,6 @@ mlp(x, p):
   return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
 
 moe(x : {tok, hidden}, p : Moe):
-  v, i = top_k(x *[hidden] p.router, over=expert, k=best:2)
+  v, i = topk(x *[hidden] p.router, over=expert, k=best:2)
   y = mlp(x, p.experts[expert=i])
   return softmax(v, over=best) *[best] y

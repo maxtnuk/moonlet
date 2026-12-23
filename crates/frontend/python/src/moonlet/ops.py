@@ -37,7 +37,7 @@ __all__ = [
     "sqrt",
     "sum",
     "take",
-    "top_k",
+    "topk",
     "unflatten",
 ]
 
@@ -63,10 +63,10 @@ def op[**P](definition: str) -> Callable[[Callable[P, object]], Callable[P, Any]
     """Defines an operation that a device program computes, with the name and the inputs of the function below it.
 
         @op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
-        def top_k(x: Tensor, *, over: Axis, k: NewAxis): ...
+        def bottom_k(x: Tensor, *, over: Axis, k: NewAxis): ...
 
     `x` can have any axes besides `over`. There are two results, in which `k` takes the place of `over`; the second one
-    has whole numbers. No device may have only a piece of `over`. It is called as `v, i = top_k(x, over=expert, k=(best, 2))`.
+    has whole numbers. No device may have only a piece of `over`. It is called as `v, i = bottom_k(x, over=expert, k=(low, 2))`.
     """
     if not isinstance(definition, str):
         raise TypeError('op needs a definition: @op("x{*} -> {*}")')
@@ -162,9 +162,9 @@ def sort(x: Tensor, *, over: Any) -> Tensor:
     not_run("sort")
 
 
-def top_k(x: Tensor, *, over: Any, k: int, to: Any) -> tuple[Tensor, Tensor]:
+def topk(x: Tensor, *, over: Any, k: int, to: Any) -> tuple[Tensor, Tensor]:
     """The `k` largest along `over`, and where they were. The axis `to` with `k` entries takes the place of `over`."""
-    not_run("top_k")
+    not_run("topk")
 
 
 def convert(x: Tensor, *, to: DType) -> Tensor:
@@ -228,7 +228,7 @@ ALL: dict[Callable[..., Any], str] = {
         rmsnorm,
         rotate_half,
         sort,
-        top_k,
+        topk,
         convert,
         rename,
         unflatten,

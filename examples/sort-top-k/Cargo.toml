@@ -1,6 +1,6 @@
 [package]
 name = "sort-top-k"
-description = "Example: two instructions, sort and top_k, that Moonlet itself does not have"
+description = "Example: two instructions, sort and top_k, added from outside of Moonlet"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"

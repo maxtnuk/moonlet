@@ -67,6 +67,7 @@ fn cells_by_themselves(op: &str, inputs: &[&str]) {
 #[test_case("rotate_half x[tok, hidden, z] axis=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rotate_half")]
 #[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
 #[test_case("amax x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "amax")]
+#[test_case("topk x[tok, hidden, z] over=hidden k=best:2", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "topk")]
 #[test_case("sum x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sum")]
 #[test_case("sumsq x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sumsq")]
 #[test_case("cut x[tok, hidden, z] hidden→h:3 from=2", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "cut")]

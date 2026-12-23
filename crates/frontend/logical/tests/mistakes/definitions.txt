@@ -2,14 +2,14 @@
 
 dim tok:8, hidden:4, ffn:16
 
---- an operation without its line
+--- nearly the name of an operation
 net(x : {tok, hidden}):
   a, b = top_k(x, over=tok, k=best:2)
 #        ^ there is no function or operation top_k
-#        help: add the line: op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+#        help: did you mean topk?
   return a
 
---- another one without its line
+--- an operation without its line
 net(x : {tok, hidden}):
   return sort(x, over=tok)
 #        ^ there is no function or operation sort

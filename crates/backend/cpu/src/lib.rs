@@ -29,7 +29,7 @@ struct Readme;
 /// the same order.
 pub mod loops {
     pub use crate::cells::{contracted, one, renamed, three, two};
-    pub use crate::lines::{applied, extreme, halves, over, summed, Applied, Lines};
+    pub use crate::lines::{applied, best, extreme, halves, over, summed, Applied, Best, Lines};
     pub use crate::lookup::{rows, written, Lookup, Update};
     pub use crate::plan::{Loop, Plan};
     pub use crate::regroup::regrouped;
@@ -99,6 +99,7 @@ pub fn kernels() -> Kernels {
         all.add(def("rmsnorm"), Loops(lines::normed, lines::rmsnorm)),
         all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
         all.add(def("amax"), Loops(lines::extreme, lines::amax)),
+        all.add(def("topk"), Largest),
         all.add(def("sum"), Loops(lines::summed, lines::sum)),
         all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
@@ -155,6 +156,24 @@ impl Kernel for Same {
             return Loops(self.0, cells::copy).run(c, inputs);
         }
         Ok(vec![c.read(0, inputs)?.reshaped(shape)])
+    }
+}
+
+/// `topk`, which has two results of the same shape.
+struct Largest;
+
+impl Kernel for Largest {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        lines::best(c)?;
+        Ok(())
+    }
+
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        let (plan, x) = (lines::best(c)?, c.read(0, inputs)?);
+        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        let [mut y, mut at] = [Tensor::full(shape.clone(), 0.0), Tensor::full(shape, 0.0)];
+        lines::topk(&plan, x.data(), [y.data_mut(), at.data_mut()]);
+        Ok(vec![y, at])
     }
 }
 

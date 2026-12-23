@@ -67,7 +67,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `sum(x, over=t)` | The cells along `t` added up. Import it: Python has another `sum`. |
 | `amax(x, over=t)` | The largest cell along `t`. |
 | `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)`, `sin(x)`, `softmax(x, over=t)`, `rmsnorm(x, over=hidden)`, `rotate_half(x, axis=hd)`, `sort(x, over=t)` | As their names say. `rmsnorm` can also have `eps=1e-6`, a number or a setting; without it, `eps` is 1e-5. |
-| `v, i = top_k(x, over=expert, k=2, to=best)` | The two largest, and where they were. `best` is a new axis. |
+| `v, i = topk(x, over=expert, k=2, to=best)` | The two largest, and where they were, as whole numbers. Of equal cells, the first one comes first. `best` is a new axis. |
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
@@ -76,7 +76,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 
-`sort` and `top_k` are not standard in the IR, and neither is [an operation of your own](#operations-of-your-own). If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
+`sort` is not standard in the IR, and neither is [an operation of your own](#operations-of-your-own). If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
 
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
 

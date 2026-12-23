@@ -5,7 +5,7 @@
 use crate::bounds::{nums, span, Num};
 use crate::emit::{line, plain, product, Cases, Emit};
 use crate::Error;
-use moonlet_cpu::loops::{applied, extreme, halves, joined, one, over, rows, written, Lines, Loop, Lookup, Plan, Selected, Update};
+use moonlet_cpu::loops::{applied, best, extreme, halves, joined, one, over, rows, written, Best, Lines, Loop, Lookup, Plan, Selected, Update};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
@@ -141,6 +141,34 @@ impl<'a> Emit<'a> {
         self.lines_along(s, extreme, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("{y} = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| maximum(m, {a}));"));
         })
+    }
+
+    pub(crate) fn topk(&mut self, s: &Step) -> Result<(), Error> {
+        let (id, shape) = self.site(s)?;
+        let plans: Cases<Versions<Best>> = self.cases(|d| self.versions(|p, s| Ok(best(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+        let (_, cuts) = self.reads(s)?;
+        let call = self.function(s, "(Tensor, Tensor)", |e| {
+            e.bring(cuts)?;
+            e.line(1, "let a = in0.data();");
+            let (cells, shape) = (e.formulas.num(&product(&shape))?, e.formulas.list(&shape)?);
+            e.line(1, &format!("let (mut y, mut at) = (vec![0.0; {cells}], vec![0.0; {cells}]);"));
+            let others = e.write_loops(&plans, |p| &p.others.0)?;
+            let depth = e.open(1, &others);
+            // both axes are the same on all devices: neither is split or padded, or has only an upper bound
+            let one = &plans[0].1;
+            let from = e.distance(Num(one.iter().map(|p| p.line.step[0]).collect()))?;
+            let to = e.distance(Num(one.iter().map(|p| p.places.step[0]).collect()))?;
+            let at = |array, k: usize, i: &str, step: &Distance| cell_of(array, others.iter().map(|l| (l.variable.clone(), l.step[k].clone())).chain([(i.to_string(), step.clone())]));
+            e.line(depth, &format!("for (n, j) in largest({}, {}, |j| {}).into_iter().enumerate() {{", one[0].line.count, one[0].places.count, at("a", 0, "j", &from)));
+            e.line(depth + 1, &format!("{} = {};", at("y", 1, "n", &to), at("a", 0, "j", &from)));
+            e.line(depth + 1, &format!("{} = j as f64;", at("at", 1, "n", &to)));
+            e.line(depth, "}");
+            e.close(1, depth);
+            e.line(1, &format!("(Tensor::new(vec!{shape}, y), Tensor::new(vec!{shape}, at))"));
+            Ok(())
+        })?;
+        self.put_both(s, &call);
+        Ok(())
     }
 
     pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), Error> {

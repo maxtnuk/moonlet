@@ -52,6 +52,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `sum(x, over=t)` | The cells along `t` added up. `t` is gone from the result. |
 | `amax(x, over=t)` | The largest cell along `t`, which is gone from the result. If `t` is divided, its pieces are gathered first. |
+| `v, i = topk(x, over=t, k=best:2)` | The two largest along `t`, the largest first, and their numbers along `t`, as `i32`. Both have the new axis `best` in the place of `t`. Of equal cells, the one with the lower number comes first. |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
@@ -104,15 +105,15 @@ An `op` line defines an operation. It says which shapes go in and come out, and 
 
 ```text
 op gelu x{*} -> {*}
-op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+op bottom_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
 
-best(x : {tok:8, h:4}):
-  v, i = top_k(gelu(x), over=h, k=best:2)
+least(x : {tok:8, h:4}):
+  v, i = bottom_k(gelu(x), over=h, k=low:2)
   return v
 ```
 
 - It is the line of a system file ([SPEC 1.5](../../../SPEC.md#15-instructions-that-a-file-defines-provisional)), which `moonlet compile` writes there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
-- The call follows from the line: the values in order, then axes and numbers by name, `k=best:2` for a new axis, and a name on the left for each result.
+- The call follows from the line: the values in order, then axes and numbers by name, `k=low:2` for a new axis, and a name on the left for each result.
 - `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
 - `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for system files that are written by hand.
 - The line stands outside of functions, before or after them. Its name cannot be that of a function or of an instruction of the IR.

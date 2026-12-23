@@ -31,7 +31,7 @@ from moonlet.ops import (
     softmax,
     sort,
     sqrt,
-    top_k,
+    topk,
     unflatten,
 )
 
@@ -113,12 +113,12 @@ def test_sizes_that_do_not_fit(sizes, why):
 
 
 def best_of[tok, hidden, best](x: {tok, hidden}, k: int) -> {tok}:
-    v, i = top_k(x, over=hidden, k=k, to=best)
+    v, i = topk(x, over=hidden, k=k, to=best)
     return dot(v, softmax(v, over=best), over=best)
 
 
-def test_top_k():
-    assert "v, i = top_k(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads i"], k=2)
+def test_topk():
+    assert "v, i = topk(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads i"], k=2)
 
 
 def ordered[tok, hidden, best](x: {tok, hidden}, both: bool):
@@ -127,15 +127,14 @@ def ordered[tok, hidden, best](x: {tok, hidden}, both: bool):
 
 
 SORT = "op sort x{*, over} -> {*, over} whole over\n"
-TOP_K = "op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over\n"
 
 
-@pytest.mark.parametrize("both, lines", [(False, SORT), (True, SORT + TOP_K)])
-def test_op_lines(both, lines):
+@pytest.mark.parametrize("both", [False, True])
+def test_op_lines(both):
     # once, however often it is called, also in a function; and only for what this model calls
     t = text_of(ordered, {"tok": 8, "hidden": 4}, warnings=["nothing reads best_of_i"] if both else (), both=both)
-    assert t.startswith(f"dim tok:8, hidden:4\n\n{lines}\n")
-    assert t.count("op ") == lines.count("op ")
+    assert t.startswith(f"dim tok:8, hidden:4\n\n{SORT}\n")
+    assert t.count("op ") == 1
 
 
 def test_no_op_line_for_a_standard_operation():

@@ -48,7 +48,7 @@ What is understood, of the operations that PyTorch does:
 
 | In the system | In the run |
 |---|---|
-| `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `cos`, `sin`, `softmax`, `top_k`, `convert` | the same, also `addmm`, and views and `cat` in between |
+| `matmul`, `add`, `sub`, `mul`, `div`, `maximum`, `minimum`, `sqrt`, `silu`, `exp`, `cos`, `sin`, `softmax`, `topk`, `convert` | the same, also `addmm`, and views and `cat` in between |
 | `clamp_min`, `clamp_max` | `clamp` with one bound or both, `clamp_min`, `clamp_max`, and `relu` for `clamp_min` with `by=0` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum |
 | `amax` | `amax` and `max` along one dimension that the rank has whole |
@@ -65,7 +65,7 @@ What is understood, of the operations that PyTorch does:
 
 A wrong number is a mistake for sure only where nothing can change it any more: in a `softmax`, in an exchange, or in the result. Before a product nothing is said yet, because a factor can still come after it.
 
-So a tensor that is no value of the system is still followed. Every input gets a few random numbers, and both sides are computed with them. Where a `softmax`, a `silu` or the result reads other numbers than anywhere in the system, no other way to write the formula makes the run right, and it is `different`. Equal numbers prove nothing: `x @ (m ⊙ w).T` for `(x ⊙ w) @ m.T` is `unclear`. These numbers do not show which cells a mask hides, the order of cells, and angles that only differ in where they are used. Where the system has a `sum` or an `amax`, or takes the root of a number that is negative here, nothing is said for sure of what is computed with it.
+So a tensor that is no value of the system is still followed. Every input gets a few random numbers, and both sides are computed with them. Where a `softmax`, a `silu` or the result reads other numbers than anywhere in the system, no other way to write the formula makes the run right, and it is `different`. Equal numbers prove nothing: `x @ (m ⊙ w).T` for `(x ⊙ w) @ m.T` is `unclear`. These numbers do not show which cells a mask hides, the order of cells, and angles that only differ in where they are used. Where the system has a `sum`, an `amax` or a `topk`, or takes the root of a number that is negative here, nothing is said for sure of what is computed with it.
 
 Numbers that are made without an input are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. A table or a mask that the system does not have is `unclear`.
 

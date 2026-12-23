@@ -1,4 +1,4 @@
-//! Two instructions that Moonlet does not have: `sort` and `top_k`. No crate of Moonlet is changed for them.
+//! Two instructions that are not of Moonlet: `sort` and `top_k`. No crate of Moonlet is changed for them.
 //!
 //! - The **definitions** are the lines [`SORT`] and [`TOP_K`]. System files contain the same lines, so `moonlet check`,
 //!   `split`, `join` and `moonlet-cost` work without this crate.
@@ -9,6 +9,9 @@
 //! Names and meaning follow `sort` of StableHLO and `top_k` of its companion dialect CHLO. `sort` is ascending; `top_k` gives the largest values, largest first,
 //! and where they were, and of equal values the one with the lower index first. The definition says that the indices are `i32`, whatever
 //! the operand is.
+//!
+//! Moonlet has `topk` by now, which does the same but for NaN and −0. `top_k` stays here to show an instruction with several results and a
+//! new axis.
 
 use moonlet::{Op, OpDef};
 use moonlet_codegen::{Emitters, Site};
