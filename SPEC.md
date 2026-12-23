@@ -342,7 +342,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 
 ### 3.3 Compute instructions: input state → output state
 
-The input state is the split written in the brackets, i.e. after cutting. If one digit splits different axes in the two inputs, the pieces do not match and cannot be used together (OP1, LK1).
+The input state is the split written in the brackets, i.e. after cutting. An axis that both inputs have must have the same size and split in both, and no digit may split different axes in the two. Otherwise the pieces do not match and cannot be used together (OP1, LK1). For example, with 4 cells of `b` on 2 chips, `lookup T[v, b/chip], i[b] axis=v` would need the ids of 4 cells and the table for 2. An axis that `lookup` looks up is gone from the result, so ids that have an axis of this name need a `rename` before (LK1).
 
 **Three rules for axes.** Most instructions need nothing else. A rule says what happens to an axis that is split over devices:
 
@@ -385,7 +385,7 @@ The definition cannot say four things: PM3 and SL1; that `matmul`, `mul` and `ad
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
-| lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
+| lookup axis=a | a is an axis of the table and not of the ids; an axis that both have has the same size and split in both; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
 | pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m`, or `..n▹×k`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
