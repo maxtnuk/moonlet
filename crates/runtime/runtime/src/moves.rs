@@ -60,8 +60,12 @@ pub(crate) fn moves(c: &Compute, x: &View, y: &View) -> Result<Option<Move>, Err
             let Attr::Flatten { from, to } = c.op.attr("")? else { return Ok(None) };
             let (held, ty) = cut(c, 0, x)?;
             let several: Vec<&Name> = from.iter().collect();
+            let result = result(c, y)?;
             let y = apart(y, to, first(c, c.out, &[to])?, &several, first(c, &ty, &several)?, &held)?;
             let x = operand(c, 0, x)?;
+            if let Some(x) = joined(&x, &several, to) && let Ok(from) = x.over(&result.axes) && result.over(&x.axes).is_ok() {
+                return Ok(Some(Move { from, to: result }));
+            }
             let actual: Vec<_> = y.axes.iter().map(|a| 0..x.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size)).collect();
             (x, y.part(&actual))
         }
@@ -120,6 +124,22 @@ fn apart(view: &View, one: &Name, starts: usize, several: &[&Name], start: usize
     let mut view = view.clone();
     view.axes.splice(at..=at, parts);
     Ok(view)
+}
+
+/// `view` with the axis `one` in the place of `several`, if steps of one size go through all of them.
+fn joined(view: &View, several: &[&Name], one: &Name) -> Option<View> {
+    let (mut size, mut step) = (1, None);
+    for name in several.iter().rev() {
+        let a = view.axes.iter().find(|a| a.name == **name)?;
+        if a.size > 1 && *step.get_or_insert(a.step) * size != a.step {
+            return None;
+        }
+        size *= a.size;
+    }
+    let mut view = view.clone();
+    view.axes.retain(|a| !several.contains(&&a.name));
+    view.axes.push(Along { name: one.clone(), size, step: step.unwrap_or(1) });
+    Some(view)
 }
 
 /// The cells of a local piece with the shape `local` that `pad` copies to the start of its result; the rest is filled.

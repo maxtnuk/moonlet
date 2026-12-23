@@ -64,6 +64,15 @@ impl Store for Memory {
         true
     }
 
+    /// The loops below read all operands before they write.
+    fn over(&self, c: &Compute) -> Vec<usize> {
+        match c.op.mnemonic() {
+            "add" | "mul" => vec![0, 1],
+            "silu" | "softmax" => vec![0],
+            _ => vec![],
+        }
+    }
+
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
         let y = &y[0];
         // operand k, for loops over some axes: along those that it does not have, the same cell is used again

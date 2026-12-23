@@ -5,11 +5,14 @@
 mod common;
 
 use common::*;
+use moonlet::dtype::Elem;
 use moonlet::ops::Kind;
-use moonlet::SystemFile;
+use moonlet::{Size, SystemFile};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{npy, standard_codec, whole_shape, Along, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
+use moonlet_device::Parts;
+use moonlet_runtime::{npy, standard_codec, Along, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use test_case::test_case;
 
@@ -17,9 +20,18 @@ use test_case::test_case;
 struct Strict {
     /// Whether it takes cells that are not neighbours.
     strided: bool,
+    /// How many places it had to find.
+    made: AtomicUsize,
 }
 
-struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>);
+impl Strict {
+    fn new(strided: bool) -> Strict {
+        Strict { strided, made: AtomicUsize::new(0) }
+    }
+}
+
+/// The places, and what they are for.
+struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>, Vec<Elem>);
 
 impl Device for Strict {
     fn name(&self) -> &str {
@@ -30,7 +42,7 @@ impl Device for Strict {
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        Ok(Box::new(Memory(self, vec![])))
+        Ok(Box::new(Memory(self, vec![], vec![])))
     }
 }
 
@@ -51,7 +63,9 @@ impl Drop for Memory<'_> {
 
 impl Store for Memory<'_> {
     fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+        self.0.made.fetch_add(1, Ordering::Relaxed);
         self.1.push(Some(vec![f64::NAN; room.cells]));
+        self.2.push(room.ty.elem.clone());
         Ok(Buffer(self.1.len() as u32 - 1))
     }
     fn free(&mut self, b: Buffer) {
@@ -66,12 +80,18 @@ impl Store for Memory<'_> {
     fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
         Ok(Tensor::new(from.shape(), self.cells(from)))
     }
+    /// All that it can do: `run` below reads everything before it writes.
+    fn over(&self, c: &Compute) -> Vec<usize> {
+        (0..c.inputs.len()).collect()
+    }
     fn strided(&self, _: &Compute) -> bool {
         self.0.strided
     }
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
         assert!(self.0.strided || x.iter().chain(y).all(|v| v.is_dense()), "{}", c.op);
         let y = &y[0];
+        // a cell of another type has another size
+        assert_eq!(self.2[y.buffer.0 as usize], c.out.elem, "{}", c.op);
         // the cells of operand k for loops over some axes
         let over = |k: usize, axes: &[Along]| -> Result<Vec<f64>, Reason> { Ok(self.cells(&x[k].over(axes)?)) };
         let zip = |f: fn(f64, f64) -> f64| -> Result<Vec<f64>, Reason> { Ok(over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| f(*a, b)).collect()) };
@@ -156,8 +176,8 @@ fn systems() -> Vec<PathBuf> {
     all
 }
 
-/// Random inputs. Whole numbers are rows of a table.
-fn given(dir: &Path, text: &str) -> PathBuf {
+/// Random inputs. Whole numbers are rows of a table. An axis with an upper bound gets `n` entries, or as many as it can have.
+fn given(dir: &Path, text: &str, n: usize) -> PathBuf {
     let (folder, mut random) = (dir.join("inputs"), Random(1));
     for section in SystemFile::parse("test", text).unwrap().sections {
         for p in &section.program.instrs {
@@ -165,7 +185,12 @@ fn given(dir: &Path, text: &str) -> PathBuf {
             let format = Format::new(ty, standard_codec(&*ty.elem.dtype).unwrap());
             let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Whole;
             let mut cell = || if whole { (random.number().abs() * 4.0).floor() } else { random.number() };
-            let shape = whole_shape(ty).unwrap();
+            let size = |s: &Size| match s {
+                Size::Exact(n) => *n,
+                Size::UpTo(max) => n.min(*max),
+                _ => panic!("the inputs have no padding"),
+            };
+            let shape: Vec<usize> = ty.axes.iter().map(|a| size(&a.size)).collect();
             let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
             let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
             std::fs::create_dir_all(&folder).unwrap();
@@ -189,8 +214,11 @@ impl Watch for Keep<'_> {
 }
 
 /// Both devices run a system. The values of every line are the same bits, also in the padded cells, and so are the results.
-fn same(dir: &Path, text: &str, device: &Strict) -> Result<(), String> {
-    let (inputs, programs) = (given(dir, text), programs(text));
+fn same(dir: &Path, text: &str, device: &Strict, n: usize) -> Result<(), String> {
+    let inputs = given(dir, text, n);
+    let parts = Parts::read("test", &moonlet_split::split(text).unwrap()).unwrap();
+    let parts = parts.with_sizes(&parts.sizes(&inputs).unwrap()).unwrap();
+    let programs: Vec<_> = parts.devices.into_iter().map(|d| d.program).collect();
     let run = |device: &(dyn Device + Sync), made: &Mutex<Made>| run_watched(&programs, device, &inputs, |_, net| net, |d| Keep(d, made)).into_iter().collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string());
     let [a, b] = [(); 2].map(|_| Mutex::new(Made::new()));
     let (want, found) = (run(&Cpu, &a)?, run(device, &b)?);
@@ -213,7 +241,7 @@ fn a_device_with_memory_of_its_own(strided: bool) {
     let wrong = |(k, p): (usize, &PathBuf)| {
         let dir = dir.join(k.to_string());
         std::fs::create_dir(&dir).unwrap();
-        same(&dir, &std::fs::read_to_string(p).unwrap(), &Strict { strided }).err().map(|e| format!("{}: {e}", p.display()))
+        same(&dir, &std::fs::read_to_string(p).unwrap(), &Strict::new(strided), 5).err().map(|e| format!("{}: {e}", p.display()))
     };
     let wrong: Vec<_> = systems().iter().enumerate().filter_map(wrong).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
@@ -244,6 +272,14 @@ const ENTRY: &str = "f(x : {t:8, a:3, h:4}):
   return silu(y[a=2]) + y[a=0]
 ";
 
+/// An axis with an upper bound, that stays in the result.
+const BOUND: &str = "dim t: ..10, h:4
+
+f(x : {t, h}, y : {t, h}, w : {h, o:3}):
+  a = silu(silu(x) + y) *[h] w
+  return softmax(a, over=o) + a
+";
+
 /// A compiled model. With 3 chips, heads are padded.
 #[test_case(ATTENTION, 2, "wq.q, wk.k, wv.v, wo.o"; "heads")]
 #[test_case(ATTENTION, 2, "h"; "a sum over the chips")]
@@ -254,6 +290,33 @@ const ENTRY: &str = "f(x : {t:8, a:3, h:4}):
 #[test_case(ENTRY, 3, "h"; "one entry, with padding")]
 fn compiled(model: &str, chips: usize, axis: &str) {
     let dir = folder(&this_test());
+    same_on_both(&dir, &compile(&dir, model, chips, axis), 5);
+}
+
+/// The size is found when the run starts: 1 entry, which leaves most chips with nothing but padding, some that do not divide, and some that do.
+#[test_case(BOUND, "x.t, y.t"; "divided")]
+#[test_case(BOUND, "h"; "another axis is divided")]
+fn an_upper_bound(model: &str, axis: &str) {
+    let dir = folder(&this_test());
+    let text = compile(&dir, model, 4, axis);
+    assert!(text.contains("t:..10"), "{text}");
+    for n in [1, 6, 8, 10] {
+        let dir = dir.join(n.to_string());
+        std::fs::create_dir(&dir).unwrap();
+        same_on_both(&dir, &text, n);
+    }
+}
+
+/// A device that takes cells apart from each other, and one that does not.
+fn same_on_both(dir: &Path, text: &str, n: usize) {
+    for strided in [true, false] {
+        let dir = dir.join(strided.to_string());
+        std::fs::create_dir(&dir).unwrap();
+        same(&dir, text, &Strict::new(strided), n).unwrap_or_else(|e| panic!("{n}: {text}\n{e}"));
+    }
+}
+
+fn compile(dir: &Path, model: &str, chips: usize, axis: &str) -> String {
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("m.logical.moonlet", model);
     write("t.topo.moonlet", &format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\n"));
@@ -261,10 +324,39 @@ fn compiled(model: &str, chips: usize, axis: &str) {
     let out = dir.join("s.system.moonlet");
     let o = std::process::Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet")), "-o", s(&out)]).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    let text = std::fs::read_to_string(out).unwrap();
-    for strided in [true, false] {
-        let dir = dir.join(strided.to_string());
-        std::fs::create_dir(&dir).unwrap();
-        same(&dir, &text, &Strict { strided }).unwrap_or_else(|e| panic!("{text}\n{e}"));
+    std::fs::read_to_string(out).unwrap()
+}
+
+/// Which places are used again. `lines` are for one device that has x, and `places` are those that it needs.
+#[test_case("y ← silu x[t, h]; z ← silu y[t, h]", "z", 1; "nobody reads the operand later")]
+#[test_case("y ← mul x[t, h], x[t, h]", "y", 1; "both operands are the same value")]
+#[test_case("y ← silu x[t, h]; z ← silu y[t, h]; w ← mul z[t, h], y[t, h]", "w", 2; "a value that is read later")]
+#[test_case("y ← silu x[t, h]; z ← silu y[t, h]", "y", 2; "the returned value")]
+#[test_case("r:s,h ← rename x[t, h] t→s; y:s,h ← silu r[s, h]; z ← silu x[t, h]", "z", 2; "the same cells under another name that is read later")]
+#[test_case("r:s,h ← rename x[t, h] t→s; y:s,h ← silu r[s, h]", "x", 2; "the same cells under another name that is returned")]
+#[test_case("p:h ← select x[t, h] axis=t index=0; q:h ← silu p[h]; z ← add x[t, h], q[h]", "z", 2; "a part of a value that is read later")]
+#[test_case("p:h ← select x[t, h] axis=t index=1; q:h ← silu p[h]", "q", 1; "a part of a value that nobody reads later")]
+#[test_case("p:h ← select x[t, h] axis=t index=1; y ← add x[t, h], p[h]", "y", 2; "a part that the same line reads")]
+#[test_case("p:h ← select x[t, h] axis=t index=1; y:h,t ← add p[h], x[t, h]", "y", 2; "a part that the same line reads first")]
+#[test_case("y ← convert x[t, h] to=bf16", "y", 2; "another element type")]
+#[test_case("p:h ← select x[t, h] axis=t index=1; q:h ← silu p[h]; y:h,t ← add q[h], x[t, h]", "y", 3; "another shape, and another order of the axes")]
+fn places_that_are_used_again(lines: &str, returned: &str, places: usize) {
+    let mut text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3, h:4} f32 ^\n".to_string();
+    let mut makers = vec![("x".to_string(), "chip:ld1".to_string())];
+    for (k, line) in lines.split("; ").enumerate() {
+        let (out, op) = line.split_once(" ← ").unwrap();
+        let (name, axes) = out.split_once(':').unwrap_or((out, "t,h"));
+        let axes: Vec<_> = axes.split(',').map(|a| format!("{a}:{}", if a == "h" { 4 } else { 3 })).collect();
+        let elem = if op.contains("bf16") { "bf16" } else { "f32" };
+        let mut after: Vec<_> = makers.iter().filter(|(v, _)| op.contains(&format!("{v}["))).map(|(_, id)| id.clone()).collect();
+        after.dedup();
+        let id = format!("chip:e{k}");
+        text += &format!("  {id}: {} → {name} : {{{}}} {elem} ^  after({})\n", op.replace(" to=bf16", ""), axes.join(", "), after.join(", "));
+        makers.push((name.to_string(), id));
     }
+    text += &format!("  return {returned}\n");
+    let dir = folder(&this_test());
+    let device = Strict::new(false);
+    same(&dir, &text, &device, 5).unwrap_or_else(|e| panic!("{text}\n{e}"));
+    assert_eq!(device.made.load(Ordering::Relaxed), places, "{text}");
 }

@@ -205,11 +205,12 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 | `run` | executes one instruction from places to places |
 | `copy` | copies within the device. Without it, copies go through the host |
 | `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
+| `over` | the operands whose place the result can take. Without it, every result gets a new place |
 
 The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
 - **padding**: the views have only the actual cells, and the executor writes the 0s;
-- **instructions that only move cells**: `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` are copies;
+- **instructions that only move cells**: `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
 - **communication**: values that go to another device are read, sent, and written there.
 
 [`f32-memory`](../examples/f32-memory) is such a device. Its memory is a `Vec<f32>` for each value, so it runs on every computer. Here is its `add`; along an axis that an operand does not have, `over` uses the same cell again:
@@ -227,9 +228,11 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 }
 ```
 
+For `add`, `over` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape.
+
 Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has: `f32-memory` refuses a program with an `f64` before it starts. `check_rules` takes a `Device` too, and allows differences that fit the element type.
 
-Not yet possible: several memories in one device, results in the place of an input, and communication without the host.
+Not yet possible: several memories in one device, and communication without the host.
 
 ## A transport
 
