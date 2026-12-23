@@ -7,10 +7,10 @@ use moonlet::verify::{verify_system, Levels};
 use moonlet::ops::{Kind, Muls, Party};
 use moonlet::*;
 
-/// `elem_bytes` is the number of bytes per element. It is an argument, the same for all values: the element types in the IR are not used yet.
+/// Bytes are those of the element type that each value has in the text ([`DType::bytes`]).
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
-pub fn facts(s: &System, elem_bytes: u64) -> Result<Vec<Fact>, String> {
+pub fn facts(s: &System) -> Result<Vec<Fact>, String> {
     if let Some(f) = verify_system(s)?.violations.first() {
         return Err(format!("the verifier reports a violation: {f}"));
     }
@@ -22,7 +22,6 @@ pub fn facts(s: &System, elem_bytes: u64) -> Result<Vec<Fact>, String> {
         net: Net::new(&graph),
         made: s.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect(),
         shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
-        elem_bytes,
     };
     if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
         return Err("topologies whose groups differ in size are not supported".to_string());
@@ -49,14 +48,12 @@ struct Ctx<'a> {
     made: HashMap<&'a ValueName, &'a Type>,
     /// Per level, as the IR names it (the inner name of a level line): how its devices are joined.
     shapes: HashMap<Name, moonlet::topology::Shape>,
-    elem_bytes: u64,
 }
 
 impl Ctx<'_> {
     fn work(&self, i: &Instr) -> Result<Work, String> {
         let read = |o: &Operand| self.read(o);
-        let written = i.outs().map(|o| self.elements(&o.ty)).sum::<Result<u64, _>>()?;
-        let whole = |v: &ValueName| self.elements(self.made[v]);
+        let cells = |o: &Operand| if o.axes.is_empty() { self.elements(self.made[&o.value]) } else { read(o) };
         let (bytes_read, muls) = match i.op.kind() {
             Kind::Collective(c) => {
                 let inputs: Vec<&Type> = i.op.inputs().iter().map(|v| self.made[*v]).collect();
@@ -68,19 +65,20 @@ impl Ctx<'_> {
             Kind::Move { .. } => return Err("files with named programs are not supported".to_string()),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute(c) => {
-                let read: u64 = i.op.operands().iter().map(|o| if o.axes.is_empty() { whole(&o.value) } else { read(o) }).sum::<Result<_, _>>()?;
+                // a line can read values of different element types
+                let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, String>>()?;
                 let muls = match c.muls() {
                     Muls::Unknown => None,
                     Muls::None => Some(0),
-                    Muls::PerCellRead => Some(read),
-                    Muls::PerCellWritten => Some(written),
+                    Muls::PerCellRead => Some(each.iter().map(|(n, _)| n).sum()),
+                    Muls::PerCellWritten => Some(i.outs().map(|o| self.elements(&o.ty)).sum::<Result<_, _>>()?),
                     Muls::PerCombination => Some(self.combinations(i.op.operands())?),
                 };
-                (read, muls)
+                (each.iter().map(|(n, t)| t.elem.dtype.bytes(*n)).sum(), muls)
             }
         };
-        let bytes = |n: u64| n * self.elem_bytes;
-        Ok(Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read: bytes(bytes_read), bytes_written: bytes(written), muls }))
+        let bytes_written = i.outs().map(|o| self.bytes(&o.ty)).sum::<Result<_, _>>()?;
+        Ok(Work::Compute(ComputeFacts { kind: i.op.mnemonic(), bytes_read, bytes_written, muls }))
     }
 
     /// The shape of the level whose devices are a group, if a group is all of one level.
@@ -114,8 +112,8 @@ impl Ctx<'_> {
         let links = alike.into_iter().map(|(((kind, bw), sharing), count)| LinkUse { kind: kind.clone(), bw: *bw, sharing, count });
         Ok(Work::Comm(CommFacts {
             kind: i.op.mnemonic(),
-            bytes_in: inputs.iter().map(|t| self.elements(t)).sum::<Result<u64, _>>()? * self.elem_bytes,
-            bytes_out: self.elements(&i.out.ty)? * self.elem_bytes,
+            bytes_in: inputs.iter().map(|t| self.bytes(t)).sum::<Result<_, _>>()?,
+            bytes_out: self.bytes(&i.out.ty)?,
             group_size: size,
             groups: groups.len(),
             links: links.collect(),
@@ -138,6 +136,11 @@ impl Ctx<'_> {
 
     fn elements(&self, t: &Type) -> Result<u64, String> {
         t.axes.iter().try_fold(1, |a, x| Ok(a * self.local(x.size, &x.split)?))
+    }
+
+    /// What one device holds of a value. The verifier has seen that these are whole groups of the cells that share a scale (DT3).
+    fn bytes(&self, t: &Type) -> Result<u64, String> {
+        Ok(t.elem.dtype.bytes(self.elements(t)?))
     }
 
     /// For each axis of an operand: (name, number of cells this device reads).

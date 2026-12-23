@@ -6,37 +6,35 @@ use moonlet::System;
 use std::io::{ErrorKind, Write};
 
 const USAGE: &str = "usage:
-  moonlet-cost --elem-bytes <bytes per element> --constants <constants file> <system file> …
-  moonlet-cost --elem-bytes <bytes per element> --facts <system file> …        facts only, as JSON";
+  moonlet-cost --constants <constants file> <system file> …
+  moonlet-cost --facts <system file> …                       facts only, as JSON";
 
 fn read(p: &str) -> Result<String, String> {
     std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))
 }
 
 fn run() -> Result<String, String> {
-    let (mut elem_bytes, mut constants, mut only_facts, mut names) = (None, None, false, vec![]);
+    let (mut constants, mut only_facts, mut names) = (None, false, vec![]);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--elem-bytes" => elem_bytes = args.next().and_then(|x| x.parse::<u64>().ok()).filter(|n| *n > 0),
             "--constants" => constants = args.next(),
             "--facts" => only_facts = true,
             x if x.starts_with('-') => return Err(USAGE.to_string()),
             _ => names.push(a),
         }
     }
-    let elem_bytes = elem_bytes.ok_or(USAGE)?;
     if names.is_empty() {
         return Err(USAGE.to_string());
     }
     let mut files: Vec<(String, Vec<Fact>)> = vec![];
     for name in names {
         let s = System::parse(&name, &read(&name)?).map_err(|e| e.to_string())?;
-        let f = facts(&s, elem_bytes).map_err(|e| format!("{name}: {e}"))?;
+        let f = facts(&s).map_err(|e| format!("{name}: {e}"))?;
         files.push((name, f));
     }
     if only_facts {
-        return Ok(json::facts(elem_bytes, &files));
+        return Ok(json::facts(&files));
     }
     let path = constants.ok_or(USAGE)?;
     let basic = Basic { constants: Constants::parse(&read(&path)?).map_err(|e| format!("{path}: {e}"))? };

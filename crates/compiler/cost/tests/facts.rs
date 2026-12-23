@@ -2,7 +2,7 @@
 
 use moonlet_cost::models::{Basic, Constants, Ring};
 use moonlet_cost::*;
-use moonlet::System;
+use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
 
 const NODE_CHIP: &str = include_str!("ir/ffn-node-chip.system.moonlet");
@@ -10,23 +10,23 @@ const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.system.moonlet");
 /// Three stages within one level, on a topology with nvlink, nvswitch and pcie links.
 const G3: &str = include_str!("ir/g3.system.moonlet");
 
-fn try_facts(text: &str, elem_bytes: u64) -> Result<Vec<Fact>, String> {
-    facts(&System::parse("x", text).unwrap_or_else(|e| panic!("{e}")), elem_bytes)
+fn try_facts(text: &str) -> Result<Vec<Fact>, String> {
+    facts(&System::parse("x", text).unwrap_or_else(|e| panic!("{e}")))
 }
 
-fn work(text: &str, elem_bytes: u64, at: &str) -> Work {
-    try_facts(text, elem_bytes).unwrap().into_iter().find(|f| f.at == at).unwrap_or_else(|| panic!("no {at}")).work
+fn work(text: &str, at: &str) -> Work {
+    try_facts(text).unwrap().into_iter().find(|f| f.at == at).unwrap_or_else(|| panic!("no {at}")).work
 }
 
-fn comm(text: &str, elem_bytes: u64, at: &str) -> CommFacts {
-    match work(text, elem_bytes, at) {
+fn comm(text: &str, at: &str) -> CommFacts {
+    match work(text, at) {
         Work::Comm(c) => c,
         w => panic!("{w:?}"),
     }
 }
 
-fn compute(text: &str, elem_bytes: u64, at: &str) -> ComputeFacts {
-    match work(text, elem_bytes, at) {
+fn compute(text: &str, at: &str) -> ComputeFacts {
+    match work(text, at) {
         Work::Compute(c) => c,
         w => panic!("{w:?}"),
     }
@@ -51,28 +51,28 @@ fn near(a: Result<Seconds, String>, b: f64) {
 fn compute_by_hand() {
     // piece of x 8·4 = 32, piece of W 4·(16/4) = 16 → reads 48 cells. Output 8·4 = 32 cells. Multiplications: tok 8 · hidden 4 · ffn 4 = 128
     let want = ComputeFacts { kind: "matmul", bytes_read: 48 * 2, bytes_written: 32 * 2, muls: Some(128) };
-    assert_eq!(compute(NODE_CHIP, 2, "chip:m1"), want);
+    assert_eq!(compute(NODE_CHIP, "chip:m1"), want);
     let want = ComputeFacts { kind: "load", bytes_read: 0, bytes_written: 16 * 4, muls: Some(0) };
-    assert_eq!(compute(NODE_CHIP, 4, "chip:ld2"), want);
+    assert_eq!(compute(&NODE_CHIP.replace("bf16", "f32"), "chip:ld2"), want);
 }
 
 #[test]
 fn comm_by_hand() {
     // node 2 × chip 2. Across chips: 2 groups; each of the 4 devices goes out and in through its own switch → 8 directions, one group each
-    let ag1 = comm(NODE_CHIP, 2, "nvswitch:ag1");
+    let ag1 = comm(NODE_CHIP, "nvswitch:ag1");
     assert_eq!(ag1, CommFacts { kind: "all_gather", bytes_in: 64, bytes_out: 128, group_size: 2, groups: 2, links: vec![link("nvswitch", 900, 1, 8)], shape: Some(Shape::Switch) });
     // across nodes: both groups cross sw.node ↔ sw.pod (2 ib links, 4 directions)
-    let ag2 = comm(NODE_CHIP, 2, "ib:ag2");
+    let ag2 = comm(NODE_CHIP, "ib:ag2");
     assert_eq!((ag2.bytes_in, ag2.bytes_out, ag2.group_size, ag2.groups), (128, 256, 2, 2));
     assert_eq!(ag2.links, [link("ib", 50, 2, 4), link("nvswitch", 900, 1, 8)]);
 }
 
-/// With S bytes the three stages take S/450, S/64 and S/25 ns, 0.0578 S in total.
+/// With S bytes, the three stages take S/450, S/64 and S/25 ns, 0.0578 S in total.
 #[test]
 fn s44_example() {
-    let s = 64.0; // 4 · 16 cells × 1 byte
-    let (a, b, c) = (comm(G3, 1, "nvlink:ar1"), comm(G3, 1, "pcie:ar2"), comm(G3, 1, "ib:ar3"));
-    assert_eq!([&a, &b, &c].map(|f| (f.bytes_in, f.group_size, f.groups)), [(64, 2, 4); 3]);
+    let s = 512.0; // 4 · 16 cells × 8 bytes
+    let (a, b, c) = (comm(G3, "nvlink:ar1"), comm(G3, "pcie:ar2"), comm(G3, "ib:ar3"));
+    assert_eq!([&a, &b, &c].map(|f| (f.bytes_in, f.group_size, f.groups)), [(512, 2, 4); 3]);
     // number of links (twice as many directions): stage 1, 4 direct nvlinks; stage 2, 8 of chip — sw.node; stage 3, 8 of chip — nic and 2 between nics (two groups each)
     assert_eq!(a.links, [link("nvlink", 450, 1, 8)]);
     assert_eq!(b.links, [link("pcie", 64, 1, 16)]);
@@ -88,11 +88,11 @@ fn s44_example() {
 fn basic_is_s44_plus_latency() {
     let m = Basic { constants: Constants::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap() };
     // 1/2 · 256 bytes, two groups sharing 50 GB/s; latency is the larger of the two
-    near(m.comm(&comm(NODE_CHIP, 2, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
+    near(m.comm(&comm(NODE_CHIP, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
     // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
-    near(m.compute(&compute(NODE_CHIP, 2, "chip:m1")), 160e-9);
-    assert!(m.compute(&compute(NODE_CHIP, 2, "chip:ld1")).is_err());
-    assert!(m.comm(&comm(G3, 1, "nvlink:ar1")).unwrap_err().contains("latency.nvlink"));
+    near(m.compute(&compute(NODE_CHIP, "chip:m1")), 160e-9);
+    assert!(m.compute(&compute(NODE_CHIP, "chip:ld1")).is_err());
+    assert!(m.comm(&comm(G3, "nvlink:ar1")).unwrap_err().contains("latency.nvlink"));
 }
 
 const BIG: [&str; 3] = ["level chip device", "level node = chip × 8  nvswitch bw=900", "level pod = node × 2  ib bw=50"];
@@ -111,7 +111,7 @@ fn group_is_the_partial_digits() {
             "return y",
         ],
     );
-    let f = comm(&t, 1, "nvswitch:ar1");
+    let f = comm(&t, "nvswitch:ar1");
     assert_eq!((f.group_size, f.groups, f.links), (4, 2, vec![link("nvswitch", 900, 1, 16)]));
 }
 
@@ -128,10 +128,10 @@ fn padded_size() {
             "return y.t",
         ],
     );
-    assert_eq!(compute(&t, 1, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 32, bytes_written: 12, muls: Some(0) });
-    assert_eq!(compute(&t, 1, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 36, bytes_written: 32, muls: Some(0) });
-    let f = comm(&t, 1, "nvswitch:ag1");
-    assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12, 36, 3, 1));
+    assert_eq!(compute(&t, "chip:pd1"), ComputeFacts { kind: "pad", bytes_read: 32 * 8, bytes_written: 12 * 8, muls: Some(0) });
+    assert_eq!(compute(&t, "chip:tr1"), ComputeFacts { kind: "trim", bytes_read: 36 * 8, bytes_written: 32 * 8, muls: Some(0) });
+    let f = comm(&t, "nvswitch:ag1");
+    assert_eq!((f.bytes_in, f.bytes_out, f.group_size, f.groups), (12 * 8, 36 * 8, 3, 1));
 }
 
 /// Instructions run by owners only, and a one-way send: the 8 chips of node 0 send to the same chips of node 1.
@@ -148,9 +148,9 @@ fn owner_and_send() {
             "return y.to1",
         ],
     );
-    let f = comm(&t, 1, "nvswitch:ar1");
+    let f = comm(&t, "nvswitch:ar1");
     assert_eq!((f.group_size, f.groups, f.links), (8, 1, vec![link("nvswitch", 900, 1, 16)]));
-    let f = comm(&t, 1, "ib:sd1");
+    let f = comm(&t, "ib:sd1");
     assert_eq!((f.group_size, f.groups), (2, 8));
     // the eight share sw.node[0] → sw.pod → sw.node[1]; the 16 directions on the chip side are used by one each
     assert_eq!(f.links, [link("ib", 50, 8, 2), link("nvswitch", 900, 1, 16)]);
@@ -161,25 +161,25 @@ fn owner_and_send() {
 #[test]
 fn missing_bw_stays_missing() {
     let t = NODE_CHIP.replace("nvswitch bw=900", "nvswitch");
-    let f = comm(&t, 2, "nvswitch:ag1");
+    let f = comm(&t, "nvswitch:ag1");
     assert_eq!(f.links, [link("nvswitch", None, 1, 8)]);
     assert!(Ring.comm(&f).unwrap_err().contains("is unknown"));
-    let out = json::facts(2, &[("a".to_string(), try_facts(&t, 2).unwrap())]);
+    let out = json::facts(&[("a".to_string(), try_facts(&t).unwrap())]);
     assert!(out.contains(r#"{"kind": "nvswitch", "bw": null, "sharing": 1, "count": 8}"#), "{out}");
 }
 
 #[test]
 fn stops_with_a_reason() {
     let uneven = NODE_CHIP.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
-    assert!(try_facts(&uneven, 2).unwrap_err().contains("groups differ in size"));
-    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} f64 ^", "y : {tok:8, ffn:16/node} f64");
-    assert!(try_facts(&wrong, 2).unwrap_err().contains("violation"));
+    assert!(try_facts(&uneven).unwrap_err().contains("groups differ in size"));
+    let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} bf16 ^", "y : {tok:8, ffn:16/node} bf16");
+    assert!(try_facts(&wrong).unwrap_err().contains("violation"));
 }
 
 /// Two placements: same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
 #[test]
 fn compare_two_placements() {
-    let files: Vec<_> = [("node·chip", NODE_CHIP), ("chip·node", CHIP_NODE)].map(|(n, t)| (n.to_string(), try_facts(t, 2).unwrap())).into();
+    let files: Vec<_> = [("node·chip", NODE_CHIP), ("chip·node", CHIP_NODE)].map(|(n, t)| (n.to_string(), try_facts(t).unwrap())).into();
     let out = table::compare(&files, &[("ring", &Ring)]);
     // (1) ag1 64 B ÷ 900 · ag2 128 B × 2 ÷ 50  (2) ag1 64 B × 2 ÷ 50 · ag2 128 B ÷ 900
     assert!(out.contains("| nvswitch | all_gather | 1 | 1 | 7.111e-11 | 1.422e-10 |"), "{out}");
@@ -214,7 +214,7 @@ fn rings_of_a_grid() {
             "return y",
         ],
     );
-    let ar = comm(&t, 4, "wire:ar1");
+    let ar = comm(&t, "wire:ar1");
     // 4 rows of 4 links, both directions
     assert_eq!((ar.group_size, ar.groups, ar.links), (4, 4, vec![link("wire", 100, 1, 32)]));
 }
@@ -228,14 +228,14 @@ fn the_shape_of_a_level(word: &str, shape: Option<Shape>, bytes: f64) {
     let t = system(
         &["level core device", &format!("level board = core × 4  wire bw=100{word}")],
         &[
-            "core:ld1: load x ← ext → x : {tok:4, h:8/core} f64",
-            "core:ld2: load W ← ext → W : {h:8/core, o:4} f64",
-            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 +core  after(core:ld1, core:ld2)",
-            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f64 ^  after(core:m1)",
+            "core:ld1: load x ← ext → x : {tok:4, h:8/core} f32",
+            "core:ld2: load W ← ext → W : {h:8/core, o:4} f32",
+            "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f32 +core  after(core:ld1, core:ld2)",
+            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f32 ^  after(core:m1)",
             "return y",
         ],
     );
-    let f = comm(&t, 4, "wire:ar1");
+    let f = comm(&t, "wire:ar1");
     assert_eq!((f.bytes_in, f.shape), (64, shape));
     near(Ring.comm(&f), bytes / 100e9);
 }
@@ -254,6 +254,61 @@ fn no_shape_for_a_part() {
             "return y",
         ],
     );
-    assert_eq!(comm(&t, 1, "nvswitch:ar1").shape, None);
-    assert_eq!(comm(G3, 1, "nvlink:ar1").shape, None);
+    assert_eq!(comm(&t, "nvswitch:ar1").shape, None);
+    assert_eq!(comm(G3, "nvlink:ar1").shape, None);
+}
+
+/// Every value counts with its own element type, also two that one line reads or makes.
+#[test]
+fn bytes_of_each_element_type() {
+    let t = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nop top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over\n\nprogram
+  chip:ld1: load ids ← ext → ids : {tok:4} i64 ^
+  chip:ld2: load E ← ext → E : {vocab:6, h:8} bf16 ^
+  chip:e1: lookup E[vocab, h], ids[tok] axis=vocab → x : {tok:4, h:8} bf16 ^  after(chip:ld1, chip:ld2)
+  chip:e2: convert x[tok, h] → w : {tok:4, h:8} f32 ^  after(chip:e1)
+  chip:e3: top_k w[tok, h] over=h k=best:2 → v : {tok:4, best:2} f32 ^, i : {tok:4, best:2} i32 ^  after(chip:e2)
+  return v
+";
+    let of = |at: &str| (compute(t, at).bytes_read, compute(t, at).bytes_written);
+    assert_eq!(of("chip:ld1"), (0, 4 * 8));
+    assert_eq!(of("chip:e2"), (32 * 2, 32 * 4));
+    assert_eq!(of("chip:e3"), (32 * 4, 8 * 4 + 8 * 4));
+    assert_eq!(of("chip:e1"), (48 * 2 + 4 * 8, 32 * 2));
+}
+
+/// 16 cells of 4 bits share a scale of one byte. Another crate can add such a type, and its bytes are counted without a change here.
+#[test]
+fn bytes_of_a_type_with_scales() {
+    struct Grouped;
+    impl DType for Grouped {
+        fn name(&self) -> &str {
+            "grouped4"
+        }
+        fn bytes(&self, cells: u64) -> u64 {
+            cells / 16 * 9
+        }
+        fn block(&self) -> usize {
+            16
+        }
+        fn adds(&self) -> bool {
+            false
+        }
+        fn precision(&self) -> Precision {
+            Precision::Digits(2)
+        }
+    }
+    let mut known = Instructions::standard();
+    known.dtypes_mut().add(Grouped).unwrap();
+    let t = system(
+        &BIG[..2],
+        &[
+            "chip:ld1: load x ← ext → x : {tok:4, h:128/chip} grouped4(h)",
+            "nvswitch:ag1: all_gather x group=chip axis=h order=[0 1 2 3 4 5 6 7] → y : {tok:4, h:128} grouped4(h) ^  after(chip:ld1)",
+            "return y",
+        ],
+    );
+    let all = facts(&System::parse_with("t", &t, &known).unwrap()).unwrap();
+    let Work::Comm(ag) = &all[1].work else { panic!("{all:?}") };
+    // 4 · 16 cells are 4 groups, and 4 · 128 are 32
+    assert_eq!((ag.bytes_in, ag.bytes_out), (4 * 9, 32 * 9));
 }

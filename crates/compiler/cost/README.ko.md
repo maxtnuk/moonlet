@@ -8,16 +8,16 @@ Moonlet 시스템 IR 파일을 읽어 명령마다의 **사실**을 뽑고, **�
 # crates/compiler/cost 에서
 cargo build
 T=../../../target/debug/moonlet-cost
-$T --elem-bytes 2 --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # 파일마다 표, 둘 이상이면 비교표
-$T --elem-bytes 2 --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # 사실만 JSON 으로
+$T --constants example.constants tests/ir/ffn-node-chip.system.moonlet tests/ir/ffn-chip-node.system.moonlet   # 파일마다 표, 둘 이상이면 비교표
+$T --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py                                   # 사실만 JSON 으로
 ```
 
-- `--elem-bytes` 는 원소 하나의 바이트 수다. IR 에 없어서 꼭 받는다. 모든 값에 같은 수를 쓴다.
+- 바이트는 파일에서 값마다 적힌 원소 타입에서 나온다. 이 두 파일의 `bf16` 은 칸 하나가 2 바이트다. 다른 타입이면 얼마인지 보려면 파일의 타입을 바꾼다.
 - `example.constants` 의 값은 예시일 뿐이다. 잰 것도 제품 표에서 옮긴 것도 아니다. 제 하드웨어의 값으로 바꾼다.
 
 ## 모델 짜는 법
 
-`CostModel` 의 두 함수를 채운다. 이 crate 는 고치지 않는다. 다 짠 예는 `examples/tree.rs` 다 (`cargo run --example tree -- 2 <파일> …`).
+`CostModel` 의 두 함수를 채운다. 이 crate 는 고치지 않는다. 다 짠 예는 `examples/tree.rs` 다 (`cargo run --example tree -- <파일> …`).
 
 ```rust
 use moonlet_cost::{models::slowest, *};
@@ -31,7 +31,7 @@ impl CostModel for Mine {
         slowest(&f.links, f.bytes_in as f64) // 가장 늦게 끝나는 연결: 바이트 × 함께 쓰는 수 ÷ bw
     }
 }
-// table::instrs(이름, &facts(&system, 2)?, &[("mine", &Mine)]), table::compare(…)
+// table::instrs(이름, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)
 ```
 
 시간을 정할 수 없으면 `Err(까닭)` 을 낸다. 표에는 `—` 로 나오고 합계 옆에 그런 명령의 수가 적힌다.
