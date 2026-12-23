@@ -2,12 +2,27 @@
 
 use super::{Linker, Made};
 use crate::passes::divided::{Send, TOP};
+use crate::passes::lower::names::Series;
 use crate::passes::lower::template::Source;
-use moonlet::{Attr, Hop, Instr, Op, Operand, Placed, Value};
+use moonlet::{Attr, BinaryName, Hop, Instr, InstrId, InstrRef, Name, Op, Operand, Placed, Value};
 
 impl<'a> Linker<'a> {
+    /// Notes for every group what it reads in place of a value that it does not have.
+    pub(super) fn find_sent(&mut self) {
+        let (ir, plan) = (self.ir, &self.ir.plan);
+        for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
+            let (name, _) = self.source(s);
+            let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer.clone() };
+            let level = plan.crosses(s.from, s.to);
+            let binary = BinaryName::new(ir.links.joint(level).link.kind.as_str()).expect("the kind of a link is a name");
+            let mut to = name.clone();
+            to.suffix.push(Name::new(&format!("to{}", s.to)).expect("letters and digits"));
+            self.sent.insert((name, s.to), (to, InstrRef { section: None, binary, id }));
+        }
+    }
+
     /// The value that is sent.
-    pub(super) fn source(&self, s: &Send) -> Made {
+    fn source(&self, s: &Send) -> Made {
         let made = self.templates[TOP].from[&s.value];
         match (made, s.layer) {
             (Source::Last(f), Some(l)) => self.passed(f, l + 1),

@@ -110,6 +110,11 @@ impl AxisInfo {
 }
 
 impl Plan {
+    /// How many pieces these digits tell apart.
+    pub(crate) fn pieces<'d>(&self, digits: impl IntoIterator<Item = &'d DigitId>) -> usize {
+        digits.into_iter().map(|d| self.digits[*d].count).product()
+    }
+
     /// The names of the functions: first the one that is placed, and then those that it repeats.
     pub fn functions(&self) -> Vec<&str> {
         self.functions.iter().map(|f| f.name.as_str()).collect()
@@ -189,7 +194,7 @@ impl Plan {
         }
         let digits = |all: &[DigitId], pieces: usize| {
             good(all.iter().all(|d| self.digits.has(*d)), "a digit")?;
-            good(all.iter().map(|d| self.digits[*d].count).product::<usize>() == pieces, "the number of pieces")
+            good(self.pieces(all) == pieces, "the number of pieces")
         };
         let division = |a: AxisId, d: &Division| {
             good(self.axes.has(a), "the axis of a division")?;

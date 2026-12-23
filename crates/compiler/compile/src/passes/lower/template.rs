@@ -5,8 +5,10 @@ use super::padding::paddings;
 use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::Context;
-use crate::passes::divided::{local, Divided, Shape, Step};
-use crate::table::{DigitId, FunctionId, ValueId};
+use crate::passes::divided::{local, Body, Divided, Shape, Step};
+use crate::passes::links::Stage;
+use crate::placement::plan::Plan;
+use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
 use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, Type, ValueName};
@@ -54,147 +56,231 @@ pub(super) struct Maker<'a> {
 
 impl Maker<'_> {
     pub(super) fn template(&self, f: FunctionId) -> Result<Template, Box<Mistake>> {
-        let (b, plan) = (&self.ir.bodies[f], &self.ir.plan);
-        let mut t = Template { lines: vec![], groups: vec![], calls: vec![], returned: Source::Input(b.returned), from: HashMap::new() };
-        let mut from: HashMap<ValueId, Source> = plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
-        let mut counts: HashMap<Series, usize> = HashMap::new();
-        let mut count = |s: Series| {
-            let n = counts.entry(s).or_default();
-            *n += 1;
-            (s, *n)
-        };
-        let mut group = None;
+        let b = &self.ir.bodies[f];
+        let mut d = Draft::new(self, f);
         for (k, s) in b.steps.iter().enumerate() {
-            let stop = |e: LowerError| Box::new(Mistake::at(&self.ir.origin(f, k).site, e.to_string()));
-            let made = match s {
-                Step::Compute { makes, .. } => makes[0].0,
-                Step::Pad { makes, .. } | Step::Repeat { makes, .. } => *makes,
-            };
-            // the lines of the step before
-            t.groups.resize(t.lines.len(), group);
-            group = b.values[made].place.group;
-            let (op, reads, makes) = match s {
-                Step::Compute { op, reads, makes, .. } => (op, reads, makes),
-                Step::Pad { from: v, makes } => {
-                    let suffix = b.values[*makes].suffix.as_ref().map_or(String::new(), |s| s.to_string());
-                    let mut x = from[v];
-                    for p in paddings(plan, &b.values[*v].shape, &b.values[*makes].shape, &suffix) {
-                        let makes = (named(&b.values[*v].name, Some(&p.suffix)), p.ty);
-                        // the linker gives the name of the operand
-                        let line = self.alone("pad", local(&b.values[*v].name), x, p.attrs, count(Series::Pad), makes).map_err(stop)?;
-                        x = Source::Line(t.lines.len(), 0);
-                        t.lines.push(line);
-                    }
-                    from.insert(*makes, x);
-                    continue;
-                }
-                Step::Repeat { function, makes, .. } => {
-                    t.calls.push((t.lines.len(), *function));
-                    from.insert(*makes, Source::Last(*function));
-                    continue;
-                }
-            };
-            let gathered = |v: ValueId| v == b.returned && !(b.gathered.is_empty() && b.trimmed.is_empty());
-            let series = if op.mnemonic() == "matmul" { Series::Product } else { Series::Other };
-            let line = t.lines.len();
-            let made = makes.iter().map(|(v, partial)| {
-                let value = &b.values[*v];
-                let suffix = if !partial.is_empty() { Some("p") } else if gathered(*v) { Some("s") } else { None };
-                (named_as(value, suffix), plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
-            });
-            t.lines.push(Line { binary: self.levels.leaf.clone(), id: count(series), op: op.clone(), reads: reads.iter().map(|v| from[v]).collect(), makes: made.collect() });
-            for (k, (v, partial)) in makes.iter().enumerate() {
-                from.insert(*v, Source::Line(line, k));
-                let value = &b.values[*v];
-                let mut shape = Shape { partial: partial.clone(), ..value.shape.clone() };
-                let order = self.ir.links.reduction(plan, partial).map_err(|e| stop(e.into()))?;
-                let mut between = 0;
-                for (i, (l, stages)) in order.iter().enumerate() {
-                    let level = plan.levels[*l].name.clone();
-                    let mut groups: Vec<(Option<&Name>, ReduceGroup)> = stages.iter().map(|s| (Some(&s.link), ReduceGroup::Stage { level: level.clone(), sets: s.groups.clone() })).collect();
-                    if groups.is_empty() {
-                        groups.push((None, ReduceGroup::Level(level)));
-                    }
-                    let steps = groups.len();
-                    let mut first = 0;
-                    for (n, (link, group)) in groups.into_iter().enumerate() {
-                        let id = count(Series::Reduce);
-                        if n == 0 {
-                            first = id.1;
-                        }
-                        let name = if n + 1 < steps {
-                            between += 1;
-                            named_as(value, Some(&format!("p{between}")))
-                        } else {
-                            shape.partial.retain(|d| plan.digits[*d].level != *l);
-                            named_as(value, if i + 1 < order.len() { Some(format!("c{first}")) } else { gathered(*v).then(|| "s".to_string()) }.as_deref())
-                        };
-                        let Source::Line(at, k) = from[v] else { unreachable!("a line has just made it") };
-                        let x = t.lines[at].makes[k].0.clone();
-                        let l = self.exchange("all_reduce", x, from[v], vec![Attr::Group(group), Attr::ReduceOp(ReduceOp::Sum)], link, id, (name, plan.shape_type(&shape))).map_err(stop)?;
-                        from.insert(*v, Source::Line(t.lines.len(), 0));
-                        t.lines.push(l);
-                    }
-                }
-            }
+            d.step(s).map_err(|e| Box::new(Mistake::at(&self.ir.origin(f, k).site, e.to_string())))?;
         }
-        t.groups.resize(t.lines.len(), group);
+        d.whole().map_err(|e| Box::new(Mistake::at(&self.ir.function(f).site, e.to_string())))
+    }
+}
+
+/// A template while its lines are written.
+struct Draft<'a> {
+    maker: &'a Maker<'a>,
+    plan: &'a Plan,
+    body: &'a Body,
+    lines: Vec<Line>,
+    calls: Vec<(usize, FunctionId)>,
+    groups: Vec<Option<usize>>,
+    /// The line that has the newest form of each value: first the partial sum, then the whole one.
+    from: HashMap<ValueId, Source>,
+    counts: HashMap<Series, usize>,
+}
+
+/// An instruction with one operand, before it is known what can execute it.
+struct One {
+    name: &'static str,
+    attrs: Vec<Attr>,
+    id: (Series, usize),
+    makes: (ValueName, Type),
+}
+
+/// One `all_reduce` of a sum over several levels, or over a level in stages.
+struct Reduction<'a> {
+    level: LevelId,
+    /// Of the stage. Without stages, the instruction has only one link to choose.
+    link: Option<&'a Name>,
+    group: ReduceGroup,
+    /// It is the first of its level.
+    starts: bool,
+    /// After it, the sum over its level is there.
+    ends: bool,
+}
+
+impl<'a> Draft<'a> {
+    fn new(maker: &'a Maker<'a>, f: FunctionId) -> Draft<'a> {
+        let plan = &maker.ir.plan;
+        let from = plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
+        Draft { maker, plan, body: &maker.ir.bodies[f], lines: vec![], calls: vec![], groups: vec![], from, counts: HashMap::new() }
+    }
+
+    /// The next name of a series.
+    fn count(&mut self, s: Series) -> (Series, usize) {
+        let n = self.counts.entry(s).or_default();
+        *n += 1;
+        (s, *n)
+    }
+
+    fn step(&mut self, s: &Step) -> Result<(), LowerError> {
+        let made = match s {
+            Step::Compute { op, reads, makes, .. } => {
+                self.compute(op, reads, makes)?;
+                makes[0].0
+            }
+            Step::Pad { from, makes } => {
+                self.pad(*from, *makes)?;
+                *makes
+            }
+            Step::Repeat { function, makes, .. } => {
+                self.calls.push((self.lines.len(), *function));
+                self.from.insert(*makes, Source::Last(*function));
+                *makes
+            }
+        };
+        self.groups.resize(self.lines.len(), self.body.values[made].place.group);
+        Ok(())
+    }
+
+    fn pad(&mut self, from: ValueId, makes: ValueId) -> Result<(), LowerError> {
+        let (x, y) = (&self.body.values[from], &self.body.values[makes]);
+        let suffix = y.suffix.as_ref().map_or(String::new(), |s| s.to_string());
+        self.from.insert(makes, self.from[&from]);
+        for p in paddings(self.plan, &x.shape, &y.shape, &suffix) {
+            let id = self.count(Series::Pad);
+            self.alone(makes, One { name: "pad", attrs: p.attrs, id, makes: (named(&x.name, Some(&p.suffix)), p.ty) })?;
+        }
+        Ok(())
+    }
+
+    /// The instruction, and what adds up its partial sums.
+    fn compute(&mut self, op: &Op, reads: &[ValueId], makes: &[(ValueId, Vec<DigitId>)]) -> Result<(), LowerError> {
+        let one = |(v, partial): &(ValueId, Vec<DigitId>)| {
+            let value = &self.body.values[*v];
+            let suffix = if !partial.is_empty() { Some("p") } else if self.gathered(*v) { Some("s") } else { None };
+            (named_as(value, suffix), self.plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
+        };
+        let made = makes.iter().map(one).collect();
+        let id = self.count(if op.mnemonic() == "matmul" { Series::Product } else { Series::Other });
+        let reads = reads.iter().map(|v| self.from[v]).collect();
+        let line = self.lines.len();
+        self.lines.push(Line { binary: self.maker.levels.leaf.clone(), id, op: op.clone(), reads, makes: made });
+        for (k, (v, partial)) in makes.iter().enumerate() {
+            self.from.insert(*v, Source::Line(line, k));
+            self.reduce(*v, partial)?;
+        }
+        Ok(())
+    }
+
+    /// Whether a value is gathered or trimmed later, so that its name is still needed.
+    fn gathered(&self, v: ValueId) -> bool {
+        v == self.body.returned && !(self.body.gathered.is_empty() && self.body.trimmed.is_empty())
+    }
+
+    /// Adds up a partial sum: `y.p`, then `y.p1` between the stages of a level, then `y.c1` between levels, and at last `y`.
+    fn reduce(&mut self, v: ValueId, partial: &[DigitId]) -> Result<(), LowerError> {
+        let value = &self.body.values[v];
+        let mut shape = Shape { partial: partial.to_vec(), ..value.shape.clone() };
+        let all = reductions(self.plan, &self.maker.ir.links.reduction(self.plan, partial)?);
+        let last = all.len();
+        let (mut stages, mut first) = (0, 0);
+        for (k, r) in all.into_iter().enumerate() {
+            let id = self.count(Series::Reduce);
+            if r.starts {
+                first = id.1;
+            }
+            let suffix = if !r.ends {
+                stages += 1;
+                Some(format!("p{stages}"))
+            } else {
+                shape.partial.retain(|d| self.plan.digits[*d].level != r.level);
+                if k + 1 < last { Some(format!("c{first}")) } else { self.gathered(v).then(|| "s".to_string()) }
+            };
+            let makes = (named_as(value, suffix.as_deref()), self.plan.shape_type(&shape));
+            self.exchange(v, One { name: "all_reduce", attrs: vec![Attr::Group(r.group), Attr::ReduceOp(ReduceOp::Sum)], id, makes }, r.link)?;
+        }
+        Ok(())
+    }
+
+    /// Ends the template. The value that is returned has to be whole: it is gathered, and loses its padding.
+    fn whole(mut self) -> Result<Template, LowerError> {
         // whoever reads the returned value too does not wait until it is whole
-        t.from = from.clone();
-        // the value that is returned has to be whole
-        let stop = |e: LowerError| Box::new(Mistake::at(&self.ir.function(f).site, e.to_string()));
+        let from = self.from.clone();
+        let (b, plan) = (self.body, self.plan);
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
-        // the linker gives the name of what is not made here
-        let made = |t: &Template, s: Source| if let Source::Line(l, k) = s { t.lines[l].makes[k].0.clone() } else { local(&value.name) };
         for (k, (level, a)) in b.gathered.iter().enumerate() {
-            let mut devices = 1;
-            for x in shape.axes.iter_mut().filter(|x| x.axis == *a) {
-                let here = |d: &DigitId| plan.digits[*d].level == *level;
-                devices = x.digits.iter().filter(|d| here(d)).map(|d| plan.digits[*d].count).product();
-                x.digits.retain(|d| !here(d));
-            }
-            let level = plan.levels[*level].name.clone();
-            let x = made(&t, from[&b.returned]);
-            let id = count(Series::Gather);
-            let name = if k + 1 == b.gathered.len() && b.trimmed.is_empty() { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
-            let attrs = vec![Attr::Group(ReduceGroup::Level(level)), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
-            let l = self.exchange("all_gather", x, from[&b.returned], attrs, None, id, (name, plan.shape_type(&shape))).map_err(stop)?;
-            from.insert(b.returned, Source::Line(t.lines.len(), 0));
-            t.lines.push(l);
+            let devices = join(plan, &mut shape, *level, *a);
+            let attrs = vec![Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
+            let id = self.count(Series::Gather);
+            let last = k + 1 == b.gathered.len() && b.trimmed.is_empty();
+            let name = if last { local(&value.name) } else { named(&value.name, Some(&format!("g{}", id.1))) };
+            self.exchange(b.returned, One { name: "all_gather", attrs, id, makes: (name, plan.shape_type(&shape)) }, None)?;
         }
         for (k, a) in b.trimmed.iter().enumerate() {
             shape.axes.iter_mut().filter(|x| x.axis == *a).for_each(|x| x.padded = None);
             let name = if k + 1 == b.trimmed.len() { local(&value.name) } else { named(&value.name, Some(&format!("t{}", k + 1))) };
-            let x = made(&t, from[&b.returned]);
-            let l = self.alone("trim", x, from[&b.returned], vec![Attr::Axis(plan.axes[*a].name.clone())], count(Series::Trim), (name, plan.shape_type(&shape))).map_err(stop)?;
-            from.insert(b.returned, Source::Line(t.lines.len(), 0));
-            t.lines.push(l);
+            let id = self.count(Series::Trim);
+            self.alone(b.returned, One { name: "trim", attrs: vec![Attr::Axis(plan.axes[*a].name.clone())], id, makes: (name, plan.shape_type(&shape)) })?;
         }
-        t.groups.resize(t.lines.len(), b.values[b.returned].place.group);
-        t.returned = from[&b.returned];
-        Ok(t)
+        self.groups.resize(self.lines.len(), value.place.group);
+        Ok(Template { lines: self.lines, calls: self.calls, returned: self.from[&b.returned], groups: self.groups, from })
     }
 
-    /// A line that every device does alone, and that names its operand without axes.
-    fn alone(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, LowerError> {
-        let op = bare(&self.cx.instructions, name, x, attrs)?;
-        Ok(Line { binary: self.levels.leaf.clone(), id, op, reads: vec![from], makes: vec![makes] })
+    /// Adds a line that every device does alone, and that makes a new form of `v`.
+    fn alone(&mut self, v: ValueId, new: One) -> Result<(), LowerError> {
+        let op = self.op(v, new.name, new.attrs)?;
+        self.push(v, self.maker.levels.leaf.clone(), op, new.id, new.makes);
+        Ok(())
     }
 
-    /// A line for communication. The instruction says which links can execute it; `link` is one of them, if there is a choice.
-    #[allow(clippy::too_many_arguments)]
-    fn exchange(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, link: Option<&Name>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, LowerError> {
-        let op = bare(&self.cx.instructions, name, x, attrs)?;
+    /// Adds a line for communication, which makes a new form of `v`. The instruction says which links can execute it; `link` is one of
+    /// them, if there is a choice.
+    fn exchange(&mut self, v: ValueId, new: One, link: Option<&Name>) -> Result<(), LowerError> {
+        let op = self.op(v, new.name, new.attrs)?;
         let binary = match op.kind() {
-            Kind::Collective(c) => c.binaries(&op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
+            Kind::Collective(c) => c.binaries(&op, self.maker.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
             _ => None,
         };
         let binary = binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })?;
-        Ok(Line { binary, id, op, reads: vec![from], makes: vec![makes] })
+        self.push(v, binary, op, new.id, new.makes);
+        Ok(())
+    }
+
+    /// An instruction that reads the newest form of `v`.
+    fn op(&self, v: ValueId, name: &str, attrs: Vec<Attr>) -> Result<Op, LowerError> {
+        let x = match self.from[&v] {
+            Source::Line(l, k) => self.lines[l].makes[k].0.clone(),
+            // the linker gives the name of what is not made here
+            _ => local(&self.body.values[v].name),
+        };
+        bare(&self.maker.cx.instructions, name, x, attrs)
+    }
+
+    fn push(&mut self, v: ValueId, binary: BinaryName, op: Op, id: (Series, usize), makes: (ValueName, Type)) {
+        let reads = vec![self.from[&v]];
+        self.from.insert(v, Source::Line(self.lines.len(), 0));
+        self.lines.push(Line { binary, id, op, reads, makes: vec![makes] });
     }
 }
 
+/// The instructions that add up a partial sum: one for each level, or for each stage of a level.
+fn reductions<'a>(plan: &Plan, order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
+    let mut all = vec![];
+    for (l, stages) in order {
+        let level = plan.levels[*l].name.clone();
+        if stages.is_empty() {
+            all.push(Reduction { level: *l, link: None, group: ReduceGroup::Level(level), starts: true, ends: true });
+            continue;
+        }
+        for (n, s) in stages.iter().enumerate() {
+            let group = ReduceGroup::Stage { level: level.clone(), sets: s.groups.clone() };
+            all.push(Reduction { level: *l, link: Some(&s.link), group, starts: n == 0, ends: n + 1 == stages.len() });
+        }
+    }
+    all
+}
+
+/// Joins the pieces of an axis that the devices of a level have. Gives the number of pieces.
+fn join(plan: &Plan, shape: &mut Shape, level: LevelId, axis: AxisId) -> usize {
+    let here = |d: &DigitId| plan.digits[*d].level == level;
+    let Some(x) = shape.axes.iter_mut().find(|x| x.axis == axis) else { return 1 };
+    let devices = plan.pieces(x.digits.iter().filter(|d| here(d)));
+    x.digits.retain(|d| !here(d));
+    devices
+}
+
+/// An instruction that names its operand without axes.
 pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)

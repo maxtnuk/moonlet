@@ -1,183 +1,205 @@
 //! What an instruction makes of divided operands. Only its rules are asked.
 
-use super::padding::{pad, Meaning};
+use super::padding::{not_zero, pad, too_long, zero, Meaning};
+use super::refuse::{broken, without_padding, Refusal};
 use super::{Divider, Res, Work};
 use crate::passes::blame::regrouped;
 use crate::passes::divided::{Extent, Place, Shape, Step, Value};
-use crate::table::ValueId;
+use crate::placement::plan::Plan;
+use crate::table::{DigitId, ValueId};
 use moonlet::ops::InParts;
-use moonlet::verify::{transfer, Expected, Remark, Transfer};
-use moonlet::{Attr, Name, Op, Placement, Size, Type};
+use moonlet::verify::{transfer, Expected, State, Transfer};
+use moonlet::{Attr, Name, Op, Operand, Type};
 use moonlet_logical::flat;
 
-/// What the rules say if one device has all of every operand.
-fn undivided(op: &Op, types: &[Type]) -> Transfer {
-    let (mut op, mut types) = (op.clone(), types.to_vec());
-    op.operands_mut().iter_mut().flat_map(|x| &mut x.axes).for_each(|a| a.split.clear());
-    for t in &mut types {
-        (t.placement, t.owner) = (Placement::Full, vec![]);
-        for a in &mut t.axes {
-            a.split.clear();
-            a.size = match a.size {
-                Size::Padded { actual, .. } => Size::Exact(actual),
-                Size::PaddedUpTo { max, .. } => Size::UpTo(max),
-                other => other,
-            };
-        }
-    }
-    transfer(&op, &types.iter().collect::<Vec<_>>())
+/// An instruction that a computation of the model needs.
+pub(super) struct Call<'a> {
+    pub(super) step: &'a flat::Step,
+    pub(super) name: &'a str,
+    pub(super) reads: Vec<ValueId>,
+    pub(super) attrs: Vec<Attr>,
+    pub(super) meaning: Meaning,
+    /// It does not give the result of the step but a sum that this is computed from, because the step is this instruction, and it is done
+    /// in parts.
+    pub(super) part_of: Option<(&'a str, InParts)>,
+}
+
+/// What the rules of the instruction say about a call.
+pub(super) struct Asked {
+    pub(super) op: Op,
+    /// What a device has of each operand, with the padding that it needs here.
+    pub(super) made: Vec<Shape>,
+    pub(super) types: Vec<Type>,
+    pub(super) done: Transfer,
+    /// How the instruction is done if its axis is divided.
+    parts: Option<InParts>,
 }
 
 impl<'a> Divider<'a> {
-    /// Gives the first result. `sum`: it is not the result of the step, but a sum that this is computed from, with such a suffix.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn compute(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, mut reads: Vec<ValueId>, attrs: Vec<Attr>, meaning: Meaning, sum: Option<(&str, &InParts)>) -> Res<ValueId> {
-        let at = |what: String| format!("{}: {what}, in '{s}'", w.function.name);
-        let Some(def) = self.cx.instructions.find(name) else {
-            return self.fail(w.site, at(format!("there is no instruction {name}")), "add its definition to the instructions of the compiler");
+    /// Adds the step of a call, and those before it that pad its operands. Gives the first result.
+    pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
+        let asked = self.ask(w, &call).map_err(|r| self.refuse(w, &call, r))?;
+        if !asked.done.broken.is_empty() {
+            if let Some((axis, parts)) = over_parts(&call, &asked) {
+                return self.in_parts(w, call, axis, parts);
+            }
+            let why = broken(self.plan, &call, &asked);
+            return Err(self.refuse(w, &call, why));
+        }
+        let results = results(self.plan, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
+        self.padding_fits(w, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
+        for (v, to) in call.reads.iter_mut().zip(&asked.made) {
+            *v = w.padded(*v, to);
+        }
+        let makes = match call.part_of {
+            Some((_, parts)) => vec![self.sum(w, &call, results, parts)?],
+            None => self.outputs(w, &call, &asked, results)?,
         };
-        let made: Vec<Shape> = pad(reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
-        let operands = reads.iter().zip(cut(made.clone())).map(|(v, s)| {
-            let value = &w.body.values[*v];
-            // the linker gives the names; this one is for those who read the program at this point
-            let sum = value.suffix.clone().filter(|_| !w.copies.iter().any(|(_, copy)| copy == v));
-            let mut x = self.plan.operand(&value.name, &s);
-            x.value.suffix.extend(sum);
-            x
-        }).collect();
-        let parts = def.in_parts();
-        let op = match Op::of(def, operands, attrs.clone()) {
-            Ok(op) => op,
-            Err(e) => return self.fail(w.site, at(e.to_string()), ""),
-        };
-        let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
-        let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());
-        if !done.broken.is_empty() {
-            let divided = |a: &Name| types.iter().any(|t| t.axes.iter().any(|x| x.name == *a && !x.split.is_empty()));
-            if let (Some(parts), [Attr::Axis(a), more @ ..], None) = (parts, &attrs[..], sum) && divided(a) {
-                return self.in_parts(w, s, name, parts, reads, a.clone(), more);
-            }
-            let says = |all: &[Remark]| all.iter().map(|r| r.detail.as_str()).collect::<Vec<_>>().join("; ");
-            let undivided = undivided(&op, &types).broken;
-            if sum.is_none() && !undivided.is_empty() {
-                return self.fail(w.site, at(format!("{name} is not possible, however it is divided: {}", says(&undivided))), "");
-            }
-            let needs = says(&done.broken);
-            let attrs: Vec<&Name> = op.named_attrs().filter_map(|(k, _)| op.axes(k).ok()).flatten().collect();
-            let any: Vec<Extent> = made.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty()).cloned().collect();
-            let whole: Vec<Extent> = any.iter().filter(|x| attrs.contains(&&self.plan.axes[x.axis].name)).cloned().collect();
-            let moved = regrouped(self.plan, op.attrs(), &made);
-            if !moved.is_empty() {
-                let help = match op.attrs() {
-                    [Attr::Unflatten { to, .. }] => {
-                        let (first, n) = to.iter().find(|(_, n)| *n > 1).unwrap_or(&to[0]);
-                        format!("use a number of parts that divides the {n} cells of {first}, or divide another axis")
-                    }
-                    [Attr::Flatten { from, .. }] => format!("divide {} instead, or use a number of parts that needs no padding", from[0]),
-                    _ => String::new(),
-                };
-                return self.fail_divided(w.site, at(format!("the placement does not fit {name}: {needs}")), &help, &moved);
-            }
-            let help = if !whole.is_empty() { "divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it" } else { "" };
-            // without such an axis, the operands do not fit each other
-            let axes = if whole.is_empty() { any } else { whole };
-            return self.fail_divided(w.site, at(format!("the placement does not fit {name}: {needs}")), help, &axes);
-        }
-        let results = match done.expected.take() {
-            Some(Expected::Exact(first)) => [first].into_iter().chain(done.more),
-            Some(Expected::Regrouped { state, read, made: new }) => match state.regrouped(&read, &new, &|d| self.plan.count(d)) {
-                Ok(first) => [first].into_iter().chain(done.more),
-                Err(e) => {
-                    let axes = regrouped(self.plan, &attrs, &made);
-                    return self.fail_divided(w.site, at(format!("the placement does not fit {name}: {e}")), &e.help(), &axes);
-                }
-            },
-            Some(Expected::Outside(what)) => return self.fail(w.site, at(format!("not supported yet: {what}, for which the IR has no rule")), ""),
-            _ => return self.fail(w.site, at(format!("not supported yet: {name} does not say what its result is")), ""),
-        };
-        let said = |k: usize| &s.outputs.get(k).unwrap_or(&s.outputs[0]).elem;
-        let results: Vec<_> = results.enumerate().map(|(k, x)| self.plan.shape_of(&x, said(k))).collect();
-        if sum.is_none() && results.len() != s.outputs.len() {
-            return self.fail(w.site, at(format!("{name} has {} results", results.len())), "");
-        }
-        if let Some((a, k)) = self.not_zero(&op, &made, meaning) {
-            let axes: Vec<Extent> = made[k].axis(a).cloned().into_iter().collect();
-            let (a, from) = (self.plan.axes[a].name.clone(), w.body.values[reads[k]].name.clone());
-            let message = format!("{name} would add up the cells that padding adds to {a}, and nothing says that they are still 0 in {from}");
-            return self.fail_divided(w.site, at(message), &self.without_padding(&a), &axes);
-        }
-        for (v, to) in reads.iter().zip(&made) {
-            if let Some((x, least)) = self.too_long(&w.body.values[*v].shape, to) {
-                let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.map_or(0, |p| p.to));
-                let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", w.body.values[*v].name);
-                return self.fail_divided(w.site, at(message), &self.without_padding(a), &[x]);
-            }
-        }
-        for (v, to) in reads.iter_mut().zip(&made) {
-            *v = self.padded(w, *v, to);
-        }
-        if let Some((whole, parts)) = sum {
-            let (Some(Some(mut shape)), Some(base)) = (results.into_iter().next(), w.name(&s.outputs[0].name)) else {
-                return self.fail(w.site, at(format!("{name} does not give a sum that can be used")), "");
-            };
-            let partial = std::mem::take(&mut shape.partial);
-            if let Err(why) = self.links.reduction(self.plan, &partial) {
-                return self.fail(w.site, at(why.to_string()), "");
-            }
-            shape.axes.iter_mut().flat_map(|x| &mut x.padded).for_each(|p| p.zero = false);
-            let made = w.body.values.add(Value { name: base, suffix: Name::new(parts.suffix), shape, place: Place::default() });
-            w.body.steps.push(Step::Compute { op, reads, makes: vec![(made, partial)], part_of: Name::new(whole) });
-            return Ok(made);
-        }
-        let mut makes = vec![];
-        for (o, shape) in s.outputs.iter().zip(results) {
-            let names = |s: &Shape| s.axes.iter().map(|x| self.plan.axes[x.axis].name.to_string()).collect::<Vec<_>>();
-            let shape = shape.filter(|s| names(s).iter().eq(o.axes.iter().map(|(a, _)| a)) && s.elem == o.elem);
-            let Some(mut shape) = shape else {
-                return self.fail(w.site, at(format!("{name} gives another shape than {o}")), "");
-            };
-            for x in &mut shape.axes {
-                let zero = self.zero(&op, &made, meaning, x.axis);
-                x.padded.iter_mut().for_each(|p| p.zero = zero);
-            }
-            // a partial sum is added up where it is made
-            let partial = std::mem::take(&mut shape.partial);
-            if let Err(why) = self.links.reduction(self.plan, &partial) {
-                return self.fail(w.site, at(why.to_string()), "");
-            }
-            makes.push((self.add(w, &o.name, shape)?, partial));
-        }
         let first = makes[0].0;
-        w.body.steps.push(Step::Compute { op, reads, makes, part_of: None });
+        let part_of = call.part_of.and_then(|(whole, _)| Name::new(whole));
+        w.body.steps.push(Step::Compute { op: asked.op, reads: call.reads, makes, part_of });
         Ok(first)
     }
 
-    /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done.
-    /// `more` are its attributes after the axis.
-    #[allow(clippy::too_many_arguments)]
-    fn in_parts(&mut self, w: &mut Work<'a>, s: &'a flat::Step, name: &str, parts: InParts, reads: Vec<ValueId>, axis: Name, more: &[Attr]) -> Res<ValueId> {
+    /// Builds the instruction with all that a device has of its operands, and asks its rules.
+    fn ask(&self, w: &Work<'a>, call: &Call<'a>) -> Result<Asked, Refusal> {
+        let Some(def) = self.cx.instructions.find(call.name) else {
+            return Err(Refusal::new(format!("there is no instruction {}", call.name)).help("add its definition to the instructions of the compiler"));
+        };
+        let parts = def.in_parts();
+        let made = pad(call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
+        let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
+        let op = Op::of(def, operands, call.attrs.clone()).map_err(|e| Refusal::new(e.to_string()))?;
+        let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
+        let done = transfer(&op, &types.iter().collect::<Vec<_>>());
+        Ok(Asked { op, made, types, done, parts })
+    }
+
+    /// The linker gives the names; this one is for those who read the program at this point.
+    fn operand(&self, w: &Work<'a>, v: ValueId, s: &Shape) -> Operand {
+        let value = &w.body.values[v];
+        let mut x = self.plan.operand(&value.name, s);
+        if !w.copies.iter().any(|(_, copy)| *copy == v) {
+            x.value.suffix.extend(value.suffix.clone());
+        }
+        x
+    }
+
+    /// Whether the IR can pad the operands like this, and the cells that padding adds do not change the result.
+    fn padding_fits(&self, w: &Work<'a>, call: &Call<'a>, asked: &Asked) -> Result<(), Refusal> {
+        let name = call.name;
+        if let Some((a, k)) = not_zero(self.plan, &asked.op, &asked.made, call.meaning) {
+            let axes: Vec<Extent> = asked.made[k].axis(a).cloned().into_iter().collect();
+            let (a, from) = (&self.plan.axes[a].name, &w.body.values[call.reads[k]].name);
+            let message = format!("{name} would add up the cells that padding adds to {a}, and nothing says that they are still 0 in {from}");
+            return Err(Refusal::new(message).help(without_padding(self.plan, a)).divided(axes));
+        }
+        for (v, to) in call.reads.iter().zip(&asked.made) {
+            let value = &w.body.values[*v];
+            if let Some((x, least)) = too_long(self.plan, &value.shape, to) {
+                let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.map_or(0, |p| p.to));
+                let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", value.name);
+                return Err(Refusal::new(message).help(without_padding(self.plan, a)).divided(vec![x]));
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the values of the step.
+    fn outputs(&mut self, w: &mut Work<'a>, call: &Call<'a>, asked: &Asked, results: Vec<Option<Shape>>) -> Res<Vec<(ValueId, Vec<DigitId>)>> {
+        let mut makes = vec![];
+        for (o, shape) in call.step.outputs.iter().zip(results) {
+            let Some(mut shape) = shape.filter(|s| self.is(s, o)) else {
+                return Err(self.refuse(w, call, Refusal::new(format!("{} gives another shape than {o}", call.name))));
+            };
+            for x in &mut shape.axes {
+                let zero = zero(self.plan, &asked.op, &asked.made, call.meaning, x.axis);
+                x.padded.iter_mut().for_each(|p| p.zero = zero);
+            }
+            let partial = self.added_up(&mut shape).map_err(|r| self.refuse(w, call, r))?;
+            makes.push((self.add(w, &o.name, shape)?, partial));
+        }
+        Ok(makes)
+    }
+
+    /// Whether this is what the model says of a value.
+    fn is(&self, s: &Shape, said: &flat::Value) -> bool {
+        s.axes.iter().map(|x| self.plan.axes[x.axis].name.as_str()).eq(said.axes.iter().map(|(a, _)| a.as_str())) && s.elem == said.elem
+    }
+
+    /// Adds the sum that the result of the step is computed from. The model has no name for it.
+    fn sum(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>, parts: InParts) -> Res<(ValueId, Vec<DigitId>)> {
+        let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.step.outputs[0].name)) else {
+            return Err(self.refuse(w, call, Refusal::new(format!("{} does not give a sum that can be used", call.name))));
+        };
+        let partial = self.added_up(&mut shape).map_err(|r| self.refuse(w, call, r))?;
+        shape.axes.iter_mut().flat_map(|x| &mut x.padded).for_each(|p| p.zero = false);
+        Ok((w.body.values.add(Value { name, suffix: Name::new(parts.suffix), shape, place: Place::default() }), partial))
+    }
+
+    /// A partial sum is added up where it is made. Gives the digits over which it was one.
+    fn added_up(&self, shape: &mut Shape) -> Result<Vec<DigitId>, Refusal> {
+        let partial = std::mem::take(&mut shape.partial);
+        self.links.reduction(self.plan, &partial).map_err(|why| Refusal::new(why.to_string()))?;
+        Ok(partial)
+    }
+
+    /// An instruction that needs all of `axis`, of which each device has a piece. The instruction says itself how that is done: a sum
+    /// over the piece of each device, and what follows from the whole sum.
+    fn in_parts(&mut self, w: &mut Work<'a>, call: Call<'a>, axis: Name, parts: InParts) -> Res<ValueId> {
+        let (name, s) = (call.name, call.step);
         let info = self.plan.axes.iter().find(|a| a.name == axis).expect("an axis that is divided is in the plan");
+        let divided: Vec<Extent> = call.reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| self.plan.axes[x.axis].name == axis).cloned().collect();
         if info.bounded {
             let message = format!("not supported yet: {}: {name} in parts over {axis}, whose size is known only when the program starts, in '{s}'", w.function.name);
-            let divided: Vec<Extent> = reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| self.plan.axes[x.axis].name == axis).cloned().collect();
-            return self.fail_divided(w.site, message, &format!("divide another axis, or write a number in the dim line of {axis}"), &divided);
+            return Err(self.mistake(w.site, message, &format!("divide another axis, or write a number in the dim line of {axis}"), &divided));
         }
         let size = info.size.expect("only axes of known size are divided") as u64;
-        let padded: Vec<Extent> = reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| x.padded.is_some() && self.plan.axes[x.axis].name == axis).cloned().collect();
+        let padded: Vec<Extent> = divided.into_iter().filter(|x| x.padded.is_some()).collect();
         if !padded.is_empty() && !parts.zeros {
-            let message = format!("{}: {name} cannot be done in parts with the padding that {axis} gets, in '{s}'", w.function.name);
-            return self.fail_divided(w.site, message, &self.without_padding(&axis), &padded);
+            let why = Refusal::new(format!("{name} cannot be done in parts with the padding that {axis} gets"));
+            return Err(self.refuse(w, &call, why.help(without_padding(self.plan, &axis)).divided(padded)));
         }
-        let sum = self.compute(w, s, parts.sum, reads.clone(), vec![Attr::Axis(axis.clone())], Meaning::Any, Some((name, &parts)))?;
+        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), attrs: vec![Attr::Axis(axis.clone())], meaning: Meaning::Any, part_of: Some((name, parts)) };
+        let sum = self.compute(w, sum)?;
         let meaning = if parts.zeros { Meaning::Moved } else { Meaning::Any };
-        let all = reads.into_iter().chain([sum]).collect();
-        self.compute(w, s, parts.apply, all, [&[Attr::Axis(axis), Attr::Number(size)], more].concat(), meaning, None)
+        let reads = call.reads.into_iter().chain([sum]).collect();
+        // after the axis, the instruction can have more attributes
+        let attrs = [&[Attr::Axis(axis), Attr::Number(size)], &call.attrs[1..]].concat();
+        self.compute(w, Call { step: s, name: parts.apply, reads, attrs, meaning, part_of: None })
     }
+}
+
+/// The divided axis over which the instruction can be done in parts, if it says how. Its parts have no parts.
+fn over_parts(call: &Call, asked: &Asked) -> Option<(Name, InParts)> {
+    let (Some(parts), Some(Attr::Axis(a)), None) = (asked.parts, call.attrs.first(), call.part_of) else { return None };
+    let divided = asked.types.iter().flat_map(|t| &t.axes).any(|x| x.name == *a && !x.split.is_empty());
+    divided.then(|| (a.clone(), parts))
+}
+
+/// What a device has of each result. `None` for one that the plan has no numbers for.
+fn results(plan: &Plan, call: &Call, asked: &Asked) -> Result<Vec<Option<Shape>>, Refusal> {
+    let name = call.name;
+    let first: State = match &asked.done.expected {
+        Some(Expected::Exact(first)) => first.clone(),
+        Some(Expected::Regrouped { state, read, made }) => state.clone().regrouped(read, made, &|d| plan.count(d)).map_err(|e| {
+            Refusal::new(format!("the placement does not fit {name}: {e}")).help(e.help()).divided(regrouped(plan, &call.attrs, &asked.made))
+        })?,
+        Some(Expected::Outside(what)) => return Err(Refusal::new(format!("not supported yet: {what}, for which the IR has no rule"))),
+        _ => return Err(Refusal::new(format!("not supported yet: {name} does not say what its result is"))),
+    };
+    let outputs = &call.step.outputs;
+    let said = |k: usize| &outputs.get(k).unwrap_or(&outputs[0]).elem;
+    let all: Vec<_> = [&first].into_iter().chain(&asked.done.more).enumerate().map(|(k, x)| plan.shape_of(x, said(k))).collect();
+    if call.part_of.is_none() && all.len() != outputs.len() {
+        return Err(Refusal::new(format!("{name} has {} results", all.len())));
+    }
+    Ok(all)
 }
 
 /// If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read.
 fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
-    let divided: Vec<Extent> = all.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty()).cloned().collect();
+    let divided: Vec<Extent> = all.iter().flat_map(|s| s.divided()).cloned().collect();
     for x in all.iter_mut().flat_map(|s| &mut s.axes).filter(|x| x.digits.is_empty()) {
         if let Some(how) = divided.iter().find(|y| y.axis == x.axis) {
             x.digits = how.digits.clone();

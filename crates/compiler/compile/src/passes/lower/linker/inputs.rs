@@ -1,12 +1,14 @@
 //! The instructions that load the inputs and pad them.
 
-use super::{Linker, Made, Which};
-use crate::passes::divided::{local, Argument, TOP};
+use super::{Call, Linker, Made, Which};
+use crate::passes::divided::{local, Argument, Divided};
 use crate::passes::lower::names::{named, Series, PADDED};
 use crate::passes::lower::padding::paddings;
 use crate::passes::lower::template::bare;
+use crate::passes::lower::TOP;
 use crate::table::{FunctionId, ValueId};
 use moonlet::{Attr, Instr, InstrId, InstrRef, Op, Operand, Placed, Type, Value, ValueName};
+use std::collections::HashMap;
 
 impl<'a> Linker<'a> {
     pub(super) fn load(&self) -> Vec<Placed> {
@@ -65,4 +67,30 @@ impl<'a> Linker<'a> {
         let name = ValueName { layer: self.layer(copy), ..local(&self.ir.bodies[TOP].values[v].name) };
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })
     }
+}
+
+/// The number of the `load` of every input, and how many layers have an entry of their own.
+type Loads = HashMap<ValueId, (usize, Option<usize>)>;
+
+/// The number of the first `pad` of every input that has some, and how many there are.
+type Pads = HashMap<ValueId, (usize, usize)>;
+
+/// Counts the instructions for the inputs, those without a layer and those with one by themselves. The last result is the number of `pad`
+/// instructions of both.
+pub(super) fn numbers(ir: &Divided, calls: &HashMap<FunctionId, Call>) -> (Loads, Pads, [usize; 2]) {
+    let layers = |v: ValueId| calls.values().find(|c| c.others.contains(&Argument::Entry(v))).map(|c| c.layers);
+    let (mut loads, mut pads) = (HashMap::new(), HashMap::new());
+    let (mut loaded, mut padded) = ([0, 0], [0, 0]);
+    for v in ir.plan.functions[TOP].values.ids() {
+        let layers = layers(v);
+        let k = layers.is_some() as usize;
+        loaded[k] += 1;
+        loads.insert(v, (loaded[k], layers));
+        let axes = ir.bodies[TOP].values[v].shape.axes.iter().filter(|x| x.padded.is_some()).count();
+        if axes > 0 {
+            pads.insert(v, (padded[k] + 1, axes));
+        }
+        padded[k] += axes;
+    }
+    (loads, pads, padded)
 }
