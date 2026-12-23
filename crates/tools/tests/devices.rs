@@ -11,6 +11,7 @@ use moonlet_tcp::{join, Host, Run, Tcp};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use test_case::test_case;
 
 fn programs(text: &str) -> Vec<DeviceProgram> {
     let files = moonlet_split::split(text).unwrap();
@@ -164,25 +165,24 @@ fn a_reduction_that_does_not_add_is_noticed() {
 }
 
 /// `moonlet run` rejects such programs before it starts (see `run.rs`). Here nobody checks them first, and the messages show it.
-#[test]
-fn a_wrong_order_is_an_error_and_not_a_wrong_value() {
-    for (wide, seed) in [("ffn:16", 1), ("ffn:131072", 2)] {
-        let dir = folder(&format!("order-{seed}"));
-        let text = system("two-reductions").replace("ffn:16", wide);
-        let (inputs, _) = inputs(&dir, &text, seed);
-        let mut programs = programs(&text);
-        let at = |id: &str| programs[1].steps.iter().position(|s| s.id().to_string() == id).unwrap();
-        let (one, last) = (at("nvswitch:ar1"), programs[1].steps.len() - 1);
-        programs[1].steps[one..=last].rotate_left(1); // ar1 comes after ar2
-        let start = Instant::now();
-        let r = run(&programs, &Cpu, &inputs, |_, net| net);
-        assert!(start.elapsed() < Duration::from_secs(5));
-        let errors: Vec<_> = r.into_iter().map(|r| r.unwrap_err()).collect();
-        let why = "device 1 sent its message for nvswitch:ar2 while this device is at nvswitch:ar1";
-        assert!(errors[0].contains(why), "{errors:?}");
-        assert!(errors[1].contains("the run was stopped by device 0") && errors[1].contains(why), "{errors:?}");
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
+#[test_case("ffn:16", 1; "messages that fit into the buffers")]
+#[test_case("ffn:131072", 2; "messages that do not fit into the buffers")]
+fn a_wrong_order_is_an_error_and_not_a_wrong_value(wide: &str, seed: u64) {
+    let dir = folder(&format!("order-{seed}"));
+    let text = system("two-reductions").replace("ffn:16", wide);
+    let (inputs, _) = inputs(&dir, &text, seed);
+    let mut programs = programs(&text);
+    let at = |id: &str| programs[1].steps.iter().position(|s| s.id().to_string() == id).unwrap();
+    let (one, last) = (at("nvswitch:ar1"), programs[1].steps.len() - 1);
+    programs[1].steps[one..=last].rotate_left(1); // ar1 comes after ar2
+    let start = Instant::now();
+    let r = run(&programs, &Cpu, &inputs, |_, net| net);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let errors: Vec<_> = r.into_iter().map(|r| r.unwrap_err()).collect();
+    let why = "device 1 sent its message for nvswitch:ar2 while this device is at nvswitch:ar1";
+    assert!(errors[0].contains(why), "{errors:?}");
+    assert!(errors[1].contains("the run was stopped by device 0") && errors[1].contains(why), "{errors:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A backend that fails on one device. The device tells the others why.

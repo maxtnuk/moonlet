@@ -3,6 +3,7 @@
 use moonlet::{Op, OpDef};
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{check_rules, random, Backend, Compute, Kernels, Outcome, Tensor};
+use test_case::test_case;
 
 /// What was tried: the axis, the number of devices, and whether the rules refused it.
 fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String, usize, bool)>, String> {
@@ -38,22 +39,22 @@ fn matmul() {
     every_split("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3} f64", "{hd:6, s:2, kv:2, t:4} f64"], &[]);
 }
 
-#[test]
-fn cells_by_themselves() {
-    for op in ["mul", "add"] {
-        every_split(&format!("{op} a[tok, hidden], b[hidden, z, tok]"), &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"], &[]);
-        every_split(&format!("{op} b[hidden], a[tok, hidden]"), &["{hidden:6} f64", "{tok:4, hidden:6} f64"], &[]);
-    }
-    every_split("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"], &[]);
-    every_split("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6} f64"], &[]);
+#[test_case("mul a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"]; "mul with axes in another order")]
+#[test_case("mul b[hidden], a[tok, hidden]", &["{hidden:6} f64", "{tok:4, hidden:6} f64"]; "mul with an axis that one operand lacks")]
+#[test_case("add a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"]; "add with axes in another order")]
+#[test_case("add b[hidden], a[tok, hidden]", &["{hidden:6} f64", "{tok:4, hidden:6} f64"]; "add with an axis that one operand lacks")]
+#[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "silu")]
+#[test_case("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6} f64"]; "rename")]
+fn cells_by_themselves(op: &str, inputs: &[&str]) {
+    every_split(op, inputs, &[]);
 }
 
-#[test]
-fn lines_of_cells() {
-    for op in ["softmax x[tok, hidden, z] over=hidden", "rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", "rotate_half x[tok, hidden, z] axis=hidden"] {
-        every_split(op, &["{tok:4, hidden:6, z:2} f64"], &["hidden"]);
-    }
-    every_split("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]);
+#[test_case("softmax x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "softmax")]
+#[test_case("rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rmsnorm")]
+#[test_case("rotate_half x[tok, hidden, z] axis=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rotate_half")]
+#[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
+fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
+    every_split(op, inputs, whole);
 }
 
 #[test]

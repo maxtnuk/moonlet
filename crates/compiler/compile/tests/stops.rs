@@ -10,6 +10,7 @@ use common::*;
 use moonlet_compile::{Context, Failure, Flat, Mistake, Pipeline, Placement, Within};
 use moonlet_logical::flat::Site;
 use moonlet_logical::Pos;
+use test_case::test_case;
 
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 
@@ -122,24 +123,17 @@ fn a_model_without_a_text() {
     assert!(all.starts_with(first) && all.ends_with("\n  divided in p:2: chip: h\n") && !all.contains(" | "), "{all}");
 }
 
+const LAYERS: &str = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
+const PRODUCT: &str = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
+
 /// Then it is still said which computation needs the communication.
-#[test]
-fn links_that_cannot_be_used() {
-    let replaced = topology(&format!("{TOPOLOGY}edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod\n"));
-    let at = |cx: &Context, model: &str| {
-        let all: Vec<String> = mistakes(cx, flat(model)).iter().map(|m| m.show(("p", ""), ("m", model))).collect();
-        all.concat().lines().take(3).collect::<Vec<_>>().join("\n")
-    };
-    let layers = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
-    let product = "f(x : {t:8, h:8}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
-    for (line, model, place, code) in [
-        ("  node: layer", layers, "5:10", "return repeat g over layer (x ; w)\n  |        ^"),
-        ("  node: h", product, "2:9", "y = x *[h] w\n  |       ^"),
-        ("  node: t", product, "3:3", "return y\n  | ^"),
-    ] {
-        let mut cx = context(line).0;
-        cx.topology = replaced.clone();
-        let said = at(&cx, model);
-        assert!(said.starts_with(&format!("m:{place}: ")) && said.contains("not supported yet: communication over the 2 devices of node: its links") && said.ends_with(&format!("\n  | {code}")), "{said}");
-    }
+#[test_case("node: layer", LAYERS, "5:10", "return repeat g over layer (x ; w)\n  |        ^"; "from layer to layer")]
+#[test_case("node: h", PRODUCT, "2:9", "y = x *[h] w\n  |       ^"; "the sum of a product")]
+#[test_case("node: t", PRODUCT, "3:3", "return y\n  | ^"; "the pieces of the result")]
+fn links_that_cannot_be_used(line: &str, model: &str, place: &str, code: &str) {
+    let mut cx = context(&format!("  {line}")).0;
+    cx.topology = topology(&format!("{TOPOLOGY}edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod\n"));
+    let all: String = mistakes(&cx, flat(model)).iter().map(|m| m.show(("p", ""), ("m", model))).collect();
+    let said = all.lines().take(3).collect::<Vec<_>>().join("\n");
+    assert!(said.starts_with(&format!("m:{place}: ")) && said.contains("not supported yet: communication over the 2 devices of node: its links") && said.ends_with(&format!("\n  | {code}")), "{said}");
 }

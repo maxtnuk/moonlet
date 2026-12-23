@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use test_case::test_case;
 
 /// One test at a time, so that there are never more processes than devices of one or two runs.
 fn alone() -> MutexGuard<'static, ()> {
@@ -260,9 +261,14 @@ fn results_are_not_overwritten() {
     let (code, _, err) = moonlet(&c.args(&out));
     assert!(code == 1 && err.contains("already exists"), "{err}");
     assert!(out.join("y.npy").exists());
-    for wrong in [&["run"][..], &["run", "x", "--inputs", "i"], &["run", "x", "--inputs", "i", "--results", "o", "--device", "1"], &["run", "x", "--inputs", "i", "--results", "o", "--join", "127.0.0.1:1"]] {
-        assert_eq!(moonlet(wrong).0, 2, "{wrong:?}");
-    }
+}
+
+#[test_case(&["run"]; "nothing else")]
+#[test_case(&["run", "x", "--inputs", "i"]; "no folder for the results")]
+#[test_case(&["run", "x", "--inputs", "i", "--results", "o", "--device", "1"]; "one device and nobody to join")]
+#[test_case(&["run", "x", "--inputs", "i", "--results", "o", "--join", "127.0.0.1:1"]; "an address without a device")]
+fn wrong_use_is_an_error(args: &[&str]) {
+    assert_eq!(moonlet(args).0, 2);
 }
 
 /// Device 1 multiplies for a long time, while device 0 waits for the result.
@@ -321,21 +327,20 @@ fn if_a_device_is_killed_the_others_stop() {
 
 /// Ctrl-C reaches all processes of a terminal, but a signal to the launcher alone must not leave the devices behind either.
 #[cfg(target_os = "linux")]
-#[test]
-fn if_the_launcher_is_killed_no_device_is_left() {
+// not INT: a shell lets what it starts in the background ignore it, and then the launcher would run to its end
+#[test_case("-TERM"; "SIGTERM")]
+#[test_case("-KILL"; "SIGKILL")]
+fn if_the_launcher_is_killed_no_device_is_left(signal: &str) {
     let _g = alone();
-    // not INT: a shell lets what it starts in the background ignore it, and then the launcher would run to its end
-    for signal in ["-TERM", "-KILL"] {
-        let (c, mut launcher, ids) = long_run("orphans");
-        kill(signal, &launcher.id().to_string());
-        launcher.wait().unwrap();
-        let start = Instant::now();
-        while ids.iter().any(|p| runs_now(p)) {
-            assert!(start.elapsed() < Duration::from_secs(3), "devices are left after {signal}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        std::fs::remove_dir_all(&c.dir).unwrap();
+    let (c, mut launcher, ids) = long_run("orphans");
+    kill(signal, &launcher.id().to_string());
+    launcher.wait().unwrap();
+    let start = Instant::now();
+    while ids.iter().any(|p| runs_now(p)) {
+        assert!(start.elapsed() < Duration::from_secs(3), "devices are left");
+        std::thread::sleep(Duration::from_millis(5));
     }
+    std::fs::remove_dir_all(&c.dir).unwrap();
 }
 
 /// A place for output whose reader has gone: every write fails with a broken pipe.

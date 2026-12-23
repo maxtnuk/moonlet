@@ -3,6 +3,7 @@
 use moonlet::System;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use test_case::test_case;
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet/tests/corpus")
@@ -99,21 +100,33 @@ fn logical_files() {
     assert_eq!((run(&[]).0, run(&["--form", mlp]).0, run(&["missing"]).0), (2, 2, 2));
 }
 
+const ONE_NODE: &str = "examples/one-node.place.moonlet";
+
+/// `moonlet compile`, in the folder of its crate.
+fn compile(args: &[&str]) -> (i32, String) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile");
+    let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
+    (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
+}
+
+#[test_case(&[]; "no file")]
+#[test_case(&["--chek", ONE_NODE]; "an unknown option")]
+#[test_case(&["--check", "missing"]; "a file that is not there")]
+#[test_case(&["--stop-after", "all", ONE_NODE]; "stop after no pass")]
+#[test_case(&["--print-after", "nothing", ONE_NODE]; "print after an unknown pass")]
+#[test_case(&["--check", "--times", ONE_NODE]; "times of a check")]
+#[test_case(&["--threads", "0", ONE_NODE]; "no threads")]
+fn wrong_use_of_compile_is_an_error(args: &[&str]) {
+    assert_eq!(compile(args).0, 2);
+}
+
 /// `moonlet compile`: the exit codes and the options. What it prints is in the README of the crate, see `docs.rs`.
 #[test]
 fn placement_files() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile");
-    let run = |args: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).current_dir(&root).arg("compile").args(args).output().unwrap();
-        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
-    };
-    let (one, place) = ("examples/one-node.place.moonlet", "examples/two-nodes.place.moonlet");
-    assert_eq!((run(&["--check", place]).0, run(&["--check", "examples/mistakes.place.moonlet"]).0), (0, 1));
-    for wrong in [&[][..], &["--chek", place], &["--check", "missing"], &["--stop-after", "all", one], &["--print-after", "nothing", one], &["--check", "--times", one], &["--threads", "0", one]] {
-        assert_eq!(run(wrong).0, 2, "{wrong:?}");
-    }
+    let (one, place) = (ONE_NODE, "examples/two-nodes.place.moonlet");
+    assert_eq!((compile(&["--check", place]).0, compile(&["--check", "examples/mistakes.place.moonlet"]).0), (0, 1));
     // divided layers
-    let (code, said) = run(&[place]);
+    let (code, said) = compile(&[place]);
     assert!(code == 0 && said.contains("  ib:sd1@2: send mlp@2 group=node from=0 to=1 → mlp@2.to1 : "), "{said}");
     // what cannot be compiled: said, with exit code 1
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("compile-stops");
@@ -122,20 +135,20 @@ fn placement_files() {
     std::fs::write(dir.join("f.topo.moonlet"), "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
     let stops = dir.join("f.place.moonlet");
     std::fs::write(&stops, "use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
-    let (code, said) = run(&[stops.to_str().unwrap()]);
+    let (code, said) = compile(&[stops.to_str().unwrap()]);
     assert!(code == 1 && said.contains("the placement does not fit softmax"), "{said}");
     // the model is in another folder, and the function of the step is not the one that is placed
     std::fs::create_dir_all(dir.join("models")).unwrap();
     std::fs::write(dir.join("models/g.logical.moonlet"), "# a comment\nturn(a):\n  return rotate_half(a, axis=h)\n\nf(x : {t:8, h:5}):\n  y = turn(x)\n  return y + x\n").unwrap();
     std::fs::write(&stops, "use models/g.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  chip: t\n").unwrap();
-    let (code, said) = run(&[stops.to_str().unwrap()]);
+    let (code, said) = compile(&[stops.to_str().unwrap()]);
     let model = dir.join("models/g.logical.moonlet");
     assert!(code == 1 && said.starts_with(&format!("{}:3:10: f: rotate_half is not possible", model.display())), "{said}");
     assert!(said.ends_with("\n  | return rotate_half(a, axis=h)\n  |        ^\n  in turn, called in line 6: y = turn(x)\n"), "{said}");
 
     // what is printed on the way does not change the result
-    let (code, all) = run(&["--print-after", "all", "--times", "--threads", "4", one]);
-    let system = run(&[one]).1;
+    let (code, all) = compile(&["--print-after", "all", "--times", "--threads", "4", one]);
+    let system = compile(&[one]).1;
     assert!(code == 0 && all.starts_with(&system), "{all}");
     let heads: Vec<&str> = all.lines().filter(|l| l.starts_with("# after ")).collect();
     assert_eq!(heads, ["# after flatten", "# after divide", "# after lower"]);

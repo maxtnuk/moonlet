@@ -43,6 +43,11 @@ pub fn folder(name: &str) -> PathBuf {
     p
 }
 
+/// The name of the test that calls this, for a folder of its own: the cases of a test run at the same time.
+pub fn this_test() -> String {
+    std::thread::current().name().unwrap().replace("::", "-")
+}
+
 pub fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }

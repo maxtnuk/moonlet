@@ -7,6 +7,7 @@ use moonlet_tcp::{join, Host, Run, Tcp};
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
+use test_case::test_case;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -114,26 +115,25 @@ fn a_device_that_is_gone_is_named() {
 
 /// Device 0 stops without having read what device 1 sent. The reason must arrive all the same, for messages that fit into the
 /// buffers and for others.
-#[test]
-fn the_reason_arrives_even_if_something_was_not_read() {
+#[test_case(8; "it fits into the buffers")]
+#[test_case(4 << 20; "it does not fit into the buffers")]
+fn the_reason_arrives_even_if_something_was_not_read(cells: usize) {
     let ar = id("nvswitch:ar1");
-    for cells in [8, 4 << 20] {
-        let r = all(2, |device, mut net| {
-            if device == 0 {
-                std::thread::sleep(Duration::from_millis(100));
-                net.stop("out of memory");
-                return String::new();
-            }
-            let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
-            net.stop(&e);
-            e
-        });
-        assert_eq!(r[1], "the run was stopped by device 0: out of memory");
-    }
+    let r = all(2, |device, mut net| {
+        if device == 0 {
+            std::thread::sleep(Duration::from_millis(100));
+            net.stop("out of memory");
+            return String::new();
+        }
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
+        net.stop(&e);
+        e
+    });
+    assert_eq!(r[1], "the run was stopped by device 0: out of memory");
 }
 
 #[test]
-fn strangers_are_ignored_and_other_addresses_refused() {
+fn strangers_are_ignored() {
     let (h, at) = host();
     let mut other = TcpStream::connect(at).unwrap();
     other.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
@@ -142,11 +142,15 @@ fn strangers_are_ignored_and_other_addresses_refused() {
         (h.meet(run(2), LIMIT).map(|_| ()), one.join().unwrap())
     });
     assert_eq!(r, (Ok(()), Ok(())));
-    for wide in ["0.0.0.0:0", "192.168.0.1:4000", "[::]:0"] {
-        let at = wide.parse().unwrap();
-        assert!(Host::bind(at).err().unwrap().contains("not a loopback address"));
-        assert!(join(at, run(2), 1, LIMIT).err().unwrap().contains("not a loopback address"));
-    }
+}
+
+#[test_case("0.0.0.0:0"; "all addresses")]
+#[test_case("192.168.0.1:4000"; "an address of the network")]
+#[test_case("[::]:0"; "all addresses of version 6")]
+fn addresses_that_others_can_reach_are_refused(at: &str) {
+    let at = at.parse().unwrap();
+    assert!(Host::bind(at).err().unwrap().contains("not a loopback address"));
+    assert!(join(at, run(2), 1, LIMIT).err().unwrap().contains("not a loopback address"));
 }
 
 #[test]

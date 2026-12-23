@@ -3,6 +3,7 @@
 use moonlet::dtype::{DType, Precision};
 use moonlet::ops::Instructions;
 use moonlet_split::{join, join_with, split, split_with, Files, Fingerprint};
+use test_case::test_case;
 
 const TWO_CHIPS: &str = include_str!("../../../../examples/matmul-2-chips.system.moonlet");
 
@@ -119,89 +120,73 @@ fn join_rejects_missing_or_swapped_communication() {
     rejected(&files, "device 1 (other.prog): nvswitch:ar1 is missing");
 }
 
-#[test]
-fn join_rejects_unpaired_messages() {
-    let good = split(PIPELINE).unwrap();
-    let mut files = good.clone();
-    remove(&mut files, "p0.prog", "ib:sd1");
-    rejected(&files, "ib:sd1 on device 2 needs device 0");
-    let mut files = good.clone();
-    remove(&mut files, "p1.prog", "ib:sd1");
-    rejected(&files, "chip:m2 reads y.to1");
-    let mut files = good.clone();
-    edit(&mut files, "p1.prog", "recv", "send");
-    rejected(&files, "ib:sd1 reads y, which is not on this device");
-    let mut files = good;
-    edit(&mut files, "p0.prog", "send", "recv");
-    rejected(&files, "ib:sd1 must not be on this device");
+/// `join` rejects the files of a system if this text in one of them, which is there once, is another.
+// messages without the other side
+#[test_case(PIPELINE, "p1.prog", "recv", "send", "ib:sd1 reads y, which is not on this device"; "both devices send")]
+#[test_case(PIPELINE, "p0.prog", "send", "recv", "ib:sd1 must not be on this device"; "both devices receive")]
+// files of different systems
+#[test_case(PIPELINE, "system.moonlet", "bw=50", "bw=51", "belongs to another system"; "another system file")]
+#[test_case(PIPELINE, "p1.prog", "node × 2", "node × 4", "does not have the levels"; "other levels")]
+// the plan
+#[test_case(PIPELINE, "run.plan", "device 3 node:1 chip:1 runs p1\n", "device 3 node:1 chip:1 runs p1\ndevice 4 node:2 chip:0 runs p1\n", "at device 4"; "a device too many")]
+#[test_case(PIPELINE, "run.plan", "node:0 chip:1", "node:1 chip:0", "at device 1"; "coordinates of another device")]
+#[test_case(PIPELINE, "run.plan", "device 1 ", "device 1 chip ", "with their coordinates; at device 1 it has 'device 1 chip node:0 chip:1"; "a kind that is not needed")]
+#[test_case(PIPELINE, "run.plan", "chip:1 runs p1", "chip:1 runs p0", "device 3 (p0.prog): chip:ld1 must not be on this device"; "the program of another device")]
+// lines that differ from those of the system
+#[test_case(PIPELINE, "p1.prog", "from=0 to=1", "from=1 to=0", "ib:sd1 differs"; "another field")]
+#[test_case(PIPELINE, "p1.prog", "chip:ld3:", "chip:ld4:", "chip:ld4 is not in system.moonlet"; "another name")]
+// reading is strict
+#[test_case(PIPELINE, "p1.prog", "\nlevels node", "\nlevels  node", "p1.prog:"; "two spaces")]
+#[test_case(PIPELINE, "p1.prog", "\nprogram\n", "\nprogram \n", "p1.prog:"; "a space at the end of a line")]
+#[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z\n\n", "p1.prog:"; "a blank line at the end")]
+#[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z", "p1.prog:"; "no newline at the end")]
+#[test_case(PIPELINE, "p1.prog", "\n  return z\n", "\n  return z\n  return z\n", "p1.prog:"; "return twice")]
+// several programs
+#[test_case(PREP_TRAIN, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1", "does not have the levels of system.moonlet"; "a program on other devices")]
+#[test_case(PREP_TRAIN, "run.plan", "chip:1 runs p0", "chip:1 runs p1", "this is a program for other devices"; "a chip runs the program of the cpu")]
+#[test_case(PREP_TRAIN, "run.plan", "device 2 cpu cpu:0", "device 2 chip cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 chip cpu:0 runs p1'"; "another kind of device")]
+#[test_case(PREP_TRAIN, "run.plan", "device 2 cpu cpu:0", "device 2 cpu:0", "in order, with their kinds and coordinates; at device 2 it has 'device 2 cpu:0 runs p1'"; "no kind of device")]
+#[test_case(PREP_TRAIN, "run.plan", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0", "expected 'device <number> [<kind>] <level>:<number> … runs <program>'"; "two kinds of device")]
+fn join_rejects_a_change(system: &str, file: &str, from: &str, to: &str, why: &str) {
+    let mut files = split(system).unwrap();
+    edit(&mut files, file, from, to);
+    rejected(&files, why);
+}
+
+#[test_case(PIPELINE, "p0.prog", "ib:sd1", "ib:sd1 on device 2 needs device 0"; "nobody sends")]
+#[test_case(PIPELINE, "p1.prog", "ib:sd1", "chip:m2 reads y.to1"; "nobody receives")]
+#[test_case(PIPELINE, "p1.prog", "return z", "must return z"; "no return")]
+#[test_case(PIPELINE, "run.plan", "device 1", "at device 1 it has 'device 2 node:1 chip:0 runs p1'"; "a device in the middle of the plan")]
+#[test_case(PIPELINE, "run.plan", "device 3", "at device 3 it has the end"; "the last device of the plan")]
+#[test_case(PREP_TRAIN, "p1.prog", "train/pcie:mv1", "train/pcie:mv1"; "the move on the side that sends")]
+fn join_misses_a_line(system: &str, file: &str, part: &str, why: &str) {
+    let mut files = split(system).unwrap();
+    remove(&mut files, file, part);
+    rejected(&files, why);
+}
+
+#[test_case("system.moonlet"; "the system")]
+#[test_case("run.plan"; "the plan")]
+#[test_case("p1.prog"; "a program")]
+fn join_misses_a_file(file: &str) {
+    let mut files = split(PIPELINE).unwrap();
+    files.remove(file).unwrap();
+    rejected(&files, "missing");
+}
+
+#[test_case("p1.prog"; "a program")]
+#[test_case("run.plan"; "the plan")]
+fn join_rejects_the_fingerprint_of_another_system(file: &str) {
+    let mut files = split(PIPELINE).unwrap();
+    edit(&mut files, file, &Fingerprint::of(PIPELINE).to_string(), &Fingerprint::of(TWO_CHIPS).to_string());
+    rejected(&files, &format!("{file} belongs to another system"));
 }
 
 #[test]
-fn join_rejects_files_that_do_not_belong_together() {
-    let good = split(PIPELINE).unwrap();
-    let (here, other) = (Fingerprint::of(PIPELINE).to_string(), Fingerprint::of(TWO_CHIPS).to_string());
-    for file in ["p1.prog", "run.plan"] {
-        let mut files = good.clone();
-        edit(&mut files, file, &here, &other);
-        rejected(&files, &format!("{file} belongs to another system"));
-    }
-    let mut files = good.clone();
-    edit(&mut files, "system.moonlet", "bw=50", "bw=51");
-    rejected(&files, "belongs to another system");
-    let mut files = good.clone();
-    edit(&mut files, "p1.prog", "node × 2", "node × 4");
-    rejected(&files, "does not have the levels");
-    for file in ["system.moonlet", "run.plan", "p1.prog"] {
-        let mut files = good.clone();
-        files.remove(file);
-        rejected(&files, "missing");
-    }
-    let mut files = good.clone();
-    files.insert("p2.prog".into(), good["p1.prog"].clone());
+fn join_rejects_a_program_that_no_device_runs() {
+    let mut files = split(PIPELINE).unwrap();
+    files.insert("p2.prog".into(), files["p1.prog"].clone());
     rejected(&files, "no device in run.plan runs p2.prog");
-}
-
-#[test]
-fn join_rejects_a_wrong_plan() {
-    let good = split(PIPELINE).unwrap();
-    let mut files = good.clone();
-    remove(&mut files, "run.plan", "device 1");
-    rejected(&files, "at device 1 it has 'device 2 node:1 chip:0 runs p1'");
-    let mut files = good.clone();
-    remove(&mut files, "run.plan", "device 3");
-    rejected(&files, "at device 3 it has the end");
-    let mut files = good.clone();
-    edit(&mut files, "run.plan", "device 3 node:1 chip:1 runs p1\n", "device 3 node:1 chip:1 runs p1\ndevice 4 node:2 chip:0 runs p1\n");
-    rejected(&files, "at device 4");
-    let mut files = good.clone();
-    edit(&mut files, "run.plan", "node:0 chip:1", "node:1 chip:0");
-    rejected(&files, "at device 1");
-    let mut files = good.clone();
-    edit(&mut files, "run.plan", "device 1 ", "device 1 chip ");
-    rejected(&files, "with their coordinates; at device 1 it has 'device 1 chip node:0 chip:1");
-    let mut files = good;
-    edit(&mut files, "run.plan", "chip:1 runs p1", "chip:1 runs p0");
-    rejected(&files, "device 3 (p0.prog): chip:ld1 must not be on this device");
-}
-
-#[test]
-fn join_rejects_changed_text() {
-    let good = split(PIPELINE).unwrap();
-    let mut files = good.clone();
-    edit(&mut files, "p1.prog", "from=0 to=1", "from=1 to=0");
-    rejected(&files, "ib:sd1 differs");
-    let mut files = good.clone();
-    edit(&mut files, "p1.prog", "chip:ld3:", "chip:ld4:");
-    rejected(&files, "chip:ld4 is not in system.moonlet");
-    let mut files = good.clone();
-    remove(&mut files, "p1.prog", "return z");
-    rejected(&files, "must return z");
-    // reading is strict
-    for (from, to) in [("levels node", "levels  node"), ("program\n", "program \n"), ("return z\n", "return z\n\n"), ("return z\n", "return z"), ("return z\n", "return z\n  return z\n")] {
-        let mut files = good.clone();
-        edit(&mut files, "p1.prog", &format!("\n{from}").replace("\nreturn", "\n  return"), &format!("\n{to}").replace("\nreturn", "\n  return"));
-        rejected(&files, "p1.prog:");
-    }
 }
 
 /// A number in another form than the printed one is the same number, and the copy of the system keeps its text.
@@ -215,20 +200,9 @@ fn numbers_in_another_form() {
     rejected(&files, "chip:e1 differs");
 }
 
-#[test]
-fn split_stops_at_what_it_cannot_do() {
-    let stops = |text: &str, why: &str| {
-        let e = split(text).unwrap_err();
-        assert!(e.contains(why), "{e}");
-    };
-    stops(include_str!("../../../../examples/matmul-2-chips-broken.system.moonlet"), "2 violations; the first is MM2");
-    stops("topology\n", "system.moonlet:1: missing line");
-    let uneven = PIPELINE.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
-    stops(&uneven, "different sizes");
-    // the same size with another bandwidth is fine
-    let slower = uneven.replace("chip × 4  nvswitch bw=900", "chip × 2  nvswitch bw=450");
-    assert_eq!(join(&split(&slower).unwrap()).unwrap(), slower);
-    let root = "\
+const UNEVEN: (&str, &str) = ("node × 2  ib bw=50\n", "node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
+
+const FROM_ONE_CHIP: &str = "\
 topology
   level chip device
   level node = chip × 2  nvswitch bw=900
@@ -238,7 +212,21 @@ program
   nvswitch:bc1: broadcast x.w group=chip root=0 → x : {tok:8} f64 ^  after(chip:ld1)
   return x
 ";
-    stops(root, "SPEC does not define all of it: outside chip:ld1");
+
+#[test_case(include_str!("../../../../examples/matmul-2-chips-broken.system.moonlet"), "2 violations; the first is MM2"; "a system with mistakes")]
+#[test_case("topology\n", "system.moonlet:1: missing line"; "text that cannot be read")]
+#[test_case(&PIPELINE.replace(UNEVEN.0, UNEVEN.1), "different sizes"; "groups of different sizes")]
+#[test_case(FROM_ONE_CHIP, "SPEC does not define all of it: outside chip:ld1"; "what the specification does not define")]
+fn split_stops_at_what_it_cannot_do(text: &str, why: &str) {
+    let e = split(text).unwrap_err();
+    assert!(e.contains(why), "{e}");
+}
+
+/// The same size with another bandwidth is fine.
+#[test]
+fn a_node_with_slower_links() {
+    let slower = PIPELINE.replace(UNEVEN.0, UNEVEN.1).replace("chip × 4  nvswitch bw=900", "chip × 2  nvswitch bw=450");
+    assert_eq!(join(&split(&slower).unwrap()).unwrap(), slower);
 }
 
 // ---------------- several programs ----------------
@@ -272,29 +260,10 @@ fn devices_without_a_program_are_not_in_the_plan() {
     assert_eq!(join(&files).unwrap(), text);
 }
 
+/// The sender has a line that is not its own.
 #[test]
-fn join_checks_the_lines_between_programs() {
-    let good = split(PREP_TRAIN).unwrap();
-    let mut files = good.clone();
-    remove(&mut files, "p1.prog", "train/pcie:mv1");
-    rejected(&files, "train/pcie:mv1");
-    let mut files = good.clone();
-    edit(&mut files, "p1.prog", "devices prep on cpu 2", "devices prep on cpu 1");
-    rejected(&files, "does not have the levels of system.moonlet");
-    let mut files = good.clone();
-    edit(&mut files, "run.plan", "chip:1 runs p0", "chip:1 runs p1");
-    rejected(&files, "this is a program for other devices");
-    // the kind of device is checked, and has to be there
-    for wrong in ["device 2 chip cpu:0", "device 2 cpu:0"] {
-        let mut files = good.clone();
-        edit(&mut files, "run.plan", "device 2 cpu cpu:0", wrong);
-        rejected(&files, &format!("in order, with their kinds and coordinates; at device 2 it has '{wrong} runs p1'"));
-    }
-    let mut files = good.clone();
-    edit(&mut files, "run.plan", "device 2 cpu cpu:0", "device 2 cpu cpu cpu:0");
-    rejected(&files, "expected 'device <number> [<kind>] <level>:<number> … runs <program>'");
-    // the sender has a line that is not its own
-    let mut files = good.clone();
+fn join_rejects_a_line_of_another_program() {
+    let mut files = split(PREP_TRAIN).unwrap();
     let line = files["p0.prog"].lines().find(|l| l.contains("chip:ld1: ")).unwrap().trim().to_string();
     let text = files["p1.prog"].clone() + &format!("  train/{line}\n");
     files.insert("p1.prog".into(), text);

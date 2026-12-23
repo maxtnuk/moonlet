@@ -6,6 +6,7 @@ use moonlet_cpu::Cpu;
 use moonlet_runtime::{block, random, unsupported, Backend, Compute, Tensor};
 use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
+use test_case::test_case;
 
 fn program(devices: usize, lines: &str) -> String {
     let text = format!("topology\n  level chip device\n  level node = chip × {devices}  nvswitch bw=900\n\nprogram\n{lines}");
@@ -120,15 +121,19 @@ fn rmsnorm() {
 }
 
 /// The number of the line counts. The mean of 0, 0, 3 and 1 with their squares 9 and 1 is 2.5.
-#[test]
-fn rmsnorm_adds_the_number_of_the_line() {
+#[test_case("3.75", 2.5; "√6.25")]
+#[test_case("0", 1.5811388300841898; "√2.5")]
+#[test_case("1e-6", 1.5811391463119242; "√2.500001")]
+fn rmsnorm_adds_the_number_of_the_line(eps: &str, size: f64) {
     let (x, s) = (("x", "{h:4} f64", &[0.0, 0.0, 3.0, 1.0][..]), ("s", "{} f64", &[10.0][..]));
-    // √6.25 = 2.5, √2.5 = 1.5811388300841898, √2.500001 = 1.5811391463119242
-    for (eps, size) in [("3.75", 2.5), ("0", 1.5811388300841898), ("1e-6", 1.5811391463119242)] {
-        let want = [0.0, 0.0, 3.0 / size, 1.0 / size];
-        near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4} f64").unwrap(), &want);
-        near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4} f64").unwrap(), &want);
-    }
+    let want = [0.0, 0.0, 3.0 / size, 1.0 / size];
+    near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4} f64").unwrap(), &want);
+    near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4} f64").unwrap(), &want);
+}
+
+/// Without a number, a line of zeros is divided by zero.
+#[test]
+fn rmsnorm_of_zeros() {
     let zeros = ("x", "{h:2} f64", &[0.0, 0.0][..]);
     assert_eq!(alone("rmsnorm x[h] over=h eps=1e-300", &[zeros], "{h:2} f64").unwrap(), [0.0, 0.0]);
     assert!(alone("rmsnorm x[h] over=h eps=0", &[zeros], "{h:2} f64").unwrap().iter().all(|y| y.is_nan()));
@@ -155,15 +160,23 @@ fn rename() {
     assert_eq!(unsupported(&p, 0, &Cpu), ["chip:m1: rename: a range condition on the new axis is not implemented"]);
 }
 
+fn look(ids: &[f64]) -> Result<Vec<f64>, String> {
+    let table = ("table", "{row:3, h:2} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
+    alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2} f64", ids)], "{z:2, t:2, h:2} f64")
+}
+
 #[test]
 fn lookup() {
-    let table = ("table", "{row:3, h:2} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
-    let look = |ids: &[f64]| alone("lookup table[row, h], ids[z, t] axis=row", &[table, ("ids", "{z:2, t:2} f64", ids)], "{z:2, t:2, h:2} f64");
     assert_eq!(look(&[2.0, 0.0, 0.0, 1.0]).unwrap(), [5.0, 6.0, 1.0, 2.0, 1.0, 2.0, 3.0, 4.0]);
-    for (id, why) in [(0.5, "0.5, which is not an integer"), (f64::NAN, "NaN, which is not an integer"), (3.0, "3, which is not a row of the table, which has 3 of them, counted from 0"), (-1.0, "-1, which is not a row")] {
-        let e = look(&[2.0, 0.0, id, 7.0]).unwrap_err();
-        assert!(e.starts_with(&format!("the cell [1, 0] of ids is {why}")), "{e}");
-    }
+}
+
+#[test_case(0.5, "0.5, which is not an integer"; "a fraction")]
+#[test_case(f64::NAN, "NaN, which is not an integer"; "not a number")]
+#[test_case(3.0, "3, which is not a row of the table, which has 3 of them, counted from 0"; "after the last row")]
+#[test_case(-1.0, "-1, which is not a row"; "a negative number")]
+fn ids_that_are_no_rows(id: f64, why: &str) {
+    let e = look(&[2.0, 0.0, id, 7.0]).unwrap_err();
+    assert!(e.starts_with(&format!("the cell [1, 0] of ids is {why}")), "{e}");
 }
 
 /// Rows of another device are 0, and an id is counted in the whole table.
@@ -210,33 +223,33 @@ fn sumsq() {
 
 /// An instruction reads x of 5 cells that are padded to 8 and split over 4 devices. The first 5 cells of the result must be
 /// those of the undivided computation, and the others 0.
-#[test]
-fn padded_cells_stay_0() {
-    let (x, b, s) = (random(&[2, 5], 1), random(&[2], 2), Tensor::new(vec![2], vec![4.0, 9.0]));
-    let table = Tensor::new(vec![2], vec![7.0, 8.0]);
+#[test_case("add x.pd[t, h/chip], b[t]"; "add")] // would be b
+#[test_case("mul x.pd[t, h/chip], b[t]"; "mul")]
+#[test_case("softmax x.pd[t, h/chip] over=t"; "softmax")] // would be 1/2
+#[test_case("silu x.pd[t, h/chip]"; "silu")]
+#[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]
+#[test_case("rotate_half x.pd[t, h/chip] axis=t"; "rotate_half")]
+#[test_case("rmsnorm_apply x.pd[t, h/chip], b[t] over=h n=5 eps=1e-5"; "rmsnorm_apply")]
+#[test_case("lookup b[t], x.pd[z, h/chip] axis=t"; "lookup")] // would be row 0
+fn padded_cells_stay_0(op: &str) {
+    let b = match op.split(' ').next().unwrap() {
+        "rmsnorm_apply" => Tensor::new(vec![2], vec![4.0, 9.0]),
+        "lookup" => Tensor::new(vec![2], vec![7.0, 8.0]),
+        _ => random(&[2], 2),
+    };
     let ids = Tensor::new(vec![2, 5], vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
-    for (op, first, x) in [
-        ("add x.pd[t, h/chip], b[t]", &b, &x), // would be b
-        ("mul x.pd[t, h/chip], b[t]", &b, &x),
-        ("softmax x.pd[t, h/chip] over=t", &b, &x), // would be 1/2
-        ("silu x.pd[t, h/chip]", &b, &x),
-        ("rmsnorm x.pd[t, h/chip] over=t eps=1e-5", &b, &x),
-        ("rotate_half x.pd[t, h/chip] axis=t", &b, &x),
-        ("rmsnorm_apply x.pd[t, h/chip], b[t] over=h n=5 eps=1e-5", &s, &x),
-        ("lookup b[t], x.pd[z, h/chip] axis=t", &table, &ids), // would be row 0
-    ] {
-        let z = if op.starts_with("lookup") { "z" } else { "t" };
-        let lines = |devices: &str, op: &str, pad: bool| {
-            let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} f64 ^\n");
-            let (h, last) = if pad { ("h:5▹8{0}/chip", "pd1") } else { ("h:5", "ld2") };
-            let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} f64  after(chip:ld2)\n") } else { String::new() };
-            format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
-        };
-        let inputs = [("x", x), ("b", first)];
-        let want = run(1, &lines(" ^", &op.replace(".pd", "").replace("/chip", ""), false), &inputs).unwrap().remove(0);
-        for (d, y) in run(4, &lines("", op, true), &inputs).unwrap().iter().enumerate() {
-            let cells: Vec<f64> = (0..2).flat_map(|t| (2 * d..2 * d + 2).map(move |h| (t, h))).map(|(t, h)| if h < 5 { want.data()[t * 5 + h] } else { 0.0 }).collect();
-            assert_eq!(y.data(), cells, "{op} on device {d}");
-        }
+    let x = if op.starts_with("lookup") { ids } else { random(&[2, 5], 1) };
+    let z = if op.starts_with("lookup") { "z" } else { "t" };
+    let lines = |devices: &str, op: &str, pad: bool| {
+        let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} f64 ^\n");
+        let (h, last) = if pad { ("h:5▹8{0}/chip", "pd1") } else { ("h:5", "ld2") };
+        let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} f64  after(chip:ld2)\n") } else { String::new() };
+        format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
+    };
+    let inputs = [("x", &x), ("b", &b)];
+    let want = run(1, &lines(" ^", &op.replace(".pd", "").replace("/chip", ""), false), &inputs).unwrap().remove(0);
+    for (d, y) in run(4, &lines("", op, true), &inputs).unwrap().iter().enumerate() {
+        let cells: Vec<f64> = (0..2).flat_map(|t| (2 * d..2 * d + 2).map(move |h| (t, h))).map(|(t, h)| if h < 5 { want.data()[t * 5 + h] } else { 0.0 }).collect();
+        assert_eq!(y.data(), cells, "{op} on device {d}");
     }
 }

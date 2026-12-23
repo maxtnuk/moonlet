@@ -7,6 +7,7 @@ use moonlet::ops::{InParts, Instructions};
 use moonlet_compile::{Context, Failure, Flat, Ir, Pass, Pipeline, Mistake, Placement, Problem};
 use std::path::Path;
 use std::sync::Arc;
+use test_case::test_case;
 
 /// Context and model of a placement file.
 fn read(file: &Path) -> (Context, Flat) {
@@ -172,15 +173,15 @@ fn an_instruction_in_parts() {
 }
 
 /// Attributes after the axis go to the second part, after the size.
-#[test]
-fn the_parts_of_an_instruction_with_a_number() {
-    let norm = |call: &str, lines: &str| system(four_chips(&format!("f(x : {{t:8, h:6}}):\n  return {call}\n"), lines)).to_string();
-    for (call, eps) in [("rmsnorm(x, over=h)", "1e-5"), ("rmsnorm(x, over=h, eps=0.000001)", "1e-6"), ("rmsnorm(x, over=h, eps=0)", "0")] {
-        let divided = norm(call, "  chip: h\n");
-        assert!(divided.contains("sumsq x.pd[t, h/chip] over=h → ") && divided.contains(&format!(" over=h n=6 eps={eps} → ")), "{divided}");
-        let whole = norm(call, "  chip: t\n");
-        assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
-    }
+#[test_case("rmsnorm(x, over=h)", "1e-5"; "the number that is meant if none is written")]
+#[test_case("rmsnorm(x, over=h, eps=0.000001)", "1e-6"; "another form of the number")]
+#[test_case("rmsnorm(x, over=h, eps=0)", "0"; "zero")]
+fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
+    let norm = |lines: &str| system(four_chips(&format!("f(x : {{t:8, h:6}}):\n  return {call}\n"), lines)).to_string();
+    let divided = norm("  chip: h\n");
+    assert!(divided.contains("sumsq x.pd[t, h/chip] over=h → ") && divided.contains(&format!(" over=h n=6 eps={eps} → ")), "{divided}");
+    let whole = norm("  chip: t\n");
+    assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
 }
 
 /// The model and the IR have a type each for such numbers, which must read and write the same.
@@ -215,66 +216,72 @@ fn rmsnorm_over_a_divided_axis() {
     assert!(why.contains("sumsq would add up the cells that padding adds to h"), "{why}");
 }
 
-/// What the compiler cannot do is said, and never compiled to something else.
-#[test]
-fn stops() {
-    let product = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
-    let two = "level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n";
-    let on = |more: &str, lines: &str| {
-        let (mut cx, model) = four_chips(product, lines);
-        cx.topology = topology(&format!("{two}{more}"));
-        refused((cx, model))
-    };
-    // also if no line of the placement uses the level that differs
-    let uneven = on("level node[1] = chip × 3  pcie bw=64\n", "  node: h\n");
-    assert!(uneven.starts_with("not supported yet: a topology where not every node has the same number of chip. node[1] has 3"), "{uneven}");
-    let parts = on("edge chip[n, 0] — chip[n, 1]  nvlink bw=900\n", "  chip: h\n");
-    assert!(parts.contains("communication over the 4 devices of chip: links with bw=64 join parts of different sizes (2, 1, 1)"), "{parts}");
-    let kinds = on("level node[1] = chip × 4  nvlink bw=64\n", "  chip: t\n");
-    assert!(kinds.contains("node[1] has nvlink links and the others have pcie"), "{kinds}");
-    let (mut cx, model) = four_chips("g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n", "  node: layer\n");
-    cx.topology = topology(&format!("{two}edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod\n"));
-    let replaced = refused((cx, model));
-    assert!(replaced.contains("communication over the 2 devices of node: its links, ib, are replaced"), "{replaced}");
-    let cases = [
-        // softmax needs all of t
-        ("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n".to_string(), "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f64, in 'y = softmax over t (x)'"),
-        // two results
-        (product.replace("return y", "return y, x"), "h", "not supported yet: f returns 2 values. The IR has one result"),
-        // only its gathered form could be returned
-        ("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n".to_string(), "t", "not supported yet: f returns its input x, which is divided"),
-        // the result of a layer is divided, its input is not
-        (
-            "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n".to_string(),
-            "k",
-            "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} f64 ^ and give {t:8, h:4/chip} f64",
-        ),
-        // divided layers, but all of them are read at once
-        ("layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n".to_string(), "n", "not supported yet: f: b is read as a whole, but the layers of n are divided"),
-        ("layer(x : {t:8, h:4}, w : {h}):\n  return x\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n".to_string(), "n", "the layers of layer give back one of their inputs"),
-        // the result of two groups of devices, and no layer to say where it is computed
-        (
-            "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n".to_string(),
-            "n",
-            "f: the placement does not say which devices compute",
-        ),
-    ];
-    for (model, axis, want) in cases {
-        let why = refused(four_chips(&model, &format!("  chip: {axis}\n")));
-        assert!(why.contains(want), "{why}\ninstead of {want}");
-    }
+const PRODUCT: &str = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
+const TWO_LAYERS: &str = "g(x : {t:8}, w : {t}):\n  return x * w\n\nf(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
+
+/// What the compiler cannot do is said, and never compiled to something else. Here because of a line of the topology.
+// also if no line of the placement uses the level that differs
+#[test_case("level node[1] = chip × 3  pcie bw=64", PRODUCT, "node: h", "not supported yet: a topology where not every node has the same number of chip. node[1] has 3"; "nodes of different sizes")]
+#[test_case("edge chip[n, 0] — chip[n, 1]  nvlink bw=900", PRODUCT, "chip: h", "f: not supported yet: communication over the 4 devices of chip: links with bw=64 join parts of different sizes (2, 1, 1)"; "a faster link between two chips only")]
+#[test_case("level node[1] = chip × 4  nvlink bw=64", PRODUCT, "chip: t", "not supported yet: communication over the 4 devices of chip: node[1] has nvlink links and the others have pcie"; "nodes with different links")]
+#[test_case("edge chip[0, 0] — chip[1, 0]  eth bw=9  replace pod", TWO_LAYERS, "node: layer", "not supported yet: communication over the 2 devices of node: its links, ib, are replaced"; "links that are replaced")]
+fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want: &str) {
+    let (mut cx, model) = four_chips(model, &format!("  {place}\n"));
+    cx.topology = topology(&format!("level chip device\nlevel node = chip × 4  pcie bw=64\nlevel pod = node × 2  ib bw=9\n{line}\n"));
+    let why = refused((cx, model));
+    assert!(why.starts_with(want), "{why}");
 }
 
+/// And here because of what the model does with a divided axis.
+// softmax needs all of t
+#[test_case("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n", "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f64, in 'y = softmax over t (x)'"; "a function that needs the whole axis")]
+#[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: f returns 2 values. The IR has one result"; "two results")]
+// only its gathered form could be returned
+#[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: f returns its input x, which is divided"; "a divided input is returned")]
+#[test_case(
+    "layer(x : {t:8, h:4}, w : {h, k:4}):\n  y = x *[h] w\n  return rename(y, k -> h)\n\nf(x : {t:8, h:4}, all : {n:3, h, k:4}):\n  return repeat layer over n (x ; all)\n",
+    "k",
+    "the layers of layer have to give what they get, because each reads the result of the one before. They get {t:8, h:4} f64 ^ and give {t:8, h:4/chip} f64";
+    "the result of a layer is divided and its input is not"
+)]
+#[test_case(
+    "layer(x : {t:8, h:4}, w : {h}):\n  return x * w\n\nf(x : {t:8, h:4}, all : {n:4, h}, b : {n, h}):\n  y = repeat layer over n (x ; all)\n  return y *[h] b\n",
+    "n",
+    "not supported yet: f: b is read as a whole, but the layers of n are divided";
+    "divided layers that are read at once"
+)]
+#[test_case(
+    "layer(x : {t:8, h:4}, w : {h}):\n  return x\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  return repeat layer over n (x ; all)\n",
+    "n",
+    "the layers of layer give back one of their inputs";
+    "divided layers that give back an input"
+)]
+// the result of two groups of devices, and no layer to say where it is computed
+#[test_case(
+    "layer(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return y, silu(y)\n\nf(x : {t:8, h:4}, all : {n:4, h}):\n  y, more = repeat layer over n (x ; all)\n  return y + more[n=1]\n",
+    "n",
+    "f: the placement does not say which devices compute";
+    "values of two layers after the last one"
+)]
+fn models_that_cannot_be_divided_like_that(model: &str, axis: &str, want: &str) {
+    let why = refused(four_chips(model, &format!("  chip: {axis}\n")));
+    assert!(why.contains(want), "{why}\ninstead of {want}");
+}
+
+const ODD_HALVES: &str = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a, axis=h)\n  return b\n";
+
 /// Then another placement would not help, and the message does not say so.
-#[test]
-fn what_no_placement_can_compile() {
-    let model = "f(x : {t:8, h:5}):\n  a = silu(x)\n  b = rotate_half(a, axis=h)\n  return b\n";
+#[test_case("t"; "another axis")]
+#[test_case("x.t"; "another axis of one input")]
+#[test_case("h"; "the axis itself, with padding")]
+fn what_no_placement_can_compile(axis: &str) {
     let want = "f: rotate_half is not possible, however it is divided: h has 5 cells, but only an even number can be cut into two halves, in 'b = a⟨π h⟩'";
-    // not divided; divided; divided along the axis itself, with padding
-    for axis in ["t", "x.t", "h"] {
-        assert_eq!(refused(four_chips(model, &format!("  chip: {axis}\n"))), want);
-    }
-    let even = refused(four_chips(&model.replace("h:5", "h:8"), "  chip: h\n"));
+    assert_eq!(refused(four_chips(ODD_HALVES, &format!("  chip: {axis}\n"))), want);
+}
+
+#[test]
+fn an_even_axis_does_not_fit_only_this_placement() {
+    let even = refused(four_chips(&ODD_HALVES.replace("h:5", "h:8"), "  chip: h\n"));
     assert!(even.contains("the placement does not fit rotate_half"), "{even}");
 }
 
@@ -464,49 +471,53 @@ fn wrong_passes_are_named() {
     assert!(matches!(&e, Failure::Wrong { pass, .. } if pass == "break"), "{e}");
 }
 
-/// Whatever the placement divides, the result has the name of the function.
-#[test]
-fn the_name_of_the_result() {
-    const STEP: &str = "step(x : {t:8, h:4}, w : {h}):\n  return silu(x) * w\n\n";
-    let result = |model: &str, lines: &str| system(four_chips(model, lines)).returns.to_string();
-    let named = |f: &str, body: &str| format!("{STEP}f({f} : {{t:8, h:4}}, v : {{n:4, h}}):\n{body}");
-    let layers = named("x", "  return repeat step over n (x ; v)\n");
-    for (model, name) in [
-        ("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n".to_string(), "f"),
-        (layers.clone(), "f"),
-        (named("x", "  y = repeat step over n (x ; v)\n  return repeat step over n (y ; v)\n"), "f"),
-        // something else reads it under the name that it has in the model
-        (named("x", "  y = repeat step over n (x ; v)\n  z = silu(y)\n  return y\n"), "f"),
-        (named("x", "  all = step(shift(all, n, +1, fill=x), v)\n  y = all[n=3]\n  z = all[n=3]\n  u = silu(z)\n  return y\n"), "f"),
-        // another value of the model has the name
-        (named("x", "  f = silu(x)\n  y = repeat step over n (f ; v)\n  return y + f\n"), "f"),
-        // an input has it, and its name comes from outside
-        (named("f", "  return repeat step over n (f ; v)\n"), "f_2"),
-        // the layers give back what they get
-        (named("x", "  y = silu(x)\n  return repeat step over n (y ; v)\n").replace("return silu(x) * w", "return x"), "f"),
-    ] {
-        let mut placements = vec!["", "  chip: t\n", "  chip: h\n"];
-        if model.contains("v :") && !model.contains("return x\n") {
-            placements.push("  chip: n\n");
-        }
-        for lines in placements {
-            assert_eq!(result(&model, lines), name, "{lines}{model}");
-        }
-    }
-    // only the last layer is called like that, and the two values that change names do not mix
-    let s = system(four_chips(&layers, "")).to_string();
-    assert!(s.contains("→ step@2 : ") && !s.contains("step@3 : ") && s.contains("chip:e2@3: mul silu@3[t, h], v@3[h] → f : "), "{s}");
-    let s = system(four_chips(&named("x", "  f = silu(x)\n  y = f * f\n  return y\n"), "")).to_string();
-    assert!(s.contains("silu x[t, h] → y : ") && s.contains("mul y[t, h], y[t, h] → f : "), "{s}");
-    let s = system(four_chips(&named("x", "  f = rmsnorm(x, over=h)\n  y = f * rmsnorm(f, over=h)\n  return y\n"), "  chip: h\n")).to_string();
-    assert!(s.contains("→ y.ss.p : ") && s.contains(", y.ss[t] over=h ") && !s.contains("f.ss"), "{s}");
+/// `f` with an input `x`, whose layers are `step`.
+fn steps(x: &str, body: &str) -> String {
+    format!("step(x : {{t:8, h:4}}, w : {{h}}):\n  return silu(x) * w\n\nf({x} : {{t:8, h:4}}, v : {{n:4, h}}):\n{body}")
+}
 
-    // an input that is returned keeps its name. If it is divided, no name is left for the whole value
-    for body in ["  y = silu(x)\n  return x\n", "  return repeat step over n (x ; v)\n"] {
-        let model = named("x", body).replace("return silu(x) * w", "return x");
-        assert_eq!(result(&model, ""), "x");
-        assert!(refused(four_chips(&model, "  chip: t\n")).contains("f returns its input x, which is divided"));
+fn name_of_the_result(model: &str, lines: &str) -> String {
+    system(four_chips(model, lines)).returns.to_string()
+}
+
+/// Whatever the placement divides, the result has the name of the function.
+#[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return y\n", "f"; "without layers")]
+#[test_case(&steps("x", "  return repeat step over n (x ; v)\n"), "f"; "the result of layers")]
+#[test_case(&steps("x", "  y = repeat step over n (x ; v)\n  return repeat step over n (y ; v)\n"), "f"; "layers after layers")]
+#[test_case(&steps("x", "  y = repeat step over n (x ; v)\n  z = silu(y)\n  return y\n"), "f"; "something else reads it under the name that it has in the model")]
+#[test_case(&steps("x", "  all = step(shift(all, n, +1, fill=x), v)\n  y = all[n=3]\n  z = all[n=3]\n  u = silu(z)\n  return y\n"), "f"; "the last layer is read under two names")]
+#[test_case(&steps("x", "  f = silu(x)\n  y = repeat step over n (f ; v)\n  return y + f\n"), "f"; "another value of the model has the name")]
+// the name of an input comes from outside
+#[test_case(&steps("f", "  return repeat step over n (f ; v)\n"), "f_2"; "an input has the name")]
+#[test_case(&steps("x", "  y = silu(x)\n  return repeat step over n (y ; v)\n").replace("return silu(x) * w", "return x"), "f"; "the layers give back what they get")]
+fn the_name_of_the_result(model: &str, name: &str) {
+    let mut placements = vec!["", "  chip: t\n", "  chip: h\n"];
+    if model.contains("v :") && !model.contains("return x\n") {
+        placements.push("  chip: n\n");
     }
+    for lines in placements {
+        assert_eq!(name_of_the_result(model, lines), name, "{lines}");
+    }
+}
+
+/// Only the last layer is called like that, and the two values that change names do not mix.
+#[test]
+fn the_names_of_other_values() {
+    let s = system(four_chips(&steps("x", "  return repeat step over n (x ; v)\n"), "")).to_string();
+    assert!(s.contains("→ step@2 : ") && !s.contains("step@3 : ") && s.contains("chip:e2@3: mul silu@3[t, h], v@3[h] → f : "), "{s}");
+    let s = system(four_chips(&steps("x", "  f = silu(x)\n  y = f * f\n  return y\n"), "")).to_string();
+    assert!(s.contains("silu x[t, h] → y : ") && s.contains("mul y[t, h], y[t, h] → f : "), "{s}");
+    let s = system(four_chips(&steps("x", "  f = rmsnorm(x, over=h)\n  y = f * rmsnorm(f, over=h)\n  return y\n"), "  chip: h\n")).to_string();
+    assert!(s.contains("→ y.ss.p : ") && s.contains(", y.ss[t] over=h ") && !s.contains("f.ss"), "{s}");
+}
+
+/// An input that is returned keeps its name. If it is divided, no name is left for the whole value.
+#[test_case("  y = silu(x)\n  return x\n"; "directly")]
+#[test_case("  return repeat step over n (x ; v)\n"; "by layers")]
+fn the_name_of_a_returned_input(body: &str) {
+    let model = steps("x", body).replace("return silu(x) * w", "return x");
+    assert_eq!(name_of_the_result(&model, ""), "x");
+    assert!(refused(four_chips(&model, "  chip: t\n")).contains("f returns its input x, which is divided"));
 }
 
 /// The text for people says for every value how it is divided, and which rule says so.

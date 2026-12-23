@@ -82,6 +82,7 @@ dependencies = [
  "moonlet",
  "moonlet-logical",
  "rayon",
+ "test-case",
  "winnow",
 ]
 
@@ -100,6 +101,7 @@ dependencies = [
  "moonlet",
  "moonlet-runtime",
  "moonlet-split",
+ "test-case",
 ]
 
 [[package]]
@@ -116,6 +118,7 @@ dependencies = [
 name = "moonlet-logical"
 version = "0.1.0"
 dependencies = [
+ "test-case",
  "winnow",
 ]
 
@@ -142,6 +145,7 @@ name = "moonlet-split"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "test-case",
 ]
 
 [[package]]
@@ -151,6 +155,7 @@ dependencies = [
  "moonlet",
  "moonlet-runtime",
  "moonlet-split",
+ "test-case",
 ]
 
 [[package]]

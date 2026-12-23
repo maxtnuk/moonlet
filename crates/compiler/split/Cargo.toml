@@ -12,3 +12,6 @@ publish.workspace = true
 
 [dependencies]
 moonlet.workspace = true
+
+[dev-dependencies]
+test-case.workspace = true

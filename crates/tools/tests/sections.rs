@@ -6,6 +6,7 @@ use common::*;
 use moonlet_runtime::npy;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use test_case::test_case;
 
 /// Exit code, standard output, standard error.
 fn moonlet(args: &[&str]) -> (i32, String, String) {
@@ -79,64 +80,65 @@ fn inputs_are_looked_for_in_the_folder_of_the_program() {
     assert!(code == 1 && err.contains("train/W.npy: No such file"), "{err}");
 }
 
+#[test_case(&["--device-program", "gpu=x"], 1, "no device of this run is a gpu"; "a kind that no device has")]
+#[test_case(&["--device-program", "cpu"], 2, "--device-program needs <kind>=<file>: cpu"; "no file")]
+#[test_case(&["--device-program", "cpu=x", "--device-program", "cpu=y"], 2, "names the same kind twice"; "a kind twice")]
+#[test_case(&["--device-program", "cpu=/no/such/file"], 1, "cannot start device 2 (/no/such/file): No such file"; "a file that is not there")]
+#[test_case(&["--device-program", "cpu=false"], 1, "the run failed: device "; "a program that fails")]
+fn device_programs_are_checked(args: &[&str], code: i32, why: &str) {
+    let c = case(&this_test(), PREP_TRAIN, 1);
+    let (got, _, err) = c.run(args);
+    assert!(got == code && err.contains(why), "{got}: {err}");
+    assert!(!c.dir.join("out").exists());
+}
+
 #[test]
-fn device_programs_are_checked() {
-    let c = case("programs", PREP_TRAIN, 1);
-    for (args, code, why) in [
-        (&["--device-program", "gpu=x"][..], 1, "no device of this run is a gpu"),
-        (&["--device-program", "cpu"], 2, "--device-program needs <kind>=<file>: cpu"),
-        (&["--device-program", "cpu=x", "--device-program", "cpu=y"], 2, "names the same kind twice"),
-        (&["--device-program", "cpu=/no/such/file"], 1, "cannot start device 2 (/no/such/file): No such file"),
-        (&["--device-program", "cpu=false"], 1, "the run failed: device "),
-    ] {
-        let (got, _, err) = c.run(args);
-        assert!(got == code && err.contains(why), "{args:?}: {got}: {err}");
-        assert!(!c.dir.join("out").exists());
-    }
-    // the same program as the built-in one, for one kind
-    let (code, _, err) = c.run(&["--device-program", &format!("cpu={MOONLET}")]);
-    assert_eq!(code, 0, "{err}");
-    // it is for one run of all devices
+fn device_programs_are_for_a_run_of_all_devices() {
+    let c = case("programs-one", PREP_TRAIN, 1);
     let (code, _, err) = c.run(&["--device-program", "cpu=x", "--device", "2", "--join", "127.0.0.1:1"]);
     assert!(code == 2 && err.starts_with("usage:"), "{err}");
 }
 
+/// The same program as the built-in one, for one kind.
+#[test]
+fn a_device_program_for_one_kind() {
+    let c = case("programs", PREP_TRAIN, 1);
+    let (code, _, err) = c.run(&["--device-program", &format!("cpu={MOONLET}")]);
+    assert_eq!(code, 0, "{err}");
+}
+
 /// The CPU is busy for a long time when it, or a chip that waits for it, is killed.
 #[cfg(target_os = "linux")]
-#[test]
-fn if_a_device_of_one_program_is_killed_the_other_program_stops() {
+#[test_case(2, &["train/pcie:mv1: device 2 closed its connection", "device 2 (signal: 9 (SIGKILL))"]; "the cpu that computes")]
+#[test_case(0, &["device 0 (signal: 9 (SIGKILL))"]; "a chip that waits")]
+fn if_a_device_of_one_program_is_killed_the_other_program_stops(victim: usize, whys: &[&str]) {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
     use std::time::{Duration, Instant};
     let text = PREP_TRAIN.replace("tok:8", "tok:2000").replace("feat:6", "feat:2000").replace("hidden:4", "hidden:2000");
     let runs = |pid: &str| std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap().trim().starts_with('Z'));
-    for (victim, whys) in [
-        (2, &["train/pcie:mv1: device 2 closed its connection", "device 2 (signal: 9 (SIGKILL))"][..]),
-        (0, &["device 0 (signal: 9 (SIGKILL))"]),
-    ] {
-        let c = case("killed", &text, 1);
-        let mut run = Command::new(MOONLET)
-            .args(["run", s(&c.parts), "--inputs", s(&c.inputs), "--results", s(&c.dir.join("out"))])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(run.stdout.take().unwrap()).read_line(&mut line).unwrap();
-        let ids: Vec<_> = line.trim().split_once("each: ").unwrap().1.split(' ').map(str::to_string).collect();
-        // the devices meet within a moment, and then the CPU multiplies for much longer than this
-        std::thread::sleep(Duration::from_millis(1500));
-        assert!(run.try_wait().unwrap().is_none() && ids.iter().all(|p| runs(p)), "too fast for this test");
-        assert!(Command::new("kill").args(["-KILL", &ids[victim]]).status().unwrap().success());
-        let start = Instant::now();
-        while run.try_wait().unwrap().is_none() {
-            assert!(start.elapsed() < Duration::from_secs(5), "the rest did not stop");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let mut err = String::new();
-        run.stderr.take().unwrap().read_to_string(&mut err).unwrap();
-        whys.iter().for_each(|w| assert!(err.contains(w), "{w}: {err}"));
-        assert!(!ids.iter().any(|p| runs(p)) && !c.dir.join("out").exists());
-        std::fs::remove_dir_all(&c.dir).unwrap();
+    let c = case(&this_test(), &text, 1);
+    let mut run = Command::new(MOONLET)
+        .args(["run", s(&c.parts), "--inputs", s(&c.inputs), "--results", s(&c.dir.join("out"))])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(run.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    let ids: Vec<_> = line.trim().split_once("each: ").unwrap().1.split(' ').map(str::to_string).collect();
+    // the devices meet within a moment, and then the CPU multiplies for much longer than this
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(run.try_wait().unwrap().is_none() && ids.iter().all(|p| runs(p)), "too fast for this test");
+    assert!(Command::new("kill").args(["-KILL", &ids[victim]]).status().unwrap().success());
+    let start = Instant::now();
+    while run.try_wait().unwrap().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(5), "the rest did not stop");
+        std::thread::sleep(Duration::from_millis(5));
     }
+    let mut err = String::new();
+    run.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    whys.iter().for_each(|w| assert!(err.contains(w), "{w}: {err}"));
+    assert!(!ids.iter().any(|p| runs(p)) && !c.dir.join("out").exists());
+    std::fs::remove_dir_all(&c.dir).unwrap();
 }
