@@ -10,14 +10,16 @@ mod axes;
 mod calls;
 mod declarations;
 mod functions;
+mod operations;
 mod regroup;
 mod values;
 
 use crate::flat::{Compute, Flat, Site};
+use crate::ops::standard;
 use crate::syntax::{Elem, Expr, ExprKind, File, Function, Ident, Layers, Named, Params, Pos, StatementKind};
 use moonlet::dtype::{self, DTypes, Elem as Stored};
-use moonlet::Name;
 use moonlet::near;
+use moonlet::{Name, OpDef};
 use crate::problem::{shape, some, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -262,6 +264,8 @@ struct Checker<'a> {
     assumed: bool,
     options: Options,
     functions: HashMap<&'a str, &'a Function>,
+    /// What can be called besides them.
+    operations: BTreeMap<&'a str, Arc<OpDef>>,
     groups: HashMap<&'a str, &'a Params>,
     sizes: BTreeMap<String, usize>,
     symbolic: HashSet<String>,
@@ -367,6 +371,7 @@ impl<'a> Checker<'a> {
             assumed: false,
             options,
             functions: HashMap::new(),
+            operations: standard().clone(),
             groups: HashMap::new(),
             sizes: BTreeMap::new(),
             symbolic: HashSet::new(),

@@ -42,11 +42,16 @@ impl<'a> Checker<'a> {
                     self.distinct(p.fields.iter().flat_map(|f| &f.names), "weights");
                     types.extend(p.fields.iter().map(|f| &f.ty));
                 }
+                ItemKind::Op(pos, def) => {
+                    if self.operations.insert(def.name(), def.clone()).is_some() {
+                        self.report(Problem::error(*pos, format!("there are two op lines for {}", def.name())).help("leave out one of them"), &[]);
+                    }
+                }
                 ItemKind::Function(g) => {
                     if self.functions.insert(g.name.as_str(), g).is_some() {
                         self.report(Problem::error(g.name.pos, format!("there are two functions {}", g.name)), &[]);
                     }
-                    if ops::find(g.name.as_str()).is_some() {
+                    if ops::standard().contains_key(g.name.as_str()) {
                         self.warn(g.name.pos, format!("{} is also an operation. In this file it means this function", g.name));
                     }
                     self.distinct(g.inputs.iter().map(|x| &x.name), "inputs");
@@ -54,6 +59,11 @@ impl<'a> Checker<'a> {
                     self.returns_last(g);
                 }
                 ItemKind::Storage(pos, _) => self.warn(*pos, "this describes how weights are stored. It has no effect".to_string()),
+            }
+        }
+        for i in &file.items {
+            if let ItemKind::Op(pos, def) = &i.kind && self.functions.contains_key(def.name()) {
+                self.report(Problem::error(*pos, format!("there is also a function {}, so a call could mean either", def.name())).help("choose another name for one of them"), &[]);
             }
         }
         for g in file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }) {

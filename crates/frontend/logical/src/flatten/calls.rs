@@ -1,12 +1,9 @@
 //! Calls and repeats.
 
 use super::{leaves, led, map, Callee, Checker, Claim, Repeat, Reported, Res, Scope, Tensor, Val, Wish, Work, MAX_CALLS};
-use crate::ops;
 use crate::flat::Compute;
-use moonlet::near;
 use crate::problem::{shape, some, Problem};
-use crate::syntax::{Expr, Function, Ident, Named, NamedValue, Pos, StatementKind};
-use moonlet::dtype;
+use crate::syntax::{Expr, Function, Ident, Named, Pos, StatementKind};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -24,60 +21,8 @@ impl<'a> Checker<'a> {
             let inner = self.inside(&callee, args, base + "_", sc)?;
             return self.body(g, w.body, inner, wish);
         }
-        let Some(op) = ops::find(name.as_str()) else {
-            let all: Vec<&str> = self.functions.keys().copied().chain(ops::all().iter().map(|o| o.name)).collect();
-            let message = format!("there is no function or operation {name}");
-            if near(name.as_str(), all.iter().copied()).is_none() {
-                let p = Problem::error(name.pos, message).help(format!("the operations are {}", some(ops::all().iter().map(|o| o.name))));
-                return Err(self.report(p, &sc.calls));
-            }
-            return Err(self.unknown(&sc.calls, name.pos, message, name.as_str(), all.into_iter()));
-        };
-        let [arg] = args else {
-            return Err(self.fail(sc, name.pos, format!("{name} takes one value, but gets {}. It is called as {}", args.len(), op.usage())));
-        };
-        let t = self.one(arg, w)?;
-        let (mut axis, mut new_axis, mut decimal) = (None, None, None);
-        for n in named {
-            let (is_axis, is_new) = (Some(n.name.as_str()) == op.axis, Some(n.name.as_str()) == op.new_axis);
-            let is_decimal = op.decimal.is_some_and(|(k, _)| k == n.name.as_str());
-            match &n.value {
-                NamedValue::Axis(a) if is_axis && axis.is_none() => {
-                    if !t.axes.contains(&sc.axis(a)) {
-                        return Err(self.no_axis(sc, a, "the value", &t.axes));
-                    }
-                    axis = Some(sc.axis(a));
-                }
-                NamedValue::NewAxis { axis: new, size } if is_new && new_axis.is_none() => {
-                    let a = sc.axis(new);
-                    self.size(new, &a, *size)?;
-                    new_axis = Some((a, *size, new.pos));
-                }
-                NamedValue::Decimal(d) if is_decimal && decimal.is_none() => decimal = Some(*d),
-                NamedValue::Axis(a) if is_decimal => {
-                    return Err(self.fail(sc, a.pos, format!("{} has to be a number that is at least 0, such as 1e-5, not {a}", n.name)));
-                }
-                _ => return Err(self.fail(sc, n.name.pos, format!("{name} does not take {n}. It is called as {}", op.usage()))),
-            }
-        }
-        if axis.is_some() != op.axis.is_some() || new_axis.is_some() != op.new_axis.is_some() {
-            let p = Problem::error(name.pos, format!("{name} needs more: {}. The value is {}", op.usage(), shape(&t.axes)));
-            return Err(self.report(p, &sc.calls));
-        }
-        let mut axes = t.axes.clone();
-        if let (Some(a), Some((new, _, pos))) = (&axis, &new_axis) {
-            if t.axes.contains(new) {
-                return Err(self.fail(sc, *pos, format!("the value has an axis {new} already: {}", shape(&t.axes))));
-            }
-            axes.iter_mut().filter(|x| *x == a).for_each(|x| x.clone_from(new));
-        }
-        let new_axis = new_axis.map(|(a, n, _)| (a, n));
-        let decimal = op.decimal.map(|(k, usual)| (k.to_string(), decimal.unwrap_or(usual)));
-        let elem = self.computed(sc, name.pos, &[&t])?;
-        let mut made = vec![(axes, elem); op.results];
-        made.last_mut().into_iter().filter(|_| op.positions).for_each(|m| m.1 = dtype::i32());
-        let name_ = name.to_string();
-        self.make_all(w, name.as_str(), name.pos, made, vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
+        let Some(def) = self.operations.get(name.as_str()).cloned() else { return Err(self.no_operation(name, sc)) };
+        self.operation(name, def, args, named, w)
     }
 
     /// Checks a call before its arguments are looked at.

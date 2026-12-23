@@ -68,7 +68,7 @@ True
 - **`op` 줄로 적을 수 없는 규칙** (`lookup`, `pad` 같은 명령) 은 Rust 함수로 단다: `OpDef::with_code` 와 `moonlet::ops::register`. 이때는 파일을 읽는 프로그램마다 등록해야 하고, `moonlet` 명령으로는 읽을 수 없다.
 - **숫자에 일어나는 일**: 답하지 않으면 계산하는 명령으로 본다. `with_exact` 는 `sort` 처럼 아무 수도 반올림되지 않는다는 뜻이고, 그러면 `moonlet compare` 가 쓸데없이 넓은 차이를 허용하지 않는다. `with_cells_of(0)` 은 결과의 칸이 첫 피연산자의 칸이라는 뜻이다. Rust 타입으로 만든 명령은 `Instruction::exact` 와 `cells_of` 로 답한다.
 
-모델에서는 `sort(x, over=…)` 를 벌써 쓰고 검사할 수 있다. `moonlet compile` 은 기본 명령만 안다. Rust 에서는 [컴파일러에 정의를 줄 수 있다](../../crates/compiler/compile/README.md#how-communication-is-chosen).
+[모델](../../crates/frontend/logical/README.md#operations-of-your-own)에도 같은 줄을 적고 `sort(x, over=…)` 로 부를 수 있다. `moonlet compile` 은 정의대로 배치하고 그 줄을 시스템 파일에 적는다 ([`strongest.logical.moonlet`](../../examples/sort-top-k/models/strongest.logical.moonlet)).
 
 ## 원소 타입 더하기
 

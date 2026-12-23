@@ -3,7 +3,7 @@
 
 use moonlet::Op;
 use moonlet_runtime::{check_rules, npy, random, Format, Kernels, Outcome, Tensor};
-use sort_top_k::{backend, emitters};
+use sort_top_k::{backend, emitters, SORT, TOP_K};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -55,12 +55,18 @@ fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
 /// Runs a system on four processes, split with `moonlet split`, and compares with `want`. With `build`, the devices are the
 /// executables made from generated source.
 fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) -> String {
+    run_with(name, text, &[("x", x)], returns, want, build)
+}
+
+fn run_with(name: &str, text: &str, given: &[(&str, &Tensor)], returns: &str, want: &Tensor, build: bool) -> String {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
     let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
     std::fs::write(at("system.moonlet"), text).unwrap();
-    npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
+    for (input, x) in given {
+        npy::write(&dir.join(format!("inputs/{input}.npy")), x, &Format::f64()).unwrap();
+    }
     moonlet(&["check", &at("system.moonlet")]);
     moonlet(&["split", &at("system.moonlet"), "-o", &at("parts")]);
     let device = format!("chip={}", env!("CARGO_BIN_EXE_sort-top-k"));
@@ -134,6 +140,20 @@ fn top_k_on_four_processes() {
             run(&format!("top-k-{axis}-v-{seed}"), &text, &x, "v", &v, false);
             run(&format!("top-k-{axis}-i-{seed}"), &text.replace("return v", "return i"), &x, "i", &i, false);
         }
+    }
+}
+
+/// From the model, whose `op` lines are all that the compiler knows of the two.
+#[test]
+fn a_model_on_four_processes() {
+    let place = concat!(env!("CARGO_MANIFEST_DIR"), "/models/strongest.place.moonlet");
+    let text = moonlet(&["compile", place]);
+    assert!(text.contains(&format!("\nop {SORT}\nop {TOP_K}\n")), "{text}");
+    let (x, weight) = (coarse(&[8, 6], 5), random(&[6], 6));
+    let [mut v, i] = largest(&x, 2);
+    v.data_mut().iter_mut().zip(i.data()).for_each(|(v, i)| *v *= weight.data()[*i as usize]);
+    for build in [false, true] {
+        run_with(&format!("strongest-{build}"), &text, &[("x", &x), ("weight", &weight)], "strongest", &sorted(&v), build);
     }
 }
 

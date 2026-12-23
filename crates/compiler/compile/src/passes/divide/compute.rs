@@ -8,7 +8,7 @@ use crate::passes::memory::{elsewhere, HELP};
 use crate::passes::divided::{Extent, Place, Shape, Step, Value};
 use crate::placement::plan::Plan;
 use crate::table::{DigitId, ValueId};
-use moonlet::ops::InParts;
+use moonlet::ops::{Def, InParts};
 use moonlet::verify::{transfer, Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
 use moonlet_logical::flat;
@@ -75,9 +75,7 @@ impl<'a> Divider<'a> {
 
     /// Builds the instruction with all that a device has of its operands, and asks its rules.
     fn ask(&self, w: &Work<'a>, call: &Call<'a>) -> Result<Asked, Refusal> {
-        let Some(def) = self.cx.instructions.find(call.name) else {
-            return Err(Refusal::new(format!("there is no instruction {}", call.name)).help("add its definition to the instructions of the compiler"));
-        };
+        let def = self.definition(call)?;
         let parts = def.in_parts();
         let made = pad(call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
         let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
@@ -85,6 +83,20 @@ impl<'a> Divider<'a> {
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
         let done = transfer(&op, &types.iter().collect::<Vec<_>>());
         Ok(Asked { op, made, types, done, parts })
+    }
+
+    /// That of the compiler, which can say more than its text, or that of the model.
+    fn definition(&self, call: &Call<'a>) -> Result<Def, Refusal> {
+        let own = if let flat::Compute::Op { def, .. } = &call.step.compute { Some(def).filter(|d| d.name() == call.name) } else { None };
+        match (self.cx.instructions.find(call.name), own) {
+            (Some(known), Some(own)) if known.definition() != Some(&**own) => {
+                let known = known.definition().map_or("one in code".to_string(), |d| d.to_string());
+                Err(Refusal::new(format!("the model defines {own}, but the compiler has another definition of {}: {known}", call.name)).help("choose another name in the model"))
+            }
+            (Some(known), _) => Ok(known),
+            (None, Some(own)) => Ok(own.clone().into()),
+            (None, None) => Err(Refusal::new(format!("there is no instruction {}", call.name)).help("add its definition to the instructions of the compiler")),
+        }
     }
 
     /// The linker gives the names; this one is for those who read the program at this point.

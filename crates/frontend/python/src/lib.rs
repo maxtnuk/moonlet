@@ -29,7 +29,8 @@ mod _native {
     use super::{Operation, Place};
     #[pymodule_export]
     use super::Problem;
-    use moonlet::{Name, ParseError, Topology};
+    use moonlet::ops::AttrKind;
+    use moonlet::{Name, OpDef, ParseError, Topology};
     use moonlet_compile::{Context, Failure, Mistake, Pipeline, Placement, Within};
     use moonlet_logical::syntax::{MAX_NAME, RESERVED};
     use moonlet_logical::{Decimal, File, Options, Pos, ops};
@@ -153,7 +154,13 @@ mod _native {
     /// the axis that replaces it, the number of results, and the argument that is a number.
     #[pyfunction]
     fn operations() -> Vec<Operation> {
-        ops::all().iter().map(|o| (o.name, o.axis, o.new_axis, o.results, o.decimal.map(|d| d.0))).collect()
+        let line = |l: &str| OpDef::read_ascii(l, &moonlet::ops::known()).expect("a definition");
+        let all = ops::standard().values().map(|d| (**d).clone()).chain(ops::LINES.map(line));
+        let one = |d: OpDef| {
+            let key = |kind| d.attributes().find(|a| a.1 == kind).map(|a| a.0);
+            (d.name(), key(AttrKind::Axis), key(AttrKind::NewAxis), d.results(), key(AttrKind::Decimal))
+        };
+        all.map(one).collect()
     }
 
     /// How a number is written, or `None` if it is negative or not finite.

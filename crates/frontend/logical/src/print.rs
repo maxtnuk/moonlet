@@ -43,7 +43,7 @@ impl Display for File {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         let mut last: Option<&ItemKind> = None;
         for i in &self.items {
-            let together = matches!((last, &i.kind), (None, _) | (Some(ItemKind::Dims(_)), ItemKind::Dims(_)) | (Some(ItemKind::Storage(..)), ItemKind::Storage(..)));
+            let together = matches!((last, &i.kind), (None, _) | (Some(ItemKind::Dims(_)), ItemKind::Dims(_)) | (Some(ItemKind::Op(..)), ItemKind::Op(..)) | (Some(ItemKind::Storage(..)), ItemKind::Storage(..)));
             if !together {
                 writeln!(f)?;
             }
@@ -51,6 +51,7 @@ impl Display for File {
             match &i.kind {
                 ItemKind::Dims(d) => i.comments.around(f, "", &format!("dim {}", join(d, ", ")))?,
                 ItemKind::Storage(_, text) => i.comments.around(f, "", text)?,
+                ItemKind::Op(_, def) => i.comments.around(f, "", &format!("op {}", def.ascii()))?,
                 ItemKind::Params(p) => {
                     i.comments.around(f, "", &format!("params {}:", p.name))?;
                     let names: Vec<_> = p.fields.iter().map(|x| join(&x.names, ", ")).collect();

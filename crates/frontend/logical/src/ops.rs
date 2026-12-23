@@ -1,54 +1,81 @@
-//! The operations that a logical file can call.
+//! What a logical file can call by name: four standard instructions of the IR, and those that the file defines with `op` lines.
 //!
-//! **Temporary.** This table is the only place in this crate that knows operations by name. When the IR has a registry
-//! of its instructions, delete `TABLE` and let [`find`] ask the registry; [`Op`] says what the rest of the crate
-//! needs to know. The basic computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
+//! What an operation takes and gives is asked of its definition ([`OpDef`]), which the verifier and the compiler use too. Here is
+//! only what a definition does not say: which ones can be called without a line, and a number that a call can leave out. The basic
+//! computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
 
-use moonlet::Decimal;
+use moonlet::ops::{AttrKind, Instructions};
+use moonlet::{Decimal, OpDef};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock};
 
-/// What a call looks like, and the shape of its results.
-///
-/// Every operation takes one value. Its results have the axes of that value, except that
-/// [`new_axis`](Op::new_axis) replaces [`axis`](Op::axis).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Op {
-    pub name: &'static str,
-    /// The argument that names the axis to work along: `over` in `softmax(x, over=t)`.
-    pub axis: Option<&'static str>,
-    /// The argument that names the axis left instead of it, and its size: `k` in `top_k(x, over=expert, k=best:2)`.
-    pub new_axis: Option<&'static str>,
-    /// The argument that is a number, and its value if a call does not say it: `eps` in `rmsnorm(x, over=hidden, eps=1e-6)`.
-    pub decimal: Option<(&'static str, Decimal)>,
-    pub results: usize,
-    /// Whether the last result says where the others were. It is of whole numbers, `i32`, and the others have the element type of the value.
-    pub positions: bool,
+/// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
+const CALLED: [&str; 4] = ["rmsnorm", "rotate_half", "silu", "softmax"];
+
+static STANDARD: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| {
+    let all = Instructions::standard();
+    let def = |name| all.find(name).and_then(|d| d.definition().cloned()).expect("a standard instruction with a definition");
+    CALLED.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
+});
+
+/// The definitions of operations that are often needed and are not standard, for help: a file that calls one has to have its line.
+pub const LINES: [&str; 2] = ["sort x{*, over} -> {*, over} whole over", "top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over"];
+
+/// Those that every file can call, by name.
+pub fn standard() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
+    &STANDARD
 }
 
-const TABLE: &[Op] = &[
-    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, decimal: Some(("eps", Decimal::new(1e-5).unwrap())), results: 1, positions: false },
-    Op { name: "rotate_half", axis: Some("axis"), new_axis: None, decimal: None, results: 1, positions: false },
-    Op { name: "silu", axis: None, new_axis: None, decimal: None, results: 1, positions: false },
-    Op { name: "softmax", axis: Some("over"), new_axis: None, decimal: None, results: 1, positions: false },
-    Op { name: "sort", axis: Some("over"), new_axis: None, decimal: None, results: 1, positions: false },
-    // the values, and where they were
-    Op { name: "top_k", axis: Some("over"), new_axis: Some("k"), decimal: None, results: 2, positions: true },
-];
-
-pub fn find(name: &str) -> Option<&'static Op> {
-    TABLE.iter().find(|o| o.name == name)
+/// The definition of an operation of [`LINES`], as an `op` line has it.
+pub fn line(name: &str) -> Option<&'static str> {
+    LINES.into_iter().find(|l| l.split(' ').next() == Some(name))
 }
 
-pub fn all() -> &'static [Op] {
-    TABLE
+/// The number that is meant if a call does not say it.
+pub fn usual(op: &str, key: &str) -> Option<Decimal> {
+    ((op, key) == ("rmsnorm", "eps")).then(|| Decimal::new(1e-5).expect("a number above 0"))
 }
 
-impl Op {
-    /// How to call it: `softmax(x, over=<axis>)`. What is in brackets can be left out, and is this then.
-    pub fn usage(&self) -> String {
-        let mut s = format!("{}(x", self.name);
-        self.axis.iter().for_each(|a| s += &format!(", {a}=<axis>"));
-        self.new_axis.iter().for_each(|a| s += &format!(", {a}=<new axis>:<size>"));
-        self.decimal.iter().for_each(|(a, n)| s += &format!("[, {a}={n}]"));
-        s + ")"
+/// How to call it: `softmax(x, over=<axis>)`. What is in brackets can be left out, and is this then.
+pub fn usage(def: &OpDef) -> String {
+    let mut s = format!("{}({}", def.name(), def.operands().map(|n| n.as_str()).collect::<Vec<_>>().join(", "));
+    for (key, kind) in def.attributes() {
+        s += &match (kind, usual(def.name(), key)) {
+            (_, Some(n)) => format!("[, {key}={n}]"),
+            (AttrKind::NewAxis, _) => format!(", {key}=<new axis>:<size>"),
+            (AttrKind::Number, _) => format!(", {key}=<whole number>"),
+            (AttrKind::Decimal, _) => format!(", {key}=<number>"),
+            _ => format!(", {key}=<axis>"),
+        };
+    }
+    s + ")"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn def(text: &str) -> OpDef {
+        OpDef::read_ascii(text, &moonlet::ops::known()).unwrap()
+    }
+
+    #[test_case("silu x{*} -> {*}" => "silu(x)"; "nothing to say")]
+    #[test_case("rmsnorm x{*, over} eps=decimal -> {*, over} whole over" => "rmsnorm(x, over=<axis>[, eps=1e-5])"; "a number that can be left out")]
+    #[test_case("clip x{*} eps=decimal n=number -> {*}" => "clip(x, eps=<number>, n=<whole number>)"; "numbers")]
+    #[test_case("top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over" => "top_k(x, over=<axis>, k=<new axis>:<size>)"; "a new axis")]
+    #[test_case("where3 c{*}, a{*}, b{*} -> {*}" => "where3(c, a, b)"; "several values")]
+    fn how_to_call_it(text: &str) -> String {
+        usage(&def(text))
+    }
+
+    /// What the help says to write can be read.
+    #[test]
+    fn the_lines_are_definitions() {
+        for l in LINES {
+            assert_eq!(def(l).ascii(), l);
+            assert_eq!(line(def(l).name()), Some(l));
+        }
+        assert_eq!((line("silu"), line("sor")), (None, None));
     }
 }

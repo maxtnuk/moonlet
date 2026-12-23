@@ -1,6 +1,8 @@
 # Two of eight experts are chosen for every token.
 dim tok:8, hidden:4, ffn:16, expert:8
 
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
 params Mlp:
   gate, up : {hidden, ffn}
   down     : {ffn, hidden}
