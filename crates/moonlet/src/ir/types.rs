@@ -87,6 +87,16 @@ impl From<usize> for Layer {
     }
 }
 
+impl Layer {
+    /// In lines that are written once for every round: the number of the round, if `number` knows that of the loop.
+    pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> Layer {
+        match self {
+            Layer::Loop(name) => number(name).map_or_else(|| self.clone(), Layer::Number),
+            Layer::Number(_) => self.clone(),
+        }
+    }
+}
+
 /// `l:3`, or `l:16..31`: the name of a loop and the numbers that it goes through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounds {
@@ -124,6 +134,13 @@ pub struct ValueName {
     pub base: Name,
     pub layer: Option<Layer>,
     pub suffix: Vec<Name>,
+}
+
+impl ValueName {
+    /// `w@2` for `w@i` in round 2 of the loop `i`. See [`Layer::in_rounds`].
+    pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> ValueName {
+        ValueName { layer: self.layer.as_ref().map(|l| l.in_rounds(number)), ..self.clone() }
+    }
 }
 
 /// Name and type of a value.
@@ -418,6 +435,15 @@ mod tests {
         for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
             assert_eq!(Name::new(bad), None, "{bad}");
         }
+    }
+
+    /// In round 2 of the loop `i`.
+    #[test_case("w@i.a" => "w@2.a"; "of the loop")]
+    #[test_case("w@j" => "w@j"; "of a loop whose round is not known")]
+    #[test_case("w@7" => "w@7"; "a number")]
+    #[test_case("w" => "w"; "none")]
+    fn names_in_a_round(v: &str) -> String {
+        v.parse::<ValueName>().unwrap().in_rounds(|n| (n.as_str() == "i").then_some(2)).to_string()
     }
 
     /// The names are those inside of the loop, the types those of the results. Only the first results are carried.

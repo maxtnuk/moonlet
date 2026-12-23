@@ -34,7 +34,7 @@ use crate::ops::{Attr, Kind};
 use crate::sections::{Section, SystemFile};
 use super::lines;
 use crate::system::{Placed, Program, System};
-use crate::types::{Carry, Instr, InstrId, InstrRef, Layer, Name, Rounds, ValueName};
+use crate::types::{Carry, Instr, InstrId, InstrRef, Name, Rounds, ValueName};
 use std::collections::{HashMap, HashSet};
 
 /// More lines than this are most likely a mistake in the number of rounds.
@@ -163,16 +163,14 @@ struct Lines {
 }
 
 impl Lines {
-    fn layer(&self, l: &Option<Layer>) -> Option<Layer> {
-        match l {
-            Some(Layer::Loop(name)) => Some(self.rounds.get(name).map_or(Layer::Loop(name.clone()), |k| Layer::Number(*k))),
-            other => other.clone(),
-        }
+    /// The number of the round of the loop `name`, if they are in one.
+    fn number(&self, name: &Name) -> Option<usize> {
+        self.rounds.get(name).copied()
     }
 
     /// The name of a value where it is made.
     fn made(&self, v: &ValueName) -> ValueName {
-        self.renamed.get(v).cloned().unwrap_or_else(|| ValueName { layer: self.layer(&v.layer), ..v.clone() })
+        self.renamed.get(v).cloned().unwrap_or_else(|| v.in_rounds(|name| self.number(name)))
     }
 
     /// The name of a value where it is read.
@@ -192,7 +190,7 @@ impl Lines {
     }
 
     fn id(&self, id: &InstrId) -> InstrId {
-        InstrId { layer: self.layer(&id.layer), ..id.clone() }
+        InstrId { layer: id.layer.as_ref().map(|l| l.in_rounds(|name| self.number(name))), ..id.clone() }
     }
 
     /// All lines of a program, after checking that their names differ.

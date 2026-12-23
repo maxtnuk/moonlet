@@ -2,7 +2,7 @@
 
 use super::DeviceProgram;
 use moonlet::ops::Kind;
-use moonlet::{Instr, Layer, Name, Type, ValueName};
+use moonlet::{Instr, Name, Type, ValueName};
 use std::collections::HashMap;
 
 impl DeviceProgram {
@@ -12,9 +12,7 @@ impl DeviceProgram {
         fn add<'a>(i: &'a Instr, rounds: &[(&Name, usize)], found: &mut Vec<(ValueName, &'a Type)>) {
             match i.op.kind() {
                 Kind::Load { source: v, .. } => {
-                    let number = |l: &Layer| rounds.iter().find(|(name, _)| matches!(l, Layer::Loop(n) if n == *name)).map(|(_, k)| Layer::from(*k));
-                    // `w@2` for `w@i`
-                    let v = ValueName { layer: v.layer.as_ref().map(|l| number(l).unwrap_or_else(|| l.clone())), ..v.clone() };
+                    let v = v.in_rounds(|name| rounds.iter().find(|r| r.0 == name).map(|r| r.1));
                     if !found.iter().any(|f| f.0 == v) {
                         found.push((v, &i.out.ty));
                     }

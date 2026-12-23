@@ -1,7 +1,7 @@
 //! What the lines inside of a loop see in one round: which pieces the digit of the loop means, which values there are, and which names the
 //! round gives to files and messages.
 
-use moonlet::{Digit, InstrId, InstrRef, Layer, Name, Type, ValueName};
+use moonlet::{Digit, InstrId, InstrRef, Name, Type, ValueName};
 use moonlet_split::{Machine, Values};
 
 /// What a line sees: outside of all loops, or in a round of one.
@@ -25,15 +25,14 @@ pub(crate) struct Round<'a> {
 }
 
 impl Round<'_> {
-    /// `@i` as the number of the round.
-    fn number(layer: &Layer, rounds: &[Round]) -> Layer {
-        let of = |name: &Name| rounds.iter().find(|r| r.name == name).map(|r| Layer::from(r.number));
-        if let Layer::Loop(name) = layer { of(name).unwrap_or_else(|| layer.clone()) } else { layer.clone() }
+    /// The number that the round of the loop `name` has.
+    fn number(rounds: &[Round], name: &Name) -> Option<usize> {
+        rounds.iter().find(|r| r.name == name).map(|r| r.number)
     }
 
     /// The input that a `load` reads in this round: `w@2` for `w@i`.
     pub fn source(v: &ValueName, rounds: &[Round]) -> ValueName {
-        ValueName { layer: v.layer.as_ref().map(|l| Round::number(l, rounds)), ..v.clone() }
+        v.in_rounds(|name| Round::number(rounds, name))
     }
 }
 
@@ -47,10 +46,10 @@ impl Around<'_> {
         }
         let mut text = String::new();
         for (k, r) in rounds.iter().enumerate() {
-            let layer = r.line.layer.as_ref().map_or(String::new(), |l| format!("_{}", Round::number(l, &rounds[..k])));
+            let layer = r.line.layer.as_ref().map_or(String::new(), |l| format!("_{}", l.in_rounds(|name| Round::number(&rounds[..k], name))));
             text += &format!("{}{layer}_{}_", r.line.name, r.number);
         }
-        InstrRef { id: InstrId { name: Name::new(&format!("{text}{}", id.id.name)).expect("names and numbers"), layer: id.id.layer.as_ref().map(|l| Round::number(l, rounds)) }, ..id.clone() }
+        InstrRef { id: InstrId { name: Name::new(&format!("{text}{}", id.id.name)).expect("names and numbers"), layer: id.id.layer.as_ref().map(|l| l.in_rounds(|name| Round::number(rounds, name))) }, ..id.clone() }
     }
 }
 
