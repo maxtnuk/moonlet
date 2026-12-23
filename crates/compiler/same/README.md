@@ -1,0 +1,28 @@
+# moonlet-same
+
+Checks that a system IR computes what its model says. Nothing is run, so the size of the model does not matter.
+
+The system must have no violations (`moonlet check`). Then the type of every value says which whole value its pieces make, and what only moves pieces (`all_reduce`, `all_gather`, `send`, `copy`, `pad`, `trim`) can be left out. What is left is a program for one device, and every value in it must be the same expression as in the model.
+
+```rust
+use moonlet_same::{same, Answer};
+
+let model = "f(x : {tok:8, hidden:4}, w : {hidden, ffn:16}):\n  return x *[hidden] w\n";
+let (flat, _) = moonlet_logical::flatten(&model.parse().unwrap(), Default::default()).unwrap();
+let system = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f32
+  chip:ld2: load w ← ext → w : {hidden:4/chip, ffn:16} f32
+  chip:m1: matmul x[tok, hidden/chip], w[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f32 ^  after(chip:m1)
+  return y
+";
+let system = moonlet::System::parse("f", system).unwrap();
+assert_eq!(same(&flat, "f", &system, &moonlet::ops::known()).unwrap(), Answer::Same);
+```
+
+Not seen: a mistake in reading the model, since both sides begin with what `moonlet_logical::flatten` gives; a kernel that computes something else than its instruction says; and rounding.

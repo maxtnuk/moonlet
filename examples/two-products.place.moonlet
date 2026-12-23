@@ -1,0 +1,5 @@
+use two-products.logical.moonlet
+use two-products.topo.moonlet
+
+place product on G:
+  chip: a

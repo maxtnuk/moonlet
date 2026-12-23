@@ -25,7 +25,7 @@ This is an early version. What does not work is listed here, by part.
 
 ## The verifier
 
-- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet compare`](comparing.md) can, if there is a right version to compare with and the backend can run both.
+- **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) can, if there is a model. [`moonlet compare`](comparing.md) can, if there is a right version to compare with and the backend can run both.
 
 ## Running
 

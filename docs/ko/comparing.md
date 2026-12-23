@@ -1,6 +1,6 @@
 # 견주기
 
-사람이나 프로그램이 IR 파일을 고쳐 빠르게 만들려고 한다. 값은 그대로인가, 시간은 어디로 가는가? 여기 나오는 두 명령은 IR 파일을 받으므로 미리 나눌 필요가 없다.
+사람이나 프로그램이 IR 파일을 고쳐 빠르게 만들려고 한다. 값은 그대로인가, 시간은 어디로 가는가? 여기 나오는 명령들은 IR 파일을 받으므로 미리 나눌 필요가 없다.
 
 ## 값이 같은가
 
@@ -36,6 +36,25 @@ first value of the same name that differs: y, made by chip:m3 in the reference a
 - **시험이지 증명이 아니다.** 그 입력에 대해서만 말해 준다.
 
 허용 오차와 JSON 의 뜻은 [도구 참고 (영어)](../tools-reference.md#comparing-two-systems) 에 있다.
+
+## 모델이 말하는 것을 계산하는가
+
+모델이 있으면 `moonlet same` 에는 기준 파일도 입력도 필요 없다. 아무것도 돌리지 않으므로 여기서 돌리기에 너무 큰 모델에도 된다. 조각을 옮기기만 하는 것은 빼고, 남은 것을 입력에 대한 식으로 적어, 배치가 가리키는 모델의 식과 맞댄다.
+
+```console
+$ moonlet same examples/two-products.place.moonlet examples/two-products.system.moonlet
+same
+$ moonlet same examples/two-products.place.moonlet examples/two-products-wrong.system.moonlet
+different
+examples/two-products.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W[b, c] contract=b is not product of the model: it reads v here and u in the model
+  | return u *[b] W
+  |          ^
+```
+
+- **배치와 다르게 나눈 시스템도 된다.** 배치에서는 모델과 그 함수만 가져온다.
+- **`different`** 는 모델에 없는 것을 계산하는 첫 줄과 모델의 그 자리를 함께 알려 준다. 결과가 조각으로 있거나 축의 차례가 달라도 다르다고 한다.
+- **`unclear`** 는 아무 말도 할 수 없다는 뜻이고, 까닭을 함께 적는다. 종료 코드는 `same` 일 때만 0 이다.
+- **보지 못하는 것**: 모델을 잘못 읽은 것, 명령이 말하는 것과 다르게 계산하는 kernel, 반올림. (a + b) + c 와 a + (b + c) 처럼 계산 법칙으로만 같은 식은 `different` 다.
 
 ## 시간이 어디로 가는가
 

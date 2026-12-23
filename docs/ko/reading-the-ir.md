@@ -139,4 +139,4 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 
 ### 찾지 못하는 것
 
-**글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet compare`](comparing.md) 는 알아챌 수 있다.
+**글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet same` 과 `moonlet compare`](comparing.md) 는 알아챌 수 있다.

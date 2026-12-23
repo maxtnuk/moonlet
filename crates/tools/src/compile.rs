@@ -2,10 +2,10 @@
 
 use crate::error::Error;
 use crate::logical::{mistakes, show, show_all};
-use crate::{or_print, read};
+use crate::or_print;
+use crate::sources::Sources;
 use moonlet::Topology;
-use moonlet_compile::{bind, check_sizes, Context, Failure, Ir, Mistake, Pipeline, Placement};
-use moonlet_logical::{flatten, File, Options};
+use moonlet_compile::{bind, check_sizes, Context, Failure, Ir, Mistake, Pipeline};
 use std::path::Path;
 
 /// Reading the logical file and calling its functions, before any pass. It can be named like a pass.
@@ -63,35 +63,27 @@ pub fn run() -> Result<bool, Error> {
     }
     let prints = |n: &str| asked.print_after.iter().any(|p| p == n || p == "all");
 
-    let file = &asked.file.ok_or(Error::Usage)?;
-    let text = read(Path::new(file))?;
-    let Some(placement) = or_print(Placement::parse(&text).map_err(|all| mistakes(&all, file, &text))) else { return Ok(false) };
-    let Some(uses) = &placement.uses else {
-        return Err(Error::NoUse { file: file.clone() });
-    };
-    let folder = Path::new(file).parent().unwrap_or(Path::new(""));
-    let at = |name: &str| folder.join(name).display().to_string();
-    let (logical, topology) = (at(&uses.logical.file), at(&uses.topology.file));
-    let (logical_text, topology_text) = (read(Path::new(&logical))?, read(Path::new(&topology))?);
+    let Some(sources) = Sources::read(&asked.file.ok_or(Error::Usage)?)? else { return Ok(false) };
 
     // mistakes in both files are shown, before the placement is compared with them
     let start = std::time::Instant::now();
-    let flat = File::parse(&logical_text).and_then(|f| flatten(&f, Options::default())).map_err(|all| mistakes(&all, &logical, &logical_text));
+    let flat = sources.flat();
     let flattened = start.elapsed();
-    let topology = Topology::parse(&topology, &topology_text).map_err(Error::from);
+    let Sources { placement, file, text, logical, logical_text, topology, topology_text } = &sources;
+    let topology = Topology::parse(topology, topology_text).map_err(Error::from);
     let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(topology)) else { return Ok(false) };
-    let in_files = |all: &[Mistake]| Error::Mistakes { shown: show_all(all, |m| m.show((file, &text), (&logical, &logical_text))) };
+    let in_files = |all: &[Mistake]| Error::Mistakes { shown: show_all(all, |m| m.show((file, text), (logical, logical_text))) };
     // before the warnings, which would say it again
-    if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(check_sizes(&placement, &flat).map_err(|all| in_files(&all))).is_none() {
+    if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(check_sizes(placement, &flat).map_err(|all| in_files(&all))).is_none() {
         return Ok(false);
     }
     if !warnings.is_empty() {
-        eprintln!("{}", show(&warnings, &logical, &logical_text));
+        eprintln!("{}", show(&warnings, logical, logical_text));
     }
     if asked.check {
-        let Some((plan, warnings)) = or_print(bind(&placement, &flat, &topology).map_err(|all| mistakes(&all, file, &text))) else { return Ok(false) };
+        let Some((plan, warnings)) = or_print(bind(placement, &flat, &topology).map_err(|all| mistakes(&all, file, text))) else { return Ok(false) };
         if !warnings.is_empty() {
-            eprintln!("{}", show(&warnings, file, &text));
+            eprintln!("{}", show(&warnings, file, text));
         }
         print!("{plan}");
         return Ok(true);
@@ -108,7 +100,7 @@ pub fn run() -> Result<bool, Error> {
     let ir = if asked.stop_after.as_deref() == Some(FLATTEN) {
         Ir::Logical(flat)
     } else {
-        let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement, topology) };
+        let cx = Context { threads: asked.threads.unwrap_or(1), loops: asked.loops, ..Context::new(placement.clone(), topology) };
         let done = pipeline.watch(&cx, flat, asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
             Failure::Problems { problems, .. } => in_files(&problems),
@@ -116,7 +108,7 @@ pub fn run() -> Result<bool, Error> {
         });
         let Some(done) = or_print(done) else { return Ok(false) };
         if !done.warnings.is_empty() {
-            eprintln!("{}", show(&done.warnings, file, &text));
+            eprintln!("{}", show(&done.warnings, file, text));
         }
         times.extend(done.times);
         done.ir
