@@ -69,8 +69,11 @@ pub enum Error {
     #[error("{value} is padded with {fill}, which {dtype} cannot hold")]
     Fill { value: ValueName, fill: f64, dtype: String },
 
-    #[error("{value} is in {memory}, and only values in the default memory can be used in a run yet")]
+    #[error("{value} is in {memory}, and this device has only the default memory")]
     Memory { value: ValueName, memory: Name },
+    /// A device has memories besides the default one, but not this one.
+    #[error("{value} is in {memory}, and besides the default memory this device has only {}", .known.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", "))]
+    OtherMemory { value: Box<ValueName>, memory: Name, known: Box<[Name]> },
 
     /// A result of a backend. `ty` is the type of the whole value.
     #[error("a result has the shape {found:?} instead of {expected:?}, which is {ty}")]

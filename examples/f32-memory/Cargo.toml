@@ -13,6 +13,7 @@ moonlet-runtime = { path = "../../crates/runtime/runtime" }
 moonlet-device = { path = "../../crates/runtime/device" }
 
 [dev-dependencies]
+moonlet-split = { path = "../../crates/compiler/split" }
 test-case = "3.4.1"
 
 # not a part of the workspace around it, like a crate somewhere else

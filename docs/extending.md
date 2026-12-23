@@ -207,17 +207,17 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 
 | Function | What it does |
 |---|---|
-| `make`, `free` | finds a place for a value; the value is not needed any more |
+| `make`, `free` | finds a place for a value, in the memory that is asked for; the value is not needed any more |
 | `write`, `read` | copies from the host, and to it |
 | `run` | executes one instruction from places to places |
-| `copy` | copies within the device. Without it, copies go through the host |
+| `copy` | copies within the device, also between its memories. Without it, copies go through the host |
 | `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
 | `over` | the operands whose place the result can take. Without it, every result gets a new place |
 
 The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
 - **padding**: the views have only the actual cells, and the executor writes the 0s;
-- **instructions that only move cells**: `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
+- **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
 - **communication**: values that go to another device are read, sent, and written there.
 
 [`f32-memory`](../examples/f32-memory) is such a device. Its memory is a `Vec<f32>` for each value, so it runs on every computer. Here is its `add`; along an axis that an operand does not have, `over` uses the same cell again:
@@ -235,11 +235,19 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 }
 ```
 
-For `add`, `over` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape.
+For `add`, `over` says `[0, 1]`: a cell of the result can be written where that cell of an operand is. The executor uses the first of these operands that nobody reads later, under any name, and that has the same type and shape and is in the same memory.
 
 Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has: `f32-memory` refuses a program with an `f64` before it starts. `check_rules` takes a `Device` too, and allows differences that fit the element type.
 
-Not yet possible: several memories in one device, and communication without the host.
+**Several memories.** A topology can give a device more than one ([SPEC 3.10](../SPEC.md#310-memory-provisional)). `Device::memories` says the names of those besides the default one, and a program with a value in another is refused before it starts. The names are chosen by whoever writes the topology, so a device should get them when it is made: `Single::with("scratch", 512 << 10)`. Then:
+
+- `make` is told the memory in `room.memory`. If it finds no place, the run stops with its error, and the other devices are told. The verifier has only added up the values (ME4), so this can happen to a program without violations.
+- The executor copies whenever a value goes into another memory, also in `pad` and `trim`. A part of a value in a memory with a name is copied too, so that the rest does not stay there longer than the verifier counted.
+- Whether an instruction may read a memory is for the device to say. `f32-memory` computes `matmul`, `mul` and `add` only in its second memory, if it has one. It refuses other programs before they start, and looks again at where the values are when it computes.
+
+Its second memory is one `Vec<f32>` of a fixed size. The program `f32-scratch` of the example is a device with one: `--device-program core=<file>`.
+
+Not yet possible: communication without the host.
 
 ## A transport
 

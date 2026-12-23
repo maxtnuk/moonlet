@@ -3,24 +3,71 @@
 //! The memory is that of the CPU, so this runs everywhere. A GPU would have its buffers in the place of the `Vec<f32>`, and a kernel in
 //! the place of each loop in [`Store::run`]. The rest would stay the same: the executor of Moonlet finds the places, copies pieces, and
 //! writes the padding.
+//!
+//! [`Single::with`] gives the device a second memory of a fixed size, as `memory scratch of core  scratchpad size=512KiB  from dram` in a
+//! topology. It is one piece of memory, in which every value gets a place next to the others. `matmul`, `mul` and `add` are then
+//! computed only there, as the line `compute matmul, mul, add in scratch` says. The device checks that itself and does not rely on
+//! the verifier.
 
 use moonlet::ops::Attr;
-use moonlet::DType;
+use moonlet::{DType, Name};
 use moonlet_runtime::{standard_codec, Along, AxisLines, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
+use std::ops::Range;
 
 /// The kind of device.
-pub struct Single;
-
-/// The memory for one run: one `Vec` for every place, empty if nobody needs it any more.
 #[derive(Default)]
-pub struct Memory(Vec<Vec<f32>>);
+pub struct Single {
+    /// The name of the second memory. At most one.
+    scratch: Vec<Name>,
+    /// How many cells the second memory has.
+    cells: usize,
+}
+
+impl Single {
+    /// A device with a second memory of so many bytes. Panics if the name cannot be that of a memory.
+    pub fn with(scratch: &str, bytes: usize) -> Single {
+        Single { scratch: vec![Name::new(scratch).expect("a name")], cells: bytes / 4 }
+    }
+
+    /// What reads and writes only the second memory, if there is one.
+    fn unit(&self, c: &Compute) -> bool {
+        !self.scratch.is_empty() && matches!(c.op.mnemonic(), "matmul" | "mul" | "add")
+    }
+}
+
+/// The memories for one run.
+pub struct Memory<'a> {
+    device: &'a Single,
+    /// The default memory: one `Vec` for every place, empty if nobody needs it any more.
+    dram: Vec<Vec<f32>>,
+    scratch: Vec<f32>,
+    /// Where every buffer is.
+    places: Vec<Place>,
+}
+
+/// The place of a buffer.
+#[derive(Clone)]
+enum Place {
+    /// The number of the `Vec`.
+    Dram(usize),
+    /// The cells of the second memory.
+    Scratch(Range<usize>),
+}
 
 impl Device for Single {
     fn name(&self) -> &str {
         "f32-memory"
     }
 
+    fn memories(&self) -> &[Name] {
+        &self.scratch
+    }
+
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        let out = c.inputs.iter().map(|v| &v.ty).chain([c.out]).find(|ty| ty.memory.is_none());
+        if let Some(ty) = out.filter(|_| self.unit(c)) {
+            return Err(format!("{} is computed only in {}, not with {ty}", c.op.mnemonic(), self.scratch[0]).into());
+        }
         match c.op.mnemonic() {
             "matmul" | "mul" | "add" | "silu" | "softmax" => Ok(()),
             other => Err(format!("this device has no '{other}'").into()),
@@ -36,18 +83,28 @@ impl Device for Single {
     }
 
     fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-        Ok(Box::new(Memory::default()))
+        Ok(Box::new(Memory { device: self, dram: vec![], scratch: vec![f32::NAN; self.cells], places: vec![] }))
     }
 }
 
-impl Store for Memory {
+impl Store for Memory<'_> {
     fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
-        self.0.push(vec![0.0; room.cells]);
-        Ok(Buffer(self.0.len() as u32 - 1))
+        let place = match room.memory {
+            None => {
+                self.dram.push(vec![0.0; room.cells]);
+                Place::Dram(self.dram.len() - 1)
+            }
+            Some(name) => Place::Scratch(self.gap(room.cells).ok_or_else(|| format!("{name} has no {} free bytes next to each other", room.cells * 4))?),
+        };
+        self.places.push(place);
+        Ok(Buffer(self.places.len() as u32 - 1))
     }
 
     fn free(&mut self, buffer: Buffer) {
-        self.0[buffer.0 as usize] = vec![];
+        match &mut self.places[buffer.0 as usize] {
+            Place::Dram(k) => self.dram[*k] = vec![],
+            Place::Scratch(cells) => *cells = 0..0,
+        }
     }
 
     fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
@@ -74,6 +131,10 @@ impl Store for Memory {
     }
 
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
+        // where the values really are, whatever their types say
+        if self.device.unit(c) && x.iter().chain(y).any(|v| matches!(self.places[v.buffer.0 as usize], Place::Dram(_))) {
+            return Err(format!("{} got a value that is not in {}", c.op.mnemonic(), self.device.scratch[0]).into());
+        }
         let y = &y[0];
         // operand k, for loops over some axes: along those that it does not have, the same cell is used again
         let over = |k: usize, axes: &[Along]| -> Result<Vec<f32>, Reason> { Ok(self.cells(&x[k].over(axes)?).collect()) };
@@ -112,14 +173,29 @@ impl Store for Memory {
     }
 }
 
-impl Memory {
+impl Memory<'_> {
+    /// The first free cells of the second memory that are enough.
+    fn gap(&self, cells: usize) -> Option<Range<usize>> {
+        let mut used: Vec<&Range<usize>> = self.places.iter().filter_map(|p| if let Place::Scratch(r) = p { Some(r) } else { None }).filter(|r| !r.is_empty()).collect();
+        used.sort_by_key(|r| r.start);
+        let starts = std::iter::once(0).chain(used.iter().map(|r| r.end));
+        let ends = used.iter().map(|r| r.start).chain([self.scratch.len()]);
+        starts.zip(ends).find(|(start, end)| end - start >= cells).map(|(start, _)| start..start + cells)
+    }
+
     fn cells(&self, v: &View) -> impl Iterator<Item = f32> + '_ {
-        let all = &self.0[v.buffer.0 as usize];
+        let all = match &self.places[v.buffer.0 as usize] {
+            Place::Dram(k) => &self.dram[*k][..],
+            Place::Scratch(cells) => &self.scratch[cells.clone()],
+        };
         v.places().into_iter().map(|p| all[p])
     }
 
     fn put(&mut self, v: &View, cells: impl IntoIterator<Item = f32>) {
-        let all = &mut self.0[v.buffer.0 as usize];
+        let all = match &self.places[v.buffer.0 as usize] {
+            Place::Dram(k) => &mut self.dram[*k][..],
+            Place::Scratch(cells) => &mut self.scratch[cells.clone()],
+        };
         v.places().into_iter().zip(cells).for_each(|(p, x)| all[p] = x);
     }
 }
