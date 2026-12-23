@@ -1,7 +1,7 @@
 //! A device that interprets its program, with any backend.
 
 use crate::options::{exit, named, Ended};
-use crate::{options, output, run, Error, Folders, OptionsError, Others, Part, Start, DEVICE};
+use crate::{options, output, run, Error, Folders, OptionsError, Others, Part, Returned, Start, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
 use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
@@ -65,8 +65,8 @@ pub struct Parts {
     pub source: Fingerprint,
     /// In the order of their numbers.
     pub devices: Vec<Planned>,
-    /// The value that the system returns.
-    pub returns: Value,
+    /// The values that the system returns, in its order.
+    pub returns: Vec<Value>,
 }
 
 /// What `run.plan` says about a device.
@@ -89,9 +89,9 @@ impl Parts {
         let system = moonlet_split::join_with(files, known).map_err(|error| Error::Files { dir: dir.to_string(), error: error.into() })?;
         let source = Fingerprint::of(&system);
         let system = SystemFile::parse_with(dir, &system, known)?;
-        // one program returns a value (RT3)
-        let made = |s: &Section| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| Some(&v.name) == s.returns.as_ref()).cloned();
-        let returns = system.sections.iter().find_map(made).ok_or(Error::NothingReturned)?;
+        // one program returns values, and its lines make them (RT3)
+        let made = |s: &Section| s.returns.iter().filter_map(|r| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *r).cloned()).collect::<Vec<_>>();
+        let returns = system.sections.iter().map(made).find(|all| !all.is_empty()).ok_or(Error::NothingReturned)?;
         let plan = RunPlan::parse(PLAN, &files[PLAN])?;
         let device = |d: moonlet_split::PlanLine| {
             let file = format!("{}{PROGRAM}", d.program);
@@ -102,7 +102,7 @@ impl Parts {
         Ok(Parts { source, devices, returns })
     }
 
-    /// Is one device: runs its program with this backend and writes its piece of the result.
+    /// Is one device: runs its program with this backend and writes its pieces of the results.
     pub fn run(&self, device: usize, from: &Others, folders: &Folders, backend: &dyn Device) -> Result<(), Error> {
         self.run_with(device, from, folders, backend, |ready, net| Ok(ready.run(net)?))
     }
@@ -115,7 +115,7 @@ impl Parts {
         from: &Others,
         folders: &Folders,
         backend: &dyn Device,
-        how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
+        how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Vec<Tensor>, Reason>,
     ) -> Result<(), Error> {
         let started = self.with_sizes(&self.sizes(&folders.inputs)?)?;
         started.run_sized(device, from, folders, backend, how)
@@ -128,13 +128,13 @@ impl Parts {
         from: &Others,
         folders: &Folders,
         backend: &dyn Device,
-        how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
+        how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Vec<Tensor>, Reason>,
     ) -> Result<(), Error> {
         let mine = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
         let ready = prepare(&mine.program, device, backend, &folders.inputs)?;
-        let returns = &self.returns;
-        let format = Format::new(&returns.ty, backend.codec(&*returns.ty.elem.dtype)?);
-        let part = Part { source: self.source, devices: self.devices.len(), device, returns: &returns.name.to_string(), format };
+        let here = self.returns.iter().filter(|v| mine.program.returns.contains(&v.name));
+        let returns = here.map(|v| Ok(Returned { value: v.name.to_string(), format: Format::new(&v.ty, backend.codec(&*v.ty.elem.dtype)?) })).collect::<Result<_, Error>>()?;
+        let part = Part { source: self.source, devices: self.devices.len(), device, returns };
         run(&part, from, folders, |net| how(&ready, net))
     }
 }

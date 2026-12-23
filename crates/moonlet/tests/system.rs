@@ -111,7 +111,9 @@ fn printing_sorts_hand_built_programs() {
 #[test_case("  return y\n", "", 10, "return"; "no return")]
 #[test_case("  return y\n", "  return y\n\n", 11, "must be the last line"; "a blank line at the end")]
 #[test_case("  return y\n", "  return y", 10, "newline"; "no newline at the end")]
-#[test_case("  return y\n", "  return y, x\n", 10, "expected end of line"; "return of two values")]
+#[test_case("  return y\n", "  return y,x\n", 10, "expected end of line"; "no space between two values")]
+#[test_case("  return y\n", "  return y, \n", 10, "expected value name"; "nothing after the comma")]
+#[test_case("  return y\n", "  return y\n  return x\n", 11, "must be the last line"; "two lines")]
 #[test_case("  return y\n", "  return \n", 10, "expected value name"; "return of nothing")]
 // instructions
 #[test_case("  chip:ld1", "chip:ld1", 6, "indented by two spaces"; "no spaces before an instruction")]

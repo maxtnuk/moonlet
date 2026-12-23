@@ -31,5 +31,5 @@ pub fn valid(name: &str) -> System {
 /// A program of these lines (`chip:ld1: load …`), in any order.
 pub fn system(topology: Topology, lines: &[String], returns: &str) -> System {
     let instrs = lines.iter().map(|l| l.parse().unwrap_or_else(|e| panic!("{l}\n{e}"))).collect();
-    System::new(topology, Program { splits: vec![], instrs }, returns.parse().unwrap())
+    System::new(topology, Program { splits: vec![], instrs }, vec![returns.parse().unwrap()])
 }

@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// The lines of one program that has no loops over layers.
 pub struct Lines<'a> {
     pub all: Vec<Line<'a>>,
-    returns: Option<&'a ValueName>,
+    returns: &'a [ValueName],
     levels: &'a Levels,
     /// What a name means in a loop, or outside of all of them. Two loops can use the same names.
     names: HashMap<(Option<usize>, &'a ValueName), At>,
@@ -173,7 +173,7 @@ fn read(x: &Operand, ty: &Type) -> Type {
 }
 
 impl<'a> Lines<'a> {
-    pub fn new(program: impl IntoIterator<Item = &'a Placed>, returns: Option<&'a ValueName>, levels: &'a Levels) -> Lines<'a> {
+    pub fn new(program: impl IntoIterator<Item = &'a Placed>, returns: &'a [ValueName], levels: &'a Levels) -> Lines<'a> {
         let mut lines = Lines { all: vec![], returns, levels, names: HashMap::new() };
         program.into_iter().for_each(|p| lines.add(p, None));
         lines
@@ -251,7 +251,7 @@ impl<'a> Lines<'a> {
     }
 
     pub fn returned(&self, v: At) -> bool {
-        self.returns.is_some_and(|r| self.named(r, None) == Some(v))
+        self.returns.iter().any(|r| self.named(r, None) == Some(v))
     }
 
     /// How the value `x` came to have the digit `d`.
@@ -511,7 +511,7 @@ mod tests {
         let report = moonlet::verify::verify_file(&f).unwrap();
         assert_eq!(report.violations, []);
         let levels = f.levels(0).unwrap();
-        let lines = Lines::new(&f.sections[0].program.instrs, f.sections[0].returns.as_ref(), &levels);
+        let lines = Lines::new(&f.sections[0].program.instrs, &f.sections[0].returns, &levels);
         let k = lines.all.iter().position(|l| matches!(l.placed.instr.op.kind(), Kind::Collective(_))).unwrap();
         let i = &lines.all[k].placed.instr;
         let x = lines.read_by(k, &i.op.operands()[0].value).unwrap();

@@ -70,7 +70,7 @@ impl Watch for Laps {
 
 /// Is one device that runs its program once to warm up, then `repeat` times without and `repeat` times with a clock at every
 /// line, in turns. `lines` is the length of the program. All devices begin every run together. Writes the times to `<times>/device<k>.txt`.
-pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), lines: usize, repeat: usize, times: &Path) -> Result<Option<Tensor>, Reason> {
+pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), lines: usize, repeat: usize, times: &Path) -> Result<Vec<Tensor>, Reason> {
     let clock = Clock::new();
     let mut out = format!("{TITLE}\nmet {}\n", clock.read(Instant::now()));
     let before = memory("VmRSS:");
@@ -84,15 +84,15 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
         Ok::<_, Reason>(Instant::now())
     };
     together(net)?;
-    let mut result = ready.run(net)?;
+    let mut results = ready.run(net)?;
     let mut runs = vec![];
     for k in 0..2 * repeat {
         // plain, watched, watched, plain, …: so neither is always the first
         let watched = k % 4 == 1 || k % 4 == 2;
-        drop(result.take());
+        results.clear();
         let mut laps = Laps { began: Instant::now(), laps: Vec::with_capacity(if watched { lines } else { 0 }) };
         let began = together(net)?;
-        result = if watched { ready.watched(net, &mut laps)? } else { ready.run(net)? };
+        results = if watched { ready.watched(net, &mut laps)? } else { ready.run(net)? };
         runs.push((watched, began, Instant::now(), laps.laps));
     }
     let memory = [before, memory("VmHWM:")].map(|m| m.map_or("-".to_string(), |b| b.to_string()));
@@ -104,7 +104,7 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
     }
     let write = std::fs::create_dir_all(times).and_then(|_| std::fs::write(file(times, device), out));
     write.map_err(Error::io(times))?;
-    Ok(result)
+    Ok(results)
 }
 
 fn file(times: &Path, device: usize) -> PathBuf {

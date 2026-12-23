@@ -4,6 +4,7 @@
 //! files of a run are still written, and the exit code says what it always says. Any other failure, such as a full disk, is still
 //! a panic, which ends the program with an error.
 
+use crate::all::whole_file;
 use crate::{Error, Folders, Parts, Planned, Start};
 use moonlet::Name;
 use moonlet_runtime::Device;
@@ -27,13 +28,15 @@ pub fn err(text: Arguments) {
     checked(std::io::stderr().write_all(text.to_string().as_bytes()), "stderr");
 }
 
-/// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the result is.
+/// Runs all devices and prints what `moonlet run` prints: the numbers of the processes, and where the results are.
 pub fn run_all(parts: &Parts, dir: &str, folders: &Folders, backend: &dyn Device, start: impl Fn(&Planned) -> Start) -> Result<(), Error> {
     parts.run_all_with(dir, folders, backend, start, |ids| {
         crate::println!("{} devices, one process each: {}", ids.len(), ids.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "));
     })?;
-    let ty = parts.sizes(&folders.inputs)?.ty(&parts.returns.ty)?;
-    crate::println!("{} : {ty} → {}", parts.returns.name, parts.whole_file(folders).display());
+    let sizes = parts.sizes(&folders.inputs)?;
+    for v in &parts.returns {
+        crate::println!("{} : {} → {}", v.name, sizes.ty(&v.ty)?, whole_file(folders, v).display());
+    }
     Ok(())
 }
 

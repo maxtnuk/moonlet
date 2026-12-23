@@ -160,7 +160,8 @@ pub(crate) enum Reader<'a> {
     /// An operation that no later number can undo, such as softmax.
     Line(&'a str),
     Exchange(Moves),
-    Result,
+    /// It is returned, where the system returns this.
+    Result(Id),
 }
 
 impl Numbers {
@@ -172,7 +173,7 @@ impl Numbers {
             Reader::Other => vec![],
             Reader::Line(op) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
             Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves == moves).map(|x| x.of).filter(|of| chains.from(*of).0 != *of).collect(),
-            Reader::Result => vec![program.returns.0],
+            Reader::Result(id) => vec![id],
         };
         let pairs: Vec<(Linear, Linear)> = self.all.iter().flat_map(|(p, l)| there.iter().map(|of| chains.from(*of)).filter(|(from, _)| *from == p.of).map(|(_, own)| (*l, own))).collect();
         // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2
@@ -184,7 +185,7 @@ impl Numbers {
         };
         let known = match reader {
             // nothing comes after it, so that it is another formula is enough
-            Reader::Result if pairs.is_empty() => !program.has_numbers && self.all.iter().all(|(p, _)| !chains.alike(p.of, program.returns.0)),
+            Reader::Result(id) if pairs.is_empty() => !program.has_numbers && self.all.iter().all(|(p, _)| !chains.alike(p.of, id)),
             _ => !pairs.is_empty(),
         };
         let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !undone(a, b));

@@ -34,9 +34,8 @@ pub(crate) struct Model<'a> {
     /// The first line that computes each expression.
     pub(crate) origins: HashMap<Id, Origin<'a>>,
     pub(crate) named: HashMap<String, Id>,
-    pub(crate) returned: Id,
-    /// The value that is returned, for its axes.
-    pub(crate) result: Value,
+    /// What is returned, in the order of the model, and the values for their axes.
+    pub(crate) returned: Vec<(Id, Value)>,
 }
 
 /// A value while the model is read: a tensor, or the results of all layers.
@@ -74,10 +73,13 @@ pub(crate) fn read<'a>(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Res
         r.origin(id, "", i.value.clone(), &i.site, None, None);
         given.push(Held::One(id));
     }
-    let Held::One(returned) = r.function(f, given, "")? else { return Err(unknown(f, "a result with all layers")) };
-    let values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
-    let result = values.into_iter().find(|v| f.returns.first() == Some(&v.name)).expect("a flat program returns one of its values").clone();
-    Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned, result })
+    let mut returned = vec![];
+    for (held, name) in r.function(f, given, "")?.into_iter().zip(&f.returns) {
+        let Held::One(id) = held else { return Err(unknown(f, "a result with all layers")) };
+        let mut values = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
+        returned.push((id, values.find(|v| v.name == *name).expect("a flat program returns its values").clone()));
+    }
+    Ok(Model { flat, function: f, origins: r.origins, named: r.named, returned })
 }
 
 fn unknown(at: impl ToString, what: &str) -> Unclear {
@@ -92,7 +94,8 @@ impl<'a> Reader<'a, '_> {
         self.origins.entry(id).or_insert_with(|| Origin { name, value, site: site.clone(), made, entry });
     }
 
-    fn function(&mut self, f: &'a FlatFunction, given: Vec<Held>, layer: &str) -> Result<Held, Unclear> {
+    /// What it returns.
+    fn function(&mut self, f: &'a FlatFunction, given: Vec<Held>, layer: &str) -> Result<Vec<Held>, Unclear> {
         let mut held: HashMap<&str, Held> = f.inputs.iter().map(|i| i.value.name.as_str()).zip(given).collect();
         let mut types: HashMap<&str, &Value> = f.inputs.iter().map(|i| (i.value.name.as_str(), &i.value)).collect();
         for s in &f.steps {
@@ -102,10 +105,7 @@ impl<'a> Reader<'a, '_> {
                 types.insert(&o.name, o);
             }
         }
-        match &f.returns[..] {
-            [one] => Ok(held[one.as_str()].clone()),
-            _ => Err(unknown(&f.name, "a function with several results")),
-        }
+        Ok(f.returns.iter().map(|r| held[r.as_str()].clone()).collect())
     }
 
     fn step(&mut self, s: &'a Step, held: &HashMap<&str, Held>, types: &HashMap<&str, &Value>, layer: &str) -> Result<Vec<Held>, Unclear> {
@@ -176,7 +176,11 @@ impl<'a> Reader<'a, '_> {
                     one => one.clone(),
                 });
             }
-            let Held::One(id) = self.function(f, given, &format!("@{l}"))? else { return Err(unknown(s, "layers inside of layers")) };
+            let id = match self.function(f, given, &format!("@{l}"))?[..] {
+                [Held::One(id)] => id,
+                [_] => return Err(unknown(s, "layers inside of layers")),
+                _ => return Err(unknown(&f.name, "a layer with several results")),
+            };
             last = id;
             all.push(id);
         }

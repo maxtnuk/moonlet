@@ -44,7 +44,7 @@ impl System {
     pub fn unroll(self) -> Result<System, UnrollError> {
         let device = self.topology.device.clone();
         let (program, top) = whole(device.as_str(), self.program, false)?;
-        Ok(System { ops: self.ops, ..System::new(self.topology, program, top.read(&self.returns)) })
+        Ok(System { ops: self.ops, ..System::new(self.topology, program, top.all(&self.returns)?) })
     }
 }
 
@@ -75,7 +75,7 @@ impl SystemFile {
         for s in self.sections {
             let device = s.head.as_ref().map_or(&self.topology.device, |h| &h.on.kind).clone();
             let (program, top) = whole(device.as_str(), s.program, keep)?;
-            sections.push(Section { returns: s.returns.map(|v| top.read(&v)), program, head: s.head });
+            sections.push(Section { returns: top.all(&s.returns)?, program, head: s.head });
             tops.push(top);
         }
         // a program can get what a loop of another one gives
@@ -132,17 +132,17 @@ pub(crate) struct Origin<'a> {
 pub(crate) struct Flat<'a> {
     /// In canonical order.
     pub(crate) lines: Vec<(Origin<'a>, Placed)>,
-    pub(crate) returns: Option<ValueName>,
+    pub(crate) returns: Vec<ValueName>,
 }
 
 /// What [`SystemFile::unroll_layers`] makes, for a tool that has to say where in the text something is.
-pub(crate) fn flat<'a>(leaf: &str, p: &'a Program, returns: Option<&ValueName>) -> Result<Flat<'a>, UnrollError> {
+pub(crate) fn flat<'a>(leaf: &str, p: &'a Program, returns: &[ValueName]) -> Result<Flat<'a>, UnrollError> {
     let mut top = Lines { keep: true, ..Lines::default() };
     let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, p)?.into_iter().unzip();
     let order = in_block(leaf, &all);
     let mut all: Vec<Option<Placed>> = all.into_iter().map(Some).collect();
     let lines = order.into_iter().filter_map(|i| Some((at[i], all[i].take()?))).collect();
-    Ok(Flat { lines, returns: returns.map(|v| top.read(v)) })
+    Ok(Flat { lines, returns: top.all(returns)? })
 }
 
 fn line(p: &Placed) -> InstrRef {
@@ -184,6 +184,17 @@ impl Lines {
     /// The name of a value where it is read.
     fn read(&self, v: &ValueName) -> ValueName {
         self.values.get(v).cloned().unwrap_or_else(|| self.made(v))
+    }
+
+    /// The names of the values that a program returns. Two results of a loop can be one value of its last round.
+    fn all(&self, returns: &[ValueName]) -> Result<Vec<ValueName>, UnrollError> {
+        let all: Vec<_> = returns.iter().map(|v| self.read(v)).collect();
+        for (k, v) in all.iter().enumerate() {
+            if let Some(first) = all[..k].iter().position(|w| w == v).filter(|i| returns[*i] != returns[k]) {
+                return Err(UnrollError::Returned { first: Box::new(returns[first].clone()), second: Box::new(returns[k].clone()) });
+            }
+        }
+        Ok(all)
     }
 
     fn id(&self, id: &InstrId) -> InstrId {
@@ -315,6 +326,7 @@ impl Lines {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     const LOOP: &str = "\
 topology
@@ -343,6 +355,16 @@ program
         let file = SystemFile::parse("x", LOOP).unwrap();
         assert!(file.has_loops());
         assert!(file.has_layers() && !file.unroll().unwrap().has_loops());
+    }
+
+    /// What becomes of the names in `return`, for a loop that carries two values.
+    #[test_case("b@l, a" => Ok("y, b@0".into()); "each has a line that makes it")]
+    #[test_case("b@l, x" => Ok("y, x".into()); "one is what was there before")]
+    #[test_case("b@l, b@l" => Err("without loops, the returned values y and z would be one value with one name; return only one of them".into()); "both are one value")]
+    fn returned_values(yields: &str) -> Result<String, String> {
+        let text = LOOP.replace("carry a=x → y : {h:4} f64 ^", "carry a=x, c=x → y : {h:4} f64 ^, z : {h:4} f64 ^").replace("yield b@l", &format!("yield {yields}")).replace("return y", "return y, z");
+        let system = System::parse("x", &text).unwrap().unroll().map_err(|e| e.to_string())?;
+        Ok(system.returns.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "))
     }
 
     /// `loop l:2` does the work of two layers, and the loop i inside of it goes through the pieces of its value.

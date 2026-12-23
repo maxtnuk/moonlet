@@ -23,6 +23,13 @@ struct Reader<'a> {
     system: &'a System,
 }
 
+/// A returned value that is not the one that the model returns at its place.
+struct Returned<'a> {
+    name: &'a ValueName,
+    id: Id,
+    want: Id,
+}
+
 enum Failed {
     Different(Problem),
     Unclear(Unclear),
@@ -46,15 +53,23 @@ pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: 
             return Ok(Answer::Different(d));
         }
     }
-    let returned = r.lines.read("return", &system.returns)?;
-    if returned != model.returned {
-        return r.first(system, returned).map(Answer::Different);
+    for (name, (want, _)) in system.returns.iter().zip(&model.returned) {
+        let id = r.lines.read("return", name)?;
+        if id != *want {
+            return r.first(system, &Returned { name, id, want: *want }).map(Answer::Different);
+        }
     }
-    let ty = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == system.returns).map(|v| &v.ty);
-    match ty.and_then(|ty| r.not_whole(ty)) {
-        Some(d) => Ok(Answer::Different(d)),
-        None => r.all_trusted(system).map(Answer::Same),
+    let different = |message: String| Ok(Answer::Different(Difference { at: None, problem: Problem::error(model.function.site.pos, message) }));
+    if system.returns.len() != model.returned.len() {
+        return different(format!("the system returns {} values, but the model returns {}", system.returns.len(), model.returned.len()));
     }
+    for (name, (_, value)) in system.returns.iter().zip(&model.returned) {
+        let ty = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == *name).map(|v| &v.ty);
+        if let Some((ty, why)) = ty.and_then(|ty| Some((ty, not_whole(ty, value)?))) {
+            return different(format!("the system returns {} as {ty}, {why}", value.name));
+        }
+    }
+    r.all_trusted(system).map(Answer::Same)
 }
 
 impl Reader<'_> {
@@ -113,7 +128,11 @@ impl Reader<'_> {
 
     /// The value of the model with this name. What is returned, or its pieces, can have another name there.
     fn of_name(&self, name: &ValueName) -> Option<(Id, &Origin<'_>)> {
-        let id = if whole_name(name) == whole_name(&self.system.returns) { self.model.returned } else { *self.model.named.get(&whole_name(name))? };
+        let returned = self.system.returns.iter().position(|r| whole_name(name) == whole_name(r)).and_then(|k| self.model.returned.get(k));
+        let id = match returned {
+            Some((id, _)) => *id,
+            None => *self.model.named.get(&whole_name(name))?,
+        };
         Some((id, self.model.origins.get(&id)?))
     }
 
@@ -182,10 +201,10 @@ impl Reader<'_> {
 
     /// The first line that the result needs and that makes something else than the model: an expression that the model does not have, or
     /// that of another name. All that it reads is in the model. An error if nothing says what the line computes.
-    fn first(&self, s: &System, returned: Id) -> Result<Difference, Unclear> {
+    fn first(&self, s: &System, returned: &Returned) -> Result<Difference, Unclear> {
         let needed = needed(s);
         let sums: HashSet<&str> = self.lines.parts.values().map(|(_, p)| p.sum).collect();
-        let other = |o: &moonlet::Value, id: &Id| o.name != s.returns && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
+        let other = |o: &moonlet::Value, id: &Id| !s.returns.contains(&o.name) && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
         let new = |p: &&Placed| p.instr.outs().filter(|o| needed.contains(&o.name)).any(|o| {
             let id = &self.lines.values[&o.name];
             !self.model.origins.contains_key(id) || other(o, id)
@@ -204,8 +223,8 @@ impl Reader<'_> {
             }
             Some(p) => Difference { at: Some(at(p)), problem: self.explain(p, returned) },
             None => {
-                let (a, b) = (self.name(returned), self.name(self.model.returned));
-                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {}, which is {a} in the model, but the model returns {b}", s.returns)) }
+                let (a, b) = (self.name(returned.id), self.name(returned.want));
+                Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
             }
         })
     }
@@ -214,7 +233,7 @@ impl Reader<'_> {
         self.model.origins.get(&id).map_or("a value that the model does not have", |o| &o.name)
     }
 
-    fn explain(&self, p: &Placed, returned: Id) -> Problem {
+    fn explain(&self, p: &Placed, returned: &Returned) -> Problem {
         let i = &p.instr;
         let (id, line) = (self.lines.values[&i.out.name], format!("{}: {}", at(p), i.op));
         let Some((want, o)) = self.meant(i, id, returned) else {
@@ -247,8 +266,8 @@ impl Reader<'_> {
     }
 
     /// The line of the model that has the name of the result; or the only one that reads the same or does the same with a part of it.
-    fn meant(&self, i: &Instr, id: Id, returned: Id) -> Option<(Id, &Origin<'_>)> {
-        let named = if id == returned { Some(self.model.returned) } else { self.model.named.get(&whole_name(&i.out.name)).copied() };
+    fn meant(&self, i: &Instr, id: Id, returned: &Returned) -> Option<(Id, &Origin<'_>)> {
+        let named = if id == returned.id { Some(returned.want) } else { self.model.named.get(&whole_name(&i.out.name)).copied() };
         let e = self.exprs.get(id);
         let near = || {
             let common = |x: &Id| self.exprs.get(*x).reads.iter().filter(|r| e.reads.contains(r)).count();
@@ -257,21 +276,19 @@ impl Reader<'_> {
         let id = named.or_else(near)?;
         Some((id, self.model.origins.get(&id)?))
     }
+}
 
-    /// The right value, but in pieces or with its axes in another order.
-    fn not_whole(&self, ty: &Type) -> Option<Difference> {
-        let Value { axes, name, .. } = &self.model.result;
-        let whole = ty.placement == moonlet::Placement::Full || matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().all(|m| m.kind == moonlet::MarkKind::Replicated));
-        let whole = whole && ty.axes.iter().all(|a| a.split.is_empty() && !a.size.is_padded());
-        let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(axes.iter().map(|(a, _)| a.as_str()));
-        let why = if !whole { "which is not whole" } else if !ordered { "which has its axes in another order" } else { return None };
-        Some(Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {name} as {ty}, {why}")) })
-    }
+/// What is wrong with the right value `v` of the model: it is in pieces, or its axes are in another order.
+fn not_whole(ty: &Type, v: &Value) -> Option<&'static str> {
+    let whole = ty.placement == moonlet::Placement::Full || matches!(&ty.placement, moonlet::Placement::Marks(m) if m.iter().all(|m| m.kind == moonlet::MarkKind::Replicated));
+    let whole = whole && ty.axes.iter().all(|a| a.split.is_empty() && !a.size.is_padded());
+    let ordered = ty.axes.iter().map(|a| a.name.as_str()).eq(v.axes.iter().map(|(a, _)| a.as_str()));
+    if !whole { Some("which is not whole") } else if !ordered { Some("which has its axes in another order") } else { None }
 }
 
 /// The values that the result is computed from, and itself.
 fn needed(s: &System) -> HashSet<&ValueName> {
-    let mut needed = HashSet::from([&s.returns]);
+    let mut needed = s.returns.iter().collect::<HashSet<_>>();
     for p in s.program.instrs.iter().rev() {
         if p.instr.outs().any(|o| needed.contains(&o.name)) {
             needed.extend(p.instr.reads());

@@ -34,7 +34,7 @@ pub use moonlet::{Addend, ReduceOp, ReduceOrder};
 pub use moonlet_runtime::{maximum, minimum, row, Call, Format, Reason, RowsOnce, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, main_sized, round, Device, Program};
-pub use run::{piece, run, Folders, Others, Part};
+pub use run::{piece, run, Folders, Others, Part, Returned};
 pub use sizes::Bounds;
 pub use slot::Slot;
 

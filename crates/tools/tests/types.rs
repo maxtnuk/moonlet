@@ -25,8 +25,8 @@ fn split_products_are_close_to_the_undivided_one(dtype: &str, digits: i32, numpy
         let ((inputs, matrices), parts, out) = (inputs(&dir, &text, 5), split(&dir, &text), dir.join("out"));
         runs(&parts, &inputs, &out, &[]);
         let sys = System::parse(name, &text).unwrap();
-        let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns).unwrap().ty;
-        let file = out.join(format!("{}.npy", sys.returns));
+        let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns[0]).unwrap().ty;
+        let file = out.join(format!("{}.npy", sys.returns[0]));
         let y = npy::read(&file, &whole_shape(ty).unwrap(), &Format::standard(dtype)).unwrap();
         compare_in(2f64.powi(1 - digits), &y, &matrices, factors(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(String::from_utf8_lossy(&std::fs::read(&file).unwrap()[..64]).contains(&format!("'descr': '{numpy}'")));

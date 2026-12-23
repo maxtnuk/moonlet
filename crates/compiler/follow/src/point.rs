@@ -193,7 +193,7 @@ impl Other {
     pub(crate) fn lost(&self, program: &Program, reader: Reader) -> Lost {
         let there: Vec<Id> = match reader {
             Reader::Line(op @ ("softmax" | "silu")) => program.whole.all().iter().filter(|e| e.op == op).map(|e| e.reads[0]).collect(),
-            Reader::Result => vec![program.returns.0],
+            Reader::Result(id) => vec![id],
             Reader::Exchange(moves) => program.exchanges.iter().filter(|x| x.moves == moves).map(|x| x.of).collect(),
             _ => vec![],
         };

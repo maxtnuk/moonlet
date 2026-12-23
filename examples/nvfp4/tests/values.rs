@@ -46,8 +46,8 @@ fn run(name: &str, text: &str, given: &[(&str, &Tensor)]) -> (Tensor, PathBuf) {
     let folders = Folders { inputs, results: results.clone(), record: None, limit: Duration::from_secs(30) };
     let all = Parts::read_with(parts, &files, &instructions()).unwrap();
     let start = |_: &Planned| Start::Program(env!("CARGO_BIN_EXE_nvfp4").into());
-    let whole = all.run_all_with(parts, &folders, &backend(), start, |_| ()).unwrap_or_else(|e| panic!("{name}: {e}"));
-    (whole, results)
+    let mut whole = all.run_all_with(parts, &folders, &backend(), start, |_| ()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    (whole.remove(0), results)
 }
 
 /// Cell by cell, not like the loops of the backend.

@@ -38,29 +38,34 @@ pub struct Part<'a> {
     /// The number of devices of the system.
     pub devices: usize,
     pub device: usize,
-    /// The value that the system returns.
-    pub returns: &'a str,
-    /// How that value is stored.
+    /// The values that this device returns, in the order in which its program gives them.
+    pub returns: Vec<Returned<'a>>,
+}
+
+/// A value that a device returns.
+pub struct Returned<'a> {
+    pub value: String,
+    /// How it is stored.
     pub format: Format<'a>,
 }
 
-/// The file for one device's piece of the result.
-pub fn piece(results: &Path, returns: impl Display, device: usize) -> PathBuf {
-    results.join(format!("{returns}.device{device}.npy"))
+/// The file for one device's piece of a value that is returned.
+pub fn piece(results: &Path, value: impl Display, device: usize) -> PathBuf {
+    results.join(format!("{value}.device{device}.npy"))
 }
 
-/// Is one device: connects it, calls `program`, and writes its piece of the result. If `program` fails, it has to tell the
+/// Is one device: connects it, calls `program`, and writes its pieces of the results. If `program` fails, it has to tell the
 /// others itself ([`Transport::stop`]).
-pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Option<Tensor>, Reason>) -> Result<(), Error> {
+pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Vec<Tensor>, Reason>) -> Result<(), Error> {
     let device = part.device;
     if std::env::var_os(STOP_ON_EOF).is_some() {
         stop_on_eof(device);
     }
-    let file = piece(&folders.results, part.returns, device);
-    if file.exists() {
-        return Err(Error::Exists { file });
+    let files: Vec<_> = part.returns.iter().map(|r| piece(&folders.results, &r.value, device)).collect();
+    if let Some(file) = files.iter().find(|f| f.exists()) {
+        return Err(Error::Exists { file: file.clone() });
     }
-    let result = match from {
+    let results = match from {
         Others::Replay(recording) => program(&mut Replay::open(recording, part.source, device)?).map_err(Error::Program)?,
         Others::Join(at) => {
             let run = Run { source: part.source, devices: part.devices };
@@ -75,20 +80,25 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
                 None => program(&mut net).map_err(Error::Program)?,
                 Some(recording) => {
                     let mut net = Record::new(net, recording, part.source, device)?;
-                    let result = program(&mut net).map_err(Error::Program)?;
+                    let results = program(&mut net).map_err(Error::Program)?;
                     net.finish()?;
-                    result
+                    results
                 }
             }
         }
     };
-    let Some(x) = result else {
+    if results.len() != part.returns.len() {
+        return Err(Error::Results { found: results.len(), expected: part.returns.len() });
+    }
+    if results.is_empty() {
         println!("device {device} returns nothing");
         return Ok(());
-    };
+    }
     std::fs::create_dir_all(&folders.results).map_err(|error| Error::Io { path: folders.results.clone(), error })?;
-    npy::write(&file, &x, &part.format)?;
-    println!("device {device}: {} → {}", part.returns, file.display());
+    for ((r, x), file) in part.returns.iter().zip(&results).zip(&files) {
+        npy::write(file, x, &r.format)?;
+        println!("device {device}: {} → {}", r.value, file.display());
+    }
     Ok(())
 }
 

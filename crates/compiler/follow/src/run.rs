@@ -473,9 +473,14 @@ impl<'a> Run<'a> {
     }
 
     fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
-        let (id, name, ty) = &self.program.returns;
+        let (all, k) = (&self.program.returns, self.ranks[r].results);
         self.ranks[r].results += 1;
-        let known = self.ranks[r].read(t, place, self.program, Reader::Result);
+        // a program can say its only result several times
+        let Some((id, name, ty)) = all.get(if all.len() == 1 { 0 } else { k }) else {
+            self.say(false, r, place, format!("this is result number {}, but the system returns {}", k + 1, all.len()));
+            return Ok(());
+        };
+        let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         let want = self.program.piece(*id, ty, r)?;
         match known {
             Err(e) if e.told => {}
@@ -501,7 +506,9 @@ impl<'a> Run<'a> {
                 // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
                 let chains = &self.program.chains;
                 let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && chains.from(p.of).0 != chains.from(*id).0);
-                self.say(!same, r, place, text);
+                // the program can only have named its results in another order
+                let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
+                self.say(!same && !returned, r, place, text);
             }
         }
         Ok(())
@@ -538,8 +545,15 @@ impl<'a> Run<'a> {
                     self.say(sure, r, "", text);
                 }
             }
-            if results == 0 {
-                self.say(false, r, "", "the log does not say which tensor is the result");
+            match &self.program.returns[..] {
+                [_] if results > 0 => {}
+                [_] => self.say(false, r, "", "the log does not say which tensor is the result"),
+                all => {
+                    let left: Vec<String> = all.iter().skip(results).map(|(_, v, _)| v.to_string()).collect();
+                    if !left.is_empty() {
+                        self.say(false, r, "", format!("the log does not say which tensor is the result {}", left.join(", ")));
+                    }
+                }
             }
             if !loads.is_empty() {
                 self.say(false, r, "", format!("the log does not say which tensor is the input {loads}"));

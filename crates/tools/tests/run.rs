@@ -80,8 +80,8 @@ fn runs(name: &str, seed: u64) {
     let processes = out.lines().next().unwrap().strip_prefix(&format!("{devices} devices, one process each: ")).unwrap_or_else(|| panic!("{out}"));
     assert_eq!(processes.split(' ').collect::<std::collections::HashSet<_>>().len(), devices);
     let sys = System::parse(name, &text).unwrap();
-    let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns).unwrap().ty;
-    let y = npy::read(&results.join(format!("{}.npy", sys.returns)), &whole_shape(ty).unwrap(), &Format::f64()).unwrap();
+    let ty = &sys.program.instrs.iter().map(|p| &p.instr.out).find(|v| v.name == sys.returns[0]).unwrap().ty;
+    let y = npy::read(&results.join(format!("{}.npy", sys.returns[0])), &whole_shape(ty).unwrap(), &Format::f64()).unwrap();
     compare(&y, &c.matrices, factors(name)).unwrap_or_else(|e| panic!("{name}, seed {seed}: {e}"));
     std::fs::remove_dir_all(&c.dir).unwrap();
 }
@@ -248,6 +248,46 @@ fn results_are_not_overwritten() {
     let (code, _, err) = moonlet(&c.args(&out));
     assert!(code == 1 && err.contains("already exists"), "{err}");
     assert!(out.join("y.npy").exists());
+}
+
+/// s = q · k, where k is kc with one other row, and n.s = silu(n). Each has a file for the whole value.
+#[test]
+fn several_results() {
+    let _g = alone();
+    let c = case("several", SEVERAL_RESULTS, 3);
+    std::fs::remove_file(c.inputs.join("slot.npy")).unwrap();
+    npy::write(&c.inputs.join("slot.npy"), &Tensor::new(vec![1], vec![4.0]), &Format::standard("i32")).unwrap();
+    let out = c.dir.join("out");
+    let (code, said, err) = moonlet(&c.args(&out));
+    assert_eq!((code, err.as_str()), (0, ""));
+    let lines: Vec<_> = said.lines().skip(1).map(|l| l.split(" : ").next().unwrap()).collect();
+    assert_eq!(lines, ["s", "kc.new", "n.s"]);
+    let read = |folder: &Path, name: &str, shape: &[usize]| npy::read(&folder.join(format!("{name}.npy")), shape, &Format::f64()).unwrap();
+    let given = |name: &str, shape: &[usize]| read(&c.inputs, name, shape);
+    let (mut table, row, q, n) = (given("kc", &[6, 4, 2]), given("k", &[1, 4, 2]), given("q", &[1, 4, 2]), given("n", &[1]));
+    table.data_mut()[4 * 8..5 * 8].copy_from_slice(row.data());
+    assert_eq!(read(&out, "kc.new", &[6, 4, 2]), table);
+    let s = read(&out, "s", &[1, 4, 6]);
+    for (k, found) in s.data().iter().enumerate() {
+        let (kv, ctx) = (k / 6, k % 6);
+        let want: f64 = (0..2).map(|h| q.data()[kv * 2 + h] * table.data()[(ctx * 4 + kv) * 2 + h]).sum();
+        assert!((found - want).abs() < 1e-14, "{found} {want}");
+    }
+    let x = n.data()[0];
+    assert!((read(&out, "n.s", &[1]).data()[0] - x / (1.0 + (-x).exp())).abs() < 1e-14);
+    // only the first node has n.s
+    assert!(out.join("n.s.device1.npy").exists() && !out.join("n.s.device2.npy").exists());
+}
+
+/// The piece of `y` on device 0 and the whole of the other value would have one name.
+#[test]
+fn a_result_does_not_replace_a_piece_of_another() {
+    let _g = alone();
+    let text = system("hidden-chip").replace("  return y\n", "  chip:e1: silu y[tok, ffn] → y.device0 : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)\n  return y, y.device0\n");
+    let c = case("names", &text, 1);
+    let out = c.dir.join("out");
+    let (code, _, err) = moonlet(&c.args(&out));
+    assert!(code == 1 && err.contains("y.device0.npy already exists") && !out.exists(), "{err}");
 }
 
 /// A program that starts itself for every device, and does not see that it is one, would start more and more. Here the second one

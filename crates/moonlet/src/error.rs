@@ -256,6 +256,8 @@ pub enum UnrollError {
     Line { line: Box<InstrRef> },
     #[error("without loops, several instructions would make {value}; put the round of the loop into the name, as in x@l")]
     Value { value: Box<ValueName> },
+    #[error("without loops, the returned values {first} and {second} would be one value with one name; return only one of them")]
+    Returned { first: Box<ValueName>, second: Box<ValueName> },
     #[error("without loops, the program would have more than {most} instructions")]
     TooLong { most: usize },
     /// A loop whose rounds make pieces.

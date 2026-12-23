@@ -145,7 +145,7 @@ fn the_bytes_of_a_sum(order: &str) -> (f64, [u64; 2]) {
     let dir = folder(&this_test());
     let (inputs, _) = inputs(&dir, &text, 1);
     let count: Vec<Mutex<[u64; 2]>> = (0..4).map(|_| Mutex::default()).collect();
-    run_threads(&programs(&text), &Cpu, &inputs, |_, net| Counts(net, &count)).into_iter().for_each(|r| assert!(r.unwrap().is_some()));
+    run_threads(&programs(&text), &Cpu, &inputs, |_, net| Counts(net, &count)).into_iter().for_each(|r| assert!(!r.unwrap().is_empty()));
     let each: Vec<[u64; 2]> = count.into_iter().map(|c| c.into_inner().unwrap()).collect();
     assert_eq!(each[1..], [[1024; 2]; 3]);
     (estimate.round(), each[0])
@@ -159,12 +159,12 @@ fn a_reduction_that_does_not_add_is_noticed() {
     let (inputs, matrices) = inputs(&dir, &text, 1);
     let programs = programs(&text);
     compare(&result(&programs, run_threads(&programs, &Cpu, &inputs, |_, net| net)), &matrices, &["x", "W"]).unwrap();
-    let wrong: Vec<_> = run_threads(&programs, &Cpu, &inputs, |_, net| DoesNotAdd(net)).into_iter().enumerate().map(|(d, r)| (d, r.unwrap().unwrap())).collect();
+    let wrong: Vec<_> = run_threads(&programs, &Cpu, &inputs, |_, net| DoesNotAdd(net)).into_iter().enumerate().map(|(d, r)| (d, r.unwrap().remove(0))).collect();
     for (_, y) in &wrong {
         assert!(compare(y, &matrices, &["x", "W"]).unwrap_err().contains("the undivided product has"));
     }
     let p = &programs[0];
-    let e = assemble(&p.machine, p.type_of(p.returns.as_ref().unwrap()).unwrap(), &wrong).unwrap_err();
+    let e = assemble(&p.machine, p.type_of(&p.returns[0]).unwrap(), &wrong).unwrap_err();
     assert!(e.to_string().contains("devices 0 and 1 should have the same copy"), "{e}");
 }
 

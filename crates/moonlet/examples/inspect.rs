@@ -22,6 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for v in &report.violations {
         println!("violation {v}");
     }
-    println!("returns {}, {} violations", system.returns, report.violations.len());
+    let returns: Vec<String> = system.returns.iter().map(|v| v.to_string()).collect();
+    println!("returns {}, {} violations", returns.join(", "), report.violations.len());
     Ok(())
 }

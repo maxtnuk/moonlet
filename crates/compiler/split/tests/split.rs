@@ -354,6 +354,27 @@ fn join_misses_a_line(system: &str, file: &str, part: &str, why: &str) {
     rejected(&files, why);
 }
 
+const RESULTS: &str = include_str!("../../../moonlet/tests/corpus/valid/several-results.system.moonlet");
+
+/// A device returns what it holds of the returned values, in the order of the system.
+#[test]
+fn several_results() {
+    let files = split(RESULTS).unwrap();
+    let last = |f: &str| files[f].lines().last().unwrap().to_string();
+    assert_eq!((last("p0.prog"), last("p1.prog")), ("  return s, kc.new, n.s".to_string(), "  return s, kc.new".to_string()));
+    assert_eq!(join(&files).unwrap(), RESULTS);
+}
+
+#[test_case("p0.prog", "return s, kc.new, n.s", "return s, kc.new", "must return s, kc.new, n.s"; "one is missing")]
+#[test_case("p0.prog", "return s, kc.new, n.s", "return kc.new, s, n.s", "must return s, kc.new, n.s"; "another order")]
+#[test_case("p1.prog", "return s, kc.new", "return s, kc.new, n.s", "must return s, kc.new"; "one that is not there")]
+#[test_case("p1.prog", "return s, kc.new", "return s,kc.new", "p1.prog:"; "no space")]
+fn join_rejects_other_results(file: &str, from: &str, to: &str, why: &str) {
+    let mut files = split(RESULTS).unwrap();
+    edit(&mut files, file, from, to);
+    rejected(&files, why);
+}
+
 #[test_case("system.moonlet"; "the system")]
 #[test_case("run.plan"; "the plan")]
 #[test_case("p1.prog"; "a program")]

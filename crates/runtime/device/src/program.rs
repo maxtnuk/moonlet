@@ -2,7 +2,7 @@
 
 use crate::options::{exit, named, Ended};
 use crate::sizes::{sized, Found};
-use crate::{options, run, Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
+use crate::{options, run, Bounds, Error, Options, OptionsError, Part, Returned, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
 use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
@@ -21,10 +21,8 @@ pub struct Program {
     /// The inputs that it reads, with their whole shapes. Those of a named program have its name in front: `train/W`. An
     /// axis with an upper bound counts with that; its size is found with [`Bounds`].
     pub loads: &'static [(&'static str, &'static [usize])],
-    /// The value that the system returns, also if this program does not have it.
-    pub returns: &'static str,
-    /// Its element type.
-    pub stored: &'static str,
+    /// The values that it returns, with their element types, in the order in which `lines` gives them.
+    pub returns: &'static [(&'static str, &'static str)],
 }
 
 /// The device that generated code runs on.
@@ -75,7 +73,7 @@ pub fn id(text: &str) -> InstrRef {
 }
 
 /// The instructions of a generated executable.
-type Lines = fn(&mut Device) -> Result<Option<Tensor>, Error>;
+type Lines = fn(&mut Device) -> Result<Vec<Tensor>, Error>;
 
 /// The `main` function of a generated executable: reads the options, checks what can be checked, and runs `lines` as one device.
 /// The exit code is 1 if the run fails and 2 for wrong usage.
@@ -121,7 +119,8 @@ fn start(program: &Program, bounds: &Bounds, lines: Lines, o: Options, expected:
         let shape = |(v, shape): &(&'static str, &[usize])| Ok((*v, inputs.iter().find(|k| k.0 == *v).map_or(Ok(shape.to_vec()), |(_, ty): &(_, Type)| whole_shape(ty))?));
         let loads = program.loads.iter().map(shape).collect::<Result<Vec<_>, PlaceError>>().map_err(moonlet_runtime::Error::from)?;
         check_inputs(&o.folders.inputs, loads.iter().map(|(v, shape)| (*v, &shape[..])))?;
-        let part = Part { source: sized(source, &sizes), devices: program.devices, device, returns: program.returns, format: Format::standard(program.stored) };
+        let returns = program.returns.iter().map(|(value, dtype)| Returned { value: value.to_string(), format: Format::standard(dtype) }).collect();
+        let part = Part { source: sized(source, &sizes), devices: program.devices, device, returns };
         run(&part, &from, &o.folders, |net| {
             let mut d = Device { number: device, net, inputs: &o.folders.inputs, sizes };
             Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)

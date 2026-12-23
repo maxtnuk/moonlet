@@ -202,7 +202,7 @@ fn case(name: &str, text: &str) -> Case {
     let dir = folder(&format!("build-{name}"));
     let (inputs, matrices) = inputs(&dir, text, 11);
     let sys = SystemFile::parse(name, text).unwrap();
-    let returned = sys.sections.iter().find_map(|s| s.program.instrs.iter().map(|p| &p.instr.out).find(|v| Some(&v.name) == s.returns.as_ref())).unwrap();
+    let returned = sys.sections.iter().find_map(|s| s.program.instrs.iter().map(|p| &p.instr.out).find(|v| s.returns.contains(&v.name))).unwrap();
     let parts = split(&dir, text);
     let devices = std::fs::read_to_string(parts.join("run.plan")).unwrap().lines().filter(|l| l.starts_with("device ")).count();
     Case { name: name.to_string(), shape: whole_shape(&returned.ty).unwrap(), returns: returned.name.to_string(), dir, parts, inputs, matrices, devices }
@@ -293,7 +293,11 @@ const ROWS: [f64; 12] = [4.0, 0.0, 2.0, 2.0, 1.0, 3.0, 4.0, 0.0, 0.0, 3.0, 1.0, 
 
 /// Writes ids in the place of what a case has.
 fn put_ids(c: &Case, shape: &[usize], ids: &[f64]) {
-    let file = c.inputs.join("ids.npy");
+    put(c, "ids", shape, ids);
+}
+
+fn put(c: &Case, input: &str, shape: &[usize], ids: &[f64]) {
+    let file = c.inputs.join(format!("{input}.npy"));
     std::fs::remove_file(&file).unwrap();
     npy::write(&file, &Tensor::new(shape.to_vec(), ids.to_vec()), &Format::f64()).unwrap();
 }
@@ -334,10 +338,12 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("sums", SUMS, "  node,chip: h\n"),
         case("written-twice", WRITTEN_TWICE),
         case("written-in-part", WRITTEN_IN_PART),
+        case("several-results", SEVERAL_RESULTS),
     ];
     let named = |name: &str| cases.iter().find(|c| c.name == name).unwrap();
     ["table", "ids"].iter().for_each(|c| put_ids(named(c), &[3, 4], &ROWS));
     ["written", "written-twice", "written-in-part"].iter().for_each(|c| put_ids(named(c), &[3], &[4.0, 0.0, 3.0]));
+    put(named("several-results"), "slot", &[1], &[4.0]);
     let mut all = String::new();
     for c in &cases {
         let built = c.build();

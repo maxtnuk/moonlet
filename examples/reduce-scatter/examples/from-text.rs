@@ -41,6 +41,6 @@ fn whole(folder: &Path) -> Result<Tensor, Box<dyn Error>> {
     npy::write(&inputs.join("W.npy"), &random(&[8, 16], 2), &Format::f64())?;
 
     let folders = Folders { inputs, results: folder.join("results"), record: None, limit: Duration::from_secs(30) };
-    let y = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
-    Ok(y)
+    let mut results = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
+    Ok(results.remove(0))
 }

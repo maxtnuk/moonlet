@@ -5,7 +5,7 @@ use crate::given::{folders, format, whole, Given, Work};
 use crate::json::{list, number, or_null, text};
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
-use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, ReduceOrder, Size, SystemFile, Type, ValueName};
+use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, ReduceOrder, Size, SystemFile, Type, Value, ValueName};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Parts, Start, Tensor};
 use moonlet_runtime::{assemble, npy, Reason, Watch};
@@ -30,6 +30,8 @@ struct Rounding {
     tolerance: f64,
     /// The rounding of one number, as a part of its size: 2⁻⁵³ for `f64`.
     unit: f64,
+    /// Whether somebody asked for this tolerance.
+    asked: bool,
 }
 
 /// The most that one cell is expected to be off, in roundings of a typical cell.
@@ -48,9 +50,15 @@ impl Rounding {
             Precision::Whole => None,
         });
         let digits = digits.min().unwrap_or(DOUBLE);
-        let whole = sides.iter().any(|g| g.parts.returns.ty.elem.dtype.precision() == Precision::Whole);
+        let whole = sides.iter().any(|g| g.parts.returns.iter().all(|v| v.ty.elem.dtype.precision() == Precision::Whole));
         let tolerance = if whole { 0.0 } else { TOLERANCE.powf(digits as f64 / DOUBLE as f64) };
-        Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32) }
+        Rounding { tolerance: asked.unwrap_or(tolerance), unit: 0.5f64.powi(digits as i32), asked: asked.is_some() }
+    }
+
+    /// The same for one of several results: whole numbers have to be equal, whatever type the others have.
+    fn within(self, ty: &Type) -> Rounding {
+        let whole = !self.asked && ty.elem.dtype.precision() == Precision::Whole;
+        Rounding { tolerance: if whole { 0.0 } else { self.tolerance }, ..self }
     }
 }
 
@@ -66,7 +74,7 @@ pub enum Inputs {
     Seeds(Vec<u64>),
 }
 
-/// The answer, from the weakest to the strongest: with several seeds, the largest counts.
+/// The answer, from the weakest to the strongest: with several seeds or results, the largest counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Verdict {
     Same,
@@ -120,7 +128,7 @@ struct Comparison {
 }
 
 /// Compares two values of the same shape, cell by cell.
-fn compare(reference: &Tensor, changed: &Tensor, Rounding { tolerance, unit }: Rounding) -> Comparison {
+fn compare(reference: &Tensor, changed: &Tensor, Rounding { tolerance, unit, .. }: Rounding) -> Comparison {
     let (a, b) = (reference.data(), changed.data());
     let largest = a.iter().filter(|x| x.is_finite()).fold(0.0f64, |m, x| m.max(x.abs()));
     let allowed = tolerance * largest;
@@ -188,14 +196,22 @@ struct Suspect {
     ty: Type,
 }
 
+/// One returned value, from one set of inputs.
+struct Pair {
+    /// The number of the set, and its seed if it has one.
+    set: usize,
+    seed: Option<u64>,
+    /// The number of the value in `return`.
+    result: usize,
+    comparison: Comparison,
+}
+
 /// What the whole comparison found.
 struct Found {
-    /// The seed, if there is one, and the comparison of the results.
-    each: Vec<(Option<u64>, Comparison)>,
-    returns: Type,
-    name: ValueName,
+    each: Vec<Pair>,
+    returns: Vec<Value>,
     suspect: Option<Suspect>,
-    /// How many values, apart from the result, have the same name in both files.
+    /// How many values, apart from the results, have the same name in both files.
     shared: usize,
     notes: Vec<String>,
     tolerance: f64,
@@ -257,7 +273,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
     moonlet_device::output::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
     let names = ["the reference", "the changed file"];
     let sides = [&reference, &changed];
-    let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Tensor; 2], Error> {
+    let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Vec<Tensor>; 2], Error> {
         let one = |k: usize| {
             let (out, values) = (work.path(&format!("out-{k}-{set}-{keep}")), values(&work, k));
             let more = if keep { vec![VALUES.to_string(), values.to_str().ok_or(Error::NotUnicode)?.to_string()] } else { vec![] };
@@ -269,14 +285,15 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
     let mut each = vec![];
     for (k, (seed, inputs)) in sets.iter().enumerate() {
         let [a, b] = results(k, inputs, false)?;
-        each.push((*seed, compare(&a, &b, rounding)));
+        for (result, (v, (a, b))) in reference.parts.returns.iter().zip(a.iter().zip(&b)).enumerate() {
+            each.push(Pair { set: k, seed: *seed, result, comparison: compare(a, b, rounding.within(&v.ty)) });
+        }
     }
-    if each.iter().any(|e| !e.1.same_bits) {
+    if each.iter().any(|e| !e.comparison.same_bits) {
         notes.extend(orders([(files[0], &texts[0]), (files[1], &texts[1])])?);
     }
-    let returns = reference.parts.returns.clone();
-    let mut found = Found { each, returns: returns.ty, name: returns.name, suspect: None, shared: 0, notes, tolerance: rounding.tolerance };
-    if let Some(k) = found.each.iter().position(|e| e.1.verdict == Verdict::Different) {
+    let mut found = Found { each, returns: reference.parts.returns.clone(), suspect: None, shared: 0, notes, tolerance: rounding.tolerance };
+    if let Some(k) = found.each.iter().find(|e| e.comparison.verdict == Verdict::Different).map(|e| e.set) {
         // the same run again, which gives the same bits, and now the devices keep all values
         results(k, &sets[k].1, true)?;
         (found.suspect, found.shared) = suspect(&work, texts, sides, rounding)?;
@@ -305,7 +322,7 @@ fn orders(files: [(&str, &str); 2]) -> Result<Vec<String>, Error> {
     Ok(other.map(|(at, a, b)| format!("{at} has order={a} in the reference and order={b} in the changed file, so the last digits can differ")).collect())
 }
 
-/// An error if the systems do not have the same inputs and the same kind of result.
+/// An error if the systems do not have the same inputs and the same kind of results.
 fn comparable(reference: &Given, changed: &Given) -> Result<(), Error> {
     let mut wrong = vec![];
     for (name, ty) in &reference.inputs {
@@ -320,10 +337,11 @@ fn comparable(reference: &Given, changed: &Given) -> Result<(), Error> {
     for (name, ty) in new {
         wrong.push(format!("the input {name} : {} is only in the changed file", whole(ty)?));
     }
-    let result = |g: &Given| Ok::<_, Error>(format!("{} : {}", g.parts.returns.name, whole(&g.parts.returns.ty)?));
-    let (a, b) = (result(reference)?, result(changed)?);
+    let results = |g: &Given| g.parts.returns.iter().map(|v| Ok(format!("{} : {}", v.name, whole(&v.ty)?))).collect::<Result<Vec<_>, Error>>();
+    let (a, b) = (results(reference)?, results(changed)?);
     if a != b {
-        wrong.push(format!("the result is {a} in the reference and {b} in the changed file"));
+        let is = if a.len() == 1 && b.len() == 1 { "result is" } else { "results are" };
+        wrong.push(format!("the {is} {} in the reference and {} in the changed file", a.join(", "), b.join(", ")));
     }
     if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
 }
@@ -364,7 +382,7 @@ fn partial(ty: &Type) -> Vec<&Digit> {
 }
 
 /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
-/// Also says how many values have the same name and could be compared, the result not counted.
+/// Also says how many values have the same name and could be compared, the results not counted.
 fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), Error> {
     let system = SystemFile::parse("reference", &texts[0])?.unroll_layers()?;
     let mut shared = 0;
@@ -377,7 +395,7 @@ fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Round
         if a.axes != b.axes {
             continue; // the name means something else
         }
-        shared += usize::from(section.returns.as_ref() != Some(name));
+        shared += usize::from(!section.returns.contains(name));
         let comparison = compare(&a.value, &b.value, rounding);
         if first.is_none() && comparison.verdict == Verdict::Different {
             let name = section.name().map_or(name.to_string(), |s| format!("{s}/{name}"));
@@ -445,16 +463,17 @@ fn cell_json(ty: &Type, c: &Cell) -> String {
 
 /// Prints everything. `true` if the results are the same.
 fn report(f: &Found, head: &str) -> bool {
-    let ty = &f.returns;
-    for (seed, c) in &f.each {
+    for Pair { seed, result, comparison: c, .. } in &f.each {
+        let of = &f.returns[*result];
         let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
-        println!("{seed}{}", c.verdict.name());
+        let name = if f.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
+        println!("{seed}{name}{}", c.verdict.name());
         if let Some(why) = &c.why {
             println!("  {why}");
         }
         if let Some(w) = &c.worst {
             let bits = if c.same_bits { ", all bits are equal" } else { "" };
-            println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), cell_name(&f.name, ty, &w.at), w.reference, w.changed, c.allowed);
+            println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), cell_name(&of.name, &of.ty, &w.at), w.reference, w.changed, c.allowed);
         }
         if c.hidden > 0 && c.verdict == Verdict::Same {
             println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
@@ -462,8 +481,9 @@ fn report(f: &Found, head: &str) -> bool {
     }
     // the worst verdict, and of those the one that is furthest off
     let part = |c: &Comparison| c.worst.as_ref().map_or(0.0, |w| if w.difference() == 0.0 { 0.0 } else { w.difference() / c.allowed });
-    let last = f.each.iter().max_by(|a, b| a.1.verdict.cmp(&b.1.verdict).then(part(&a.1).total_cmp(&part(&b.1))));
-    let (seed, c) = last.expect("there is at least one set of inputs");
+    let last = f.each.iter().max_by(|a, b| a.comparison.verdict.cmp(&b.comparison.verdict).then(part(&a.comparison).total_cmp(&part(&b.comparison))));
+    let Pair { seed, result, comparison: c, .. } = last.expect("there is at least one set of inputs");
+    let of = &f.returns[*result];
     let first = match &f.suspect {
         None => "null".to_string(),
         Some(s) => {
@@ -474,19 +494,20 @@ fn report(f: &Found, head: &str) -> bool {
         }
     };
     if c.verdict == Verdict::Different {
-        println!("  compared by name: {} values besides the result; the same name is taken to mean the same value", f.shared);
+        let besides = if f.returns.len() > 1 { "results" } else { "result" };
+        println!("  compared by name: {} values besides the {besides}; the same name is taken to mean the same value", f.shared);
     }
     f.notes.iter().for_each(|n| println!("note: {n}"));
-    let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), cell_json(ty, w))));
+    let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), cell_json(&of.ty, w))));
     println!(
         "{{\"result\": \"{}\", \"why\": {}, \"value\": {}, \"largest_difference\": {}, \"at\": {at}, \"allowed\": {}, \"same_bits\": {}, \"hidden_cells\": {}, \"first_different\": {first}, \"notes\": {}, {head}}}",
         c.verdict.name(),
         or_null(c.why.as_ref().map(|w| text(w))),
-        text(&f.name.to_string()),
+        text(&of.name.to_string()),
         or_null(c.worst.as_ref().map(|w| number(w.difference()))),
         number(c.allowed),
-        f.each.iter().all(|e| e.1.same_bits),
-        f.each.iter().map(|e| e.1.hidden).sum::<usize>(),
+        f.each.iter().all(|e| e.comparison.same_bits),
+        f.each.iter().map(|e| e.comparison.hidden).sum::<usize>(),
         list(f.notes.iter().map(|n| text(n))),
     );
     c.verdict == Verdict::Same
@@ -497,7 +518,7 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    const F64: Rounding = Rounding { tolerance: TOLERANCE, unit: f64::EPSILON / 2.0 };
+    const F64: Rounding = Rounding { tolerance: TOLERANCE, unit: f64::EPSILON / 2.0, asked: false };
 
     fn verdict(a: &[f64], b: &[f64]) -> (Verdict, Option<String>) {
         let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), F64);
@@ -540,6 +561,14 @@ program
         let work = Work::new(&name).unwrap();
         let g = Given::split(&name, &text, &work.path("parts")).unwrap_or_else(|e| panic!("{e}\n{text}"));
         Rounding::of([&g, &g], None).tolerance
+    }
+
+    /// Of two results, one of whole numbers, each has its own tolerance.
+    #[test_case("{t:4} i32", false => 0.0; "whole numbers")]
+    #[test_case("{t:4} f64", false => TOLERANCE; "others")]
+    #[test_case("{t:4} i32", true => TOLERANCE; "whole numbers, and somebody asked for a tolerance")]
+    fn each_result_by_itself(ty: &str, asked: bool) -> f64 {
+        Rounding { asked, ..F64 }.within(&ty.parse().unwrap()).tolerance
     }
 
     #[test]

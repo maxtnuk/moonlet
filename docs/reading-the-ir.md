@@ -28,7 +28,7 @@ program
 | `chip:ld2: load W …` | The same for `W`: each chip holds 2 of the 4 rows. |
 | `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | Every chip multiplies its pieces and sums over the part of `hidden` that it has. The result has the full shape, but it is only a part of the sum. `+chip` says so: adding over the chips gives the real value. `after(…)` says that both loads must have finished. |
 | `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
-| `return y` | The result of the program. |
+| `return y` | The result of the program. There can be several: `return y, z`. |
 
 ## The parts of a line
 

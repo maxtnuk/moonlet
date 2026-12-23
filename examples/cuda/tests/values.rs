@@ -72,7 +72,7 @@ fn with(device: &dyn Device, name: &str, types: &[&str], lines: &str, own: &[(&s
         let x = own.iter().find(|(o, _)| o == n).map_or(x, |(_, x)| x.clone());
         npy::write(&dir.join(format!("{n}.npy")), &x, &Format::f64())?;
     }
-    Ok(prepare(&p, 0, device, &dir)?.run(&mut Nobody)?.ok_or("no result")?)
+    Ok(prepare(&p, 0, device, &dir)?.run(&mut Nobody)?.pop().ok_or("no result")?)
 }
 
 /// The kernels compute in `f32` and round once. So a cell of `bf16` can be one last digit off, and where a sum cancels, a little of its parts.
@@ -508,7 +508,7 @@ fn positions_of_a_piece(axis: &str, want: &[&[usize]]) {
     let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 4\n\nprogram\n  chip:e1: position axis=tok → y : {{{axis}}} i32\n  return y\n");
     let p = DeviceProgram::parse("test", &text).unwrap();
     for (k, want) in want.iter().enumerate() {
-        let y = prepare(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().unwrap();
+        let y = prepare(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().remove(0);
         assert_eq!(y, whole_numbers(&[want.len()], |i| want[i]), "chip {k}");
     }
 }

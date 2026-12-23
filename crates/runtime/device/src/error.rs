@@ -66,6 +66,8 @@ pub enum Error {
     Parse(#[from] ParseError),
     #[error("{dir}: made by an older moonlet split: it has {found} instead of {SYSTEM}. Split it again: moonlet split {} -o <new folder>", .old.display())]
     OldFolder { dir: String, found: &'static str, old: PathBuf },
+    #[error("the program of this device gave {found} values, but returns {expected}")]
+    Results { found: usize, expected: usize },
     #[error("nothing is returned")]
     NothingReturned,
     #[error("there is no such device; there are {devices}")]

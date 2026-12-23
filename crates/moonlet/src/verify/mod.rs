@@ -86,7 +86,7 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
     // the title, the topology and the op lines come before the first program, and a blank line before every program
     let mut titles = vec![first_program(t, ops.len())];
     for p in parts {
-        titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + p.returns.iter().len() + 2);
+        titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + usize::from(!p.returns.is_empty()) + 2);
     }
     let devices = sections::heads(t, parts, &titles, &mut report);
     if !report.violations.is_empty() {
@@ -112,7 +112,7 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
         report.violations.extend(c.report.violations);
         report.notes.extend(c.report.notes);
     }
-    let mut returning = parts.iter().enumerate().filter(|(_, p)| p.returns.is_some());
+    let mut returning = parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
     let detail = match (returning.next(), returning.next()) {
         (None, _) => Some((titles[0], "one of the programs must return a value".to_string())),
         (_, Some((k, _))) => Some((titles[k + 1] - 2, "return in several programs is not supported yet".to_string())),
@@ -365,8 +365,18 @@ impl<'a> Checker<'a> {
 
     /// RT3 · RT4 · ME5.
     fn returned(&mut self) {
-        let Some(r) = self.part.returns else { return };
         let line = self.first + self.part.program.splits.len() + self.part.program.height();
+        for (k, r) in self.part.returns.iter().enumerate() {
+            if self.part.returns[..k].contains(r) {
+                self.bad_line(line, Rule::RT3, format!("{r} is returned twice, and its name says which result it is; name it once"));
+            } else {
+                self.returns(line, r);
+            }
+        }
+    }
+
+    /// `line` returns the value `r`.
+    fn returns(&mut self, line: usize, r: &'a ValueName) {
         if !self.makers.contains_key(r) {
             self.bad_line(line, Rule::RT3, format!("some instruction must make the returned value {r}"));
         }
@@ -487,6 +497,20 @@ mod tests {
     fn a_returned_value_that_is_no_partial_sum(ty: &str) -> (Vec<Rule>, usize) {
         let r = verified(&format!("  chip:ld1: load x ← ext → x : {ty}\n  return x\n"));
         (r.violations.iter().map(|f| f.rule).collect(), r.notes.iter().filter(|n| n.rule == Rule::RT2).count())
+    }
+
+    /// Every value of `return` is looked at by itself.
+    #[test_case("x, s" => "RT2 x"; "two values, one of them split")]
+    #[test_case("s, x" => "RT2 x"; "in another order")]
+    #[test_case("s, z" => "RT3 some instruction must make the returned value z"; "the second is not there")]
+    #[test_case("s, x, s" => "RT3 s is returned twice, and its name says which result it is; name it once, RT2 x"; "one twice")]
+    #[test_case("s, s.p" => "RT4 the returned value s.p is still a partial sum over chip where chip:e1 makes it: {} f64 ^node +chip"; "the second is a partial sum")]
+    fn several_returned_values(all: &str) -> String {
+        let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} f64 ^node\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));
+        assert!(r.violations.iter().all(|f| f.line == 10), "the line of return");
+        let wrong = r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail.split("; return").next().unwrap()));
+        let split = r.notes.iter().filter(|n| n.rule == Rule::RT2).map(|n| format!("RT2 {}", n.detail.split(' ').nth(3).unwrap()));
+        wrong.chain(split).collect::<Vec<_>>().join(", ")
     }
 
     #[test_case(1 => "N3 8"; "of every number")]

@@ -140,7 +140,9 @@ fn column(plan: &Plan, program: &str) -> Result<Col, Error> {
         }
     }
     c.flush();
-    c.rows.extend(p.returns.iter().map(|v| Entry { about: About::Returns, label: "return".to_string(), texts: vec![vec![v.to_string()]], apart: false }));
+    if !p.returns.is_empty() {
+        c.rows.push(Entry { about: About::Returns, label: "return".to_string(), texts: vec![listed(p.returns.iter().map(|v| v.to_string()).collect())], apart: false });
+    }
     c.rows.push(Entry { about: About::Links, label: "in all".to_string(), texts: totals(first)?, apart: true });
 
     let filled = plan.filled(p)?;

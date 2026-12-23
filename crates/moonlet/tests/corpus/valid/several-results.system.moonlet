@@ -1,0 +1,17 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load kc ← ext → kc : {ctx:6/node, kv:4/chip, hd:2} f64
+  chip:ld2: load slot ← ext → slot : {tok:1} i32 ^
+  chip:ld3: load k ← ext → k : {tok:1, kv:4/chip, hd:2} f64 ^node
+  chip:ld4: load q ← ext → q : {tok:1, kv:4/chip, hd:2} f64 ^node
+  chip:ld5: load n ← ext → n : {tok:1} f64 ^ @node:0
+  chip:e1: update kc[ctx/node, kv/chip, hd], slot[tok], k[tok, kv/chip, hd] axis=ctx → kc.new : {ctx:6/node, kv:4/chip, hd:2} f64  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: silu n[tok] → n.s : {tok:1} f64 ^ @node:0  after(chip:ld5)
+  chip:m1: matmul q[tok, kv/chip, hd], kc.new[ctx/node, kv/chip, hd] contract=hd → s.p : {tok:1, kv:4/chip, ctx:6/node} f64  after(chip:e1, chip:ld4)
+  nvswitch:ag1: all_gather s.p group=chip axis=kv order=[0 1] → s.g : {tok:1, kv:4, ctx:6/node} f64 ^chip  after(chip:m1)
+  ib:ag1: all_gather s.g group=node axis=ctx order=[0 1] → s : {tok:1, kv:4, ctx:6} f64 ^  after(nvswitch:ag1)
+  return s, kc.new, n.s

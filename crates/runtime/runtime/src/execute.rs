@@ -158,19 +158,20 @@ pub fn input(folder: &Path, value: &str) -> PathBuf {
 }
 
 impl<'a> Ready<'a> {
-    /// Runs the program and returns this device's piece of the result, or `None` if the program returns nothing.
+    /// Runs the program and returns this device's pieces of the values that the program returns, in the order of
+    /// [`DeviceProgram::returns`]. That is none if it returns nothing.
     /// If this device fails, it tells the others through the transport.
-    pub fn run(&self, transport: &mut dyn Transport) -> Result<Option<Tensor>, Error> {
+    pub fn run(&self, transport: &mut dyn Transport) -> Result<Vec<Tensor>, Error> {
         self.watched(transport, &mut ())
     }
 
     /// Like [`Ready::run`], and tells `watch` about every line.
-    pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, Error> {
+    pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
         let r = self.lines(transport, watch);
         r.inspect_err(|why| transport.stop(&why.to_string()))
     }
 
-    fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, Error> {
+    fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
         let last = last_uses(self.program);
         let mut held = Held::new(self.backend).map_err(Error::Store)?;
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
@@ -191,7 +192,7 @@ impl<'a> Ready<'a> {
             }
             held.retain(|v| last[v] > k);
         }
-        self.program.returns.as_ref().map(|v| held.get(v)).transpose().map_err(Error::Store)
+        self.program.returns.iter().map(|v| held.get(v)).collect::<Result<_, _>>().map_err(Error::Store)
     }
 
     /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are among the `held` ones
@@ -342,7 +343,7 @@ fn keep<'a>(i: &'a Instr, made: Vec<Tensor>, machine: &Machine, held: &mut Held<
 }
 
 /// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
-/// a line after the end for the returned value.
+/// a line after the end for the returned values.
 pub fn last_uses(p: &DeviceProgram) -> HashMap<&ValueName, usize> {
     let mut last = HashMap::new();
     for (k, s) in p.steps.iter().enumerate() {
