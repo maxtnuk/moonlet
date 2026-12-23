@@ -49,7 +49,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)` is what is often called relu. |
 | `outer(a, b)` | Each cell of `a` with each of `b`: `{tok}` and `{j}` give `{tok, j}`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. The axes of `a` come first. |
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `log(x)`, `sqrt(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `sum(x, over=t)` | The cells along `t` added up. `t` is gone from the result. |
 | `amax(x, over=t)` | The largest cell along `t`, which is gone from the result. If `t` is divided, its pieces are gathered first. |
 | `v, i = topk(x, over=t, k=best:2)` | The two largest along `t`, the largest first, and their numbers along `t`, as `i32`. Both have the new axis `best` in the place of `t`. Of equal cells, the one with the lower number comes first. |

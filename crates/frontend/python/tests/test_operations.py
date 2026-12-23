@@ -20,6 +20,7 @@ from moonlet.ops import (
     exp,
     flatten,
     join,
+    log,
     maximum,
     minimum,
     outer,
@@ -303,6 +304,16 @@ def test_extremes():
     assert "return minimum(2, sqrt(maximum(x, w)) + maximum(x * 2, 1e-6))" in text
     flat = _native.flatten(text)[0]
     assert "clamp_min(mul, by=1e-6)" in flat and "clamp_max(add, by=2)" in flat
+
+
+def softplus[tok, hidden](x: {tok, hidden}):
+    return maximum(x, 0) + log(exp(maximum(x, x * -1) * -1) + 1)
+
+
+def test_logarithm():
+    text = text_of(softplus)
+    assert "log(exp(maximum(x, x * -1) * -1) + 1)" in text
+    assert "log = log(add)" in _native.flatten(text)[0]
 
 
 @pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])

@@ -41,7 +41,7 @@ The core instructions:
 |---|---|
 | leaf | `load X ← ext` |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
-| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `cos A[…]`; `sin A[…]` |
+| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `log A[…]`; `cos A[…]`; `sin A[…]` |
 | leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `cut A[…] <axis>→<axis>:<size> from=<k>`; `join A[…], B[…], … <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
@@ -373,6 +373,7 @@ op clamp_max x{*} by=decimal → {*}
 op sqrt x{*} → {*}
 op silu x{*} → {*}
 op exp x{*} → {*}
+op log x{*} → {*}
 op cos x{*} → {*}
 op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
@@ -431,6 +432,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | clamp_min by=c, clamp_max by=c | the same of x and c: `clamp_min` gives at least c, and `clamp_max` at most c |
 | sqrt | √x, which is NaN for x < 0 |
 | silu | x / (1 + exp(−x)) |
+| log | the natural logarithm of x, which is −∞ for 0 and −0, and NaN for x < 0. The last digit of an `f64` can differ between backends |
 | exp, cos, sin | eˣ, and the cosine and sine of x in radians. The last digit of an `f64` can differ between backends |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
 | causal_inf s, pos, t; causal_zero s, pos, t | s if t ≤ pos, and otherwise −∞ or 0. With `position` of the axes tok and t, a tok sees only the t up to itself |

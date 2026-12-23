@@ -1,5 +1,5 @@
 //! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `maximum`,
-//! `minimum`, `clamp_min`, `clamp_max`, `sqrt`, `silu`, `exp`, `cos`, `sin`, `causal_inf`, `causal_zero` and `rename`.
+//! `minimum`, `clamp_min`, `clamp_max`, `sqrt`, `silu`, `exp`, `log`, `cos`, `sin`, `causal_inf`, `causal_zero` and `rename`.
 
 use crate::plan::{axes, reads, Plan};
 use crate::PlanError;
@@ -97,6 +97,10 @@ pub(crate) fn sqrt(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
 
 pub(crate) fn exp(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[i, k]| y[k] = x[0][i].exp());
+}
+
+pub(crate) fn log(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
+    p.each(|[i, k]| y[k] = x[0][i].ln());
 }
 
 pub(crate) fn cos(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {

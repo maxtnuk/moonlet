@@ -526,8 +526,8 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         if let (1, Some(numbers)) = (k, &written) {
             x.clone_from(numbers);
         }
-        if ["rmsnorm_apply", "sqrt"].contains(&name) {
-            x.data_mut().iter_mut().for_each(|v| *v = v.abs()); // no sum of squares is below 0, and a root of what is would be NaN
+        if ["rmsnorm_apply", "sqrt", "log"].contains(&name) {
+            x.data_mut().iter_mut().for_each(|v| *v = v.abs()); // no sum of squares is below 0, and a root or a logarithm of what is would be NaN
         }
         x
     }).collect();
@@ -585,6 +585,7 @@ fn system(text: &str) -> System {
 #[test_case("sqrt")]
 #[test_case("silu")]
 #[test_case("exp")]
+#[test_case("log")]
 #[test_case("cos")]
 #[test_case("sin")]
 #[test_case("softmax")]

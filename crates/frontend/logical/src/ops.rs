@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 /// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
-const CALLED: [&str; 13] = ["amax", "cos", "exp", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
+const CALLED: [&str; 14] = ["amax", "cos", "exp", "log", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum", "topk"];
 
 /// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
 const WRITTEN: [&str; 6] = ["sub", "div", "scale", "offset", "clamp_min", "clamp_max"];

@@ -54,6 +54,7 @@ fn matmul() {
 #[test_case("sqrt x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "sqrt")]
 #[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "silu")]
 #[test_case("exp x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "exp")]
+#[test_case("log x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "log")]
 #[test_case("cos x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "cos")]
 #[test_case("sin x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "sin")]
 #[test_case("copy x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "copy")]

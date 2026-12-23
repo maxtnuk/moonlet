@@ -192,6 +192,12 @@ fn sqrt() {
 }
 
 #[test]
+fn log() {
+    let y = alone("log x[t]", &[("x", "{t:7} f64", &[1.0, E, 0.0, -0.0, f64::INFINITY, -1.0, f64::NAN])], "{t:7} f64").unwrap();
+    assert!(y[..5] == [0.0, 1.0, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY] && y[5].is_nan() && y[6].is_nan(), "{y:?}");
+}
+
+#[test]
 fn silu() {
     // 1 / (1 + e⁻¹) = 0.7310585786300049, −2 / (1 + e²) = −0.2384058440442351
     let y = alone("silu x[t]", &[("x", "{t:4} f64", &[0.0, 1.0, -2.0, -1000.0])], "{t:4} f64").unwrap();
@@ -443,6 +449,7 @@ fn sumsq() {
 #[test_case("softmax x.pd[t, h/chip] over=t"; "softmax")] // would be 1/2
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
 #[test_case("exp x.pd[t, h/chip]"; "exp")] // would be 1
+#[test_case("log x.pd[t, h/chip]"; "log")] // would be −∞
 #[test_case("cos x.pd[t, h/chip]"; "cos")]
 #[test_case("sin x.pd[t, h/chip]"; "sin")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]
@@ -458,7 +465,7 @@ fn padded_cells_stay_0(op: &str) {
     let ids = Tensor::new(vec![2, 5], vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
     let x = match op.split(' ').next().unwrap() {
         "lookup" => ids,
-        "sqrt" => Tensor::new(vec![2, 5], random(&[2, 5], 1).data().iter().map(|v| v.abs()).collect()),
+        "sqrt" | "log" => Tensor::new(vec![2, 5], random(&[2, 5], 1).data().iter().map(|v| v.abs()).collect()),
         _ => random(&[2, 5], 1),
     };
     let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };

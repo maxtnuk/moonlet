@@ -109,17 +109,18 @@ fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "mul" => (a * b, a.abs() * eb + b.abs() * ea),
         "div" => (a / b, (ea + (a / b).abs() * eb) / b.abs()),
         "exp" => (a.exp(), a.exp() * ea),
+        "log" => (a.ln(), if ea == 0.0 { 0.0 } else { ea / a.abs() }),
         "cos" => (a.cos(), ea),
         "sin" => (a.sin(), ea),
         "pow" => (a.powf(b), a.powf(b).abs() * ((b * ea / a).abs() + if eb == 0.0 { 0.0 } else { a.ln().abs() * eb } + b.abs() * digit)),
         _ => return None,
     };
     // 0 and −∞ are what they are
-    Some((v, if v == 0.0 && e.is_nan() || v.is_infinite() && a.is_infinite() {
+    Some((v, if v == 0.0 && e.is_nan() || v.is_infinite() && (a.is_infinite() || op == "log" && ea == 0.0) {
         0.0
     } else {
         // these are not computed exactly, whatever comes out
-        e + if matches!(op, "exp" | "cos" | "sin" | "pow") { digit * v.abs() } else { rounded(v, digit) }
+        e + if matches!(op, "exp" | "log" | "cos" | "sin" | "pow") { digit * v.abs() } else { rounded(v, digit) }
     }))
 }
 
@@ -169,7 +170,7 @@ impl Tables {
             ("position", 0) => Cells::new(&shape, |i| (i[0] as f64, 0.0)),
             ("scale", 1) => mapped("mul", digit, &read(0)?, by()?),
             ("offset", 1) => mapped("add", digit, &read(0)?, by()?),
-            ("convert" | "exp" | "cos" | "sin", 1) => mapped(&e.op, digit, &read(0)?, 0.0),
+            ("convert" | "exp" | "log" | "cos" | "sin", 1) => mapped(&e.op, digit, &read(0)?, 0.0),
             ("add" | "sub" | "mul" | "div", 2) => both(&e.op, digit, &shape, &read(0)?, &read(1)?),
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => program.alike(vec![own]).iter().find(|p| p.of == e.reads[0]).and_then(|p| self.cells(p)),
@@ -393,7 +394,7 @@ impl Computer<'_> {
                     },
                     "neg" => mapped("mul", 0.0, &x, -1.0),
                     "reciprocal" => both("div", digit, shape, &Cells { shape: vec![], cells: Rc::new(vec![(1.0, 0.0)]) }, &x),
-                    "exp" | "cos" | "sin" => mapped(op, digit, &x, 0.0),
+                    "exp" | "log" | "cos" | "sin" => mapped(op, digit, &x, 0.0),
                     "add" | "sub" | "rsub" if number("alpha") != Some(1.0) => None,
                     "rsub" => both("sub", digit, shape, &operand("other")?, &x),
                     "div" if *self.call.arg("rounding_mode") != Arg::None => None,
@@ -589,6 +590,8 @@ program
     #[test_case("div", (8.0, 1.0), (4.0, 1.0) => (2.0, 0.75); "a quotient")]
     #[test_case("exp", (0.0, 0.5), (0.0, 0.0) => (1.0, 0.5); "exp")]
     #[test_case("exp", (f64::NEG_INFINITY, 0.0), (0.0, 0.0) => (0.0, 0.0); "exp of minus infinity")]
+    #[test_case("log", (1.0, 0.5), (0.0, 0.0) => (0.0, 0.5); "log")]
+    #[test_case("log", (0.0, 0.0), (0.0, 0.0) => (f64::NEG_INFINITY, 0.0); "log of 0")]
     #[test_case("pow", (2.0, 0.0), (3.0, 0.0) => (8.0, 0.0); "a power")]
     fn errors(op: &str, x: Cell, y: Cell) -> Cell {
         cell(op, 0.0, x, y).unwrap()

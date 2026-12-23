@@ -16577,6 +16577,419 @@ waited 0
 aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4,6]&14 @ torch_runs.py:70
 result %14 @ torch_runs.py:1153
 finished
+=== entropy/right | entropy | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::log(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1186
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1186
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::log(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1186
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1186
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+=== entropy/log_softmax | entropy | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::_log_softmax(self=%6, dim=-1, half_to_float=false) -> %8:float32[2,6]&8 @ torch_runs.py:1170
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1170
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::_log_softmax(self=%6, dim=-1, half_to_float=false) -> %8:float32[2,6]&8 @ torch_runs.py:1170
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1170
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+=== entropy/log1p | entropy | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::sub(self=%7, other=1, alpha=1) -> %8:float32[2,6]&8 @ torch_runs.py:1172
+aten::log1p(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1172
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1172
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::sub(self=%7, other=1, alpha=1) -> %8:float32[2,6]&8 @ torch_runs.py:1172
+aten::log1p(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1172
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1172
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+=== entropy/a factor taken off later | entropy | right
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=2) -> %8:float32[2,6]&8 @ torch_runs.py:1174
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1174
+aten::sub(self=%9, other=0.6931471805599453, alpha=1) -> %10:float32[2,6]&10 @ torch_runs.py:1174
+aten::mul(self=%7, other=%10) -> %11:float32[2,6]&11 @ torch_runs.py:1174
+aten::sum(self=%11, dim=[-1], keepdim=false, dtype=none) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::neg(self=%12) -> %13:float32[2]&13 @ torch_runs.py:1187
+aten::empty_like(self=%13, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+aten::empty_like(self=%13, dtype=none, memory_format=none) -> %15:float32[2]&15 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%14, %15]], input_tensors=[%13], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%14, %15]], ?Work]
+waited 0
+aten::cat(tensors=[%14, %15], dim=0) -> %16:float32[4]&16 @ torch_runs.py:70
+result %16 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=2) -> %8:float32[2,6]&8 @ torch_runs.py:1174
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1174
+aten::sub(self=%9, other=0.6931471805599453, alpha=1) -> %10:float32[2,6]&10 @ torch_runs.py:1174
+aten::mul(self=%7, other=%10) -> %11:float32[2,6]&11 @ torch_runs.py:1174
+aten::sum(self=%11, dim=[-1], keepdim=false, dtype=none) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::neg(self=%12) -> %13:float32[2]&13 @ torch_runs.py:1187
+aten::empty_like(self=%13, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+aten::empty_like(self=%13, dtype=none, memory_format=none) -> %15:float32[2]&15 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%14, %15]], input_tensors=[%13], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%14, %15]], ?Work]
+waited 0
+aten::cat(tensors=[%14, %15], dim=0) -> %16:float32[4]&16 @ torch_runs.py:70
+result %16 @ torch_runs.py:1188
+finished
+=== entropy/a factor in the logarithm | entropy | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=2) -> %8:float32[2,6]&8 @ torch_runs.py:1176
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1176
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1176
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=2) -> %8:float32[2,6]&8 @ torch_runs.py:1176
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1176
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1176
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+=== entropy/to base 2 | entropy | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::log2(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1178
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1178
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::log2(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1178
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1178
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+=== entropy/no logarithm | entropy | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1180
+aten::sum(self=%8, dim=[-1], keepdim=false, dtype=none) -> %9:float32[2]&9 @ torch_runs.py:1187
+aten::neg(self=%9) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %11:float32[2]&11 @ torch_runs.py:68
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%11, %12]], input_tensors=[%10], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%11, %12]], ?Work]
+waited 0
+aten::cat(tensors=[%11, %12], dim=0) -> %13:float32[4]&13 @ torch_runs.py:70
+result %13 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::mul(self=%7, other=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1180
+aten::sum(self=%8, dim=[-1], keepdim=false, dtype=none) -> %9:float32[2]&9 @ torch_runs.py:1187
+aten::neg(self=%9) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %11:float32[2]&11 @ torch_runs.py:68
+aten::empty_like(self=%10, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%11, %12]], input_tensors=[%10], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%11, %12]], ?Work]
+waited 0
+aten::cat(tensors=[%11, %12], dim=0) -> %13:float32[4]&13 @ torch_runs.py:70
+result %13 @ torch_runs.py:1188
+finished
+=== entropy/of the input | entropy | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::abs(self=%6) -> %8:float32[2,6]&8 @ torch_runs.py:1182
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1182
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1182
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::abs(self=%6) -> %8:float32[2,6]&8 @ torch_runs.py:1182
+aten::log(self=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1182
+aten::mul(self=%7, other=%9) -> %10:float32[2,6]&10 @ torch_runs.py:1182
+aten::sum(self=%10, dim=[-1], keepdim=false, dtype=none) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::neg(self=%11) -> %12:float32[2]&12 @ torch_runs.py:1187
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+aten::empty_like(self=%12, dtype=none, memory_format=none) -> %14:float32[2]&14 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%13, %14]], input_tensors=[%12], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%13, %14]], ?Work]
+waited 0
+aten::cat(tensors=[%13, %14], dim=0) -> %15:float32[4]&15 @ torch_runs.py:70
+result %15 @ torch_runs.py:1188
+finished
+=== entropy/exp for log | entropy | wrong
+moonlet log 1
+torch 2.16.0+cu132
+rank 0 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [0,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::exp(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1184
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1184
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
+moonlet log 1
+torch 2.16.0+cu132
+rank 1 of 2
+aten::_softmax(self=%0:float32[4,6]&0, dim=-1, half_to_float=false) -> %1:float32[4,6]&1 @ torch_runs.py:1163
+aten::log(self=%1) -> %2:float32[4,6]&2 @ torch_runs.py:1164
+aten::mul(self=%1, other=%2) -> %3:float32[4,6]&3 @ torch_runs.py:1164
+aten::sum(self=%3, dim=[-1], keepdim=false, dtype=none) -> %4:float32[4]&4 @ torch_runs.py:1164
+aten::neg(self=%4) -> %5:float32[4]&5 @ torch_runs.py:1164
+input x %6:float32[2,6]&6 at [2,0]
+aten::_softmax(self=%6, dim=-1, half_to_float=false) -> %7:float32[2,6]&7 @ torch_runs.py:1167
+aten::exp(self=%7) -> %8:float32[2,6]&8 @ torch_runs.py:1184
+aten::mul(self=%7, other=%8) -> %9:float32[2,6]&9 @ torch_runs.py:1184
+aten::sum(self=%9, dim=[-1], keepdim=false, dtype=none) -> %10:float32[2]&10 @ torch_runs.py:1187
+aten::neg(self=%10) -> %11:float32[2]&11 @ torch_runs.py:1187
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %12:float32[2]&12 @ torch_runs.py:68
+aten::empty_like(self=%11, dtype=none, memory_format=none) -> %13:float32[2]&13 @ torch_runs.py:68
+begin 0 c10d::allgather_(output_tensors=[[%12, %13]], input_tensors=[%11], process_group=?ProcessGroup, async_op=false, timeout=-1, config=none) group 0 [0,1] @ torch_runs.py:69
+began 0 -> [[[%12, %13]], ?Work]
+waited 0
+aten::cat(tensors=[%12, %13], dim=0) -> %14:float32[4]&14 @ torch_runs.py:70
+result %14 @ torch_runs.py:1188
+finished
 === sums/right | sums | right
 moonlet log 1
 torch 2.16.0+cu132
