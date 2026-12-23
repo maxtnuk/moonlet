@@ -153,6 +153,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 - **Answers.** `matches`, `different` or `unclear`, and then what was found, with ranks and place. The exit code is 0 only for `matches`, 1 for the other two, and 2 for wrong usage or a file that cannot be opened.
 - **`matches`** means that every rank computed its result as the system says, from the inputs that the program names, and that the ranks did the communication of the system and no other. Collectives in groups of one rank do not count. A `note` is no mistake.
 - **`different`** is only said if it is known. If something before it was not understood, the answer is `unclear`.
+- **The number of exchanges** is compared if it is not known what they exchange: `all_reduce of 384 cells over the ranks [0, 1] is done 12 times, and 13 times in the system`. That is `different` if the rank sends fewer cells and fewer bytes in all than the system says. A program that joins two exchanges, or cuts one in two, sends as much, and the line is only the first reason of an `unclear`.
 - **Order.** Ranks that begin two exchanges in different orders are `different`, even if this run went well: with some libraries they wait for each other for ever. If all ranks have the same order and the system has another one, that is a note.
 - **`wait()`** is followed. A result that is used before it, and a tensor that is written before it, are `different`. If the program finds out in another way whether a collective is done, such as `is_completed()` or a future, the answer is `unclear`.
 

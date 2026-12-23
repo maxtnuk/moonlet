@@ -16,7 +16,7 @@ const UNDERSTOOD: [&str; 14] = ["input", "matmul", "mul", "add", "div", "silu", 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Moves {
     Reduce,
     Gather,
@@ -42,6 +42,9 @@ pub(crate) struct Exchange {
     pub(crate) pieces: Vec<Fixed>,
     /// The line says in which order it adds, and another one could give other digits.
     pub(crate) ordered: bool,
+    /// What each device gives.
+    pub(crate) cells: usize,
+    pub(crate) bytes: usize,
 }
 
 /// Expressions with the same cells as another one, and which digits of that one are which of theirs.
@@ -131,11 +134,13 @@ impl Program {
             let ty = programs[0].type_of(&reads).expect("a value is made before it is read");
             let groups = programs.iter().enumerate().map(|(k, d)| Ok(d.group(i, k)?.unwrap_or_default())).collect::<Result<Vec<_>, Error>>()?;
             let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
+            let cells: usize = p.machine.local_shape(ty)?.iter().product();
+            let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
             // a group of one device has nothing to do
             if groups.iter().any(|g| g.len() > 1) {
                 let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
                 let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
-                p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces, ordered });
+                p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces, ordered, cells, bytes });
             }
         }
         p.views = p.all_views();
