@@ -1,6 +1,6 @@
 //! `select`: one entry of an axis. `cut`: some neighbouring cells. `join`: the same in the other direction, for every operand.
 
-use crate::plan::{axes, reads, step, Axis, Plan};
+use super::plan::{axes, reads, step, Axis, Plan};
 use crate::PlanError;
 use moonlet::ops::Attr;
 use moonlet::Name;

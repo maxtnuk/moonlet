@@ -1,7 +1,7 @@
 //! Instructions that compute every cell of the result by itself: `matmul`, `mul`, `add`, `sub`, `div`, `scale`, `offset`, `maximum`,
 //! `minimum`, `clamp_min`, `clamp_max`, `sqrt`, `silu`, `exp`, `log`, `cos`, `sin`, `causal_inf`, `causal_zero` and `rename`.
 
-use crate::plan::{axes, reads, Plan};
+use super::plan::{axes, reads, Plan};
 use crate::PlanError;
 use moonlet::ops::Attr;
 use moonlet_runtime::{maximum as larger, minimum as smaller, Compute};

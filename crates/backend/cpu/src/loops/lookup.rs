@@ -1,6 +1,6 @@
 //! `lookup` and `update`: numbers in a value name the rows of a table that are read or written.
 
-use crate::plan::{axes, reads, size, Axis, Loop, Plan};
+use super::plan::{axes, reads, size, Axis, Loop, Plan};
 use crate::PlanError;
 use moonlet::ValueName;
 use moonlet_runtime::{row, Compute, RowError, RowsOnce};

@@ -1,7 +1,7 @@
 //! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, `amax`, `topk`, and the two halves of a `rmsnorm`
 //! whose axis is split.
 
-use crate::plan::{axes, reads, size, Loop, Plan};
+use super::plan::{axes, reads, size, Loop, Plan};
 use crate::PlanError;
 use moonlet::Name;
 use moonlet_runtime::{largest, maximum, Compute};

@@ -1,6 +1,6 @@
 //! `unflatten` and `flatten`: the cells of several axes, and those of the one axis that they are together.
 
-use crate::plan::{axes, reads, Axis, Plan};
+use super::plan::{axes, reads, Axis, Plan};
 use crate::PlanError;
 use moonlet::ops::Attr;
 use moonlet::{Name, Type};
