@@ -101,7 +101,7 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
         ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
         ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
         ("masked_fill", Stage::Shifted(start)) => {
-            let (range, value) = (outside(computer, &mut of.ids, "mask", false)?, call.arg("value").whole()?);
+            let (range, value) = (outside(computer, &mut of.ids, "mask", false)?, Arg::Number(computer.number("value")?).whole()?);
             // the row has to be there
             (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
         }
