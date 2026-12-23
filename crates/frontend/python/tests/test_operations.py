@@ -22,7 +22,7 @@ GRAMMAR = {"convert", "dot", "flatten", "unflatten", "rename", "take", "put"}
 def test_same_names():
     assert {*ops.ALL.values()} - GRAMMAR == {name for name, *_ in _native.operations()}
     assert {f.__name__ for f in ops.ALL} == {
-        n for n, f in vars(ops).items() if n[0] != "_" and isinstance(f, types.FunctionType) and f.__module__ == ops.__name__
+        n for n, f in vars(ops).items() if n[0] != "_" and n != "op" and isinstance(f, types.FunctionType) and f.__module__ == ops.__name__
     }
 
 

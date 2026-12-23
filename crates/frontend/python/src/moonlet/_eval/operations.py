@@ -21,7 +21,7 @@ class Operations(Part):
     def apply(self, f: Frame, node: ast.Call, fn: FunctionType, called: str) -> Expr:
         name = ops.ALL[fn]
         if line := _native.op_line(name):
-            self.b.op_lines.add(line)
+            self.b.need(f, node, name, line)
         args = self.b.calls.match(f, node, called, self.signature(fn))
         return getattr(self, "op_" + name, self.op_plain)(f, node, args, name)
 
@@ -35,12 +35,13 @@ class Operations(Part):
 
     def op_plain(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args.pop("x"))
-        value = lambda k, n: self.decimal(f, n, k) if k in DECIMALS else self.b.expressions.has(f, n, t, "the value")
+        value = lambda k, n: (
+            self.decimal(f, n, k, self.b.expressions.setting(f, n, k)) if k in DECIMALS else self.b.expressions.has(f, n, t, "the value")
+        )
         options = [concat(k, "=", Mark(f.d.file, n, value(k, n))) for k, n in args.items()]
         return Expr(t, concat(name, "(", join(", ", [x.text, *options]), ")"))
 
-    def decimal(self, f: Frame, node: ast.expr, name: str) -> str:
-        n = self.b.expressions.setting(f, node, name)
+    def decimal(self, f: Frame, node: ast.AST, name: str, n: Any) -> str:
         try:
             text = _native.decimal(n) if isinstance(n, (int, float)) and not isinstance(n, bool) else None
         except OverflowError:  # an int that no float can hold

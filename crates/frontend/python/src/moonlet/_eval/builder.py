@@ -5,11 +5,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from .. import _native
-from .._source import File, Reader
+from .._source import File, Reader, Reported
 from .._text import Model, UpTo
 from ..errors import ModelError, Place, Problem
 from .binding import Binding
 from .calls import Calls
+from .definitions import Definitions
 from .expressions import Expressions
 from .functions import Functions
 from .groups import Groups
@@ -35,14 +36,15 @@ class Builder:
         self.name = ""
         """The first function of the text."""
         self.taken: set[str] = set()
-        self.op_lines: set[str] = set()
-        """The `op` lines that the text needs, because not every program can call what the model does."""
+        self.op_lines: dict[str, str] = {}
+        """The `op` lines that the text needs, by name, because not every program can call what the model does."""
         self.work = 0
         self.reader = Reader(self.report)
 
         self.names = Names(self)
         self.expressions = Expressions(self)
         self.operations = Operations(self)
+        self.definitions = Definitions(self)
         self.calls = Calls(self)
         self.binding = Binding(self)
         self.functions = Functions(self)
@@ -66,6 +68,19 @@ class Builder:
             name, n = f"{base}_{n}", n + 1
         self.taken.add(name)
         return name
+
+    def need(self, f: Frame, node: ast.AST, name: str, line: str) -> None:
+        """The text calls the operation of this `op` line."""
+        if (before := self.op_lines.get(name)) == line:
+            return
+        if before:
+            self.report(f.d.file, node, f"the model has two operations {name}: {before} and {line}", "give one of them another name")
+            raise Reported
+        if name in self.taken:
+            self.report(f.d.file, node, f"{name} is also a function or a class of the model", "give one of them another name")
+            raise Reported
+        self.op_lines[name] = line
+        self.taken.add(name)
 
     def spend(self, f: Frame, node: ast.AST) -> None:
         self.work += 1

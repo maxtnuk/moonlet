@@ -22,6 +22,20 @@ class Problem:
     def divided(self) -> list[Place]:
         """If the mistake is in the model: the lines of the placement that divide what is computed there."""
 
+@final
+class Definition:
+    """A definition of an operation."""
+
+    @property
+    def line(self) -> str:
+        """The `op` line."""
+    @property
+    def operands(self) -> list[str]: ...
+    @property
+    def arguments(self) -> list[tuple[str, str, list[int]]]:
+        """What a call says by name: `axis`, `new axis`, `number` or `decimal`, in the order of the line, and the operands
+        that must have the axis."""
+
 def flatten(text: str) -> tuple[str | None, list[Problem]]:
     """Checks a logical program. Gives it with one computation in each line, or `None` if there are mistakes; and all
     mistakes or warnings."""
@@ -40,6 +54,15 @@ def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
 
 def op_line(name: str) -> str | None:
     """The `op` line of an operation, or `None` if every program can call it without one."""
+
+def definition(line: str) -> tuple[Definition | None, list[Problem]]:
+    """Reads an `op` line. `None` if it cannot be read; and all mistakes."""
+
+def results(
+    line: str, operands: list[list[tuple[str, int | None]]], named: list[tuple[str, int | None]]
+) -> tuple[list[list[str]], str | None]:
+    """The axes of each result of the operation that this `op` line defines, or what is wrong. It gets the axes of each operand
+    and the axes that the call names, each with its size if that is known."""
 
 def decimal(n: float) -> str | None:
     """How a number is written, or `None` if it is negative or not finite."""

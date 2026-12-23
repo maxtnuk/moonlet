@@ -1,15 +1,72 @@
 """The operations of a model. They are read by `moonlet.model.build`; calling one in Python is an error.
 
 An axis is a type parameter of the function that uses it: in `def f[tok, hidden](...)`, write `over=hidden`.
+`op` defines another operation.
 """
 
 from collections.abc import Callable
+from dataclasses import dataclass
+from types import FunctionType
 from typing import Any, overload
 
 from .dtypes import DType
 from .weights import Stack, Tensor, not_run
 
-__all__ = ["convert", "dot", "flatten", "put", "rename", "rmsnorm", "rotate_half", "silu", "softmax", "sort", "take", "top_k", "unflatten"]
+__all__ = [
+    "Axis",
+    "NewAxis",
+    "convert",
+    "dot",
+    "flatten",
+    "op",
+    "put",
+    "rename",
+    "rmsnorm",
+    "rotate_half",
+    "silu",
+    "softmax",
+    "sort",
+    "take",
+    "top_k",
+    "unflatten",
+]
+
+type Axis = Any
+"""An axis that a value has, in the head of an operation of one's own."""
+
+type NewAxis = tuple[Axis, int]
+"""An axis that the results get, and its size: `k=(best, 2)`."""
+
+
+@dataclass(frozen=True)
+class Operation:
+    """What `op` makes of a function."""
+
+    definition: str
+    head: FunctionType
+
+    def __call__(self, *args: object, **kwargs: object) -> Any:
+        not_run(self.head.__name__)
+
+
+def op[**P](definition: str) -> Callable[[Callable[P, object]], Callable[P, Any]]:
+    """Defines an operation that a device program computes, with the name and the inputs of the function below it.
+
+        @op("x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over")
+        def top_k(x: Tensor, *, over: Axis, k: NewAxis): ...
+
+    `x` can have any axes besides `over`. There are two results, in which `k` takes the place of `over`; the second one
+    has whole numbers. No device may have only a piece of `over`. It is called as `v, i = top_k(x, over=expert, k=(best, 2))`.
+    """
+    if not isinstance(definition, str):
+        raise TypeError('op needs a definition: @op("x{*} -> {*}")')
+
+    def define(head: Callable[P, object]) -> Callable[P, Any]:
+        if not isinstance(head, FunctionType):
+            raise TypeError(f"op defines an operation from a function, not from {head!r}")
+        return Operation(definition, head)
+
+    return define
 
 
 def dot(a: Tensor, b: Tensor, *, over: Any) -> Tensor:
