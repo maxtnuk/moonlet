@@ -141,3 +141,8 @@ net(ids : {tok}, E : {hidden, ffn}):
 net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
   return x[tok=ids <- E]
 #                     ^ the entries to write should be {tok, hidden}, but are {hidden, ffn}
+
+--- entries to write without an axis that the table and the numbers have
+net(c : {layer, tok, hidden}, slot : {layer, ffn} i32, k : {ffn, hidden}):
+  return c[tok=slot <- k]
+#                      ^ the entries to write should be {layer, ffn, hidden}, but are {ffn, hidden}

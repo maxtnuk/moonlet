@@ -365,13 +365,11 @@ impl<'a> Checker<'a> {
             }
             (None, None) => return Err(self.fail(sc, e.pos, "a value without axes cannot be looked up")),
         };
-        let rest: Vec<String> = t.axes.iter().filter(|x| **x != a).cloned().collect();
-        if let Some(x) = rest.iter().find(|x| ids.axes.contains(x)) {
-            return Err(self.fail(sc, e.pos, format!("the table {} and the numbers {} both have the axis {x}", shape(&t.axes), shape(&ids.axes))));
-        }
+        // an axis that the numbers have too pairs: each of its entries has numbers for its own part of the table
+        let rest = t.axes.iter().filter(|x| **x != a && !ids.axes.contains(x)).cloned();
         self.positions(sc, e.pos, ids, &a)?;
         let elem = self.computed(sc, e.pos, &[t])?;
-        let axes = ids.axes.iter().cloned().chain(rest).collect();
+        let axes = ids.axes.iter().cloned().chain(rest).collect::<Vec<_>>();
         let v = self.make(w, t.weight.as_deref().unwrap_or("lookup"), e.pos, (axes, elem), vec![t.id, ids.id], move |_, r| Compute::Lookup { table: r[0].clone(), axis: a.clone(), ids: r[1].clone() })?;
         // weights that were looked up are still called by their name
         Ok(if let Val::Tensor(x) = v { Val::Tensor(Tensor { weight: t.weight.clone(), ..x }) } else { v })
@@ -390,7 +388,7 @@ impl<'a> Checker<'a> {
             }
             (None, None) => return Err(self.fail(sc, e.pos, "a value without axes has no entries to replace")),
         };
-        let want: Vec<String> = i.axes.iter().chain(t.axes.iter().filter(|x| **x != a)).cloned().collect();
+        let want: Vec<String> = i.axes.iter().chain(t.axes.iter().filter(|x| **x != a && !i.axes.contains(x))).cloned().collect();
         if !same_axes(&want, &v.axes) {
             return Err(self.fail(sc, value.pos, format!("the entries to write should be {}, but are {}", shape(&want), shape(&v.axes))));
         }

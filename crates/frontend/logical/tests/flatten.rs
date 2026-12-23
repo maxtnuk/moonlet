@@ -316,6 +316,15 @@ fn called_functions(ids: &str, want: &[&str]) {
     assert_eq!(names, want);
 }
 
+/// `b` pairs: each of its entries has numbers for its own part of the table. A result that is read has it once, among the axes of the numbers.
+#[test_case("c[ctx=s]", &["b", "tok", "h"]; "read")]
+#[test_case("c[ctx=s <- k]", &["b", "ctx", "h"]; "written")]
+fn numbers_with_an_axis_of_the_table(text: &str, want: &[&str]) {
+    let f = flat(&format!("f(c : {{b:2, ctx:8, h:4}}, s : {{b, tok:3}} i32, k : {{b, tok, h}}):\n  return {text}\n"), false);
+    let made = &f.functions[0].steps[0].outputs[0];
+    assert_eq!(made.axes.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), want, "{f}");
+}
+
 /// Sixteen cells share a scale.
 struct Grouped;
 

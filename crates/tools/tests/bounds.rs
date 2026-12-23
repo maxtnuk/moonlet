@@ -263,6 +263,45 @@ fn one_token_after_the_other(name: &str, topology: &str, lines: &str) {
     }
 }
 
+/// Three sentences have a table each, and numbers of their own for it. The same number in two sentences is no mistake.
+#[test_case("whole", ONE, ""; "one device")]
+#[test_case("b", TWO_CHIPS, "  chip: b\n"; "sentences in parts")]
+#[test_case("ctx", TWO_CHIPS, "  chip: ctx\n"; "rows in parts")]
+#[test_case("both", NODES, "  node: b\n  chip: ctx\n"; "both in parts")]
+fn a_table_for_each_sentence(name: &str, topology: &str, lines: &str) {
+    const MODEL: &str = "dim b:3, ctx:5, tok: ..4, h:2
+
+written(c : {ctx, b, h} f64, slot : {b, tok} i32, k : {b, tok, h} f64):
+  return c[ctx=slot <- k]
+
+read(c : {ctx, b, h} f64, slot : {b, tok} i32):
+  return c[ctx=slot]
+";
+    let dirs = ["written", "read"].map(|f| {
+        let dir = parts_of(&format!("sentences-{name}-{f}"), MODEL, f, topology, lines);
+        build(&dir);
+        dir
+    });
+    for (n, slots) in [(1, vec![4, 0, 4]), (2, vec![4, 1, 1, 4, 0, 3])] {
+        let round = n.to_string();
+        let given: [(&str, &[usize]); 2] = [("c", &[5, 3, 2]), ("k", &[3, n, 2])];
+        let (c, k) = (cells(0, given[0].1), cells(1, given[1].1));
+        let (mut written, mut read) = (c.clone(), vec![]);
+        for (at, slot) in slots.iter().enumerate() {
+            let cell = (slot * 3 + at / n) * 2;
+            written[cell..cell + 2].copy_from_slice(&k[at * 2..at * 2 + 2]);
+            read.extend_from_slice(&c[cell..cell + 2]);
+        }
+        for ((dir, f), (given, shape, want)) in dirs.iter().zip(["written", "read"]).zip([(&given[..], [5, 3, 2], written), (&given[..1], [3, n, 2], read)]) {
+            let from = inputs(dir, &format!("in{n}"), given);
+            let ids = Tensor::new(vec![3, n], slots.iter().map(|x| *x as f64).collect());
+            npy::write(&from.join("slot.npy"), &ids, &Format::standard("i32")).unwrap();
+            let to = runs(dir, &from, &round);
+            assert_eq!(npy::read(&to.join(format!("{f}.npy")), &shape, &Format::f64()).unwrap().data(), want, "{f} {n}");
+        }
+    }
+}
+
 /// Compiled once for each case. With 1 entry most devices have only padding, and 8 entries need none.
 #[test_case("whole", ONE, ""; "one device")]
 #[test_case("tok", FOUR, "  chip: tok\n"; "divided")]
