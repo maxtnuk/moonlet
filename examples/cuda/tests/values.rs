@@ -108,6 +108,13 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case("mul a[tok, heads, d], b[tok, d]", &["{tok:70000, heads:2, d:3}", "{tok:70000, d:3}"], "{tok:70000, heads:2, d:3}"; "more rows than the GPU starts at once")]
 #[test_case("add a[t, u, v, w], b[w, v, u, t]", &["{t:2, u:3, v:4, w:5}", "{w:5, v:4, u:3, t:2}"], "{t:2, u:3, v:4, w:5}"; "more axes than loops")]
 #[test_case("silu a[tok, hidden]", &["{tok:37, hidden:300}"], "{tok:37, hidden:300}"; "silu")]
+#[test_case("sub a[tok, heads, d], b[tok, d]", &["{tok:37, heads:3, d:20}", "{tok:37, d:20}"], "{tok:37, heads:3, d:20}"; "sub")]
+#[test_case("sub a[tok, hidden], b[tok, hidden]", &["{tok:37, hidden:304}", "{tok:37, hidden:304}"], "{tok:37, hidden:304}"; "sub of a multiple of 16")]
+#[test_case("exp a[tok, hidden]", &["{tok:37, hidden:300}"], "{tok:37, hidden:300}"; "exp")]
+#[test_case("cos a[tok, hidden]", &["{tok:37, hidden:300}"], "{tok:37, hidden:300}"; "cos")]
+#[test_case("sin a[tok, hidden]", &["{tok:37, hidden:304}"], "{tok:37, hidden:304}"; "sin of a multiple of 16")]
+#[test_case("scale a[tok, hidden] by=-0.3", &["{tok:37, hidden:300}"], "{tok:37, hidden:300}"; "scale")]
+#[test_case("offset a[tok, hidden] by=0.7", &["{tok:37, hidden:304}"], "{tok:37, hidden:304}"; "offset of a multiple of 16")]
 #[test_case("softmax a[tok, past, heads] over=past", &["{tok:5, past:700, heads:3}"], "{tok:5, past:700, heads:3}"; "softmax in the middle")]
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:37, hidden:1300}"], "{tok:37, hidden:1300}"; "rmsnorm")]
 #[test_case("rotate_half a[tok, heads, d] axis=d", &["{tok:37, heads:3, d:22}"], "{tok:37, heads:3, d:22}"; "rotate_half")]
@@ -130,6 +137,70 @@ fn as_on_the_cpu(op: &str, types: &[&str], y: &str) {
         same(&own, &cpu, digits);
         assert_eq!(device.allocated(), 0, "memory is left");
     }
+}
+
+/// Also a divisor of 0: an infinity with the sign of the other operand, and NaN for 0 / 0.
+#[test_case(300; "any size")]
+#[test_case(304; "a multiple of 16")]
+fn quotients(n: usize) {
+    let Some(device) = device() else { return };
+    for (dtype, digits) in [("bf16", 8), ("f16", 11), ("f32", 24)] {
+        let ty = format!("{{t:3, n:{n}}} {dtype}");
+        let b = Tensor::new(vec![3, n], (0..3 * n).map(|k| if k % 7 == 0 { 0.0 } else { (k % 13) as f64 - 6.25 }).collect());
+        let a = Tensor::new(vec![3, n], (0..3 * n).map(|k| (k % 5) as f64 - 2.0).collect());
+        let line = format!("  chip:e1: div a[t, n], b[t, n] → y : {ty} ^  after(chip:la)\n");
+        let run = |d: &dyn Device, name: &str| with(d, &format!("div {dtype} {n} {name}"), &[&ty, &ty], &line, &[("a", a.clone()), ("b", b.clone())]).unwrap();
+        let (own, cpu) = (run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
+        let finite = |x: &Tensor| Tensor::new(x.shape().to_vec(), x.data().iter().map(|v| if v.is_finite() { *v } else { 0.0 }).collect());
+        same(&finite(&own), &finite(&cpu), digits);
+        let others = |x: &Tensor| x.data().iter().filter(|v| !v.is_finite()).map(f64::to_string).collect::<Vec<_>>();
+        assert_eq!(others(&own), others(&cpu));
+        assert!(["inf", "-inf", "NaN"].iter().all(|v| others(&cpu).iter().any(|o| o == v)));
+    }
+}
+
+fn whole_numbers(shape: &[usize], of: impl Fn(usize) -> usize) -> Tensor {
+    Tensor::new(shape.to_vec(), (0..shape.iter().product()).map(|k| of(k) as f64).collect())
+}
+
+/// The numbers of both axes are read, so the t need not be in order.
+#[test_case("tok:37, heads:3, t:50", "tok:37", "t:50"; "any size")]
+#[test_case("tok:32, heads:3, t:1040", "tok:32", "t:1040"; "a multiple of 16")]
+#[test_case("t:9, tok:20", "tok:20", "t:9"; "the axis that sees is the last one")]
+#[test_case("b:2, tok:5, heads:3, t:6", "b:2, tok:5", "b:2, t:6"; "numbers of their own for each b")]
+fn cells_that_are_left_out(s: &str, pos: &str, t: &str) {
+    let Some(device) = device() else { return };
+    let names = |ty: &str| ty.split(", ").map(|a| a.split(':').next().unwrap()).collect::<Vec<_>>().join(", ");
+    for (dtype, digits) in [("bf16", 8), ("f16", 11), ("f32", 24)] {
+        for (op, outside) in [("causal_inf", f64::NEG_INFINITY), ("causal_zero", 0.0)] {
+            let types = [format!("{{{s}}} {dtype}"), format!("{{{pos}}} i32"), format!("{{{t}}} i32")];
+            let own = [("b", whole_numbers(&shape(&types[1]), |k| k * 7 % 41)), ("c", whole_numbers(&shape(&types[2]), |k| k * 5 % 41))];
+            let line = format!("  chip:e1: {op} a[{}], b[{}], c[{}] → y : {} ^  after(chip:la)\n", names(s), names(pos), names(t), types[0]);
+            let run = |d: &dyn Device, name: &str| with(d, &format!("{op} {dtype} {} {name}", s.replace([':', ',', ' '], "")), &types.each_ref().map(|t| &**t), &line, &own).unwrap();
+            let (gpu, cpu) = (run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
+            let out = |x: &Tensor| x.data().iter().map(|v| *v == outside).collect::<Vec<_>>();
+            assert_eq!(out(&gpu), out(&cpu));
+            assert!(out(&cpu).contains(&true) && out(&cpu).contains(&false));
+            let seen = |x: &Tensor| Tensor::new(x.shape().to_vec(), x.data().iter().map(|v| if v.is_finite() { *v } else { 0.0 }).collect());
+            same(&seen(&gpu), &seen(&cpu), digits);
+        }
+    }
+}
+
+/// Angles as a model writes them: the numbers of the cells, as `f32`, times a frequency.
+#[test]
+fn angles_from_positions() {
+    let Some(device) = device() else { return };
+    let line = |k: usize, l: &str| format!("  chip:e{k}: {l} ^  after(chip:la)\n");
+    let lines = [
+        line(1, "position axis=tok → p : {tok:3000} i32"),
+        line(2, "convert p[tok] → f : {tok:3000} f32"),
+        line(3, "scale f[tok] by=0.01 → g : {tok:3000} f32"),
+        line(4, "mul g[tok], a[hd] → h : {tok:3000, hd:6} f32"),
+        line(5, "sin h[tok, hd] → y : {tok:3000, hd:6} f32"),
+    ];
+    let (own, cpu) = both(&device, "angles", &["{hd:6} f32"], &lines.concat()).unwrap();
+    same(&own, &cpu, 20);
 }
 
 /// Three operands, and no crate knows the instruction: only its `op` line and `kernels.json`. The device takes the same loops for it.
@@ -205,6 +276,13 @@ fn a_size_that_was_a_constant() {
 #[test_case("mul a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6}", "{hidden:6, z:2, tok:4}"]; "mul with axes in another order")]
 #[test_case("add a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "add")]
 #[test_case("silu a[tok, hidden]", &["{tok:4, hidden:6}"]; "silu")]
+#[test_case("sub a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "sub")]
+#[test_case("div a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "div")]
+#[test_case("scale a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "scale")]
+#[test_case("offset a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "offset")]
+#[test_case("exp a[tok, hidden]", &["{tok:4, hidden:6}"]; "exp")]
+#[test_case("cos a[tok, hidden]", &["{tok:4, hidden:6}"]; "cos")]
+#[test_case("sin a[tok, hidden]", &["{tok:4, hidden:6}"]; "sin")]
 #[test_case("softmax a[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2}"]; "softmax")]
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:4, hidden:6}"]; "rmsnorm")]
 #[test_case("rotate_half a[tok, hidden] axis=hidden", &["{tok:4, hidden:6}"]; "rotate_half")]
@@ -217,6 +295,39 @@ fn every_split(op: &str, types: &[&str]) {
         assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
     }
     assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// The operands with whole numbers: positions, which count in the whole value also where a device has a piece of it.
+#[test_case("causal_inf a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_inf")]
+#[test_case("causal_zero a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_zero")]
+fn every_split_with_numbers(op: &str, types: &[&str]) {
+    let Some(device) = device() else { return };
+    let op: Op = op.parse().unwrap();
+    for dtype in ["bf16", "f32"] {
+        let input = |(k, ty): (usize, &&str)| {
+            let whole = k > 0;
+            let ty = format!("{ty} {}", if whole { "i32" } else { dtype });
+            let x = if whole { whole_numbers(&shape(&ty), |i| i) } else { random(&shape(&ty), k as u64) };
+            (ty.parse().unwrap(), x)
+        };
+        let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &device).unwrap();
+        assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// `position` on every device of a program where the axis is split, and with padding.
+#[test_case("tok:12/chip", &[&[0, 1, 2], &[3, 4, 5], &[6, 7, 8], &[9, 10, 11]]; "pieces")]
+#[test_case("tok:10▹12/chip", &[&[0, 1, 2], &[3, 4, 5], &[6, 7, 8], &[9, 0, 0]]; "the last piece has padding")]
+#[test_case("tok:5▹8/chip", &[&[0, 1], &[2, 3], &[4, 0], &[0, 0]]; "nothing but padding")]
+fn positions_of_a_piece(axis: &str, want: &[&[usize]]) {
+    let Some(device) = device() else { return };
+    let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 4\n\nprogram\n  chip:e1: position axis=tok → y : {{{axis}}} i32\n  return y\n");
+    let p = DeviceProgram::parse("test", &text).unwrap();
+    for (k, want) in want.iter().enumerate() {
+        let y = prepare(&p, k, &device, Path::new("")).unwrap().run(&mut Nobody).unwrap().unwrap();
+        assert_eq!(y, whole_numbers(&[want.len()], |i| want[i]), "chip {k}");
+    }
 }
 
 const FULL: &str = "a value needs 4194304 bytes, but 4194304 of the 6291456 bytes that this device may use are taken: split the value over more devices, or allow more";

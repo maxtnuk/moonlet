@@ -43,7 +43,7 @@
 - **GPU 는 예만 있다.** [`examples/cuda`](../../examples/cuda/src/lib.rs) 는 NVIDIA GPU 에서 계산하는, `moonlet run` 용 장치 프로그램이다.
   - GPU 하나, 첫째 것만 쓴다. GPU 하나에 장치 여럿, 또는 GPU 여러 개로는 해 보지 않았다.
   - [미리 컴파일한 커널 (영어)](../../examples/cuda/kernels/README.md) 을 쓰고, 그 커널은 GPU 한 세대에만 맞는다. 저장소에는 없고 스크립트로 만든다.
-  - 커널이 있는 명령은 `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm`, `rotate_half` 다. `convert`, `lookup`, `update`, `sumsq`, `rmsnorm_apply` 는 없다. 커널이 없는 명령이 든 프로그램은 시작하기 전에 거절한다.
+  - 커널은 명령 대부분에 있다. `lookup`, `update`, `sumsq`, `rmsnorm_apply` 에는 없고, `convert` 는 `i32` 를 `f32` 로 바꾸는 것만 된다. 그래서 `lookup` 으로 시작하는 Llama 예는 여기서 돌지 못한다. 커널이 없는 명령이 든 프로그램은 시작하기 전에 거절한다.
   - GitHub 의 시험에는 GPU 가 없어서 이것을 확인하지 못한다.
 - **돌릴 수 있는 것**: 계산 명령 모두 (범위 조건이 있는 `rename` 은 안 된다), 그리고 `all_reduce`, `all_gather`, `send`, `move`.
 - **작은 프로그램만 돌려 봤다.** 곱, attention, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. 큰 모델은 돌려 보지 않았다.

@@ -145,6 +145,8 @@ pub enum Value {
     Size(At),
     Step(Of, At),
     Attr(String),
+    /// The number, in the whole value, of the first cell of the result that is here, along the axis in this attribute.
+    First(String),
     Null,
 }
 
@@ -185,6 +187,7 @@ impl TryFrom<String> for Value {
             ["size", l] => At::parse(l).map(Value::Size),
             ["step", of, l] => Of::parse(of).zip(At::parse(l)).map(|(of, l)| Value::Step(of, l)),
             ["attr", key] => Some(Value::Attr(key.to_string())),
+            ["first", "y", key] => Some(Value::First(key.to_string())),
             [of] => Of::parse(of).map(Value::Cells),
             _ => None,
         };
@@ -225,6 +228,7 @@ impl Kernel {
                 Value::Cells(_) => a.ty == Type::Ptr,
                 Value::Size(_) | Value::Step(..) => matches!(a.ty, Type::I32 | Type::I64),
                 Value::Attr(_) => a.ty != Type::Ptr && a.multiple == 1,
+                Value::First(_) => matches!(a.ty, Type::I32 | Type::I64) && a.multiple == 1,
                 Value::Null => true,
             };
             if !fits || a.multiple == 0 {
@@ -239,6 +243,11 @@ impl Kernel {
         }
         if self.grid.is_empty() || self.grid.len() > 3 || self.grid.iter().any(|g| g.by == 0) {
             return Err(self.error("`grid` needs one to three loops, each divided by 1 or more"));
+        }
+        // if there are too many cells for one start, the others are started from another first cell
+        let moves = |key: &String| self.grid.iter().skip(1).any(|g| self.loops.get(&g.at) == Some(&Over::Attr(key.clone())));
+        if self.args.iter().any(|a| matches!(&a.value, Value::First(key) if moves(key))) {
+            return Err(self.error("the loop of a `first` can only be the first of the `grid`"));
         }
         let said = |v: &Value| self.args.iter().any(|a| a.value == *v) || self.needs.contains_key(v);
         let used = self.args.iter().map(|a| &a.value).chain(self.needs.keys()).filter_map(|v| if let Value::Size(at) | Value::Step(_, at) = v { Some(at) } else { None });
@@ -390,6 +399,8 @@ mod tests {
     #[test_case(|k| k["args"][3]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop m, and does not start once for each of its cells"; "it would write behind the end")]
     #[test_case(|k| k["args"][5]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop k, and does not start once for each of its cells"; "a sum without an end")]
     #[test_case(|k| k["over"] = json!([2]) => "the kernel 'p': `over` names an operand that there is not"; "over nothing")]
+    #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][5]["value"]) = (json!("attr axis"), json!(0), json!("first y axis")) => "the kernel 'p': the type or `multiple` of 'size k' does not fit its value"; "a first cell with a multiple")]
+    #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][6]["value"], k["args"][6]["multiple"]) = (json!("attr axis"), json!(0), json!("first y axis"), json!(1)) => "the kernel 'p': the loop of a `first` can only be the first of the `grid`"; "a first cell that would move")]
     #[test_case(|k| k["speed"] = json!(1) => "unknown field `speed`"; "an unknown word")]
     fn checked(change: fn(&mut serde_json::Value)) -> String {
         kernel(change).map_or_else(|e| e.split(", expected").next().unwrap_or("").to_string(), |_| "ok".to_string())

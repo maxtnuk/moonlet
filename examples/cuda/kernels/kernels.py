@@ -119,6 +119,19 @@ def matmul_f32_kernel(
 
 
 @gluon.jit
+def of_two(x, y, OP: gl.constexpr):
+    if OP == "add":
+        return x + y
+    elif OP == "sub":
+        return x - y
+    elif OP == "div":
+        return x / y
+    else:
+        gl.static_assert(OP == "mul")
+        return x * y
+
+
+@gluon.jit
 def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
     """c[g, m, n] = a[g, m, n] op b[g, m, n], cell by cell."""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
@@ -127,10 +140,7 @@ def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.cons
     n = gl.program_id(0) * BN + gl.arange(0, BN, l)
     x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
     y = gl.load(b + g * sbg + m * sbm + n * sbn, mask=n < N, other=0.0).to(gl.float32)
-    if OP == "add":
-        z = x + y
-    else:
-        z = x * y
+    z = of_two(x, y, OP)
     gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
 
 
@@ -144,22 +154,61 @@ def tile_kernel(a, b, c, M, N, sag, sam, sbg, sbm, scg, scm, OP: gl.constexpr, B
     ok = (m < M)[:, None] & (n < N)[None, :]
     x = gl.load(a + g * sag + m[:, None] * sam + n[None, :], mask=ok, other=0.0).to(gl.float32)
     y = gl.load(b + g * sbg + m[:, None] * sbm + n[None, :], mask=ok, other=0.0).to(gl.float32)
-    if OP == "add":
-        z = x + y
-    else:
-        z = x * y
+    z = of_two(x, y, OP)
     gl.store(c + g * scg + m[:, None] * scm + n[None, :], z.to(c.dtype.element_ty), mask=ok)
 
 
 @gluon.jit
-def silu_kernel(a, c, N, sag, sam, san, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
-    """c[g, m, n] = x / (1 + exp(-x)) for x = a[g, m, n]"""
+def each_kernel(a, c, by, N, sag, sam, san, scg, scm, OP: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = OP of a[g, m, n], cell by cell. `by` is the number on the line, which only `scale` and `offset` have."""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
     m = gl.program_id(1)
     g = gl.program_id(2)
     n = gl.program_id(0) * BN + gl.arange(0, BN, l)
-    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
-    gl.store(c + g * scg + m * scm + n, (x / (1.0 + gl.exp(-x))).to(c.dtype.element_ty), mask=n < N)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0).to(gl.float32)
+    if OP == "silu":
+        z = x / (1.0 + gl.exp(-x))
+    elif OP == "exp":
+        z = gl.exp(x)
+    elif OP == "cos":
+        z = gl.cos(x)
+    elif OP == "sin":
+        z = gl.sin(x)
+    elif OP == "scale":
+        z = x * by
+    elif OP == "offset":
+        z = x + by
+    else:
+        gl.static_assert(OP == "convert")
+        z = x
+    gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def causal_kernel(
+    a, p, t, c, N, sag, sam, san, sbg, sbm, sbn, sdg, sdm, sdn, scg, scm, FILL: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr
+):
+    """c[g, m, n] = a[g, m, n] where t[g, m, n] <= p[g, m, n], and -inf or 0 elsewhere"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    m = gl.program_id(1)
+    g = gl.program_id(2)
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0)
+    at = gl.load(p + g * sbg + m * sbm + n * sbn, mask=n < N, other=0)
+    seen = gl.load(t + g * sdg + m * sdm + n * sdn, mask=n < N, other=0) <= at
+    if FILL == "inf":
+        z = gl.where(seen, x, float("-inf"))
+    else:
+        z = gl.where(seen, x, 0.0)
+    gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def position_kernel(c, first, N, scn, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[n] = first + n"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    gl.store(c + n * scn, first + n, mask=n < N)
 
 
 @gluon.jit
