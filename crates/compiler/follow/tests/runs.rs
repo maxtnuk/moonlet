@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (170, 57));
+    assert_eq!((RUNS.len(), matching(true).count()), (199, 68));
 }
 
 /// The system is the one of the run, or the one given.
@@ -110,6 +110,10 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("chains/the factor over all", "sub · 0.7 - 1.4, and sub · 0.7 - 2.0 in the system"; "a wrong number before an exchange")]
 #[test_case("chains/a number less after", "the result is mul, and f in the system"; "a number that does not come after the exchange")]
 #[test_case("chains/large numbers in between", "unclear: rank 0 1, torch_runs.py:"; "digits that are lost")]
+#[test_case("angles/no mask", "softmax of probs_mul, which the system does not compute"; "no mask")]
+#[test_case("angles/another theta", "unclear: rank 0 1, torch_runs.py:"; "other angles")]
+#[test_case("angles/no minus", "halves of q, joined in another way than rotate_half does"; "a rotation without a minus")]
+#[test_case("scaled-rows/no zeros", "with some row for each token whose row is on another rank"; "a product of rows without zeros")]
 #[test_case("rows/no zeros", "rows of a table, with some row for each token whose row is on another rank"; "rows that are not 0")]
 #[test_case("rows/no sum", "the result is y.p, before the ranks added up their parts"; "rows that are not added up")]
 #[test_case("rows/a row less", "unclear: rank 0 1, torch_runs.py:"; "a row less than the table has")]
@@ -151,6 +155,15 @@ fn a_system_without_an_order(run: &str, want: &str) {
     assert!(if want == "matches" { said == want } else { said.starts_with("different: ") && said.contains(want) }, "{said}");
 }
 
+/// Angles, masks and rotations are made in many ways, and all of them are known.
+#[test]
+fn numbers_without_an_input() {
+    let ours = |n: &str| ["angles/", "turns/", "scaled-rows/"].iter().any(|p| n.starts_with(p));
+    for (name, run) in RUNS.iter().filter(|(n, _)| ours(n)) {
+        assert_eq!(said(name, None).starts_with("matches"), run.right, "{name}: {}", said(name, None));
+    }
+}
+
 /// A run that has the right numbers in another way is never called wrong.
 #[test]
 fn numbers_in_another_way() {
@@ -163,7 +176,9 @@ fn numbers_in_another_way() {
 #[test]
 fn a_mistake_in_the_system() {
     let (mut tried, mut slipped) = (0, vec![]);
-    for (name, run) in right() {
+    // all of these runs are the same but for the angles and the masks, which are none of the mistakes here
+    let one = |n: &str| !n.starts_with("angles/") || matches!(n, "angles/with exp" | "angles/is_causal");
+    for (name, run) in right().filter(|(n, _)| one(n)) {
         let system = text(&run.system);
         let (head, body) = system.split_once("\nprogram\n").unwrap();
         let lines: Vec<&str> = body.lines().collect();
@@ -204,7 +219,10 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
         let name = &left[at + 1..];
         let name = &name[..name.find(['[', ' ', ',']).unwrap_or(name.len())];
         if made.contains(&name) {
-            new.extend(made.iter().map(|m| format!("{} {m}{} → {rest}", &left[..at], &left[at + 1 + name.len()..])));
+            // two lines can make the same numbers: `position axis=tok`
+            let makes = |m: &str| all.iter().find_map(|l| l.split_once(&format!(" → {m} : "))?.0.split_once(": ")).map(|x| x.1).filter(|x| x.starts_with("position "));
+            let others = made.iter().filter(|m| makes(m).is_none() || makes(m) != makes(name));
+            new.extend(others.map(|m| format!("{} {m}{} → {rest}", &left[..at], &left[at + 1 + name.len()..])));
         }
     }
     // two operands exchanged. With their own axes that is a mistake only for div, and otherwise the values are, with the axes of the other

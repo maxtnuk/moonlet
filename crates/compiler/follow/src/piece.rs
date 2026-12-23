@@ -150,6 +150,20 @@ impl Piece {
     }
 
     /// The cells `start .. start + n` along a dimension, which `keep` says whether it stays. `None` if they are not one number of a digit.
+    /// Each `step`th cell of a dimension, from `start` on, which is before `step`.
+    pub(crate) fn every(&self, dim: usize, start: usize, step: usize) -> Option<Piece> {
+        let (outer, inner) = cut(&self.dims[dim], step)?;
+        let (mut p, mut k) = (self.clone(), start);
+        let mut fixed: Vec<(Digit, usize)> = p.fixed.into_iter().collect();
+        for d in inner.into_iter().rev() {
+            fixed.push((d.clone(), k % d.count));
+            k /= d.count;
+        }
+        p.fixed = merged_fixed(fixed);
+        p.dims[dim] = merged(outer);
+        Some(p)
+    }
+
     pub(crate) fn taken(&self, dim: usize, start: usize, n: usize, keep: bool) -> Option<Piece> {
         if n == 0 || !start.is_multiple_of(n) {
             return None;
@@ -416,6 +430,14 @@ mod tests {
     fn shapes(dims: &[&[Digit]]) -> (bool, bool) {
         let (one, whole) = (p(dims, &[]), p(&[&[d("a", 1, 4)], &[d("b", 1, 6)]], &[]));
         (one.same_but_for_single_cells(&whole), one.same_in_a_row(&whole))
+    }
+
+    #[test_case(6, 0, 2 => Some((vec![d("a", 2, 3)], vec![0])); "the even ones")]
+    #[test_case(6, 1, 2 => Some((vec![d("a", 2, 3)], vec![1])); "the odd ones")]
+    #[test_case(6, 2, 3 => Some((vec![d("a", 3, 2)], vec![2])); "each third")]
+    #[test_case(6, 0, 4 => None; "a step that does not divide")]
+    fn every_second(n: usize, start: usize, step: usize) -> Option<(Dim, Vec<usize>)> {
+        p(&[&[d("a", 1, n)]], &[]).every(0, start, step).map(|p| (p.dims[0].clone(), p.fixed.into_values().collect()))
     }
 
     #[test]

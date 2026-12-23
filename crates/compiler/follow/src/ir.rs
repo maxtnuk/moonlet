@@ -1,6 +1,7 @@
 //! What the system says that every device does, in the form in which a run is compared with it.
 
 use crate::linear::Chains;
+use crate::made::Tables;
 use crate::piece::{merged_fixed, Digit, Dim, Fixed, Piece};
 use crate::Error;
 use moonlet::dtype::Precision;
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 21] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 24] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
@@ -79,6 +80,7 @@ pub(crate) struct Program {
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
     pub(crate) has_numbers: bool,
     pub(crate) chains: Chains,
+    pub(crate) tables: Tables,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
@@ -110,6 +112,7 @@ impl Program {
             understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())),
             has_numbers: false,
             chains: Chains::of(whole.all()),
+            tables: Tables::none(),
             names: HashMap::new(),
             before: HashMap::new(),
             views: HashMap::new(),
@@ -161,6 +164,8 @@ impl Program {
             }
         }
         p.views = p.all_views();
+        p.tables = Tables::of(&p);
+        p.understood &= p.tables.complete;
         Ok(p)
     }
 

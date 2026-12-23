@@ -1,0 +1,135 @@
+//! `rotate_half`, which PyTorch has no operation for.
+//!
+//! The system has `rotate_half x axis=hd`: of the halves a and b of `hd` it makes (−b, a). A program cuts x, and puts the halves together again:
+//!
+//! ```text
+//! a, b = x.chunk(2, -1);          y = torch.cat([-b, a], -1)
+//! a, b = x[..., 0::2], x[..., 1::2];  y = torch.stack([-b, a], -1)    the halves of an axis of 2, after unflatten hd→j,r:2
+//! ```
+
+use crate::compute::{elem, Computer, Known};
+use crate::linear::Linear;
+use crate::log::Tensor;
+use crate::number::Compared;
+use crate::piece::{merged, Digit, Piece};
+use moonlet_same::{Expr, Id};
+
+/// Whether the system rotates this value, or this value with other numbers.
+pub(crate) fn rotates(computer: &Computer, of: Id) -> bool {
+    computer.program.whole.all().iter().any(|e| e.op == "rotate_half" && computer.program.chains.alike(e.reads[0], of))
+}
+
+/// What the two parts are together, if they are halves of a value that the system rotates. With `new`, the dimension `dim` is a new one.
+pub(crate) fn joined(computer: &Computer, parts: &[&Tensor], dim: usize, new: bool, out: &Tensor) -> Option<Known> {
+    let [first, second] = parts else { return None };
+    let (first, second) = (computer.chain(first)?, computer.chain(second)?);
+    let (chains, elem) = (&computer.program.chains, elem(&out.dtype));
+    let (mut found, mut halves) = (vec![], None);
+    for (b, minus) in &first {
+        for (a, plus) in &second {
+            let Some(half) = other_half(a, b) else { continue };
+            if !rotates(computer, a.of) {
+                continue;
+            }
+            halves = Some(a);
+            let turned = b.fixed[&half] == 1 && minus.compared(elem, &plus.scaled(-1.0)) == Compared::Same && plus.plus == 0.0;
+            let mut dims = a.dims.clone();
+            if new {
+                dims.insert(dim, vec![]);
+            }
+            dims[dim] = merged([half.clone()].into_iter().chain(dims[dim].drain(..)).collect::<Vec<_>>());
+            let whole = Digit::new(&half.axis, 1, 2 * half.inner);
+            if !turned || dims[dim] != [whole.clone()] || !computer.program.axes(a.of).contains(&(half.axis.as_str(), whole.count)) {
+                continue;
+            }
+            let mut fixed = a.fixed.clone();
+            fixed.remove(&half);
+            for (x, _) in chains.with(a.of).filter(|(_, l): &(Id, Linear)| l.compared(elem, plus) == Compared::Same) {
+                let e = Expr { op: "rotate_half".into(), attrs: vec![format!("axis={}", half.axis)], reads: vec![x], result: 0, elem: elem.into() };
+                found.extend(computer.program.whole.find(e).map(|of| Piece { of, dims: dims.clone(), fixed: fixed.clone(), sums: a.sums.clone() }));
+            }
+        }
+    }
+    let halves = halves?;
+    // (b, −a) with a minus before the sine is right too
+    Some(if found.is_empty() { Err(computer.lost(false, format!("halves of {}, joined in another way than rotate_half does", computer.program.name(halves)))) } else { Ok(found) })
+}
+
+/// The digit that says which half each of them is, if that is all in which they differ.
+fn other_half(a: &Piece, b: &Piece) -> Option<Digit> {
+    if a.of != b.of || a.dims != b.dims || a.sums != b.sums || !a.fixed.keys().eq(b.fixed.keys()) {
+        return None;
+    }
+    let mut different = a.fixed.iter().filter(|(d, k)| b.fixed[*d] != **k).map(|(d, _)| d);
+    let half = different.next().filter(|d| d.count == 2)?;
+    different.next().is_none().then(|| half.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use test_case::test_case;
+
+    const SYSTEM: &str = "\
+topology
+  level chip device
+  level node = chip × 1  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {t:3, hd:4} f32
+  chip:e1: LINE → y : {t:3, hd:4} f32  after(chip:ld1)
+  return y
+";
+    const CHUNK: &str = "aten::split(self=%0, split_size=2, dim=-1) -> [%1:float32[3,2]&0, %2:float32[3,2]&0] @ f.py:1\n";
+    const EVERY: &str = "aten::slice(self=%0, dim=1, start=0, end=9223372036854775807, step=2) -> %1:float32[3,2]&0 @ f.py:1\naten::slice(self=%0, dim=1, start=1, end=9223372036854775807, step=2) -> %2:float32[3,2]&0 @ f.py:1\n";
+    const TURN: &str = "aten::neg(self=%2) -> %3:float32[3,2]&3 @ f.py:2\n";
+    const CAT: &str = "aten::cat(tensors=[%3, %1], dim=-1) -> %4:float32[3,4]&4 @ f.py:2\n";
+    const STACK: &str = "aten::stack(tensors=[%3, %1], dim=-1) -> %5:float32[3,2,2]&4 @ f.py:2\naten::view(self=%5, size=[3, 4]) -> %4:float32[3,4]&4 @ f.py:2\n";
+
+    #[test_case(&[CHUNK, TURN, CAT] => "matches"; "halves")]
+    #[test_case(&[CHUNK, TURN, &CAT.replace("%3, %1", "%1, %3")] => "unclear"; "the other order")]
+    #[test_case(&[CHUNK, &TURN.replace("%2", "%1"), &CAT.replace("%1", "%2")] => "unclear"; "the other sign")]
+    #[test_case(&[CHUNK, &CAT.replace("%3", "%2")] => "unclear"; "no sign")]
+    #[test_case(&[EVERY, TURN, CAT] => "unclear"; "neighbours that are put into halves")]
+    #[test_case(&[CHUNK, TURN, STACK] => "unclear"; "halves that are put next to each other")]
+    #[test_case(&[EVERY, TURN, STACK] => "unclear"; "neighbours, and the system has halves")]
+    #[test_case(&["aten::silu(self=%0) -> %4:float32[3,4]&4 @ f.py:1\n"] => "different"; "something else")]
+    fn halves(run: &[&str]) -> &'static str {
+        said("rotate_half x[t, hd] axis=hd", &run.concat())
+    }
+
+    /// The system has the same for neighbours.
+    #[test_case(&[EVERY, TURN, STACK] => "matches"; "neighbours")]
+    #[test_case(&[CHUNK, TURN, CAT] => "unclear"; "halves")]
+    #[test_case(&[EVERY, TURN, &STACK.replace("%3, %1", "%1, %3")] => "unclear"; "the other order")]
+    fn neighbours(run: &[&str]) -> &'static str {
+        let lines = "unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, j, r] j,r→hd";
+        let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
+        answer(&system, &run.concat())
+    }
+
+    fn said(line: &str, run: &str) -> &'static str {
+        answer(&SYSTEM.replace("LINE", line), run)
+    }
+
+    fn answer(system: &str, run: &str) -> &'static str {
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\n{run}result %4 @ f.py:3\nfinished\n");
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Different(_) => "different",
+            crate::Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    /// `x + rotate_half(x) ⊙ silu(x)`, computed for each half: right, and not known.
+    #[test]
+    fn a_rotation_by_halves() {
+        let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: silu x[t, hd] → s : {t:3, hd:4} f32  after(chip:ld1)
+  chip:e3: mul r[t, hd], s[t, hd] → p : {t:3, hd:4} f32  after(chip:e1, chip:e2)\n  chip:e4: add x[t, hd], p[t, hd]";
+        let system = SYSTEM.replace("LINE", lines).replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e3)\n  return");
+        let run = "aten::silu(self=%0) -> %5:float32[3,4]&5 @ f.py:1\naten::split(self=%5, split_size=2, dim=-1) -> [%6:float32[3,2]&5, %7:float32[3,2]&5] @ f.py:1\n\
+aten::mul(self=%2, other=%6) -> %8:float32[3,2]&8 @ f.py:2\naten::sub(self=%1, other=%8, alpha=1) -> %9:float32[3,2]&9 @ f.py:2\n\
+aten::mul(self=%1, other=%7) -> %10:float32[3,2]&10 @ f.py:2\naten::add(self=%2, other=%10, alpha=1) -> %11:float32[3,2]&11 @ f.py:2\n\
+aten::cat(tensors=[%9, %11], dim=-1) -> %4:float32[3,4]&12 @ f.py:3\n";
+        assert_eq!(answer(&system, &[CHUNK, run].concat()), "unclear");
+    }
+}

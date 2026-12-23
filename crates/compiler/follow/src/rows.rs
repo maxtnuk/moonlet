@@ -13,7 +13,7 @@
 //! Only the last one is a value of the system, and only if every number is right: a rank whose rows end at 64 and that takes tokens up to 65
 //! would add a row twice.
 
-use crate::compute::{is_whole, elem, Computer, Known, Step};
+use crate::compute::{elem, is_whole, Computer, Known, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::{size, Digit, Fixed, Piece};
 use moonlet_same::Expr;
@@ -67,6 +67,9 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
         tables.retain(|t| t.sums.is_empty() && has(t) == Some(range.clone()));
         return (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } });
     }
+    if let Some(r) = rows("self").filter(|r| matches!(r.stage, Stage::Looked { .. })) {
+        return on_tables(computer, r, rows("other"), out);
+    }
     let x = call.arg("self").tensor()?;
     let other = call.arg("other").whole();
     let ids = computer.known(x).ok().map(|ids| ids.into_iter().filter(|p| p.sums.is_empty()).collect::<Vec<_>>());
@@ -105,6 +108,39 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
         _ => return None,
     };
     Some(of)
+}
+
+/// `f(table[ids])` is `f(table)[ids]` for everything that computes cell by cell. So the system can have the first or the second.
+fn on_tables(computer: &Computer, rows: Rows, other: Option<Rows>, out: &Tensor) -> Option<Rows> {
+    let Rows { mut ids, stage: Stage::Looked { range, tables } } = rows else { return None };
+    let call = computer.call;
+    let (x, n) = (call.arg("self").tensor()?, ids[0].dims.len());
+    if out.shape.get(..n)? != &x.shape[..n] {
+        return None;
+    }
+    // the same with the rows of the table, and not of the tokens
+    let shape: Vec<usize> = [&[(range.end - range.start) as usize], &out.shape[n..]].concat();
+    let whole = Tensor { shape: shape.clone(), ..out.clone() };
+    let op = computer.op().trim_end_matches('_');
+    let made: Vec<Piece> = match op {
+        "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" if x.dtype == out.dtype => tables.iter().filter_map(|t| t.viewed(&shape)).collect(),
+        "_to_copy" if x.dtype == out.dtype => tables,
+        "_to_copy" => computer.unary_of("convert", &tables, &whole, None).ok()?,
+        "silu" | "exp" | "cos" | "sin" => computer.unary_of(op, &tables, &whole, None).ok()?,
+        "mul" | "add" | "sub" => {
+            let Rows { ids: more, stage: Stage::Looked { tables: others, .. } } = other? else { return None };
+            both(&mut ids, &more)?;
+            let plain = op == "mul" || *call.arg("alpha") == Arg::Number(1.0);
+            if !plain || call.arg("other").tensor()?.shape.len() != x.shape.len() {
+                return None;
+            }
+            computer.elementwise(op, tables, others, &whole).ok()?
+        }
+        _ => return None,
+    };
+    let mut tables = computer.program.alike(made);
+    tables.retain(|t| t.shape() == shape && has(t) == Some(range.clone()));
+    (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } })
 }
 
 /// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
@@ -209,6 +245,37 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
         assert!(run(1).contains(from));
         let logs = [("rank0.log".to_string(), run(0)), ("rank1.log".to_string(), run(1).replace(from, to))];
         match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches",
+            Answer::Different(_) => "different",
+            Answer::Unclear(_) => "unclear",
+        }
+    }
+
+    /// Rows of `t ⊙ s`, looked up in both tables. The numbers of the second table are of `ids`, and end where the piece does.
+    #[test_case(0, 8 => "matches"; "the same rows")]
+    #[test_case(10, 8 => "unclear"; "rows for other tokens")]
+    #[test_case(0, 7 => "unclear"; "another end")]
+    fn products(ids: usize, end: usize) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram
+  chip:ld1: load ids ← ext → ids : {tok:4} i64 ^\n  chip:ld2: load u ← ext → u : {tok:4} i64 ^
+  chip:ld3: load t ← ext → t : {v:8/chip, h:4} f32\n  chip:ld4: load s ← ext → s : {v:8/chip, h:4} f32
+  chip:e1: mul t[v/chip, h], s[v/chip, h] → m : {v:8/chip, h:4} f32  after(chip:ld3, chip:ld4)
+  chip:e2: lookup m[v/chip, h], ids[tok] axis=v → y.p : {tok:4, h:4} f32 +chip  after(chip:e1, chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, h:4} f32 ^  after(chip:e2)\n  return y\n";
+        let logs = [0, 1].map(|r| {
+            let at = |ids: usize, end: usize, n: usize| format!("\
+aten::lt(self=%{ids}, other={}) -> %{}:bool[4]&{} @ f.py:1\naten::ge(self=%{ids}, other={end}) -> %{}:bool[4]&{} @ f.py:1\n\
+aten::bitwise_or(self=%{}, other=%{}) -> %{}:bool[4]&{} @ f.py:1\naten::sub(self=%{ids}, other={}, alpha=1) -> %{}:int64[4]&{} @ f.py:2\n\
+aten::masked_fill(self=%{}, mask=%{}, value=0) -> %{}:int64[4]&{} @ f.py:3\n", 4 * r, n, n, n + 1, n + 1, n, n + 1, n + 2, n + 2, 4 * r, n + 3, n + 3, n + 3, n + 2, n + 4, n + 4);
+            let end = if r == 1 { end } else { 4 };
+            let log = format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput ids %0:int64[4]&0\ninput u %10:int64[4]&10\ninput t %1:float32[4,4]&1 at [{start},0]\ninput s %2:float32[4,4]&2 at [{start},0]\n{}{}\
+aten::embedding(weight=%1, indices=%24) -> %3:float32[4,4]&3 @ f.py:4\naten::embedding(weight=%2, indices=%34) -> %4:float32[4,4]&4 @ f.py:4\n\
+aten::mul(self=%3, other=%4) -> %5:float32[4,4]&5 @ f.py:4\naten::unsqueeze(self=%22, dim=-1) -> %6:bool[4,1]&22 @ f.py:5\n\
+aten::masked_fill(self=%5, mask=%6, value=0) -> %7:float32[4,4]&7 @ f.py:5\n\
+begin 0 c10d::allreduce_(tensors=[%7]) group 0 [0,1] reduce sum @ f.py:6\nwaited 0\nresult %7 @ f.py:7\nfinished\n", at(0, 4 * r + 4, 20), at(ids, end, 30), start = 4 * r);
+            (format!("rank{r}.log"), log)
+        });
+        match follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
             Answer::Unclear(_) => "unclear",

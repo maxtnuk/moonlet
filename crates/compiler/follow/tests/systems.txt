@@ -215,3 +215,109 @@ program
   chip:e14: offset mul[tok/chip, hidden] by=-2 → f.s : {tok:4/chip, hidden:6} f32  after(chip:e13)
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f : {tok:4, hidden:6} f32 ^  after(chip:e14)
   return f
+=== angles
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load q ← ext → q : {h:2/chip, tok:6, hd:4} f32
+  chip:ld2: load k ← ext → k : {h:2/chip, tok:6, hd:4} f32
+  chip:ld3: load v ← ext → v : {h:2/chip, tok:6, hd:4} f32
+  chip:ld4: load o ← ext → o : {out:3, h:2/chip, hd:4} f32
+  chip:e1: position axis=hd → n_position : {hd:4} i32 ^
+  chip:e2: unflatten n_position[hd] hd→r:2,j:2 → n_r_j : {r:2, j:2} i32 ^  after(chip:e1)
+  chip:e3: convert n_r_j[r, j] → n_f32 : {r:2, j:2} f32 ^  after(chip:e2)
+  chip:e4: position axis=r → n_position_2 : {r:2} i32 ^
+  chip:e5: convert n_position_2[r] → n_f32_2 : {r:2} f32 ^  after(chip:e4)
+  chip:e6: scale n_f32_2[r] by=2 → n_mul : {r:2} f32 ^  after(chip:e5)
+  chip:e7: sub n_f32[r, j], n_mul[r] → n : {r:2, j:2} f32 ^  after(chip:e3, chip:e6)
+  chip:e8: position axis=tok → angle_position : {tok:6} i32 ^
+  chip:e9: convert angle_position[tok] → angle_f32 : {tok:6} f32 ^  after(chip:e8)
+  chip:e10: scale n[r, j] by=-4.605170185988092 → angle_mul : {r:2, j:2} f32 ^  after(chip:e7)
+  chip:e11: exp angle_mul[r, j] → angle_exp : {r:2, j:2} f32 ^  after(chip:e10)
+  chip:e12: flatten angle_exp[r, j] r,j→hd → angle_hd : {hd:4} f32 ^  after(chip:e11)
+  chip:e13: mul angle_f32[tok], angle_hd[hd] → angle : {tok:6, hd:4} f32 ^  after(chip:e9, chip:e12)
+  chip:e14: cos angle[tok, hd] → rope_cos : {tok:6, hd:4} f32 ^  after(chip:e13)
+  chip:e15: mul k[h/chip, tok, hd], rope_cos[tok, hd] → rope_mul : {h:2/chip, tok:6, hd:4} f32  after(chip:ld2, chip:e14)
+  chip:e16: rotate_half k[h/chip, tok, hd] axis=hd → rope_rotate_half : {h:2/chip, tok:6, hd:4} f32  after(chip:ld2)
+  chip:e17: sin angle[tok, hd] → rope_sin : {tok:6, hd:4} f32 ^  after(chip:e13)
+  chip:e18: mul rope_rotate_half[h/chip, tok, hd], rope_sin[tok, hd] → rope_mul_2 : {h:2/chip, tok:6, hd:4} f32  after(chip:e16, chip:e17)
+  chip:e19: add rope_mul[h/chip, tok, hd], rope_mul_2[h/chip, tok, hd] → rope : {h:2/chip, tok:6, hd:4} f32  after(chip:e15, chip:e18)
+  chip:e20: rename rope[h/chip, tok, hd] tok→t → a : {h:2/chip, t:6, hd:4} f32  after(chip:e19)
+  chip:e21: cos angle[tok, hd] → rope_2_cos : {tok:6, hd:4} f32 ^  after(chip:e13)
+  chip:e22: mul q[h/chip, tok, hd], rope_2_cos[tok, hd] → rope_2_mul : {h:2/chip, tok:6, hd:4} f32  after(chip:ld1, chip:e21)
+  chip:e23: rotate_half q[h/chip, tok, hd] axis=hd → rope_2_rotate_half : {h:2/chip, tok:6, hd:4} f32  after(chip:ld1)
+  chip:e24: sin angle[tok, hd] → rope_2_sin : {tok:6, hd:4} f32 ^  after(chip:e13)
+  chip:e25: mul rope_2_rotate_half[h/chip, tok, hd], rope_2_sin[tok, hd] → rope_2_mul_2 : {h:2/chip, tok:6, hd:4} f32  after(chip:e23, chip:e24)
+  chip:e26: add rope_2_mul[h/chip, tok, hd], rope_2_mul_2[h/chip, tok, hd] → rope_2 : {h:2/chip, tok:6, hd:4} f32  after(chip:e22, chip:e25)
+  chip:m1: matmul rope_2[h/chip, tok, hd], a[h/chip, t, hd] contract=hd → probs_dot : {h:2/chip, tok:6, t:6} f32  after(chip:e26, chip:e20)
+  chip:e27: scale probs_dot[h/chip, tok, t] by=0.5 → probs_mul : {h:2/chip, tok:6, t:6} f32  after(chip:m1)
+  chip:e28: position axis=tok → tok_position : {tok:6} i32 ^
+  chip:e29: position axis=t → t_position : {t:6} i32 ^
+  chip:e30: causal_inf probs_mul[h/chip, tok, t], tok_position[tok], t_position[t] → probs_mul_causal : {h:2/chip, tok:6, t:6} f32  after(chip:e27, chip:e28, chip:e29)
+  chip:e31: softmax probs_mul_causal[h/chip, tok, t] over=t → probs : {h:2/chip, tok:6, t:6} f32  after(chip:e30)
+  chip:e32: rename v[h/chip, tok, hd] tok→t → t : {h:2/chip, t:6, hd:4} f32  after(chip:ld3)
+  chip:m2: matmul probs[h/chip, tok, t], t[h/chip, t, hd] contract=t → dot : {h:2/chip, tok:6, hd:4} f32  after(chip:e31, chip:e32)
+  chip:m3: matmul dot[h/chip, tok, hd], o[out, h/chip, hd] contract=h,hd → model.p : {tok:6, out:3} f32 +chip  after(chip:m2, chip:ld4)
+  nvswitch:ar1: all_reduce model.p group=chip op=sum order=[0 1] → model : {tok:6, out:3} f32 ^  after(chip:m3)
+  return model
+=== turns
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load q ← ext → q : {h:2/chip, tok:6, hd:4} f32
+  chip:ld2: load k ← ext → k : {h:2/chip, tok:6, hd:4} f32
+  chip:ld3: load v ← ext → v : {h:2/chip, tok:6, hd:4} f32
+  chip:ld4: load o ← ext → o : {out:3, h:2/chip, hd:4} f32
+  chip:e1: position axis=tok → angle_position : {tok:6} i32 ^
+  chip:e2: convert angle_position[tok] → angle_f32 : {tok:6} f32 ^  after(chip:e1)
+  chip:e3: position axis=j → angle_position_2 : {j:2} i32 ^
+  chip:e4: convert angle_position_2[j] → angle_f32_2 : {j:2} f32 ^  after(chip:e3)
+  chip:e5: scale angle_f32_2[j] by=-4.605170185988092 → angle_mul : {j:2} f32 ^  after(chip:e4)
+  chip:e6: exp angle_mul[j] → angle_exp : {j:2} f32 ^  after(chip:e5)
+  chip:e7: mul angle_f32[tok], angle_exp[j] → angle : {tok:6, j:2} f32 ^  after(chip:e2, chip:e6)
+  chip:e8: unflatten k[h/chip, tok, hd] hd→j:2,r:2 → rope_a : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:ld2)
+  chip:e9: cos angle[tok, j] → rope_cos : {tok:6, j:2} f32 ^  after(chip:e7)
+  chip:e10: mul rope_a[h/chip, tok, j, r], rope_cos[tok, j] → rope_mul : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e8, chip:e9)
+  chip:e11: rotate_half rope_a[h/chip, tok, j, r] axis=r → rope_rotate_half : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e8)
+  chip:e12: sin angle[tok, j] → rope_sin : {tok:6, j:2} f32 ^  after(chip:e7)
+  chip:e13: mul rope_rotate_half[h/chip, tok, j, r], rope_sin[tok, j] → rope_mul_2 : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e11, chip:e12)
+  chip:e14: add rope_mul[h/chip, tok, j, r], rope_mul_2[h/chip, tok, j, r] → rope_add : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e10, chip:e13)
+  chip:e15: flatten rope_add[h/chip, tok, j, r] j,r→hd → rope : {h:2/chip, tok:6, hd:4} f32  after(chip:e14)
+  chip:e16: rename rope[h/chip, tok, hd] tok→t → a : {h:2/chip, t:6, hd:4} f32  after(chip:e15)
+  chip:e17: unflatten q[h/chip, tok, hd] hd→j:2,r:2 → rope_2_a : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:ld1)
+  chip:e18: cos angle[tok, j] → rope_2_cos : {tok:6, j:2} f32 ^  after(chip:e7)
+  chip:e19: mul rope_2_a[h/chip, tok, j, r], rope_2_cos[tok, j] → rope_2_mul : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e17, chip:e18)
+  chip:e20: rotate_half rope_2_a[h/chip, tok, j, r] axis=r → rope_2_rotate_half : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e17)
+  chip:e21: sin angle[tok, j] → rope_2_sin : {tok:6, j:2} f32 ^  after(chip:e7)
+  chip:e22: mul rope_2_rotate_half[h/chip, tok, j, r], rope_2_sin[tok, j] → rope_2_mul_2 : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e20, chip:e21)
+  chip:e23: add rope_2_mul[h/chip, tok, j, r], rope_2_mul_2[h/chip, tok, j, r] → rope_2_add : {h:2/chip, tok:6, j:2, r:2} f32  after(chip:e19, chip:e22)
+  chip:e24: flatten rope_2_add[h/chip, tok, j, r] j,r→hd → rope_2 : {h:2/chip, tok:6, hd:4} f32  after(chip:e23)
+  chip:m1: matmul rope_2[h/chip, tok, hd], a[h/chip, t, hd] contract=hd → probs_dot : {h:2/chip, tok:6, t:6} f32  after(chip:e24, chip:e16)
+  chip:e25: scale probs_dot[h/chip, tok, t] by=0.5 → probs_mul : {h:2/chip, tok:6, t:6} f32  after(chip:m1)
+  chip:e26: position axis=tok → tok_position : {tok:6} i32 ^
+  chip:e27: position axis=t → t_position : {t:6} i32 ^
+  chip:e28: causal_inf probs_mul[h/chip, tok, t], tok_position[tok], t_position[t] → probs_mul_causal : {h:2/chip, tok:6, t:6} f32  after(chip:e25, chip:e26, chip:e27)
+  chip:e29: softmax probs_mul_causal[h/chip, tok, t] over=t → probs : {h:2/chip, tok:6, t:6} f32  after(chip:e28)
+  chip:e30: rename v[h/chip, tok, hd] tok→t → t : {h:2/chip, t:6, hd:4} f32  after(chip:ld3)
+  chip:m2: matmul probs[h/chip, tok, t], t[h/chip, t, hd] contract=t → dot : {h:2/chip, tok:6, hd:4} f32  after(chip:e29, chip:e30)
+  chip:m3: matmul dot[h/chip, tok, hd], o[out, h/chip, hd] contract=h,hd → model.p : {tok:6, out:3} f32 +chip  after(chip:m2, chip:ld4)
+  nvswitch:ar1: all_reduce model.p group=chip op=sum order=[0 1] → model : {tok:6, out:3} f32 ^  after(chip:m3)
+  return model
+=== scaled-rows
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:6} i32 ^
+  chip:ld2: load table ← ext → table : {row:8/chip, e:4} f32
+  chip:ld3: load scale ← ext → scale : {row:8/chip} f32
+  chip:e1: mul table[row/chip, e], scale[row/chip] → mul : {row:8/chip, e:4} f32  after(chip:ld2, chip:ld3)
+  chip:e2: silu mul[row/chip, e] → silu : {row:8/chip, e:4} f32  after(chip:e1)
+  chip:e3: lookup silu[row/chip, e], ids[tok] axis=row → model.p : {tok:6, e:4} f32 +chip  after(chip:e2, chip:ld1)
+  nvswitch:ar1: all_reduce model.p group=chip op=sum order=[0 1] → model : {tok:6, e:4} f32 ^  after(chip:e3)
+  return model
