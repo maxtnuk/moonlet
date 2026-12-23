@@ -54,7 +54,7 @@ fn largest(x: &Tensor, k: usize) -> [Tensor; 2] {
 
 /// Runs a system on four processes, split with `moonlet split`, and compares with `want`. With `build`, the devices are the
 /// executables made from generated source.
-fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) {
+fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: bool) -> String {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("inputs")).unwrap();
@@ -77,6 +77,7 @@ fn run(name: &str, text: &str, x: &Tensor, returns: &str, want: &Tensor, build: 
     assert!(said.starts_with("4 devices, one process each"), "{said}");
     let y = npy::read(&dir.join(format!("results/{returns}.npy")), want.shape(), &Format::f64()).unwrap();
     assert!(y.same_bits(want), "{name}: {y:?}\ninstead of {want:?}");
+    said
 }
 
 fn executables(parts: &Path, out: &PathBuf) {
@@ -103,6 +104,25 @@ fn sort_on_four_processes() {
             run(&format!("{name}-{seed}"), &system(name), &x, "y", &sorted(&x), false);
         }
     }
+}
+
+/// The device is made from the kernels of the CPU backend, so ordinary memory stands for every other. That is said once, not by all four.
+#[test]
+fn sort_in_another_memory() {
+    let text = system("sort-split-tok");
+    let edits = [
+        ("bw=900\n", "bw=900\n  memory dram of chip  dram size=1GiB\n  memory l1 of chip  scratchpad size=1KiB  from dram bw=64\n"),
+        ("  chip:s1: sort x[", "  chip:cp1: copy x[tok/chip, hidden] → x.l1 : {tok:8/chip, hidden:6} f64 in l1  after(chip:ld1)\n  chip:s1: sort x.l1["),
+        ("y.s : {tok:8/chip, hidden:6} f64  after(chip:ld1)\n", "s.l1 : {tok:8/chip, hidden:6} f64 in l1  after(chip:cp1)\n  chip:cp2: copy s.l1[tok/chip, hidden] → y.s : {tok:8/chip, hidden:6} f64  after(chip:s1)\n"),
+        ("^  after(chip:s1)", "^  after(chip:cp2)"),
+    ];
+    let text = edits.iter().fold(text, |t, (old, new)| {
+        assert_eq!(t.matches(old).count(), 1, "{old}");
+        t.replace(old, new)
+    });
+    let x = coarse(&[8, 6], 5);
+    let said = run("other-memory", &text, &x, "y", &sorted(&x), false);
+    assert_eq!(said.matches("note: ordinary memory stands for l1: ").count(), 1, "{said}");
 }
 
 #[test]

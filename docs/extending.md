@@ -276,7 +276,7 @@ Such a device computes in the types of its memory, so its last digits differ fro
 
 Its second memory is one `Vec<f32>` of a fixed size. The program `f32-scratch` of the example is a device with one: `--device-program core=<file>`.
 
-A `Backend` without memory of its own can say yes to `imitates_memories`, as the CPU backend does: then every value is in the memory of the host, whatever its type says. The results are right, but its user should be told that the sizes and times are not.
+A `Backend` without memory of its own can say yes to `imitates_memories`, as the CPU backend and the table `moonlet_cpu::kernels` do (`Kernels::imitate_memories`): then every value is in the memory of the host, whatever its type says. The results are right, but its user should be told that the sizes and times are not.
 
 Not yet possible: communication without the host.
 

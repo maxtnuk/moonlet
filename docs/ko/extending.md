@@ -275,7 +275,7 @@ fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
 
 둘째 메모리는 크기가 정해진 `Vec<f32>` 하나다. 예제의 프로그램 `f32-scratch` 가 이것을 가진 장치다: `--device-program core=<파일>`.
 
-제 메모리가 없는 `Backend` 는 CPU backend 처럼 `imitates_memories` 에 그렇다고 답할 수 있다. 그러면 타입이 무엇이라 하든 모든 값이 호스트의 메모리에 있다. 결과는 맞지만, 크기와 시간은 실제가 아니라고 쓰는 사람에게 알려야 한다.
+제 메모리가 없는 `Backend` 는 CPU backend 와 표 `moonlet_cpu::kernels` 처럼 `imitates_memories` 에 그렇다고 답할 수 있다 (`Kernels::imitate_memories`). 그러면 타입이 무엇이라 하든 모든 값이 호스트의 메모리에 있다. 결과는 맞지만, 크기와 시간은 실제가 아니라고 쓰는 사람에게 알려야 한다.
 
 아직 안 되는 것: 호스트를 거치지 않는 통신.
 
