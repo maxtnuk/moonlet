@@ -7,7 +7,7 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), the memory of a device ([3.10](../SPEC.md#310-memory-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: [compute instructions](../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Mixture-of-experts routing is missing. New entries can be written into a KV cache (`update`), and the new caches are returned with the result. They leave and enter a program as files, or [stay on the devices](../crates/runtime/device/README.md#devices-that-stay) of a Rust program that runs it once for every token.
+- **The instruction set** covers what was needed for transformer inference: [compute instructions](../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. In a mixture of experts every expert can compute every token, and `topk` chooses what counts. To compute only the chosen experts takes an instruction of your own. New entries can be written into a KV cache (`update`), and the new caches are returned with the result. They leave and enter a program as files, or [stay on the devices](../crates/runtime/device/README.md#devices-that-stay) of a Rust program that runs it once for every token.
 - **No training.** There are no backward passes, gradients, losses or optimizers, in a model or in the IR.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
@@ -35,7 +35,7 @@ This is an early version. What does not work is listed here, by part.
 - **It knows few operations** ([list](../crates/compiler/follow/README.md)). If it meets another one, the answer is `unclear`.
 - **It refuses systems** with padding, with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce` and `all_gather`.
 - **It sees no wrong kernel,** because the log does not have the values that were computed.
-- **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. Backward passes, NCCL and real models have not been tried.
+- **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. Backward passes and NCCL have not been tried. One real model has: SmolLM2-135M on three processes of a CPU.
 
 ## Running
 
@@ -46,7 +46,7 @@ This is an early version. What does not work is listed here, by part.
   - There are kernels for all standard instructions, but not for all element types: `convert` goes only from `i32`, `bf16` and `f16` to `f32`, and from `f32` to `bf16` and `f16`. A program with an instruction without a kernel is refused before it starts.
   - The tests on GitHub have no GPU, so they do not check it.
 - **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
-- **Only small programs have been run**, such as products, attention, pipelines and a normalisation, on up to 18 devices. No large model has been run.
+- **Only small programs have been run**, such as products, attention, pipelines and a normalisation, on up to 18 devices, and one small model: SmolLM2-135M with its weights, 12 tokens on three devices. Its results differ from those of PyTorch by at most 1.3e-4, where the largest is 28. No large model has been run.
 - **Computed in `f64`, stored in the element type.** `bf16`, `f16`, `f32`, `f64`, `i32` and `i64` can be run and built: each result is rounded once to its [element type](../SPEC.md#38-element-types). So the last digits are not those of hardware that computes in `bf16` itself, and it is not faster. An input without an element type in the model is `f32`.
 - **The CPU backend is not optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.

@@ -7,7 +7,7 @@
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
 - **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), 반복 ([1.7](../../SPEC.md#17-loops-provisional)), 장치의 메모리 ([3.10](../../SPEC.md#310-memory-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. mixture-of-experts 의 갈래 고르기는 없다. KV 캐시에 새 칸을 쓰고 (`update`) 결과와 함께 돌려줄 수 있다. 캐시는 파일로 나가고 파일로 들어온다. 토큰마다 한 번씩 돌리는 Rust 프로그램에서는 [장치에 남겨 둘](../../crates/runtime/device/README.md#devices-that-stay) 수도 있다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. mixture-of-experts 는 모든 전문가가 모든 토큰을 계산하고 `topk` 로 쓸 것을 고르는 꼴로 적을 수 있다. 고른 전문가만 계산하려면 자기 명령을 더해야 한다. KV 캐시에 새 칸을 쓰고 (`update`) 결과와 함께 돌려줄 수 있다. 캐시는 파일로 나가고 파일로 들어온다. 토큰마다 한 번씩 돌리는 Rust 프로그램에서는 [장치에 남겨 둘](../../crates/runtime/device/README.md#devices-that-stay) 수도 있다.
 - **학습은 안 된다.** 모델에도 IR 에도 역전파, gradient, loss, optimizer 가 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
@@ -35,7 +35,7 @@
 - **아는 연산이 적다** ([목록, 영어](../../crates/compiler/follow/README.md)). 모르는 것을 만나면 답은 `unclear` 다.
 - **거절하는 시스템이 있다**: 덧댐, 나중에야 아는 크기, 여러 프로그램, `all_reduce`, `switch_reduce`, `all_gather` 가 아닌 통신이 있는 것.
 - **틀린 kernel 은 보지 못한다.** 계산한 값이 기록에 없기 때문이다.
-- **PyTorch 2.14 부터 2.16 까지만 된다.** 기록할 때 PyTorch 의 공개되지 않은 부분을 쓰기 때문이다. 역전파, NCCL, 실제 모델로는 해 보지 않았다.
+- **PyTorch 2.14 부터 2.16 까지만 된다.** 기록할 때 PyTorch 의 공개되지 않은 부분을 쓰기 때문이다. 역전파와 NCCL 로는 해 보지 않았다. 실제 모델은 하나로 해 봤다: SmolLM2-135M 을 CPU 의 프로세스 셋으로 돌렸다.
 
 ## 실행
 
@@ -46,7 +46,7 @@
   - 커널은 표준 명령 모두에 있지만 원소 타입 모두에 있지는 않다. `convert` 는 `i32`, `bf16`, `f16` 에서 `f32` 로, `f32` 에서 `bf16`, `f16` 으로만 된다. 커널이 없는 명령이 든 프로그램은 시작하기 전에 거절한다.
   - GitHub 의 시험에는 GPU 가 없어서 이것을 확인하지 못한다.
 - **돌릴 수 있는 것**: 계산 명령 모두 (범위 조건이 있는 `rename` 은 안 된다), 그리고 `all_reduce`, `all_gather`, `send`, `move`.
-- **작은 프로그램만 돌려 봤다.** 곱, attention, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. 큰 모델은 돌려 보지 않았다.
+- **작은 프로그램만 돌려 봤다.** 곱, attention, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. 작은 모델도 하나 돌렸다: SmolLM2-135M 의 진짜 가중치, 토큰 12 개, 장치 3 개. 결과는 PyTorch 와 많아야 1.3e-4 다르다 (가장 큰 값이 28). 큰 모델은 돌려 보지 않았다.
 - **계산은 `f64` 로 하고 원소 타입으로 담는다.** `bf16`, `f16`, `f32`, `f64`, `i32`, `i64` 를 돌리고 실행 파일로 만들 수 있다. 결과마다 그 [원소 타입](../../SPEC.md#38-element-types) 으로 한 번 반올림한다. 그래서 `bf16` 으로 직접 계산하는 하드웨어와는 끝자리가 다르고, 더 빠르지도 않다. 모델에 원소 타입을 적지 않은 입력은 `f32` 다.
 - **CPU backend 는 빠르게 만들지 않았다.** 계산은 단순한 반복문이고, 묶음 통신은 장치 하나를 거치며, 일을 겹쳐 하지 않는다. 장치 둘이 1024 × 1024 행렬을 곱하는 데 다섯 번씩 돌려 해석기 525–799 ms, 실행 파일 135–222 ms 였다. 프로세스 띄우기와 파일 읽기까지 넣고, 다른 일로 바쁜 컴퓨터에서 잰 어림이다.
 - **끝나지 않고 멈춰 있는 장치는 알아채지 못한다.** 나머지는 긴 계산을 기다리듯 그 장치를 기다린다.
