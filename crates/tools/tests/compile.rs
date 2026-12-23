@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use moonlet_runtime::{Compute, Tensor};
+use moonlet_runtime::{npy, Compute, Format, Tensor};
 use std::path::Path;
 use std::process::Command;
 use test_case::test_case;
@@ -96,6 +96,32 @@ fn links_without_a_switch(name: &str, topology: &str, lines: &str, has: &[&str])
 }
 
 /// The compiler divides `rmsnorm` into a sum of squares, reductions, and the rest.
+/// `slot` has numbers of the second axis of `c`, and `c` is read as a whole too. Both axes have 3 cells, so a table that is read in another
+/// order would only give other numbers.
+#[test_case("one", ALONE, ""; "one device")]
+#[test_case("table", NODES, "  chip: ctx\n"; "the table in parts")]
+#[test_case("rows", NODES, "  node,chip: b\n"; "the other axis in parts")]
+fn a_table_along_its_second_axis(name: &str, topology: &str, lines: &str) {
+    let dir = folder(&format!("compile-second-{name}"));
+    let file = |name: &str| dir.join(name);
+    std::fs::write(file("f.logical.moonlet"), "f(c : {b:3, ctx:3} f64, slot : {tok:2} i32, w : {tok, k:3} f64):\n  return c[ctx=slot] *[tok] w + rename(c, ctx -> k)\n").unwrap();
+    std::fs::write(file("t.topo.moonlet"), topology).unwrap();
+    std::fs::write(file("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+    std::fs::write(file("f.system.moonlet"), compile(&file("f.place.moonlet"))).unwrap();
+    std::fs::create_dir(file("in")).unwrap();
+    let write = |name: &str, shape: &[usize], cells: &[f64], format: Format| npy::write(&file("in").join(name), &Tensor::new(shape.to_vec(), cells.to_vec()), &format).unwrap();
+    write("c.npy", &[3, 3], &[0., 1., 2., 3., 4., 5., 6., 7., 8.], Format::f64());
+    write("slot.npy", &[2], &[2., 0.], Format::standard("i32"));
+    write("w.npy", &[2, 3], &[1., 0., 10., 0., 1., 0.], Format::f64());
+    for args in [["split", "f.system.moonlet", "-o", "parts"].as_slice(), &["run", "parts", "--inputs", "in", "--results", "out"]] {
+        let o = Command::new(MOONLET).current_dir(&dir).args(args).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
+    let made = npy::read(&file("out").join("f.npy"), &[3, 3], &Format::f64()).unwrap();
+    // of row b: c[b, 2], c[b, 0], 10 c[b, 2], and c[b, k] added to it
+    assert_eq!(made.data(), [2., 1., 22., 8., 7., 55., 14., 13., 88.]);
+}
+
 #[test]
 fn a_norm_over_a_split_axis() {
     let model = "f(x : {t:7, h:6}, w : {h}):\n  n = rmsnorm(x, over=h)\n  y = n * w\n  return y\n";

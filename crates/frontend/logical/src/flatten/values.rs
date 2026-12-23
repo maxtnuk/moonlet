@@ -369,10 +369,6 @@ impl<'a> Checker<'a> {
         if let Some(x) = rest.iter().find(|x| ids.axes.contains(x)) {
             return Err(self.fail(sc, e.pos, format!("the table {} and the numbers {} both have the axis {x}", shape(&t.axes), shape(&ids.axes))));
         }
-        if w.body.input_of.contains_key(&t.id) {
-            // readers of the flat text may take the first axis of a table to be the one that is looked up
-            w.body.values[t.id].axes.sort_by_key(|x| *x != a);
-        }
         self.positions(sc, e.pos, ids, &a)?;
         let elem = self.computed(sc, e.pos, &[t])?;
         let axes = ids.axes.iter().cloned().chain(rest).collect();

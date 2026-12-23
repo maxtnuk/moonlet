@@ -286,6 +286,13 @@ fn element_types(function: &str, want: &[&str]) {
     assert_eq!(read(&file.to_string()), file);
 }
 
+/// The cells of an input are given in the order of its axes, also if entries of a later axis are looked up.
+#[test]
+fn a_table_keeps_the_order_of_its_axes() {
+    let f = flat("f(c : {b:3, ctx:3}, i : {tok:2} i32):\n  return c[ctx=i]\n", false);
+    assert_eq!(f.to_string(), "f(c : {b:3, ctx:3} f32, i : {tok:2} i32):\n  f = c[ctx = i]\n  return f\n");
+}
+
 /// The compiler does not need it, but the line goes into the system as it is.
 #[test]
 fn operands_that_can_be_partial_sums() {
