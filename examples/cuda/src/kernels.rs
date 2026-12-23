@@ -53,6 +53,18 @@ pub struct Kernel {
     /// The operands whose place the result can take.
     #[serde(default)]
     pub over: Vec<usize>,
+    /// The operand whose cells the result has before the kernel starts. The kernel does not get it.
+    pub keeps: Option<usize>,
+    pub rows: Option<Rows>,
+}
+
+/// The cells of an operand are numbers of cells of the result along one axis, and the kernel writes there.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rows {
+    pub operand: usize,
+    /// The attribute that names the axis.
+    pub axis: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -205,6 +217,11 @@ impl Kernel {
             return Err(KernelError::Format { file, found: all.format });
         }
         all.kernels.iter().try_for_each(Kernel::check)?;
+        // the device does this before it chooses one of them
+        let other = |a: &Kernel| all.kernels.iter().any(|b| a.instruction == b.instruction && (a.keeps, &a.rows) != (b.keeps, &b.rows));
+        if let Some(k) = all.kernels.iter().find(|k| other(k)) {
+            return Err(k.error("another kernel for the same instruction has another `keeps` or `rows`"));
+        }
         Ok(all.kernels)
     }
 
@@ -244,6 +261,12 @@ impl Kernel {
         if self.grid.is_empty() || self.grid.len() > 3 || self.grid.iter().any(|g| g.by == 0) {
             return Err(self.error("`grid` needs one to three loops, each divided by 1 or more"));
         }
+        if self.keeps.iter().chain(self.rows.iter().map(|r| &r.operand)).any(|k| *k >= inputs) {
+            return Err(self.error("`keeps` or `rows` names an operand that there is not"));
+        }
+        if let Some(v) = self.args.iter().map(|a| &a.value).chain(self.needs.keys()).find(|v| matches!(v, Value::Cells(of) | Value::Step(of, _) if self.is_kept(*of))) {
+            return Err(self.error(format!("the result has the cells that it `keeps` already, so '{v:?}' says nothing")));
+        }
         // if there are too many cells for one start, the others are started from another first cell
         let moves = |key: &String| self.grid.iter().skip(1).any(|g| self.loops.get(&g.at) == Some(&Over::Attr(key.clone())));
         if self.args.iter().any(|a| matches!(&a.value, Value::First(key) if moves(key))) {
@@ -260,7 +283,7 @@ impl Kernel {
             }
             for of in (0..inputs).map(Of::X).chain([Of::Y]) {
                 // the others do not have the axes
-                let has = if let Over::In(these) = over { these.contains(&of) } else { true };
+                let has = !self.is_kept(of) && if let Over::In(these) = over { these.contains(&of) } else { true };
                 let step = Value::Step(of, *at);
                 if has && !said(&step) {
                     return Err(self.error(format!("neither `args` nor `needs` has 'step {of:?} {at:?}', so the kernel may expect something that is not said")));
@@ -288,6 +311,15 @@ impl Kernel {
             && self.types.len() == inputs.len() + 1
             && self.types.get("y").is_some_and(|t| t == y)
             && inputs.iter().enumerate().all(|(k, t)| self.types.get(&format!("x{k}")).is_some_and(|u| u == t))
+    }
+
+    fn is_kept(&self, of: Of) -> bool {
+        matches!(of, Of::X(k) if self.keeps == Some(k))
+    }
+
+    /// The operand itself, or the result if that has its cells.
+    fn place_of(&self, of: Of) -> Of {
+        if self.is_kept(of) { Of::Y } else { of }
     }
 
     /// The operands and the result.
@@ -340,12 +372,14 @@ impl Kernel {
 
     /// The loop whose cells have to follow each other in an operand, if there is one.
     pub fn inner(&self, of: Of) -> Option<At> {
+        let of = self.place_of(of);
         let one = |(v, n): (&Value, &i64)| if let Value::Step(o, at) = v { (*o == of && *n == 1).then_some(*at) } else { None };
         self.needs.iter().find_map(one)
     }
 
     /// At how many cells the lines of a copy of an operand have to start, so that all steps fit and zeros have room behind the lines.
     pub fn multiple(&self, of: Of) -> usize {
+        let of = self.place_of(of);
         let zeros = |at: At| self.zeros == Some(at) && self.inner(of) == Some(at);
         self.args.iter().filter(|a| matches!(a.value, Value::Step(o, _) if o == of) || matches!(a.value, Value::Size(at) if zeros(at))).map(|a| a.multiple).max().unwrap_or(1)
     }
@@ -399,6 +433,9 @@ mod tests {
     #[test_case(|k| k["args"][3]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop m, and does not start once for each of its cells"; "it would write behind the end")]
     #[test_case(|k| k["args"][5]["value"] = json!("null") => "the kernel 'p': it does not get the size of the loop k, and does not start once for each of its cells"; "a sum without an end")]
     #[test_case(|k| k["over"] = json!([2]) => "the kernel 'p': `over` names an operand that there is not"; "over nothing")]
+    #[test_case(|k| k["keeps"] = json!(2) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "keeps nothing")]
+    #[test_case(|k| k["rows"] = json!({ "operand": 5, "axis": "axis" }) => "the kernel 'p': `keeps` or `rows` names an operand that there is not"; "numbers in nothing")]
+    #[test_case(|k| k["keeps"] = json!(0) => "the kernel 'p': the result has the cells that it `keeps` already, so 'Cells(x0)' says nothing"; "a kept operand that is read")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][5]["value"]) = (json!("attr axis"), json!(0), json!("first y axis")) => "the kernel 'p': the type or `multiple` of 'size k' does not fit its value"; "a first cell with a multiple")]
     #[test_case(|k| (k["loops"]["n"], k["needs"]["step x0 n"], k["args"][6]["value"], k["args"][6]["multiple"]) = (json!("attr axis"), json!(0), json!("first y axis"), json!(1)) => "the kernel 'p': the loop of a `first` can only be the first of the `grid`"; "a first cell that would move")]
     #[test_case(|k| k["speed"] = json!(1) => "unknown field `speed`"; "an unknown word")]
@@ -447,6 +484,24 @@ mod tests {
         assert_eq!(k.with_zeros(Loops::default()).unwrap().of[&At('k')], Loop { size: 16, steps: vec![1, 1, 0] });
         assert_eq!((k.multiple(Of::X(0)), k.multiple(Of::Y)), (16, 1));
         assert!(kernel(|k| k["zeros"] = json!(null)).unwrap().with_zeros(Loops::default()).is_none());
+    }
+
+    /// `update`: the result has the cells of `x0` before the kernel starts, so what is said about `y` holds for both.
+    #[test]
+    fn an_operand_that_is_kept() {
+        let int = |value: &str| json!({ "name": value, "type": "i32", "value": value, "multiple": if value == "step y a" { 16 } else { 1 } });
+        let k: Kernel = serde_json::from_value(json!({
+            "name": "u", "file": "u.cubin", "entry": "u", "arch": 89, "instruction": "update", "types": { "x0": "f32", "x1": "i32", "x2": "f32", "y": "f32" },
+            "loops": { "a": "attr axis", "i": "in x1 x2", "n": "rest" },
+            "args": [int("size a"), int("size n"), int("first y axis"), int("step x1 i"), int("step x2 i"), int("step y a")],
+            "needs": { "step x1 a": 0, "step x2 a": 0, "step x1 n": 0, "step x2 n": 1, "step y n": 1 },
+            "grid": [{ "loop": "n", "by": 1024 }, { "loop": "i", "by": 1 }], "block": [128, 1, 1], "warps": 4, "keeps": 0
+        })).unwrap();
+        k.check().unwrap();
+        for of in [Of::X(0), Of::Y] {
+            assert_eq!((k.inner(of), k.multiple(of)), (Some(At('n')), 16));
+        }
+        assert_eq!((k.inner(Of::X(2)), k.multiple(Of::X(2)), k.inner(Of::X(1))), (Some(At('n')), 1, None));
     }
 
     #[test]

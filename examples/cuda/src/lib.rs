@@ -3,17 +3,18 @@
 //! Every value is in the memory of the GPU, in the format that its type says. The kernels are compiled files: `kernels/build.py` makes
 //! them once from Python (Gluon), and this program only starts them. `kernels/README.md` says how it knows what they expect.
 //!
-//! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order.
+//! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order. An instruction
+//! whose operand has numbers of rows, such as `update`, reads these first, because a wrong one has to be an error.
 
 pub mod driver;
 pub mod kernels;
 pub mod loops;
 
 use driver::{Arg, Block, DriverError, Gpu};
-use kernels::{Kernel, KernelError, Of, Type, Value};
+use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
+use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowsOnce, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +41,8 @@ pub enum CudaError {
     Large { kernel: String, what: String, value: usize },
     #[error("the {what} of '{instruction}' has no axis {axis}")]
     NoAxis { instruction: String, what: &'static str, axis: Name },
+    #[error("the size of the axis {0} is not known")]
+    NoSize(Name),
     #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
     NothingFits(String),
 }
@@ -112,6 +115,27 @@ fn first(c: &Compute, key: &str) -> Result<usize, Reason> {
 fn along(c: &Compute, axis: &Name) -> Result<usize, CudaError> {
     let none = || CudaError::NoAxis { instruction: c.op.to_string(), what: "result", axis: axis.clone() };
     c.out.axes.iter().position(|a| a.name == *axis).ok_or_else(none)
+}
+
+/// Whether all these numbers, the cells `ids` of an operand, are different rows of the result.
+fn check_rows(c: &Compute, rows: &Rows, ids: &Tensor) -> Result<(), Reason> {
+    let (axis, k) = (c.op.axis(&rows.axis)?, rows.operand);
+    let count = c.out.axes[along(c, axis)?].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
+    let (value, reads) = (c.inputs[k], c.reads(&c.op.operands()[k])?);
+    let starts: Vec<usize> = c.block(&value.ty)?.iter().zip(reads).map(|(held, read)| held.start + read.start).collect();
+    // along an axis that the result has too, other numbers are for other rows
+    let beside: Vec<usize> = (0..starts.len()).filter(|i| c.out.axes.iter().any(|a| a.name == value.ty.axes[*i].name)).collect();
+    let mut once = RowsOnce::default();
+    for (mut at, id) in ids.data().iter().enumerate() {
+        let mut cell = starts.clone();
+        for (i, size) in ids.shape().iter().enumerate().rev() {
+            cell[i] += at % size;
+            at /= size;
+        }
+        let place: Vec<usize> = beside.iter().map(|i| cell[*i]).collect();
+        once.row(*id, count, &place, || format!("the cell {cell:?} of {}", value.name))?;
+    }
+    Ok(())
 }
 
 /// The cells that an instruction reads and writes, as if every value was in a place of its own. For questions before the run.
@@ -293,6 +317,9 @@ impl Memory<'_> {
         for (n, g) in grid.iter_mut().zip(&kernel.grid) {
             *n = small(&g.at, size(g.at).div_ceil(g.by))? as u32;
         }
+        if grid.contains(&0) {
+            return Ok(());
+        }
         let loaded = self.cuda.loaded.borrow();
         let function = loaded.get(&k).ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
         // one start for every cell of the loops that the kernel does not have
@@ -330,6 +357,19 @@ impl Memory<'_> {
     fn compute(&mut self, c: &Compute, x: &[View], y: &View, lent: &mut Vec<Buffer>) -> Result<(), Reason> {
         let cuda = self.cuda;
         let fitting = cuda.fitting(c);
+        if let Some(rows) = fitting.iter().find_map(|k| cuda.kernels[*k].rows.as_ref()) {
+            let ids = self.read(&x[rows.operand])?;
+            check_rows(c, rows, &ids)?;
+        }
+        let mut x = x.to_vec();
+        if let Some(k) = fitting.iter().find_map(|k| cuda.kernels[*k].keeps) {
+            // there is nothing to copy if the result has the place of the operand
+            if x[k] != *y {
+                self.copy(&x[k].over(&y.axes)?, y)?;
+            }
+            x[k] = y.clone();
+        }
+        let x = &x[..];
         // the kernel for which the fewest cells have to be copied
         let mut best: Option<(usize, Shape, usize)> = None;
         for &k in &fitting {
@@ -376,7 +416,8 @@ impl Memory<'_> {
             // a copy can turn two loops into one, or one into two, so what fitted before is asked again
             let mut wrong = vec![];
             for of in kernel.all() {
-                let first = moved.is_empty() && all.is_some() && of != Of::Y;
+                let kept = matches!(of, Of::X(i) if kernel.keeps == Some(i));
+                let first = moved.is_empty() && all.is_some() && of != Of::Y && !kept;
                 if first || !self.fits(kernel, of, &near, &to, &loops)? {
                     wrong.push(of);
                 }
@@ -396,6 +437,10 @@ impl Memory<'_> {
                 lent.push(v.buffer);
                 moved.push(of);
                 let Of::X(i) = of else {
+                    if let Some(i) = kernel.keeps {
+                        self.copy(y, &v)?;
+                        near[i] = v.clone();
+                    }
                     to = v;
                     continue;
                 };
