@@ -103,6 +103,12 @@ pub trait Store {
         self.write(to, &x)
     }
 
+    /// Writes 0 into cells, which need not be neighbours. The executor does this with the padding of every result. Without an implementation the
+    /// zeros come from the host.
+    fn clear(&mut self, to: &View) -> Result<(), Reason> {
+        self.write(to, &Tensor::full(to.shape(), 0.0))
+    }
+
     /// Adds the cells of `from` to those of `to`, which has the same shape, and rounds every sum to the element type `format`. A loop adds the parts of
     /// a sum with this, one round after the other. Without an implementation they go through the host.
     fn add(&mut self, from: &View, to: &View, format: &Format) -> Result<(), Reason> {
@@ -218,6 +224,36 @@ impl View {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    /// A store that has only what every store needs.
+    struct Least(Vec<f64>);
+
+    impl Store for Least {
+        fn make(&mut self, _: &Room) -> Result<Buffer, Reason> {
+            unreachable!()
+        }
+        fn free(&mut self, _: Buffer) {}
+        fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
+            assert_eq!(x.shape(), to.shape());
+            to.places().into_iter().zip(x.data()).for_each(|(p, x)| self.0[p] = *x);
+            Ok(())
+        }
+        fn read(&mut self, _: &View) -> Result<Tensor, Reason> {
+            unreachable!()
+        }
+        fn run(&mut self, _: &Compute, _: &[View], _: &[View]) -> Result<(), Reason> {
+            unreachable!()
+        }
+    }
+
+    #[test_case(&[0..2, 2..3] => vec![1.0, 1.0, 0.0, 1.0, 1.0, 0.0]; "the last cell of every row")]
+    #[test_case(&[1..2, 0..3] => vec![1.0, 1.0, 1.0, 0.0, 0.0, 0.0]; "a row")]
+    #[test_case(&[0..2, 3..3] => vec![1.0; 6]; "nothing")]
+    fn cleared_without_an_implementation(block: &[Range<usize>]) -> Vec<f64> {
+        let mut s = Least(vec![1.0; 6]);
+        s.clear(&view(&[("a", 2), ("b", 3)]).part(block)).unwrap();
+        s.0
+    }
 
     fn view(axes: &[(&str, usize)]) -> View {
         View::whole(Buffer(0), axes.iter().map(|(n, size)| (Name::new(n).unwrap(), *size)))

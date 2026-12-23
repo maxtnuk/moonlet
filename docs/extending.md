@@ -271,13 +271,14 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 | `write`, `read` | copies from the host, and to it |
 | `run` | executes one instruction from places to places |
 | `copy` | copies within the device, also between its memories. Without it, copies go through the host |
+| `clear` | writes 0 into cells of a place. Without it, the zeros come from the host |
 | `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
 | `add` | adds one place to another and rounds, for the sums of a [loop](running.md#loops-over-pieces). Without it, they go through the host |
 | `over` | the operands whose place the result can take. Without it, every result gets a new place |
 
 The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
-- **padding**: the views have only the actual cells, and the executor writes the 0s;
+- **padding**: the views have only the actual cells, and the executor writes the 0s with `clear`;
 - **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
 - **communication**: values that go to another device are read, sent, and written there.
 

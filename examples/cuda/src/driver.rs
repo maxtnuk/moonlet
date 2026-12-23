@@ -89,6 +89,7 @@ functions! {
     to_host = "cuMemcpyDtoHAsync_v2"(*mut c_void, Pointer, usize, Handle);
     copy = "cuMemcpyDtoDAsync_v2"(Pointer, Pointer, usize, Handle);
     fill = "cuMemsetD8Async"(Pointer, c_uchar, usize, Handle);
+    fill_2d = "cuMemsetD2D8Async"(Pointer, usize, c_uchar, usize, usize, Handle);
     copy_2d = "cuMemcpy2DAsync_v2"(*const Copy2d, Handle);
     load = "cuModuleLoadData"(*mut Handle, *const c_void);
     unload = "cuModuleUnload"(Handle);
@@ -275,11 +276,24 @@ impl Gpu {
         done.and(waited).map(|()| bytes)
     }
 
-    /// Makes all bytes of a block 0.
-    pub fn clear(&self, to: &Block) -> Result<(), DriverError> {
+    /// Makes rows of `width` bytes 0; the next one starts `pitch` bytes further.
+    pub fn clear(&self, to: &Block, at: usize, pitch: usize, width: usize, rows: usize) -> Result<(), DriverError> {
+        if width == 0 || rows == 0 {
+            return Ok(());
+        }
+        let dst = to.bytes(at, (rows - 1) * pitch + width)?;
         self.bind()?;
-        // SAFETY: the block has so many bytes
-        self.check("cuMemsetD8Async", unsafe { (self.f.fill)(to.at, 0, to.size, self.stream) })
+        // as in `copy`
+        if pitch == width || rows == 1 || pitch > self.max_pitch || pitch < width {
+            let (width, rows) = if pitch == width { (width * rows, 1) } else { (width, rows) };
+            for k in 0..rows as u64 {
+                // SAFETY: the last row is inside of the block
+                self.check("cuMemsetD8Async", unsafe { (self.f.fill)(dst + k * pitch as u64, 0, width, self.stream) })?;
+            }
+            return Ok(());
+        }
+        // SAFETY: the last row is inside of the block
+        self.check("cuMemsetD2D8Async", unsafe { (self.f.fill_2d)(dst, pitch, 0, width, rows, self.stream) })
     }
 
     /// Copies rows of `width` bytes; the next one starts so many bytes further.

@@ -252,8 +252,7 @@ impl<'a> Stored<'a> {
         for (k, r) in c.actual(ty)?.into_iter().enumerate() {
             if r.end < y.axes[k].size {
                 block[k] = r.end..y.axes[k].size;
-                let padded = y.part(&block);
-                self.store.write(&padded, &Tensor::full(padded.shape(), 0.0))?;
+                self.store.clear(&y.part(&block))?;
             }
             // the padding of the axes before is done
             block[k] = r;
@@ -322,6 +321,8 @@ mod tests {
         able: bool,
         /// Whether reading is written down too.
         reads: bool,
+        /// Whether it has an own [`Store::clear`].
+        clears: bool,
     }
 
     struct Memory<'a>(&'a Diary, Vec<Vec<f64>>);
@@ -383,6 +384,35 @@ mod tests {
         }
     }
 
+    /// The same with [`Store::clear`].
+    struct Clearing<'a>(Memory<'a>);
+
+    impl Store for Clearing<'_> {
+        fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+            self.0.make(room)
+        }
+        fn free(&mut self, buffer: Buffer) {
+            self.0.free(buffer);
+        }
+        fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
+            self.0.write(to, x)
+        }
+        fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+            self.0.read(from)
+        }
+        fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
+            self.0.copy(from, to)
+        }
+        fn run(&mut self, c: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason> {
+            self.0.run(c, inputs, outputs)
+        }
+        fn clear(&mut self, to: &View) -> Result<(), Reason> {
+            self.0.log(format!("clear {}", names([to])));
+            self.0.set(to, &vec![0.0; to.cells()]);
+            Ok(())
+        }
+    }
+
     impl Device for Diary {
         fn name(&self) -> &str {
             "diary"
@@ -391,7 +421,8 @@ mod tests {
             if self.able { Ok(()) } else { Err("nothing is supported".into()) }
         }
         fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
-            Ok(Box::new(Memory(self, vec![])))
+            let memory = Memory(self, vec![]);
+            Ok(if self.clears { Box::new(Clearing(memory)) } else { Box::new(memory) })
         }
         fn memories(&self) -> &[Name] {
             &self.memories
@@ -461,10 +492,11 @@ mod tests {
 
     const PADDED: &str = "  chip:ld1: load x ← ext → x : {b:2, a:3} f64 ^\n  chip:pd1: pad x axis=a 3→4 → y : {b:2, a:3▹4} f64 ^  after(chip:ld1)";
 
-    #[test]
-    fn padding_is_written_after_the_cells() {
-        let (log, y) = run(&Diary::default(), PADDED);
-        assert_eq!((log.as_str(), y), ("make #1, copy #0 → #1, write #1, free #0", vec![1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]));
+    #[test_case(false, "make #1, copy #0 → #1, write #1, free #0"; "from the host")]
+    #[test_case(true, "make #1, copy #0 → #1, clear #1, free #0"; "by the device, if it can")]
+    fn padding_is_written_after_the_cells(clears: bool, want: &str) {
+        let (log, y) = run(&Diary { clears, ..Diary::default() }, PADDED);
+        assert_eq!((log.as_str(), y), (want, vec![1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]));
     }
 
     #[test_case(false => "make #2, make #3, copy #1 → #3, make #4, run #3 → #4, copy #4 → #2, free #3, free #4, write #2, free #1"; "through copies")]
