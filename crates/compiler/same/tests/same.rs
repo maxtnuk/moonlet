@@ -99,6 +99,21 @@ fn a_result_in_pieces() {
     assert!(d.at.is_none() && d.problem.message.ends_with("{tok:8, o:4/chip} f32, which is not whole"), "{}", d.problem.message);
 }
 
+/// Two values of the same type, of which one is written into the table.
+#[test_case("v", None; "that of the model")]
+#[test_case("w", Some("it reads w here and v in the model"); "another one")]
+fn rows_that_are_written(value: &str, why: Option<&str>) {
+    let model = "f(c : {t:8, h:4}, i : {k:2} i32, v : {k, h}, w : {k, h}):\n  y = c[t=i <- v]\n  return y *[h] rename(w, k -> n)\n";
+    let lines = format!("program\n  chip:ld1: load c ← ext → c : {{t:8, h:4/chip}} f32\n  chip:ld2: load i ← ext → i : {{k:2}} i32 ^\n  chip:ld3: load v ← ext → v : {{k:2, h:4/chip}} f32\n  chip:ld4: load w ← ext → w : {{k:2, h:4/chip}} f32
+  chip:e1: update c[t, h/chip], i[k], {value}[k, h/chip] axis=t → a : {{t:8, h:4/chip}} f32  after(chip:ld1, chip:ld2, chip:ld{})\n  chip:e2: rename w[k, h/chip] k→n → n : {{n:2, h:4/chip}} f32  after(chip:ld4)
+  chip:m1: matmul a[t, h/chip], n[n, h/chip] contract=h → b : {{t:8, n:2}} f32 +chip  after(chip:e1, chip:e2)\n  nvswitch:ar1: all_reduce b group=chip op=sum order=[0 1] → y : {{t:8, n:2}} f32 ^  after(chip:m1)\n", if value == "v" { 3 } else { 4 });
+    match (answer(&flat(model), "f", &over_o(&lines)).unwrap(), why) {
+        (Answer::Same(all), None) => assert!(all.is_empty()),
+        (Answer::Different(d), Some(why)) => assert!(d.at.unwrap().to_string() == "chip:e1" && d.problem.message.contains(why), "{}", d.problem.message),
+        (other, _) => panic!("{other:?}"),
+    }
+}
+
 /// Several computations in one: its definition does not say what it computes, so the answer is not "different".
 #[test]
 fn an_instruction_that_the_model_does_not_have() {

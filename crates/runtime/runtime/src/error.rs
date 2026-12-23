@@ -160,6 +160,9 @@ pub enum RowError {
     NotInteger { cell: String, number: f64 },
     #[error("{cell} is {number}, which is not a row of the table, which has {rows} of them, counted from 0")]
     Outside { cell: String, number: f64, rows: usize },
+    /// Which of the two would stay is not said, so it is an error.
+    #[error("{cell} is {row}, as is one before it, but each row can be written only once")]
+    Twice { cell: String, row: usize },
 }
 
 /// Why an [`OpTable`](crate::OpTable) has no entry for an instruction, or cannot take another one.

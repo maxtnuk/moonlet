@@ -38,6 +38,7 @@ const LINES: &[(&str, &[&str])] = &[
     ("chip:i: unflatten x[a/chip] a→b:2,c:2 → z : {b:2/chip, c:2} f64", &["{a:4/chip} f64"]),
     ("chip:i: flatten x[b/chip, c] b,c→a → z : {a:4/chip} f64", &["{b:2/chip, c:2} f64"]),
     ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} f64 ^", &["{a:4, b:4} f64 ^", "{c:2} i32 ^"]),
+    ("chip:i: update x[a, b/chip], y[c], w[c, b/chip] axis=a → z : {a:4, b:4/chip} f64", &["{a:4, b:4/chip} f64", "{c:2} i32 ^", "{c:2, b:4/chip} f64"]),
     ("chip:i: pad x axis=a 4→6 → z : {a:4▹6} f64 ^", &["{a:4} f64 ^"]),
     ("chip:i: trim x axis=a → z : {a:4} f64 ^", &["{a:4▹6} f64 ^"]),
 ];
@@ -129,6 +130,7 @@ const NUMBERS: &[(&str, bool, Option<usize>)] = &[
     ("switch_reduce", false, None),
     ("trim", true, Some(0)),
     ("unflatten", true, Some(0)),
+    ("update", true, None),
 ];
 
 #[test]

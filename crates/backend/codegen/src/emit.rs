@@ -240,6 +240,7 @@ impl<'a> Emit<'a> {
             .chain(has("id: &id(").then_some("id"))
             .chain(has(".set(round(").then_some("round"))
             .chain(has("= row(").then_some("row"))
+            .chain(has("RowsOnce::").then_some("RowsOnce"))
             .collect();
         let (main, table) = if self.bounded.is_empty() { ("main(&PROGRAM, lines)", String::new()) } else { ("main_sized(&PROGRAM, &SIZES, lines)", format!("\n{}", self.bounded.table())) };
         Ok(format!(

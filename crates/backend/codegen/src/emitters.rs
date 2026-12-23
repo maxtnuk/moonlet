@@ -4,7 +4,7 @@ use crate::emit::Emit;
 use crate::Error;
 use moonlet::ops::{self, Def};
 use moonlet::{DType, Op, Type};
-use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two};
+use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two, written};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
 use moonlet_split::Step;
@@ -90,6 +90,7 @@ impl Emitters {
         add(&mut computed, "rmsnorm", Writer::Own(|c| over(c).map(drop), |e, s| e.rmsnorm(s)));
         add(&mut computed, "rotate_half", Writer::Own(|c| halves(c).map(drop), |e, s| e.rotate_half(s)));
         add(&mut computed, "lookup", Writer::Own(|c| rows(c).map(drop), |e, s| e.lookup(s)));
+        add(&mut computed, "update", Writer::Own(|c| written(c).map(drop), |e, s| e.update(s)));
         add(&mut computed, "pad", Writer::Own(|_| Ok(()), |e, s| e.pad(s)));
         add(&mut computed, "trim", Writer::Own(|_| Ok(()), |e, s| e.trim(s)));
         add(&mut collective, "all_reduce", Writer::Own(|_| Ok(()), |e, s| e.all_reduce(s)));

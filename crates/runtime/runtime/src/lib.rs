@@ -53,7 +53,7 @@ pub use exchange::{standard_exchange, Exchange, Meeting};
 pub use execute::{check_inputs, input, input_name, last_uses, last_uses_inside, loads, moved, prepare, unsupported, Ready};
 pub use kernels::{Kernel, Kernels, OpTable};
 pub use moves::{pad_cells, trim_cells};
-pub use place::{block, row, whole_shape, Block};
+pub use place::{block, row, whole_shape, Block, RowsOnce};
 pub use record::{Record, Replay};
 pub use result::assemble;
 pub use rules::{check_rules, random, Outcome, Tried};

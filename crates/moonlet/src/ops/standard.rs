@@ -7,7 +7,7 @@ use crate::types::{Axis, Size, Type};
 use crate::dtype::{DTypes, Precision};
 use crate::parse::Signs;
 use crate::rule::Rule;
-use crate::verify::{Expected, State, Stored, Transfer};
+use crate::verify::{join, Expected, State, Stored, Transfer};
 
 /// Those that the axis rules describe, one `op` line each. SPEC 3.3 shows the same lines.
 const BY_AXIS_RULES: &str = include_str!("standard.ops");
@@ -35,7 +35,7 @@ fn for_tools(name: &str) -> ForTools {
         "sumsq" => computed(Muls::PerCellRead),
         "add" | "sub" | "offset" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
-        "rotate_half" | "lookup" => ForTools { exact: true, ..computed(Muls::None) },
+        "rotate_half" | "lookup" | "update" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
         "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
         _ => ForTools::default(),
@@ -54,7 +54,7 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 }
 
 pub(super) fn all() -> Vec<OpDef> {
-    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UF1, UF2};
+    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UD1, UD2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
@@ -64,7 +64,8 @@ pub(super) fn all() -> Vec<OpDef> {
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
-        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::Before(1)),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::AllBut(1)),
+        elems(def("update table{*, axis}, ids{*}, value{*} → {*, axis} keep axis", (UD1, UD2)).with_code(update), Elems::AllBut(1)),
         elems(bare(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim), Elems::Kept),
     ];
@@ -111,10 +112,7 @@ fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
 
 fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
-    let numbers = &made[1].elem;
-    if numbers.dtype.precision() != Precision::Whole {
-        t.bad(Rule::LK3, format!("ids are row numbers, so their element type must be one of whole numbers, such as i32, but {} is {numbers}", c.operands[1].value));
-    }
+    whole_numbers(c, made, t, Rule::LK3);
     let (table, ids) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut table, ids) = (table?, ids?);
     let Some(i) = table.axes.iter().position(|a| a.name == *axis) else {
@@ -131,6 +129,45 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let partial = table.axes.remove(i).split;
     t.same_axes(&table, &ids, Rule::LK1);
     Some(Expected::Exact(State { axes: append(ids.axes, table.axes), elem: Stored::Any, partial, owner }))
+}
+
+/// The second operand holds numbers of rows.
+fn whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer, rule: Rule) {
+    let numbers = &made[1].elem;
+    if numbers.dtype.precision() != Precision::Whole {
+        t.bad(rule, format!("ids are row numbers, so their element type must be one of whole numbers, such as i32, but {} is {numbers}", c.operands[1].value));
+    }
+}
+
+/// Every device writes the rows that it holds, so it has to know all numbers and all that is written there.
+fn update(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    let axis = c.axis("axis").ok()?;
+    whole_numbers(c, made, t, Rule::UD3);
+    let [table, ids, value] = [0, 1, 2].map(|k| t.whole(&c.operands[k], made[k]));
+    let (mut table, ids, value) = (table?, ids?, value?);
+    if table.axis(axis).is_none() {
+        t.bad(Rule::UD1, format!("axis={axis} must be an axis of the table: {table}"));
+        return None;
+    }
+    if let Some((what, s)) = [("ids", &ids), ("value", &value)].into_iter().find(|(_, s)| s.axis(axis).is_some()) {
+        t.bad(Rule::UD1, format!("the {what} must not have the axis that is written along, {axis}, because its name would mean two axes: {s}; rename it there before"));
+        return None;
+    }
+    let want = append(ids.axes.clone(), table.axes.iter().filter(|a| a.name != *axis).cloned().collect());
+    if want.len() != value.axes.len() || want.iter().any(|a| value.axis(&a.name).is_none()) {
+        let names = join(want.iter().map(|a| &a.name));
+        t.bad(Rule::UD1, format!("the value to write must have the axes of the ids and those of the table without {axis}, [{names}]: {value}"));
+        return None;
+    }
+    for (a, b) in [(&table, &ids), (&table, &value), (&ids, &value)] {
+        t.match_axes(a, b, Rule::UD1);
+    }
+    if let Some(a) = ids.axes.iter().find(|a| table.axis(&a.name).is_none() && !a.split.is_empty()) {
+        t.bad(Rule::UD1, format!("{a} must not be split: a device would not know what the others write into the rows that it holds"));
+    }
+    table.owner = t.owners(&table, &ids);
+    table.owner = t.owners(&table, &value);
+    Some(Expected::Exact(table))
 }
 
 fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
@@ -196,8 +233,29 @@ mod tests {
     #[test_case("v, b/chip", "{v:8, b:4} f64", "b/chip", "{b:4/chip} i32" => ""; "the table is cut on this line")]
     #[test_case("v/chip, b", "{v:8/chip, b:4} f64", "v, b", "{v:2, b:4} i32" => "LK1 the ids must not have the axis that is looked up, v, because its name would mean two axes: {v:2, b:4} i32; rename it in the ids before"; "the axis that is looked up")]
     fn axes_of_lookup(table: &str, types: &str, ids: &str, numbers: &str) -> String {
-        let op: Op = format!("lookup T[{table}], i[{ids}] axis=v").parse().unwrap();
-        let broken = crate::verify::transfer(&op, &[&types.parse().unwrap(), &numbers.parse().unwrap()]).broken;
-        broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
+        says(&format!("lookup T[{table}], i[{ids}] axis=v"), &[types, numbers])
+    }
+
+    /// The result, or what is wrong.
+    fn says(op: &str, types: &[&str]) -> String {
+        let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
+        let t = crate::verify::transfer(&op.parse().unwrap(), &types.iter().collect::<Vec<_>>());
+        t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
+    }
+
+    /// Entries of `c` over `v` are written. The other axes of the table can be split as they like, if the value is split like them.
+    #[test_case(["v, h/chip", "t", "t, h/chip"], ["{v:8, h:4/chip} f64", "{t:2} i32", "{t:2, h:4/chip} f64"] => ""; "another axis is split")]
+    #[test_case(["v/chip, h", "t", "h, t"], ["{v:8/chip, h:4} f64", "{t:2} i32", "{h:4, t:2} f64"] => ""; "the axis that is written along is split")]
+    #[test_case(["v, b/chip", "t, b/chip", "t, b/chip"], ["{v:8, b:4/chip} f64", "{t:2, b:4/chip} i32", "{t:2, b:4/chip} f64"] => ""; "numbers for every b")]
+    #[test_case(["v, h/chip", "t", "t, h"], ["{v:8, h:4/chip} f64", "{t:2} i32", "{t:2, h:4} f64"] => "UD1 axis h must have the same size and split in both inputs, found h:4/chip and h:4"; "the value is not split like the table")]
+    #[test_case(["v, h", "t/chip", "t/chip, h"], ["{v:8, h:4} f64", "{t:2/chip} i32", "{t:2/chip, h:4} f64"] => "UD1 t:2/chip must not be split: a device would not know what the others write into the rows that it holds"; "the numbers are split")]
+    #[test_case(["v, h", "t", "t"], ["{v:8, h:4} f64", "{t:2} i32", "{t:2} f64"] => "UD1 the value to write must have the axes of the ids and those of the table without v, [t · h]: {t:2} f64"; "an axis is missing")]
+    #[test_case(["v, h", "t", "t, h, k"], ["{v:8, h:4} f64", "{t:2} i32", "{t:2, h:4, k:3} f64"] => "UD1 the value to write must have the axes of the ids and those of the table without v, [t · h]: {t:2, h:4, k:3} f64"; "one too many")]
+    #[test_case(["u, h", "t", "t, h"], ["{u:8, h:4} f64", "{t:2} i32", "{t:2, h:4} f64"] => "UD1 axis=v must be an axis of the table: {u:8, h:4} f64"; "no such axis")]
+    #[test_case(["v, h", "v", "v, h"], ["{v:8, h:4} f64", "{v:2} i32", "{v:2, h:4} f64"] => "UD1 the ids must not have the axis that is written along, v, because its name would mean two axes: {v:2} i32; rename it there before"; "the axis is in the ids")]
+    #[test_case(["v, h", "t", "t, h"], ["{v:8, h:4} f64", "{t:2} f64", "{t:2, h:4} f64"] => "UD3 ids are row numbers, so their element type must be one of whole numbers, such as i32, but i is f64"; "numbers that are not whole")]
+    #[test_case(["v, h", "t", "t, h"], ["{v:8, h:4} f64 +chip", "{t:2} i32", "{t:2, h:4} f64"] => "O3 T is a partial sum and must be reduced before it is read: {v:8, h:4} f64 +chip"; "a partial sum")]
+    fn axes_of_update(read: [&str; 3], types: [&str; 3]) -> String {
+        says(&format!("update T[{}], i[{}], x[{}] axis=v", read[0], read[1], read[2]), &types)
     }
 }

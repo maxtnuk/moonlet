@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -178,6 +178,24 @@ impl Store for Memory<'_> {
                 let all = self.1[x[0].buffer.0 as usize].as_ref().unwrap();
                 table.iter().zip(ids).map(|(p, id)| (id as usize).checked_sub(first).filter(|r| *r < row.size).map_or(0.0, |r| all[p + r * row.step])).collect()
             }
+            "update" => {
+                let axis = c.op.axis("axis")?;
+                let mut made = over(0, &y.axes)?;
+                let at = y.axes.iter().position(|a| a.name == *axis).unwrap();
+                let (first, held) = (c.block(c.out)?[at].start, y.axes[at].size);
+                // for each number, the cells that take its place, in the order of those of a row
+                let rest = || y.axes.iter().filter(|a| a.name != *axis).cloned();
+                let new = over(2, &x[1].axes.iter().cloned().chain(rest()).collect::<Vec<_>>())?;
+                let row_first: Vec<Along> = [y.axes[at].clone()].into_iter().chain(rest()).collect();
+                let places = View::whole(Buffer(0), y.axes.iter().map(|a| (a.name.clone(), a.size))).over(&row_first)?.places();
+                let n = places.len() / held;
+                for (id, cells) in self.cells(&x[1]).into_iter().zip(new.chunks(n)) {
+                    if let Some(r) = (id as usize).checked_sub(first).filter(|r| *r < held) {
+                        places[r * n..].iter().zip(cells).for_each(|(p, x)| made[*p] = *x);
+                    }
+                }
+                made
+            }
             other => unreachable!("{other}"),
         };
         let made = Format::new(c.out, standard_codec(&*c.out.elem.dtype)?).round(Tensor::new(y.shape(), made))?;
@@ -311,6 +329,34 @@ f(x : {t, h}, y : {t, h}, w : {h, o:3}):
 fn compiled(model: &str, chips: usize, axis: &str) {
     let dir = folder(&this_test());
     same_on_both(&dir, &compile(&dir, model, chips, axis), 5);
+}
+
+/// Two rows are written, and a table in pieces of the axis of the rows, or of the other one.
+const WRITTEN: &str = "f(c : {ctx:7, h:4}, i : {n:1} i32, k : {n, h}, j : {m:1} i32, l : {m, h}):
+  return silu(silu(c[ctx=i <- k])[ctx=j <- l])
+";
+
+#[test_case("ctx"; "over the rows")]
+#[test_case("h"; "over the other axis")]
+fn rows_that_are_written(axis: &str) {
+    let dir = folder(&this_test());
+    let text = compile(&dir, WRITTEN, 2, axis);
+    assert_eq!(text.matches(": update ").count(), 2, "{text}");
+    same_on_both(&dir, &text, 5);
+}
+
+/// If nobody reads the old table later, the new one takes its place, and only the rows have to be written.
+#[test_case("y", "", 3; "nobody reads the old one")]
+#[test_case("z", "  chip:e2: add y[t, h], x[t, h] → z : {t:3, h:4} f32 ^  after(chip:e1, chip:ld1)\n", 4; "the old one is read later")]
+fn the_place_of_a_table(returned: &str, more: &str, places: usize) {
+    let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load x ← ext → x : {{t:3, h:4}} f32 ^
+  chip:ld2: load i ← ext → i : {{n:1}} i32 ^
+  chip:ld3: load k ← ext → k : {{n:1, h:4}} f32 ^
+  chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : {{t:3, h:4}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)\n{more}  return {returned}\n");
+    let device = Strict::new(false);
+    same(&folder(&this_test()), &text, &device, 5).unwrap_or_else(|e| panic!("{text}\n{e}"));
+    assert_eq!(device.made.load(Ordering::Relaxed), places, "{text}");
 }
 
 /// The size is found when the run starts: 1 entry, which leaves most chips with nothing but padding, some that do not divide, and some that do.

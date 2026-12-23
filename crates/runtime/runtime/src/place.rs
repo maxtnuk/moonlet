@@ -3,6 +3,7 @@
 use crate::{PlaceError, RowError};
 use moonlet::{Digit, Size, Type};
 use moonlet_split::Machine;
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// The size of the whole value along every axis, padding included.
@@ -20,6 +21,26 @@ pub fn row(id: f64, rows: usize, cell: impl FnOnce() -> String) -> Result<usize,
         return Err(RowError::Outside { cell: cell(), number: id, rows });
     }
     Ok(id as usize)
+}
+
+/// The rows of a table that `update` has written, so that it writes none twice.
+///
+/// ```
+/// let mut written = moonlet_runtime::RowsOnce::default();
+/// assert_eq!(written.row(2.0, 4, &[], || "the cell [0] of ids".to_string()), Ok(2));
+/// let e = written.row(2.0, 4, &[], || "the cell [1] of ids".to_string()).unwrap_err();
+/// assert_eq!(e.to_string(), "the cell [1] of ids is 2, as is one before it, but each row can be written only once");
+/// ```
+#[derive(Debug, Default)]
+pub struct RowsOnce(HashSet<(Vec<usize>, usize)>);
+
+impl RowsOnce {
+    /// Like [`row`], and an error if it was asked for that row before. `beside` is the place along the axes that the numbers and the table
+    /// both have: other numbers there are for other rows.
+    pub fn row(&mut self, id: f64, rows: usize, beside: &[usize], cell: impl Fn() -> String) -> Result<usize, RowError> {
+        let row = row(id, rows, &cell)?;
+        if self.0.insert((beside.to_vec(), row)) { Ok(row) } else { Err(RowError::Twice { cell: cell(), row }) }
+    }
 }
 
 /// Cells of a value, as one range per axis.

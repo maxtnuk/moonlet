@@ -12,7 +12,7 @@ fn unreadable(line: &str, why: &str) {
     assert!(e.reason.to_string().contains(why), "\n  reason: {}\n  expected: {why}", e.reason);
 }
 
-#[test_case("u1: update Kc[slot] → Kc2 : {tok:8} f64 ^", "unknown instruction 'update'"; "update")]
+#[test_case("w1: write Kc[slot] → Kc2 : {tok:8} f64 ^", "unknown instruction 'write'"; "write")]
 #[test_case("rv1: recv x group=node from=0 to=1 → y : {tok:8} f64 ^", "unknown instruction 'recv'"; "recv is not written by hand")]
 #[test_case("e3: perm q[tok, hd] axis=hd → r : {tok:4, hd:4} f64 ^", "unknown instruction 'perm'"; "perm")]
 fn unknown_instructions(line: &str, why: &str) {

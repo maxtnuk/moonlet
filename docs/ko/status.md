@@ -7,7 +7,7 @@
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
 - **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), 반복 ([1.7](../../SPEC.md#17-loops-provisional)), 장치의 메모리 ([3.10](../../SPEC.md#310-memory-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. KV 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: [계산 명령](../../SPEC.md#33-compute-instructions-input-state--output-state), [통신 명령](../../SPEC.md#34-communication-instructions), 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다. KV 캐시에 새 칸을 쓸 수는 있다 (`update`). 하지만 프로그램 하나는 값 하나만 돌려주므로, 결과와 새 캐시마다 프로그램이 하나씩 든다.
 - **학습은 안 된다.** 모델에도 IR 에도 역전파, gradient, loss, optimizer 가 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
@@ -43,7 +43,7 @@
 - **GPU 는 예만 있다.** [`examples/cuda`](../../examples/cuda/src/lib.rs) 는 NVIDIA GPU 에서 계산하는, `moonlet run` 용 장치 프로그램이다.
   - GPU 하나, 첫째 것만 쓴다. GPU 하나에 장치 여럿, 또는 GPU 여러 개로는 해 보지 않았다.
   - [미리 컴파일한 커널 (영어)](../../examples/cuda/kernels/README.md) 을 쓰고, 그 커널은 GPU 한 세대에만 맞는다. 저장소에는 없고 스크립트로 만든다.
-  - 커널이 있는 명령은 `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm`, `rotate_half` 다. `convert`, `lookup`, `sumsq`, `rmsnorm_apply` 는 없다. 커널이 없는 명령이 든 프로그램은 시작하기 전에 거절한다.
+  - 커널이 있는 명령은 `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm`, `rotate_half` 다. `convert`, `lookup`, `update`, `sumsq`, `rmsnorm_apply` 는 없다. 커널이 없는 명령이 든 프로그램은 시작하기 전에 거절한다.
   - GitHub 의 시험에는 GPU 가 없어서 이것을 확인하지 못한다.
 - **돌릴 수 있는 것**: 계산 명령 모두 (범위 조건이 있는 `rename` 은 안 된다), 그리고 `all_reduce`, `all_gather`, `send`, `move`.
 - **작은 프로그램만 돌려 봤다.** 곱, attention, pipeline, 정규화 같은 것을 장치 18 개까지 썼다. 큰 모델은 돌려 보지 않았다.

@@ -45,13 +45,6 @@ f(x : {t:8, h:4}):
   return x * rename(rename(x, t -> u where u <= t), u -> t)
 #                   ^ not supported yet: f: a rename with a condition. The IR has no rule for what a device needs of it, in 'u = rename x {t → u:t ≤ t}'
 
---- a table that is written
-  chip: h
-
-f(x : {t:8, h:4}, ids : {k:2} i32, v : {k, h}):
-  return x[t=ids <- v]
-#         ^ not supported yet: f: writing entries of a table. The IR has no instruction for it, in 'f = x[t = ids ← v]'
-
 --- several values are returned
   chip: h
 

@@ -7,7 +7,7 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), the memory of a device ([3.10](../SPEC.md#310-memory-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: [compute instructions](../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Updates of a KV cache, several return values and mixture-of-experts routing are missing.
+- **The instruction set** covers what was needed for transformer inference: [compute instructions](../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Several return values and mixture-of-experts routing are missing. New entries can be written into a KV cache (`update`), but a program returns one value, so its result and the new caches need one program each.
 - **No training.** There are no backward passes, gradients, losses or optimizers, in a model or in the IR.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
@@ -43,7 +43,7 @@ This is an early version. What does not work is listed here, by part.
 - **A GPU only as an example.** [`examples/cuda`](../examples/cuda/src/lib.rs) is a device program for `moonlet run` that computes on an NVIDIA GPU.
   - It uses one GPU, the first. Several devices on a GPU, or several GPUs, have not been tried.
   - It starts [kernels that were compiled before](../examples/cuda/kernels/README.md), for one generation of GPUs. They are not in the repository; a script makes them.
-  - There are kernels for `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm` and `rotate_half`, but not for `convert`, `lookup`, `sumsq` and `rmsnorm_apply`. A program with an instruction without a kernel is refused before it starts.
+  - There are kernels for `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm` and `rotate_half`, but not for `convert`, `lookup`, `update`, `sumsq` and `rmsnorm_apply`. A program with an instruction without a kernel is refused before it starts.
   - The tests on GitHub have no GPU, so they do not check it.
 - **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
 - **Only small programs have been run**, such as products, attention, pipelines and a normalisation, on up to 18 devices. No large model has been run.

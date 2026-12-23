@@ -7,14 +7,15 @@ use crate::verify::{overlap, Expected, State, Stored, Transfer};
 
 /// The element type of the results.
 pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
-    let computes = match which {
+    let numbers = match which {
         Elems::Written => return Stored::Any,
         Elems::Kept => return Stored::As(made[0].elem.clone()),
         Elems::Regrouped => return super::regroup::elem(op, made[0], t),
-        Elems::Computed => made.len(),
-        Elems::Before(k) => k,
+        Elems::Computed => None,
+        Elems::AllBut(k) => Some(k),
     };
-    let mut adds = op.operands().iter().zip(made).take(computes).filter(|(_, m)| m.elem.dtype.adds());
+    let computes = op.operands().iter().zip(made).enumerate().filter(|(k, _)| Some(*k) != numbers).map(|(_, x)| x);
+    let mut adds = computes.filter(|(_, m)| m.elem.dtype.adds());
     let Some((x, first)) = adds.next() else { return Stored::Adds };
     if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {
         t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", x.value, first.elem, y.value, other.elem));

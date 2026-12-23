@@ -247,6 +247,51 @@ fn a_table_that_is_split() {
     assert!(look(&[2.0, 1.0, 0.0, 3.0]).unwrap_err().contains("the cell [3] of ids is 3, which is not a row of the table, which has 3 of them"));
 }
 
+fn write(slots: &[f64]) -> Result<Vec<f64>, String> {
+    let table = ("table", "{h:2, row:4} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0][..]);
+    let new = ("new", "{t:2, h:2} f64", &[10.0, 20.0, 30.0, 40.0][..]);
+    alone("update table[h, row], slots[t], new[t, h] axis=row", &[table, ("slots", "{t:2} i32", slots), new], "{h:2, row:4} f64")
+}
+
+/// The rows take new values, which are not added to the old ones, and all others stay.
+#[test]
+fn update() {
+    assert_eq!(write(&[3.0, 1.0]).unwrap(), [1.0, 30.0, 3.0, 10.0, 5.0, 40.0, 7.0, 20.0]);
+}
+
+#[test_case([0.0, 4.0], "the cell [1] of slots is 4, which is not a row of the table, which has 4 of them, counted from 0"; "after the last row")]
+#[test_case([2.0, 2.0], "the cell [1] of slots is 2, as is one before it, but each row can be written only once"; "a row twice")]
+fn rows_that_cannot_be_written(slots: [f64; 2], why: &str) {
+    assert_eq!(write(&slots).unwrap_err(), why);
+}
+
+/// For every b other rows: the same number is there twice, but not for one b.
+#[test]
+fn update_for_every_entry_of_an_axis() {
+    let table = ("table", "{b:2, row:3} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0][..]);
+    let write = |slots: &[f64]| alone("update table[b, row], slots[b, t], new[b, t] axis=row", &[table, ("slots", "{b:2, t:2} i32", slots), ("new", "{b:2, t:2} f64", &[10.0, 20.0, 30.0, 40.0])], "{b:2, row:3} f64");
+    assert_eq!(write(&[2.0, 0.0, 0.0, 1.0]).unwrap(), [20.0, 2.0, 10.0, 30.0, 40.0, 6.0]);
+    assert!(write(&[2.0, 0.0, 1.0, 1.0]).unwrap_err().starts_with("the cell [1, 1] of slots is 1, as is one before it"));
+}
+
+/// Every device writes the rows that it has, and finds the mistakes in all numbers.
+#[test]
+fn an_update_of_a_table_that_is_split() {
+    let lines = "  chip:ld1: load table ← ext → table : {row:3} f64 ^
+  chip:pd1: pad table axis=row 3→4 → table.pd : {row:3▹4/chip} f64  after(chip:ld1)
+  chip:ld2: load ids ← ext → ids : {t:2} i32 ^
+  chip:ld3: load new ← ext → new : {t:2} f64 ^
+  chip:e1: update table.pd[row/chip], ids[t], new[t] axis=row → y : {row:3▹4/chip} f64  after(chip:ld2, chip:ld3, chip:pd1)
+  return y
+";
+    let (table, new) = (Tensor::new(vec![3], vec![5.0, 6.0, 7.0]), Tensor::new(vec![2], vec![10.0, 20.0]));
+    let write = |ids: &[f64]| run(2, lines, &[("table", &table), ("ids", &Tensor::new(vec![2], ids.to_vec())), ("new", &new)]);
+    let y = write(&[2.0, 0.0]).unwrap();
+    assert_eq!((y[0].data(), y[1].data()), (&[20.0, 6.0][..], &[10.0, 0.0][..]));
+    // there is such a row on device 1, but it is padding
+    assert!(write(&[2.0, 3.0]).unwrap_err().contains("the cell [1] of ids is 3, which is not a row of the table, which has 3 of them"));
+}
+
 /// Each device reads its own part of a value that it has whole, and an error names the cell of the whole value.
 #[test]
 fn operands_that_are_cut_when_they_are_read() {

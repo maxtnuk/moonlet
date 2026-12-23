@@ -17,6 +17,9 @@ use test_case::test_case;
 /// How many lines are drawn for every instruction. Most are refused.
 const LINES: usize = 1500;
 
+/// The names of the operands.
+const VALUES: [&str; 3] = ["x", "y", "w"];
+
 /// What became of a line that the verifier accepts.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Found {
@@ -169,7 +172,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
     };
     let all = ["a", "b", "k"];
     let x = match name {
-        "lookup" => {
+        "lookup" | "update" => {
             let mut of = some(d, &["a", "b"], 0);
             of.insert(0, "v");
             operand(d, &of)
@@ -185,12 +188,17 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             let of = some(d, &all, 0);
             inputs.push(operand(d, &of));
         }
-        "lookup" => {
+        "lookup" | "update" => {
             let mut of = some(d, &all, 0);
             if d.one_in(8) {
                 of.push("v");
             }
             inputs.push(operand(d, &of));
+            if name == "update" {
+                let rest = inputs[0].iter().map(|a| a.name).filter(|n| *n != "v" && !of.contains(n)).collect::<Vec<_>>();
+                of.extend(rest);
+                inputs.push(operand(d, &of));
+            }
         }
         _ => {}
     }
@@ -214,7 +222,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
         "softmax" | "sumsq" => format!(" over={one}"),
         "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
-        "lookup" => " axis=v".to_string(),
+        "lookup" | "update" => " axis=v".to_string(),
         "select" => format!(" axis={one} index={}", d.below(axis.size)),
         "rename" => format!(" {one}→{}", d.of(&["z", "z", "z", "a"])),
         "unflatten" => {
@@ -244,7 +252,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
     let bare = matches!(name, "pad" | "trim" | "all_reduce" | "switch_reduce" | "all_gather" | "send");
     let mut reads = vec![];
     for (k, axes) in inputs.iter().enumerate() {
-        let value = ["x", "y"][k];
+        let value = VALUES[k];
         let mut free = place.digits.to_vec();
         free.retain(|f| !axes.iter().flat_map(|a| &a.split).any(|s| overlap(f, s)));
         let axes = axes.iter().map(|a| {
@@ -261,7 +269,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
         reads.push(if bare { value.to_string() } else { format!("{value}[{axes}]") });
     }
     let types = inputs.iter().enumerate().map(|(k, axes)| {
-        let mut ty = format!("{{{}}} {}", axes.iter().map(Drawn::text).collect::<Vec<_>>().join(", "), if name == "lookup" && k == 1 { "i32" } else { "f64" });
+        let mut ty = format!("{{{}}} {}", axes.iter().map(Drawn::text).collect::<Vec<_>>().join(", "), if ["lookup", "update"].contains(&name) && k == 1 { "i32" } else { "f64" });
         let mut owned = String::new();
         let mut taken: Vec<&str> = axes.iter().flat_map(|a| a.split.iter().copied()).collect();
         for digit in place.digits {
@@ -343,8 +351,8 @@ fn undivided(op: &Op, types: &[&Type]) -> (Op, Vec<Type>) {
 }
 
 fn program(place: &Place, op: &str, binary: &str, inputs: &[String], out: &str) -> String {
-    let loads: String = ["x", "y"].iter().zip(inputs).enumerate().map(|(k, (v, ty))| format!("  chip:ld{}: load {v} ← ext → {v} : {ty}\n", k + 1)).collect();
-    let after = if inputs.len() == 1 { "chip:ld1" } else { "chip:ld1, chip:ld2" };
+    let loads: String = VALUES.iter().zip(inputs).enumerate().map(|(k, (v, ty))| format!("  chip:ld{}: load {v} ← ext → {v} : {ty}\n", k + 1)).collect();
+    let after = (1..=inputs.len()).map(|k| format!("chip:ld{k}")).collect::<Vec<_>>().join(", ");
     format!("\nprogram\n{}{loads}  {binary}:e1: {op} → r : {out}  after({after})\n", place.split)
 }
 
@@ -385,8 +393,33 @@ fn value(ty: &Type, seed: u64, rows: usize) -> Tensor {
     if ty.elem.dtype.precision() == Precision::Whole {
         x.data_mut().iter_mut().for_each(|v| *v = ((*v + 1.0) / 2.0 * rows as f64).floor().min(rows as f64 - 1.0));
     }
+    padded(ty, &x)
+}
+
+/// Rows of `table` along `v`. None is there twice for one place along the axes that both have. `None` if there are not enough of them.
+fn distinct(ids: &Type, table: &Type) -> Option<Tensor> {
+    let sizes = |own: bool| ids.axes.iter().map(move |a| if table.axes.iter().any(|b| b.name == a.name) == own { 1 } else { a.size.actual().unwrap() });
+    let rows = table.axes.iter().find(|a| a.name.as_str() == "v")?.size.actual()?;
+    if sizes(true).product::<usize>() > rows {
+        return None;
+    }
+    let (actual, each): (Vec<usize>, Vec<usize>) = (ids.axes.iter().map(|a| a.size.actual().unwrap()).collect(), sizes(true).collect());
+    let cell = |mut at: usize| {
+        let (mut number, mut step, mut beside) = (0, 1, 0);
+        for (n, own) in actual.iter().zip(&each).rev() {
+            if own == n { number += at % n * step } else { beside += at % n }
+            step *= own;
+            at /= n;
+        }
+        ((number + beside) % rows) as f64
+    };
+    Some(padded(ids, &Tensor::new(actual.clone(), (0..actual.iter().product()).map(cell).collect())))
+}
+
+/// The value with these cells, and 0 in all that are padding.
+fn padded(ty: &Type, x: &Tensor) -> Tensor {
     let mut y = Tensor::full(whole_shape(ty).unwrap(), 0.0);
-    y.put(&vec![0; actual.len()], &x);
+    y.put(&vec![0; x.shape().len()], x);
     y
 }
 
@@ -467,10 +500,14 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         return None;
     }
     let shown = format!("{} ({}) → {out}", op, line.inputs.join(", "));
+    let written = if name == "update" { Some(distinct(types[1], types[0])?) } else { None };
     let p = device_program(place, &text);
     let whole: Vec<Tensor> = types.iter().enumerate().map(|(k, t)| {
         let rows = types[0].axes.iter().find(|a| a.name.as_str() == "v").and_then(|a| a.size.actual()).unwrap_or(4);
         let mut x = value(t, 10 * k as u64 + 1, rows);
+        if let (1, Some(numbers)) = (k, &written) {
+            x.clone_from(numbers);
+        }
         if name == "rmsnorm_apply" {
             x.data_mut().iter_mut().for_each(|v| *v = v.abs()); // no sum of squares is below 0
         }
@@ -537,6 +574,7 @@ fn system(text: &str) -> System {
 #[test_case("unflatten")]
 #[test_case("flatten")]
 #[test_case("lookup")]
+#[test_case("update")]
 #[test_case("sumsq")]
 #[test_case("rmsnorm_apply")]
 #[test_case("pad")]

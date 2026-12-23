@@ -190,6 +190,16 @@ fn the_format_of_a_lookup_is_that_of_the_table() {
     rule(&lookup("bf16", "i64", "bf16"), &lookup("bf16", "f64", "bf16"), "LK3", "must be one of whole numbers, such as i32, but i is f64");
 }
 
+/// Both the table and what is written into it decide.
+#[test]
+fn the_format_of_an_update_is_that_of_the_table_and_of_the_value() {
+    let update = |table: &str, ids: &str, x: &str, y: &str| format!("  chip:ld1: load E ← ext → E : {{row:4, h:8}} {table} ^\n  chip:ld2: load i ← ext → i : {{t:3}} {ids} ^\n  chip:ld3: load x ← ext → x : {{t:3, h:8}} {x} ^\n  chip:e1: update E[row, h], i[t], x[t, h] axis=row → y : {{row:4, h:8}} {y} ^  after(chip:ld1, chip:ld2, chip:ld3)\n");
+    let right = update("bf16", "i32", "bf16", "bf16");
+    rule(&right, &update("bf16", "i32", "f32", "bf16"), "DT5", "the operands must have one element type, but E is bf16 and x is f32");
+    rule(&right, &update("bf16", "i32", "bf16", "f32"), "DT5", "must be bf16, found f32");
+    rule(&right, &update("bf16", "f64", "bf16", "bf16"), "UD3", "must be one of whole numbers, such as i32, but i is f64");
+}
+
 /// DT6.
 #[test]
 fn a_scale_of_the_whole_value_needs_the_whole_value() {

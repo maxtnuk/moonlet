@@ -20,8 +20,6 @@ enum NoInstruction {
     Name,
     #[error("an axis whose size is not a number is taken apart")]
     Size,
-    #[error("writing entries of a table. The IR has no instruction for it")]
-    Update,
     #[error("layers inside of layers")]
     Layers,
 }
@@ -73,6 +71,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
         Compute::Mul(a, b) | Compute::Outer(a, b) => ("mul", vec![a, b], vec![]),
         Compute::Add(a, b) => ("add", vec![a, b], vec![]),
         Compute::Lookup { table, axis, ids } => ("lookup", vec![table, ids], vec![axis_of(axis)]),
+        Compute::Update { table, axis, ids, value } => ("update", vec![table, ids, value], vec![axis_of(axis)]),
         Compute::Rename { until: Some(_), .. } | Compute::Rename { same: Some(_), .. } => return Err(NoInstruction::Condition),
         Compute::Convert { input, .. } => ("convert", vec![input], vec![]),
         Compute::Rename { input, from, to, .. } => ("rename", vec![input], vec![Attr::Renaming { from: name(from)?, to: name(to)?, range: None }]),
@@ -86,7 +85,6 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
             ("flatten", vec![input], vec![Attr::Flatten { from, to: name(to)? }])
         }
         Compute::Op { def, inputs, attrs } => (def.name(), inputs.iter().map(|x| x.as_str()).collect(), attrs.clone()),
-        Compute::Update { .. } => return Err(NoInstruction::Update),
         Compute::Entry { input, axis, index } => ("select", vec![input], vec![axis_of(axis), Attr::Number(*index as u64)]),
         Compute::Repeat { .. } => return Err(NoInstruction::Layers),
     })
@@ -109,8 +107,9 @@ mod tests {
     #[test_case("x + w", "add", &["x", "w"]; "sum")]
     #[test_case("rename(x, h -> k)", "rename", &["x"]; "rename")]
     #[test_case("softmax(x, over=h)", "softmax", &["x"]; "a function")]
+    #[test_case("x[t=i <- v]", "update", &["x", "i", "v"]; "entries that are written")]
     fn instructions(text: &str, name: &str, reads: &[&str]) {
-        let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}, u : {{t}}):\n  return {text}\n"));
+        let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}, u : {{t}}, i : {{n:2}} i32, v : {{n, h}}):\n  return {text}\n"));
         let c = &f.functions[0].steps[0].compute;
         let (n, r, _) = instruction(c).unwrap();
         assert_eq!((n, &r[..]), (name, reads));
@@ -125,7 +124,6 @@ mod tests {
             (rename(None, None, "not a name"), NoInstruction::Name),
             (Compute::Unflatten { input: one("x"), from: one("h"), to: vec![(one("a"), Some(2)), (one("b"), None)] }, NoInstruction::Size),
             (Compute::Flatten { input: one("x"), from: vec![one("t"), one("not a name")], to: one("k") }, NoInstruction::Name),
-            (Compute::Update { table: one("x"), axis: one("h"), ids: one("i"), value: one("v") }, NoInstruction::Update),
             (Compute::Repeat { function: one("g"), axis: one("l"), first: one("x"), args: vec![] }, NoInstruction::Layers),
         ];
         for (c, want) in all {
