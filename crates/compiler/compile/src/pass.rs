@@ -23,9 +23,10 @@
 //! p.insert_before("divide", Count).unwrap();
 //! assert_eq!(p.passes().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["count", "divide", "lower"]);
 //! // Count cannot read what divide makes
-//! assert!(p.insert_after("divide", Count).unwrap_err().contains("reads the logical IR"));
+//! assert!(p.insert_after("divide", Count).unwrap_err().to_string().contains("reads the logical IR"));
 //! ```
 
+use crate::error::{Failure, IrError, PipelineError};
 use crate::passes::divided::Divided;
 use crate::mistake::Mistake;
 use crate::placement::Placement;
@@ -112,7 +113,7 @@ mod sealed {
         fn wrap(self) -> Ir;
         fn unwrap(ir: Ir) -> Option<Self>;
         /// What is wrong with it, if a pass has a mistake.
-        fn verify(&self, cx: &Context) -> Result<(), String>;
+        fn verify(&self, cx: &Context) -> Result<(), IrError>;
     }
 }
 use sealed::Sealed;
@@ -132,33 +133,33 @@ impl Sealed for Flat {
         if let Ir::Logical(x) = ir { Some(x) } else { None }
     }
     /// Names are there before they are read, and only once.
-    fn verify(&self, _: &Context) -> Result<(), String> {
+    fn verify(&self, _: &Context) -> Result<(), IrError> {
         let mut functions: HashSet<&str> = HashSet::new();
         for f in &self.functions {
             let mut known: HashSet<&str> = HashSet::new();
             for i in &f.inputs {
                 if !known.insert(&i.value.name) {
-                    return Err(format!("{} has two values {}", f.name, i.value.name));
+                    return Err(IrError::Unfit(format!("{} has two values {}", f.name, i.value.name)));
                 }
             }
             for s in &f.steps {
                 if let Some(n) = reads(&s.compute).into_iter().find(|n| !known.contains(n)) {
-                    return Err(format!("{}: '{s}' reads {n}, which is not there", f.name));
+                    return Err(IrError::Unfit(format!("{}: '{s}' reads {n}, which is not there", f.name)));
                 }
                 if let Compute::Repeat { function, .. } = &s.compute && !functions.contains(function.as_str()) {
-                    return Err(format!("{} repeats {function}, which has to come before it", f.name));
+                    return Err(IrError::Unfit(format!("{} repeats {function}, which has to come before it", f.name)));
                 }
                 for o in &s.outputs {
                     if !known.insert(&o.name) {
-                        return Err(format!("{} has two values {}", f.name, o.name));
+                        return Err(IrError::Unfit(format!("{} has two values {}", f.name, o.name)));
                     }
                 }
             }
             if let Some(n) = f.returns.iter().find(|n| !known.contains(n.as_str())) {
-                return Err(format!("{} returns {n}, which is not there", f.name));
+                return Err(IrError::Unfit(format!("{} returns {n}, which is not there", f.name)));
             }
             if !functions.insert(&f.name) {
-                return Err(format!("there are two functions {}", f.name));
+                return Err(IrError::Unfit(format!("there are two functions {}", f.name)));
             }
         }
         Ok(())
@@ -190,7 +191,7 @@ impl Sealed for Divided {
     fn unwrap(ir: Ir) -> Option<Divided> {
         if let Ir::Divided(x) = ir { Some(x) } else { None }
     }
-    fn verify(&self, _: &Context) -> Result<(), String> {
+    fn verify(&self, _: &Context) -> Result<(), IrError> {
         self.check()
     }
 }
@@ -204,16 +205,15 @@ impl Sealed for System {
         if let Ir::System(x) = ir { Some(x) } else { None }
     }
     /// The rules of the IR, and that its text can be read.
-    fn verify(&self, cx: &Context) -> Result<(), String> {
-        let report = moonlet::verify::verify_system(self).map_err(|e| e.to_string())?;
+    fn verify(&self, cx: &Context) -> Result<(), IrError> {
+        let report = moonlet::verify::verify_system(self)?;
         if let Some(v) = report.violations.first() {
-            let more = report.violations.len() - 1;
-            return Err(format!("{v}{}", if more > 0 { format!(", and {more} more") } else { String::new() }));
+            return Err(IrError::Violation { first: v.clone().into(), more: report.violations.len() - 1 });
         }
         match System::parse_with("the result", &self.to_string(), &cx.instructions) {
             Ok(again) if again == *self => Ok(()),
-            Ok(_) => Err("its text means something else".to_string()),
-            Err(e) => Err(e.to_string()),
+            Ok(_) => Err(IrError::Text),
+            Err(e) => Err(IrError::Parse(e.into())),
         }
     }
 }
@@ -243,7 +243,7 @@ trait AnyPass: Send + Sync {
 struct Made {
     ir: Ir,
     warnings: Vec<Problem>,
-    wrong: Result<(), String>,
+    wrong: Result<(), IrError>,
     time: Duration,
 }
 
@@ -283,17 +283,6 @@ pub struct Done {
     pub times: Vec<(String, Duration)>,
 }
 
-/// Why there is no result.
-#[derive(Debug, Clone)]
-pub enum Failure {
-    /// Mistakes in the input, or something that is not supported.
-    Problems { pass: String, problems: Vec<Mistake> },
-    /// A pass made an IR that breaks the rules. This is a mistake in the pass, not in the input.
-    Wrong { pass: String, what: String },
-    /// The passes cannot run like this.
-    Order(String),
-}
-
 impl Pipeline {
     /// No passes yet.
     pub fn new() -> Pipeline {
@@ -312,38 +301,35 @@ impl Pipeline {
     }
 
     /// Adds a pass at the end. An error if it does not read what the last one makes.
-    pub fn push<P: Pass + 'static>(&mut self, pass: P) -> Result<(), String> {
+    pub fn push<P: Pass + 'static>(&mut self, pass: P) -> Result<(), PipelineError> {
         self.insert(self.passes.len(), pass)
     }
 
     /// Adds a pass directly after another one.
-    pub fn insert_after<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), String> {
+    pub fn insert_after<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), PipelineError> {
         self.insert(self.position(name)? + 1, pass)
     }
 
     /// Adds a pass directly before another one.
-    pub fn insert_before<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), String> {
+    pub fn insert_before<P: Pass + 'static>(&mut self, name: &str, pass: P) -> Result<(), PipelineError> {
         self.insert(self.position(name)?, pass)
     }
 
-    fn position(&self, name: &str) -> Result<usize, String> {
+    fn position(&self, name: &str) -> Result<usize, PipelineError> {
         let all = self.passes();
-        all.iter().position(|p| p.name == name).ok_or_else(|| {
-            let names: Vec<&str> = all.iter().map(|p| p.name.as_str()).collect();
-            format!("there is no pass {name}. There is {}", names.join(", "))
-        })
+        all.iter().position(|p| p.name == name).ok_or_else(|| PipelineError::NoPass { name: name.to_string(), known: all.iter().map(|p| p.name.clone()).collect() })
     }
 
-    fn insert<P: Pass + 'static>(&mut self, at: usize, pass: P) -> Result<(), String> {
+    fn insert<P: Pass + 'static>(&mut self, at: usize, pass: P) -> Result<(), PipelineError> {
         let (all, new) = (self.passes(), pass.info());
         if let Some(before) = at.checked_sub(1).map(|k| &all[k]).filter(|b| b.to != new.from) {
-            return Err(format!("the pass {} reads the {}, but {} before it makes the {}", new.name, new.from, before.name, before.to));
+            return Err(PipelineError::Reads { pass: new.name, reads: new.from, before: before.name.clone(), makes: before.to });
         }
         if let Some(after) = all.get(at).filter(|a| a.from != new.to) {
-            return Err(format!("the pass {} makes the {}, but {} after it reads the {}", new.name, new.to, after.name, after.from));
+            return Err(PipelineError::Makes { pass: new.name, makes: new.to, after: after.name.clone(), reads: after.from });
         }
         if all.iter().any(|p| p.name == new.name) {
-            return Err(format!("there is a pass {} already", new.name));
+            return Err(PipelineError::Twice { name: new.name });
         }
         self.passes.insert(at, Box::new(pass));
         Ok(())
@@ -356,13 +342,13 @@ impl Pipeline {
 
     /// Like [`Pipeline::run`]. `see` gets the name of every pass and what it made, also if that is wrong.
     pub fn watch(&self, cx: &Context, ir: impl Stage, last: Option<&str>, see: &mut dyn FnMut(&str, &Ir)) -> Result<Done, Failure> {
-        let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1)).map_err(Failure::Order)?;
+        let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1))?;
         ir.verify(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;
         let mut done = Done { ir: ir.wrap(), warnings: vec![], times: vec![] };
         for p in &self.passes[..end] {
             let info = p.info();
             let kind = done.ir.kind();
-            let made = p.run(cx, done.ir).ok_or_else(|| Failure::Order(format!("the pass {} reads the {}, but it is given the {kind}", info.name, info.from)))?;
+            let made = p.run(cx, done.ir).ok_or_else(|| PipelineError::Given { pass: info.name.clone(), reads: info.from, given: kind })?;
             let made = made.map_err(|problems| Failure::Problems { pass: info.name.clone(), problems })?;
             see(&info.name, &made.ir);
             made.wrong.map_err(|what| Failure::Wrong { pass: info.name.clone(), what })?;
@@ -373,16 +359,3 @@ impl Pipeline {
         Ok(done)
     }
 }
-
-/// For people. Problems are written without their lines; [`Mistake::show`] writes them with the texts.
-impl Display for Failure {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        match self {
-            Failure::Problems { problems, .. } => problems.iter().try_for_each(|p| writeln!(f, "{}", p.problem.message)),
-            Failure::Wrong { pass, what } => write!(f, "{pass} is wrong, which is a mistake of the compiler and not of the input: {what}"),
-            Failure::Order(what) => f.write_str(what),
-        }
-    }
-}
-
-impl std::error::Error for Failure {}

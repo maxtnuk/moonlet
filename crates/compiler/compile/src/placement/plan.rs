@@ -1,5 +1,6 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
+use crate::error::IrError;
 use crate::table::*;
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use std::fmt::{self, Display, Formatter};
@@ -170,8 +171,8 @@ impl Plan {
     }
 
     /// Whether every number points to an entry, and the counts fit together. A mistake here is a mistake of this crate.
-    pub(crate) fn check(&self) -> Result<(), String> {
-        let good = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_string()) };
+    pub(crate) fn check(&self) -> Result<(), IrError> {
+        let good = |ok: bool, what: &str| if ok { Ok(()) } else { Err(IrError::Unfit(what.to_string())) };
         for d in self.digits.iter() {
             good(self.levels.has(d.level), "the level of a digit")?;
         }
@@ -182,7 +183,7 @@ impl Plan {
         let division = |a: AxisId, d: &Division| {
             good(self.axes.has(a), "the axis of a division")?;
             digits(&d.digits, d.pieces)?;
-            let Some(n) = self.axes[a].size else { return Err("an axis of unknown size is divided".to_string()) };
+            let Some(n) = self.axes[a].size else { return Err(IrError::Unfit("an axis of unknown size is divided".to_string())) };
             good(d.padded.is_none_or(|to| to > n) && d.padded.unwrap_or(n).is_multiple_of(d.pieces), "the size of the pieces")
         };
         for a in self.axes.ids() {

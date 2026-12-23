@@ -84,6 +84,7 @@ dependencies = [
  "moonlet-logical",
  "rayon",
  "test-case",
+ "thiserror",
  "winnow",
 ]
 

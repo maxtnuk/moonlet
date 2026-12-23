@@ -1,5 +1,6 @@
 //! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
 
+use crate::error::IrError;
 use crate::passes::links::{Links, Stage};
 use crate::placement::plan::Plan;
 use crate::table::*;
@@ -240,9 +241,9 @@ impl Divided {
     }
 
     /// Whether every number points to an entry, and all steps follow the rules.
-    pub(crate) fn check(&self) -> Result<(), String> {
+    pub(crate) fn check(&self) -> Result<(), IrError> {
         self.plan.check()?;
-        let good = |ok: bool, what: &str| if ok { Ok(()) } else { Err(what.to_string()) };
+        let good = |ok: bool, what: &str| if ok { Ok(()) } else { Err(IrError::Unfit(what.to_string())) };
         good(self.bodies.ids().eq(self.plan.functions.ids()), "the functions differ from those of the plan")?;
         for f in self.bodies.ids() {
             let (b, name) = (&self.bodies[f], &self.plan.functions[f].name);
@@ -271,10 +272,10 @@ impl Divided {
                         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
                         let done = moonlet::verify::transfer(op, &types.iter().collect::<Vec<_>>());
                         if let Some(r) = done.broken.first() {
-                            return Err(format!("{name}: {op}: {}", r.detail));
+                            return Err(IrError::Unfit(format!("{name}: {op}: {}", r.detail)));
                         }
                         if let Some(Expected::Regrouped { state, read, made }) = done.expected {
-                            state.regrouped(&read, &made, &|d| self.plan.count(d)).map_err(|e| format!("{name}: {op}: {e}"))?;
+                            state.regrouped(&read, &made, &|d| self.plan.count(d)).map_err(|e| IrError::Unfit(format!("{name}: {op}: {e}")))?;
                         }
                     }
                     Step::Repeat { function, axis, first, others, uses, makes, .. } => {

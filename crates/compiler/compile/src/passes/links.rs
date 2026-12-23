@@ -3,8 +3,10 @@
 //!
 //! All of it is read from the topology. Nothing is weighed against anything else, and no time is estimated.
 
+use crate::error::LinkError;
 use crate::placement::plan::Plan;
 use crate::table::*;
+use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Graph, Link};
 use moonlet::{Name, Topology};
@@ -22,7 +24,7 @@ pub(crate) struct Joint {
     /// Why that link cannot do the communication of the whole level in one step.
     unusable: Option<String>,
     /// The stages of a sum. Fewer than two if one step is enough, or if links without a bandwidth cannot be compared.
-    stages: Result<Vec<Stage>, String>,
+    stages: Result<Vec<Stage>, LinkError>,
 }
 
 /// One stage of a sum within a level: these devices add up what they have, over this link.
@@ -36,8 +38,8 @@ pub(crate) struct Stage {
 
 impl Links {
     /// All groups of a level must have the same number of members.
-    pub(crate) fn of(topology: &Topology, plan: &Plan) -> Result<Links, String> {
-        let graph = topology.graph().map_err(|e| e.to_string())?;
+    pub(crate) fn of(topology: &Topology, plan: &Plan) -> Result<Links, TopologyError> {
+        let graph = topology.graph()?;
         let devices = plan.levels.iter().map(|l| l.count).product();
         let speeds = Speeds::of(&graph, devices);
         let mut all = Table::new();
@@ -66,11 +68,11 @@ impl Links {
     ///
     /// Inner levels come first (rule L8). A sum over only a part of a level is made in one step, because the IR has stages only
     /// for all devices of a level.
-    pub(crate) fn reduction(&self, plan: &Plan, partial: &[DigitId]) -> Result<Vec<(LevelId, &[Stage])>, String> {
+    pub(crate) fn reduction(&self, plan: &Plan, partial: &[DigitId]) -> Result<Vec<(LevelId, &[Stage])>, LinkError> {
         let levels: BTreeSet<LevelId> = partial.iter().map(|d| plan.digits[*d].level).collect();
         let one = |l: LevelId| {
             let whole = plan.digits.ids().filter(|d| plan.digits[*d].level == l).all(|d| partial.contains(&d));
-            let stages: &[Stage] = if whole { self.0[l].stages.as_ref().map_err(|why| cannot(plan, l, why))? } else { &[] };
+            let stages: &[Stage] = if whole { self.0[l].stages.as_ref().map_err(|why| cannot(plan, l, why.to_string()))? } else { &[] };
             if stages.is_empty() {
                 self.usable(plan, l)?;
             }
@@ -83,7 +85,7 @@ impl Links {
     ///
     /// Within an axis, the digits that count least come first, so that every step joins neighbouring pieces (rule AG3). If
     /// that leaves a choice, the inner level comes first, and then the axis whose name does.
-    pub(crate) fn gathering(&self, plan: &Plan, axes: &[(AxisId, Vec<DigitId>)]) -> Result<Vec<(LevelId, AxisId)>, String> {
+    pub(crate) fn gathering(&self, plan: &Plan, axes: &[(AxisId, Vec<DigitId>)]) -> Result<Vec<(LevelId, AxisId)>, LinkError> {
         let mut left: Vec<(AxisId, Vec<LevelId>)> = axes.iter().map(|(a, d)| (*a, d.iter().map(|d| plan.digits[*d].level).collect())).collect();
         let mut all = vec![];
         loop {
@@ -96,13 +98,13 @@ impl Links {
     }
 
     /// Whether devices of a level can send to each other over its link.
-    pub(crate) fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), String> {
-        self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(cannot(plan, l, why)))
+    pub(crate) fn usable(&self, plan: &Plan, l: LevelId) -> Result<(), LinkError> {
+        self.0[l].unusable.as_ref().map_or(Ok(()), |why| Err(cannot(plan, l, why.clone())))
     }
 }
 
-fn cannot(plan: &Plan, l: LevelId, why: &str) -> String {
-    format!("not supported yet: communication over the {} devices of {}: {why}", plan.levels[l].count, plan.levels[l].name)
+fn cannot(plan: &Plan, l: LevelId, why: String) -> LinkError {
+    LinkError::Unusable { level: plan.levels[l].name.clone(), devices: plan.levels[l].count, why }
 }
 
 impl Joint {
@@ -156,13 +158,13 @@ impl Speeds {
     }
 
     /// The same for every group, or an error.
-    fn stages(&self, groups: &[Vec<usize>]) -> Result<Vec<Stage>, String> {
+    fn stages(&self, groups: &[Vec<usize>]) -> Result<Vec<Stage>, LinkError> {
         let mut found: Option<Vec<Stage>> = None;
         for g in groups {
             let new = self.group(g)?;
             let same = |old: &Vec<Stage>| old.iter().map(|s| (&s.link, &s.groups)).eq(new.iter().map(|s| (&s.link, &s.groups)));
             if found.as_ref().is_some_and(|old| !same(old)) {
-                return Err("the fastest links do not join them in the same way everywhere, but the IR has the same stages for all groups".to_string());
+                return Err(LinkError::Differ);
             }
             found.get_or_insert(new);
         }
@@ -171,7 +173,7 @@ impl Speeds {
 
     /// Devices that the fastest links join make their sums first. With slower links, these sums are added up: the first
     /// device of every part with the first of the others, the second with the second, and so on.
-    fn group(&self, members: &[usize]) -> Result<Vec<Stage>, String> {
+    fn group(&self, members: &[usize]) -> Result<Vec<Stage>, LinkError> {
         let mut parts: Vec<Vec<usize>> = (0..members.len()).map(|k| vec![k]).collect();
         let mut stages = vec![];
         // if links without a bandwidth are needed, there is nothing to compare
@@ -193,8 +195,7 @@ impl Speeds {
                     continue;
                 }
                 if inner.iter().any(|p| p.len() != inner[0].len()) {
-                    let sizes: Vec<String> = inner.iter().map(|p| p.len().to_string()).collect();
-                    return Err(format!("links with bw={bw} join parts of different sizes ({}), and it is not defined how such parts add up their sums", sizes.join(", ")));
+                    return Err(LinkError::Sizes { bw: *bw, sizes: inner.iter().map(|p| p.len()).collect() });
                 }
                 groups.extend((0..inner[0].len()).map(|j| inner.iter().map(|p| p[j]).collect::<Vec<_>>()));
             }
@@ -202,9 +203,9 @@ impl Speeds {
                 let links: BTreeSet<String> = groups.iter().map(|g| self.slowest(members[g[0]], members[g[1]])).collect::<Result<_, _>>()?;
                 let mut links = links.into_iter();
                 let (Some(link), None) = (links.next(), links.next()) else {
-                    return Err(format!("several kinds of links have bw={bw} between them, but a stage has one kind"));
+                    return Err(LinkError::Kinds { bw: *bw });
                 };
-                stages.push(Stage { link: Name::new(&link).ok_or("the kind of a link is a name")?, bw: *bw, groups });
+                stages.push(Stage { link: Name::new(&link).expect("the kind of a link is a name"), bw: *bw, groups });
             }
             parts = now;
         }
@@ -212,9 +213,9 @@ impl Speeds {
     }
 
     /// The kind of the slowest link on the way between two devices.
-    fn slowest(&self, a: usize, b: usize) -> Result<String, String> {
-        let path = self.net.path(a, b).map_err(|e| e.to_string())?;
-        let slow = path.iter().map(|(k, _)| &self.net.edges[*k]).min_by_key(|(_, bw)| *bw).ok_or("a device has no way to itself")?;
+    fn slowest(&self, a: usize, b: usize) -> Result<String, TopologyError> {
+        let path = self.net.path(a, b)?;
+        let slow = path.iter().map(|(k, _)| &self.net.edges[*k]).min_by_key(|(_, bw)| *bw).expect("the two devices are different");
         Ok(slow.0.clone())
     }
 }
@@ -238,7 +239,7 @@ mod tests {
         let t = Topology::parse("t", topology).unwrap();
         let plan = crate::bind(&"place f on G:\n".parse().unwrap(), &flat, &t).unwrap().0;
         let links = Links::of(&t, &plan).unwrap();
-        plan.digits.ids().map(|d| links.reduction(&plan, &[d]).map_or_else(|why| why, |r| links.joint(r[0].0).show())).collect()
+        plan.digits.ids().map(|d| links.reduction(&plan, &[d]).map_or_else(|why| why.to_string(), |r| links.joint(r[0].0).show())).collect()
     }
 
     const PAIRS: &str = "edge chip[0] — chip[1]  nvlink bw=900\nedge chip[2] — chip[3]  nvlink bw=900\n";
