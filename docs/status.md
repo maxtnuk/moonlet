@@ -7,7 +7,7 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: 21 core instructions, and `move` between programs. Cache updates, several return values and mixture-of-experts routing are missing.
+- **The instruction set** covers what was needed for transformer inference: 22 core instructions, and `move` between programs. Cache updates, several return values and mixture-of-experts routing are missing.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
 ## The compiler

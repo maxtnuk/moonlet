@@ -28,6 +28,8 @@ use test_case::test_case;
 #[test_case("ops-kv-g", "PM1", &[change("chip:e3", "axis=hd", "axis=kv")]; "rotate_half of a split axis")]
 #[test_case("ops-kv-g", "PM3", &[everywhere("hd:2", "hd:3")]; "rotate_half of an axis with an odd size")]
 #[test_case("ops-kv-g", "RN1", &[change("chip:e8", "tok→t", "tok→hd")]; "rename to an axis that exists")]
+#[test_case("every-second", "SL1", &[change("chip:e2", "index=0", "index=2")]; "select an entry that does not exist")]
+#[test_case("every-second", "SL2", &[change("chip:e2", "z.s : {j:4/chip, hidden:4}", "z.s : {j:4/chip, r:2, hidden:4}")]; "select keeps the axis")]
 #[test_case("vocab-digits-n2c2", "LK1", &[change("chip:e1", "axis=vocab", "axis=tok")]; "lookup along an axis that the table does not have")]
 #[test_case("vocab-digits-n2c2", "LK2", &[change("chip:e1", "+node +chip", "^node +chip")]; "lookup in a split table gives no partial sum")]
 #[test_case("vocab-digits-n2c2", "LK3", &[change("chip:ld1", "i32", "f64")]; "ids that are not whole numbers")]

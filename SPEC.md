@@ -41,7 +41,7 @@ The core instructions:
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
 | leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `silu A[…]` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
-| leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `lookup E[…], ids[…] axis=<axis>` |
+| leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>` |
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> n=<actual size> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded> value=<fill>`; `trim X axis=<axis>` |
@@ -276,6 +276,7 @@ The input state is the split written in the brackets, i.e. after cutting. If one
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
+| select axis=a index=k | a is neither split nor padded, and k, counted from 0, is smaller than its size | a disappears | SL1 SL2 | T |
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
@@ -302,6 +303,7 @@ A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`
 | convert | x |
 | rename, pad, trim | x; what `pad` adds is its `value` |
 | unflatten a→b:m,c:n and flatten b,c→a | x. The first axis of the several counts most: cell i of a is cell i div n of b and i mod n of c |
+| select axis=a index=k | x at entry k of a. Every second entry of a is `unflatten` into b:n,c:2 and then `select axis=c index=0` |
 | lookup axis=a | the row of the table whose number along a is the id, counted from 0 in the whole table; 0 if this device does not hold the row |
 
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
@@ -411,7 +413,7 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 |---|---|
 | load | what the line says |
 | convert | what the line says. Its operand can have any |
-| rename, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
+| rename, select, pad, trim, all communication, move | that of the input. `rename` of the axis with the groups renames it there too |
 | unflatten, flatten | that of the input. If the groups are along an axis that is taken apart or put together, they are along the one that counts least afterwards, and that must hold whole groups (DT3) |
 | lookup | as for the others below, but only the table counts, not the ids |
 | those of 1.5, for a result with an element type in the definition | that one |
@@ -429,7 +431,7 @@ The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
-| T | 75 | the program section alone |
+| T | 77 | the program section alone |
 | L | 11 | the program and the topology |
 | V | 5 | only the computed values |
 | U | 5 | not decided whether it is a mistake |
@@ -473,8 +475,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 20 programs without mistakes; they cover all 21 core instructions |
-| `mistakes/` | 96 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `corpus/valid/`, `corpus/valid.tsv` | 21 programs without mistakes; they cover all 22 core instructions |
+| `mistakes/` | 98 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 

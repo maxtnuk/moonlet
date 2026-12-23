@@ -327,7 +327,7 @@ impl<'a> Divider<'a> {
         if repeated && self.layer(s).is_some() {
             return self.fail(w.site, no("divided layers inside of other layers"), "");
         }
-        let axis = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
+        let axis_of = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));
         let meaning = match &s.compute {
             Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
             Compute::Add(..) => Meaning::Sum,
@@ -338,7 +338,7 @@ impl<'a> Divider<'a> {
             Compute::Contract { left, right, over } => ("matmul", vec![left, right], vec![Attr::Axes(over.iter().filter_map(|a| Name::new(a)).collect())]),
             Compute::Mul(a, b) => ("mul", vec![a, b], vec![]),
             Compute::Add(a, b) => ("add", vec![a, b], vec![]),
-            Compute::Lookup { table, axis: a, ids } => ("lookup", vec![table, ids], vec![axis(a)]),
+            Compute::Lookup { table, axis: a, ids } => ("lookup", vec![table, ids], vec![axis_of(a)]),
             Compute::Rename { until: Some(_), .. } | Compute::Rename { same: Some(_), .. } => {
                 return self.fail(w.site, no("a rename with a condition. The IR has no rule for what a device needs of it"), "");
             }
@@ -359,10 +359,15 @@ impl<'a> Divider<'a> {
             Compute::Op { name, input, axis: a, new_axis, decimal } => {
                 let new = new_axis.iter().filter_map(|(n, size)| Some(Attr::NewAxis { name: Name::new(n)?, size: *size }));
                 let decimal = decimal.iter().map(|(_, n)| Attr::Decimal(Decimal::new(n.get()).expect("both crates take the same numbers")));
-                (name, vec![input], a.iter().map(|a| axis(a)).chain(new).chain(decimal).collect())
+                (name, vec![input], a.iter().map(|a| axis_of(a)).chain(new).chain(decimal).collect())
             }
             Compute::Update { .. } => return self.fail(w.site, no("writing entries of a table. The IR has no instruction for it"), ""),
-            Compute::Entry { input, axis, index } => return self.entry(w, s, input, axis, *index),
+            Compute::Entry { input, axis, index } => {
+                if w.stacks.contains_key(input.as_str()) || w.known.get(input.as_str()) == Some(&None) {
+                    return self.entry(w, s, input, axis, *index);
+                }
+                ("select", vec![input], vec![axis_of(axis), Attr::Number(*index as u64)])
+            }
             Compute::Repeat { .. } if repeated => return self.fail(w.site, no("layers inside of layers"), ""),
             Compute::Repeat { function, axis, first, args } => return self.repeat(w, s, function, axis, first, args),
         };
@@ -568,7 +573,7 @@ impl<'a> Divider<'a> {
         makes
     }
 
-    /// One entry: only of the results of layers, and only the last one.
+    /// One entry of the results of layers: only the last one.
     fn entry(&mut self, w: &mut Work<'a>, s: &'a flat::Step, input: &str, axis: &str, index: usize) -> Res<()> {
         match w.stacks.get(input) {
             Some((v, layers)) if index + 1 == *layers => {

@@ -14,6 +14,7 @@ const HALVES: &str = "f(x : {t:4, hidden:8}):\n  return unflatten(x, hidden -> a
 const FLATTEN: &str = "f(h : {head:4, t:4, hd:2}):\n  return flatten(h, head, hd -> hidden)\n";
 const SEVEN: &str = "f(h : {t:4, head:7, hd:2}):\n  return flatten(h, head, hd -> hidden)\n";
 const INNER: &str = "f(h : {t:4, head:2, hd:8}):\n  return flatten(h, head, hd -> hidden)\n";
+const SECOND: &str = "f(x : {t:8, hidden:4}):\n  return unflatten(x, t -> j, r:2)[r=0]\n";
 const BOTH: &str = "f(x : {t:4, hidden:8}, w : {head:4}):\n  return unflatten(x, hidden -> head, hd) * w\n";
 
 /// The type on the first line with this instruction. The verifier, which looks at the text alone, must agree with the compiler.
@@ -29,6 +30,8 @@ const BOTH: &str = "f(x : {t:4, hidden:8}, w : {head:4}):\n  return unflatten(x,
 #[test_case(BOTH, "chip: hidden", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "a whole operand is cut")]
 #[test_case(BOTH, "chip: head", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "a whole result is cut")]
 #[test_case(BOTH, "chip: x.hidden, w.head", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "both say the same")]
+#[test_case(SECOND, "chip: hidden", "select" => "{j:4, hidden:4/chip} f64 ^node"; "an entry, with another axis divided")]
+#[test_case(SECOND, "chip: t", "select" => "{j:4/chip, hidden:4} f64 ^node"; "every second entry of the divided axis")]
 fn what_a_device_has(model: &str, lines: &str, name: &str) -> String {
     let cx = Context::new(format!("place f on G:\n  {lines}\n").parse().unwrap(), topology(TOPOLOGY));
     let Ir::System(s) = Pipeline::standard().run(&cx, flat(model), None).unwrap_or_else(|e| panic!("{e}")).ir else { panic!() };

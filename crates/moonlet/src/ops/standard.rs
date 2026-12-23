@@ -37,6 +37,7 @@ pub(super) fn all() -> Vec<OpDef> {
         elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
         elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
         elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
+        elems(OpDef { also: Some(has_entry), ..def("select x{*, axis} index=number → {*} whole axis", (SL1, SL2), Muls::None) }, Elems::Kept),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
         elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept),
@@ -48,6 +49,15 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
     let Ok(axis) = c.axis("axis") else { return };
     match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
         Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
+        _ => {}
+    }
+}
+
+/// An axis that is split or padded breaks SL1 anyway.
+fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
+    let (Ok(axis), Ok(index)) = (c.axis("axis"), c.number("index")) else { return };
+    match made[0].axes.iter().find(|a| a.name == *axis).map(|a| a.size) {
+        Some(Size::Exact(n)) if index >= n as u64 => t.bad(Rule::SL1, format!("{axis} has the entries 0 to {}, so there is no {index}", n.saturating_sub(1))),
         _ => {}
     }
 }

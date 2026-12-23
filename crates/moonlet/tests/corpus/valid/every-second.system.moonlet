@@ -1,0 +1,10 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
+  chip:e1: unflatten x[tok/chip, hidden] tok→j:4,r:2 → y : {j:4/chip, r:2, hidden:4} f64  after(chip:ld1)
+  chip:e2: select y[j/chip, r, hidden] axis=r index=0 → z.s : {j:4/chip, hidden:4} f64  after(chip:e1)
+  nvswitch:ag1: all_gather z.s group=chip axis=j order=[0 1] → z : {j:4, hidden:4} f64 ^  after(chip:e2)
+  return z
