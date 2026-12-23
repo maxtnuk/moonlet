@@ -9,11 +9,13 @@ import pathlib
 
 import triton
 from triton.backends.compiler import GPUTarget
+from triton.language import PropagateNan
 
 import kernels
 
 TYPES = {"bf16": "bf16", "f16": "fp16", "f32": "fp32"}
-NAMES = {**TYPES, "i32": "i32"}  # in the words of Triton
+WHOLE = {"i32": "i32", "i64": "i64"}
+NAMES = {**TYPES, **WHOLE}  # in the words of Triton
 PRODUCT = {"m": "in x0 y", "n": "in x1 y", "k": "in x0 x1", "g": "rest"}
 CELLS = {"n": "rest", "m": "rest", "g": "rest"}
 OPERANDS = {
@@ -30,7 +32,7 @@ OPERANDS = {
     "v": "x2",
     "o": "y",
 }
-NUMBERS = {"eps": "attr eps", "by": "attr by"}  # f32
+NUMBERS = {"eps": "attr eps", "by": "attr by"}  # f32, or whole numbers like the result
 LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}  # in the names of the steps
 
 
@@ -38,6 +40,8 @@ def value(arg: str, transposed: bool, table: str) -> str:
     """Where the device finds an argument, in the words of README.md."""
     if arg in OPERANDS:
         return OPERANDS[arg]
+    if arg == "wrong":
+        return arg
     if arg == "first":
         return f"first {table} axis"
     if arg == "count":
@@ -55,13 +59,13 @@ def value(arg: str, transposed: bool, table: str) -> str:
 def kernel_args(kernel, constants: dict, but: tuple) -> tuple:
     """The arguments that are left when some are constants."""
     kernel.create_binder()
-    return tuple(n for n in kernel.arg_names if n not in constants and n not in but and n != "num_warps")
+    return tuple(n for n in kernel.arg_names if n not in constants and n not in but and n not in ("num_warps", "wrong"))
 
 
 def compiled(kernel, dtypes: dict, constants: dict, warps: int, multiple: tuple, arch: int):
     """The result of the compiler, and the names of the arguments that are left."""
     kernel.create_binder()
-    types = {**{a: f"*{NAMES[t]}" for a, t in dtypes.items()}, **dict.fromkeys(NUMBERS, "fp32"), **dict.fromkeys(constants, "constexpr")}
+    types = {**{a: f"*{NAMES[t]}" for a, t in dtypes.items()}, "wrong": "*i32", **dict.fromkeys(NUMBERS, WHOLE.get(dtypes["c"], "fp32")), **dict.fromkeys(constants, "constexpr")}
     signature = {n: types.get(n, "i32") for n in kernel.arg_names}
     attrs = {(kernel.arg_names.index(n),): [["tt.divisibility", 16]] for n in multiple}
     source = kernel.ASTSource(fn=kernel, constexprs=constants, signature=signature, attrs=attrs)
@@ -92,7 +96,7 @@ def main() -> None:
         said = [
             {
                 "name": a,
-                "type": "ptr" if a in OPERANDS else "f32" if a in NUMBERS else "i32",
+                "type": "ptr" if a in OPERANDS or a == "wrong" else WHOLE.get(dtypes["c"], "f32") if a in NUMBERS else "i32",
                 "value": value(a, transposed, more.get("rows", {}).get("of", "y")),
             }
             for a in args
@@ -150,16 +154,16 @@ def main() -> None:
     )
     # the device takes the first kernel that fits, so the one for everything is the last
     cells, line = [("n", 1024), ("m", 1), ("g", 1)], {"step x0 n": 1, "step y n": 1}
+    dense, nan = {**line, "step x1 n": 1}, PropagateNan.ALL
     for t in TYPES:
-        for op in ("add", "sub", "mul", "div"):
-            dense = {**line, "step x1 n": 1}
-            tile, long = {"OP": op, "BM": 16, "BN": 64}, {"OP": op, "BN": 1024}
+        for op in ("add", "sub", "mul", "div", "maximum", "minimum"):
+            tile, long = {"OP": op, "NAN": nan, "BM": 16, "BN": 64}, {"OP": op, "NAN": nan, "BN": 1024}
             short = kernel_args(kernels.tile_kernel, tile, but=())  # `M` too: with fewer lines it would be slow
             add(f"{op} {t} tiles", kernels.tile_kernel, op, t, tile, 4, CELLS, [("n", 64), ("m", 16), ("g", 1)], dense, short, over=(0, 1))
             add(f"{op} {t} lines", kernels.cells_kernel, op, t, {**long, "san": 1, "sbn": 1}, 4, CELLS, cells, dense, True, over=(0, 1))
             add(f"{op} {t}", kernels.cells_kernel, op, t, long, 4, CELLS, cells, {"step y n": 1}, over=(0, 1))
-        for op in ("silu", "exp", "cos", "sin", "scale", "offset"):
-            each = {"OP": op, "BN": 1024, **({} if op in ("scale", "offset") else {"by": 0.0})}
+        for op in ("silu", "exp", "cos", "sin", "sqrt", "scale", "offset", "clamp_min", "clamp_max"):
+            each = {"OP": op, "NAN": nan, "BN": 1024, **({"by": 0.0} if op in ("silu", "exp", "cos", "sin", "sqrt") else {})}
             add(f"{op} {t} lines", kernels.each_kernel, op, t, {**each, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
             add(f"{op} {t}", kernels.each_kernel, op, t, each, 4, CELLS, cells, {"step y n": 1}, over=(0,))
         for fill in ("inf", "zero"):
@@ -175,17 +179,33 @@ def main() -> None:
         wide, name, kernel = ("a", "c", "N", "sag", "sam", "scg", "scm"), "rmsnorm_apply", kernels.rmsnorm_apply_kernel
         add(f"{name} {t} lines", kernel, name, t, row, 4, CELLS, cells, needs, wide, over=(0,))
         add(f"{name} {t}", kernel, name, t, {"BN": 1024}, 4, CELLS, cells, {"step y n": 1}, over=(0,))
+        total = {"step x0 n": 1, "step y n": 0}
         for op, kernel, axis, needs, over in (
             ("rmsnorm", kernels.rmsnorm_kernel, "over", line, (0,)),
             ("softmax", kernels.softmax_kernel, "over", line, (0,)),
-            ("sumsq", kernels.sumsq_kernel, "over", {"step x0 n": 1, "step y n": 0}, ()),
+            ("sum", kernels.sum_kernel, "over", total, ()),
+            ("sumsq", kernels.sum_kernel, "over", total, ()),
             ("rotate_half", kernels.rotate_half_kernel, "axis", line, ()),
             ("turn", kernels.turn_kernel, "axis", {**line, "step x1 n": 1, "step x2 n": 1}, ()),
         ):
             for name, aligned in ((" lines", True), ("", False)):
                 loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
-                add(f"{op} {t}{name}", kernel, op, t, {"BN": 512}, 4, loops, grid, needs, aligned, over=over)
-    each = {"OP": "convert", "BN": 1024, "by": 0.0}
+                how = {"BN": 512, **({"SQUARES": op == "sumsq"} if needs is total else {})}
+                add(f"{op} {t}{name}", kernel, op, t, how, 4, loops, grid, needs, aligned, over=over)
+    for t in WHOLE:
+        for op in ("maximum", "minimum"):
+            long = {"OP": op, "NAN": nan, "BN": 1024}
+            add(f"{op} {t} lines", kernels.cells_kernel, op, t, {**long, "san": 1, "sbn": 1}, 4, CELLS, cells, dense, True, over=(0, 1))
+            add(f"{op} {t}", kernels.cells_kernel, op, t, long, 4, CELLS, cells, {"step y n": 1}, over=(0, 1))
+        for op in ("clamp_min", "clamp_max"):
+            each = {"OP": op, "NAN": nan, "BN": 1024}
+            add(f"{op} {t} lines", kernels.each_kernel, op, t, {**each, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
+            add(f"{op} {t}", kernels.each_kernel, op, t, each, 4, CELLS, cells, {"step y n": 1}, over=(0,))
+        # the runtime holds numbers as f64, so it has only the i64 below 2^53
+        how, loops, grid = {"BITS": {"i32": 31, "i64": 53}[t], "BN": 512}, {**CELLS, "n": "attr over"}, [("m", 1), ("g", 1)]
+        for name, aligned in ((" lines", True), ("", False)):
+            add(f"sum {t}{name}", kernels.sum_whole_kernel, "sum", t, how, 4, loops, grid, {"step x0 n": 1, "step y n": 0}, aligned)
+    each = {"OP": "convert", "NAN": nan, "BN": 1024, "by": 0.0}
     for x, y in (("i32", "f32"), ("bf16", "f32"), ("f32", "bf16"), ("f16", "f32"), ("f32", "f16")):
         name, own = f"convert {x} {y}", {"a": x}
         add(f"{name} lines", kernels.each_kernel, "convert", y, {**each, "san": 1}, 4, CELLS, cells, line, True, own=own)
@@ -194,7 +214,7 @@ def main() -> None:
     add("causal_zero i32", kernels.causal_kernel, "causal_zero", "i32", how, 4, CELLS, cells, {"step y n": 1}, over=(0,), own=own)
     add("position", kernels.position_kernel, "position", "i32", {"BN": 1024}, 4, {"n": "attr axis"}, [("n", 1024)], {})
     loops, grid = {"a": "attr axis", "i": "in x1 x2", "n": "rest", "g": "rest"}, [("n", 1024), ("i", 1), ("g", 1)]
-    for t in NAMES:
+    for t in (*TYPES, "i32"):
         # the result begins as x0, so the kernel does not get x0
         table = {"own": {"b": "i32"}, "types": {"x0": t}, "over": (0,), "keeps": 0, "rows": {"operand": 1, "of": "y", "axis": "axis"}}
         numbers = {"step x1 a": 0, "step x2 a": 0}  # neither has the axis
