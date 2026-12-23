@@ -1,7 +1,7 @@
 //! A backend made of one entry per instruction.
 
 use crate::codec::Codecs;
-use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, Exchange, Tensor};
+use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, EntryError, Error, Exchange, Reason, Tensor};
 use moonlet::ops::Instruction;
 use moonlet::{DType, Op};
 use std::sync::Arc;
@@ -20,21 +20,21 @@ impl<T> Default for OpTable<T> {
 
 impl<T> OpTable<T> {
     /// An error if there is an entry with the same name.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, item: T) -> Result<(), String> {
+    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, item: T) -> Result<(), EntryError> {
         let def = def.into();
         if self.has(def.name()) {
-            return Err(format!("{} is there already", def.name()));
+            return Err(EntryError::Twice { name: def.name().to_string() });
         }
         self.0.push((def, item));
         Ok(())
     }
 
     /// The entry for an instruction, or why there is none.
-    pub fn get(&self, op: &Op) -> Result<&T, String> {
+    pub fn get(&self, op: &Op) -> Result<&T, EntryError> {
         match self.0.iter().find(|(d, _)| d.name() == op.mnemonic()) {
             Some((d, item)) if d == op.def() => Ok(item),
-            Some((d, _)) => Err(format!("the program defines it as '{}', but implemented is '{d}'", op.def())),
-            None => Err(format!("not implemented; there {}", self.names())),
+            Some((d, _)) => Err(EntryError::Different { program: op.def().to_string(), implemented: d.to_string() }),
+            None => Err(EntryError::Missing { known: self.0.iter().map(|(d, _)| d.name().to_string()).collect() }),
         }
     }
 
@@ -42,34 +42,25 @@ impl<T> OpTable<T> {
     pub fn has(&self, name: &str) -> bool {
         self.0.iter().any(|(d, _)| d.name() == name)
     }
-
-    fn names(&self) -> String {
-        let names: Vec<_> = self.0.iter().map(|(d, _)| d.name()).collect();
-        match &names[..] {
-            [] => "are no instructions".to_string(),
-            [one] => format!("is only {one}"),
-            [first @ .., last] => format!("are {} and {last}", first.join(", ")),
-        }
-    }
 }
 
 /// How one instruction is computed. [`Kernels::add_fn`] makes one from a closure.
 pub trait Kernel: Send + Sync {
     /// Like [`Backend::supports`]. An instruction that is not in the table is refused without it.
-    fn supports(&self, _: &Compute) -> Result<(), String> {
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
 
     /// Like [`Backend::run_all`]: the local pieces of all results. Their padded cells must be the 0 that the types say; see
     /// [`Backend`].
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String>;
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason>;
 }
 
 /// A closure as a [`Kernel`].
 struct Function<F>(F);
 
-impl<F: Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, String> + Send + Sync> Kernel for Function<F> {
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+impl<F: Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync> Kernel for Function<F> {
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         self.0(c, inputs)
     }
 }
@@ -92,18 +83,18 @@ impl Kernels {
     /// Adds a compute instruction. An error if there is one with the same name.
     ///
     /// The definition is an [`OpDef`](moonlet::OpDef), or what [`moonlet::ops::find`] gives.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, kernel: impl Kernel + 'static) -> Result<(), String> {
+    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, kernel: impl Kernel + 'static) -> Result<(), EntryError> {
         self.table.add(def, Box::new(kernel))
     }
 
     /// Like [`Kernels::add`], for a function that supports every line of the instruction. If it does not look at padding itself, it
     /// can end with [`Compute::fill_padding`].
-    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, String> + Send + Sync + 'static) -> Result<(), String> {
+    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, Function(run))
     }
 
     /// Adds a collective instruction. One with the name of a standard one takes its place.
-    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, exchange: impl Exchange + 'static) -> Result<(), String> {
+    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, exchange: impl Exchange + 'static) -> Result<(), EntryError> {
         self.exchanges.add(def, Box::new(exchange))
     }
 
@@ -121,21 +112,21 @@ impl Backend for Kernels {
         &self.name
     }
 
-    fn supports(&self, c: &Compute) -> Result<(), String> {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
         self.table.get(c.op)?.supports(c)
     }
 
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String> {
-        let [one] = <[Tensor; 1]>::try_from(self.run_all(c, inputs)?).map_err(|all| format!("{} results instead of one", all.len()))?;
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
+        let [one] = <[Tensor; 1]>::try_from(self.run_all(c, inputs)?).map_err(|all| Error::NotOne { found: all.len() })?;
         Ok(one)
     }
 
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         self.table.get(c.op)?.run(c, inputs)
     }
 
-    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, String> {
-        if self.exchanges.has(op.mnemonic()) { self.exchanges.get(op).map(|e| &**e) } else { standard_exchange(op) }
+    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
+        if self.exchanges.has(op.mnemonic()) { Ok(&**self.exchanges.get(op)?) } else { Ok(standard_exchange(op)?) }
     }
 
     fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {

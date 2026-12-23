@@ -1,6 +1,7 @@
 //! `select`: one entry of an axis.
 
 use crate::plan::{axes, reads, Plan};
+use crate::PlanError;
 use moonlet_runtime::Compute;
 
 /// The loops over the other axes, and where the entry begins in the operand.
@@ -10,12 +11,12 @@ pub struct Selected {
     pub cells: Plan<2>,
 }
 
-pub fn selected(c: &Compute) -> Result<Selected, String> {
-    let (axis, index) = (c.op.axis("axis").map_err(|e| e.to_string())?, c.op.number("index").map_err(|e| e.to_string())? as usize);
+pub fn selected(c: &Compute) -> Result<Selected, PlanError> {
+    let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
     let mut cells = Plan::new([reads(c, 0)?, axes(c, c.out)?], std::slice::from_ref(axis))?;
     let along = cells.take(axis)?;
     if index >= along.count {
-        return Err(format!("{axis} has {} entries here, so there is no {index}, counted from 0", along.count));
+        return Err(PlanError::NoEntry { axis: axis.clone(), entries: along.count, index });
     }
     Ok(Selected { first: index * along.step[0], cells })
 }

@@ -180,7 +180,7 @@ fn a_wrong_rule_is_found() {
     let mut backend = Kernels::new("test");
     backend.add_fn(wrong, |_, x| Ok(vec![sort_top_k::sort(x[0], 1)])).unwrap();
     let op: Op = "piecewise_sort x[tok, hidden] over=hidden".parse().unwrap();
-    let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err();
+    let e = check_rules(&op, &[("{tok:4, hidden:6} f64".parse().unwrap(), random(&[4, 6], 5))], &backend).unwrap_err().to_string();
     assert!(e.starts_with("hidden split over 2 devices"), "{e}");
 }
 
@@ -190,8 +190,8 @@ fn other_backends_refuse_before_the_run() {
     let files = moonlet_split::split(&system("top-k-split-tok")).unwrap();
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
     let missing = moonlet_runtime::unsupported(&program, 0, &moonlet_cpu::Cpu);
-    assert!(missing.len() == 1 && missing[0].contains("chip:t1: top_k"), "{missing:?}");
-    let e = moonlet_codegen::sources(&files).unwrap_err();
+    assert!(missing.len() == 1 && missing[0].to_string().contains("chip:t1: top_k"), "{missing:?}");
+    let e = moonlet_codegen::sources(&files).unwrap_err().to_string();
     assert!(e.contains("chip:t1: top_k") && e.contains("not implemented"), "{e}");
     assert!(moonlet_runtime::unsupported(&program, 0, &backend()).is_empty());
 }

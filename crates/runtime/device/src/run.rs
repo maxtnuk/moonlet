@@ -1,6 +1,7 @@
 //! One device of a run.
 
-use moonlet_runtime::{npy, Format, Record, Replay, Tensor, Transport};
+use crate::Error;
+use moonlet_runtime::{npy, Format, Reason, Record, Replay, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use moonlet_tcp::{Host, Run};
 use std::fmt::Display;
@@ -50,17 +51,17 @@ pub fn piece(results: &Path, returns: impl Display, device: usize) -> PathBuf {
 
 /// Is one device: connects it, calls `program`, and writes its piece of the result. If `program` fails, it has to tell the
 /// others itself ([`Transport::stop`]).
-pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Option<Tensor>, String>) -> Result<(), String> {
+pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&mut dyn Transport) -> Result<Option<Tensor>, Reason>) -> Result<(), Error> {
     let device = part.device;
     if std::env::var_os(STOP_ON_EOF).is_some() {
         stop_on_eof(device);
     }
     let file = piece(&folders.results, part.returns, device);
     if file.exists() {
-        return Err(format!("{} already exists", file.display()));
+        return Err(Error::Exists { file });
     }
     let result = match from {
-        Others::Replay(recording) => program(&mut Replay::open(recording, part.source, device)?)?,
+        Others::Replay(recording) => program(&mut Replay::open(recording, part.source, device)?).map_err(Error::Program)?,
         Others::Join(at) => {
             let run = Run { source: part.source, devices: part.devices };
             let mut net = if device == 0 {
@@ -71,10 +72,10 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
                 moonlet_tcp::join(*at, run, device, folders.limit)?
             };
             match &folders.record {
-                None => program(&mut net)?,
+                None => program(&mut net).map_err(Error::Program)?,
                 Some(recording) => {
                     let mut net = Record::new(net, recording, part.source, device)?;
-                    let result = program(&mut net)?;
+                    let result = program(&mut net).map_err(Error::Program)?;
                     net.finish()?;
                     result
                 }
@@ -85,7 +86,7 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
         println!("device {device} returns nothing");
         return Ok(());
     };
-    std::fs::create_dir_all(&folders.results).map_err(|e| format!("{}: {e}", folders.results.display()))?;
+    std::fs::create_dir_all(&folders.results).map_err(|error| Error::Io { path: folders.results.clone(), error })?;
     npy::write(&file, &x, &part.format)?;
     println!("device {device}: {} → {}", part.returns, file.display());
     Ok(())

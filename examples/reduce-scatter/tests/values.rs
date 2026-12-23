@@ -183,8 +183,8 @@ fn other_backends_refuse_before_the_run() {
     let files = moonlet_split::split_with(CHIP, &instructions()).unwrap();
     let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &instructions()).unwrap();
     let missing = moonlet_runtime::unsupported(&p, 0, &moonlet_cpu::Cpu);
-    assert!(missing.len() == 1 && missing[0].starts_with("nvswitch:rs1: reduce_scatter: the runtime has no such communication") && missing[0].contains("add_exchange"), "{missing:?}");
-    assert_eq!(moonlet_runtime::unsupported(&p, 0, &backend()), Vec::<String>::new());
+    assert!(missing.len() == 1 && missing[0].to_string().starts_with("nvswitch:rs1: reduce_scatter: the runtime has no such communication") && missing[0].to_string().contains("add_exchange"), "{missing:?}");
+    assert!(moonlet_runtime::unsupported(&p, 0, &backend()).is_empty());
     // nothing here needs the default table
     assert!(ops::find("reduce_scatter").is_none());
     assert!(System::parse("t", CHIP).unwrap_err().to_string().contains("unknown instruction 'reduce_scatter'"));

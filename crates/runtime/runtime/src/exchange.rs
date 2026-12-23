@@ -1,7 +1,7 @@
 //! What the devices of a group send to each other for one line.
 
 use crate::backend::format;
-use crate::{block, Backend, Block, Call, OpTable, Tensor, Transport};
+use crate::{block, Backend, Block, Call, Error, OpTable, Reason, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
 use moonlet_split::DeviceProgram;
 use std::sync::LazyLock;
@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 pub trait Exchange: Send + Sync {
     /// The local pieces of all results. `inputs` are the local pieces of the values read. A sum must be rounded before it is sent
     /// on, with `m.call.format.round(sum)`.
-    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String>;
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason>;
 }
 
 /// One line of a collective instruction as one device sees it.
@@ -30,21 +30,21 @@ pub struct Meeting<'a> {
 }
 
 impl<'a> Meeting<'a> {
-    pub(crate) fn new(program: &'a DeviceProgram, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Backend) -> Result<Meeting<'a>, String> {
-        let made = |v: &ValueName| program.type_of(v).ok_or_else(|| format!("no instruction of this program makes {v}"));
+    pub(crate) fn new(program: &'a DeviceProgram, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Backend) -> Result<Meeting<'a>, Error> {
+        let made = |v: &ValueName| program.type_of(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
-        let format = format(backend, inputs.first().ok_or("nothing is read")?)?;
+        let format = format(backend, inputs.first().ok_or(Error::NothingRead)?)?;
         Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program })
     }
 
     /// The block of a whole value that member `k` of the group holds, padding included.
-    pub fn block(&self, ty: &Type, k: usize) -> Result<Block, String> {
-        block(&self.program.machine, ty, self.program.local(self.call.group[k]).map_err(|e| e.to_string())?)
+    pub fn block(&self, ty: &Type, k: usize) -> Result<Block, Error> {
+        Ok(block(&self.program.machine, ty, self.program.local(self.call.group[k])?)?)
     }
 
     /// The position of an axis in the result.
-    pub fn axis(&self, name: &moonlet::Name) -> Result<usize, String> {
-        self.out.axes.iter().position(|a| a.name == *name).ok_or_else(|| format!("no axis {name}"))
+    pub fn axis(&self, name: &moonlet::Name) -> Result<usize, Error> {
+        self.out.axes.iter().position(|a| a.name == *name).ok_or_else(|| Error::NoAxis { axis: name.clone() })
     }
 }
 
@@ -52,17 +52,17 @@ struct AllReduce;
 struct AllGather;
 
 impl Exchange for AllReduce {
-    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(), // a device that a stage does not list keeps its value
-            _ => net.all_reduce(&m.call, m.op.reduce_op().map_err(|e| e.to_string())?, inputs[0])?,
+            _ => net.all_reduce(&m.call, m.op.reduce_op()?, inputs[0])?,
         }])
     }
 }
 
 impl Exchange for AllGather {
-    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
-        let (axis, order) = (m.axis(m.op.axis("axis").map_err(|e| e.to_string())?)?, m.op.order().ok_or("no order=")?);
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+        let (axis, order) = (m.axis(m.op.axis("axis")?)?, m.op.order().ok_or(Error::NoOrder)?);
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(),
             _ => net.all_gather(&m.call, axis, order, inputs[0])?,
@@ -81,9 +81,9 @@ static STANDARD: LazyLock<Exchanges> = LazyLock::new(|| {
 });
 
 /// The exchange of `all_reduce` and `all_gather`, which every backend has.
-pub fn standard_exchange(op: &Op) -> Result<&'static dyn Exchange, String> {
+pub fn standard_exchange(op: &Op) -> Result<&'static dyn Exchange, Error> {
     match STANDARD.get(op) {
         Ok(e) => Ok(&**e),
-        Err(_) => Err("the runtime has no such communication; a device program can add it (moonlet_runtime::Kernels::add_exchange)".to_string()),
+        Err(_) => Err(Error::NoExchange),
     }
 }

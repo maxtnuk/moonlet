@@ -31,12 +31,6 @@ pub enum CodecError {
     Other(String),
 }
 
-impl From<CodecError> for String {
-    fn from(e: CodecError) -> String {
-        e.to_string()
-    }
-}
-
 /// How the cells of one [`DType`] are stored. `along` is the position of the axis whose cells share a scale, `None` if they do not.
 ///
 /// To store what [`decode`](Codec::decode) gave must change nothing: every device that rounds a value again has to keep the same bits.

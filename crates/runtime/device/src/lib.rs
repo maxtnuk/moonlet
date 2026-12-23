@@ -17,14 +17,16 @@
 #[doc(hidden)]
 pub mod output;
 
+mod error;
 mod interpret;
 mod options;
 mod program;
 mod run;
 
+pub use error::{Error, OptionsError};
 pub use interpret::{interpret, interpret_with, read_folder, Parts, Planned};
 pub use moonlet::ReduceOp;
-pub use moonlet_runtime::{row, Call, Format, Tensor, Transport};
+pub use moonlet_runtime::{row, Call, Format, Reason, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, round, Device, Program};
 pub use run::{piece, run, Folders, Others, Part, LISTENS, STOP_ON_EOF};

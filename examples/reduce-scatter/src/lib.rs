@@ -15,7 +15,7 @@ use moonlet::ops::{AttrKind, Collective, Instruction, Instructions, Kind, Party,
 use moonlet::verify::{Expected, Line, Rule, State, Transfer};
 use moonlet::{Digit, Op, Type};
 use moonlet_codegen::{Emitters, Site};
-use moonlet_runtime::{Exchange, Kernels, Meeting, Tensor, Transport};
+use moonlet_runtime::{Exchange, Kernels, Meeting, Reason, Tensor, Transport};
 
 struct ReduceScatter(Syntax);
 
@@ -59,8 +59,8 @@ fn partial(x: &Type, op: &Op) -> Vec<Digit> {
 
 /// The first device adds up all values, in the order of the group, and gives every device its piece.
 impl Exchange for ReduceScatter {
-    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
-        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis").map_err(|e| e.to_string())?)?);
+    fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis")?)?);
         let mut shape = x.shape().to_vec();
         shape[axis] /= m.call.group.len();
         let mut pieces = vec![];
@@ -105,8 +105,8 @@ pub fn emitters() -> Emitters {
 }
 
 /// The same as [`Exchange::run`], with the sizes written out.
-fn write(s: &Site) -> Result<String, String> {
-    let axis = s.op.axis("axis").map_err(|e| e.to_string())?;
+fn write(s: &Site) -> Result<String, Reason> {
+    let axis = s.op.axis("axis")?;
     let k = s.out.axes.iter().position(|a| a.name == *axis).ok_or_else(|| format!("no axis {axis}"))?;
     let (shape, n) = (&s.outputs[0], s.outputs[0][k]);
     let cells: Vec<_> = shape.iter().enumerate().map(|(i, m)| if i == k { format!("k * {n}..(k + 1) * {n}") } else { format!("0..{m}") }).collect();

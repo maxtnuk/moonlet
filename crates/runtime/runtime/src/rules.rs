@@ -1,7 +1,7 @@
 //! Compares the axis rules of a definition with what is computed.
 
 use crate::place::{block, fill_value, whole_shape};
-use crate::{Backend, Compute, Tensor};
+use crate::{Backend, Compute, Error, PlaceError, RuleError, Tensor};
 use moonlet::verify::{transfer, Expected, State, Stored};
 use moonlet::ops::Kind;
 use moonlet::{dtype, BinaryName, Digit, InstrId, InstrRef, Name, Op, Placement, Size, Type, Value};
@@ -52,15 +52,15 @@ pub enum Outcome {
 /// // over 2 and 4 devices, and over 3 and 5 with padding
 /// assert_eq!(tried.iter().map(|t| t.padded).collect::<Vec<_>>(), [None, Some(6), None, Some(5)]);
 /// ```
-pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) -> Result<Vec<Tried>, String> {
-    let Kind::Compute(_) = op.kind() else { return Err(format!("not a compute instruction: {op}")) };
+pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) -> Result<Vec<Tried>, RuleError> {
+    let Kind::Compute(_) = op.kind() else { return Err(Error::NotCompute { op: op.to_string() }.into()) };
     if inputs.len() != op.operands().len() {
-        return Err(format!("{} inputs for {op}", inputs.len()));
+        return Err(RuleError::Inputs { found: inputs.len(), op: op.to_string() });
     }
     let level = Name::new("part").expect("a name");
-    let alone = Machine::new(vec![(level.clone(), 1)], vec![]).map_err(|e| e.to_string())?;
+    let alone = Machine::new(vec![(level.clone(), 1)], vec![])?;
     let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
-    let undivided = results(op, &types, 1)?.map_err(|why| format!("the rules do not allow the undivided inputs: {why}"))?;
+    let undivided = results(op, &types, 1)?.map_err(|reason| RuleError::Undivided { reason })?;
     let want = compute(op, inputs, &types, &undivided, &alone, 0, backend)?;
 
     let mut axes: Vec<(&Name, usize)> = vec![];
@@ -92,13 +92,12 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
             let outcome = match results(&op, &types, devices)? {
                 Err(why) => Outcome::Refused(why),
                 Ok(outs) => {
-                    let to = padded.map(|to| format!("padded to {to} and ")).unwrap_or_default();
-                    let wrong = |e: String| format!("{axis} {to}split over {devices} devices, {op}: {e}");
-                    let machine = Machine::new(vec![(level.clone(), devices)], vec![]).map_err(|e| e.to_string())?;
+                    let wrong = |reason: RuleError| RuleError::Split { axis: axis.clone(), padded, devices, op: op.to_string(), reason: reason.into() };
+                    let machine = Machine::new(vec![(level.clone(), devices)], vec![])?;
                     let made = (0..devices).map(|d| compute(&op, &inputs, &types, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
                     for (k, out) in outs.iter().enumerate() {
                         let pieces: Vec<_> = made.iter().map(|m| &m[k]).collect();
-                        together(&machine, out, &pieces, &extended(&want[k], out)?).map_err(|e| wrong(format!("the result {k} should be {out}, but {e}")))?;
+                        together(&machine, k, out, &pieces, &extended(&want[k], out)?).map_err(wrong)?;
                     }
                     Outcome::Same
                 }
@@ -110,7 +109,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
 }
 
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
-fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>, String>, String> {
+fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>, String>, RuleError> {
     let t = transfer(op, &inputs.iter().collect::<Vec<_>>());
     if let Some(b) = t.broken.into_iter().next() {
         return Ok(Err(b.detail));
@@ -121,23 +120,23 @@ fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>,
             Ok(s) => s,
             Err(e) => return Ok(Err(e.to_string())),
         },
-        _ => return Err(format!("there are no rules for {op}")),
+        _ => return Err(RuleError::NoRules { op: op.to_string() }),
     };
     let ty = |s: State| {
         let elem = match s.elem {
             Stored::As(e) => e,
             // what a backend computes
             Stored::Adds => dtype::f64(),
-            Stored::Any => return Err(format!("nothing says the element type of what {op} gives")),
+            Stored::Any => return Err(RuleError::NoElement { op: op.to_string() }),
         };
         let marks = s.partial.into_iter().map(|digit| moonlet::Mark { kind: moonlet::MarkKind::Partial, digit }).collect();
         Ok(Type { axes: s.axes, elem, placement: Placement::Marks(marks), owner: s.owner })
     };
-    std::iter::once(first).chain(t.more).map(ty).collect::<Result<_, String>>().map(Ok)
+    std::iter::once(first).chain(t.more).map(ty).collect::<Result<_, RuleError>>().map(Ok)
 }
 
 /// `x` as a value with the type `ty`, which can have padding that `x` does not have yet.
-fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, String> {
+fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, PlaceError> {
     let shape = whole_shape(ty)?;
     if x.shape() == shape {
         return Ok(x.clone());
@@ -148,51 +147,53 @@ fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, String> {
 }
 
 /// What one device makes from its pieces of the inputs.
-fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], machine: &Machine, device: usize, backend: &dyn Backend) -> Result<Vec<Tensor>, String> {
+fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], machine: &Machine, device: usize, backend: &dyn Backend) -> Result<Vec<Tensor>, RuleError> {
     let values: Vec<Value> = op.operands().iter().zip(types).map(|(o, ty)| Value { name: o.value.clone(), ty: ty.clone() }).collect();
     let id = InstrRef { section: None, binary: BinaryName::new("test").expect("a name"), id: InstrId { name: Name::new(op.mnemonic()).expect("a name"), layer: None } };
     let c = Compute { id, op, inputs: values.iter().collect(), out: &outs[0], more: outs[1..].iter().collect(), machine, device };
-    backend.supports(&c)?;
-    let pieces = inputs.iter().zip(types).map(|((_, x), ty)| Ok(x.block(&block(machine, ty, device)?))).collect::<Result<Vec<_>, String>>()?;
-    let made = backend.run_all(&c, &pieces.iter().collect::<Vec<_>>())?;
+    backend.supports(&c).map_err(RuleError::Backend)?;
+    let pieces = inputs.iter().zip(types).map(|((_, x), ty)| Ok(x.block(&block(machine, ty, device)?))).collect::<Result<Vec<_>, RuleError>>()?;
+    let made = backend.run_all(&c, &pieces.iter().collect::<Vec<_>>()).map_err(RuleError::Backend)?;
     if made.len() != outs.len() {
-        return Err(format!("the backend made {} results instead of {}", made.len(), outs.len()));
+        return Err(Error::Results { found: made.len(), expected: outs.len() }.into());
     }
     for (k, (x, ty)) in made.iter().zip(outs).enumerate() {
-        let shape = machine.local_shape(ty).map_err(|e| e.to_string())?;
+        let shape = machine.local_shape(ty)?;
         if x.shape() != shape {
-            return Err(format!("a result has the shape {:?} instead of {shape:?}, which is {ty}", x.shape()));
+            return Err(Error::ResultShape { found: x.shape().to_vec(), expected: shape, ty: ty.clone().into() }.into());
         }
         // what is left if the cells that are not padding are taken away
         let (cells, fill) = (c.actual(ty)?, fill_value(ty)?);
         let mut rest = x.clone();
         rest.put(&vec![0; shape.len()], &Tensor::full(cells.iter().map(|r| r.len()).collect(), fill));
-        if let Some((n, v)) = rest.data().iter().enumerate().find(|(_, v)| **v != fill) {
-            return Err(format!("on device {device} cell {n} of the result {k} is padding, which must be {fill}, but it is {v}"));
+        if let Some((cell, v)) = rest.data().iter().enumerate().find(|(_, v)| **v != fill) {
+            return Err(RuleError::Padding { device, cell, result: k, fill, found: *v });
         }
     }
     Ok(made)
 }
 
-/// Compares what the devices have of one result with the undivided one.
-fn together(machine: &Machine, ty: &Type, pieces: &[&Tensor], want: &Tensor) -> Result<(), String> {
+/// Compares what the devices have of a result with the undivided one.
+fn together(machine: &Machine, result: usize, ty: &Type, pieces: &[&Tensor], want: &Tensor) -> Result<(), RuleError> {
+    let same = |x: &Tensor, want: &Tensor, device| match different(x, want) {
+        Some((cell, found, expected)) => Err(RuleError::Different { result, ty: ty.clone().into(), device, cell, found, expected }),
+        None => Ok(()),
+    };
     let partial = matches!(&ty.placement, Placement::Marks(m) if !m.is_empty());
     if partial {
         let mut sum = pieces[0].clone();
         for p in &pieces[1..] {
             sum.data_mut().iter_mut().zip(p.data()).for_each(|(a, b)| *a += b);
         }
-        return same(&sum, want);
+        return same(&sum, want, None);
     }
-    pieces.iter().enumerate().try_for_each(|(d, p)| same(p, &want.block(&block(machine, ty, d)?)).map_err(|e| format!("on device {d} {e}")))
+    pieces.iter().enumerate().try_for_each(|(d, p)| same(p, &want.block(&block(machine, ty, d)?), Some(d)))
 }
 
-fn same(x: &Tensor, want: &Tensor) -> Result<(), String> {
+/// The first cell that differs, and what is in it.
+fn different(x: &Tensor, want: &Tensor) -> Option<(usize, f64, f64)> {
     let near = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
-    match x.data().iter().zip(want.data()).enumerate().find(|(_, (a, b))| !near(**a, **b)) {
-        Some((k, (a, b))) => Err(format!("cell {k} is {a}, and {b} if nothing is split")),
-        None => Ok(()),
-    }
+    x.data().iter().zip(want.data()).enumerate().find(|(_, (a, b))| !near(**a, **b)).map(|(k, (a, b))| (k, *a, *b))
 }
 
 /// Values between −1 and 1 that depend only on the seed.

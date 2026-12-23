@@ -1,0 +1,257 @@
+//! The errors of this crate. An error whose text already contains that of another one does not give it as its
+//! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
+
+use crate::{CodecError, NumPy};
+use moonlet::error::OpError;
+use moonlet::{InstrRef, Name, Type, ValueName};
+use moonlet_split::{Fingerprint, MachineError};
+use std::io;
+use std::path::PathBuf;
+use thiserror::Error;
+
+/// Why something that this crate does not know itself did not work: a [`Backend`](crate::Backend), an
+/// [`Exchange`](crate::Exchange), a [`Transport`](crate::Transport) or a [`Watch`](crate::Watch). Each can have an error type of its
+/// own, or give only a text: `Err("out of memory".into())`.
+pub type Reason = Box<dyn std::error::Error + Send + Sync>;
+
+/// Why a device program cannot run, or did not get to its end.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// All instructions of a program that a device cannot execute.
+    #[error("{} instructions cannot run on the backend '{backend}':\n  {}", .lines.len(), listed(.lines))]
+    Unsupported { backend: String, lines: Vec<Unsupported> },
+    /// All inputs that are missing or wrong.
+    #[error("{} inputs cannot be used:\n  {}", .wrong.len(), listed(.wrong))]
+    Inputs { wrong: Vec<NpyError> },
+    /// An instruction failed during a run. The reason is what the backend or the transport gave, or an error of this crate.
+    #[error("{line}: {reason}")]
+    Line { line: InstrRef, reason: Reason },
+    /// A [`Watch`](crate::Watch) stopped the run.
+    #[error(transparent)]
+    Watch(Reason),
+    #[error(transparent)]
+    Npy(#[from] NpyError),
+    #[error(transparent)]
+    Codec(#[from] CodecError),
+    #[error(transparent)]
+    Place(#[from] PlaceError),
+    #[error(transparent)]
+    Program(#[from] moonlet_split::Error),
+    #[error(transparent)]
+    Machine(#[from] MachineError),
+    #[error(transparent)]
+    Op(#[from] OpError),
+    #[error(transparent)]
+    Entry(#[from] EntryError),
+    #[error("the runtime has no such communication; a device program can add it (moonlet_runtime::Kernels::add_exchange)")]
+    NoExchange,
+
+    #[error("not a compute instruction: {op}")]
+    NotCompute { op: String },
+    #[error("not communication")]
+    NotCommunication,
+    #[error("{value} is not an input")]
+    NotInput { value: ValueName },
+    #[error("{value} is not on this device")]
+    NotHere { value: ValueName },
+    #[error("{axis} is already split and cannot be cut again")]
+    AlreadySplit { axis: Name },
+    #[error("no axis {axis}")]
+    NoAxis { axis: Name },
+    #[error("nothing is read")]
+    NothingRead,
+    #[error("no order=")]
+    NoOrder,
+    #[error("{value} is padded with {fill}, which {dtype} cannot hold")]
+    Fill { value: ValueName, fill: f64, dtype: String },
+
+    /// A result of a backend. `ty` is the type of the whole value.
+    #[error("a result has the shape {found:?} instead of {expected:?}, which is {ty}")]
+    ResultShape { found: Vec<usize>, expected: Vec<usize>, ty: Box<Type> },
+    #[error("the result has the shape {found:?} instead of {expected:?}")]
+    Shape { found: Vec<usize>, expected: Vec<usize> },
+    #[error("the backend made {found} results instead of {expected}")]
+    Results { found: usize, expected: usize },
+    #[error("{found} results instead of one")]
+    NotOne { found: usize },
+
+    /// A [`Call`](crate::Call) without devices.
+    #[error("empty group")]
+    EmptyGroup,
+    #[error("{count} pieces of the shape {shape:?} are needed")]
+    Pieces { count: usize, shape: Vec<usize> },
+    /// `member` is the place of a device in the group.
+    #[error("order={order:?} has no device {member}")]
+    NotInOrder { order: Vec<usize>, member: usize },
+
+    /// A file or folder of a recording.
+    #[error("{}: {error}", .path.display())]
+    Io { path: PathBuf, error: io::Error },
+    #[error("{}: {error}; there is no complete recording of device {device}", .file.display())]
+    NoRecording { file: PathBuf, device: usize, error: io::Error },
+    #[error("{} is not a recording of device {device} of the system {system}", .file.display())]
+    OtherRecording { file: PathBuf, device: usize, system: Fingerprint },
+}
+
+/// An instruction that a device cannot execute.
+#[derive(Debug, Error)]
+#[error("{line}: {instruction}: {reason}")]
+pub struct Unsupported {
+    pub line: InstrRef,
+    /// The name of the instruction, such as `matmul`.
+    pub instruction: String,
+    pub reason: Reason,
+}
+
+fn listed<T: ToString>(all: &[T]) -> String {
+    all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n  ")
+}
+
+/// Why it is not clear which cells of a value a device has.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum PlaceError {
+    #[error(transparent)]
+    Machine(#[from] MachineError),
+    #[error("an axis has no size: {ty}")]
+    NoSize { ty: Box<Type> },
+    #[error("{cells} cells do not divide into {pieces} pieces")]
+    Pieces { cells: usize, pieces: usize },
+    #[error("two axes are padded with different values: {ty}")]
+    Padding { ty: Box<Type> },
+}
+
+/// A number in a value that is not a row of the table it is read from.
+#[derive(Debug, Clone, PartialEq, Error)]
+pub enum RowError {
+    /// Also NaN and infinity.
+    #[error("{cell} is {number}, which is not an integer")]
+    NotInteger { cell: String, number: f64 },
+    #[error("{cell} is {number}, which is not a row of the table, which has {rows} of them, counted from 0")]
+    Outside { cell: String, number: f64, rows: usize },
+}
+
+/// Why an [`OpTable`](crate::OpTable) has no entry for an instruction, or cannot take another one.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum EntryError {
+    #[error("{name} is there already")]
+    Twice { name: String },
+    /// The entry was written for another definition of the same name. Both are texts of definitions.
+    #[error("the program defines it as '{program}', but implemented is '{implemented}'")]
+    Different { program: String, implemented: String },
+    #[error("not implemented; there {}", names(.known))]
+    Missing { known: Vec<String> },
+}
+
+fn names(all: &[String]) -> String {
+    match all {
+        [] => "are no instructions".to_string(),
+        [one] => format!("is only {one}"),
+        [first @ .., last] => format!("are {} and {last}", first.join(", ")),
+    }
+}
+
+/// Why a file with a value cannot be read or written.
+#[derive(Debug, Error)]
+#[error("{}: {reason}", .file.display())]
+pub struct NpyError {
+    pub file: PathBuf,
+    pub reason: NpyReason,
+}
+
+/// What is wrong with a file of a value.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum NpyReason {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("not a .npy file")]
+    NotNpy,
+    #[error("version {version} of the .npy format is not supported")]
+    Version { version: u8 },
+    #[error("the header is too long")]
+    LongHeader,
+    #[error("the header has no '{key}'")]
+    NoField { key: &'static str },
+    #[error("the header has no shape")]
+    NoShape,
+    #[error("not a size: '{text}'")]
+    Size { text: String },
+    #[error("the elements are {found}; there are {}", descrs())]
+    Elements { found: String },
+    #[error("the array is stored in Fortran order; save it with numpy.ascontiguousarray(…)")]
+    Fortran,
+    #[error("the shape is {found:?}, the program needs {expected:?}")]
+    Shape { found: Vec<usize>, expected: Vec<usize> },
+    #[error("too large")]
+    TooLarge,
+    #[error("the file has {found} bytes, its shape needs {expected}")]
+    Length { found: u64, expected: u64 },
+    #[error(transparent)]
+    Codec(#[from] CodecError),
+    /// A number in a file that the element type of the value does not have.
+    #[error("{0}; round the values before they are saved")]
+    NotRounded(CodecError),
+}
+
+fn descrs() -> String {
+    NumPy::ALL.iter().map(|k| format!("'{}'", k.descr())).collect::<Vec<_>>().join(", ")
+}
+
+/// Why the pieces of the devices do not make one value.
+#[derive(Debug, Clone, PartialEq, Error)]
+#[non_exhaustive]
+pub enum AssembleError {
+    #[error(transparent)]
+    Place(#[from] PlaceError),
+    #[error("a partial sum is not a result: {ty}")]
+    Partial { ty: Box<Type> },
+    #[error("device {device} has a piece of the shape {found:?}, which does not fit {ty}")]
+    Shape { device: usize, found: Vec<usize>, ty: Box<Type> },
+    /// Two devices have different bits for the same block. `cell` counts within it.
+    #[error("devices {} and {} should have the same copy, but cell {cell} is {:?} on one and {:?} on the other", .devices[0], .devices[1], .numbers[0], .numbers[1])]
+    Copies { devices: [usize; 2], cell: usize, numbers: [f64; 2] },
+    #[error("the pieces do not cover {ty}")]
+    Uncovered { ty: Box<Type> },
+}
+
+/// What [`check_rules`](crate::check_rules) found, or why it could not check.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum RuleError {
+    /// A split for which the results differ, or for which the backend fails.
+    #[error("{axis} {}split over {devices} devices, {op}: {reason}", .padded.map(|to| format!("padded to {to} and ")).unwrap_or_default())]
+    Split { axis: Name, padded: Option<usize>, devices: usize, op: String, reason: Box<RuleError> },
+    /// The pieces are not those of the undivided result. `result` counts the results from 0. Without a `device`, it is the sum of all
+    /// pieces that differs.
+    #[error("the result {result} should be {ty}, but {}cell {cell} is {found}, and {expected} if nothing is split", .device.map(|d| format!("on device {d} ")).unwrap_or_default())]
+    Different { result: usize, ty: Box<Type>, device: Option<usize>, cell: usize, found: f64, expected: f64 },
+    #[error("on device {device} cell {cell} of the result {result} is padding, which must be {fill}, but it is {found}")]
+    Padding { device: usize, cell: usize, result: usize, fill: f64, found: f64 },
+    /// The backend does not support the instruction, or failed.
+    #[error(transparent)]
+    Backend(Reason),
+    #[error("{found} inputs for {op}")]
+    Inputs { found: usize, op: String },
+    #[error("the rules do not allow the undivided inputs: {reason}")]
+    Undivided { reason: String },
+    #[error("there are no rules for {op}")]
+    NoRules { op: String },
+    #[error("nothing says the element type of what {op} gives")]
+    NoElement { op: String },
+    #[error(transparent)]
+    Other(#[from] Error),
+}
+
+impl From<PlaceError> for RuleError {
+    fn from(e: PlaceError) -> RuleError {
+        RuleError::Other(e.into())
+    }
+}
+
+impl From<MachineError> for RuleError {
+    fn from(e: MachineError) -> RuleError {
+        RuleError::Other(e.into())
+    }
+}

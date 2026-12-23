@@ -6,7 +6,7 @@ use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, Size, SystemFile, Type, ValueName};
 use moonlet_device::{Parts, Tensor};
-use moonlet_runtime::{assemble, npy, Watch};
+use moonlet_runtime::{assemble, npy, Reason, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -234,7 +234,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
     let sets = match inputs {
         Inputs::Folder(f) => {
             for (name, ty) in &reference.inputs {
-                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
+                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty).map_err(|e| e.to_string())?, &format(ty)?).map_err(|e| e.to_string())?;
                 if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
                     notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
                 }
@@ -329,9 +329,9 @@ impl Keep<'_> {
 impl Watch for Keep<'_> {
     fn before(&mut self, _: usize) {}
 
-    fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), String> {
+    fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), Reason> {
         let outs = self.program.steps[line].placed.instr.outs();
-        outs.zip(made).try_for_each(|(o, x)| npy::write(&self.folder.join(format!("{}.npy", o.name)), x, &format(&o.ty)?))
+        outs.zip(made).try_for_each(|(o, x)| Ok(npy::write(&self.folder.join(format!("{}.npy", o.name)), x, &format(&o.ty)?)?))
     }
 }
 
@@ -392,14 +392,14 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         }
         let local = p.local(device).map_err(|e| e.to_string())?;
         let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
-        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty).map_err(|e| e.to_string())?, &format(ty)?)?));
+        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty).map_err(|e| e.to_string())?, &format(ty)?).map_err(|e| e.to_string())?));
         found.get_or_insert((p, ty, s.id()));
     }
     let Some((p, ty, by)) = found else { return Ok(None) };
     let complete = Type { placement: Placement::Full, ..ty.clone() };
     let mut sum: Option<Tensor> = None;
     for pieces in summands.values() {
-        let x = assemble(&p.machine, &complete, pieces)?;
+        let x = assemble(&p.machine, &complete, pieces).map_err(|e| e.to_string())?;
         match &mut sum {
             None => sum = Some(x),
             Some(sum) => sum.data_mut().iter_mut().zip(x.data()).for_each(|(a, b)| *a += b),

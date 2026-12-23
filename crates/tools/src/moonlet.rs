@@ -129,7 +129,7 @@ fn split() -> Result<bool, String> {
 fn join() -> Result<bool, String> {
     let a = args(&[])?;
     let [dir] = &a.rest[..] else { return Err(USAGE.to_string()) };
-    let files = read_folder(dir)?;
+    let files = read_folder(dir).map_err(|e| e.to_string())?;
     let joined = or_print(moonlet_split::join(&files).map_err(|e| format!("{dir}: {e}")));
     joined.iter().for_each(|text| print!("{text}"));
     Ok(joined.is_some())
@@ -146,8 +146,8 @@ fn run() -> Result<bool, String> {
             return Err(format!("--device-program names the same kind twice: {p}"));
         }
     }
-    let o = moonlet_device::options(&a.named, USAGE)?;
-    let parts = || read_folder(dir).and_then(|f| Parts::read(dir, &f));
+    let o = moonlet_device::options(&a.named, USAGE).map_err(|e| e.to_string())?;
+    let parts = || read_folder(dir).and_then(|f| Parts::read(dir, &f)).map_err(|e| e.to_string());
     let done = match (o.device, a.named.get("--built")) {
         (None, built) if !watched => parts().and_then(|p| run::all(dir, &p, &o.folders, built.map(Path::new), &others)),
         (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(|e| format!("device {device}: {e}")),
@@ -162,14 +162,14 @@ fn device_run(p: &Parts, device: usize, from: &Others, folders: &Folders, named:
     let program = || p.devices.get(device).map(|d| &d.program).ok_or_else(|| format!("there is no such device; there are {}", p.devices.len()));
     if let Some(values) = named.get(compare::VALUES) {
         let mut keep = compare::Keep::new(program()?, Path::new(values), device)?;
-        return p.run_with(device, from, folders, &Cpu, |ready, net| ready.watched(net, &mut keep));
+        return p.run_with(device, from, folders, &Cpu, |ready, net| Ok(ready.watched(net, &mut keep)?)).map_err(|e| e.to_string());
     }
     if let Some(times) = named.get(time::TIMES) {
         let repeat = named.get(time::REPEAT).and_then(|n| n.parse().ok()).ok_or_else(|| format!("{} needs {}", time::TIMES, time::REPEAT))?;
         let (devices, lines) = (p.devices.len(), program()?.steps.len());
-        return p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times)));
+        return p.run_with(device, from, folders, &Cpu, |ready, net| time::measure(ready, net, (device, devices), lines, repeat, Path::new(times))).map_err(|e| e.to_string());
     }
-    p.run(device, from, folders, &Cpu)
+    p.run(device, from, folders, &Cpu).map_err(|e| e.to_string())
 }
 
 /// The seeds of `--random 1,2,3`.
@@ -217,9 +217,9 @@ fn build() -> Result<bool, String> {
     if out.exists() {
         return Err(format!("{} already exists, not written", out.display()));
     }
-    let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new))?;
-    let Some(sources) = or_print(moonlet_codegen::sources(&read_folder(dir)?).map_err(|e| format!("{dir}: {e}"))) else { return Ok(false) };
-    let built = or_print(moonlet_codegen::build(&sources, &library, out));
+    let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new)).map_err(|e| e.to_string())?;
+    let Some(sources) = or_print(moonlet_codegen::sources(&read_folder(dir).map_err(|e| e.to_string())?).map_err(|e| format!("{dir}: {e}"))) else { return Ok(false) };
+    let built = or_print(moonlet_codegen::build(&sources, &library, out).map_err(|e| e.to_string()));
     built.iter().for_each(|names| println!("{}: {}", out.display(), names.join(" ")));
     Ok(built.is_some())
 }

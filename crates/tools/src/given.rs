@@ -83,7 +83,7 @@ impl Given {
 
     /// The same from files that are already in the folder `dir`.
     pub fn read(name: &str, files: &Files, dir: &Path) -> Result<Given, String> {
-        let parts = Parts::read(name, files)?;
+        let parts = Parts::read(name, files).map_err(|e| e.to_string())?;
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
         for (_, input, ty) in parts.devices.iter().flat_map(|d| loads(&d.program)) {
             let first = inputs.entry(input.clone()).or_insert_with(|| ty.clone());
@@ -101,7 +101,7 @@ impl Given {
     pub fn random(&self, seed: u64, ids: &BTreeMap<String, usize>, to: &Path) -> Result<(), String> {
         let mut random = Random(seed);
         for (name, ty) in &self.inputs {
-            let shape = whole_shape(ty)?;
+            let shape = whole_shape(ty).map_err(|e| e.to_string())?;
             let rows = ids.get(name).map(|n| *n as f64);
             let integer = ty.elem.dtype.precision() == Precision::Whole;
             let mut cell = || {
@@ -110,11 +110,11 @@ impl Given {
                 rows.map_or(if integer { (x * 128.0).floor() } else { x }, |n| ((x + 1.0) / 2.0 * n).floor().min(n - 1.0))
             };
             let format = format(ty)?;
-            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect()))?;
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).map_err(|e| e.to_string())?;
             let file = moonlet_runtime::input(to, name);
             let folder = file.parent().unwrap_or(to);
             std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            npy::write(&file, &x, &format)?;
+            npy::write(&file, &x, &format).map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl Given {
 
 /// How the values of a type are stored.
 pub fn format(ty: &Type) -> Result<Format<'_>, String> {
-    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
+    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype).map_err(|e| e.to_string())?))
 }
 
 /// The type of the whole value: `{tok:8, hidden:4} bf16`.
@@ -132,7 +132,7 @@ pub fn whole(ty: &Type) -> Result<String, String> {
 
 /// Names and whole sizes of the axes: `{tok:8, hidden:4}`.
 pub fn shape(ty: &Type) -> Result<String, String> {
-    let axes: Vec<_> = ty.axes.iter().zip(whole_shape(ty)?).map(|(a, n)| format!("{}:{n}", a.name)).collect();
+    let axes: Vec<_> = ty.axes.iter().zip(whole_shape(ty).map_err(|e| e.to_string())?).map(|(a, n)| format!("{}:{n}", a.name)).collect();
     Ok(format!("{{{}}}", axes.join(", ")))
 }
 

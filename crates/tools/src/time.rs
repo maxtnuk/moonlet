@@ -8,7 +8,7 @@ use crate::given::{folders, list, text, Given, Work};
 use crate::run::quietly;
 use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
 use moonlet_device::{read_folder, Tensor};
-use moonlet_runtime::{last_uses, loads, Call, Format, Ready, Transport, Watch};
+use moonlet_runtime::{last_uses, loads, Call, Format, Ready, Reason, Transport, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -59,7 +59,7 @@ impl Watch for Laps {
         self.began = Instant::now();
     }
 
-    fn after(&mut self, _: usize, made: &[Tensor]) -> Result<(), String> {
+    fn after(&mut self, _: usize, made: &[Tensor]) -> Result<(), Reason> {
         self.laps.push((self.began, Instant::now(), !made.is_empty()));
         Ok(())
     }
@@ -67,7 +67,7 @@ impl Watch for Laps {
 
 /// Is one device that runs its program once to warm up, then `repeat` times without and `repeat` times with a clock at every
 /// line, in turns. `lines` is the length of the program. All devices begin every run together. Writes the times to `<times>/device<k>.txt`.
-pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), lines: usize, repeat: usize, times: &Path) -> Result<Option<Tensor>, String> {
+pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize, usize), lines: usize, repeat: usize, times: &Path) -> Result<Option<Tensor>, Reason> {
     let clock = Clock::new();
     let mut out = format!("{TITLE}\nmet {}\n", clock.read(Instant::now()));
     let before = memory("VmRSS:");
@@ -76,9 +76,9 @@ pub fn measure(ready: &Ready, net: &mut dyn Transport, (device, devices): (usize
     let together = |net: &mut dyn Transport| {
         if devices > 1 {
             let call = Call { id: &start, group: &all, device, format: Format::f64() };
-            net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![1], 0.0)).inspect_err(|why| net.stop(why))?;
+            net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![1], 0.0)).inspect_err(|why| net.stop(&why.to_string()))?;
         }
-        Ok::<_, String>(Instant::now())
+        Ok::<_, Reason>(Instant::now())
     };
     together(net)?;
     let mut result = ready.run(net)?;
@@ -350,7 +350,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), String> {
     let work = Work::new("time")?;
     let path = Path::new(system);
     let given = if path.is_dir() {
-        Given::read(system, &read_folder(system)?, path)?
+        Given::read(system, &read_folder(system).map_err(|e| e.to_string())?, path)?
     } else {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{system}: {e}"))?;
         Given::split(system, &text, &work.path("parts"))?

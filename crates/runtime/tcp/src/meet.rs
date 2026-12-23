@@ -1,7 +1,7 @@
 //! How the devices find each other.
 
 use crate::frame::{frame, head, text, write, Fault, Kind};
-use crate::{gone, refuse, Tcp};
+use crate::{gone, refuse, Tcp, TcpError};
 use moonlet_runtime::Transport;
 use moonlet_split::Fingerprint;
 use std::collections::BTreeMap;
@@ -30,39 +30,39 @@ pub struct Host(TcpListener);
 
 impl Host {
     /// Listens at a loopback address. Port 0 stands for any free port; [`Host::address`] then says which one it is.
-    pub fn bind(at: SocketAddr) -> Result<Host, String> {
+    pub fn bind(at: SocketAddr) -> Result<Host, TcpError> {
         listen(at).map(Host)
     }
 
     /// The address to give to the other devices.
-    pub fn address(&self) -> Result<SocketAddr, String> {
-        self.0.local_addr().map_err(|e| e.to_string())
+    pub fn address(&self) -> Result<SocketAddr, TcpError> {
+        Ok(self.0.local_addr()?)
     }
 
     /// Waits until all other devices are there, at most for `limit`.
-    pub fn meet(self, run: Run, limit: Duration) -> Result<Tcp, String> {
+    pub fn meet(self, run: Run, limit: Duration) -> Result<Tcp, TcpError> {
         let mut net = Tcp::new(0);
-        self.wait(&mut net, run, limit).inspect_err(|why| net.stop(why))?;
+        self.wait(&mut net, run, limit).inspect_err(|why| net.stop(&why.to_string()))?;
         Ok(net)
     }
 
-    fn wait(self, net: &mut Tcp, run: Run, limit: Duration) -> Result<(), String> {
+    fn wait(self, net: &mut Tcp, run: Run, limit: Duration) -> Result<(), TcpError> {
         let deadline = Instant::now() + limit;
         let mut table = BTreeMap::new();
         while table.len() + 1 < run.devices {
             let Some((stream, hello)) = visitor(&self.0, deadline)? else {
-                let missing: Vec<_> = (1..run.devices).filter(|d| !table.contains_key(d)).map(|d| d.to_string()).collect();
-                return Err(format!("these devices did not appear within {limit:?}: {}", missing.join(", ")));
+                let missing: Vec<_> = (1..run.devices).filter(|d| !table.contains_key(d)).collect();
+                return Err(TcpError::Missing { devices: missing, limit });
             };
             let Hello { run: other, device, listens } = hello;
             let wrong = if other.source != run.source {
-                Some(format!("device {device} runs a program of another system: its fingerprint is {}, here it is {}", other.source, run.source))
+                Some(TcpError::OtherSystem { device, theirs: other.source, here: run.source })
             } else if other.devices != run.devices {
-                Some(format!("device {device} expects {} devices, here there are {}", other.devices, run.devices))
+                Some(TcpError::OtherCount { device, theirs: other.devices, here: run.devices })
             } else if device == 0 || device >= run.devices {
-                Some(format!("a device calls itself {device}, but only 1 … {} are expected", run.devices - 1))
+                Some(TcpError::Number { device, last: run.devices - 1 })
             } else if table.contains_key(&device) {
-                Some(format!("device {device} appeared twice"))
+                Some(TcpError::Twice { device })
             } else {
                 None
             };
@@ -82,68 +82,68 @@ impl Host {
 }
 
 /// Joins the devices that meet at `at`, which is where device 0 listens. Waits about `limit` until all are there.
-pub fn join(at: SocketAddr, run: Run, device: usize, limit: Duration) -> Result<Tcp, String> {
+pub fn join(at: SocketAddr, run: Run, device: usize, limit: Duration) -> Result<Tcp, TcpError> {
     let mut net = Tcp::new(device);
-    connect_all(&mut net, at, run, limit).inspect_err(|why| net.stop(why))?;
+    connect_all(&mut net, at, run, limit).inspect_err(|why| net.stop(&why.to_string()))?;
     Ok(net)
 }
 
-fn connect_all(net: &mut Tcp, at: SocketAddr, run: Run, limit: Duration) -> Result<(), String> {
+fn connect_all(net: &mut Tcp, at: SocketAddr, run: Run, limit: Duration) -> Result<(), TcpError> {
     let deadline = Instant::now() + limit;
     let me = net.device;
     let own = listen(SocketAddr::new(local(at)?.ip(), 0))?;
-    let hello = format!("source {}\ndevices {}\ndevice {me}\nlistens {}\n", run.source, run.devices, own.local_addr().map_err(|e| e.to_string())?);
+    let hello = format!("source {}\ndevices {}\ndevice {me}\nlistens {}\n", run.source, run.devices, own.local_addr()?);
     let greet = |net: &mut Tcp, device: usize, at: SocketAddr| {
-        let stream = connect(at, deadline).ok_or_else(|| format!("device {device} did not answer at {at} within {limit:?}"))?;
+        let stream = connect(at, deadline).ok_or(TcpError::NoAnswer { device, at, limit })?;
         say(&stream, Kind::Hello, &hello, deadline).map_err(|f| gone(device, &f))?;
         net.peers.insert(device, stream);
-        Ok::<_, String>(())
+        Ok::<_, TcpError>(())
     };
     greet(net, 0, at)?;
     // Device 0 may have started later. It knows better who is missing, so give it time to say so
     let answer = Some(deadline + Duration::from_secs(1));
     let h = net.next(0, answer)?;
     if h.kind != Kind::Table {
-        return Err("device 0 sent something else than the list of devices".to_string());
+        return Err(TcpError::NoList);
     }
     let table = text(net.peer(0)?, &h, answer).map_err(|f| gone(0, &f))?;
     for line in table.lines() {
         let entry = line.split_once(' ').and_then(|(d, at)| Some((d.parse::<usize>().ok()?, at.parse::<SocketAddr>().ok()?)));
-        let (device, at) = entry.ok_or_else(|| format!("device 0 sent a wrong line: {line}"))?;
+        let (device, at) = entry.ok_or_else(|| TcpError::WrongLine { line: line.to_string() })?;
         if device < me {
             greet(net, device, local(at)?)?;
         }
     }
     while net.peers.len() + 1 < run.devices {
-        let Some((stream, hello)) = visitor(&own, deadline)? else { return Err(format!("some devices did not connect within {limit:?}")) };
+        let Some((stream, hello)) = visitor(&own, deadline)? else { return Err(TcpError::TooFew { limit }) };
         if hello.run != run || hello.device <= me || hello.device >= run.devices || net.peers.contains_key(&hello.device) {
-            return Err(format!("an unexpected device calls itself {}", hello.device));
+            return Err(TcpError::Stranger { device: hello.device });
         }
         net.peers.insert(hello.device, stream);
     }
     Ok(())
 }
 
-fn local(at: SocketAddr) -> Result<SocketAddr, String> {
+fn local(at: SocketAddr) -> Result<SocketAddr, TcpError> {
     if !at.ip().is_loopback() {
-        return Err(format!("{at} is not a loopback address (127.0.0.1 or ::1). Others are refused, because connections are neither authenticated nor encrypted"));
+        return Err(TcpError::NotLoopback { at });
     }
     Ok(at)
 }
 
-fn listen(at: SocketAddr) -> Result<TcpListener, String> {
+fn listen(at: SocketAddr) -> Result<TcpListener, TcpError> {
     let l = TcpListener::bind(local(at)?).and_then(|l| l.set_nonblocking(true).map(|_| l));
-    l.map_err(|e| format!("cannot listen at {at}: {e}"))
+    l.map_err(|error| TcpError::Listen { at, error })
 }
 
 /// The next connection that introduces itself. Whoever does not speak this protocol, or says nothing, is ignored. `None` at the deadline.
-fn visitor(listener: &TcpListener, deadline: Instant) -> Result<Option<(TcpStream, Hello)>, String> {
+fn visitor(listener: &TcpListener, deadline: Instant) -> Result<Option<(TcpStream, Hello)>, TcpError> {
     while Instant::now() < deadline {
         let Ok((stream, _)) = listener.accept() else {
             std::thread::sleep(Duration::from_millis(2));
             continue;
         };
-        stream.set_nonblocking(false).and_then(|_| stream.set_nodelay(true)).map_err(|e| e.to_string())?;
+        stream.set_nonblocking(false).and_then(|_| stream.set_nodelay(true))?;
         // a device introduces itself at once
         let patience = Some(deadline.min(Instant::now() + Duration::from_secs(2)));
         let Ok(h) = head(&stream, patience) else { continue };

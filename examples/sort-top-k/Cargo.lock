@@ -24,6 +24,7 @@ dependencies = [
  "moonlet-cpu",
  "moonlet-runtime",
  "moonlet-split",
+ "thiserror",
 ]
 
 [[package]]
@@ -32,6 +33,7 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "moonlet-runtime",
+ "thiserror",
 ]
 
 [[package]]
@@ -42,6 +44,7 @@ dependencies = [
  "moonlet-runtime",
  "moonlet-split",
  "moonlet-tcp",
+ "thiserror",
 ]
 
 [[package]]
@@ -68,6 +71,7 @@ dependencies = [
  "moonlet",
  "moonlet-runtime",
  "moonlet-split",
+ "thiserror",
 ]
 
 [[package]]
