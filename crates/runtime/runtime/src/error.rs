@@ -4,7 +4,7 @@
 use crate::{CodecError, NumPy};
 use moonlet::error::OpError;
 use moonlet::topology::MemoryLine;
-use moonlet::{InstrRef, Name, Type, ValueName};
+use moonlet::{InstrRef, Name, SizesError, Type, ValueName};
 use moonlet_split::{Fingerprint, MachineError};
 use std::io;
 use std::path::PathBuf;
@@ -53,6 +53,13 @@ pub enum Error {
     Op(#[from] OpError),
     #[error(transparent)]
     Entry(#[from] EntryError),
+    #[error(transparent)]
+    Sizes(#[from] SizesError),
+    #[error(transparent)]
+    Carry(#[from] Box<CarryError>),
+    /// Of [`Steps`](crate::Steps).
+    #[error("a run before this one failed, and the values that it should have kept are lost")]
+    Lost,
     #[error("the runtime has no such communication; a device program can add it (moonlet_runtime::Kernels::add_exchange)")]
     NoExchange,
 
@@ -128,6 +135,25 @@ pub enum Error {
     NoRecording { file: PathBuf, device: usize, error: io::Error },
     #[error("{} is not a recording of device {device} of the system {system}", .file.display())]
     OtherRecording { file: PathBuf, device: usize, system: Fingerprint },
+}
+
+/// Why a result cannot be the input of the next run.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum CarryError {
+    #[error("{input} is an input of this device, but it does not return {result}, so the next run would have no {input}")]
+    NotReturned { input: String, result: String },
+    #[error("this device returns {result}, but {input} is not one of its inputs, so {result} would be lost")]
+    NotLoaded { input: String, result: String },
+    #[error("{input} is there twice")]
+    Twice { input: String },
+    #[error("{input} is loaded by {lines} lines, or in a loop, and only one line outside of loops can be left out")]
+    Lines { input: String, lines: usize },
+    /// The two must be the same cells in the same form.
+    #[error("{result} cannot be the next {input}: it is {found}, and {input} is {expected}{}", if found.axes.iter().any(|a| !a.split.is_empty()) == expected.axes.iter().any(|a| !a.split.is_empty()) { String::new() } else { format!(". Divide both in the same way: a line of the placement such as chip: {result}.<axis> keeps a result divided") })]
+    Types { input: String, result: String, found: Box<Type>, expected: Box<Type> },
+    #[error("{input} has an axis with an upper bound: {ty}. What stays from run to run needs a size that does not change")]
+    Bound { input: String, ty: Box<Type> },
 }
 
 /// An instruction that a device cannot execute.

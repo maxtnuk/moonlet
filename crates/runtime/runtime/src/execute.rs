@@ -1,11 +1,12 @@
 //! Executes a device program, one line after the other.
 
 use crate::backend::format;
-use crate::held::{self, Held};
+use crate::held::{self, Held, Memories};
 use crate::{block, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Share, Tensor, Transport, Unsupported, Watch};
 use moonlet::memory::Piece;
 use moonlet::ops::Kind;
 use crate::rounds::{self, source, Around, Round, Uses};
+use crate::steps::carried as stays_here;
 use moonlet::{Instr, InstrRef, Placed, Type, Value, ValueName};
 use moonlet_split::{carried, DeviceProgram, Machine, Step, Values};
 use std::collections::HashMap;
@@ -23,12 +24,17 @@ pub struct Ready<'a> {
 /// Checks a program before anything starts: that every instruction is supported (see [`unsupported`]), and that `inputs` has a
 /// file of the right shape for every `load` (see [`input_name`]). The error lists everything that is wrong.
 pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path) -> Result<Ready<'a>, Error> {
+    prepare_without(program, device, backend, inputs, &[])
+}
+
+/// Like [`prepare`], but the values that these lines load are there already when the program starts.
+pub(crate) fn prepare_without<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path, there: &[&ValueName]) -> Result<Ready<'a>, Error> {
     let values = program.values();
     let refused = refused(program, &values, device, backend);
     if !refused.is_empty() {
         return Err(Error::Unsupported { backend: backend.name().to_string(), lines: refused });
     }
-    let loads: Vec<_> = loads(program).into_iter().map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
+    let loads: Vec<_> = loads(program).into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name)).map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
     check_inputs(inputs, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
     Ok(Ready { program, values, device, backend, inputs })
 }
@@ -179,19 +185,32 @@ impl<'a> Ready<'a> {
 
     /// Like [`Ready::run`], and tells `watch` about every line.
     pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
-        let r = self.lines(transport, watch);
+        let r = Memories::open(self.backend, &Share::all(self.program)).map_err(Error::Store).and_then(|mut m| self.lines(&mut m, &[], &[], transport, watch));
         r.inspect_err(|why| transport.stop(&why.to_string()))
     }
 
-    fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Vec<Tensor>, Error> {
-        let last = last_uses(self.program);
-        let mut held = Held::new(self.backend, &Share::all(self.program)).map_err(Error::Store)?;
+    /// Runs the program in this memory. The lines that make the values `there` are left out, because the memory has kept them. Of every pair in
+    /// `carry`, the second value stays there at the end, under the name of the first one. All values that the program returns are returned, but for
+    /// those that take the place of another one.
+    pub(crate) fn lines<'b, W: Watch>(
+        &'b self,
+        memory: &'b mut Memories,
+        there: &[&'b ValueName],
+        carry: &[(&'b ValueName, &'b ValueName)],
+        transport: &mut dyn Transport,
+        watch: &mut W,
+    ) -> Result<Vec<Tensor>, Error> {
+        let mut last = last_uses(self.program);
+        // the next run needs an input that stays
+        last.extend(carry.iter().filter(|(v, from)| v == from).map(|(v, _)| (*v, self.program.steps.len())));
+        let mut held = memory.held(there)?;
         let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
             let line = Line { id: s.id(), instr: &s.placed.instr, step: Some(s) };
             let failed = |reason| Error::Line { line: s.id(), reason };
-            match self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? {
+            let made = if there.contains(&&line.instr.out.name) { None } else { self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? };
+            match made {
                 Some(made) => {
                     watch.after(k, &made).map_err(Error::Watch)?;
                     keep(line.instr, made, around.machine, &mut held).map_err(failed)?;
@@ -204,7 +223,11 @@ impl<'a> Ready<'a> {
             }
             held.retain(|v| last[v] > k);
         }
-        self.program.returns.iter().map(|v| held.get(v)).collect::<Result<_, _>>().map_err(Error::Store)
+        let results = self.program.returns.iter().filter(|v| !stays_here(carry, v)).map(|v| held.get(v)).collect::<Result<_, _>>().map_err(Error::Store)?;
+        held.turn(carry, |_| false)?;
+        let kept = held.end();
+        memory.keep(kept);
+        Ok(results)
     }
 
     /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are among the `held` ones
@@ -496,7 +519,8 @@ program
         // the only file with the value that it makes and the move
         let p = files.values().map(|t| DeviceProgram::parse("test", t).unwrap()).find(|p| p.steps.len() == 2).unwrap();
         let backend = Kernels::new("test");
-        let mut held = Held::new(&backend, &[]).unwrap();
+        let mut memory = Memories::open(&backend, &[]).unwrap();
+        let mut held = memory.held(&[]).unwrap();
         held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0]), &p.machine).unwrap();
         let mut net = Together::default();
         let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Path::new("") };
