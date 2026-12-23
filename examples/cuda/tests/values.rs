@@ -203,6 +203,71 @@ fn angles_from_positions() {
     same(&own, &cpu, 20);
 }
 
+const ROWS: &str = "update a[row, h], b[tok], c[tok, h] axis=row";
+
+#[test_case(ROWS, &["{row:9, h:50}", "{tok:4}", "{tok:4, h:50}"], 9; "rows of any size")]
+#[test_case(ROWS, &["{row:9, h:2064}", "{tok:4}", "{tok:4, h:2064}"], 9; "rows of a multiple of 16")]
+#[test_case(ROWS, &["{row:9, h:50}", "{tok:1}", "{tok:1, h:50}"], 9; "one row")]
+#[test_case("update a[h, row], b[tok], c[tok, h] axis=row", &["{h:50, row:9}", "{tok:4}", "{tok:4, h:50}"], 9; "columns")]
+#[test_case("update a[heads, row, h], b[tok], c[tok, heads, h] axis=row", &["{heads:3, row:9, h:32}", "{tok:4}", "{tok:4, heads:3, h:32}"], 9; "rows in the middle")]
+#[test_case("update a[b, row, h], b[b, tok], c[b, tok, h] axis=row", &["{b:3, row:9, h:5}", "{b:3, tok:4}", "{b:3, tok:4, h:5}"], 9; "numbers of their own for each b")]
+#[test_case("update a[row, b], b[tok, b], c[tok, b] axis=row", &["{row:9, b:20}", "{tok:4, b:20}", "{tok:4, b:20}"], 9; "numbers of their own for each cell of a row")]
+#[test_case("update a[row], b[tok], c[tok] axis=row", &["{row:30}", "{tok:4}", "{tok:4}"], 30; "a row is one cell")]
+#[test_case("update a[row, h], b[u, v], c[v, u, h] axis=row", &["{row:9, h:5}", "{u:2, v:3}", "{v:3, u:2, h:5}"], 9; "numbers in another order than their rows")]
+fn rows_that_are_written(op: &str, types: &[&str], rows: usize) {
+    let Some(device) = device() else { return };
+    for dtype in ["bf16", "f16", "f32", "i32"] {
+        let types = [format!("{} {dtype}", types[0]), format!("{} i32", types[1]), format!("{} {dtype}", types[2])];
+        let ids = shape(&types[1]);
+        // 7 has no factor with 9 or 30, so the numbers along an axis are different
+        let step = if ids.len() == 2 && op.contains("b[tok, b]") { ids[1] } else { 1 };
+        let numbers = whole_numbers(&ids, |k| (k / step * 7 + 2) % rows);
+        let given = |ty: &str, n: usize| whole_numbers(&shape(ty), |k| k % 97 + n);
+        let own = [("a", given(&types[0], 1)), ("b", numbers), ("c", given(&types[2], 100))];
+        let line = format!("  chip:e1: {op} → y : {} ^  after(chip:la)\n", types[0]);
+        // once more with a table that is needed later, so that the result gets a place of its own
+        let later = if dtype == "i32" { None } else { Some(format!("{}  chip:e2: sub z[{1}], a[{1}] → y : {2} ^  after(chip:e1)\n", line.replace("→ y", "→ z"), op.split(['[', ']']).nth(1).unwrap(), types[0])) };
+        for (k, lines) in [Some(line), later].into_iter().flatten().enumerate() {
+            let run = |d: &dyn Device, name: &str| with(d, &format!("{dtype} {k} {name} {}", op.replace(['[', ']', ','], " ") + &types[0]), &types.each_ref().map(|t| &**t), &lines, &own).unwrap();
+            assert_eq!(run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"), "{dtype} {k}");
+            assert_eq!(device.allocated(), 0, "memory is left");
+        }
+    }
+}
+
+/// The table has 4 MiB, so there is room for a second one only with the larger limit.
+#[test_case(5 << 20, false, true; "in its place")]
+#[test_case(5 << 20, true, false; "the old table is needed later")]
+#[test_case(17 << 20, true, true; "two tables")]
+fn a_table_is_not_copied(limit: usize, later: bool, fits: bool) {
+    let Some(device) = device_with(limit) else { return };
+    let ty = "{row:1024, h:1024} f32";
+    let mut lines = format!("  chip:e1: {ROWS} → z : {ty} ^  after(chip:la)\n  chip:e2: scale z[row, h] by=2 → {} : {ty} ^  after(chip:e1)\n", if later { "w" } else { "y" });
+    if later {
+        lines += &format!("  chip:e3: add w[row, h], a[row, h] → y : {ty} ^  after(chip:e2)\n");
+    }
+    let types = [ty, "{tok:2} i32", "{tok:2, h:1024} f32"];
+    let run = |d: &dyn Device, name: &str| with(d, &format!("in place {name} {limit} {later}"), &types, &lines, &[("b", whole_numbers(&[2], |k| 1023 - k * 1000))]);
+    match run(&device, "gpu") {
+        Ok(own) => same(&own, &run(&moonlet_cpu::kernels(), "cpu").unwrap(), 24),
+        Err(e) => assert!(!fits && e.to_string().contains("a value needs 4194304 bytes"), "{e}"),
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// The same words as on the CPU, and nothing is written.
+#[test_case(&[1, 9], "the cell [1] of b is 9, which is not a row of the table, which has 9 of them, counted from 0"; "no such row")]
+#[test_case(&[3, 3], "the cell [1] of b is 3, as is one before it, but each row can be written only once"; "a row twice")]
+fn wrong_numbers(ids: &[usize], why: &str) {
+    let Some(device) = device() else { return };
+    let line = format!("  chip:e1: {ROWS} → y : {{row:9, h:5}} f32 ^  after(chip:la)\n");
+    let types = ["{row:9, h:5} f32", "{tok:2} i32", "{tok:2, h:5} f32"];
+    for (name, d) in [("gpu", &device as &dyn Device), ("cpu", &moonlet_cpu::kernels())] {
+        let e = with(d, &format!("wrong {name} {}", ids[0]), &types, &line, &[("b", whole_numbers(&[2], |k| ids[k]))]).unwrap_err().to_string();
+        assert!(e.contains(why), "{name}: {e}");
+    }
+}
+
 /// Three operands, and no crate knows the instruction: only its `op` line and `kernels.json`. The device takes the same loops for it.
 #[test_case("tok:37", "heads:3", "d:22"; "small")]
 #[test_case("tok:5", "heads:7", "d:1500"; "long lines")]
@@ -297,17 +362,19 @@ fn every_split(op: &str, types: &[&str]) {
     assert_eq!(device.allocated(), 0, "memory is left");
 }
 
-/// The operands with whole numbers: positions, which count in the whole value also where a device has a piece of it.
+/// The operands with whole numbers: positions and rows, which count in the whole value also where a device has a piece of it.
 #[test_case("causal_inf a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_inf")]
 #[test_case("causal_zero a[tok, t], b[tok], c[t]", &["{tok:4, t:6}", "{tok:4}", "{t:6}"]; "causal_zero")]
+#[test_case("update a[row, h], b[tok], c[tok, h] axis=row", &["{row:6, h:4}", "{tok:2}", "{tok:2, h:4}"]; "update")]
 fn every_split_with_numbers(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
+    let update = op.mnemonic() == "update";
     for dtype in ["bf16", "f32"] {
         let input = |(k, ty): (usize, &&str)| {
-            let whole = k > 0;
+            let whole = if update { k == 1 } else { k > 0 };
             let ty = format!("{ty} {}", if whole { "i32" } else { dtype });
-            let x = if whole { whole_numbers(&shape(&ty), |i| i) } else { random(&shape(&ty), k as u64) };
+            let x = if whole { whole_numbers(&shape(&ty), |i| if update { 5 - 4 * i } else { i }) } else { random(&shape(&ty), k as u64) };
             (ty.parse().unwrap(), x)
         };
         let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &device).unwrap();

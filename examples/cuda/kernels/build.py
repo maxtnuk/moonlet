@@ -77,9 +77,9 @@ def main() -> None:
     entries = []
 
     def add(
-        name, kernel, instruction, dtype, constants, warps, loops, grid, needs, aligned=False, transposed=False, over=(), own=None
+        name, kernel, instruction, dtype, constants, warps, loops, grid, needs, aligned=False, transposed=False, over=(), own=None, **more
     ):
-        """`own` are the operands whose element type is not `dtype`."""
+        """`own` are the operands whose element type is not `dtype`, and `more` are fields that few kernels have."""
         # Triton makes one access of many only if it knows that addresses, steps and sizes are multiples of 16. `M` changes no address
         multiple = aligned if isinstance(aligned, tuple) else kernel_args(kernel, constants, but=("M", *NUMBERS)) if aligned else ()
         dtypes = {**dict.fromkeys(OPERANDS, dtype), **(own or {})}
@@ -103,7 +103,7 @@ def main() -> None:
                 "entry": c.metadata.name,
                 "arch": given.arch,
                 "instruction": instruction,
-                "types": {OPERANDS[a]: dtypes[a] for a in args if a in OPERANDS},
+                "types": {**more.pop("types", {}), **{OPERANDS[a]: dtypes[a] for a in args if a in OPERANDS}},
                 "loops": loops,
                 **({"zeros": "k"} if transposed else {}),
                 "args": said,
@@ -113,6 +113,7 @@ def main() -> None:
                 "warps": warps,
                 "shared": c.metadata.shared,
                 "over": list(over),
+                **more,
             }
         )
 
@@ -174,6 +175,15 @@ def main() -> None:
     each = {"OP": "convert", "BN": 1024, "by": 0.0}
     add("convert i32 f32", kernels.each_kernel, "convert", "f32", each, 4, CELLS, cells, {"step y n": 1}, over=(0,), own={"a": "i32"})
     add("position", kernels.position_kernel, "position", "i32", {"BN": 1024}, 4, {"n": "attr axis"}, [("n", 1024)], {})
+    loops, grid = {"a": "attr axis", "i": "in x1 x2", "n": "rest", "g": "rest"}, [("n", 1024), ("i", 1), ("g", 1)]
+    for t in NAMES:
+        # the result begins as x0, so the kernel does not get x0
+        table = {"own": {"b": "i32"}, "types": {"x0": t}, "over": (0,), "keeps": 0, "rows": {"operand": 1, "axis": "axis"}}
+        numbers = {"step x1 a": 0, "step x2 a": 0}  # neither has the axis
+        needs = {**numbers, "step x1 n": 0, "step x2 n": 1, "step y n": 1}
+        row, wide = {"ROWS": True, "BN": 1024, "sbn": 0, "sdn": 1, "scn": 1}, ("d", "c", "N", "sdg", "sdi", "scg", "sca")
+        add(f"update {t} lines", kernels.update_kernel, "update", t, row, 4, loops, grid, needs, wide, **table)
+        add(f"update {t}", kernels.update_kernel, "update", t, {"ROWS": False, "BN": 1024}, 4, loops, grid, numbers, **table)
     (given.folder / "kernels.json").write_text(json.dumps({"format": 1, "kernels": entries}, indent=2) + "\n")
     print(f"{len(entries)} kernels in {given.folder}")
 

@@ -91,3 +91,7 @@ Neighbouring axes become one loop if their steps allow it, in every operand. If 
 **`grid`** has one entry per dimension: the size of the loop, divided by `by` and rounded up. **`block`** is the number of threads, 32 for each of the `warps`. **`shared`** is the size of the dynamic shared memory in bytes (`metadata.shared`). `arch` is the compute capability without the dot. A cubin runs only on the same major version.
 
 **`over`** are the operands, by number, whose place the result may take: the kernel does not read a cell again after it has written it.
+
+**`keeps`** is the operand, by number, whose cells the result has before the kernel starts, such as the table of `update`. The kernel does not get that operand, only the result. If nobody needs the operand later and `over` has it too, the result takes its place and nothing is copied. Otherwise the device copies it first.
+
+**`rows`** says that the cells of an operand are numbers of cells of the result along one axis: `{ "operand": 1, "axis": "axis" }` for `update E[…], ids[…], x[…] axis=…`. The device reads them before it starts the kernel and stops the run if one is not a row, or is there twice. For this it waits for the GPU, once for each such instruction.
