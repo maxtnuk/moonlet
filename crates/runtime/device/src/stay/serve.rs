@@ -17,10 +17,8 @@
 //!
 //! If the device cannot go on, it says why in the place of any answer. When the caller closes the connection, the device ends.
 
-use crate::interpret::read_folder;
-use crate::options::Ended;
-use crate::run::{stop_on_eof, STOP_ON_EOF};
-use crate::{Error, OptionsError, Parts};
+use crate::one::{stop_on_eof, Ended, STOP_ON_EOF};
+use crate::{read_folder, Error, OptionsError, Parts};
 use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
 use moonlet_runtime::{loads, pieces, Carry, Device, Format, Inputs, Piece, Steps, Tensor, Transport};

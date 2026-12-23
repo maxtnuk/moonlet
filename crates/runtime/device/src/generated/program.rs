@@ -1,7 +1,7 @@
 //! What generated source needs.
 
-use crate::options::{exit, named, Ended};
-use crate::sizes::{sized, Found};
+use crate::one::{exit, named, Ended};
+use crate::parts::{sized, Found};
 use crate::{options, run, Bounds, Error, Options, OptionsError, Part, Returned, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
 use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};

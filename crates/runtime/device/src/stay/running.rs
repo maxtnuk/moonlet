@@ -1,10 +1,9 @@
 //! All devices of a system, which stay and run their programs again and again.
 
-use crate::all::{process, Process, Started, GRACE};
-use crate::options::CALLER;
-use crate::run::STOP_ON_EOF;
-use crate::serve::{encoded, format, kept, say, shapes, DONE, JOIN, LISTENS, NONE, READ, READY, RUN, START};
-use crate::{Error, Parts, Planned, Start};
+use super::serve::{encoded, format, kept, say, shapes, DONE, JOIN, LISTENS, NONE, READ, READY, RUN, START};
+use crate::launch::{process, Process, Started, GRACE};
+use crate::one::STOP_ON_EOF;
+use crate::{Error, Parts, Planned, Start, CALLER};
 use moonlet::{Sizes, Type, Value};
 use moonlet_runtime::{loads, pieces, unsupported, whole_shape, Carry, CodecError, Device, Steps, Tensor};
 use moonlet_tcp::{Caller, Message, Talk, TcpError};

@@ -1,6 +1,7 @@
 //! The options of a device.
 
-use crate::{Folders, OptionsError, Others};
+use super::run::{Folders, Others};
+use crate::OptionsError;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
