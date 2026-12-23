@@ -12,7 +12,7 @@ pub mod loops;
 use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Type, Value};
 use loops::{At, Loops, Shape};
-use moonlet::{DType, Elem};
+use moonlet::{DType, Elem, Name};
 use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -38,6 +38,8 @@ pub enum CudaError {
     Full { size: usize, used: usize },
     #[error("'{what}' is {value}, and the kernel '{kernel}' cannot take a number like that")]
     Large { kernel: String, what: String, value: usize },
+    #[error("the {what} of '{instruction}' has no axis {axis}")]
+    NoAxis { instruction: String, what: &'static str, axis: Name },
     #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
     NothingFits(String),
 }
@@ -100,6 +102,18 @@ fn number(c: &Compute, key: &str) -> Result<f64, Reason> {
     Ok(c.op.decimal(key).or_else(|_| c.op.number(key).map(|n| n as f64))?)
 }
 
+/// The number, in the whole value, of the first cell of the result that is here, along the axis in an attribute.
+fn first(c: &Compute, key: &str) -> Result<usize, Reason> {
+    let axis = c.op.axis(key)?;
+    Ok(c.block(c.out)?[along(c, axis)?].start)
+}
+
+/// The place of an axis in the result.
+fn along(c: &Compute, axis: &Name) -> Result<usize, CudaError> {
+    let none = || CudaError::NoAxis { instruction: c.op.to_string(), what: "result", axis: axis.clone() };
+    c.out.axes.iter().position(|a| a.name == *axis).ok_or_else(none)
+}
+
 /// The cells that an instruction reads and writes, as if every value was in a place of its own. For questions before the run.
 fn views(c: &Compute) -> Result<(Vec<View>, View), Reason> {
     let whole = |ty: &moonlet::Type, sizes: Vec<usize>| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes));
@@ -144,8 +158,10 @@ impl Device for Cuda {
         for k in fitting {
             taken |= takes(&self.kernels[k], &self.kernels[k].shape(c.op)?, &x, &y).is_some();
             for a in &self.kernels[k].args {
-                if let Value::Attr(key) = &a.value {
-                    number(c, key)?;
+                match &a.value {
+                    Value::Attr(key) => drop(number(c, key)?),
+                    Value::First(key) => drop(first(c, key)?),
+                    _ => {}
                 }
             }
             self.load(k)?;
@@ -266,6 +282,8 @@ impl Memory<'_> {
                 (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
                 (Value::Step(of, at), Type::I64) => Arg::I64(step(*of, *at) as i64),
                 (Value::Step(of, at), _) => Arg::I32(small(&a.value, step(*of, *at))?),
+                (Value::First(key), Type::I64) => Arg::I64(first(c, key)? as i64),
+                (Value::First(key), _) => Arg::I32(small(&a.value, first(c, key)?)?),
                 (Value::Attr(key), Type::I32) => Arg::I32(small(&a.value, c.op.number(key)? as usize)?),
                 (Value::Attr(key), Type::I64) => Arg::I64(c.op.number(key)? as i64),
                 (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),

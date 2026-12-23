@@ -13,9 +13,24 @@ from triton.backends.compiler import GPUTarget
 import kernels
 
 TYPES = {"bf16": "bf16", "f16": "fp16", "f32": "fp32"}
+NAMES = {**TYPES, "i32": "i32"}  # in the words of Triton
 PRODUCT = {"m": "in x0 y", "n": "in x1 y", "k": "in x0 x1", "g": "rest"}
 CELLS = {"n": "rest", "m": "rest", "g": "rest"}
-OPERANDS = {"a": "x0", "b": "x1", "cs": "x1", "sn": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}
+OPERANDS = {
+    "a": "x0",
+    "b": "x1",
+    "p": "x1",
+    "d": "x2",
+    "t": "x2",
+    "cs": "x1",
+    "sn": "x2",
+    "c": "y",
+    "q": "x0",
+    "k": "x1",
+    "v": "x2",
+    "o": "y",
+}
+NUMBERS = {"eps": "attr eps", "by": "attr by"}  # f32
 LETTERS = {"a": "x0", "b": "x1", "d": "x2", "c": "y", "q": "x0", "k": "x1", "v": "x2", "o": "y"}  # in the names of the steps
 
 
@@ -25,8 +40,10 @@ def value(arg: str, transposed: bool) -> str:
         return OPERANDS[arg]
     if len(arg) == 1:
         return f"size {arg.lower()}"
-    if arg == "eps":
-        return "attr eps"
+    if arg in NUMBERS:
+        return NUMBERS[arg]
+    if arg == "first":
+        return "first y axis"
     operand, loop = LETTERS[arg[1]], arg[2]
     if loop == "o":
         loop = "n" if transposed else "k"
@@ -39,10 +56,10 @@ def kernel_args(kernel, constants: dict, but: tuple) -> tuple:
     return tuple(n for n in kernel.arg_names if n not in constants and n not in but and n != "num_warps")
 
 
-def compiled(kernel, dtype: str, constants: dict, warps: int, multiple: tuple, arch: int):
+def compiled(kernel, dtypes: dict, constants: dict, warps: int, multiple: tuple, arch: int):
     """The result of the compiler, and the names of the arguments that are left."""
     kernel.create_binder()
-    types = {**dict.fromkeys(OPERANDS, f"*{TYPES[dtype]}"), "eps": "fp32", **dict.fromkeys(constants, "constexpr")}
+    types = {**{a: f"*{NAMES[t]}" for a, t in dtypes.items()}, **dict.fromkeys(NUMBERS, "fp32"), **dict.fromkeys(constants, "constexpr")}
     signature = {n: types.get(n, "i32") for n in kernel.arg_names}
     attrs = {(kernel.arg_names.index(n),): [["tt.divisibility", 16]] for n in multiple}
     source = kernel.ASTSource(fn=kernel, constexprs=constants, signature=signature, attrs=attrs)
@@ -59,15 +76,19 @@ def main() -> None:
     given.folder.mkdir(parents=True, exist_ok=True)
     entries = []
 
-    def add(name, kernel, instruction, dtype, constants, warps, loops, grid, needs, aligned=False, transposed=False, over=()):
+    def add(
+        name, kernel, instruction, dtype, constants, warps, loops, grid, needs, aligned=False, transposed=False, over=(), own=None
+    ):
+        """`own` are the operands whose element type is not `dtype`."""
         # Triton makes one access of many only if it knows that addresses, steps and sizes are multiples of 16. `M` changes no address
-        multiple = aligned if isinstance(aligned, tuple) else kernel_args(kernel, constants, but=("M", "eps")) if aligned else ()
-        c, args = compiled(kernel, dtype, {**constants, "num_warps": warps}, warps, multiple, given.arch)
+        multiple = aligned if isinstance(aligned, tuple) else kernel_args(kernel, constants, but=("M", *NUMBERS)) if aligned else ()
+        dtypes = {**dict.fromkeys(OPERANDS, dtype), **(own or {})}
+        c, args = compiled(kernel, dtypes, {**constants, "num_warps": warps}, warps, multiple, given.arch)
         assert not getattr(c.metadata, "global_scratch_size", 0), f"{name} needs scratch memory"
         file = f"{name.replace(' ', '_')}.cubin"
         (given.folder / file).write_bytes(c.asm["cubin"])
         said = [
-            {"name": a, "type": "ptr" if a in OPERANDS else "f32" if a == "eps" else "i32", "value": value(a, transposed)} for a in args
+            {"name": a, "type": "ptr" if a in OPERANDS else "f32" if a in NUMBERS else "i32", "value": value(a, transposed)} for a in args
         ]
         for a in said:
             if a["name"] in multiple:
@@ -82,7 +103,7 @@ def main() -> None:
                 "entry": c.metadata.name,
                 "arch": given.arch,
                 "instruction": instruction,
-                "types": {OPERANDS[a]: dtype for a in args if a in OPERANDS},
+                "types": {OPERANDS[a]: dtypes[a] for a in args if a in OPERANDS},
                 "loops": loops,
                 **({"zeros": "k"} if transposed else {}),
                 "args": said,
@@ -122,15 +143,25 @@ def main() -> None:
     # the device takes the first kernel that fits, so the one for everything is the last
     cells, line = [("n", 1024), ("m", 1), ("g", 1)], {"step x0 n": 1, "step y n": 1}
     for t in TYPES:
-        for op in ("add", "mul"):
+        for op in ("add", "sub", "mul", "div"):
             dense = {**line, "step x1 n": 1}
             tile, long = {"OP": op, "BM": 16, "BN": 64}, {"OP": op, "BN": 1024}
             short = kernel_args(kernels.tile_kernel, tile, but=())  # `M` too: with fewer lines it would be slow
             add(f"{op} {t} tiles", kernels.tile_kernel, op, t, tile, 4, CELLS, [("n", 64), ("m", 16), ("g", 1)], dense, short, over=(0, 1))
             add(f"{op} {t} lines", kernels.cells_kernel, op, t, {**long, "san": 1, "sbn": 1}, 4, CELLS, cells, dense, True, over=(0, 1))
             add(f"{op} {t}", kernels.cells_kernel, op, t, long, 4, CELLS, cells, {"step y n": 1}, over=(0, 1))
-        add(f"silu {t} lines", kernels.silu_kernel, "silu", t, {"BN": 1024, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
-        add(f"silu {t}", kernels.silu_kernel, "silu", t, {"BN": 1024}, 4, CELLS, cells, {"step y n": 1}, over=(0,))
+        for op in ("silu", "exp", "cos", "sin", "scale", "offset"):
+            each = {"OP": op, "BN": 1024, **({} if op in ("scale", "offset") else {"by": 0.0})}
+            add(f"{op} {t} lines", kernels.each_kernel, op, t, {**each, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
+            add(f"{op} {t}", kernels.each_kernel, op, t, each, 4, CELLS, cells, {"step y n": 1}, over=(0,))
+        for fill in ("inf", "zero"):
+            # in a line of scores only the t differ
+            row, whole = {"san": 1, "sbn": 0, "sdn": 1}, {"p": "i32", "t": "i32"}
+            needs = {**line, "step x1 n": 0, "step x2 n": 1}
+            wide = ("a", "t", "c", "N", "sag", "sam", "sdg", "sdm", "scg", "scm")
+            name, how = f"causal_{fill}", {"FILL": fill, "BN": 1024}
+            add(f"{name} {t} lines", kernels.causal_kernel, name, t, {**how, **row}, 4, CELLS, cells, needs, wide, over=(0,), own=whole)
+            add(f"{name} {t}", kernels.causal_kernel, name, t, how, 4, CELLS, cells, {"step y n": 1}, over=(0,), own=whole)
         for op, kernel, axis, needs, over in (
             ("rmsnorm", kernels.rmsnorm_kernel, "over", line, (0,)),
             ("softmax", kernels.softmax_kernel, "over", line, (0,)),
@@ -140,6 +171,9 @@ def main() -> None:
             for name, aligned in ((" lines", True), ("", False)):
                 loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
                 add(f"{op} {t}{name}", kernel, op, t, {"BN": 512}, 4, loops, grid, needs, aligned, over=over)
+    each = {"OP": "convert", "BN": 1024, "by": 0.0}
+    add("convert i32 f32", kernels.each_kernel, "convert", "f32", each, 4, CELLS, cells, {"step y n": 1}, over=(0,), own={"a": "i32"})
+    add("position", kernels.position_kernel, "position", "i32", {"BN": 1024}, 4, {"n": "attr axis"}, [("n", 1024)], {})
     (given.folder / "kernels.json").write_text(json.dumps({"format": 1, "kernels": entries}, indent=2) + "\n")
     print(f"{len(entries)} kernels in {given.folder}")
 
