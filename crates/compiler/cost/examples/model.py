@@ -10,11 +10,16 @@ LATENCY = 1e-6  # illustrative value, in seconds
 
 
 def comm(f):
-    """Latency + ring bytes × sharing ÷ bandwidth. None if it cannot be determined."""
+    """Latency + bytes × sharing ÷ bandwidth. None if it cannot be determined."""
     k = f["group_size"]
     # the share of the value on one direction of a link: one ring; two rings, one each way, on a ring of three or more; direct with full
     each = {"ring": (k - 1) / k / 2 if k > 2 else (k - 1) / k, "full": 1 / k}.get(f["shape"], (k - 1) / k)
-    ring = {"all_reduce": 2 * each * f["bytes_in"], "all_gather": each * f["bytes_out"], "send": f["bytes_in"]}
+    if f["kind"] == "all_reduce" and f["order"] != "any":
+        # an order that is promised: the first device receives all values, and sends the sum to all
+        values = {"ring": k // 2, "full": 1}.get(f["shape"], k - 1)
+        ring = {"all_reduce": values * f["bytes_in"]}
+    else:
+        ring = {"all_reduce": 2 * each * f["bytes_in"], "all_gather": each * f["bytes_out"], "send": f["bytes_in"]}
     if f["kind"] not in ring or any(link["bw"] is None for link in f["links"]):
         return None
     return LATENCY + max((ring[f["kind"]] * link["sharing"] / (link["bw"] * 1e9) for link in f["links"]), default=0)

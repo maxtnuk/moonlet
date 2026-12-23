@@ -1,4 +1,5 @@
 //! Example of a model written outside the crate: a group reduces along a binary tree and then broadcasts. In each step the whole value crosses a link.
+//! It takes every sum as if its line had `order=any`.
 //!
 //! ```text
 //! cargo run --example tree -- <system file> …

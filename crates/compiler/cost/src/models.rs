@@ -98,7 +98,7 @@ impl Constants {
 
 /// Latency + bytes × sharing ÷ bandwidth.
 ///
-/// - Communication: bytes are those of a ring (as in [`Ring`]). For instructions without a ring formula, the input is taken to cross
+/// - Communication: bytes are those of [`Ring`]. For instructions without a formula there, the input is taken to cross
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
 /// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
 ///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
@@ -124,7 +124,7 @@ impl CostModel for Basic {
             return Err(ModelError::Speed { instruction: f.kind }.into());
         }
         let (k, once) = (f.group_size as f64, f.bytes_in as f64);
-        let bytes = ring_bytes(f).unwrap_or(match f.kind {
+        let bytes = link_bytes(f).unwrap_or(match f.kind {
             "scatter" => (k - 1.0) / k * once,
             _ => once,
         });
@@ -136,7 +136,8 @@ impl CostModel for Basic {
     }
 }
 
-/// Bandwidth only: no latency, and only all_reduce and all_gather done as a ring. Does not cover compute.
+/// Bandwidth only: no latency, and only all_reduce and all_gather. Both are done as a ring, but an all_reduce of three or more devices
+/// that promises its order is made by the first device of the group. Does not cover compute.
 pub struct Ring;
 
 impl CostModel for Ring {
@@ -145,8 +146,26 @@ impl CostModel for Ring {
     }
 
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        Ok(slowest(&f.links, ring_bytes(f).ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
+        Ok(slowest(&f.links, link_bytes(f).ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
     }
+}
+
+/// Bytes that one direction of the busiest link carries. `None` for an instruction without a formula.
+fn link_bytes(f: &CommFacts) -> Option<f64> {
+    // of two devices, both formulas say the same
+    let promised = f.order.as_ref().is_some_and(|o| o.list().is_some());
+    if f.kind == "all_reduce" && promised { Some(first_bytes(f)) } else { ring_bytes(f) }
+}
+
+/// The first device of the group receives all values, adds them, and sends the sum to each other device. The busiest link is one at
+/// that device. Around a `ring` the values come from two sides, and with `full` each has a link of its own.
+fn first_bytes(f: &CommFacts) -> f64 {
+    let values = match f.shape {
+        Some(Shape::Ring) => f.group_size / 2,
+        Some(Shape::Full) => 1,
+        _ => f.group_size - 1,
+    };
+    values as f64 * f.bytes_in as f64
 }
 
 /// Bytes that one direction of a link carries in a ring. `None` for other instructions.
