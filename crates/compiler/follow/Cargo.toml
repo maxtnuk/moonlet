@@ -1,0 +1,23 @@
+[package]
+name = "moonlet-follow"
+description = "Checks whether a run in another framework, such as PyTorch, does what a Moonlet system IR says"
+readme = "README.md"
+keywords = ["ir", "pytorch", "tensor", "distributed", "verifier"]
+categories = ["compilers"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+moonlet.workspace = true
+moonlet-same.workspace = true
+moonlet-split.workspace = true
+
+[dev-dependencies]
+test-case.workspace = true
+
+[lints]
+workspace = true

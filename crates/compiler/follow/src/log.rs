@@ -1,0 +1,329 @@
+//! What one rank wrote down while it ran. `moonlet.torch` writes it, and its documentation describes the lines.
+
+use crate::{Error, LogReason};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+const TITLE: &str = "moonlet log 1";
+
+#[derive(Debug, Clone)]
+pub(crate) struct Log {
+    pub(crate) rank: usize,
+    pub(crate) ranks: usize,
+    pub(crate) events: Vec<Event>,
+}
+
+/// A tensor as it was when the line was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Tensor {
+    pub(crate) id: usize,
+    /// As PyTorch calls it: `float32`.
+    pub(crate) dtype: String,
+    pub(crate) shape: Vec<usize>,
+    /// Tensors with the same number share cells.
+    pub(crate) memory: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Arg {
+    /// `!%3` is written to.
+    Tensor { tensor: Rc<Tensor>, written: bool },
+    List(Vec<Arg>),
+    Number(f64),
+    Bool(bool),
+    None,
+    Text(String),
+    /// `?Generator`: something that the log does not show.
+    Other(String),
+}
+
+impl Arg {
+    pub(crate) fn tensor(&self) -> Option<&Rc<Tensor>> {
+        if let Arg::Tensor { tensor, .. } = self { Some(tensor) } else { None }
+    }
+
+    /// The tensors in it, also those in lists, and whether each is written to.
+    pub(crate) fn tensors(&self) -> Vec<(&Rc<Tensor>, bool)> {
+        match self {
+            Arg::Tensor { tensor, written } => vec![(tensor, *written)],
+            Arg::List(all) => all.iter().flat_map(|a| a.tensors()).collect(),
+            _ => vec![],
+        }
+    }
+
+    pub(crate) fn whole(&self) -> Option<i64> {
+        if let Arg::Number(n) = self { Some(*n as i64).filter(|k| *k as f64 == *n) } else { None }
+    }
+}
+
+/// An operation with its arguments, all of them, also those that have their default.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Call {
+    /// `aten::mm`, without the name of the variant.
+    pub(crate) op: String,
+    pub(crate) args: Vec<(String, Arg)>,
+    /// The line of the source.
+    pub(crate) place: String,
+}
+
+impl Call {
+    pub(crate) fn arg(&self, name: &str) -> &Arg {
+        self.args.iter().find(|(n, _)| n == name).map_or(&Arg::None, |(_, a)| a)
+    }
+
+    pub(crate) fn written(&self) -> Vec<&Rc<Tensor>> {
+        self.args.iter().flat_map(|(_, a)| a.tensors()).filter(|(_, w)| *w).map(|(t, _)| t).collect()
+    }
+}
+
+/// The ranks that communicate, in the order of their numbers within the group.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Group {
+    pub(crate) name: String,
+    pub(crate) ranks: Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Event {
+    Input { name: String, tensor: Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>> },
+    Op { call: Call, out: Arg },
+    /// Written before the call, so that a rank which hangs says where.
+    Begin { work: usize, call: Call, group: Group, reduce: Option<String> },
+    /// The call returned. The work can still be going on.
+    Began { work: usize, out: Arg },
+    Waited { work: usize },
+    /// The program asked in another way than `wait` whether the work is done.
+    Asked { work: usize, how: String },
+    Result { tensor: Rc<Tensor> },
+    Stopped { error: String },
+    Finished,
+}
+
+/// Reads the log of one rank. `file` is for errors.
+pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
+    let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
+    // a rank that was killed can leave a part of a line
+    let text = &text[..text.rfind('\n').map_or(0, |k| k + 1)];
+    let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l));
+    if lines.next().map(|l| l.1) != Some(TITLE) {
+        return Err(error(1, LogReason::Title));
+    }
+    let mut log = Log { rank: 0, ranks: 0, events: vec![] };
+    let mut tensors = HashMap::new();
+    for (k, line) in lines {
+        if let Some(rest) = line.strip_prefix("rank ") {
+            let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
+            (log.rank, log.ranks) = (rank, ranks);
+        } else if !line.starts_with("torch ") {
+            let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
+            log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
+        }
+    }
+    if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
+}
+
+struct Reader<'a, 'b> {
+    rest: &'a str,
+    /// Each as it was last described.
+    tensors: &'b mut HashMap<usize, Rc<Tensor>>,
+}
+
+impl<'a> Reader<'a, '_> {
+    fn eat(&mut self, what: &str) -> Option<()> {
+        self.rest = self.rest.strip_prefix(what)?;
+        Some(())
+    }
+
+    fn until(&mut self, end: impl Fn(char) -> bool) -> &'a str {
+        let (a, b) = self.rest.split_at(self.rest.find(end).unwrap_or(self.rest.len()));
+        self.rest = b;
+        a
+    }
+
+    fn number(&mut self) -> Option<usize> {
+        self.until(|c| !c.is_ascii_digit()).parse().ok()
+    }
+
+    fn numbers(&mut self) -> Option<Vec<usize>> {
+        self.eat("[")?;
+        let inside = self.until(|c| c == ']');
+        self.eat("]")?;
+        inside.split(',').filter(|x| !x.is_empty()).map(|x| x.trim().parse().ok()).collect()
+    }
+
+    fn end(&self) -> Option<()> {
+        self.rest.is_empty().then_some(())
+    }
+
+    fn event(&mut self) -> Option<Event> {
+        let word = self.rest.split([' ', '(']).next()?;
+        let event = match word {
+            "input" => {
+                self.eat("input ")?;
+                let name = self.until(|c| c == ' ').to_string();
+                self.eat(" ")?;
+                let tensor = self.tensor()?;
+                let start = if self.eat(" at ").is_some() { Some(self.numbers()?) } else { None };
+                let axes = if self.eat(" axes ").is_some() { Some(std::mem::take(&mut self.rest).split(',').map(|a| a.trim().to_string()).collect()) } else { None };
+                Event::Input { name, tensor, start, axes }
+            }
+            "begin" => {
+                self.eat("begin ")?;
+                let work = self.number()?;
+                self.eat(" ")?;
+                let (op, args) = self.call()?;
+                self.eat(" group ")?;
+                let name = self.until(|c| c == ' ').to_string();
+                self.eat(" ")?;
+                let ranks = self.numbers()?;
+                let reduce = if self.eat(" reduce ").is_some() { Some(self.until(|c| c == ' ').to_string()) } else { None };
+                Event::Begin { work, call: Call { op, args, place: self.place()? }, group: Group { name, ranks }, reduce }
+            }
+            "began" => {
+                self.eat("began ")?;
+                let work = self.number()?;
+                self.eat(" -> ")?;
+                Event::Began { work, out: self.value()? }
+            }
+            "waited" => {
+                self.eat("waited ")?;
+                Event::Waited { work: self.number()? }
+            }
+            "asked" => {
+                self.eat("asked ")?;
+                let work = self.number()?;
+                self.eat(" ")?;
+                Event::Asked { work, how: std::mem::take(&mut self.rest).into() }
+            }
+            "result" => {
+                self.eat("result ")?;
+                Event::Result { tensor: self.tensor()? }
+            }
+            "stopped" => {
+                self.eat("stopped ")?;
+                Event::Stopped { error: std::mem::take(&mut self.rest).into() }
+            }
+            "finished" => {
+                self.eat("finished")?;
+                Event::Finished
+            }
+            _ => {
+                let (op, args) = self.call()?;
+                self.eat(" -> ")?;
+                let out = self.value()?;
+                Event::Op { call: Call { op, args, place: self.place()? }, out }
+            }
+        };
+        self.end()?;
+        Some(event)
+    }
+
+    fn place(&mut self) -> Option<String> {
+        self.eat(" @ ")?;
+        Some(std::mem::take(&mut self.rest).into())
+    }
+
+    fn call(&mut self) -> Option<(String, Vec<(String, Arg)>)> {
+        let op = self.until(|c| c == '(').to_string();
+        self.eat("(")?;
+        let mut args = vec![];
+        while self.eat(")").is_none() {
+            if !args.is_empty() {
+                self.eat(", ")?;
+            }
+            let name = self.until(|c| c == '=').to_string();
+            self.eat("=")?;
+            args.push((name, self.value()?));
+        }
+        op.contains("::").then_some((op, args))
+    }
+
+    /// `%2:float32[6,8]&2`, or only `%2` if nothing changed since the last time.
+    fn tensor(&mut self) -> Option<Rc<Tensor>> {
+        self.eat("%")?;
+        let id = self.number()?;
+        if self.eat(":").is_some() {
+            let dtype = self.until(|c| c == '[').to_string();
+            let shape = self.numbers()?;
+            self.eat("&")?;
+            let memory = self.number()?;
+            self.tensors.insert(id, Rc::new(Tensor { id, dtype, shape, memory }));
+        }
+        self.tensors.get(&id).cloned()
+    }
+
+    fn value(&mut self) -> Option<Arg> {
+        Some(match self.rest.chars().next()? {
+            '%' => Arg::Tensor { tensor: self.tensor()?, written: false },
+            '!' => {
+                self.eat("!")?;
+                Arg::Tensor { tensor: self.tensor()?, written: true }
+            }
+            '[' => {
+                self.eat("[")?;
+                let mut all = vec![];
+                while self.eat("]").is_none() {
+                    if !all.is_empty() {
+                        self.eat(", ")?;
+                    }
+                    all.push(self.value()?);
+                }
+                Arg::List(all)
+            }
+            '\'' => {
+                self.eat("'")?;
+                let text = self.until(|c| c == '\'').to_string();
+                self.eat("'")?;
+                Arg::Text(text)
+            }
+            '?' => {
+                self.eat("?")?;
+                Arg::Other(self.until(|c| !c.is_alphanumeric() && c != '_').into())
+            }
+            _ => match self.until(|c| matches!(c, ',' | ')' | ']' | ' ')) {
+                "none" => Arg::None,
+                "true" => Arg::Bool(true),
+                "false" => Arg::Bool(false),
+                n => Arg::Number(n.parse().ok()?),
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn read(lines: &str) -> Result<Vec<Event>, String> {
+        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn a_tensor_is_described_when_it_changes() {
+        let events = read("aten::t_(self=!%0:float32[2,3]&0) -> %0:float32[3,2]&0 @ a b.py:3\nresult %0\n").unwrap();
+        let [Event::Op { call, out }, Event::Result { tensor }] = &events[..] else { panic!("{events:?}") };
+        assert_eq!((&call.written()[0].shape[..], &tensor.shape[..], call.place.as_str()), (&[2, 3][..], &[3, 2][..], "a b.py:3"));
+        assert_eq!(out.tensor(), Some(tensor));
+    }
+
+    #[test]
+    fn a_line_that_was_cut_off_is_left_out() {
+        assert_eq!(read("finished\nbegin 0 c10d::allr").unwrap(), [Event::Finished]);
+    }
+
+    #[test_case("begin 3 c10d::allreduce_(tensors=[%0:float64[]&0], process_group=?ProcessGroup, timeout=-1) group g [0,1] reduce sum @ a.py:1\n" => true; "a collective")]
+    #[test_case("input w %0:float32[4]&0 at [4] axes a\n" => true; "an input")]
+    #[test_case("aten::mm(self=%7, mat2=%7) -> none @ a.py:1\n" => false; "a tensor that was not described")]
+    #[test_case("aten::silu(self=1.5) -> none @ a.py:1 \nfinished now\n" => false; "more on a line")]
+    fn lines(text: &str) -> bool {
+        read(text).is_ok()
+    }
+
+    #[test_case("moonlet log 2\n", "a.log:1: this is not a log of this version"; "another version")]
+    #[test_case("moonlet log 1\ntorch 2.16.0\n", "a.log:2: the log does not say which rank it is from"; "no rank")]
+    #[test_case("moonlet log 1\nrank 0 of 2\nhello\n", "a.log:3: this line is not in a form that is known"; "another line")]
+    fn errors(text: &str, want: &str) {
+        assert!(parse("a.log", text).unwrap_err().to_string().starts_with(want));
+    }
+}

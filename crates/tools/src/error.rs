@@ -70,6 +70,9 @@ pub enum Error {
     #[error("{shown}")]
     Mistakes { shown: String },
 
+    #[error("no file in {} ends in .log. A program writes one for each rank with moonlet.torch", .folder.display())]
+    NoLogs { folder: PathBuf },
+
     /// Found by comparing the result with the model.
     #[error("the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it\n{shown}")]
     Miscompiled { shown: String },
