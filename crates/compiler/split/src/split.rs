@@ -103,7 +103,7 @@ fn step(machine: &Machine, section: Option<&Name>, placed: &Placed, device: usiz
             None => (false, false),
         },
         Kind::Move { .. } => (has, has),
-        Kind::Load { .. } | Kind::Compute(_) | Kind::Collective(_) | Kind::Loop { .. } => (has, false),
+        Kind::Load { .. } | Kind::Compute | Kind::Collective(_) | Kind::Loop { .. } => (has, false),
     };
     Ok(runs.then(|| Step { section: section.cloned(), placed: placed.clone(), receives }))
 }

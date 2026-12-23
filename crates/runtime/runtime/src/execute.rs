@@ -91,7 +91,7 @@ fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usi
                 backend.exchange(&i.op)?;
                 line.group(program, device, around.values)?;
             }
-            Kind::Compute(_) => {
+            Kind::Compute => {
                 let c = Compute::line(around.machine, line.id.clone(), i, program.local(device)?, |v| around.values.get(v))?;
                 if backend.backend().is_some() { backend.supports(&c)? } else { held::supports(backend, &c)? }
             }
@@ -216,7 +216,7 @@ impl<'a> Ready<'a> {
                 let source = rounds::source(source, around.rounds);
                 Ok(npy::read_block(&input(self.inputs, &input_name(self.program, &source)), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
-            Kind::Compute(_) => {
+            Kind::Compute => {
                 let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;
                 let (backend, all) = match held {
                     Held::Host(backend, all) => (backend, all),

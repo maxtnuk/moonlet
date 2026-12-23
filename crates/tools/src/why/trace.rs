@@ -278,7 +278,7 @@ impl<'a> Lines<'a> {
             let alone = match op.kind() {
                 Kind::Load { .. } => Some(start(Start::Loads)),
                 Kind::Move { .. } => Some(start(Start::Makes)),
-                Kind::Loop { .. } | Kind::Compute(_) | Kind::Collective(_) | Kind::Send { .. } => None,
+                Kind::Loop { .. } | Kind::Compute | Kind::Collective(_) | Kind::Send { .. } => None,
             };
             if let Some(s) = alone {
                 out.starts.push((k, s));
@@ -291,7 +291,7 @@ impl<'a> Lines<'a> {
                 found = true;
                 match (&before, &after) {
                     (Held::Piece(a), Held::Part) => out.sums.push((k, a.clone())),
-                    (Held::Piece(a), Held::Piece(b)) if matches!(op.kind(), Kind::Compute(_)) => out.way.keep.push((k, a.clone(), b.clone())),
+                    (Held::Piece(a), Held::Piece(b)) if matches!(op.kind(), Kind::Compute) => out.way.keep.push((k, a.clone(), b.clone())),
                     _ => out.way.pass.push(k),
                 }
                 match before {
@@ -341,7 +341,7 @@ impl<'a> Lines<'a> {
             if !i.op.operands().iter().any(|o| read(o).is_some()) {
                 continue;
             }
-            let types = if let Kind::Compute(_) = i.op.kind() {
+            let types = if let Kind::Compute = i.op.kind() {
                 match self.instead(k, &all, d) {
                     Ok(types) => types,
                     Err(end) => {
@@ -353,7 +353,7 @@ impl<'a> Lines<'a> {
                 out.way.pass.push(k);
                 i.op.operands().iter().find_map(read).map(|x| undone(&i.out.ty, x, d)).into_iter().collect()
             };
-            if let Kind::Compute(_) = i.op.kind() {
+            if let Kind::Compute = i.op.kind() {
                 let before = i.op.operands().iter().find_map(|o| held(read(o)?, d));
                 match (before, types.iter().find_map(|t| held(t, d))) {
                     (Some(Held::Piece(a)), Some(Held::Piece(b))) => out.way.keep.push((k, a, b)),

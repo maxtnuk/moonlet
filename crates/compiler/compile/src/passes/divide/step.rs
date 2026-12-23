@@ -1,7 +1,6 @@
 //! The instruction that a computation of the model is.
 
 use super::compute::Call;
-use super::padding::Meaning;
 use super::{Divider, Res, Work};
 use crate::passes::divided::Extent;
 use crate::table::ValueId;
@@ -46,7 +45,7 @@ impl<'a> Divider<'a> {
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
         self.shared_scale(w, s, &reads)?;
-        self.compute(w, Call { step: s, name, reads, attrs, meaning: meaning(&s.compute), part_of: None }).map(|_| ())
+        self.compute(w, Call { step: s, name, reads, attrs, part_of: None }).map(|_| ())
     }
 
     fn unsupported(&mut self, w: &Work<'a>, s: &flat::Step, what: &str) -> Res<()> {
@@ -62,15 +61,6 @@ impl<'a> Divider<'a> {
         }
         let message = format!("{}: all cells of {to} share a scale, but every device has only a piece of the value and would choose its own, in '{s}'", w.function.name);
         Err(self.mistake(w.site, message, "divide another axis, or convert to another element type", &axes))
-    }
-}
-
-fn meaning(c: &Compute) -> Meaning {
-    match c {
-        Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
-        Compute::Add(..) => Meaning::Sum,
-        Compute::Convert { .. } | Compute::Rename { .. } | Compute::Unflatten { .. } | Compute::Flatten { .. } | Compute::Lookup { .. } => Meaning::Moved,
-        _ => Meaning::Any,
     }
 }
 
@@ -113,16 +103,16 @@ mod tests {
         a.to_string()
     }
 
-    #[test_case("x *[h] w", "matmul", &["x", "w"], Meaning::Product; "product")]
-    #[test_case("x * w", "mul", &["x", "w"], Meaning::Product; "product of cells")]
-    #[test_case("x + w", "add", &["x", "w"], Meaning::Sum; "sum")]
-    #[test_case("rename(x, h -> k)", "rename", &["x"], Meaning::Moved; "rename")]
-    #[test_case("softmax(x, over=h)", "softmax", &["x"], Meaning::Any; "a function")]
-    fn instructions(text: &str, name: &str, reads: &[&str], means: Meaning) {
+    #[test_case("x *[h] w", "matmul", &["x", "w"]; "product")]
+    #[test_case("x * w", "mul", &["x", "w"]; "product of cells")]
+    #[test_case("x + w", "add", &["x", "w"]; "sum")]
+    #[test_case("rename(x, h -> k)", "rename", &["x"]; "rename")]
+    #[test_case("softmax(x, over=h)", "softmax", &["x"]; "a function")]
+    fn instructions(text: &str, name: &str, reads: &[&str]) {
         let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}):\n  return {text}\n"));
         let c = &f.functions[0].steps[0].compute;
         let (n, r, _) = instruction(c).unwrap();
-        assert_eq!((n, &r[..], meaning(c)), (name, reads, means));
+        assert_eq!((n, &r[..]), (name, reads));
     }
 
     #[test]

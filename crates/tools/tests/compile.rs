@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use moonlet_runtime::{Compute, Tensor};
 use std::path::Path;
 use std::process::Command;
 use test_case::test_case;
@@ -101,6 +102,45 @@ fn a_norm_over_a_split_axis() {
     let has = ["h:6▹8{0}/(node·chip)", "sumsq", "+node ^chip", "rmsnorm_apply", "trim"];
     check_model("norm", model, NODES, "  node,chip: h\n", &has);
     check_model("norm-levels", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8{0}/node", "h:6/chip", "group=chip op=sum"]);
+}
+
+/// Padded cells are 0 after every instruction, also where its formula gives something else for 0, so they can be summed.
+#[test_case("silu", "silu(x)"; "silu")]
+#[test_case("softmax", "softmax(x, over=t)"; "softmax over another axis")]
+#[test_case("rmsnorm", "rmsnorm(x, over=t)"; "rmsnorm over another axis")]
+#[test_case("rmsnorm-parts", "rmsnorm(softmax(x, over=t), over=h)"; "rmsnorm over the padded axis")]
+#[test_case("rotate", "rotate_half(softmax(x, over=t), axis=t)"; "rotate_half")]
+#[test_case("add", "x + b"; "sum with an axis that x alone has")]
+fn sums_over_padding(name: &str, made: &str) {
+    let model = format!("f(x : {{t:4, h:5}}, b : {{t}}):\n  a = {made}\n  c = a * a\n  return c *[h] rename(a, t -> u)\n");
+    let model = if made.ends_with("+ b") { model } else { model.replace(", b : {t}", "") };
+    check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8{0}/(node·chip)", "contract=h", "+node ^chip"]);
+}
+
+/// The same after an instruction that only the file and the backend know: `exp` of 0 is 1.
+#[test]
+fn a_sum_over_padding_after_an_instruction_of_the_file() {
+    let dir = folder("compile-sums-exp");
+    std::fs::write(dir.join("f.logical.moonlet"), "op exp x{*} → {*}\n\nf(x : {t:4, h:5}):\n  a = exp(x)\n  return rmsnorm(a, over=h) *[h] rename(a, t -> u)\n").unwrap();
+    let mut backend = moonlet_cpu::kernels();
+    let exp = |c: &Compute, x: &[&Tensor]| c.fill_padding(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().iter().map(|x| x.exp()).collect())]);
+    backend.add_fn("exp x{*} → {*}".parse::<moonlet::OpDef>().unwrap(), exp).unwrap();
+    let mut folder = None;
+    let [divided, whole] = [(NODES, "  node,chip: h\n"), (ALONE, "")].map(|(topology, lines)| {
+        std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
+        let place = dir.join("g.place.moonlet");
+        std::fs::write(&place, format!("use f.logical.moonlet\nuse g.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
+        let o = Command::new(MOONLET).arg("compile").arg(s(&place)).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let text = String::from_utf8(o.stdout).unwrap();
+        let given = folder.get_or_insert_with(|| inputs(&dir, &text, 1).0);
+        let programs = programs(&text);
+        result(&programs, run_threads(&programs, &backend, given, |_, net| net))
+    });
+    assert_eq!(divided.shape(), whole.shape());
+    for (y, want) in divided.data().iter().zip(whole.data()) {
+        assert!((y - want).abs() <= 1e-5 * want.abs(), "{y} is not {want}");
+    }
 }
 
 /// Every other instruction for cells and lines, with an axis per level and padding.

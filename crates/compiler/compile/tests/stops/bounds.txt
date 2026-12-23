@@ -30,15 +30,3 @@ f(x : {t, h}):
 #        ^ f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:..8▹×4{0}/chip, h:4} f32, in 'f = softmax over t (x)'
 #        help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
 #        divided in: chip: t
-
---- padded cells that may not be 0 in a sum
-  chip: t
-
-dim t: ..8, h:4
-
-f(x : {t, h}):
-  a = silu(x)
-  return a *[t] a
-#          ^ f: matmul would add up the cells that padding adds to t, and nothing says that they are still 0 in a, in 'f = a ·[t] a'
-#          help: divide another axis, or write a number in the dim line of t: with an upper bound, a divided axis is always padded
-#          divided in: chip: t

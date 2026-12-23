@@ -104,6 +104,14 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   return e * b
 ";
 
+/// Sums over `h`, which is padded, after instructions that make something else than 0 out of 0.
+const SUMS: &str = "f(x : {t:4, h:5}):
+  a = softmax(x, over=t)
+  b = a + silu(x)
+  c = rmsnorm(a, over=h)
+  return c *[h] rename(b, t -> u)
+";
+
 struct Case {
     name: String,
     dir: PathBuf,
@@ -243,6 +251,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
+        compiled("sums", SUMS, "  node,chip: h\n"),
     ];
     cases[2..4].iter().for_each(|c| put_ids(c, ROWS));
     let mut all = String::new();

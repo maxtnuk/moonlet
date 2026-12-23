@@ -2,7 +2,7 @@
 
 use super::{Divider, Reported, Res, Work};
 use crate::passes::divided::{Argument, Extent, Shape, Step};
-use crate::table::{AxisId, FunctionId, Id};
+use crate::table::{AxisId, Id};
 use moonlet_logical::flat;
 
 impl<'a> Divider<'a> {
@@ -39,7 +39,8 @@ impl<'a> Divider<'a> {
             others.push(argument);
             given.push(shape);
         }
-        let (before, after) = self.any_layer(id, given)?;
+        let before = given[0].clone();
+        let after = self.function(id, Some(given)).ok_or(Reported)?;
         self.gives_what_it_gets(w, function, &before, &after)?;
         let body = &self.bodies.iter().find(|(f, _)| *f == id).expect("it was looked at above").1;
         let uses = body.uses(args.len() + 1);
@@ -68,25 +69,6 @@ impl<'a> Divider<'a> {
         Ok((Argument::Entry(known), shape))
     }
 
-    /// Looks at the function with something that is true of what every layer gets, and gives this and what a layer makes of it.
-    ///
-    /// After a layer, less can be known of the padding than before it. Then the next one has to do with less, so the function is looked
-    /// at again.
-    fn any_layer(&mut self, id: FunctionId, mut given: Vec<Shape>) -> Res<(Shape, Shape)> {
-        let done = self.bodies.len();
-        loop {
-            let after = self.function(id, Some(given.clone())).ok_or(Reported)?;
-            match after.common(&given[0]) {
-                Some(both) if both == given[0] => return Ok((given.swap_remove(0), both)),
-                Some(both) => {
-                    given[0] = both;
-                    self.bodies.truncate(done);
-                }
-                None => return Ok((given.swap_remove(0), after)),
-            }
-        }
-    }
-
     fn gives_what_it_gets(&mut self, w: &Work<'a>, function: &str, before: &Shape, after: &Shape) -> Res<()> {
         if after == before {
             return Ok(());
@@ -102,22 +84,11 @@ impl<'a> Divider<'a> {
 mod tests {
     use super::*;
     use crate::passes::divided::Divided;
-    use crate::table::ValueId;
+    use crate::table::{FunctionId, ValueId};
     use crate::testing::{context, divided};
 
     fn divide(chips: usize, lines: &str, model: &str) -> Divided {
         divided(&context(1, chips, lines), model)
-    }
-
-    /// `t` has padding that is 0 in `x`, but not after a layer. So no layer can rely on it, and the function is looked at again.
-    #[test]
-    fn what_is_true_before_every_layer() {
-        let model = |body: &str| format!("g(x, w):\n  return {body}\n\nf(x : {{t:7}}, w : {{layer:3, t}}):\n  return repeat g over layer (x ; w)\n");
-        let zero = |d: &Divided, v: usize| d.bodies[FunctionId::new(1)].values[ValueId::new(v)].shape.axes[0].padded.unwrap().zero;
-        let d = divide(4, "  chip: t", &model("silu(x * w)"));
-        assert_eq!((d.bodies.ids().count(), zero(&d, 0), zero(&d, 1)), (2, false, true));
-        let d = divide(4, "  chip: t", &model("x * w"));
-        assert_eq!((d.bodies.ids().count(), zero(&d, 0), zero(&d, 1)), (2, true, true));
     }
 
     /// An argument with the axis of the layers gives each its own entry.

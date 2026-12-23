@@ -133,7 +133,7 @@ impl Sizes {
         let value = |v: &Value| Ok(Value { name: v.name.clone(), ty: self.ty(&v.ty)? });
         let mut made = Instr { out: value(&i.out)?, more: i.more.iter().map(value).collect::<Result<_, _>>()?, ..i.clone() };
         let axis = match i.op.kind() {
-            Kind::Compute(_) => i.op.axis("axis").ok().cloned(),
+            Kind::Compute => i.op.axis("axis").ok().cloned(),
             _ => None,
         };
         let padded = made.out.ty.axes.iter().find(|a| Some(&a.name) == axis.as_ref()).map(|a| a.size);

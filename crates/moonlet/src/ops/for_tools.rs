@@ -37,8 +37,6 @@ pub struct InParts {
     pub apply: &'static str,
     /// What the name of the sum ends in: `ss` for `y.ss`.
     pub suffix: &'static str,
-    /// Cells that are 0, such as those that padding adds, add nothing to the sum and are 0 in the result.
-    pub zeros: bool,
 }
 
 /// How many multiplications the instruction does, for estimates of time.

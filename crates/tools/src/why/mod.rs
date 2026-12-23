@@ -54,7 +54,7 @@ fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Res
         Kind::Move { x, from } => Ok(asked.moved(&system, x, from)),
         Kind::Collective(c) if c.root(&line.instr.op).is_none() => Ok(asked.together()),
         Kind::Collective(_) => Err(Error::WhyRoot { line: line.instr.op.to_string() }),
-        Kind::Load { .. } | Kind::Compute(_) | Kind::Loop { .. } => Err(alone(line)),
+        Kind::Load { .. } | Kind::Compute | Kind::Loop { .. } => Err(alone(line)),
     }
 }
 

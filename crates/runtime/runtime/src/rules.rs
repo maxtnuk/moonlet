@@ -55,7 +55,7 @@ pub enum Outcome {
 /// assert_eq!(tried.iter().map(|t| t.padded).collect::<Vec<_>>(), [None, Some(6), None, Some(5)]);
 /// ```
 pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> Result<Vec<Tried>, RuleError> {
-    let Kind::Compute(_) = op.kind() else { return Err(Error::NotCompute { op: op.to_string() }.into()) };
+    let Kind::Compute = op.kind() else { return Err(Error::NotCompute { op: op.to_string() }.into()) };
     if inputs.len() != op.operands().len() {
         return Err(RuleError::Inputs { found: inputs.len(), op: op.to_string() });
     }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 /// An instruction, of which every line that uses it is an [`Op`].
 ///
 /// Most compute instructions need no implementation of their own: an [`OpDef`] is one line of text. Implement this trait, and
-/// [`Collective`] or [`Local`], for what an [`OpDef`] cannot say. [`register`](super::register) makes it known.
+/// [`Collective`], for what an [`OpDef`] cannot say. [`register`](super::register) makes it known.
 ///
 /// It must not have a state that changes, such as a counter behind a lock: many threads can ask the same one, and must get the same answers.
 pub trait Instruction: Send + Sync {
@@ -24,7 +24,7 @@ pub trait Instruction: Send + Sync {
         self.syntax().name
     }
 
-    /// Who does the work: `Kind::Compute(self)` or `Kind::Collective(self)`.
+    /// Who does the work: `Kind::Compute` or `Kind::Collective(self)`.
     fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a>;
 
     /// The state that the result must have if the values read have the types `inputs`, as on the lines that make them. Reports
@@ -58,7 +58,7 @@ pub enum Kind<'a> {
     /// Reads a value from outside. If `at` is not empty, only that device reads it.
     Load { source: &'a ValueName, at: &'a [Coord] },
     /// Every device by itself, from values that it holds.
-    Compute(&'a dyn Local),
+    Compute,
     /// The devices of a group together.
     Collective(&'a dyn Collective),
     /// From one group to another. One [`Hop`] per digit whose coordinate changes.
@@ -67,13 +67,6 @@ pub enum Kind<'a> {
     Move { x: &'a ValueName, from: &'a Name },
     /// Does the lines of its [`Body`](crate::Body) several times. **Provisional** (SPEC 1.7). [`crate::unroll`] writes them out.
     Loop { rounds: &'a Rounds, carry: &'a [Carry] },
-}
-
-/// What only instructions answer that every device computes by itself.
-pub trait Local: Send + Sync {
-    /// What becomes of an axis of an operand (counted from 0). There is no default. The compiler asks it which padded axes
-    /// are summed, and whether their padded cells are still 0 there.
-    fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate;
 }
 
 /// What only instructions that several devices do together answer. What the devices send to each other is not said here but
@@ -110,17 +103,6 @@ pub enum Party<'a> {
     /// Within `level`, those whose numbers are in one of the `sets`. A device in none of them is alone. `partial` are the
     /// digits of the level over which the value is a partial sum.
     Stage { level: &'a Name, sets: &'a [Vec<usize>], partial: Vec<Digit> },
-}
-
-/// What becomes of the cells of an input axis, and so of its padding.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fate {
-    /// They are added up.
-    Summed,
-    /// The result does not depend on padded cells.
-    Dropped,
-    /// They are still there, under this name.
-    Stays(Name),
 }
 
 /// How a line is written: `<name> <operands> <attributes>`. Reading, printing and comparing need nothing else.

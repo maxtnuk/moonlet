@@ -234,26 +234,25 @@ f(x : {t:8, h:4}, w : {h}):
 /// `part_of_all` divides every cell by the sum over an axis, and says how to do that if the axis is divided.
 #[test]
 fn an_instruction_in_parts() {
-    let with = |zeros: bool, size: usize| {
+    let with = |size: usize| {
         let (mut cx, model) = four_chips(&SORT.replace("tok:8, hidden:6", &format!("tok:4, hidden:{size}")), "  chip: hidden\n");
         let def = |text: &str| text.parse::<moonlet::OpDef>().unwrap();
         let mut all = Instructions::standard();
         // the line of the model is the same definition, but only this one says how to do it in parts
-        all.add(def("sort x{*, over} → {*, over} whole over").with(ForTools { parts: Some(InParts { sum: "total", apply: "divide_by", suffix: "all", zeros }), ..ForTools::default() })).unwrap();
+        all.add(def("sort x{*, over} → {*, over} whole over").with(ForTools { parts: Some(InParts { sum: "total", apply: "divide_by", suffix: "all" }), ..ForTools::default() })).unwrap();
         all.add(def("total x{*, over} → {*} sum over")).unwrap();
         all.add(def("divide_by x{*, over}, all{*} n=number → {*, over} keep over")).unwrap();
         cx.instructions = Arc::new(all);
         (cx, model)
     };
-    let s = system(with(false, 8)).to_string();
+    let s = system(with(8)).to_string();
     let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} f32 +chip  after(chip:ld1)
   nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} f32 ^  after(chip:e1)
   chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden n=8 → f.s : {tok:4, hidden:8/chip} f32  after(chip:ld1, nvswitch:ar1)
 ";
     assert!(s.contains(want), "{s}");
-    assert!(system(with(true, 6)).to_string().contains("over=hidden n=6 →"));
-    let why = refused(with(false, 6));
-    assert!(why.contains("sort cannot be done in parts with the padding that hidden gets"), "{why}");
+    // the actual size, and not that with padding
+    assert!(system(with(6)).to_string().contains("over=hidden n=6 →"));
 }
 
 /// Attributes after the axis go to the second part, after the size.
@@ -268,7 +267,7 @@ fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
     assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
 }
 
-/// Both parts of a divided `rmsnorm` are on the devices of their layer, and it needs padding that is known to be 0.
+/// Both parts of a divided `rmsnorm` are on the devices of their layer.
 #[test]
 fn rmsnorm_over_a_divided_axis() {
     let model = "layer(x : {t:8, h:4}, w : {h}):\n  a = rmsnorm(x, over=h)\n  return a * w\n\nf(x : {t:8, h:4}, w : {n:2, h}):\n  y = repeat layer over n (x ; w)\n  return y\n";
@@ -282,8 +281,6 @@ fn rmsnorm_over_a_divided_axis() {
     ] {
         assert!(s.contains(line), "{line}\n{s}");
     }
-    let why = refused(four_chips("f(x : {t:8, h:6}):\n  return rmsnorm(silu(x), over=h)\n", "  chip: h\n"));
-    assert!(why.contains("sumsq would add up the cells that padding adds to h"), "{why}");
 }
 
 const PRODUCT: &str = "f(x : {t:8, h:4}, w : {h, o:16}):\n  y = x *[h] w\n  return y\n";
@@ -355,24 +352,20 @@ fn an_even_axis_does_not_fit_only_this_placement() {
     assert!(even.contains("the placement does not fit rotate_half"), "{even}");
 }
 
-/// If an axis has padding, the cells that it adds must not change a sum.
+/// Padded cells are 0 after every instruction, so they can be added up, whatever made the value.
 #[test]
 fn sums_over_padding() {
-    let program = |model: &str| system(four_chips(model, "  chip: h\n")).to_string();
-    // silu may write anything there, but w has zeros in these cells
-    let s = program("f(x : {t:8, h:6}, w : {h, o:3}):\n  a = silu(x)\n  return a *[h] w\n");
-    assert!(s.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pd : {h:6▹8{0}/chip, o:3} f32  after(chip:ld2)"), "{s}");
-    // both factors went through silu
-    let why = refused(four_chips("f(x : {t:8, h:6}):\n  a = silu(x)\n  return a *[h] rename(a, t -> u)\n", "  chip: h\n"));
-    assert!(why.contains("matmul would add up the cells that padding adds to h, and nothing says that they are still 0 in a"), "{why}");
+    let program = |lines: &str, model: &str| system(four_chips(model, lines)).to_string();
+    let s = program("  chip: h\n", "f(x : {t:8, h:6}):\n  a = silu(x)\n  return a *[h] rename(a, t -> u)\n");
+    assert!(s.contains("matmul a[t, h/chip], u[u, h/chip] contract=h → f.p : {t:8, u:8} f32 +chip"), "{s}");
+    let s = program("  chip: h\n", "f(x : {t:8, h:6}):\n  return rmsnorm(silu(x), over=h)\n");
+    assert!(s.contains("sumsq silu[t, h/chip] over=h → f.ss.p : {t:8} f32 +chip"), "{s}");
     // x.h alone is divided, so w has to be padded before a piece of it can be read
-    let one = system(four_chips("f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n", "  chip: x.h\n")).to_string();
+    let one = program("  chip: x.h\n", "f(x : {t:8, h:6}, w : {h, o:3}):\n  return x *[h] w\n");
     assert!(one.contains("chip:pd2: pad w axis=h 6→8 value=0 → w.pad1 : {h:6▹8{0}/chip, o:3} f32"), "{one}");
-    // the first layer gets zeros, and the others get what the one before made of them
-    let layers = |last: &str| format!("layer(x : {{t:8, h:6}}, w : {{h}}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return {last}\n\nf(x : {{t:8, h:6}}, all : {{n:3, h}}):\n  return repeat layer over n (x ; all)\n");
-    assert!(program(&layers("a")).contains("pad all@2"), "zeros stay zeros");
-    let why = refused(four_chips(&layers("silu(a)"), "  chip: h\n"));
-    assert!(why.contains("nothing says that they are still 0"), "{why}");
+    // layers that each read what the one before made
+    let layers = "layer(x : {t:8, h:6}, w : {h}):\n  a = x * w\n  s = x *[h] rename(x, t -> u)\n  return silu(a)\n\nf(x : {t:8, h:6}, all : {n:3, h}):\n  return repeat layer over n (x ; all)\n";
+    assert!(program("  chip: h\n", layers).contains("pad all@2"));
 }
 
 /// One mistake does not hide another one, and what depends on it is not reported.

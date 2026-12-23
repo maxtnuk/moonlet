@@ -477,7 +477,7 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         x
     }).collect();
     let want = match op.kind() {
-        Kind::Compute(_) => {
+        Kind::Compute => {
             let (op, all) = undivided(&op, &[&types[..], &[&out]].concat());
             let (out, inputs) = all.split_last().unwrap();
             let inputs: Vec<String> = inputs.iter().map(|t| t.to_string()).collect();

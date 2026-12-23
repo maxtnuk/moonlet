@@ -103,16 +103,8 @@ pub(crate) struct Extent {
     pub(crate) axis: AxisId,
     /// The digits that divide it, the one that counts most first.
     pub(crate) digits: Vec<DigitId>,
-    pub(crate) padded: Option<Padded>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Padded {
     /// As in [`Division::padded`](crate::placement::plan::Division::padded).
-    pub(crate) to: usize,
-    /// Whether the added cells are known to be 0. The type of the IR says `{0}` also after instructions that may write
-    /// something else there.
-    pub(crate) zero: bool,
+    pub(crate) padded: Option<usize>,
 }
 
 impl Body {
@@ -162,19 +154,6 @@ impl Shape {
         all
     }
 
-    /// What is true of both. `None` if they differ in more than what is known about padding.
-    pub(crate) fn common(&self, o: &Shape) -> Option<Shape> {
-        let mut s = self.clone();
-        for (x, y) in s.axes.iter_mut().zip(&o.axes) {
-            if let (Some(p), Some(q)) = (&mut x.padded, y.padded) {
-                p.zero &= q.zero;
-            }
-        }
-        let size = |x: &Extent| x.padded.map(|p| p.to);
-        let equal = |x: &Extent, y: &Extent| x.axis == y.axis && x.digits == y.digits && size(x) == size(y);
-        let same = o.axes.len() == s.axes.len() && o.partial == s.partial && o.elem == s.elem && o.axes.iter().zip(&s.axes).all(|(x, y)| equal(x, y));
-        same.then_some(s)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -307,7 +286,7 @@ impl Plan {
     pub(crate) fn shape_type(&self, s: &Shape) -> Type {
         let axis = |x: &Extent| {
             let a = &self.axes[x.axis];
-            Axis { name: a.name.clone(), size: a.size_with(x.padded.map(|p| p.to)), split: self.names(&x.digits) }
+            Axis { name: a.name.clone(), size: a.size_with(x.padded), split: self.names(&x.digits) }
         };
         let split: Vec<DigitId> = s.axes.iter().flat_map(|x| x.digits.iter().copied()).collect();
         let placement = if split.is_empty() && s.partial.is_empty() {
@@ -320,18 +299,17 @@ impl Plan {
         Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
     }
 
-    /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. A type does not say what is in
-    /// padded cells, so they are not known to be 0. `said` is the element type in the model, for instructions that take it from there.
+    /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.
     pub(crate) fn shape_of(&self, s: &State, said: &Elem) -> Option<Shape> {
         let digit = |d: &moonlet::Digit| self.digits.ids().find(|i| self.names(&[*i])[0] == *d);
         let digits = |all: &[moonlet::Digit]| all.iter().map(digit).collect::<Option<Vec<_>>>();
         let axis = |a: &Axis| {
             let id = self.axes.ids().find(|i| self.axes[*i].name == a.name)?;
             let (size, padded) = match a.size {
-                Size::Padded { actual, to, .. } => (Some(actual), Some(Padded { to, zero: false })),
+                Size::Padded { actual, to, .. } => (Some(actual), Some(to)),
                 Size::Exact(n) => (Some(n), None),
                 Size::UpTo(max) => (Some(max), None),
-                Size::PaddedUpTo { max, parts, .. } => (Some(max), Some(Padded { to: parts, zero: false })),
+                Size::PaddedUpTo { max, parts, .. } => (Some(max), Some(parts)),
                 Size::Unknown => (None, None),
             };
             (size == self.axes[id].size && a.size.bound().is_some() == self.axes[id].bounded).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
@@ -368,38 +346,22 @@ mod tests {
     fn padding_of_two_axes() {
         let p = over_chips();
         let whole = shape(vec![extent(&p, "h", &[], None), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]);
-        let to = shape(vec![extent(&p, "h", &[1], Some((8, true))), extent(&p, "t", &[], None), extent(&p, "k", &[0], Some((4, true)))]);
+        let to = shape(vec![extent(&p, "h", &[1], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[0], Some(4))]);
         let steps = whole.paddings(&to);
         assert_eq!(steps.len(), 2);
-        assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some((8, true))), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
+        assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
         assert_eq!(steps[1].1, to);
         assert_eq!(to.unpadded(), whole);
         assert!(to.paddings(&to).is_empty());
     }
 
     #[test]
-    fn what_is_true_of_both() {
-        let p = over_chips();
-        let of = |to: usize, zero: bool| shape(vec![extent(&p, "h", &[1], Some((to, zero)))]);
-        assert_eq!(of(8, true).common(&of(8, false)), Some(of(8, false)));
-        assert_eq!(of(8, false).common(&of(8, true)), Some(of(8, false)));
-        assert_eq!(of(8, true).common(&of(8, true)), Some(of(8, true)));
-        // another size, another division, and more axes are not the same
-        assert_eq!(of(8, true).common(&of(12, true)), None);
-        assert_eq!(of(8, true).common(&shape(vec![extent(&p, "h", &[0], Some((8, true)))])), None);
-        assert_eq!(of(8, true).common(&shape(vec![extent(&p, "h", &[1], Some((8, true))), extent(&p, "t", &[], None)])), None);
-        assert_eq!(of(8, true).common(&Shape { partial: vec![DigitId::new(0)], ..of(8, true) }), None);
-    }
-
-    #[test]
     fn types_and_back() {
         let p = over_chips();
-        let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some((8, true)))]) };
+        let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some(8))]) };
         let ty = p.shape_type(&s);
         assert_eq!(ty.to_string(), "{t:8, h:7▹8{0}/chip} f32 +node");
-        // the type does not say what is in the padded cells
-        let back = Shape { axes: vec![s.axes[0].clone(), extent(&p, "h", &[1], Some((8, false)))], ..s.clone() };
-        assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(back));
+        assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(s.clone()));
         // an axis that the plan does not know, and a size that is not that of the plan
         let mut other = State::of(&ty);
         other.axes[0].size = Size::Exact(9);
