@@ -1,9 +1,10 @@
 //! Compares the axis rules of a definition with what is computed.
 
 use crate::place::{block, fill_value, whole_shape};
-use crate::{Backend, Compute, Error, PlaceError, RuleError, Tensor};
+use crate::{held, Compute, Device, Error, PlaceError, RuleError, Tensor};
 use moonlet::verify::{transfer, Expected, State, Stored};
 use moonlet::ops::Kind;
+use moonlet::dtype::{Elem, Precision};
 use moonlet::{dtype, BinaryName, Digit, InstrId, InstrRef, Name, Op, Placement, Size, Type, Value};
 use moonlet_split::Machine;
 
@@ -33,9 +34,10 @@ pub enum Outcome {
 /// `op` is written for undivided inputs, such as `sort x[tok, hidden] over=hidden`, and `inputs` are the type and value of every
 /// operand. An axis is split over every number of devices up to its size. If that does not divide the size, the axis is padded with
 /// 0, as a compiler would do, and one number more is tried. The result must then be the undivided one with 0 in the padded cells,
-/// which is what every [`Backend`] must do. Small random values are normally enough to
+/// which is what every [`Backend`](crate::Backend) must do. Small random values are normally enough to
 /// find a wrong rule, but they do not prove a right one. Numbers may differ by 10⁻⁹ (of their size, if they are above 1),
-/// because sums are added in another order.
+/// because sums are added in another order. A [`Device`] with memory of its own rounds to the element type of the result, so there it is
+/// more: 8·10⁻⁵ for `f32`. Give such a device inputs of a type that it has.
 ///
 /// An error if the results differ, or if the backend fails. Not tried are padding with another value than 0, and two axes split at
 /// once.
@@ -52,7 +54,7 @@ pub enum Outcome {
 /// // over 2 and 4 devices, and over 3 and 5 with padding
 /// assert_eq!(tried.iter().map(|t| t.padded).collect::<Vec<_>>(), [None, Some(6), None, Some(5)]);
 /// ```
-pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) -> Result<Vec<Tried>, RuleError> {
+pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> Result<Vec<Tried>, RuleError> {
     let Kind::Compute(_) = op.kind() else { return Err(Error::NotCompute { op: op.to_string() }.into()) };
     if inputs.len() != op.operands().len() {
         return Err(RuleError::Inputs { found: inputs.len(), op: op.to_string() });
@@ -60,7 +62,10 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
     let level = Name::new("part").expect("a name");
     let alone = Machine::new(vec![(level.clone(), 1)], vec![])?;
     let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
-    let undivided = results(op, &types, 1)?.map_err(|reason| RuleError::Undivided { reason })?;
+    // what a sum is computed in, and which differences are allowed
+    let own = backend.backend().is_none();
+    let sums = if own { types.first().map(|t| t.elem.clone()) } else { None }.unwrap_or_else(dtype::f64);
+    let undivided = results(op, &types, 1, &sums)?.map_err(|reason| RuleError::Undivided { reason })?;
     let want = compute(op, inputs, &types, &undivided, &alone, 0, backend)?;
 
     let mut axes: Vec<(&Name, usize)> = vec![];
@@ -89,7 +94,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
                 *x = extended(x, ty)?;
             }
             let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
-            let outcome = match results(&op, &types, devices)? {
+            let outcome = match results(&op, &types, devices, &sums)? {
                 Err(why) => Outcome::Refused(why),
                 Ok(outs) => {
                     let wrong = |reason: RuleError| RuleError::Split { axis: axis.clone(), padded, devices, op: op.to_string(), reason: reason.into() };
@@ -97,7 +102,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
                     let made = (0..devices).map(|d| compute(&op, &inputs, &types, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
                     for (k, out) in outs.iter().enumerate() {
                         let pieces: Vec<_> = made.iter().map(|m| &m[k]).collect();
-                        together(&machine, k, out, &pieces, &extended(&want[k], out)?).map_err(wrong)?;
+                        together(&machine, k, out, &pieces, &extended(&want[k], out)?, if own { allowed(out) } else { SAME }).map_err(wrong)?;
                     }
                     Outcome::Same
                 }
@@ -109,7 +114,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
 }
 
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
-fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>, String>, RuleError> {
+fn results(op: &Op, inputs: &[Type], devices: usize, sums: &Elem) -> Result<Result<Vec<Type>, String>, RuleError> {
     let t = transfer(op, &inputs.iter().collect::<Vec<_>>());
     if let Some(b) = t.broken.into_iter().next() {
         return Ok(Err(b.detail));
@@ -126,7 +131,7 @@ fn results(op: &Op, inputs: &[Type], devices: usize) -> Result<Result<Vec<Type>,
         let elem = match s.elem {
             Stored::As(e) => e,
             // what a backend computes
-            Stored::Adds => dtype::f64(),
+            Stored::Adds => sums.clone(),
             Stored::Any => return Err(RuleError::NoElement { op: op.to_string() }),
         };
         let marks = s.partial.into_iter().map(|digit| moonlet::Mark { kind: moonlet::MarkKind::Partial, digit }).collect();
@@ -146,14 +151,35 @@ fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, PlaceError> {
     Ok(y)
 }
 
+/// How far apart numbers can be if only the order of a sum differs.
+const SAME: f64 = 1e-9;
+
+/// The same part of the digits of an element type as [`SAME`] is of those of `f64`.
+fn allowed(ty: &Type) -> f64 {
+    match ty.elem.dtype.precision() {
+        Precision::Digits(n) => SAME.powf(f64::from(n.min(53)) / 53.0),
+        Precision::Whole => 0.0,
+    }
+}
+
+/// What one device has of the inputs.
+fn pieces(inputs: &[(Type, Tensor)], types: &[Type], machine: &Machine, device: usize) -> Result<Vec<Tensor>, RuleError> {
+    inputs.iter().zip(types).map(|((_, x), ty)| Ok(x.block(&block(machine, ty, device)?))).collect()
+}
+
 /// What one device makes from its pieces of the inputs.
-fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], machine: &Machine, device: usize, backend: &dyn Backend) -> Result<Vec<Tensor>, RuleError> {
+fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], machine: &Machine, device: usize, backend: &dyn Device) -> Result<Vec<Tensor>, RuleError> {
     let values: Vec<Value> = op.operands().iter().zip(types).map(|(o, ty)| Value { name: o.value.clone(), ty: ty.clone() }).collect();
     let id = InstrRef { section: None, binary: BinaryName::new("test").expect("a name"), id: InstrId { name: Name::new(op.mnemonic()).expect("a name"), layer: None } };
     let c = Compute { id, op, inputs: values.iter().collect(), out: &outs[0], more: outs[1..].iter().collect(), machine, device };
-    backend.supports(&c).map_err(RuleError::Backend)?;
-    let pieces = inputs.iter().zip(types).map(|((_, x), ty)| Ok(x.block(&block(machine, ty, device)?))).collect::<Result<Vec<_>, RuleError>>()?;
-    let made = backend.run_all(&c, &pieces.iter().collect::<Vec<_>>()).map_err(RuleError::Backend)?;
+    let Some(host) = backend.backend() else {
+        held::supports(backend, &c).map_err(RuleError::Backend)?;
+        let pieces = pieces(inputs, types, machine, device)?;
+        return held::once(backend, &c, pieces).map_err(RuleError::Backend);
+    };
+    host.supports(&c).map_err(RuleError::Backend)?;
+    let pieces = pieces(inputs, types, machine, device)?;
+    let made = host.run_all(&c, &pieces.iter().collect::<Vec<_>>()).map_err(RuleError::Backend)?;
     if made.len() != outs.len() {
         return Err(Error::Results { found: made.len(), expected: outs.len() }.into());
     }
@@ -174,8 +200,8 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], ma
 }
 
 /// Compares what the devices have of a result with the undivided one.
-fn together(machine: &Machine, result: usize, ty: &Type, pieces: &[&Tensor], want: &Tensor) -> Result<(), RuleError> {
-    let same = |x: &Tensor, want: &Tensor, device| match different(x, want) {
+fn together(machine: &Machine, result: usize, ty: &Type, pieces: &[&Tensor], want: &Tensor, allowed: f64) -> Result<(), RuleError> {
+    let same = |x: &Tensor, want: &Tensor, device| match different(x, want, allowed) {
         Some((cell, found, expected)) => Err(RuleError::Different { result, ty: ty.clone().into(), device, cell, found, expected }),
         None => Ok(()),
     };
@@ -191,8 +217,8 @@ fn together(machine: &Machine, result: usize, ty: &Type, pieces: &[&Tensor], wan
 }
 
 /// The first cell that differs, and what is in it.
-fn different(x: &Tensor, want: &Tensor) -> Option<(usize, f64, f64)> {
-    let near = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
+fn different(x: &Tensor, want: &Tensor, allowed: f64) -> Option<(usize, f64, f64)> {
+    let near = |a: f64, b: f64| a.to_bits() == b.to_bits() || (a - b).abs() <= allowed * a.abs().max(b.abs()).max(1.0);
     x.data().iter().zip(want.data()).enumerate().find(|(_, (a, b))| !near(**a, **b)).map(|(k, (a, b))| (k, *a, *b))
 }
 

@@ -1,13 +1,15 @@
 //! The interface for kinds of devices.
 
 use crate::place::{actual, block, cells, fill_value, Block};
-use crate::{standard_codec, standard_exchange, Codec, CodecError, Error, Exchange, Format, PlaceError, Reason, Tensor};
+use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step};
 use std::ops::Range;
 
 /// A kind of device: executes compute instructions on the values of one device.
+///
+/// The values are in the memory of the host. If they are to stay in a memory of the device, implement [`Device`] instead.
 ///
 /// The executor does `load`, `send` and `move` itself.
 ///
@@ -50,8 +52,34 @@ pub trait Backend {
     }
 }
 
+impl<B: Backend + ?Sized> Backend for &B {
+    fn name(&self) -> &str {
+        (**self).name()
+    }
+
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        (**self).supports(c)
+    }
+
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
+        (**self).run(c, inputs)
+    }
+
+    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        (**self).run_all(c, inputs)
+    }
+
+    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
+        (**self).exchange(op)
+    }
+
+    fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
+        (**self).codec(dtype)
+    }
+}
+
 /// The format of the values of a type on this backend.
-pub(crate) fn format<'a>(backend: &'a dyn Backend, ty: &'a Type) -> Result<Format<'a>, CodecError> {
+pub(crate) fn format<'a>(backend: &'a dyn Device, ty: &'a Type) -> Result<Format<'a>, CodecError> {
     Ok(Format::new(ty, backend.codec(&*ty.elem.dtype)?))
 }
 

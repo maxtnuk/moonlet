@@ -1,0 +1,118 @@
+//! Every instruction with every split that its rules allow, and whole runs with one process per device next to the CPU backend.
+
+use f32_memory::Single;
+use moonlet::Op;
+use moonlet_runtime::{check_rules, npy, random, Format, Outcome, Tensor};
+use std::path::Path;
+use std::process::{Command, Output};
+use test_case::test_case;
+
+#[test_case("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3} f32", "{hd:6, s:2, kv:2, t:4} f32"]; "matmul")]
+#[test_case("mul a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f32", "{hidden:6, z:2, tok:4} f32"]; "mul with axes in another order")]
+#[test_case("add b[hidden], a[tok, hidden]", &["{hidden:6} f32", "{tok:4, hidden:6} f32"]; "add with an axis that one operand lacks")]
+#[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f32"]; "silu")]
+#[test_case("softmax x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f32"]; "softmax")]
+fn every_split(op: &str, types: &[&str]) {
+    let op: Op = op.parse().unwrap();
+    let input = |(k, ty): (usize, &&str)| {
+        let ty: moonlet::Type = ty.parse().unwrap();
+        let shape: Vec<usize> = ty.axes.iter().map(|a| if let moonlet::Size::Exact(n) = a.size { n } else { panic!("no padding") }).collect();
+        (ty, random(&shape, k as u64))
+    };
+    let tried = check_rules(&op, &types.iter().enumerate().map(input).collect::<Vec<_>>(), &Single).unwrap();
+    assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+}
+
+/// `moonlet` of the workspace around this example.
+fn moonlet(args: &[&str]) -> Output {
+    let manifest = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.toml");
+    Command::new(env!("CARGO")).args(["run", "--quiet", "--manifest-path", manifest, "--bin", "moonlet", "--"]).args(args).output().unwrap()
+}
+
+fn text(o: &Output) -> String {
+    [&o.stdout, &o.stderr].map(|t| String::from_utf8_lossy(t).into_owned()).concat()
+}
+
+/// Two layers with a residual, and a softmax. 5 rows over 2 chips: one row is padding. The heads are taken apart and put together.
+const MODEL: &str = "f(x : {t:5, h:8}, w : {h, m:12}, v : {m, h:8}):
+  y = x + silu(x *[h] w) *[m] v
+  z = softmax(unflatten(y, h -> head:4, hd), over=hd)
+  return flatten(z, hd, head -> o)
+";
+
+/// Numbers that `f32` can hold.
+fn input(shape: &[usize], seed: u64) -> Tensor {
+    let x = random(shape, seed);
+    Tensor::new(shape.to_vec(), x.data().iter().map(|x| f64::from(*x as f32)).collect())
+}
+
+struct Runs(std::path::PathBuf);
+
+impl Runs {
+    fn at(&self, file: &str) -> String {
+        self.0.join(file).to_str().unwrap().to_string()
+    }
+
+    /// Compiles and splits the model, and writes its inputs.
+    fn new(name: &str, model: &str, line: &str) -> Runs {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("inputs")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write("m.logical.moonlet", model);
+        write("t.topo.moonlet", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n");
+        write("p.place.moonlet", &format!("use m.logical.moonlet\nuse t.topo.moonlet\n\nplace f on G:\n  chip: {line}\n"));
+        for (k, (name, shape)) in [("x", [5, 8]), ("w", [8, 12]), ("v", [12, 8])].into_iter().enumerate() {
+            npy::write(&dir.join(format!("inputs/{name}.npy")), &input(&shape, k as u64), &Format::f64()).unwrap();
+        }
+        let r = Runs(dir);
+        for args in [["compile", &r.at("p.place.moonlet"), "-o", &r.at("s.system.moonlet")], ["split", &r.at("s.system.moonlet"), "-o", &r.at("parts")]] {
+            let o = moonlet(&args);
+            assert!(o.status.success(), "{}", text(&o));
+        }
+        r
+    }
+
+    fn run(&self, results: &str, more: &[&str]) -> Output {
+        moonlet(&[&["run", &self.at("parts"), "--inputs", &self.at("inputs"), "--results", &self.at(results)], more].concat())
+    }
+}
+
+const PROGRAM: &str = concat!("chip=", env!("CARGO_BIN_EXE_f32-memory"));
+
+#[test_case("rows", "t"; "rows, one of them padding")]
+#[test_case("sums", "m"; "a sum over the devices")]
+fn as_the_cpu_backend(name: &str, line: &str) {
+    let r = Runs::new(name, MODEL, line);
+    let read = |results: &str, more: &[&str]| -> Tensor {
+        let o = r.run(results, more);
+        assert!(o.status.success(), "{}", text(&o));
+        npy::read(&r.0.join(results).join("f.npy"), &[5, 8], &Format::f64()).unwrap()
+    };
+    let (cpu, own) = (read("cpu", &[]), read("own", &["--device-program", PROGRAM]));
+    // computed here, without a runtime
+    let [x, w, v] = [([5, 8], 0), ([8, 12], 1), ([12, 8], 2)].map(|(s, k)| input(&s, k));
+    let (x, w, v) = (x.data(), w.data(), v.data());
+    let mut want = vec![0.0; 40];
+    for t in 0..5 {
+        let m: Vec<f64> = (0..12).map(|m| (0..8).map(|h| x[t * 8 + h] * w[h * 12 + m]).sum()).map(|s: f64| s / (1.0 + (-s).exp())).collect();
+        let y: Vec<f64> = (0..8).map(|h| x[t * 8 + h] + (0..12).map(|k| m[k] * v[k * 8 + h]).sum::<f64>()).collect();
+        for (head, hd) in (0..4).flat_map(|a| (0..2).map(move |b| (a, b))) {
+            let sum = y[head * 2].exp() + y[head * 2 + 1].exp();
+            want[t * 8 + hd * 4 + head] = y[head * 2 + hd].exp() / sum;
+        }
+    }
+    for (k, w) in want.iter().enumerate() {
+        let (a, b) = (cpu.data()[k], own.data()[k]);
+        assert!((a - w).abs() < 3e-5 && (b - w).abs() < 3e-5, "cell {k}: {a} and {b}, not {w}");
+    }
+}
+
+/// It would otherwise lose half of the digits without a word.
+#[test]
+fn another_type_is_refused() {
+    let r = Runs::new("f64", &MODEL.replace("h:8}, w", "h:8} f64, w").replace("m:12}", "m:12} f64").replace("h:8}):", "h:8} f64):"), "t");
+    let o = r.run("own", &["--device-program", PROGRAM]);
+    assert!(!o.status.success() && text(&o).contains("has only f32, not f64"), "{}", text(&o));
+    assert!(!r.0.join("own/f.npy").exists());
+}

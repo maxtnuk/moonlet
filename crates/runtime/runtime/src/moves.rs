@@ -1,0 +1,147 @@
+//! Instructions that only move cells, as views of the same or of another place.
+
+use crate::store::{Along, View};
+use crate::{Compute, Error, PlaceError};
+use moonlet::ops::{self, Attr};
+use moonlet::{Name, Size, Type};
+use std::ops::Range;
+
+/// The cells that are read, and those of the result that get them. Both have the same axes. The other cells of the result are padding.
+pub(crate) struct Move {
+    pub from: View,
+    pub to: View,
+}
+
+/// What an instruction moves, or `None` if a device has to compute it. `x` is all that this device has of the first operand, and `y`
+/// all of the result.
+pub(crate) fn moves(c: &Compute, x: &View, y: &View) -> Result<Option<Move>, Error> {
+    let name = c.op.mnemonic();
+    if !ops::find(name).is_some_and(|def| &def == c.op.def()) {
+        return Ok(None); // a file can define another instruction with the name of a standard one
+    }
+    let (from, to) = match name {
+        "pad" => {
+            let from = x.part(&pad_cells(c, &x.shape())?);
+            let cells: Vec<_> = from.axes.iter().map(|a| 0..a.size).collect();
+            return Ok(Some(Move { from, to: y.part(&cells) }));
+        }
+        "trim" => return Ok(Some(Move { from: x.part(&trim_cells(c, c.op.axis("axis")?, &x.shape())), to: y.clone() })),
+        "rename" => {
+            let Attr::Renaming { from, to, range } = c.op.attr("")? else { return Ok(None) };
+            if range.is_some() {
+                return Err(Error::Range);
+            }
+            let mut x = operand(c, 0, x)?;
+            x.axes.iter_mut().filter(|a| a.name == *from).for_each(|a| a.name = to.clone());
+            (x, result(c, y)?)
+        }
+        "select" => {
+            let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
+            let mut x = operand(c, 0, x)?;
+            let at = x.axes.iter().position(|a| a.name == *axis).ok_or_else(|| Error::NoAxis { axis: axis.clone() })?;
+            let a = x.axes.remove(at);
+            if index >= a.size {
+                return Err(Error::NoEntry { axis: a.name, entries: a.size, index });
+            }
+            x.start += index * a.step;
+            (x, result(c, y)?)
+        }
+        "unflatten" => {
+            let Attr::Unflatten { from, to } = c.op.attr("")? else { return Ok(None) };
+            let (held, ty) = cut(c, 0, x)?;
+            let several: Vec<&Name> = to.iter().map(|(n, _)| n).collect();
+            let x = apart(&held, from, first(c, &ty, &[from])?, &several, first(c, c.out, &several)?, y)?;
+            // the padding of one axis is that of the first of several, so the result says which cells are actual
+            let y = result(c, y)?;
+            let actual: Vec<_> = x.axes.iter().map(|a| 0..y.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size)).collect();
+            (x.part(&actual), y)
+        }
+        "flatten" => {
+            let Attr::Flatten { from, to } = c.op.attr("")? else { return Ok(None) };
+            let (held, ty) = cut(c, 0, x)?;
+            let several: Vec<&Name> = from.iter().collect();
+            let y = apart(y, to, first(c, c.out, &[to])?, &several, first(c, &ty, &several)?, &held)?;
+            let x = operand(c, 0, x)?;
+            let actual: Vec<_> = y.axes.iter().map(|a| 0..x.axes.iter().find(|b| b.name == a.name).map_or(a.size, |b| b.size)).collect();
+            (x, y.part(&actual))
+        }
+        _ => return Ok(None),
+    };
+    // the same cells in the order of the result; an error if they are not the same, in both directions
+    to.over(&from.axes)?;
+    let from = from.over(&to.axes)?;
+    Ok(Some(Move { from, to }))
+}
+
+/// What operand `k` reads of `held`, with the type of that: a device can cut its share out of an axis.
+fn cut(c: &Compute, k: usize, held: &View) -> Result<(View, Type), Error> {
+    let x = &c.op.operands()[k];
+    let mut ty = c.inputs[k].ty.clone();
+    let view = held.part(&c.reads(x)?);
+    ty.axes.iter_mut().zip(&x.axes).for_each(|(a, read)| a.split = read.split.clone());
+    Ok((view, ty))
+}
+
+/// The cells of `held` that operand `k` reads and that are not padding.
+pub(crate) fn operand(c: &Compute, k: usize, held: &View) -> Result<View, Error> {
+    let (view, ty) = cut(c, k, held)?;
+    Ok(view.part(&c.actual(&ty)?))
+}
+
+fn result(c: &Compute, y: &View) -> Result<View, Error> {
+    Ok(y.part(&c.actual(c.out)?))
+}
+
+/// The number that the first cell of this device has along several axes together, the first of which counts most.
+fn first(c: &Compute, ty: &Type, axes: &[&Name]) -> Result<usize, Error> {
+    let block = c.block(ty)?;
+    axes.iter().try_fold(0, |n, name| {
+        let at = ty.axes.iter().position(|a| a.name == **name).ok_or_else(|| Error::NoAxis { axis: (*name).clone() })?;
+        let whole = match ty.axes[at].size {
+            Size::Exact(n) | Size::Padded { to: n, .. } => n,
+            Size::Unknown => return Err(PlaceError::NoSize { ty: ty.clone().into() }.into()),
+            Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(PlaceError::SizeAtStart { ty: ty.clone().into() }.into()),
+        };
+        Ok(n * whole + block[at].start)
+    })
+}
+
+/// `view` with the axes `several` in the place of `one`, with the sizes that they have in `other`. An error if the cells do not begin at
+/// the same number, or if their number differs.
+fn apart(view: &View, one: &Name, starts: usize, several: &[&Name], start: usize, other: &View) -> Result<View, Error> {
+    let at = view.axes.iter().position(|a| a.name == *one).ok_or_else(|| Error::NoAxis { axis: one.clone() })?;
+    let size = |name: &Name| other.axes.iter().find(|a| a.name == *name).map(|a| a.size).ok_or_else(|| Error::NoAxis { axis: name.clone() });
+    let sizes = several.iter().map(|n| size(n)).collect::<Result<Vec<_>, _>>()?;
+    let Along { size, step, .. } = view.axes[at];
+    if starts != start || sizes.iter().product::<usize>() != size {
+        return Err(Error::Regrouped { axis: one.clone() });
+    }
+    let parts = several.iter().enumerate().map(|(k, n)| Along { name: (*n).clone(), size: sizes[k], step: step * sizes[k + 1..].iter().product::<usize>() });
+    let mut view = view.clone();
+    view.axes.splice(at..=at, parts);
+    Ok(view)
+}
+
+/// The cells of a local piece with the shape `local` that `pad` copies to the start of its result; the rest is filled.
+///
+/// `pad` can also cut its result into pieces, so an axis that is whole in the input is cut to this device's block of the
+/// output; a device can get nothing but padding.
+pub fn pad_cells(c: &Compute, local: &[usize]) -> Result<Vec<Range<usize>>, PlaceError> {
+    let axes = c.inputs[0].ty.axes.iter().zip(local).zip(c.block(c.out)?);
+    Ok(axes
+        .map(|((held, size), block)| {
+            // an axis that is split already keeps its piece
+            let block = if held.split.is_empty() { block } else { 0..*size };
+            block.start.min(*size)..block.end.min(*size)
+        })
+        .collect())
+}
+
+/// The cells of a local piece with the shape `local` that `trim` keeps: the actual ones of the padded axis.
+pub fn trim_cells(c: &Compute, axis: &Name, local: &[usize]) -> Vec<Range<usize>> {
+    let keep = c.inputs[0].ty.axes.iter().zip(local).map(|(a, n)| match a.size {
+        Size::Padded { actual, .. } if a.name == *axis => 0..actual,
+        _ => 0..*n,
+    });
+    keep.collect()
+}

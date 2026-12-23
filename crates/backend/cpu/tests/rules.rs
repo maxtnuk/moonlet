@@ -18,7 +18,7 @@ fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String
             (ty, x)
         })
         .collect();
-    Ok(check_rules(&op, &inputs, backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, matches!(t.outcome, Outcome::Refused(_)))).collect())
+    Ok(check_rules(&op, &inputs, &backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, matches!(t.outcome, Outcome::Refused(_)))).collect())
 }
 
 /// Every split that the rules allow must give the undivided result. `whole` are the axes that must not be split.
@@ -189,7 +189,7 @@ program
 ";
     let files = moonlet_split::split(text).unwrap();
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-    let missing = |backend: &dyn Backend| moonlet_runtime::unsupported(&program, 0, backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
+    let missing = |backend: &dyn Backend| moonlet_runtime::unsupported(&program, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
     let all = missing(&Cpu);
     assert!(all.contains("chip:f1: flip") && all.contains("chip:h1: hop") && all.contains("not implemented; there are matmul, mul, add,"), "{all}");
 

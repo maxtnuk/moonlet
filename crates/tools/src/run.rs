@@ -5,7 +5,7 @@ use crate::given::format;
 use moonlet::*;
 use moonlet_cpu::Cpu;
 use moonlet_device::{piece, Folders, Parts, Planned, Tensor, LISTENS, SOURCE, STOP_ON_EOF};
-use moonlet_runtime::{assemble, npy, prepare, Backend, Compute, Reason};
+use moonlet_runtime::{assemble, npy, prepare, Backend, Compute, Device, Reason};
 use moonlet_split::Fingerprint;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -71,7 +71,7 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     // Mistakes that every device would find by itself are reported once, before anything starts. Only the other device programs
     // know what their backends can do, so they find their mistakes themselves, before they meet the rest
     for (device, d) in parts.devices.iter().enumerate().filter(|(_, d)| !others.contains_key(&d.kind)) {
-        let backend: &dyn Backend = if built.is_some() { &Built } else { &Cpu };
+        let backend: &dyn Device = if built.is_some() { &Built } else { &Cpu };
         prepare(&d.program, device, backend, &folders.inputs).map_err(Error::device(device))?;
     }
     let starts = starts(parts, built, others)?;

@@ -1,0 +1,19 @@
+[package]
+name = "f32-memory"
+description = "Example: a device that keeps its values in a memory of its own, as f32"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+moonlet = { path = "../../crates/moonlet" }
+moonlet-runtime = { path = "../../crates/runtime/runtime" }
+moonlet-device = { path = "../../crates/runtime/device" }
+
+[dev-dependencies]
+test-case = "3.4.1"
+
+# not a part of the workspace around it, like a crate somewhere else
+[workspace]

@@ -1,6 +1,6 @@
 # moonlet-runtime
 
-Runs the program of one device, line by line. What computes and what communicates are traits, `Backend` and `Transport`, so both can be replaced.
+Runs the program of one device, line by line. What computes and what communicates are traits, `Backend` and `Transport`, so both can be replaced. A backend with memory of its own implements `Device` instead of `Backend`.
 
 `check_rules` tests a new instruction: it splits small random inputs, computes the pieces alone, and compares with the undivided result.
 
