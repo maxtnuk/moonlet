@@ -1,5 +1,6 @@
 //! What `moonlet compare` and `moonlet time` share: systems from files, inputs from a seed, a folder to work in, and JSON.
 
+use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::dtype::Precision;
 use moonlet::{Name, Size, Type, ValueName};
@@ -72,36 +73,36 @@ fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMa
 
 impl Given {
     /// Splits the text of a system file into the new folder `dir`. `name` is for errors.
-    pub fn split(name: &str, text: &str, dir: &Path) -> Result<Given, String> {
-        let files = split(text).map_err(|e| format!("{name}: {e}"))?;
-        std::fs::create_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    pub fn split(name: &str, text: &str, dir: &Path) -> Result<Given, Error> {
+        let files = split(text).map_err(Error::file(name))?;
+        std::fs::create_dir(dir).map_err(Error::io(dir))?;
         for (file, text) in &files {
-            std::fs::write(dir.join(file), text).map_err(|e| format!("{}: {e}", dir.join(file).display()))?;
+            std::fs::write(dir.join(file), text).map_err(Error::io(dir.join(file)))?;
         }
         Given::read(name, &files, dir)
     }
 
     /// The same from files that are already in the folder `dir`.
-    pub fn read(name: &str, files: &Files, dir: &Path) -> Result<Given, String> {
-        let parts = Parts::read(name, files).map_err(|e| e.to_string())?;
+    pub fn read(name: &str, files: &Files, dir: &Path) -> Result<Given, Error> {
+        let parts = Parts::read(name, files)?;
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
         for (_, input, ty) in parts.devices.iter().flat_map(|d| loads(&d.program)) {
             let first = inputs.entry(input.clone()).or_insert_with(|| ty.clone());
             if whole(first)? != whole(ty)? {
-                return Err(format!("{name}: the input {input} is loaded as {} and as {}", whole(first)?, whole(ty)?));
+                return Err(Error::TwoTypes { name: name.to_string(), one: whole(first)?, other: whole(ty)?, input });
             }
         }
         let ids = ids(parts.devices.iter().map(|d| &d.program));
-        Ok(Given { ids, parts, dir: dir.to_str().ok_or("the name of the folder is not Unicode")?.to_string(), inputs })
+        Ok(Given { ids, parts, dir: dir.to_str().ok_or(Error::FolderName)?.to_string(), inputs })
     }
 
     /// Writes random inputs to the new folder `to`: equally distributed between −1 and 1 and then rounded to the element type, whole
     /// numbers from −128 to 127 for a type that has no others, or numbers of rows for the inputs in `ids`, normally those of this system. The same seed gives the same inputs to every system that reads the same ones, and
     /// what is in `ids` changes no other input.
-    pub fn random(&self, seed: u64, ids: &BTreeMap<String, usize>, to: &Path) -> Result<(), String> {
+    pub fn random(&self, seed: u64, ids: &BTreeMap<String, usize>, to: &Path) -> Result<(), Error> {
         let mut random = Random(seed);
         for (name, ty) in &self.inputs {
-            let shape = whole_shape(ty).map_err(|e| e.to_string())?;
+            let shape = whole_shape(ty)?;
             let rows = ids.get(name).map(|n| *n as f64);
             let integer = ty.elem.dtype.precision() == Precision::Whole;
             let mut cell = || {
@@ -110,29 +111,29 @@ impl Given {
                 rows.map_or(if integer { (x * 128.0).floor() } else { x }, |n| ((x + 1.0) / 2.0 * n).floor().min(n - 1.0))
             };
             let format = format(ty)?;
-            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).map_err(|e| e.to_string())?;
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect()))?;
             let file = moonlet_runtime::input(to, name);
             let folder = file.parent().unwrap_or(to);
-            std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-            npy::write(&file, &x, &format).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(folder).map_err(Error::io(folder))?;
+            npy::write(&file, &x, &format)?;
         }
         Ok(())
     }
 }
 
 /// How the values of a type are stored.
-pub fn format(ty: &Type) -> Result<Format<'_>, String> {
-    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype).map_err(|e| e.to_string())?))
+pub fn format(ty: &Type) -> Result<Format<'_>, Error> {
+    Ok(Format::new(ty, standard_codec(&*ty.elem.dtype)?))
 }
 
 /// The type of the whole value: `{tok:8, hidden:4} bf16`.
-pub fn whole(ty: &Type) -> Result<String, String> {
+pub fn whole(ty: &Type) -> Result<String, Error> {
     Ok(format!("{} {}", shape(ty)?, ty.elem))
 }
 
 /// Names and whole sizes of the axes: `{tok:8, hidden:4}`.
-pub fn shape(ty: &Type) -> Result<String, String> {
-    let axes: Vec<_> = ty.axes.iter().zip(whole_shape(ty).map_err(|e| e.to_string())?).map(|(a, n)| format!("{}:{n}", a.name)).collect();
+pub fn shape(ty: &Type) -> Result<String, Error> {
+    let axes: Vec<_> = ty.axes.iter().zip(whole_shape(ty)?).map(|(a, n)| format!("{}:{n}", a.name)).collect();
     Ok(format!("{{{}}}", axes.join(", ")))
 }
 
@@ -157,9 +158,9 @@ impl Random {
 pub struct Work(PathBuf);
 
 impl Work {
-    pub fn new(name: &str) -> Result<Work, String> {
+    pub fn new(name: &str) -> Result<Work, Error> {
         let path = std::env::temp_dir().join(format!("moonlet-{name}-{}", std::process::id()));
-        std::fs::create_dir(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::create_dir(&path).map_err(Error::io(&path))?;
         Ok(Work(path))
     }
 

@@ -1,11 +1,17 @@
 //! `moonlet logical`.
 
-use crate::{or_print, read, USAGE};
+use crate::error::Error;
+use crate::{or_print, read};
 use moonlet_logical::{flatten, File, Options, Problem};
 use std::path::Path;
 
 /// More mistakes than this are only counted.
 const SHOWN: usize = 20;
+
+/// All of them as one error.
+pub fn mistakes(all: &[Problem], file: &str, text: &str) -> Error {
+    Error::Mistakes { shown: show(all, file, text) }
+}
 
 /// What to print for them.
 pub fn show(all: &[Problem], file: &str, text: &str) -> String {
@@ -20,12 +26,12 @@ pub fn show_all<T>(all: &[T], one: impl Fn(&T) -> String) -> String {
     s.trim_end().to_string()
 }
 
-pub fn run() -> Result<bool, String> {
+pub fn run() -> Result<bool, Error> {
     let args: Vec<String> = std::env::args().skip(2).collect();
     let (file, format) = match &args[..] {
         [file] if !file.starts_with('-') => (file, false),
         [option, file] | [file, option] if option == "--format" && !file.starts_with('-') => (file, true),
-        _ => return Err(USAGE.to_string()),
+        _ => return Err(Error::Usage),
     };
     let text = read(Path::new(file))?;
     let done = File::parse(&text).and_then(|parsed| {
@@ -38,7 +44,7 @@ pub fn run() -> Result<bool, String> {
         }
         Ok(flat.to_string())
     });
-    let done = or_print(done.map_err(|all| show(&all, file, &text)));
+    let done = or_print(done.map_err(|all| mistakes(&all, file, &text)));
     done.iter().for_each(|text| print!("{text}"));
     Ok(done.is_some())
 }

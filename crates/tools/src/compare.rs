@@ -1,5 +1,6 @@
 //! `moonlet compare`: whether a changed system still computes the values of a reference.
 
+use crate::error::Error;
 use crate::given::{folders, format, list, number, text, whole, Given, Work};
 use crate::run::quietly;
 use moonlet::dtype::Precision;
@@ -203,8 +204,8 @@ struct Found {
 
 /// Compares two system files and prints what it found; the last line is JSON. `true` if the results are the same. An error is a
 /// file that cannot be read.
-pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, String> {
-    let read = |f: &str| std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"));
+pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, Error> {
+    let read = |f: &str| std::fs::read_to_string(f).map_err(Error::io(f));
     let texts = [read(files[0])?, read(files[1])?];
     let seeds = match inputs {
         Inputs::Seeds(s) => s.clone(),
@@ -214,14 +215,14 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
     match both(files, &texts, inputs, tolerance) {
         Err(why) => {
             println!("not compared: {why}");
-            println!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why), head(tolerance));
+            println!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why.to_string()), head(tolerance));
             Ok(false)
         }
         Ok(found) => Ok(report(&found, &head(Some(found.tolerance)))),
     }
 }
 
-fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f64>) -> Result<Found, String> {
+fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f64>) -> Result<Found, Error> {
     let work = Work::new("compare")?;
     let reference = Given::split(files[0], &texts[0], &work.path("reference"))?;
     let changed = Given::split(files[1], &texts[1], &work.path("changed"))?;
@@ -234,7 +235,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
     let sets = match inputs {
         Inputs::Folder(f) => {
             for (name, ty) in &reference.inputs {
-                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty).map_err(|e| e.to_string())?, &format(ty)?).map_err(|e| e.to_string())?;
+                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
                 if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
                     notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
                 }
@@ -256,11 +257,11 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
     };
     let names = ["the reference", "the changed file"];
     let sides = [&reference, &changed];
-    let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Tensor; 2], String> {
+    let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Tensor; 2], Error> {
         let one = |k: usize| {
             let (out, values) = (work.path(&format!("out-{k}-{set}-{keep}")), values(&work, k));
-            let more = if keep { vec![VALUES.to_string(), values.to_str().ok_or("not Unicode")?.to_string()] } else { vec![] };
-            quietly(&sides[k].dir, &sides[k].parts, &folders(inputs, out), &more).map_err(|e| format!("{} did not run: {e}", names[k]))
+            let more = if keep { vec![VALUES.to_string(), values.to_str().ok_or(Error::NotUnicode)?.to_string()] } else { vec![] };
+            quietly(&sides[k].dir, &sides[k].parts, &folders(inputs, out), &more).map_err(|e| Error::DidNotRun { which: names[k], error: e.into() })
         };
         Ok([one(0)?, one(1)?])
     };
@@ -280,7 +281,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
 }
 
 /// An error if the systems do not have the same inputs and the same kind of result.
-fn comparable(reference: &Given, changed: &Given) -> Result<(), String> {
+fn comparable(reference: &Given, changed: &Given) -> Result<(), Error> {
     let mut wrong = vec![];
     for (name, ty) in &reference.inputs {
         let ty = whole(ty)?;
@@ -294,7 +295,7 @@ fn comparable(reference: &Given, changed: &Given) -> Result<(), String> {
     for (name, ty) in new {
         wrong.push(format!("the input {name} : {} is only in the changed file", whole(ty)?));
     }
-    let result = |g: &Given| Ok::<_, String>(format!("{} : {}", g.parts.returns.name, whole(&g.parts.returns.ty)?));
+    let result = |g: &Given| Ok::<_, Error>(format!("{} : {}", g.parts.returns.name, whole(&g.parts.returns.ty)?));
     let (a, b) = (result(reference)?, result(changed)?);
     if a != b {
         wrong.push(format!("the result is {a} in the reference and {b} in the changed file"));
@@ -304,7 +305,7 @@ fn comparable(reference: &Given, changed: &Given) -> Result<(), String> {
             wrong.push(format!("the result of {name} is a partial sum: {}", g.parts.returns.ty));
         }
     }
-    if wrong.is_empty() { Ok(()) } else { Err(wrong.join("; ")) }
+    if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
 }
 
 /// The folder for the values of the reference (0) or the changed file (1).
@@ -319,9 +320,9 @@ pub struct Keep<'a> {
 }
 
 impl Keep<'_> {
-    pub fn new<'a>(program: &'a DeviceProgram, values: &Path, device: usize) -> Result<Keep<'a>, String> {
+    pub fn new<'a>(program: &'a DeviceProgram, values: &Path, device: usize) -> Result<Keep<'a>, Error> {
         let folder = values.join(format!("device{device}"));
-        std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
         Ok(Keep { program, folder })
     }
 }
@@ -344,8 +345,8 @@ fn partial(ty: &Type) -> Vec<&Digit> {
 
 /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
 /// Also says how many values have the same name and could be compared, the result not counted.
-fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), String> {
-    let system = SystemFile::parse("reference", &texts[0]).map_err(|e| e.to_string())?;
+fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), Error> {
+    let system = SystemFile::parse("reference", &texts[0])?;
     let mut shared = 0;
     let mut first = None;
     let order = system.order();
@@ -376,7 +377,7 @@ struct Whole {
 }
 
 /// `None` if no device has the value, or if its type does not say what the whole value is.
-fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<Whole>, String> {
+fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<Whole>, Error> {
     let mut found = None;
     // the numbers along the digits of a partial sum → the pieces of that summand
     let mut summands: BTreeMap<Vec<usize>, Vec<(usize, Tensor)>> = BTreeMap::new();
@@ -387,19 +388,19 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         let Some((s, out)) = made.find(|(_, o)| o.name == *name).filter(|_| file.exists()) else { continue };
         let ty = &out.ty;
         // between the stages of a reduction, the devices of a group already have the same sum, and adding them would count it twice
-        if !partial(ty).is_empty() && p.members(s, device).map_err(|e| e.to_string())?.is_some() {
+        if !partial(ty).is_empty() && p.members(s, device)?.is_some() {
             return Ok(None);
         }
-        let local = p.local(device).map_err(|e| e.to_string())?;
-        let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
-        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty).map_err(|e| e.to_string())?, &format(ty)?).map_err(|e| e.to_string())?));
+        let local = p.local(device)?;
+        let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>()?;
+        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty)?, &format(ty)?)?));
         found.get_or_insert((p, ty, s.id()));
     }
     let Some((p, ty, by)) = found else { return Ok(None) };
     let complete = Type { placement: Placement::Full, ..ty.clone() };
     let mut sum: Option<Tensor> = None;
     for pieces in summands.values() {
-        let x = assemble(&p.machine, &complete, pieces).map_err(|e| e.to_string())?;
+        let x = assemble(&p.machine, &complete, pieces)?;
         match &mut sum {
             None => sum = Some(x),
             Some(sum) => sum.data_mut().iter_mut().zip(x.data()).for_each(|(a, b)| *a += b),
@@ -407,9 +408,9 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
     }
     let actual = |s: &Size| match s {
         Size::Exact(n) | Size::Padded { actual: n, .. } => Ok(*n),
-        Size::Unknown => Err(format!("an axis has no size: {ty}")),
+        Size::Unknown => Err(Error::NoSize { ty: ty.clone().into() }),
     };
-    let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), actual(&a.size)?))).collect::<Result<Vec<_>, String>>()?;
+    let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), actual(&a.size)?))).collect::<Result<Vec<_>, Error>>()?;
     let block: Vec<_> = axes.iter().map(|(_, n)| 0..*n).collect();
     Ok(sum.map(|x| Whole { value: x.block(&block), axes, ty: ty.clone(), by }))
 }

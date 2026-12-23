@@ -182,6 +182,7 @@ dependencies = [
  "moonlet-split",
  "moonlet-tcp",
  "test-case",
+ "thiserror",
 ]
 
 [[package]]
