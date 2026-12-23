@@ -2,7 +2,6 @@
 
 use moonlet::{Instr, InstrId, Layer, Name, Rounds, Type, ValueName};
 use moonlet::ops::Kind;
-use moonlet_runtime::input_name;
 use moonlet_split::DeviceProgram;
 use std::collections::BTreeMap;
 
@@ -98,7 +97,7 @@ impl<'a> Origins<'a> {
             Kind::Load { source, .. } => {
                 let of = loops.iter().find(|l| matches!(&source.layer, Some(Layer::Loop(n)) if *n == l.1.name)).map(|l| l.1);
                 let each = of.map(|r| (r.first..r.first + r.count).map(|n| ValueName { layer: Some(n.into()), ..source.clone() }).collect());
-                ComesFrom::Inputs(each.unwrap_or_else(|| vec![source.clone()]).iter().map(|v| input_name(p, v)).collect())
+                ComesFrom::Inputs(each.unwrap_or_else(|| vec![source.clone()]).iter().map(|v| p.input_name(v)).collect())
             }
             Kind::Send { x, .. } => ComesFrom::Value(here(x)),
             Kind::Move { x, from } => ComesFrom::Value((Some(from), vec![], x)),

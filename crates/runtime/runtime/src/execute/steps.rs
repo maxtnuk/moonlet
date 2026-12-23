@@ -2,7 +2,7 @@
 
 use super::ready::Ready;
 use crate::store::Memories;
-use crate::{loads, CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
+use crate::{CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Sizes, Type, ValueName};
 use moonlet_split::DeviceProgram;
@@ -10,7 +10,7 @@ use moonlet_split::DeviceProgram;
 /// A result that is an input of the next run, such as the cache `kc.new` and `kc`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Carry {
-    /// The input, as [`loads`] names it.
+    /// The input, as [`DeviceProgram::loads`] names it.
     pub input: String,
     pub result: String,
 }
@@ -32,7 +32,7 @@ impl Carry {
 
     /// The value that an input is loaded as, and its type. `None` if this device does not load it.
     fn loaded<'a>(program: &'a DeviceProgram, input: &str) -> Result<Option<(&'a ValueName, &'a Type)>, Box<CarryError>> {
-        let found: Vec<_> = loads(program).into_iter().filter(|(_, name, _)| name == input).collect();
+        let found: Vec<_> = program.loads().into_iter().filter(|(_, name, _)| name == input).collect();
         let input = input.to_string();
         match found[..] {
             [] => Ok(None),

@@ -37,8 +37,8 @@ mod tensor;
 pub use compute::{check_rules, Backend, Compute, Kernel, Kernels, OpTable, Tried};
 pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
 pub use exchange::{standard_exchange, Call, Exchange, Meeting, Record, Replay, Transport};
-pub use execute::{last_uses, last_uses_inside, moved, Carry, Ready, Steps, Watch};
-pub use pieces::{assemble, block, input_name, loads, row, whole_shape, Block, Inputs, Needed, RowsOnce};
+pub use execute::{last_uses_inside, moved, Carry, Ready, Steps, Watch};
+pub use pieces::{assemble, block, row, whole_shape, Block, Inputs, Needed, RowsOnce};
 pub use store::{Along, Buffer, Device, Share, Store, View};
 pub use tensor::{largest, maximum, minimum, npy, standard_codec, AxisLines, Codec, CodecError, Format, NumPy, Tensor};
 

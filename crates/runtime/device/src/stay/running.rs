@@ -6,7 +6,7 @@ use crate::launch::Started;
 use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{Sizes, Type, Value};
-use moonlet_runtime::{loads, whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
+use moonlet_runtime::{whole_shape, Carry, CodecError, Device, Format, Needed, Steps, Tensor, Unsupported};
 use moonlet_tcp::Talk;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -77,7 +77,7 @@ impl Parts {
     }
 
     fn inputs(&self) -> BTreeMap<String, Type> {
-        self.devices.iter().flat_map(|d| loads(&d.program)).map(|(_, name, ty)| (name, ty.clone())).collect()
+        self.devices.iter().flat_map(|d| d.program.loads()).map(|(_, name, ty)| (name, ty.clone())).collect()
     }
 
     /// Starts all devices on this computer, as [`Parts::run_all_with`] does, and returns when they have met. They wait for [`Running::run`].

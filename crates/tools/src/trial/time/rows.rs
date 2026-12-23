@@ -2,7 +2,6 @@
 
 use crate::error::Error;
 use super::measure::{Lap, Times};
-use moonlet_runtime::loads;
 use moonlet_split::DeviceProgram;
 use std::collections::{BTreeMap, HashMap};
 
@@ -111,7 +110,7 @@ pub struct TimeRow<'a> {
 impl Times {
     /// The lines of the program `p` on the device that wrote this.
     pub fn lines(&self, p: &DeviceProgram, device: usize) -> Result<Vec<Timed>, Error> {
-        let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
+        let files: Vec<_> = p.loads().into_iter().map(|l| l.0).collect();
         let values = p.values();
         let line = |(k, s): (usize, &moonlet_split::Step)| {
             let group = p.members_with(s, device, &values)?.unwrap_or_default();

@@ -3,14 +3,14 @@
 use crate::error::Error;
 use moonlet::{Instr, Value};
 use moonlet::ops::Kind;
-use moonlet_runtime::{last_uses, last_uses_inside};
+use moonlet_runtime::last_uses_inside;
 use moonlet_split::{carried, DeviceProgram, Machine};
 use std::collections::HashMap;
 
 /// The most bytes of values that a device holds at once, and the line at which it does. Counted from the shapes: buffers for
 /// messages and copies inside an instruction are not in it.
 pub fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> {
-    let last = last_uses(p);
+    let last = p.last_uses();
     let mut now = HashMap::new();
     let mut most = (0, String::new());
     for (k, s) in p.steps.iter().enumerate() {
