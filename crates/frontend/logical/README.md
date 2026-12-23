@@ -48,7 +48,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](#numbers). |
 | `outer(a, b)` | Each cell of `a` with each of `b`, which have no axis in common: `{tok}` and `{j}` give `{tok, j}`. |
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
@@ -180,7 +180,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 ## What it cannot do
 
-- **A number divided by a value**, as in `1 / x`, and tables of numbers. A table that a formula reads, such as cosines, has to be an input.
+- **A number divided by a value**, as in `1 / x`, the logarithm of a number, and tables of numbers. A table that no formula makes has to be an input. Cosines of positions are `cos(outer(…))`.
 - **Training.** There are no gradients, losses or optimizers.
 - **Convolution**, pooling, and anything else where neighbours along an axis matter.
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.

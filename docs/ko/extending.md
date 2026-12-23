@@ -42,7 +42,9 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-`Compute` 는 이 장치가 그 줄에서 할 일을 말해 준다. `c.read(0, x)` 는 첫 피연산자에서 이 장치가 읽는 칸을 주고, `c.fill_padding` 은 덧댄 칸에 0 을 쓴다. `moonlet_runtime::AxisLines` 는 앞뒤에 어떤 축이 있든 한 축을 따라 놓인 칸을 찾는다.
+`Compute` 는 이 장치가 그 줄에서 할 일을 말해 준다. `c.read(0, x)` 는 첫 피연산자에서 이 장치가 읽는 칸을 주고, `c.fill_padding` 은 덧댄 칸에 0 을 쓴다. `moonlet_runtime::AxisLines` 는 앞뒤에 어떤 축이 있든 한 축을 따라 놓인 칸을 찾는다. `def` 와 `over` 는 줄과 그 속성을 읽는 예제의 짧은 함수다.
+
+위의 것은 파일의 일부다. 그대로 빌드되는 것이 필요하면 폴더 [`examples/sort-top-k`](../../examples/sort-top-k) 를 복사한다. 필요한 crate 는 [`Cargo.toml`](../../examples/sort-top-k/Cargo.toml) 에 있고, 다른 곳에 두면 경로만 다르다.
 
 **3. 정의를 시험한다.** `moonlet_runtime::check_rules` 는 작은 무작위 입력의 축을 하나씩 나누어 조각마다 따로 계산하고, 나누지 않은 결과와 맞댄다. 덧댄 축도 시험한다: 결과의 덧댄 칸은 0 이어야 하고, `fill_padding` 이 그렇게 만든다. `keep over` 라고 잘못 적은 `sort` 는 여기서 잡힌다 ([`tests/values.rs`](../../examples/sort-top-k/tests/values.rs)). 틀린 정의를 알아챌 수 있는 도구는 이것뿐이다.
 
