@@ -209,7 +209,7 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 
     fn bad(&self, s: Step, detail: String) -> Failed {
-        Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(named(s.text)), detail })
+        Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail })
     }
 
     /// The memory of a value and its bytes there, with these splits of its axes. If the topology has no `memory` lines, all values are in
@@ -318,10 +318,6 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 }
 
-fn named(p: &Placed) -> InstrRef {
-    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
-}
-
 /// The peak of every memory that the program fills, and for every memory with room for all its values the device that has most of it, if
 /// that is more than an equal part. The program has no other violations, and its first line is `first`.
 pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<(Vec<Peak>, Vec<SystemFinding>), Failed> {
@@ -361,7 +357,7 @@ pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> 
             }
             let (bytes, i, devices, k) = most?;
             let of = if alike { vec![] } else { coords(levels, of, k) };
-            let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: named(steps[i].text), round: named(steps[i].round), of, values: spans.at(m, &devices, i) };
+            let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: steps[i].text.at(), round: steps[i].round.at(), of, values: spans.at(m, &devices, i) };
             Some((peak, k))
         };
         let Some((peak, _)) = fullest(&memory.of, memory.bytes()) else { continue };
@@ -507,13 +503,13 @@ impl SystemFile {
             let s = Step { line, text: p, round: p };
             match p.instr.op.kind() {
                 Kind::Move { x, .. } if k != section => w.taken(s, x),
-                _ => w.line(s).map_err(|f| FilledError::Line { at: Box::new(full(k, named(p))), reason: f.detail })?,
+                _ => w.line(s).map_err(|f| FilledError::Line { at: Box::new(full(k, p.at())), reason: f.detail })?,
             }
         }
         let (_, spans) = w.end(&s.returns);
         // counted before, so the number of steps is not too large
         let mut lines = vec![];
-        here.into_iter().fold(0, |at, (k, p)| lay(p, at, &mut vec![], &|p| full(k, named(p)), &mut lines));
+        here.into_iter().fold(0, |at, (k, p)| lay(p, at, &mut vec![], &|p| full(k, p.at()), &mut lines));
         Ok(Filled { topology: &self.topology, levels, lines, spans })
     }
 }

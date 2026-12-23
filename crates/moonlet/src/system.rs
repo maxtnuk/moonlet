@@ -15,7 +15,7 @@ use crate::parse::{alone, head, list, op_def, placed, read, value_name, Fail, Si
 use crate::rule::Rule;
 use crate::sections::{Head, Section, SystemFile};
 use crate::topology::Topology;
-use crate::types::{BinaryName, Body, Instr, InstrId, Name, ValueName};
+use crate::types::{BinaryName, Body, Instr, InstrId, InstrRef, Name, ValueName};
 use crate::verify::{first_program, Levels};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -273,6 +273,16 @@ impl fmt::Display for Placed {
 }
 
 impl Placed {
+    /// The name of this line, for the lines of the same program.
+    pub fn at(&self) -> InstrRef {
+        self.at_in(None)
+    }
+
+    /// The name of this line in a file with named programs, of which `section` is its own.
+    pub fn at_in(&self, section: Option<&Name>) -> InstrRef {
+        InstrRef { section: section.cloned(), binary: self.binary.clone(), id: self.instr.id.clone() }
+    }
+
     /// The lines inside of it stand on lines of their own, two spaces further in than this one, which is at `depth`.
     fn write(&self, f: &mut fmt::Formatter, depth: usize) -> fmt::Result {
         write!(f, "{}:{}", self.binary, self.instr)?;
@@ -564,5 +574,14 @@ mod tests {
     fn a_definition_that_is_there_already_breaks_f2() {
         let def = "op twice x{*} → {*}\n";
         assert_eq!(refused(&format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\n{def}{def}\n")), (6, 0, Some(Rule::F2)));
+    }
+
+    #[test_case(None, "chip:m1@15"; "in its own program")]
+    #[test_case(Some("prep"), "prep/chip:m1@15"; "in a file with named programs")]
+    fn a_line_has_a_name(section: Option<&str>, want: &str) {
+        let p: Placed = "chip:m1@15: matmul x[tok, hidden], W[hidden, ffn] contract=hidden → y : {tok:8, ffn:16} f64 ^".parse().unwrap();
+        let section = section.and_then(Name::new);
+        assert_eq!(p.at_in(section.as_ref()).to_string(), want);
+        assert_eq!(p.at(), p.at_in(None));
     }
 }

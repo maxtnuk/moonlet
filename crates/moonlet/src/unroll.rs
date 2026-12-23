@@ -145,10 +145,6 @@ pub(crate) fn flat<'a>(leaf: &str, p: &'a Program, returns: &[ValueName]) -> Res
     Ok(Flat { lines, returns: top.all(returns)? })
 }
 
-fn line(p: &Placed) -> InstrRef {
-    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
-}
-
 /// What the names mean in lines that stand together: those of a program, or of one round of a loop.
 #[derive(Clone, Default)]
 struct Lines {
@@ -208,7 +204,7 @@ impl Lines {
         let (mut ids, mut values) = (HashSet::new(), HashSet::new());
         for (_, p) in &out {
             if !ids.insert((&p.binary, &p.instr.id)) {
-                return Err(UnrollError::Line { line: Box::new(line(p)) });
+                return Err(UnrollError::Line { line: Box::new(p.at()) });
             }
             if let Some(o) = p.instr.outs().find(|o| !values.insert(&o.name)) {
                 return Err(UnrollError::Value { value: Box::new(o.name.clone()) });
@@ -232,7 +228,7 @@ impl Lines {
             self.rename(&mut new.instr);
             new.instr.after = self.after(&p.instr, &own);
             for o in new.instr.outs() {
-                self.makers.insert(o.name.clone(), InstrRef { section: None, binary: p.binary.clone(), id: new.instr.id.clone() });
+                self.makers.insert(o.name.clone(), new.at());
             }
             if out.len() >= MOST {
                 return Err(UnrollError::TooLong { most: MOST });
@@ -294,9 +290,9 @@ impl Lines {
 
     /// All rounds of the loop `p`, whose body starts at line `first`.
     fn rounds_of<'a>(&mut self, p: &'a Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
-        let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(line(p)) }) };
+        let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(p.at()) }) };
         if pieces(&p.instr) {
-            return Err(UnrollError::Pieces { line: Box::new(line(p)) });
+            return Err(UnrollError::Pieces { line: Box::new(p.at()) });
         }
         // to load a value under another name would read another input
         let loads = |p: &&Placed| matches!(p.instr.op.kind(), Kind::Load { .. });
@@ -318,7 +314,7 @@ impl Lines {
         for (o, v) in p.instr.outs().zip(&now) {
             self.values.insert(o.name.clone(), v.clone());
         }
-        self.loops.insert(line(p), now);
+        self.loops.insert(p.at(), now);
         Ok(())
     }
 }

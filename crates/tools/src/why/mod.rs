@@ -61,11 +61,7 @@ fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Res
 }
 
 fn alone(p: &Placed) -> Error {
-    Error::WhyAlone { line: format!("{}: {}", reference(None, p), p.instr.op) }
-}
-
-fn reference(section: Option<&Name>, p: &Placed) -> InstrRef {
-    InstrRef { section: section.cloned(), binary: p.binary.clone(), id: p.instr.id.clone() }
+    Error::WhyAlone { line: format!("{}: {}", p.at(), p.instr.op) }
 }
 
 fn talks(p: &Placed) -> bool {
@@ -100,7 +96,7 @@ impl Written<'_> {
     }
 
     fn own(&self) -> String {
-        reference(None, self.placed).to_string()
+        self.placed.at().to_string()
     }
 
     /// Its name with the program and the loops.
@@ -113,7 +109,7 @@ impl Written<'_> {
 /// All lines, also those inside of loops.
 fn every(system: &SystemFile) -> Vec<Written<'_>> {
     fn add<'a>(section: usize, name: Option<&Name>, p: &'a Placed, loops: &[&'a InstrId], out: &mut Vec<Written<'a>>) {
-        out.push(Written { section, loops: loops.to_vec(), at: reference(name, p), placed: p });
+        out.push(Written { section, loops: loops.to_vec(), at: p.at_in(name), placed: p });
         let inside = [loops, &[&p.instr.id]].concat();
         p.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|l| add(section, name, l, &inside, out));
     }
@@ -197,7 +193,7 @@ impl<'a> Asked<'a> {
         let p = self.placed();
         let read: Vec<String> = p.instr.op.operands().iter().map(|o| value(&o.value, None)).collect();
         // a move and a send give the value another name only if they have to
-        let words = [vec![format!("{} ", reference(self.section, p)), p.instr.op.mnemonic().to_string()], listed(read), vec!["→".to_string(), format!("{} ", value(&p.instr.out.name, None)), who]];
+        let words = [vec![format!("{} ", p.at_in(self.section)), p.instr.op.mnemonic().to_string()], listed(read), vec!["→".to_string(), format!("{} ", value(&p.instr.out.name, None)), who]];
         wrap("", words.concat(), 4, self.w)
     }
 
@@ -454,7 +450,7 @@ impl<'a> Asked<'a> {
         let mut lines = self.head(format!("from {from}{to}, over {}", p.binary));
         lines.extend(self.part("state", vec![format!("only the device of the program {from} has {x}")]));
         let maker = system.section(from).and_then(|k| system.sections[k].program.instrs.iter().find(|i| i.instr.outs().any(|o| o.name == *x)));
-        lines.extend(self.part("made by", maker.iter().map(|m| format!("{from}/{} {} makes {x} there", reference(None, m), m.instr.op.mnemonic())).collect()));
+        lines.extend(self.part("made by", maker.iter().map(|m| format!("{from}/{} {} makes {x} there", m.at(), m.instr.op.mnemonic())).collect()));
         let cut: Vec<String> = out.ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| self.piece(&out.ty, &a.name)).collect();
         lines.extend(self.part("needed by", [vec![self.read_by()], cut].concat()));
         lines

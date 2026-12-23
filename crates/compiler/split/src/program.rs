@@ -79,7 +79,7 @@ pub struct Step {
 impl Step {
     /// The full name of the instruction, which is the same on all devices.
     pub fn id(&self) -> InstrRef {
-        InstrRef { section: self.section.clone(), binary: self.placed.binary.clone(), id: self.placed.instr.id.clone() }
+        self.placed.at_in(self.section.as_ref())
     }
 
     /// The values that this device reads for the line, also those that the lines inside of it read from outside.

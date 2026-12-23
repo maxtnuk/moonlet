@@ -1,7 +1,7 @@
 //! The system as expressions, and the first line whose expression the model does not have.
 
 use crate::expr::{text, Expr, Exprs, Id};
-use crate::lines::{at, Lines, MOVES};
+use crate::lines::{Lines, MOVES};
 use crate::model::{input, select, Model, Origin};
 use crate::{trust, Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
@@ -85,15 +85,15 @@ impl Reader<'_> {
                 Ok(id) => {
                     self.lines.values.insert(i.out.name.clone(), id);
                 }
-                Err(problem) => return Ok(Some(Difference { at: Some(at(p)), problem })),
+                Err(problem) => return Ok(Some(Difference { at: Some(p.at()), problem })),
             },
             Kind::Compute if self.trust.contains(&i.op.mnemonic()) => {
-                let reads = i.op.operands().iter().map(|o| self.lines.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
+                let reads = i.op.operands().iter().map(|o| self.lines.read(p.at(), &o.value)).collect::<Result<Vec<_>, _>>()?;
                 let done = self.take(p, &reads);
                 let ids = match &done {
                     Ok((ids, _)) => ids.clone(),
                     // something that the model does not have, so that whatever needs it is different
-                    Err(_) => i.outs().map(|o| self.exprs.add(Expr { op: i.op.mnemonic().into(), attrs: vec![at(p).to_string()], reads: vec![], result: 0, elem: o.name.to_string() })).collect(),
+                    Err(_) => i.outs().map(|o| self.exprs.add(Expr { op: i.op.mnemonic().into(), attrs: vec![p.at().to_string()], reads: vec![], result: 0, elem: o.name.to_string() })).collect(),
                 };
                 self.lines.values.extend(i.outs().map(|o| o.name.clone()).zip(ids));
                 self.trusted.insert(i.out.name.clone(), done.map(|d| d.1));
@@ -110,7 +110,7 @@ impl Reader<'_> {
         for o in i.outs() {
             let Some((id, origin)) = self.of_name(&o.name) else {
                 let op = i.op.mnemonic().to_string();
-                return Err(Failed::Unclear(Unclear::NoValue { at: at(p).to_string(), op, value: whole_name(&o.name) }));
+                return Err(Failed::Unclear(Unclear::NoValue { at: p.at().to_string(), op, value: whole_name(&o.name) }));
             };
             let v = &origin.value;
             let axes = |all: &mut Vec<&str>| all.sort_unstable();
@@ -118,7 +118,7 @@ impl Reader<'_> {
             axes(&mut have);
             axes(&mut want);
             if have != want || o.ty.elem != v.elem {
-                return Err(Failed::Different(self.at_origin(origin, format!("{}: {} makes {} : {}, but {} of the model is {v}", at(p), i.op.mnemonic(), o.name, o.ty, origin.name))));
+                return Err(Failed::Different(self.at_origin(origin, format!("{}: {} makes {} : {}, but {} of the model is {v}", p.at(), i.op.mnemonic(), o.name, o.ty, origin.name))));
             }
             made.push(id);
         }
@@ -126,7 +126,7 @@ impl Reader<'_> {
         trust::function(i.op.mnemonic(), &names, reads, &made, self.model, self.exprs).map_err(|(of, needs)| {
             let o = &self.model.origins[&of];
             let what = if of == needs { "reads nothing that this is computed from".into() } else { format!("does not read {}, from which this is computed", self.name(needs)) };
-            Failed::Different(self.at_origin(o, format!("{}: {} is taken for {} of the model, but {what}", at(p), i.op, o.name)))
+            Failed::Different(self.at_origin(o, format!("{}: {} is taken for {} of the model, but {what}", p.at(), i.op, o.name)))
         }).map(|f| (made, f))
     }
 
@@ -168,11 +168,11 @@ impl Reader<'_> {
             let (first, one) = *calls.entry(without_names(&p.instr.op)).or_insert((p, function));
             if one != function {
                 let op = p.instr.op.mnemonic().to_string();
-                return Err(Unclear::TwoMeanings { op, first: at(first).to_string(), one: one.clone(), second: at(p).to_string(), other: function.clone() });
+                return Err(Unclear::TwoMeanings { op, first: first.at().to_string(), one: one.clone(), second: p.at().to_string(), other: function.clone() });
             }
             match all.iter_mut().find(|t| t.function == *function) {
                 Some(t) => t.lines += 1,
-                None => all.push(Trusted { op: p.instr.op.mnemonic().into(), first: at(p), lines: 1, function: function.clone() }),
+                None => all.push(Trusted { op: p.instr.op.mnemonic().into(), first: p.at(), lines: 1, function: function.clone() }),
             }
         }
         Ok(all)
@@ -219,13 +219,13 @@ impl Reader<'_> {
         Ok(match line {
             Some(p) if self.trusted.contains_key(&p.instr.out.name) => match &self.trusted[&p.instr.out.name] {
                 Err(Failed::Unclear(why)) => return Err(why.clone()),
-                Err(Failed::Different(problem)) => Difference { at: Some(at(p)), problem: problem.clone() },
+                Err(Failed::Different(problem)) => Difference { at: Some(p.at()), problem: problem.clone() },
                 Ok(_) => unreachable!("it is a value of the model"),
             },
             Some(p) if !self.known.contains(p.instr.op.mnemonic()) => {
-                return Err(Unclear::Op { at: at(p).to_string(), op: p.instr.op.mnemonic().into() });
+                return Err(Unclear::Op { at: p.at().to_string(), op: p.instr.op.mnemonic().into() });
             }
-            Some(p) => Difference { at: Some(at(p)), problem: self.explain(p, returned) },
+            Some(p) => Difference { at: Some(p.at()), problem: self.explain(p, returned) },
             None => {
                 let (a, b) = (self.name(returned.id), self.name(returned.want));
                 Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {}, which is {a} in the model, but the model returns {b}", returned.name)) }
@@ -239,7 +239,7 @@ impl Reader<'_> {
 
     fn explain(&self, p: &Placed, returned: &Returned) -> Problem {
         let i = &p.instr;
-        let (id, line) = (self.lines.values[&i.out.name], format!("{}: {}", at(p), i.op));
+        let (id, line) = (self.lines.values[&i.out.name], format!("{}: {}", p.at(), i.op));
         let Some((want, o)) = self.meant(i, id, returned) else {
             return Problem::error(Pos::NONE, format!("{line}: the model computes nothing like this"));
         };

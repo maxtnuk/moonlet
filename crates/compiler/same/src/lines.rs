@@ -3,7 +3,7 @@
 use crate::expr::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{InParts, Instructions, Kind, Regroup};
-use moonlet::{Attr, Instr, InstrRef, Op, Placed, Size, ValueName};
+use moonlet::{Attr, Instr, Op, Placed, Size, ValueName};
 use std::collections::HashMap;
 
 /// What only moves pieces, or adds them up: the whole value stays the same.
@@ -13,10 +13,6 @@ pub(crate) struct Lines {
     /// Instructions that are done in parts, by the name of the one that gives the result.
     pub(crate) parts: HashMap<&'static str, (&'static str, InParts)>,
     pub(crate) values: HashMap<ValueName, Id>,
-}
-
-pub(crate) fn at(p: &Placed) -> InstrRef {
-    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
 }
 
 impl Lines {
@@ -32,14 +28,14 @@ impl Lines {
     /// Notes what a line makes that computes, or that moves pieces. An error for every other line.
     pub(crate) fn step(&mut self, exprs: &mut Exprs, p: &Placed) -> Result<(), Unclear> {
         let i = &p.instr;
-        let unknown = |what: String| Unclear::Unknown { at: at(p).to_string(), what };
+        let unknown = |what: String| Unclear::Unknown { at: p.at().to_string(), what };
         match i.op.kind() {
             _ if MOVES.contains(&i.op.mnemonic()) => {
-                let id = self.read(at(p), &i.op.operands()[0].value)?;
+                let id = self.read(p.at(), &i.op.operands()[0].value)?;
                 self.values.insert(i.out.name.clone(), id);
             }
             Kind::Compute => {
-                let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
+                let reads = i.op.operands().iter().map(|o| self.read(p.at(), &o.value)).collect::<Result<Vec<_>, _>>()?;
                 let attrs = attrs(i).ok_or_else(|| unknown("a rename with a condition".into()))?;
                 for (result, o) in i.outs().enumerate() {
                     let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.ty.elem.to_string() };

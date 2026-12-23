@@ -196,7 +196,7 @@ fn rounds(p: &DeviceProgram, of: &Placed, around: &Values, device: usize, path: 
     let carried = carried(&of.instr);
     let values = around.inside(&of.instr, &carried);
     for i in of.instr.bodies.iter().flat_map(|b| &b.lines) {
-        path.push(InstrRef { section: p.section.clone(), binary: i.binary.clone(), id: i.instr.id.clone() });
+        path.push(i.at_in(p.section.as_ref()));
         if !i.instr.bodies.is_empty() {
             rounds(p, i, &values, device, path, found)?;
         } else if let Some(group) = p.group_with(&i.instr, device, &values)? {

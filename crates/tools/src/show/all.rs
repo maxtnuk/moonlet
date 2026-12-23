@@ -219,7 +219,7 @@ impl Lines<'_> {
     /// The lines of the loop `p`, if it is one. `around` is what is around it: `None` for the program.
     fn body(&mut self, devices: &[Device], p: &Placed, around: Option<&Inside>) -> Result<(), Error> {
         let Some((rounds, body)) = rounds(p) else { return Ok(()) };
-        let name = |p: &Placed| InstrRef { section: self.section.cloned(), binary: p.binary.clone(), id: p.instr.id.clone() };
+        let name = |p: &Placed| p.at_in(self.section);
         let ids: Vec<InstrRef> = body.lines.iter().map(name).collect();
         let id = name(p);
         self.flush();

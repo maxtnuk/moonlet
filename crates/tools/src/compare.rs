@@ -309,7 +309,7 @@ fn orders(files: [(&str, &str); 2]) -> Result<Vec<String>, Error> {
         for s in &file.sections {
             for p in s.program.every() {
                 if let Some(o) = p.instr.op.reduce_order() {
-                    all.insert(InstrRef { section: s.name().cloned(), binary: p.binary.clone(), id: p.instr.id.clone() }.to_string(), o.clone());
+                    all.insert(p.at_in(s.name()).to_string(), o.clone());
                 }
             }
         }

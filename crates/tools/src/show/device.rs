@@ -75,7 +75,7 @@ impl Loops<'_> {
             }
             makers.extend(body.lines.iter().flat_map(|l| l.instr.outs().map(|o| (&o.name, l.instr.id.to_string()))));
             for (n, l) in body.lines.iter().enumerate() {
-                let path = [path, &[InstrRef { section: path[0].section.clone(), binary: l.binary.clone(), id: l.instr.id.clone() }]].concat();
+                let path = [path, &[l.at_in(path[0].section.as_ref())]].concat();
                 let row = device.inner(l, inside)?;
                 let held = (!is_loop(l)).then(|| self.uses.iter().map(|u| u.bytes[self.moments.of(&path).0]).collect());
                 let from = l.instr.reads().into_iter().filter_map(|v| makers.get(v).cloned()).collect::<Vec<_>>().join(" ");
