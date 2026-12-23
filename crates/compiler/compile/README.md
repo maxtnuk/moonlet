@@ -70,9 +70,9 @@ mlp
 links (stages: devices that are joined by faster links make their sums first)
   chip: nvswitch bw=900
 
-rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
-  add a{*}, b{*} → {*}
-  matmul a{*, contract...}, b{*, contract...} → {*} sum contract
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep; linear: can read a partial sum)
+  add a{*}, b{*} → {*} linear (a, b)
+  matmul a{*, contract...}, b{*, contract...} → {*} sum contract, linear a, linear b
   silu x{*} → {*}
 ```
 

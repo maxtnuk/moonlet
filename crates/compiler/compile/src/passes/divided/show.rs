@@ -46,7 +46,7 @@ impl Display for Divided {
         }
         told.levels.iter().try_for_each(|l| writeln!(f, "  {}: {}", self.plan.levels[*l].name, self.links.joint(*l).show()))?;
         if !told.rules.is_empty() {
-            writeln!(f, "\nrules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)")?;
+            writeln!(f, "\nrules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep; linear: can read a partial sum)")?;
         }
         told.rules.values().try_for_each(|r| writeln!(f, "  {r}"))
     }

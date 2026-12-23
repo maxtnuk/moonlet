@@ -1,6 +1,6 @@
-op matmul a{*, contract...}, b{*, contract...} → {*} sum contract
-op mul a{*}, b{*} → {*}
-op add a{*}, b{*} → {*}
+op matmul a{*, contract...}, b{*, contract...} → {*} sum contract, linear a, linear b
+op mul a{*}, b{*} → {*} linear a, linear b
+op add a{*}, b{*} → {*} linear (a, b)
 op silu x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over

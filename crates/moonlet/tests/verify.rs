@@ -64,23 +64,20 @@ fn padding_to_an_even_size_does_not_help() {
     assert_eq!(v, ["OP1"]);
 }
 
-/// SPEC 6.4: multiplying a partial sum, or adding two equal kinds, is not called a violation. What is arithmetically wrong is O3.
+/// `linear` says which operands can be partial sums, and together with which others. What is arithmetically wrong is O3.
 /// `x` and `p` are partial sums, `w` is whole and `s` is split.
-#[test_case("mul x[tok], w[tok]", "+chip", &[], Some("O3"); "a partial sum times a whole value")]
-#[test_case("add x[tok], p[tok]", "+chip", &[], Some("O3"); "two partial sums added")]
+#[test_case("mul x[tok], w[tok]", "+chip", &[]; "a partial sum times a whole value")]
+#[test_case("add x[tok], p[tok]", "+chip", &[]; "two partial sums added")]
 // under neither reading does it become whole
-#[test_case("mul x[tok], w[tok]", "^", &["OP2"], None; "a product that becomes whole")]
-#[test_case("add x[tok], w[tok]", "+chip", &["O3"], None; "a whole value added to a partial sum")]
-#[test_case("mul x[tok], p[tok]", "+chip", &["O3"], None; "two partial sums multiplied")]
-#[test_case("mul x[tok], s[tok/chip]", "+chip", &["OP1", "O3"], None; "a partial sum times a piece")]
-#[test_case("silu x[tok]", "+chip", &["O3", "OP2"], None; "a function that is not linear")]
-fn partial_through_linear_ops_is_open(op: &str, tail: &str, violations: &[&str], only_note: Option<&str>) {
+#[test_case("mul x[tok], w[tok]", "^", &["OP2"]; "a product that becomes whole")]
+#[test_case("add x[tok], w[tok]", "+chip", &["O3"]; "a whole value added to a partial sum")]
+#[test_case("mul x[tok], p[tok]", "+chip", &["O3"]; "two partial sums multiplied")]
+#[test_case("mul x[tok], s[tok/chip]", "+chip", &["OP1", "O3"]; "a partial sum times a piece")]
+#[test_case("silu x[tok]", "+chip", &["O3", "OP2"]; "a function that is not linear")]
+fn partial_sums_that_are_read(op: &str, tail: &str, violations: &[&str]) {
     let head = "ld1: load x ← ext → x : {tok:4} f64 +chip\nld2: load w ← ext → w : {tok:4} f64 ^\nld3: load p ← ext → p : {tok:4} f64 +chip\nld4: load s ← ext → s : {tok:4/chip} f64\n";
     let (v, n) = hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
-    assert_eq!(v, violations);
-    if let Some(note) = only_note {
-        assert_eq!(n, [note]);
-    }
+    assert_eq!((v, n.iter().any(|n| n == "O3")), (violations.iter().map(|v| v.to_string()).collect(), false));
 }
 
 /// Cutting a whole axis so that one digit splits two axes is N1.

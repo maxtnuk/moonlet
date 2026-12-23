@@ -200,6 +200,7 @@ operand     = name axes
 made        = axes [" " element]                                the element type of this result (3.8)
 axes        = "{" ["*"] [", "] [attribute ["..."] (", " attribute ["..."])*] "}"
 clause      = ("keep" | "sum" | "whole") " " (attribute | "*")  or  attribute " ≤ " attribute
+            | "linear " (name | "(" name (", " name)+ ")")     operands that can be partial sums
 ```
 
 ```
@@ -218,7 +219,7 @@ program
 - **Numbers.** `low=number` is an attribute that is a whole number, and `eps=decimal` one that need not be whole (1.1). They have no effect on types.
 - **Element types.** A result can have one, as the numbers of `top_k` above: `{*, k} i32`. It is one whose values can be added. A result without one follows the rule for all instructions that compute (3.8). If all results have one, the operands need not have the same.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
-- **Inputs** must not be partial sums (O3).
+- **Partial sums.** Without a clause, no operand can be one (O3). `linear a`: `a` can be a partial sum over a digit d, and the results are partial sums over d then. The other operands must be the same for all numbers of d: neither split by d nor partial over it. `linear (a, b)`: both together, and not one of them alone. So `mul` is `linear a, linear b`, and `add` is `linear (a, b)`. An operand can be in several clauses, as in `op fused a{*}, b{*}, c{*} → {*} linear (a, c), linear (b, c)` for a · b + c.
 - **Padding of an axis that is kept** stays in the type. Every backend must leave 0 in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
 - **The order of the axes** of a result is not that of the definition, but that of OP2 (3.3); a new axis is in the place of the old one.
 - **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
@@ -337,7 +338,7 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 |---|---|---|
 | O1 | The axes in brackets, and their order, are those of the line that makes the value | T |
 | O2 | The splits in brackets are those of the line that makes the value. If the axis is whole there, a device may cut its own copy and read only a piece. An axis that is already split can be neither cut further nor read as whole, except that loops may cut the piece of a device further: `/core` is read as `/(core·i)` | T |
-| O3 | A partial sum is read only by `all_reduce`, `switch_reduce` and `send` (see 6.4 and 6.11) | T |
+| O3 | A partial sum is read only by `all_reduce`, `switch_reduce`, `send` and `copy`, and by an instruction that says `linear` of the operand (1.5; for `all_gather`, see 6.11) | T |
 | O4 | A value with owners is read only by those owners | T |
 
 ### 3.3 Compute instructions: input state → output state
@@ -355,9 +356,9 @@ The input state is the split written in the brackets, i.e. after cutting. An axi
 **The standard instructions** that follow from these rules, written as a file would define them (1.5). Axes without a rule (`*`) are kept:
 
 ```
-op matmul a{*, contract...}, b{*, contract...} → {*} sum contract
-op mul a{*}, b{*} → {*}
-op add a{*}, b{*} → {*}
+op matmul a{*, contract...}, b{*, contract...} → {*} sum contract, linear a, linear b
+op mul a{*}, b{*} → {*} linear a, linear b
+op add a{*}, b{*} → {*} linear (a, b)
 op silu x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
@@ -375,7 +376,7 @@ They are checked like the ones that a file defines, and with the same rules. A v
 | PM3 | The axis of `rotate_half` has an even size | T |
 | SL1 | The `index` of `select`, counted from 0, is smaller than the size of the axis | T |
 
-The definition cannot say four things: PM3 and SL1; that `matmul`, `mul` and `add` can read some partial sums (6.4); that the line says the element type of a `convert`, and that `select` keeps any element type (3.8).
+The definition cannot say these things: PM3 and SL1; that the line says the element type of a `convert`, and that `select` keeps any element type (3.8).
 
 **Instructions with rules of their own.** An `op` line cannot say everything about these:
 
@@ -638,19 +639,19 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 
 ## 6. Open questions
 
-Except for 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
+Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
 2. **Final values.** May the returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
-4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
+4. **Decided: multiplying or adding partial sums.** Allowed where it is arithmetically right, and the definition of the instruction says so with `linear` (1.5): a `+` value times a `^` value, and the sum of two values with the same `+`. All else is a violation of O3, such as adding a whole value to a partial sum.
 5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). So the number is not written, and a text with one cannot be read.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
 9. **Batch axes in matmul.** An axis that is in both inputs and is not contracted is accepted here. Whether every generator and executor must support it is undecided.
 10. **Provisional rules.** These are implemented as described but have not been confirmed: owners and `send`, the notation of stages, the `order` field, `switch_reduce`, the order of digits in parentheses, the order in which digits are gathered, and cutting when reading.
-11. **May all_gather read a partial sum?** O3 lists only `all_reduce`, `switch_reduce` and `send`, but 3.4 says that all_gather keeps the `+` of other levels. The verifier follows 3.4 and accepts it.
+11. **May all_gather read a partial sum?** O3 does not list it, but 3.4 says that all_gather keeps the `+` of other levels. The verifier follows 3.4 and accepts it.
 12. **Axes without a size, `{tok}`.** They appear in the output of a rename with a range condition. Whether they are allowed, and how N2 and L2 treat them, is undecided. The verifier notes them and skips the size rules.
 13. **The same axis twice in one type.** No rule forbids `{tok:4, tok:4}`. The verifier only notes it.
 14. **A send with several digits of which some have from = to**, such as `group=pod·node from=0·1 to=1·1`. Does the "i ≠ j" of SD3 apply to each field or to all together? The verifier reports a violation only if all fields are equal.

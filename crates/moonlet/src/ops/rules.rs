@@ -1,9 +1,9 @@
 //! The results of an instruction, from the rules of its definition.
 
-use super::{AttrKind, AxisRule, Elems, Op, OpDef, PartialInputs, REST};
+use super::{AttrKind, AxisRule, Elems, Op, OpDef, REST};
 use crate::rule::Rule;
-use crate::types::{Axis, Operand, Size, Type};
-use crate::verify::{Expected, State, Stored, Transfer};
+use crate::types::{Axis, Digit, Operand, Size, Type};
+use crate::verify::{overlap, Expected, State, Stored, Transfer};
 
 /// The element type of the results.
 pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
@@ -33,20 +33,18 @@ pub(super) fn infer(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Op
 
 fn by_rules(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Vec<State>> {
     let rule = def.broken.0;
-    let read = |t: &mut Transfer, (x, m): (&Operand, &&Type)| if def.partial == PartialInputs::Refused { t.whole(x, m) } else { t.read(x, m) };
+    let linear: Vec<Vec<usize>> = def.linear().collect();
+    let read = |t: &mut Transfer, (x, m): (&Operand, &&Type)| if linear.is_empty() { t.whole(x, m) } else { t.read(x, m) };
     // all operands are looked at, also if the first one is wrong
     let inputs: Vec<Option<State>> = c.operands.iter().zip(made).map(|x| read(t, x)).collect();
     let inputs: Vec<State> = inputs.into_iter().collect::<Option<_>>()?;
-    let mut partial = match (def.partial, &inputs[..]) {
-        (PartialInputs::Multiplied, [a, b]) => t.products(a, b, rule),
-        (PartialInputs::Added, [a, b]) => Some(t.sums(a, b, rule)?),
-        _ => {
-            for (i, a) in inputs.iter().enumerate() {
-                inputs[i + 1..].iter().for_each(|b| t.match_axes(a, b, rule));
-            }
-            Some(vec![])
-        }
-    };
+    for (i, a) in inputs.iter().enumerate() {
+        inputs[i + 1..].iter().for_each(|b| t.match_axes(a, b, rule));
+    }
+    let mut partial = still_partial(&linear, &inputs);
+    if partial.is_none() {
+        t.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {}", inputs.iter().map(|s| s.to_string()).collect::<Vec<_>>().join(", ")));
+    }
     let mut add = |axis: &Axis| {
         if let Some(p) = &mut partial {
             p.extend(axis.split.iter().filter(|d| !p.contains(d)).cloned().collect::<Vec<_>>());
@@ -134,6 +132,24 @@ fn by_rules(def: &OpDef, c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Vec
     Some(results.collect())
 }
 
+/// The digits over which the results are partial sums because operands are. `linear` lists the operands that can be, together. `None`
+/// if the sum of what the devices compute would not be the result: for a digit, exactly the operands of one list must be partial
+/// sums, and it must not split any other.
+fn still_partial(linear: &[Vec<usize>], inputs: &[State]) -> Option<Vec<Digit>> {
+    let mut all: Vec<Digit> = vec![];
+    for d in inputs.iter().flat_map(|s| &s.partial) {
+        let summed: Vec<usize> = (0..inputs.len()).filter(|k| inputs[*k].partial.contains(d)).collect();
+        let same = |s: &State| s.split().chain(&s.partial).all(|e| !overlap(d, e));
+        if !linear.contains(&summed) || inputs.iter().enumerate().any(|(k, s)| !summed.contains(&k) && !same(s)) {
+            return None;
+        }
+        if !all.contains(d) {
+            all.push(d.clone());
+        }
+    }
+    Some(all)
+}
+
 /// The axes of `a`, then those only in `b`.
 pub(super) fn append(mut a: Vec<Axis>, b: Vec<Axis>) -> Vec<Axis> {
     for x in b {
@@ -142,4 +158,25 @@ pub(super) fn append(mut a: Vec<Axis>, b: Vec<Axis>) -> Vec<Axis> {
         }
     }
     a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// Of three operands, a and c together and b alone can be partial sums, as in a · b + c.
+    #[test_case(["{t:4} f64 +chip", "{t:4} f64", "{t:4} f64 +chip"] => Some("chip".to_string()); "those that belong together")]
+    #[test_case(["{t:4} f64 +chip +node", "{t:4} f64", "{t:4} f64 +node +chip"] => Some("chip node".to_string()); "over two digits")]
+    #[test_case(["{t:4} f64 +chip", "{t:4} f64 +node", "{t:4} f64 +chip"] => Some("chip node".to_string()); "each over a digit of its own")]
+    #[test_case(["{t:4} f64", "{t:4} f64", "{t:4} f64"] => Some(String::new()); "none")]
+    #[test_case(["{t:4} f64 +chip", "{t:4} f64", "{t:4} f64"] => None; "one without the other")]
+    #[test_case(["{t:4} f64 +chip", "{t:4} f64 +chip", "{t:4} f64 +chip"] => None; "one too many")]
+    #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/chip} f64"] => None; "the digit splits another")]
+    #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/chip⟨2⟩} f64"] => None; "a part of the digit splits another")]
+    #[test_case(["{t:4} f64", "{t:4} f64 +chip", "{h:4/node} f64"] => Some("chip".to_string()); "another digit splits another")]
+    fn partial_operands(types: [&str; 3]) -> Option<String> {
+        let inputs = types.map(|t| State::of(&t.parse().unwrap()));
+        still_partial(&[vec![0, 2], vec![1]], &inputs).map(|all| all.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))
+    }
 }

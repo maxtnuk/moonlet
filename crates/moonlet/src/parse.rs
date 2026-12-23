@@ -519,9 +519,9 @@ fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
 }
 
 /// The words that start a rule of a definition, so no element type can have such a name.
-pub(crate) const RULES: [&str; 3] = ["keep", "sum", "whole"];
+pub(crate) const RULES: [&str; 4] = ["keep", "sum", "whole", "linear"];
 
-/// `whole over`, `sum *` or `k ≤ over`.
+/// `whole over`, `sum *`, `k ≤ over`, `linear a` or `linear (a, b)`.
 fn clause(signs: Signs, i: &mut &str) -> Res<Clause> {
     let at = *i;
     let word = name("a rule").parse_next(i)?;
@@ -532,14 +532,35 @@ fn clause(signs: Signs, i: &mut &str) -> Res<Clause> {
     if let Some(old) = old {
         return Ok(Clause::Replaces { new: ops::keep(word.as_str()), old: ops::keep(old.as_str()) });
     }
+    if word.as_str() == "linear" {
+        return linear(i);
+    }
     let rule = match word.as_str() {
         "keep" => AxisRule::Keep,
         "sum" => AxisRule::Sum,
         "whole" => AxisRule::Whole,
-        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, '<new axis> {} <axis>', or the element type of the result, found '{x}'", signs.at_most())),
+        x => return not(at, Rule::F1, format!("expected keep, sum or whole and an axis, '<new axis> {} <axis>', linear and an operand, or the element type of the result, found '{x}'", signs.at_most())),
     };
     text(" ").parse_next(i)?;
     alt((REST.value(REST), name("the name of an axis").map(|n| ops::keep(n.as_str())))).map(|key| Clause::Rule(rule, key)).parse_next(i)
+}
+
+/// ` a` or ` (a, b)`.
+fn linear(i: &mut &str) -> Res<Clause> {
+    let at = *i;
+    if i.is_empty() || i.starts_with(',') {
+        return not(at, Rule::F1, "expected an operand after linear, or several in parentheses, such as (a, b)".to_string());
+    }
+    text(" ").parse_next(i)?;
+    let operand = |i: &mut _| name("the name of an operand").map(|n: Name| ops::keep(n.as_str())).parse_next(i);
+    if opt("(").parse_next(i)?.is_none() {
+        return operand(i).map(|one| Clause::Linear(vec![one]));
+    }
+    let all: Vec<_> = terminated(list(", ", operand), text(")")).parse_next(i)?;
+    if let [one] = all[..] {
+        return not(at, Rule::F1, format!("write one operand without parentheses: linear {one}"));
+    }
+    Ok(Clause::Linear(all))
 }
 
 fn level_or_stage(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {

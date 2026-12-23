@@ -189,11 +189,11 @@ links (stages: devices that are joined by faster links make their sums first)
   node: ib bw=50
   chip: nvswitch bw=900
 
-rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
-  add a{*}, b{*} → {*}
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep; linear: can read a partial sum)
+  add a{*}, b{*} → {*} linear (a, b)
   lookup table{*, axis}, ids{*} → {*} sum axis
-  matmul a{*, contract...}, b{*, contract...} → {*} sum contract
-  mul a{*}, b{*} → {*}
+  matmul a{*, contract...}, b{*, contract...} → {*} sum contract, linear a, linear b
+  mul a{*}, b{*} → {*} linear a, linear b
   rename x{*} → {*}
   rmsnorm x{*, over} eps=decimal → {*, over} whole over
   rotate_half x{*, axis} → {*, axis} whole axis

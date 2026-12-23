@@ -90,6 +90,8 @@ examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 | 채널 `in` | 된다. 결과는 부분합이라, 이 파일처럼 `all_reduce` 가 뒤따른다 |
 | 줄 `h` | 안 된다: `conv: axis row must exist and be neither split nor padded` |
 
+피연산자가 부분합이어도 되는 것은 정의에 `linear` 가 있을 때뿐이다. 위의 줄 끝에 `linear x, linear f` 를 적으면 둘 가운데 하나는 부분합이어도 된다: 합 `x` 의 부분을 넣으면 합성곱은 결과의 부분을 낸다. 덧셈은 둘 다 부분합이어야 하므로 `linear (a, b)` 라고 적는다. 이것도 `check_rules` 가 시험한다.
+
 `matmul`, `softmax` 같은 [표준 명령](../../SPEC.md#33-compute-instructions-input-state--output-state) 도 같은 식으로 적혀 있고, 같은 규칙 OP1 과 OP2 로 검사한다. 정의가 말하지 못하는 것:
 
 - **이웃 칸.** 줄을 나누어 가진 장치는 옆 장치의 줄 몇 개가 필요하다. 그런 규칙은 없어서 `h` 는 통째다.
