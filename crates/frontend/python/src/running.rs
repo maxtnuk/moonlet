@@ -1,5 +1,6 @@
 //! Devices that stay, for `moonlet.running`.
 
+use crate::STACK;
 use moonlet::Type;
 use moonlet_cpu::Cpu;
 use moonlet_device::{Carry, Error, Format, Parts, Start, StepsError, Stopper, Tensor};
@@ -17,7 +18,6 @@ use std::time::Duration;
 type Given = (char, Vec<usize>, PyBackedBytes);
 type Back<'py> = (char, Vec<usize>, Bound<'py, PyByteArray>);
 
-const STACK: usize = 8 << 20;
 /// How long Ctrl-C can take to be seen.
 const SOON: Duration = Duration::from_millis(50);
 

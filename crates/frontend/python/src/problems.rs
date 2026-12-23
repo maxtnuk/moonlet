@@ -1,0 +1,106 @@
+//! What is said about a text, with the places in it.
+
+use crate::Place;
+use moonlet::{Name, ParseError};
+use moonlet_compile::Mistake;
+use moonlet_logical::Pos;
+use pyo3::prelude::*;
+
+fn place(p: Pos, text: &str) -> Option<Place> {
+    p.place(text).map(|p| (p.line, p.column, p.length))
+}
+
+/// One mistake or warning.
+#[pyclass(frozen, get_all, module = "moonlet._native")]
+pub(crate) struct Problem {
+    warning: bool,
+    message: String,
+    place: Option<Place>,
+    help: Vec<String>,
+    /// The calls that led here, innermost first: the function called, and where.
+    calls: Vec<(String, Option<Place>)>,
+    /// If the mistake is in the model: the lines of the placement that divide what is computed there.
+    divided: Vec<Place>,
+}
+
+/// A value that is gathered in the middle of the program, which the placement does not say.
+#[pyclass(frozen, get_all, module = "moonlet._native")]
+pub(crate) struct Gathered {
+    message: String,
+    /// The step that needs it, in the model.
+    place: Option<Place>,
+    /// As in `Problem`.
+    calls: Vec<(String, Option<Place>)>,
+    value: String,
+    axes: Vec<String>,
+    levels: Vec<String>,
+    received: u64,
+    held: u64,
+    at_most: bool,
+    repeated: bool,
+    line: Option<String>,
+}
+
+impl Problem {
+    /// One without a place.
+    pub(crate) fn new(warning: bool, message: String) -> Problem {
+        Problem { warning, message, place: None, help: vec![], calls: vec![], divided: vec![] }
+    }
+
+    /// One of the checker, in this text.
+    pub(crate) fn of(p: moonlet_logical::Problem, text: &str) -> Problem {
+        Problem {
+            warning: p.warning,
+            message: p.message,
+            place: place(p.pos, text),
+            help: p.help,
+            calls: p.calls.into_iter().map(|(function, at)| (function, place(at, text))).collect(),
+            divided: vec![],
+        }
+    }
+
+    pub(crate) fn all(all: Vec<moonlet_logical::Problem>, text: &str) -> Vec<Problem> {
+        all.into_iter().map(|p| Problem::of(p, text)).collect()
+    }
+
+    /// A mistake that the compiler found in the model.
+    pub(crate) fn in_model(m: Mistake, model: &str, placement: &str) -> Problem {
+        let divided = m.divided_in(placement).into_iter().filter_map(|p| place(p, placement)).collect();
+        Problem { divided, ..Problem::of(m.problem, model) }
+    }
+
+    /// A mistake in a topology, with the place that it names: a word, a whole line, or none.
+    pub(crate) fn in_topology(e: ParseError, text: &str) -> Problem {
+        let line = e.line.checked_sub(1).and_then(|n| text.lines().nth(n)).unwrap_or("");
+        let code = line.split('#').next().unwrap_or("").trim_end();
+        let word = |from: usize| line.chars().skip(from).take_while(|c| Name::allows(*c)).count().max(1);
+        let place = match (e.line, e.column) {
+            (0, _) => None,
+            (n, 0) => {
+                let indent = code.chars().take_while(|c| c.is_whitespace()).count();
+                Some((n, indent + 1, (code.chars().count() - indent).max(1)))
+            }
+            (n, column) => Some((n, column, word(column - 1))),
+        };
+        Problem { place, ..Problem::new(false, e.reason.to_string()) }
+    }
+}
+
+impl Gathered {
+    pub(crate) fn of(g: moonlet_compile::Gathered, model: &str) -> Gathered {
+        let names = |all: &[Name]| all.iter().map(|n| n.to_string()).collect();
+        Gathered {
+            message: g.to_string(),
+            place: place(g.site.pos, model),
+            calls: g.site.calls.iter().map(|(function, at)| (function.clone(), place(*at, model))).collect(),
+            axes: names(&g.axes),
+            levels: names(&g.levels),
+            value: g.value,
+            received: g.received,
+            held: g.held,
+            at_most: g.at_most,
+            repeated: g.repeated,
+            line: g.line,
+        }
+    }
+}
