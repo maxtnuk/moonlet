@@ -14,7 +14,8 @@ fn program(devices: usize, lines: &str) -> String {
     moonlet_split::split(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))["p0.prog"].clone()
 }
 
-/// Runs lines that need no communication on every device, and gives the pieces of the returned value.
+/// Runs the lines on every device up to the first collective, and gives the pieces of what that reads, for example a partial sum. Without
+/// one, gives the pieces of the returned value.
 fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Tensor>, String> {
     let p = DeviceProgram::parse("p0.prog", &program(devices, lines)).unwrap();
     let one = |d: usize| {
@@ -26,6 +27,7 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
                     let whole = inputs.iter().find(|(n, _)| *n == source.to_string()).unwrap().1;
                     whole.block(&block(&p.machine, &out.ty, d).map_err(|e| e.to_string())?)
                 }
+                Kind::Collective(_) => return Ok(values.remove(&s.placed.instr.reads()[0].to_string()).unwrap()),
                 _ => {
                     let c = Compute::new(&p, s, d).map_err(|e| e.to_string())?;
                     Cpu.supports(&c).map_err(|e| e.to_string())?;
@@ -205,7 +207,8 @@ fn a_table_that_is_split() {
     let lines = "  chip:ld1: load table ← ext → table : {row:3} f64 ^
   chip:pd1: pad table axis=row 3→4 value=0 → table.pd : {row:3▹4{0}/chip} f64  after(chip:ld1)
   chip:ld2: load ids ← ext → ids : {t:4} i32 ^
-  chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
+  chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y.p : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:4} f64 ^  after(chip:e1)
   return y
 ";
     let table = Tensor::new(vec![3], vec![5.0, 6.0, 7.0]);
@@ -234,10 +237,10 @@ fn operands_that_are_cut_when_they_are_read() {
 fn sumsq() {
     let x = Tensor::new(vec![2, 4], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     let sum = |lines: &str, devices| run(devices, lines, &[("x", &x)]).unwrap();
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y : {t:2} f64 +chip  after(chip:ld1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y.p : {t:2} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:2} f64 ^  after(chip:e1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[5.0, 61.0][..], &[25.0, 113.0][..]));
     // the first axis
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y : {h:4} f64 +chip  after(chip:ld1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y.p : {h:4} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {h:4} f64 ^  after(chip:e1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 4.0, 9.0, 16.0][..], &[25.0, 36.0, 49.0, 64.0][..]));
 }
 

@@ -135,7 +135,7 @@ fn what_cannot_be_added_is_no_partial_sum() {
     assert_eq!(broken("", &lines("bf16")), [""; 0]);
     let found = broken("", &lines("four(k)"));
     assert!(found.iter().any(|v| v.starts_with("DT4") && v.contains("values of four cannot be added")), "{found:#?}");
-    let sum = |elem: &str| format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} {elem}\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} {elem} +chip  after(chip:ld1)\n");
+    let sum = |elem: &str| format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} {elem}\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} {elem} +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{}} {elem} ^  after(chip:e1)\n");
     assert_eq!(broken("", &sum("f16")), [""; 0]);
 }
 

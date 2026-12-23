@@ -29,7 +29,7 @@ impl DType for Four {
     }
 }
 
-/// The rules that a line breaks which reads x. On 2 nodes of 4 chips.
+/// The rules that a line breaks which reads x. On 2 nodes of 4 chips. What it makes is returned, also if that is a partial sum (RT4).
 fn broken(x: &str, op: &str, y: &str) -> String {
     let mut known = Instructions::standard();
     known.dtypes_mut().add(Four).unwrap();
@@ -37,7 +37,7 @@ fn broken(x: &str, op: &str, y: &str) -> String {
     let s = System::parse_with("t", &text, &known).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(s.to_string(), text);
     let all = verify_system(&s).unwrap().violations;
-    all.iter().filter(|v| v.rule.to_string() != "LD2").map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
+    all.iter().filter(|v| !["LD2", "RT4"].contains(&v.rule.to_string().as_str())).map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
 }
 
 #[test_case("{h:8/chip} f64 ^node", "unflatten x[h/chip] h→a:4,b:2", "{a:4/chip, b:2} f64 ^node" => ""; "the first axis")]
@@ -100,7 +100,7 @@ fn select(x: &str, op: &str, y: &str) -> String {
 /// Padding that goes through both is still followed to a sum.
 #[test]
 fn padding_is_followed() {
-    let text = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:14} f64 ^\n  chip:pd1: pad x axis=h 14→16 value=1 → x.pd : {h:14▹16{1}/chip} f64  after(chip:ld1)\n  chip:e1: unflatten x.pd[h/chip] h→a:7,b:2 → y : {a:7▹8{1}/chip, b:2} f64  after(chip:pd1)\n  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:14▹16{1}/chip} f64  after(chip:e1)\n  chip:e3: sumsq z[k/chip] over=k → s : {} f64 +chip  after(chip:e2)\n  return s\n";
+    let text = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:14} f64 ^\n  chip:pd1: pad x axis=h 14→16 value=1 → x.pd : {h:14▹16{1}/chip} f64  after(chip:ld1)\n  chip:e1: unflatten x.pd[h/chip] h→a:7,b:2 → y : {a:7▹8{1}/chip, b:2} f64  after(chip:pd1)\n  chip:e2: flatten y[a/chip, b] a,b→k → z : {k:14▹16{1}/chip} f64  after(chip:e1)\n  chip:e3: sumsq z[k/chip] over=k → s.p : {} f64 +chip  after(chip:e2)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {} f64 ^  after(chip:e3)\n  return s\n";
     let all = verify_system(&System::parse("t", text).unwrap()).unwrap().violations;
     assert_eq!(all.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>(), ["PD4"]);
 }

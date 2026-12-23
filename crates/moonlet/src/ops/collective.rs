@@ -455,7 +455,8 @@ mod tests {
     fn a_switch_too_reduces_the_inner_level_first() {
         let lines = "  chip:ld1: load x ← ext → x : {t:12/(node·chip)} f64\n  chip:e1: sumsq x[t/(node·chip)] over=t → s.p : {} f64 +node +chip  after(chip:ld1)\n  sw.pod:nr1: switch_reduce s.p group=node op=sum → s : {} f64 ^node +chip  after(chip:e1)";
         let found = broken("level node = chip × 2  nvswitch\n  level pod = node × 2  ib", lines);
-        assert_eq!(found, ["L8 +chip is an inner level and must be reduced before node"]);
+        assert_eq!(found[0], "L8 +chip is an inner level and must be reduced before node");
+        assert!(matches!(&found[1..], [one] if one.starts_with("RT4 ")), "{found:?}");
     }
 
     #[test_case("chip⟨2⟩", "[1 0]" => "AG5"; "one digit")]

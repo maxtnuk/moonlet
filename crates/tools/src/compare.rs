@@ -301,11 +301,6 @@ fn comparable(reference: &Given, changed: &Given) -> Result<(), Error> {
     if a != b {
         wrong.push(format!("the result is {a} in the reference and {b} in the changed file"));
     }
-    for (g, name) in [(reference, "the reference"), (changed, "the changed file")] {
-        if !partial(&g.parts.returns.ty).is_empty() {
-            wrong.push(format!("the result of {name} is a partial sum: {}", g.parts.returns.ty));
-        }
-    }
     if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
 }
 

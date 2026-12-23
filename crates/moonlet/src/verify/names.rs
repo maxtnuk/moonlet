@@ -97,7 +97,7 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Values nobody reads, and a returned value that is not whole (SPEC 6.2): there is no rule, so they are only noted.
+    /// Values nobody reads, and a returned value that is split or padded (SPEC 6.2): there is no rule, so they are only noted.
     pub(super) fn unread(&mut self) {
         let r = self.part.returns;
         for i in 0..self.all.len() {
@@ -111,7 +111,7 @@ impl<'a> Checker<'a> {
         let Some(out) = self.all[i].instr.outs().find(|o| Some(&o.name) == r) else { return };
         let s = State::of(&out.ty);
         let padded = s.axes.iter().any(|a| a.size.is_padded());
-        if s.split().next().is_some() || !s.partial.is_empty() || padded {
+        if s.split().next().is_some() || padded {
             self.note(i, Rule::RT2, format!("the returned value {} is not whole: {} (SPEC 6.2)", out.name, out.ty));
         }
     }

@@ -185,7 +185,7 @@ fn a_collective_can_be_registered() {
     assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 ^")), [""; 0]);
     // the default answers: the link of the level, the owner of the input, and names that the topology has
     assert_eq!(found(system("chip", "{a:4} f64 +chip", "chip", "{a:4} f64 ^")), ["L5"]);
-    assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 +chip")), ["OP2"]);
+    assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "chip", "{a:4} f64 +chip")), ["OP2", "RT4"]);
     assert_eq!(found(system("nvswitch", "{a:4} f64 +chip", "pod", "{a:4} f64 ^")), ["AR1", "L1"]);
 }
 

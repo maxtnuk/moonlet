@@ -1,4 +1,4 @@
-//! How an instruction reads its inputs.
+//! How an instruction, or `return`, reads its inputs.
 
 use super::*;
 use test_case::test_case;
@@ -23,6 +23,7 @@ use test_case::test_case;
     change("chip:e10@2", "r@1.to1[", "r@1["),
     change("chip:e10@2", "ib:sd1@1", "chip:e10@1"),
 ]; "the send between two layers is missing")]
+#[test_case("hidden-chip", "RT4", &[program("return y", "return y.p")]; "a partial sum is returned")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).breaks(rule);
 }

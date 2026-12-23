@@ -31,10 +31,10 @@ fn chip(text: &str) -> SystemReport {
     verify_system(&system(valid("hidden-chip").topology, &lines, &last.instr.out.name.to_string())).unwrap()
 }
 
-/// The first inputs come from loads; the last line is the one to look at.
+/// The first inputs come from loads; the last line is the one to look at. That its value is returned as it is does not matter here.
 fn hits(text: &str) -> (Vec<String>, Vec<String>) {
     let r = chip(text);
-    let code = |f: &[SystemFinding]| f.iter().filter(|f| !matches!(f.rule, Rule::RT1 | Rule::RT2 | Rule::N5 | Rule::LD2)).map(|f| f.rule.to_string()).collect();
+    let code = |f: &[SystemFinding]| f.iter().filter(|f| !matches!(f.rule, Rule::RT1 | Rule::RT2 | Rule::RT4 | Rule::N5 | Rule::LD2)).map(|f| f.rule.to_string()).collect();
     (code(&r.violations), code(&r.notes))
 }
 

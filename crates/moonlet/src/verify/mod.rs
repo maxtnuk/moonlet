@@ -357,16 +357,41 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// RT3 · ME5.
+    /// RT3 · RT4 · ME5.
     fn returned(&mut self) {
         let Some(r) = self.part.returns else { return };
         let line = self.first + self.part.program.splits.len() + self.part.program.height();
         if !self.makers.contains_key(r) {
             self.bad_line(line, Rule::RT3, format!("some instruction must make the returned value {r}"));
         }
+        if let Some((i, ty)) = self.makers.get(r).and_then(|m| m.first()).zip(self.made(r)) {
+            let partial = State::of(ty).partial;
+            if !partial.is_empty() {
+                // after another mistake, such as a whole value in every summand, adding up would give a wrong value
+                let how = match self.report.violations.is_empty() {
+                    true => format!("return the result of {} instead", self.added_up(r, &partial)),
+                    false => "correct the other violations of this program first".to_string(),
+                };
+                let detail = format!("the returned value {r} is still a partial sum over {} where {} makes it: {ty}; {how}", join(&partial), self.at(*i));
+                self.bad_line(line, Rule::RT4, detail);
+            }
+        }
         if let Some(m) = self.made(r).and_then(|ty| self.topology.elsewhere(ty)) {
             self.bad_line(line, Rule::ME5, format!("the returned value must be in the default memory, but {r} is in {m}; copy it first"));
         }
+    }
+
+    /// What adds up `v`, a partial sum over `partial`: one all_reduce for each level, the inner ones first (L8).
+    fn added_up(&self, v: &ValueName, partial: &[Digit]) -> String {
+        let mut levels: Vec<&Name> = vec![];
+        for d in partial {
+            if !levels.contains(&&d.level) {
+                let at = levels.iter().position(|l| self.levels.inside(&d.level, l)).unwrap_or(levels.len());
+                levels.insert(at, &d.level);
+            }
+        }
+        let more: String = levels[1..].iter().map(|l| format!(", then one with group={l}")).collect();
+        format!("all_reduce {v} group={} op=sum{more}", levels[0])
     }
 }
 
@@ -422,6 +447,41 @@ mod tests {
         report(&format!("{splits}  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n{end}\n"))
     }
 
+    /// `y.p` sums `h` away, which is split as `split` says, and is returned.
+    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip; return the result of all_reduce y.p group=chip op=sum instead"; "over one level")]
+    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip; return the result of all_reduce y.p group=chip op=sum, then one with group=node instead"; "over two levels, the inner one first")]
+    #[test_case("(chip⟨4⟩·chip⟨1⟩)" => "chip⟨4⟩ · chip⟨1⟩ where chip:m1 makes it: {} f64 +chip⟨4⟩ +chip⟨1⟩; return the result of all_reduce y.p group=chip op=sum instead"; "over two digits of one level")]
+    fn a_returned_partial_sum(split: &str) -> String {
+        let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
+        let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('⟨') { "  split chip = chip⟨4⟩ × chip⟨1⟩\n" } else { "" });
+        let sum = format!("  chip:m1: matmul a[h/{split}], b[h/{split}] contract=h → y.p : {{}} f64{marks}  after(chip:la, chip:lb)\n");
+        let r = verified(&format!("{digits}{}{}{sum}  return y.p\n", load("a"), load("b")));
+        let [f] = &r.violations.into_iter().filter(|f| f.rule == Rule::RT4).collect::<Vec<_>>()[..] else { panic!("one is expected") };
+        assert!(r.notes.iter().all(|n| n.rule != Rule::RT2), "said twice");
+        f.detail.strip_prefix("the returned value y.p is still a partial sum over ").unwrap().to_string()
+    }
+
+    /// `w` would be added once for each chip, so the advice cannot be to add up `y`.
+    #[test]
+    fn a_partial_sum_with_another_mistake_is_not_to_be_added_up() {
+        let load = |v: &str, tail: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{t:4{tail}\n");
+        let r = verified(&format!(
+            "{}{}  chip:e1: sumsq a[t, h/chip] over=h → s.p : {{t:4}} f64 ^node +chip  after(chip:la)\n  chip:e2: add w[t], s.p[t] → y : {{t:4}} f64 ^node +chip  after(chip:lw, chip:e1)\n  return y\n",
+            load("a", ", h:8/chip} f64 ^node"),
+            load("w", "} f64 ^")
+        ));
+        let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.detail.split_once("; ").map(|d| d.1))).collect();
+        assert_eq!(found, [(Rule::O3, None), (Rule::RT4, Some("correct the other violations of this program first"))]);
+    }
+
+    /// Only partial sums are a mistake.
+    #[test_case("{tok:8/chip} f64 ^node" => (vec![], 1); "split")]
+    #[test_case("{tok:8} f64 ^" => (vec![], 0); "whole")]
+    fn a_returned_value_that_is_no_partial_sum(ty: &str) -> (Vec<Rule>, usize) {
+        let r = verified(&format!("  chip:ld1: load x ← ext → x : {ty}\n  return x\n"));
+        (r.violations.iter().map(|f| f.rule).collect(), r.notes.iter().filter(|n| n.rule == Rule::RT2).count())
+    }
+
     #[test_case(1 => "N3 8"; "of every number")]
     #[test_case(2 => ""; "of 2")]
     fn padding_is_to_a_multiple(of: usize) -> String {
@@ -429,8 +489,12 @@ mod tests {
     }
 
     fn report(program: &str) -> String {
-        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{program}");
-        let r = verify_file(&SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        let r = verified(program);
         r.violations.iter().map(|f| format!("{} {}", f.rule, f.line)).collect::<Vec<_>>().join(", ")
+    }
+
+    fn verified(program: &str) -> SystemReport {
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{program}");
+        verify_file(&SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap()
     }
 }
