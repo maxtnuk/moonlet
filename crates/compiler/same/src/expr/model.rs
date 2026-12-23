@@ -1,6 +1,6 @@
 //! The model as expressions: layers are written out, and every expression remembers the line of the model that it comes from.
 
-use crate::expr::{text, Expr, Exprs, Id};
+use super::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Step, Value};
 use std::collections::HashMap;

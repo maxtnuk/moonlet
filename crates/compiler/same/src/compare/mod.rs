@@ -1,9 +1,11 @@
-//! The system as expressions, and the first line whose expression the model does not have.
+//! The system as expressions, and the first line whose expression the model does not have. `trust` writes what an instruction must compute that is
+//! taken on trust.
 
-use crate::expr::{text, Expr, Exprs, Id};
-use crate::lines::{Lines, MOVES};
-use crate::model::{input, select, Model, Origin};
-use crate::{trust, Answer, Difference, Same, Trusted, Unclear};
+mod trust;
+
+use crate::expr::{text, Expr, Exprs, Id, Lines, MOVES};
+use crate::expr::model::{input, select, Model, Origin};
+use crate::{Answer, Difference, Same, Trusted, Unclear};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{Instr, Layer, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;

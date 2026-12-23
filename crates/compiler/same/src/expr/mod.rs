@@ -1,4 +1,12 @@
-//! Expressions over the inputs of a program, equal ones once.
+//! Expressions over the inputs of a program, equal ones once. `model` writes a model as such expressions, and `lines` the lines of a system, for
+//! the comparison and for `whole`, which others use.
+
+mod lines;
+pub(crate) mod model;
+mod whole;
+
+pub(crate) use lines::{Lines, MOVES};
+pub use whole::Whole;
 
 use std::collections::HashMap;
 

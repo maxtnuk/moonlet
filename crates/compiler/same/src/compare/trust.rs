@@ -5,7 +5,7 @@
 //! is wrong whatever the kernel does.
 
 use crate::expr::{Exprs, Id};
-use crate::model::{Made, Model, INPUT};
+use crate::expr::model::{Made, Model, INPUT};
 use moonlet_logical::flat::Compute;
 use moonlet_logical::syntax::{self, AxisSize, Condition, Expr, ExprKind, Named, NamedValue};
 use moonlet_logical::{Decimal, Ident};
@@ -208,7 +208,7 @@ fn named(a: &Attr) -> Option<NamedValue> {
 #[cfg(test)]
 mod tests {
     use crate::expr::Exprs;
-    use crate::model::read;
+    use crate::expr::model::read;
     use crate::{same, Answer};
     use moonlet::ops::Instructions;
     use moonlet::System;

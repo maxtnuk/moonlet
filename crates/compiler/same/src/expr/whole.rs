@@ -1,8 +1,8 @@
 //! What a system computes, to compare something else than a model with it, such as what a run did.
 
-use crate::expr::{Expr, Exprs, Id};
-use crate::lines::Lines;
-use crate::model::input;
+use super::lines::Lines;
+use super::model::input;
+use super::{Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{System, ValueName};
