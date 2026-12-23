@@ -1,0 +1,22 @@
+# A function that is called twice, in layers.
+
+dim tok:8, h:4, n:3
+
+params Group:
+  w : {n, h}
+
+attention(x):
+  k = silu(x)
+  v = softmax(x, over=h)
+  s = x *[h] rename(k, tok -> src)
+  return softmax(s, over=src) *[src] rename(v, tok -> src)
+
+layer(x, w):
+  y = attention(x * w)
+  r = silu(y)
+  r = r + y
+  return r + attention(y)
+
+f(x : {tok, h}, p : Group):
+  z = repeat layer over n (x ; p.w)
+  return silu(z)

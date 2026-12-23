@@ -2,7 +2,7 @@
 
 use crate::passes::divided::{Extent, Shape};
 use crate::placement::plan::{Division, Plan};
-use crate::table::{AxisId, FunctionId};
+use crate::table::{AxisId, DigitId, FunctionId};
 use moonlet::Attr;
 use moonlet_logical::Pos;
 use std::collections::HashSet;
@@ -11,20 +11,21 @@ use std::collections::HashSet;
 pub(crate) fn lines(plan: &Plan, axes: &[Extent]) -> Vec<Pos> {
     let everywhere = plan.axes.ids().filter_map(|a| Some((a, plan.axes[a].division.as_ref()?)));
     let single = plan.functions[FunctionId::FIRST].values.iter().flat_map(|v| v.own.iter().map(|(a, d)| (*a, d)));
-    let all: Vec<(AxisId, &Division)> = everywhere.chain(single).collect();
+    let changed = plan.changes.iter().filter_map(|c| c.to.as_ref().map(|(a, digits)| (*a, digits, c.line)));
+    let all: Vec<(AxisId, &Vec<DigitId>, Pos)> = everywhere.chain(single).map(|(a, d): (AxisId, &Division)| (a, &d.digits, d.line)).chain(changed).collect();
     let of = |x: &Extent| -> Vec<Pos> {
         if let Some(l) = plan.layers.as_ref().filter(|l| l.axis == x.axis) {
             return vec![l.line];
         }
-        let by = |fits: &dyn Fn(AxisId, &Division) -> bool| -> Vec<Pos> { all.iter().filter(|(a, d)| fits(*a, d)).map(|(_, d)| d.line).collect() };
+        let by = |fits: &dyn Fn(AxisId, &[DigitId]) -> bool| -> Vec<Pos> { all.iter().filter(|(a, d, _)| fits(*a, d)).map(|(_, _, line)| *line).collect() };
         // a computed value can have an axis that inputs have too, but divided as the axis that it was made from
-        if all.iter().any(|(a, d)| *a == x.axis && d.digits == x.digits) {
+        if all.iter().any(|(a, d, _)| *a == x.axis && **d == x.digits) {
             return by(&|a, _| a == x.axis);
         }
         // a rename gave it another name, but it is still divided over the same devices
-        let same = by(&|_, d| d.digits == x.digits);
+        let same = by(&|_, d| d == x.digits);
         // it is a part of an axis that was taken apart, or several were put together
-        if same.is_empty() { by(&|_, d| d.digits.iter().any(|d| x.digits.contains(d))) } else { same }
+        if same.is_empty() { by(&|_, d| d.iter().any(|d| x.digits.contains(d))) } else { same }
     };
     let mut found: Vec<Pos> = axes.iter().flat_map(of).collect();
     // a line can divide several of the axes, and an axis of several inputs

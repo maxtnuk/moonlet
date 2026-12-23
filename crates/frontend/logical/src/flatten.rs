@@ -15,7 +15,7 @@ mod operations;
 mod regroup;
 mod values;
 
-use crate::flat::{Compute, Flat, Site};
+use crate::flat::{Compute, Flat, LineName, Site};
 use crate::ops::standard;
 use crate::syntax::{Elem, Expr, ExprKind, File, Function, Ident, Layers, Named, Params, Pos, StatementKind};
 use moonlet::dtype::{self, DTypes, Elem as Stored};
@@ -139,6 +139,8 @@ struct Slot {
     used: bool,
     /// Someone gave it a name, so it is worth a warning if nothing reads it.
     named: bool,
+    /// See [`Written`].
+    written: Vec<LineName>,
 }
 
 /// Gives the computation from the names of the outputs and of the values read.
@@ -563,7 +565,7 @@ mod tests {
     /// A value that something before has computed.
     pub(super) fn computed(b: &mut Body, name: &str, axes: &[&str], elem: Stored) -> Tensor {
         let (id, axes) = (b.values.len(), strings(axes));
-        b.values.push(Slot { wish: wish(name, Claim::Own), pos: Pos::NONE, axes: axes.clone(), elem: elem.clone(), used: false, named: false });
+        b.values.push(Slot { wish: wish(name, Claim::Own), pos: Pos::NONE, axes: axes.clone(), elem: elem.clone(), used: false, named: false, written: vec![] });
         Tensor { id, axes, elem: Some(elem), weight: None, parts: vec![] }
     }
     pub(super) fn input(b: &mut Body, name: &str, axes: &[&str]) -> Tensor {

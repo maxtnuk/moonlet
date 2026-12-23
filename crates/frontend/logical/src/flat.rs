@@ -51,6 +51,39 @@ impl PartialEq for Site {
 
 impl Eq for Site {}
 
+/// What lines of the model call a value. It has several names if one function returns what another one gave a name, and none if it is
+/// only a part of a line. The one of the outermost function comes last.
+///
+/// Like a [`Site`], it is not a part of what the program means.
+#[derive(Debug, Clone, Default)]
+pub struct Written(pub Vec<LineName>);
+
+/// A name to the left of a `=`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineName {
+    /// The function that the line is in.
+    pub function: String,
+    pub name: String,
+    /// Of the name. A function can use one name in several lines, for different values.
+    pub pos: Pos,
+}
+
+impl LineName {
+    /// In how many lines a function uses a name. Each counts once, however often the function is called.
+    pub fn lines(functions: &[&FlatFunction], function: &str, name: &str) -> usize {
+        let all = functions.iter().flat_map(|f| &f.steps).flat_map(|s| &s.written).flat_map(|w| &w.0);
+        all.filter(|n| n.function == function && n.name == name).map(|n| n.pos.byte()).collect::<HashSet<_>>().len()
+    }
+}
+
+impl PartialEq for Written {
+    fn eq(&self, _: &Written) -> bool {
+        true
+    }
+}
+
+impl Eq for Written {}
+
 /// A tensor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Value {
@@ -80,6 +113,8 @@ pub struct Step {
     pub layers: Vec<(String, usize)>,
     /// Of the operator or the name of the operation.
     pub site: Site,
+    /// Of each output.
+    pub written: Vec<Written>,
 }
 
 /// What a step computes from the values it names.

@@ -5,6 +5,7 @@ use crate::passes::divided::{Extent, Shape};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use moonlet_logical::Pos;
+use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 
 /// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
@@ -20,6 +21,24 @@ pub struct Plan {
     /// The function that is placed comes first, and then those that it repeats.
     pub(crate) functions: Table<FunctionId, FunctionInfo>,
     pub(crate) layers: Option<Layers>,
+    /// What lines of the placement say of single values after they are made. See [`FunctionInfo::changes`].
+    pub(crate) changes: Vec<Change>,
+}
+
+/// `k → whole` or `a → chip: h`, of one of the values that the line names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Change {
+    /// The value as the placement calls it: `attention.k`.
+    pub(crate) of: String,
+    pub(crate) pos: Pos,
+    /// Where the line begins.
+    pub(crate) line: Pos,
+    /// What the IR calls the values: one for each call.
+    pub(crate) names: Vec<String>,
+    /// Over these levels nothing stays divided. `None`: over no level.
+    pub(crate) levels: Option<Vec<LevelId>>,
+    /// The axis that is divided over them instead, and the digits that tell its pieces apart.
+    pub(crate) to: Option<(AxisId, Vec<DigitId>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +96,8 @@ pub(crate) struct FunctionInfo {
     pub(crate) name: String,
     /// At first the inputs. The computed values are added after them.
     pub(crate) values: Table<ValueId, ValueInfo>,
+    /// The values of the flat program that a line changes, by their names, and which of [`Plan::changes`] it is.
+    pub(crate) changes: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,6 +215,13 @@ impl Plan {
         Some((self.names(&d.digits), d.line))
     }
 
+    /// Where the line begins that divides this axis of a value over these digits after it is made, such as `a → chip: h`. `value` is its name in
+    /// the IR, without layer and suffix. `None` if no line does.
+    pub fn changed_by(&self, value: &str, axis: &Name, over: &[Digit]) -> Option<Pos> {
+        let by = |c: &&Change| c.names.iter().any(|n| n == value) && c.to.as_ref().is_some_and(|(a, d)| self.axes[*a].name == *axis && self.names(d).iter().all(|d| over.contains(d)));
+        self.changes.iter().find(by).map(|c| c.line)
+    }
+
     fn type_of(&self, v: &ValueInfo) -> Type {
         let of: Vec<_> = v.axes.iter().map(|a| (&self.axes[*a], self.division(v, *a))).collect();
         let used: Vec<DigitId> = of.iter().filter_map(|(_, d)| *d).flat_map(|d| d.digits.iter().copied()).collect();
@@ -247,6 +275,11 @@ impl Plan {
             v.own.iter().try_for_each(|(a, d)| division(*a, d))?;
             good(v.own.iter().all(|(a, _)| v.axes.contains(a)), "a division of an axis that the value does not have")?;
         }
+        for c in &self.changes {
+            good(c.levels.iter().flatten().all(|l| self.levels.has(*l)), "the level of a change")?;
+            good(c.to.iter().all(|(a, d)| self.axes.has(*a) && d.iter().all(|d| self.digits.has(*d))), "the axis of a change")?;
+        }
+        good(self.functions.iter().flat_map(|f| f.changes.values()).all(|k| *k < self.changes.len()), "the change of a value")?;
         for l in self.layers.iter() {
             good(self.axes.has(l.axis), "the axis of the layers")?;
             digits(&l.digits, l.blocks.len())?;
@@ -257,6 +290,12 @@ impl Plan {
 }
 
 impl Plan {
+    /// `a → chip: h`
+    pub(crate) fn change(&self, c: &Change) -> String {
+        let levels: Vec<&str> = c.levels.iter().flatten().map(|l| self.levels[*l].name.as_str()).collect();
+        c.to.as_ref().map_or(format!("{} → whole", c.of), |(a, _)| format!("{} → {}: {}", c.of, levels.join(","), self.axes[*a].name))
+    }
+
     /// The levels, and what is divided over them.
     pub(crate) fn head(&self, f: &mut Formatter) -> fmt::Result {
         let levels: Vec<_> = self.levels.iter().map(|l| format!("{} {}", l.name, l.count)).collect();
@@ -267,6 +306,7 @@ impl Plan {
             let (over, sizes): (Vec<_>, Vec<_>) = (b.over.iter().map(|d| d.to_string()).collect(), b.sizes.iter().map(|n| n.to_string()).collect());
             writeln!(f, "layers: {} over {}, {} each", b.axis, over.join("·"), sizes.join("·"))?;
         }
+        self.changes.iter().try_for_each(|c| writeln!(f, "changed: {}", self.change(c)))?;
         Ok(())
     }
 }

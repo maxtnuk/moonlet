@@ -138,8 +138,8 @@ impl Part<'_> {
                 self.pad(*from, *makes, f)?;
                 *makes
             }
-            Step::Gather { from, makes, how } => {
-                self.gather(*from, *makes, how, told, f)?;
+            Step::Gather { from, makes, how, asked } => {
+                self.gather(*from, *makes, how, *asked, told, f)?;
                 *makes
             }
             Step::Repeat { makes, .. } => {
@@ -162,10 +162,14 @@ impl Part<'_> {
         writeln!(f, "      every device adds the same zeros and keeps its piece")
     }
 
-    fn gather(&self, from: ValueId, makes: ValueId, how: &Gathering, told: &mut Told, f: &mut Formatter) -> fmt::Result {
+    fn gather(&self, from: ValueId, makes: ValueId, how: &Gathering, asked: Option<usize>, told: &mut Told, f: &mut Formatter) -> fmt::Result {
         told.levels.extend(how.levels.iter().map(|(l, _)| *l));
         writeln!(f, "  {} : {}", self.name(makes), self.ty(makes))?;
-        writeln!(f, "      the next step cannot read the pieces of {}: all_gather of {}", self.name(from), self.levels(how))?;
+        let why = match asked.map(|k| &self.ir.plan.changes[k]) {
+            Some(c) => format!("the placement says {}", self.ir.plan.change(c)),
+            None => format!("the next step cannot read the pieces of {}", self.name(from)),
+        };
+        writeln!(f, "      {why}: all_gather of {}", self.levels(how))?;
         how.trimmed.iter().try_for_each(|a| writeln!(f, "      {} is padded in it, and the added cells are not needed: trim", self.axis(*a)))
     }
 

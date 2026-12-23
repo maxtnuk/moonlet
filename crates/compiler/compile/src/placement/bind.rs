@@ -1,12 +1,13 @@
 //! Fits a placement to a program and a topology.
 
-use crate::placement::plan::{AxisInfo, DigitInfo, Division, FunctionInfo, Layers, LevelInfo, Plan, ValueInfo};
-use crate::placement::{InputAxis, LevelRef, LineKind, Placement, What};
+use crate::passes::divide::result_names;
+use crate::placement::plan::{AxisInfo, Change, DigitInfo, Division, FunctionInfo, Layers, LevelInfo, Plan, ValueInfo};
+use crate::placement::{InputAxis, LevelRef, LineKind, Placement, Target, ValueRef, What};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{Name, Topology};
-use moonlet_logical::flat::{Compute, FlatFunction};
+use moonlet_logical::flat::{Compute, FlatFunction, LineName, Value};
 use moonlet_logical::{near, Flat, Ident, Pos, Problem, MAX_PROBLEMS};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Checks a placement and says how every axis is divided. The second part of the result are warnings.
 ///
@@ -15,11 +16,13 @@ use std::collections::{BTreeSet, HashMap};
 pub fn bind(placement: &Placement, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
     let mut b = Binder::new(placement, flat, topology).map_err(|p| vec![p])?;
     b.divide_all();
+    b.change_all();
     if b.errors.is_empty() {
         b.make_digits();
         // without digits, nothing is divided yet and there is nothing to order
         if b.errors.is_empty() {
             b.order_all();
+            b.changes_over();
             b.clashes();
         }
     }
@@ -89,7 +92,12 @@ struct Binder<'a> {
     cuts: Vec<(LevelId, usize, Pos)>,
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
+    /// The new pieces of each of the plan's changes, before the digits are known.
+    changed: Vec<Option<Divided>>,
 }
+
+/// A value that a line can change: the function of the flat program that has it, its name there, and its axes.
+type Found<'a> = (FunctionId, &'a Value);
 
 fn quoted(all: &[LevelRef]) -> String {
     all.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(",")
@@ -135,8 +143,8 @@ impl<'a> Binder<'a> {
         for l in &graph.levels {
             let _: LevelId = levels.add(LevelInfo { name: l.sub.clone(), count: l.count });
         }
-        let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None };
-        let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![] };
+        let plan = Plan { levels, digits: Table::new(), axes: Table::new(), functions: Table::new(), layers: None, changes: vec![] };
+        let mut b = Binder { placement, reached, topology, plan, axis_ids: HashMap::new(), bounds: flat.bounds.iter().map(|(a, n)| (a.as_str(), *n)).collect(), layer_axes: BTreeSet::new(), divided: vec![], cuts: vec![], errors: vec![], warnings: vec![], changed: vec![] };
         b.program(flat)?;
         Ok(b)
     }
@@ -162,7 +170,7 @@ impl<'a> Binder<'a> {
                     self.layer_axes.insert(a);
                 }
             }
-            self.plan.functions.add(FunctionInfo { name: f.name.clone(), values });
+            self.plan.functions.add(FunctionInfo { name: f.name.clone(), values, changes: BTreeMap::new() });
         }
         Ok(())
     }
@@ -428,6 +436,14 @@ impl<'a> Binder<'a> {
         if d.blocks.is_some() && self.divided.iter().any(|o| o.blocks.is_some()) {
             return self.fail(d.pos, "layers of two axes are divided. Only one is possible yet", "");
         }
+        self.cut(&d, levels)?;
+        self.divided.push(d);
+        Ok(())
+    }
+
+    /// Cuts the levels where a division needs it.
+    fn cut(&mut self, d: &Divided, levels: &[LevelRef]) -> Res<()> {
+        let axis = self.plan.axes[d.axis].name.clone();
         let mut inside = 1;
         let mut cuts = vec![];
         for &l in d.range.levels.iter().rev() {
@@ -454,8 +470,134 @@ impl<'a> Binder<'a> {
                 self.cuts.push((l, at, d.pos));
             }
         }
-        self.divided.push(d);
         Ok(())
+    }
+
+    // ---------------- single values ----------------
+
+    fn change_all(&mut self) {
+        for line in &self.placement.lines {
+            if let (LineKind::Change { values, to }, true) = (&line.kind, self.errors.len() < MAX_PROBLEMS) {
+                let _ = self.change(values, to);
+            }
+        }
+    }
+
+    fn change(&mut self, values: &[ValueRef], to: &Target) -> Res<()> {
+        let empty = values.is_empty() || values.iter().any(|v| v.0.is_empty()) || matches!(to, Target::Over { levels, .. } if levels.is_empty());
+        if empty {
+            return self.fail(Pos::NONE, format!("a line was built with an empty list: → {to}"), "");
+        }
+        let found: Vec<Res<Vec<Found<'a>>>> = values.iter().map(|v| self.find_value(v)).collect();
+        let over = match to {
+            Target::Whole => None,
+            Target::Over { levels, axis } => Some((self.find_levels(levels)?, levels, axis)),
+        };
+        // all values have the same new pieces, so what is to say about these is said once
+        let mut pieces: Option<Divided> = None;
+        for (v, found) in values.iter().zip(found) {
+            let Ok(found) = found else { continue };
+            let pos = v.0[0].pos;
+            if let Some(((over, devices), levels, axis)) = &over {
+                self.has_axis(v, &found, axis)?;
+                if pieces.is_none() {
+                    let size = found[0].1.axes.iter().find(|(a, _)| a == axis.as_str()).and_then(|(_, n)| *n);
+                    let name = &found[0].1.axes.iter().find(|(a, _)| a == axis.as_str()).expect("it was looked for above").0;
+                    let id = self.axis(name, size).or_else(|p| self.fail(axis.pos, p.message, ""))?;
+                    if self.layer_axes.contains(&id) {
+                        return self.fail(axis.pos, "layers cannot be divided for one value only", &format!("write a line that divides {axis} everywhere"));
+                    }
+                    let share = Share { axis: id, size: self.find_size(id, axis.pos)?, pieces: None, pos: axis.pos };
+                    let d = self.give(vec![share], over, *devices, levels)?.remove(0);
+                    self.cut(&d, levels)?;
+                    pieces = Some(d);
+                }
+            }
+            let k = self.plan.changes.len();
+            let mut names = vec![];
+            for (f, value) in found {
+                let renamed = if f == FunctionId::FIRST { result_names(self.reached[0]).remove(value.name.as_str()) } else { None };
+                names.push(renamed.map_or(value.name.clone(), |n| n.to_string()));
+                if self.plan.functions[f].changes.insert(value.name.clone(), k).is_some() {
+                    return self.fail(pos, format!("{v} is changed twice"), "one line says all that becomes of a value");
+                }
+            }
+            let levels = over.as_ref().map(|((l, _), ..)| l.clone());
+            self.plan.changes.push(Change { of: v.to_string(), pos, names, line: values[0].0[0].pos, levels, to: None });
+            self.changed.push(pieces.clone());
+        }
+        Ok(())
+    }
+
+    fn has_axis(&mut self, v: &ValueRef, found: &[Found], axis: &Ident) -> Res<()> {
+        let Some((_, x)) = found.iter().find(|(_, x)| !x.axes.iter().any(|(a, _)| a == axis.as_str())) else { return Ok(()) };
+        let has: Vec<&str> = x.axes.iter().map(|(a, _)| a.as_str()).collect();
+        self.fail(axis.pos, format!("{v} has no axis {axis}. It has {}", has.join(", ")), "")
+    }
+
+    /// An input, or what a line of the model makes: in each of the calls, and in each layer that was written out.
+    fn find_value(&mut self, v: &ValueRef) -> Res<Vec<Found<'a>>> {
+        let (path, pos) = (v.to_string(), v.0[0].pos);
+        let placed = self.placement.function.as_str();
+        let (function, name) = match &v.0[..] {
+            [name] => (placed, name.as_str()),
+            [function, name] => (function.as_str(), name.as_str()),
+            _ => ("", ""),
+        };
+        let inputs: Vec<Found> = self.reached[0].inputs.iter().filter(|i| i.path == path).map(|i| (FunctionId::FIRST, &i.value)).collect();
+        if let Some((_, x)) = inputs.first() {
+            if x.axes.iter().any(|(a, _)| self.axis_ids.get(a.as_str()).is_some_and(|a| self.layer_axes.contains(a))) {
+                return self.fail(pos, format!("not supported yet: {path} has an entry for each layer, and each layer reads its own"), "");
+            }
+            self.one_line(pos, &path, LineName::lines(&self.reached, function, name) + 1)?;
+            return Ok(inputs);
+        }
+        let mut found = vec![];
+        let mut others: BTreeSet<String> = BTreeSet::new();
+        for (f, g) in self.plan.functions.ids().zip(&self.reached) {
+            for (value, written) in g.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)) {
+                if written.0.iter().any(|n| (n.function.as_str(), n.name.as_str()) == (function, name)) {
+                    found.push((f, value));
+                }
+                others.extend(written.0.iter().map(|n| if n.function == placed { n.name.clone() } else { format!("{}.{}", n.function, n.name) }));
+            }
+        }
+        if !found.is_empty() && (v.0.len() == 1 || function != placed) {
+            self.one_line(pos, &path, LineName::lines(&self.reached, function, name))?;
+            return Ok(found);
+        }
+        if self.axis_ids.contains_key(path.as_str()) {
+            return self.fail(pos, format!("{path} is an axis, and → whole or → <level>: <axis> is about a value"), &format!("a line such as chip: {path} divides an axis in all values, and {path} → (chip·node) says how its pieces are numbered"));
+        }
+        let last = v.0.last().map_or("", |n| n.as_str());
+        let same: Vec<&str> = others.iter().map(|o| o.as_str()).filter(|o| o.rsplit('.').next() == Some(last)).collect();
+        let help = match near(&path, others.iter().map(|o| o.as_str()).chain(self.reached[0].inputs.iter().map(|i| i.path.as_str()))) {
+            _ if !same.is_empty() => format!("did you mean {}?", same.join(" or ")),
+            Some(n) => format!("did you mean {n}?"),
+            None => format!("a line can name an input of {placed}, or what a line of the model makes: k, or attention.k in a function that is called"),
+        };
+        self.fail(pos, format!("{placed} has no value {path}"), &help)
+    }
+
+    /// A name that means different values cannot say which of them is changed.
+    fn one_line(&mut self, pos: Pos, path: &str, values: usize) -> Res<()> {
+        if values < 2 {
+            return Ok(());
+        }
+        self.fail(pos, format!("{path} is the name of {values} values, one after the other, and this does not say which"), "give the value a name of its own in the model")
+    }
+
+    /// Fills in the digits of the changes.
+    fn changes_over(&mut self) {
+        for (k, d) in std::mem::take(&mut self.changed).into_iter().enumerate() {
+            let Some(d) = d else { continue };
+            let digits = self.digits_of(&d.range);
+            if let Some(l) = self.plan.layers.as_ref().filter(|l| l.digits.iter().any(|x| digits.contains(x))) {
+                let message = format!("{} is divided over the same devices as the layers of {}", self.plan.axes[d.axis].name, self.plan.axes[l.axis].name);
+                let _: Res<()> = self.fail(d.pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value");
+            }
+            self.plan.changes[k].to = Some((d.axis, digits));
+        }
     }
 
     // ---------------- digits ----------------

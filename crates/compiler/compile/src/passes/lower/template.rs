@@ -122,10 +122,10 @@ impl<'a> Draft<'a> {
                 self.pad(*from, *makes)?;
                 *makes
             }
-            Step::Gather { from, makes, how } => {
+            Step::Gather { from, makes, how, .. } => {
                 self.from.insert(*makes, self.from[from]);
                 let y = &self.body.values[*makes];
-                let trimmed = |k: usize| format!("{}_t{k}", y.suffix.as_ref().map_or("", |s| s.as_str()));
+                let trimmed = |k: usize| y.suffix.as_ref().map_or(format!("t{k}"), |s| format!("{s}_t{k}"));
                 self.gather(*makes, self.body.values[*from].shape.clone(), how, named_as(y, None), &trimmed)?;
                 *makes
             }

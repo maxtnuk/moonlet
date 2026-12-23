@@ -255,7 +255,7 @@ softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' ca
   |        ^
 ```
 
-컴파일러는 더 나은 배치를 찾지 않는다. 너무 많으면 다른 축을 나눈다.
+컴파일러는 더 나은 배치를 찾지 않는다. 너무 많으면 다른 축을 나누거나 [그 값을 다시 나눈다](../../crates/compiler/compile/README.md#dividing-a-value-again).
 
 ## 모든 명령
 

@@ -439,9 +439,10 @@ fn two_axes(name: &str, topology: &str, lines: &str) {
 }
 
 /// `tok` is divided, but two steps need all of it. What they read has no padding, and neither has the result.
-#[test]
-fn gathered_at_every_size() {
-    let dirs = [("divided", FOUR, "  chip: tok\n"), ("alone", ONE, "")].map(|(name, topology, lines)| parts(&format!("gather-{name}"), TWO, topology, lines));
+#[test_case("rule", "  chip: tok\n"; "by the rule")]
+#[test_case("line", "  x → chip: tok\n"; "divided again by a line")]
+fn gathered_at_every_size(title: &str, lines: &str) {
+    let dirs = [("divided", FOUR, lines), ("alone", ONE, "")].map(|(name, topology, lines)| parts(&format!("gather-{title}-{name}"), TWO, topology, lines));
     let text = std::fs::read_to_string(dirs[0].join("f.system.moonlet")).unwrap();
     assert_eq!(text.matches(": trim ").count(), 3, "{text}");
     dirs.iter().for_each(|d| build(d));

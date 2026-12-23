@@ -32,6 +32,7 @@ impl<'a> Divider<'a> {
             return self.fail(w.site, format!("{}: the number of layers of {axis} is not known, in '{s}'", w.function.name), "");
         };
         let first = self.read(w, first)?;
+        self.no_pieces(w, first, "the layers read")?;
         let mut given = vec![w.body.values[first].shape.clone()];
         let mut others = vec![];
         for a in args {
@@ -59,6 +60,7 @@ impl<'a> Divider<'a> {
         let known = w.known.get(name).copied().flatten().ok_or(Reported)?;
         let mut shape = w.body.values[known].shape.clone();
         if shape.axis(layer).is_none() {
+            self.no_pieces(w, known, "the layers read")?;
             return Ok((Argument::Shared(self.read(w, name)?), shape));
         }
         if known.index() >= w.function.inputs.len() {

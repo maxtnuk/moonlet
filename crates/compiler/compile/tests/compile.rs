@@ -682,6 +682,7 @@ fn an_element_type_from_outside(model: &str, want: &[&str]) {
 #[test_case("f(x : {t:4, h:8} bf16, w : {h, k:8} grouped(k)):\n  return x *[h] w\n", "  chip: k\n", "4 neighbouring cells of grouped share a scale, but 4 pieces of k in w have 2 each"; "a weight")]
 #[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=grouped(k))\n", "  chip: k\n", "4 pieces of k in f have 2 each"; "a value that is converted")]
 #[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "f: all cells of one_scale share a scale, but every device has only a piece of the value"; "a scale for all cells")]
+#[test_case("f(w : {h:8, k:8}):\n  a = silu(w)\n  return convert(a, to=one_scale)\n", "  a → chip: k\n", "f: all cells of one_scale share a scale, but every device has only a piece of the value"; "a scale for all cells, of which only a piece is read")]
 fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
     let e = refused(scaled(model, lines));
     assert!(e.contains(want), "{e}");

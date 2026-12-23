@@ -31,6 +31,7 @@
 //! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::verify::transfer`],
 //!   the function that the verifier uses. No instruction is known here by what it computes.
 //! - Which operands need padding first (`padding`), and which have to be gathered (`gather`).
+//! - What happens where a line of the placement changes a value (`change`).
 //! - What is true of every layer of a repeat (`layers`).
 //! - How the returned value becomes whole, and its name (`result`).
 //! - The reason that is told if something is not possible (`refuse`).
@@ -41,6 +42,7 @@
 //! - Which devices have a value of a layer: `locate`.
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
+mod change;
 mod compute;
 mod gather;
 mod layers;
@@ -59,22 +61,24 @@ use crate::table::{AxisId, FunctionId, Table, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
-use result::result_names;
-use std::collections::{HashMap, HashSet};
+pub(crate) use result::result_names;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// See [`Divided`].
 pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
     crate::check_sizes(&cx.placement, &ir)?;
-    let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
+    let (mut plan, mut warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
     computed_axes(&mut plan, &ir)?;
     limits(&plan, cx)?;
     let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
-    let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![] };
+    let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![], done: BTreeSet::new() };
     d.function(TOP, None);
     if !d.problems.is_empty() {
         d.problems.truncate(MAX_PROBLEMS);
         return Err(d.problems);
     }
+    warnings.extend(d.useless());
+    warnings.sort_by_key(|p| p.pos.byte());
     // functions are looked at where they are called, which can be another order than that of the plan
     d.bodies.sort_by_key(|(f, _)| *f);
     let mut bodies = Table::new();
@@ -129,6 +133,8 @@ struct Divider<'a> {
     /// In the order in which they are done.
     bodies: Vec<(FunctionId, Body)>,
     problems: Vec<Mistake>,
+    /// The changes of the plan that change something.
+    done: BTreeSet<usize>,
 }
 
 /// A function while its steps are looked at.
@@ -150,12 +156,16 @@ struct Work<'a> {
     copies: Vec<(ValueId, ValueId)>,
     /// Values that were gathered already, and what came of them.
     wholes: Vec<(ValueId, ValueId)>,
+    /// What the placement changes of values of the flat program, see [`Plan::changes`].
+    changes: BTreeMap<String, usize>,
+    /// Values that a device has more of than those who read them are to use, and what these see.
+    pieces: HashMap<ValueId, Shape>,
 }
 
 impl<'a> Work<'a> {
     fn new(function: &'a FlatFunction, renamed: HashMap<&'a str, Name>) -> Work<'a> {
         let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::FIRST, gathered: Gathering::default(), sends: vec![] };
-        Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![], wholes: vec![] }
+        Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![], wholes: vec![], changes: BTreeMap::new(), pieces: HashMap::new() }
     }
 
     /// The name in the IR of a value of the flat program.
@@ -184,6 +194,7 @@ impl<'a> Divider<'a> {
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
         let repeated = given.is_some();
         let mut w = Work::new(f, if repeated { HashMap::new() } else { result_names(f) });
+        w.changes = info.changes.clone();
         let inputs = given.unwrap_or_else(|| info.values.iter().map(|v| self.plan.input(v)).collect());
         for (i, shape) in f.inputs.iter().zip(inputs) {
             let _ = self.add(&mut w, &i.value.name, shape);
@@ -191,13 +202,19 @@ impl<'a> Divider<'a> {
         if !repeated {
             let _ = self.whole_groups(&w, 0);
         }
+        // without a step nothing reads them but the end, where they are gathered
+        for i in f.inputs.iter().filter(|_| !f.steps.is_empty()) {
+            let _ = self.change(&mut w, &i.value.name);
+        }
+        w.body.origins.resize(w.body.steps.len(), 0);
         for (k, s) in f.steps.iter().enumerate() {
             if self.problems.len() >= MAX_PROBLEMS {
                 return None;
             }
             w.site = &s.site;
             let made = w.body.values.ids().count();
-            let done = self.step(&mut w, s, repeated).and_then(|()| self.whole_groups(&w, made));
+            let done = self.step(&mut w, s, repeated).and_then(|()| s.outputs.iter().try_for_each(|o| self.change(&mut w, &o.name)));
+            let done = done.and_then(|()| self.whole_groups(&w, made));
             if done.is_err() {
                 w.known.extend(s.outputs.iter().map(|o| (o.name.as_str(), None)));
             }

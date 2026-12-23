@@ -47,7 +47,7 @@ fn messages() {
             assert!(now == want, "{} should be\n{want}", path.display());
         }
     }
-    assert!(n >= 44, "{n} cases");
+    assert!(n >= 54, "{n} cases");
 }
 
 #[test]

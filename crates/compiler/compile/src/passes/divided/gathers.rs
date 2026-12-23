@@ -2,10 +2,12 @@
 
 use super::{Divided, Extent, Shape, Step, TOP};
 use crate::placement::plan::Plan;
-use crate::table::{AxisId, LevelId};
+use crate::passes::divide::result_names;
+use crate::table::{AxisId, FunctionId, Id, LevelId, ValueId};
 use moonlet::Name;
-use moonlet_logical::flat::Site;
+use moonlet_logical::flat::{LineName, Site};
 use moonlet_logical::Problem;
+use std::collections::HashMap;
 use std::fmt::{self, Display, Formatter};
 
 /// A value that every device gets all of along some axes, because the next step cannot read its pieces.
@@ -34,6 +36,8 @@ pub struct Gathered {
     pub at_most: bool,
     /// What a device is called.
     pub device: Name,
+    /// The line of the placement that does the same: `k → whole`. `None` if no line can say it.
+    pub line: Option<String>,
 }
 
 impl Divided {
@@ -43,8 +47,8 @@ impl Divided {
         self.bodies.ids().flat_map(of).collect()
     }
 
-    fn gathered(&self, f: crate::table::FunctionId, k: usize, s: &Step) -> Option<Gathered> {
-        let Step::Gather { from, makes, how } = s else { return None };
+    fn gathered(&self, f: FunctionId, k: usize, s: &Step) -> Option<Gathered> {
+        let Step::Gather { from, makes, how, asked: None } = s else { return None };
         let (b, plan) = (&self.bodies[f], &self.plan);
         let (had, has) = (&b.values[*from].shape, &b.values[*makes].shape);
         let step = self.origin(f, k);
@@ -60,7 +64,27 @@ impl Divided {
             held: plan.bytes(has),
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
+            line: self.written(f, *from).filter(|_| has.divided().next().is_none()).map(|v| format!("{v} → whole")),
         })
+    }
+
+    /// What a placement calls a value, if that is possible.
+    fn written(&self, f: FunctionId, v: ValueId) -> Option<String> {
+        let (value, g, placed) = (&self.bodies[f].values[v], self.function(f), &self.plan.functions[TOP].name);
+        if value.suffix.is_some() {
+            return None;
+        }
+        let functions: Vec<_> = self.model.functions.iter().collect();
+        let lines = |function: &str, name: &str| LineName::lines(&functions, function, name);
+        if let Some(i) = g.inputs.get(v.index()) {
+            return (f == TOP && lines(placed, &i.path) == 0).then(|| i.path.clone());
+        }
+        // the result has another name in the IR
+        let renamed = if f == TOP { result_names(g) } else { HashMap::new() };
+        let named = |n: &str| renamed.get(n).map_or(n == value.name.as_str(), |r| *r == value.name);
+        let (_, all) = g.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)).find(|(o, _)| named(&o.name))?;
+        let LineName { function, name, .. } = all.0.last().filter(|n| lines(&n.function, &n.name) == 1)?;
+        Some(if function == placed { name.clone() } else { format!("{function}.{name}") })
     }
 }
 
@@ -81,7 +105,8 @@ fn received(plan: &Plan, had: &Shape, has: &Shape) -> u64 {
 impl Gathered {
     /// `file` is the name of the logical file to show, and `text` what was read. See [`Problem::show`].
     pub fn show(&self, file: &str, text: &str) -> String {
-        Problem { calls: self.site.calls.to_vec(), ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)
+        let help = self.line.iter().map(|l| format!("to write it in the placement: {l}")).collect();
+        Problem { calls: self.site.calls.to_vec(), help, ..Problem::error(self.site.pos, format!("note: {self}")) }.show(file, text)
     }
 }
 
@@ -124,8 +149,27 @@ mod tests {
         let want = "m:2:7: note: f: 'a = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip, node. Each chip receives 112 bytes and holds 128
   | a = softmax(x, over=t)
   |     ^
+  help: to write it in the placement: x → whole
 ";
         assert_eq!(g.show("m", WHOLE), want);
+    }
+
+    /// Only if the line would do the same, and the model has a name for the value.
+    #[test_case("  chip: t", "a = softmax(x, over=t)\n  return a", &["x → whole"]; "an input")]
+    #[test_case("  chip: t", "y = silu(x)\n  return softmax(y, over=t)", &["y → whole"]; "a line")]
+    #[test_case("  chip: t", "return softmax(silu(x), over=t)", &[""]; "a part of a line")]
+    #[test_case("  chip: t", "return g(x)", &["g.k → whole"]; "in a function that is called")]
+    #[test_case("  chip: t", "z = g(x)\n  y = softmax(z, over=t)\n  return z + y", &["g.k → whole"]; "it is gathered once")]
+    #[test_case("  chip: t", "y = g(x)\n  return y", &["g.k → whole"]; "the result")]
+    #[test_case("  chip: t\n  node: h", "a = softmax(x, over=t)\n  return a", &[""]; "another axis stays divided")]
+    #[test_case("  chip: t\n  x → chip: h", "a = softmax(x, over=t)\n  return a", &[]; "a line says it")]
+    #[test_case("  chip: t", "y = silu(x)\n  y = softmax(y, over=t)\n  return y", &[""]; "a name of two values")]
+    #[test_case("  chip: t", "y = softmax(x, over=t)\n  x = y + y\n  return x", &[""]; "the name of an input and of another value")]
+    #[test_case("  node,chip: t\n  y → chip: h", "y = silu(x)\n  return softmax(y, over=t)", &[""]; "it was changed already")]
+    fn what_to_write(lines: &str, body: &str, want: &[&str]) {
+        let model = format!("dim t:8, h:4\ng(x : {{t, h}}):\n  k = silu(x)\n  return softmax(k, over=t)\n\nf(x : {{t, h}}):\n  {body}\n");
+        let said: Vec<String> = all(2, lines, &model).into_iter().map(|g| g.line.unwrap_or_default()).collect();
+        assert_eq!(said, want);
     }
 
     fn names(all: &[Name]) -> Vec<&str> {

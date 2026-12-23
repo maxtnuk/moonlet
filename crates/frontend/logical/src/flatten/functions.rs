@@ -1,7 +1,7 @@
 //! Writing out functions, and their results.
 
 use super::{calls, leaves, map, same_axes, usual, Body, Checker, Claim, Part, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Weight, Wish, Work};
-use crate::flat::{FlatFunction, FlatInput, Site, Step, Value};
+use crate::flat::{FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::problem::{shape, some, Problem};
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -72,7 +72,7 @@ impl<'a> Checker<'a> {
             let v = map(&v, x.name.as_str(), &mut |path, t| {
                 let id = b.values.len();
                 let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
-                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true });
+                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true, written: vec![] });
                 // what goes from layer to layer is an input only in the first layer
                 if !repeated || id > 0 {
                     b.input_of.insert(id, b.inputs.len());
@@ -145,7 +145,7 @@ impl<'a> Checker<'a> {
         let pick = |ids: &[usize]| -> Vec<String> { ids.iter().map(|i| names[*i].clone()).collect() };
         let steps = b.steps.iter().map(|d| {
             let (outputs, reads) = (pick(&d.outputs), pick(&d.reads));
-            Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone() }
+            Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone(), written: d.outputs.iter().map(|i| Written(b.values[*i].written.clone())).collect() }
         });
         let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect(), site };
         self.flat.functions.push(f);
@@ -218,6 +218,7 @@ impl<'a> Checker<'a> {
                         // a value made in this line, not one that only gets a second name
                         if let Val::Tensor(t) = &v {
                             let s = &mut b.values[t.id];
+                            s.written.push(LineName { function: g.name.to_string(), name: n.to_string(), pos: n.pos });
                             if t.id >= before && s.wish.claim != Claim::Input {
                                 (s.wish, s.pos, s.named) = (Wish { name: format!("{}{n}", sc.prefix), claim }, n.pos, true);
                             }

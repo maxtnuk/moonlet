@@ -255,7 +255,7 @@ softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' ca
   |        ^
 ```
 
-The compiler looks for no better placement. If this is too much, divide another axis.
+The compiler looks for no better placement. If this is too much, divide another axis, or [divide the value again](../crates/compiler/compile/README.md#dividing-a-value-again).
 
 ## All commands
 

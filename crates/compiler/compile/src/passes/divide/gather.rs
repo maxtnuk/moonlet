@@ -48,11 +48,11 @@ pub(super) fn least(plan: &Plan, operands: &[Shape], fits: impl Fn(&[Shape]) -> 
     sets.into_iter().map(axes).find(|a| fits(&after(a)))
 }
 
-/// How a device gets all of these axes, of which it has a piece.
-pub(super) fn gathering(plan: &Plan, links: &Links, shape: &Shape, axes: &[AxisId]) -> Result<Gathering, LinkError> {
-    let of = || shape.axes.iter().filter(|x| axes.contains(&x.axis));
-    let pieces: Vec<(AxisId, Vec<DigitId>)> = of().filter(|x| !x.digits.is_empty()).map(|x| (x.axis, x.digits.clone())).collect();
-    let mut trimmed: Vec<AxisId> = of().filter(|x| x.padded.is_some()).map(|x| x.axis).collect();
+/// How a device that has `had` gets all of some axes, or a larger piece: of the digits that divide an axis, the first ones stay.
+pub(super) fn gathering(plan: &Plan, links: &Links, had: &Shape, to: &Shape) -> Result<Gathering, LinkError> {
+    let of = || had.axes.iter().zip(&to.axes);
+    let pieces: Vec<(AxisId, Vec<DigitId>)> = of().filter(|(x, y)| x.digits.len() > y.digits.len()).map(|(x, y)| (x.axis, x.digits[y.digits.len()..].to_vec())).collect();
+    let mut trimmed: Vec<AxisId> = of().filter(|(x, y)| x.padded.is_some() && y.padded.is_none()).map(|(x, _)| x.axis).collect();
     // each is removed by itself, and any order gives the same values
     trimmed.sort_by(|a, b| plan.axes[*a].name.as_str().cmp(plan.axes[*b].name.as_str()));
     Ok(Gathering { levels: links.gathering(plan, &pieces)?, trimmed })
@@ -67,9 +67,8 @@ impl Shape {
 }
 
 impl Work<'_> {
-    /// The value with all of these axes. It is gathered once, however many steps read it.
-    pub(super) fn gathered(&mut self, v: ValueId, axes: &[AxisId], how: Gathering) -> ValueId {
-        let shape = self.body.values[v].shape.whole(axes);
+    /// The value with more of some axes. It is gathered once, however many steps read it. `asked`: the change of the plan that says so.
+    pub(super) fn gathered(&mut self, v: ValueId, shape: Shape, how: Gathering, asked: Option<usize>) -> ValueId {
         let copies: Vec<ValueId> = self.wholes.iter().filter(|(x, _)| *x == v).map(|(_, y)| *y).collect();
         if let Some(y) = copies.iter().find(|y| self.body.values[**y].shape == shape) {
             return *y;
@@ -78,7 +77,7 @@ impl Work<'_> {
         let suffix = Name::new(&format!("whole{}", self.wholes.iter().filter(|(x, _)| self.body.values[*x].name == name).count() + 1));
         let makes = self.body.values.add(Value { name, suffix, shape, place: Place::default() });
         self.wholes.push((v, makes));
-        self.body.steps.push(Step::Gather { from: v, makes, how });
+        self.body.steps.push(Step::Gather { from: v, makes, how, asked });
         makes
     }
 }
@@ -133,12 +132,12 @@ mod tests {
         let links = Links::of(&cx.topology, &p).unwrap();
         let x = shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[0, 1], Some(8))]);
         let h = x.axes[1].axis;
-        let how = gathering(&p, &links, &x, &[h]).unwrap();
+        let how = gathering(&p, &links, &x, &x.whole(&[h])).unwrap();
         let levels: Vec<&str> = how.levels.iter().map(|(l, _)| p.levels[*l].name.as_str()).collect();
         assert_eq!((levels, how.trimmed), (vec!["chip", "node"], vec![h]));
         assert_eq!(x.whole(&[h]), shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[], None)]));
         // another axis stays as it is
-        assert_eq!(gathering(&p, &links, &x, &[x.axes[0].axis]).unwrap(), Gathering::default());
+        assert_eq!(gathering(&p, &links, &x, &x.whole(&[x.axes[0].axis])).unwrap(), Gathering::default());
     }
 
     /// And a value and its copies never have the same name, with padding or without.
@@ -149,10 +148,11 @@ mod tests {
         let mut w = Work::new(&model.functions[0], Default::default());
         let x = shape(vec![extent(&p, "t", &[0], None), extent(&p, "h", &[1], None)]);
         let (t, h) = (x.axes[0].axis, x.axes[1].axis);
-        let v = w.body.values.add(Value { name: Name::new("x").unwrap(), suffix: None, shape: x, place: Place::default() });
-        let one = w.gathered(v, &[h], Gathering::default());
-        assert_eq!(w.gathered(v, &[h], Gathering::default()), one);
-        let other = w.gathered(v, &[t], Gathering::default());
+        let v = w.body.values.add(Value { name: Name::new("x").unwrap(), suffix: None, shape: x.clone(), place: Place::default() });
+        let mut whole = |a| w.gathered(v, x.whole(&[a]), Gathering::default(), None);
+        let one = whole(h);
+        assert_eq!(whole(h), one);
+        let other = whole(t);
         assert_eq!(w.body.steps.len(), 2);
         let padded = [v, one].map(|v| {
             let mut to = w.body.values[v].shape.clone();

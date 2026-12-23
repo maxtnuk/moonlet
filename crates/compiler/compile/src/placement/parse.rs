@@ -1,16 +1,18 @@
 //! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
-use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Use, Uses, What};
+use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, Use, Uses, ValueRef, What};
 use moonlet::Name;
-use moonlet_logical::reading::{blank, letters, need, not, read, separated, yes, Fail, In, Res, Why};
+use moonlet_logical::reading::{blank, letters, need, not, read, separated, space, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
-use winnow::combinator::{alt, cut_err, opt, peek};
+use winnow::combinator::{alt, cut_err, opt, peek, repeat};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::stream::Location;
 use winnow::token::literal;
 
+/// What a value becomes that nothing divides.
+const WHOLE: &str = "whole";
 const LOGICAL: &str = ".logical.moonlet";
 const TOPOLOGY: &str = ".topo.moonlet";
 
@@ -63,7 +65,11 @@ fn head(i: &mut In) -> Res<(Ident, Ident)> {
 }
 
 fn line(i: &mut In) -> Res<LineKind> {
-    let order = peek(opt((letters, literal("→")))).parse_next(i)?.is_some();
+    let order = peek(opt((letters, literal("→"), space, literal("(")))).parse_next(i)?.is_some();
+    let change = peek(opt((repeat::<_, _, (), _, _>(1.., (alt((letters.void(), literal(",").void(), literal(".").void())), space)), literal("→")))).parse_next(i)?.is_some();
+    if change && !order {
+        return self::change(i);
+    }
     if order {
         let axis = name("an axis").parse_next(i)?;
         need("→").parse_next(i)?;
@@ -75,6 +81,31 @@ fn line(i: &mut In) -> Res<LineKind> {
     let levels = separated(i, ",", level)?;
     need(":").parse_next(i)?;
     Ok(LineKind::Divide { levels, what: what(i)? })
+}
+
+/// `k, attention.v → whole`
+fn change(i: &mut In) -> Res<LineKind> {
+    let values = separated(i, ",", |i| Ok(ValueRef(separated(i, ".", |i| name("a value").parse_next(i))?)))?;
+    need("→").parse_next(i)?;
+    let at = i.current_token_start();
+    if yes(i, "(")? {
+        return not(at, "an order of levels is for one axis, and this names values", "write → whole, or the levels and an axis: → chip: hidden");
+    }
+    let first = cut_err(letters).context(Why::Want("whole, or a level and an axis, or an order of levels in parentheses")).parse_next(i)?;
+    if first == WHOLE && peek(opt(alt((literal(":"), literal(","))))).parse_next(i)?.is_none() {
+        return Ok(LineKind::Change { values, to: Target::Whole });
+    }
+    let mut levels = vec![LevelRef { name: Name::new(first).expect("both have the same letters"), pos: Pos::at(at) }];
+    if peek(opt(literal("·"))).parse_next(i)?.is_some() {
+        return not(at, "an order of levels stands in parentheses", "as in ffn → (chip·node)");
+    }
+    while yes(i, ",")? {
+        levels.push(level(i)?);
+    }
+    if !yes(i, ":")? {
+        return not(at, format!("after → comes {WHOLE}, or a level and an axis"), "as in k → whole, or k → chip: hidden");
+    }
+    Ok(LineKind::Change { values, to: Target::Over { levels, axis: name("an axis").parse_next(i)? } })
 }
 
 fn what(i: &mut In) -> Res<What> {

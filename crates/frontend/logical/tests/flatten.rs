@@ -195,6 +195,23 @@ fn sites() {
     }
 }
 
+/// What lines call a value, also if another line gives it a second name. Parts of a line have none.
+#[test]
+fn names_of_lines() {
+    let text = "g(x):\n  k = silu(x)\n  v = x * x\n  return k * v\n\nh(x):\n  y = g(x)\n  return y\n\nf(x : {t:2}):\n  a = h(x)\n  b = a\n  c = x\n  return silu(b) + c\n";
+    let f = flat(text, false);
+    let all: Vec<String> = f.functions[0].steps.iter().map(|s| {
+        let names: Vec<String> = s.written[0].0.iter().map(|n| format!("{}.{}", n.function, n.name)).collect();
+        format!("{}: {}", s.outputs[0].name, names.join(" "))
+    }).collect();
+    assert_eq!(all, ["h_g_k: g.k", "h_g_v: g.v", "a: h.y f.a f.b", "silu: ", "f: "]);
+    // two calls are one line, and two lines with one name are not
+    let text = "g(x):\n  k = silu(x)\n  k = k * x\n  v = k + x\n  return v\n\nf(x : {t:2}):\n  return g(g(x))\n";
+    let f = flat(text, false);
+    let functions: Vec<&flat::FlatFunction> = f.functions.iter().collect();
+    assert_eq!([("g", "v"), ("g", "k"), ("f", "k")].map(|(f, n)| flat::LineName::lines(&functions, f, n)), [1, 2, 0]);
+}
+
 /// In a call, an axis of the function can be another axis outside, also in the types of its inputs.
 #[test]
 fn axes_under_another_name() {
