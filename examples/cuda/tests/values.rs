@@ -56,6 +56,11 @@ fn both(device: &Cuda, name: &str, types: &[&str], lines: &str) -> Result<(Tenso
 }
 
 fn on(device: &dyn Device, name: &str, types: &[&str], lines: &str) -> Result<Tensor, Reason> {
+    with(device, name, types, lines, &[])
+}
+
+/// Like `on`, with values of one's own for some inputs.
+fn with(device: &dyn Device, name: &str, types: &[&str], lines: &str, own: &[(&str, Tensor)]) -> Result<Tensor, Reason> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name.replace(' ', "-"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
@@ -64,6 +69,7 @@ fn on(device: &dyn Device, name: &str, types: &[&str], lines: &str) -> Result<Te
         // numbers that every one of the types has
         let x = random(&shape(ty), k as u64);
         let x = Tensor::new(x.shape().to_vec(), x.data().iter().map(|v| (v * 64.0).round() / 32.0).collect());
+        let x = own.iter().find(|(o, _)| o == n).map_or(x, |(_, x)| x.clone());
         npy::write(&dir.join(format!("{n}.npy")), &x, &Format::f64())?;
     }
     Ok(prepare(&p, 0, device, &dir)?.run(&mut Nobody)?.ok_or("no result")?)
@@ -145,6 +151,52 @@ fn an_instruction_from_outside(tok: &str, heads: &str, d: &str) {
     let types = [&*all, &row, &row];
     let own = on(&device, &format!("turn {tok} {d}"), &types, &one).unwrap();
     same(&own, &on(&moonlet_cpu::kernels(), &format!("turn parts {tok} {d}"), &types, &four).unwrap(), 24);
+}
+
+/// `softmax(q·k + mask)·v` in one kernel, next to the lines that it stands for. Scores that are not there cannot be compared, only the result.
+#[test_case(130, 130; "more than one block")]
+#[test_case(5, 5; "less than a block")]
+#[test_case(64, 200; "more to see than there are rows")]
+#[test_case(200, 64; "more rows than there is to see")]
+fn attention_in_one_kernel(tok: usize, past: usize) {
+    let Some(device) = device() else { return };
+    for (dtype, digits) in [("bf16", 8), ("f16", 11)] {
+        let rows = |n: &str, size: usize| format!("{{{n}:{size}, heads:3, d:64}} {dtype}");
+        let (q, k, scores) = (rows("tok", tok), rows("past", past), format!("{{tok:{tok}, heads:3, past:{past}}} f32"));
+        let op = "op causal_attention q{*, tok, d}, k{*, past, d}, v{*, past, d} → {*, tok, d} whole tok, whole past, whole d\n\n";
+        let one = format!("{op}  chip:e1: causal_attention a[tok, heads, d], b[past, heads, d], c[past, heads, d] tok=tok d=d past=past → y : {q} ^  after(chip:la)\n");
+        let own = on(&device, &format!("attention {dtype} {tok}"), &[&q, &k, &k], &one).unwrap();
+        // in f32, without rounding between the lines
+        let wide = |t: &str| t.replace(dtype, "f32");
+        let parts = [
+            format!("matmul a[tok, heads, d], b[past, heads, d] contract=d → s : {scores}"),
+            format!("add s[tok, heads, past], d[tok, past] → t : {scores}"),
+            format!("softmax t[tok, heads, past] over=past → p : {scores}"),
+            format!("matmul p[tok, heads, past], c[past, heads, d] contract=past → y : {}", wide(&q)),
+        ];
+        let lines: String = parts.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} ^  after(chip:la)\n")).collect();
+        let mask = (0..tok * past).map(|i| if i % past > i / past { -1e9 } else { 0.0 }).collect();
+        let mask = Tensor::new(vec![tok, past], mask);
+        let types = [wide(&q), wide(&k), wide(&k), format!("{{tok:{tok}, past:{past}}} f32")];
+        let cpu = with(&moonlet_cpu::kernels(), &format!("attention parts {dtype} {tok}"), &types.each_ref().map(|t| &**t), &lines, &[("d", mask)]).unwrap();
+        // the weights are rounded before they are multiplied
+        let error = own.data().iter().zip(cpu.data()).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+        let largest = cpu.data().iter().fold(0f64, |m, b| m.max(b.abs()));
+        assert!(error <= largest * 2f64.powi(2 - digits), "{dtype}: {error} of {largest}");
+        assert_eq!(device.allocated(), 0, "memory is left");
+    }
+}
+
+/// A line of 32 cells: there is a kernel only for 64, and that is found before the run.
+#[test]
+fn a_size_that_was_a_constant() {
+    let Some(device) = device() else { return };
+    let ty = "{tok:4, heads:3, d:32} bf16";
+    let op = "op causal_attention q{*, tok, d}, k{*, past, d}, v{*, past, d} → {*, tok, d} whole tok, whole past, whole d\n\n";
+    let past = ty.replace("tok", "past");
+    let line = format!("{op}  chip:e1: causal_attention a[tok, heads, d], b[past, heads, d], c[past, heads, d] tok=tok d=d past=past → y : {ty} ^  after(chip:la)\n");
+    let e = on(&device, "constant", &[ty, &past, &past], &line).unwrap_err().to_string();
+    assert!(e.contains("takes values of these sizes: see `multiple` and `needs` in kernels.json"), "{e}");
 }
 
 /// Over all numbers of devices and with padding, so with pieces, and with parts of values whose cells are not next to each other.
