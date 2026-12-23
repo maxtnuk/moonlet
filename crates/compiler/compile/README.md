@@ -136,6 +136,8 @@ loops: divided IR → divided IR
 lower: divided IR → system IR
 ```
 
+`divide` says what every device has of each value. `locate` says which devices have it if the layers are divided, and what they send. `loops` says which layers become a loop. `lower` writes the instructions. The comment at the top of each [pass](src/passes) has an example of the program before and after it.
+
 `--print-after <pass>` or `--print-after all` shows the program on the way, on standard error. `--stop-after <pass>` gives it as the result. `--times` says how long each pass takes. `--threads <n>` never changes the result, not a byte.
 
 ## Placements
@@ -253,6 +255,6 @@ let Ir::System(system) = done.ir else { unreachable!() };
 assert!(system.to_string().contains("all_gather"));
 ```
 
-There are three kinds of IR: `Flat` (the model), `Divided` (what every device has) and `moonlet::System` (the file). A pass goes from one kind to the same or another one. You can add your own, before or after one with a given name; if the kinds do not fit, this is an error. After every pass the result is checked, so a mistake in a pass is found where it happens. [`examples/drop-unread`](../../../examples/drop-unread) is a crate with such a pass.
+There are three kinds of IR: `Flat` (the model), `Divided` (what every device has) and `moonlet::System` (the file). A pass goes from one kind to the same or another one. You can add your own, before or after one with a given name; if the kinds do not fit, this is an error. A pass is a type with the trait `Pass`, or only a function: `pass::from_fn("name", function)`. After every pass the result is checked, so a mistake in a pass is found where it happens. [`examples/drop-unread`](../../../examples/drop-unread) is a crate with such a pass.
 
 `bind` gives only the `Plan`, how a placement divides the inputs. Nothing is global, inputs are never changed, and all types can go to other threads.

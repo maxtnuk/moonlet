@@ -1,8 +1,45 @@
-//! The pass `divide`: from what every device has of the inputs to what it has of every value.
+//! The pass `divide`, logical IR → divided IR: from what every device has of the inputs to what it has of every value.
 //!
-//! The placement says how the inputs are divided. From there on only the instructions are asked, through
-//! [`moonlet::verify::transfer`], the function that the verifier uses. No instruction is known here by what it computes, only
-//! which one stands for a symbol of the logical file.
+//! # Example
+//!
+//! `chip: ffn` divides the weights of the program `mlp` (see [`crate::passes`]). Before:
+//!
+//! ```text
+//! # mlp after flatten
+//!   h = x ·[hidden] up
+//!   mlp = h ·[ffn] down
+//! ```
+//!
+//! After:
+//!
+//! ```text
+//! # mlp after divide
+//!   up : {hidden:6, ffn:16/chip} f32
+//!       input: the placement divides ffn over chip
+//! …
+//!   h : {tok:8, ffn:16/chip} f32
+//!       matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden
+//!       ffn stays divided over chip, as in up
+//!   mlp : {tok:8, hidden:6} f32 ^
+//!       matmul h[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn
+//!       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+//! ```
+//!
+//! # What is decided here
+//!
+//! - Which instruction a computation of the model is (`step`).
+//! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::verify::transfer`],
+//!   the function that the verifier uses. No instruction is known here by what it computes.
+//! - Which operands need padding first, and whether the added cells are known to be 0 (`padding`).
+//! - What is true of every layer of a repeat (`layers`).
+//! - How the returned value becomes whole, and its name (`result`).
+//! - The reason that is told if something is not possible (`refuse`).
+//!
+//! # What is not decided here
+//!
+//! - How the inputs are divided: the placement says it, and [`crate::bind`] reads that.
+//! - Which devices have a value of a layer: `locate`.
+//! - The instructions for communication and padding, and the names in the file: `lower`.
 
 mod compute;
 mod layers;

@@ -1,4 +1,44 @@
-//! The pass `lower`: writes the instructions.
+//! The pass `lower`, divided IR → system IR: from what every device has of each value to the instructions that make it.
+//!
+//! # Example
+//!
+//! In the program `mlp` (see [`crate::passes`]) every chip has a part of a sum. Before:
+//!
+//! ```text
+//! # mlp after divide
+//!   mlp : {tok:8, hidden:6} f32 ^
+//!       matmul h[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn
+//!       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
+//! ```
+//!
+//! After:
+//!
+//! ```text
+//! # mlp after lower
+//!   chip:m2: matmul h[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:6} f32 +chip  after(chip:m1, chip:ld3)
+//!   nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:6} f32 ^  after(chip:m2)
+//! ```
+//!
+//! And the two loops of the program `stack`, with what is sent between them:
+//!
+//! ```text
+//! # stack after lower
+//!   node:lp1: loop l:2 carry x@l=x → block@1 : {tok:8} f32 ^ @node:0  after(node:ld1)
+//! …
+//!   ib:sd1@1: send block@1 group=node from=0 to=1 → block@1.to1 : {tok:8} f32 ^ @node:1  after(node:lp1)
+//!   node:lp2: loop l:2..2 carry x@l=block@1.to1 → stack : {tok:8} f32 ^ @node:1  after(ib:sd1@1)
+//! ```
+//!
+//! # What is decided here
+//!
+//! - The names of instructions and values, and which instruction waits for which.
+//! - The link of each communication: the one that the topology has for its level or stage.
+//!
+//! # What is not decided here
+//!
+//! - What is added up, gathered, padded and trimmed: `divide`. What is sent: `locate`. What is a loop: `loops`.
+//!
+//! # How it works
 //!
 //! Every function is translated by itself and once, into a [`template::Template`]. The layers of a repeated function are
 //! copies of its template with their own names, or one loop, which a [`Linker`] makes. Templates and copies are independent jobs; what
