@@ -415,7 +415,7 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 ## 4. What can be judged, and by what
 
-The samples in `corpus/invalid` each contain one mistake:
+The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
 
 | Class | Samples | What shows the mistake |
 |---|---:|---|
@@ -427,26 +427,26 @@ The samples in `corpus/invalid` each contain one mistake:
 The samples were chosen by hand, so the proportions mean nothing. Two points matter:
 
 - **Checking text is not a substitute for checking values.** The V samples use a different value or function of the same type: `mul` for `add`, `softmax` for `rmsnorm`, a missing `silu`, another value in a residual. The text is consistent, so no rule applies. Such mistakes show only when values are computed or when the program is compared with its source.
-- **Checking values is not a substitute for checking text.** Some broken rules do not change the result, for example padding further than needed (`l3-pad-more`) or reducing the outer level first (`l8-outer-first`).
+- **Checking values is not a substitute for checking text.** Some broken rules do not change the result, for example padding further than needed (L3) or reducing the outer level first (L8).
 
 ## 5. Why the topology is in the file
 
 The program section alone does not contain the counts of the levels: from `{hidden:4/chip}` one cannot tell whether there are 2 or 4 chips. Without the topology section:
 
-- L2, L3, L4, L6 and L7 could not be judged. `invalid/l2-count` has exactly the same program as `valid/hidden-chip`. With 2 chips it is right; with 3, hidden 4 does not divide.
+- L2, L3, L4, L6 and L7 could not be judged. The sample of L2 has exactly the same program as `valid/hidden-chip`. With 2 chips it is right; with 3, hidden 4 does not divide.
 - The size of a piece, and the amount of communication, could not be computed.
 
 The T rules of 3.1 – 3.4 do not need the counts, because states change only by the **names** of digits.
 
 ## 6. Open questions
 
-Except for 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision.
+Except for 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
-1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5). Sample: `u-caret-drop`.
-2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both. Samples: `u-gather-drop`, `u-trim-drop`, `u-dead`.
-3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3). Sample: `u-load-whole`.
+1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
+2. **Final values.** Must the returned value be whole (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
+3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3).
 4. **Multiplying or adding partial sums.** Multiplying a `+` value by a `^` value, or adding two values with the same `+`, is arithmetically right. Whether it is allowed is undecided; the verifier notes it (O3). What is arithmetically wrong, such as adding a whole value to a partial sum, is a violation of O3.
-5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. Sample: `pd3-value-trimmed`.
+5. **The value of padded cells that are thrown away.** Must cells that `trim` or a table lookup discards also be 0? The result does not show it. A sample of PD3 in `padding.rs` does this.
 6. **Decided: `order` when an all_gather covers several digits of one level.** It must give every piece the place that the type gives it (3.4, AG5).
 7. **The place of `chip⟨4⟩` and `chip⟨2⟩`.** The `split` line (1.3) is a proposal for writing it. That the first digit is the most significant, and that the product must equal the count of the level, are part of that proposal.
 8. **Decided: the meaning of `rotate_half`.** It cuts the axis into halves (a, b) and produces (−b, a). An odd size is an error (3.3, PM3).
@@ -459,21 +459,15 @@ Except for 6 and 8, which have been decided and keep their numbers, these points
 
 ## 7. Sample corpus and tools
 
-The samples are in `crates/moonlet/tests/corpus/`. Each is a system file.
+The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `valid/`, `valid.tsv` | 20 programs without mistakes; they cover all 19 core instructions. One has a note (L10) |
-| `invalid/`, `invalid.tsv` | 90 programs with one mistake each: the base, the changed instructions (`-` removed, `+` added) or `topology`, the rule broken and the class |
-| `sections/`, `sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
-| `make_invalid.py` | generates `invalid/` and `invalid.tsv` from `valid/` |
+| `corpus/valid/`, `corpus/valid.tsv` | 19 programs without mistakes; they cover all 19 core instructions |
+| `mistakes/` | 90 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
+| `corpus/sections/`, `corpus/sections.tsv` | files with several programs (1.4): 2 without mistakes, and at least one that breaks each rule of 3.7 |
 
 These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add.
-
-```bash
-# in crates/moonlet/tests/corpus
-python3 -B make_invalid.py <new folder> <new tsv>        # then compare with invalid/ and invalid.tsv
-```
 
 The tools:
 

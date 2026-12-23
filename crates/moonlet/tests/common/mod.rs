@@ -1,4 +1,4 @@
-//! The sample corpus: `corpus/valid` holds programs without mistakes, `corpus/invalid` holds copies with one mistake each.
+//! The sample corpus: `corpus/valid` holds programs without mistakes. `mistakes` changes them, one mistake each.
 #![allow(dead_code)] // each test file uses a part of this
 
 use moonlet::*;
@@ -18,16 +18,12 @@ pub fn rows(file: &str) -> Vec<HashMap<String, String>> {
     ls.map(|l| head.iter().cloned().zip(l).collect()).collect()
 }
 
-/// Reads `valid/<name>` or `invalid/<name>`. Text that can be read must print back unchanged.
-pub fn sample(name: &str) -> Result<System, ParseError> {
-    let t = text(&format!("{name}.system.moonlet"));
-    let s = System::parse(name, &t)?;
-    assert_eq!(s.to_string(), t, "{name}");
-    Ok(s)
-}
-
+/// Reads `valid/<name>`. The text must print back unchanged.
 pub fn valid(name: &str) -> System {
-    sample(&format!("valid/{name}")).unwrap_or_else(|e| panic!("{e}"))
+    let t = text(&format!("valid/{name}.system.moonlet"));
+    let s = System::parse(name, &t).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(s.to_string(), t, "{name}");
+    s
 }
 
 /// A program of these lines (`chip:ld1: load …`), in any order.

@@ -1,0 +1,42 @@
+//! What the output of a compute instruction must be, and which axes it can use.
+
+use super::*;
+use test_case::test_case;
+
+#[test_case("hidden-chip", "LD1", &[change("chip:ld1", "load x ←", "load W ←")]; "load reads an input with another name")]
+#[test_case("hidden-chip", "LD2", &[change("chip:ld1", "hidden:4/chip} f64", "hidden:4} f64 +chip")]; "load gives a partial sum")]
+#[test_case("hidden-chip", "MM1", &[change("chip:m1", "contract=hidden", "contract=tok")]; "matmul contracts an axis that one input does not have")]
+#[test_case("hidden-ffn-rack3", "MM1", &[
+    delete("chip:pd1"),
+    change("chip:m1", "x.pd[", "x["),
+    change("chip:m1", "chip:pd1", "chip:ld1"),
+]; "matmul contracts an axis that is padded on one side only")]
+#[test_case("hidden-chip", "MM2", &[change("chip:m1", "+chip", "^")]; "a partial sum is marked as whole")]
+#[test_case("hidden-chip", "MM2", &[
+    line("chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y : {tok:8, ffn:16} f64 ^  after(chip:ld1, chip:ld2)"),
+    delete("nvswitch:ar1"),
+]; "a partial sum is marked as whole and the all_reduce is missing")]
+#[test_case("ffn-chip-3", "MM2", &[change("chip:m1", "{0}/chip} f64", "{0}} f64 ^")]; "matmul loses the split of an axis")]
+#[test_case("ops-kv-g", "EW1", &[
+    change("chip:e7", "k0[tok, kv/(node·chip⟨4⟩), hd]", "k0[tok, kv, hd]"),
+]; "add reads two values that are split differently")]
+#[test_case("ops-kv-g", "EW2", &[change("chip:e2", "n : {tok:4, hidden:4}", "n : {hidden:4}")]; "mul loses an axis")]
+#[test_case("ops-kv-g", "AP1", &[change("chip:e10", "b : {tok:4,", "b : {tok:4, t:4,")]; "silu gains an axis")]
+// it would normalise within each piece only
+#[test_case("ops-kv-g", "NM1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split axis")]
+#[test_case("ops-pad-kv", "NM1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split and padded axis")]
+#[test_case("ops-kv-g", "PM1", &[change("chip:e3", "axis=hd", "axis=kv")]; "rotate_half of a split axis")]
+#[test_case("ops-kv-g", "PM3", &[everywhere("hd:2", "hd:3")]; "rotate_half of an axis with an odd size")]
+#[test_case("ops-kv-g", "RN1", &[change("chip:e8", "tok→t", "tok→hd")]; "rename to an axis that exists")]
+#[test_case("vocab-digits-n2c2", "LK1", &[change("chip:e1", "axis=vocab", "axis=tok")]; "lookup along an axis that the table does not have")]
+#[test_case("vocab-digits-n2c2", "LK2", &[change("chip:e1", "+node +chip", "^node +chip")]; "lookup in a split table gives no partial sum")]
+#[test_case("norm-pad", "SS1", &[change("chip:e1", "over=hidden", "over=tok")]; "sumsq over an axis that is not split")]
+#[test_case("norm-pad", "SS2", &[change("chip:e1", "+node", "^node")]; "sumsq over a split axis gives no partial sum")]
+#[test_case("norm-pad", "RA1", &[
+    change("chip:e2", "xn.ss[tok]", "x[tok, hidden]"),
+    change("chip:e2", "ib:ar2", "chip:ld1"),
+]; "rmsnorm_apply reads a value of another shape as the sum of squares")]
+#[test_case("norm-pad", "RA3", &[change("chip:e2", "n=8", "n=12")]; "rmsnorm_apply divides by the padded size")]
+fn breaks(base: &str, rule: &str, edits: &[Edit]) {
+    broken(base, edits).breaks(rule);
+}

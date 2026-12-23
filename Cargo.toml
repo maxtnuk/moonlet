@@ -27,3 +27,6 @@ moonlet-device = { path = "crates/runtime/device", version = "0.1.0" }
 moonlet-logical = { path = "crates/frontend/logical", version = "0.1.0" }
 moonlet-compile = { path = "crates/compiler/compile", version = "0.1.0" }
 moonlet-codegen = { path = "crates/backend/codegen", version = "0.1.0" }
+
+# only for tests
+test-case = "3.4.1"
