@@ -31,25 +31,21 @@
 //! - Inputs are not changed, there is no global state, and all public types are `Send` and `Sync`.
 //! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too. A [`Mistake`] says in which file it is.
 
+mod divided;
 mod error;
-mod mistake;
 pub mod pass;
 mod passes;
 pub mod placement;
-mod sizes;
-mod table;
-#[cfg(test)]
-mod testing;
+mod plan;
 
+pub use divided::{Divided, Gathered};
+pub use error::{Failure, IrError, Mistake, PipelineError, Within};
 pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
-pub use error::{Failure, IrError, PipelineError};
-pub use mistake::{Mistake, Within};
 pub use pass::{Context, Ir, Pass, Pipeline};
-pub use passes::divided::{Divided, Gathered};
-pub use placement::bind::bind;
-pub use placement::plan::{Blocks, Plan};
+pub use placement::sizes::check_sizes;
 pub use placement::Placement;
-pub use sizes::check_sizes;
+pub use plan::bind::bind;
+pub use plan::{Blocks, Plan};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

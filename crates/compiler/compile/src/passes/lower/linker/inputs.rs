@@ -1,12 +1,13 @@
 //! The instructions that load the inputs and pad them.
 
 use super::{Call, Linker, Made, Which};
-use crate::passes::divided::{local, Argument, Divided};
-use crate::passes::lower::names::{named, Series, PADDED};
+use crate::divided::{Argument, Divided};
+use crate::passes::lower::TOP;
+use crate::passes::lower::names::{Series, named, PADDED};
 use crate::passes::lower::padding::paddings;
 use crate::passes::lower::template::bare;
-use crate::passes::lower::TOP;
-use crate::table::{FunctionId, ValueId};
+use crate::plan::shape::local;
+use crate::plan::table::{FunctionId, ValueId};
 use moonlet::{Attr, Instr, InstrId, InstrRef, Op, Operand, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
@@ -98,7 +99,7 @@ pub(super) fn numbers(ir: &Divided, calls: &HashMap<FunctionId, Call>) -> (Loads
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, looped, value};
+    use crate::passes::testing::{context, looped, value};
 
     /// Inputs with and without a layer are counted by themselves, and `pad` instructions apart from `load`.
     #[test]

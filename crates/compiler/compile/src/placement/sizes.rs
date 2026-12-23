@@ -1,6 +1,6 @@
 //! Axes that nobody gave a size.
 
-use crate::mistake::Mistake;
+use crate::error::Mistake;
 use crate::placement::Placement;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Value};
 use std::collections::{HashMap, HashSet};

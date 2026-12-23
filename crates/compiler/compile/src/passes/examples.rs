@@ -1,7 +1,7 @@
 //! Tests the texts in the comments of the passes, so that they stay true: see the end of [`crate::passes`].
 
-use crate::pass::Pipeline;
 use crate::Context;
+use crate::pass::Pipeline;
 use moonlet::Topology;
 use test_case::test_case;
 
@@ -17,7 +17,7 @@ fn blocks(file: &str) -> Vec<(String, String)> {
 /// What a program is after `pass`.
 fn after(program: &str, pass: &str) -> String {
     let part = |what: &str| blocks(OVERVIEW).into_iter().find(|(h, _)| *h == format!("{program}: {what}")).unwrap_or_else(|| panic!("no {what} of {program}")).1;
-    let flat = crate::testing::flat(&part("model"));
+    let flat = crate::passes::testing::flat(&part("model"));
     if pass == "flatten" {
         return flat.to_string();
     }
@@ -59,7 +59,7 @@ fn examples(file: &str, passes: &[&str]) {
 #[test]
 fn tables() {
     let passes: Vec<String> = Pipeline::standard().passes().iter().map(|p| format!("| `{}` | {} | {} |", p.name, p.from, p.to)).collect();
-    for file in [OVERVIEW, include_str!("../pass.rs")] {
+    for file in [OVERVIEW, include_str!("../pass/pipeline.rs")] {
         let rows: Vec<&str> = file.lines().filter_map(|l| l.trim_start().trim_start_matches('/').trim_start_matches('!').trim_start().strip_prefix("| `")).collect();
         assert_eq!(rows.len(), passes.len(), "{rows:?}");
         assert!(rows.iter().zip(&passes).all(|(r, p)| format!("| `{r}").starts_with(p)), "{rows:?}");

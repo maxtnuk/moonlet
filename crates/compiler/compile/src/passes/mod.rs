@@ -117,17 +117,12 @@
 //! the placement are the reason of a mistake, and `jobs` does independent work on several threads. `examples` tests the texts in these
 //! comments: a block that begins with `# <program> after <pass>` is in what the pass gives, and `…` stands for lines that are left out.
 
-mod blame;
 pub(crate) mod conditions;
 pub(crate) mod divide;
-pub(crate) mod divided;
 #[cfg(test)]
 mod examples;
-mod groups;
-mod jobs;
-mod links;
 pub(crate) mod locate;
 pub(crate) mod loops;
 pub(crate) mod lower;
-mod memory;
-
+#[cfg(test)]
+pub(crate) mod testing;

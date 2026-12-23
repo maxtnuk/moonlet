@@ -4,8 +4,8 @@
 //! All of it is read from the topology. Nothing is weighed against anything else, and no time is estimated.
 
 use crate::error::LinkError;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, LevelId, Table};
+use crate::plan::Plan;
+use crate::plan::table::{AxisId, DigitId, LevelId, Table};
 use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
 use moonlet::topology::{Bandwidth, Graph, Link};
@@ -231,7 +231,7 @@ fn root(above: &mut [usize], mut x: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::plan;
+    use crate::passes::testing::plan;
     use crate::Context;
 
     /// The links of the levels, outermost first, as they are shown; or why nothing can be reduced over a level.

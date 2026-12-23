@@ -1,8 +1,9 @@
 //! Functions that are repeated over layers.
 
 use super::{Divider, Reported, Res, Work};
-use crate::passes::divided::{Argument, Extent, Shape, Step};
-use crate::table::{AxisId, Id};
+use crate::divided::{Argument, Step};
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, Id};
 use moonlet_logical::flat;
 
 impl<'a> Divider<'a> {
@@ -85,9 +86,9 @@ impl<'a> Divider<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::divided::Divided;
-    use crate::table::{FunctionId, ValueId};
-    use crate::testing::{context, divided};
+    use crate::divided::Divided;
+    use crate::passes::testing::{context, divided};
+    use crate::plan::table::{FunctionId, ValueId};
 
     fn divide(chips: usize, lines: &str, model: &str) -> Divided {
         divided(&context(1, chips, lines), model)

@@ -4,11 +4,12 @@ use super::gather::{gathering, least};
 use super::padding::{pad, too_long};
 use super::refuse::{broken, no_link, taken_apart, without_padding, Refusal};
 use super::{Divider, Res, Work};
-use crate::passes::blame::regrouped;
-use crate::passes::memory::{elsewhere, HELP};
-use crate::passes::divided::{Extent, Place, Shape, Step, Value};
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, ValueId};
+use crate::divided::{Place, Step, Value};
+use crate::pass::memory::{elsewhere, HELP};
+use crate::plan::Plan;
+use crate::plan::blame::regrouped;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::ops::{Def, InParts};
 use moonlet::verify::{transfer, Expected, State, Transfer};
 use moonlet::{Attr, Name, Op, Operand, Type};
@@ -260,7 +261,7 @@ fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
 
     #[test]
     fn only_the_same_piece_is_read() {

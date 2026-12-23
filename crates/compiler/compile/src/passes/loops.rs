@@ -35,9 +35,9 @@
 //! - The lines of a loop: `lower`. This pass comes before it because the system IR no longer says which lines are a layer, and because
 //!   400 layers would be written only to be put together again.
 
+use crate::divided::{Argument, Divided, Run, Step, TOP};
 use crate::pass::{Context, Outcome};
-use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
-use crate::table::{Id, ValueId};
+use crate::plan::table::{Id, ValueId};
 use moonlet_logical::{Pos, Problem};
 
 /// See [`Run`].
@@ -101,7 +101,7 @@ fn runs(groups: &[Option<usize>], number: &mut usize) -> Vec<Run> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, located};
+    use crate::passes::testing::{context, located};
     use test_case::test_case;
 
     #[test_case(&[], &[]; "no layers")]

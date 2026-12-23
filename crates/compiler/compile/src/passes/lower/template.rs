@@ -2,13 +2,13 @@
 
 use super::names::{named, named_as, Series};
 use super::padding::paddings;
-use crate::error::LowerError;
-use crate::mistake::Mistake;
+use crate::divided::{Body, Divided, Gathering, Step};
+use crate::error::{LowerError, Mistake};
 use crate::pass::Context;
-use crate::passes::divided::{local, Body, Divided, Gathering, Shape, Step};
-use crate::passes::links::Stage;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
+use crate::plan::Plan;
+use crate::plan::links::Stage;
+use crate::plan::shape::{Shape, local};
+use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
 use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, ReduceOrder, Type, ValueName};
@@ -320,8 +320,8 @@ pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<At
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::Id;
-    use crate::testing::{context, extent, plan, shape};
+    use crate::passes::testing::{context, extent, plan, shape};
+    use crate::plan::table::Id;
     use test_case::test_case;
 
     fn two_levels() -> Plan {

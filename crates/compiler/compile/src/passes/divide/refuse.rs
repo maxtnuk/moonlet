@@ -2,11 +2,11 @@
 
 use super::compute::{Asked, Call};
 use super::{Divider, Reported, Work};
-use crate::passes::blame::regrouped;
 use crate::error::LinkError;
-use crate::passes::divided::{Extent, Shape};
-use crate::placement::plan::Plan;
-use crate::table::AxisId;
+use crate::plan::Plan;
+use crate::plan::blame::regrouped;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::AxisId;
 use moonlet::verify::{transfer, Remark, Transfer};
 use moonlet::{Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
@@ -113,7 +113,7 @@ fn undivided(op: &Op, types: &[Type]) -> Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
     use moonlet::ops::Instructions;
     use test_case::test_case;
 

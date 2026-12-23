@@ -1,8 +1,9 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Extent, Gathering, Returned, Run, Step, Why};
-use crate::passes::links::Stage;
-use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
+use super::{Body, Divided, Gathering, Returned, Run, Step, Why};
+use crate::plan::links::Stage;
+use crate::plan::shape::Extent;
+use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::{Name, Op, Operand, Size, Type};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
@@ -286,7 +287,7 @@ fn stays(from: &[(String, Divisions)], a: &str, d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, divided};
+    use crate::passes::testing::{context, divided};
 
     #[test]
     fn one_layer_or_several() {

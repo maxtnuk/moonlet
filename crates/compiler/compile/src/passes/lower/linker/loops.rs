@@ -1,11 +1,12 @@
 //! The lines of a loop over layers.
 
 use super::{Linker, Made, Which};
-use crate::passes::divided::{local, Argument, Run};
+use crate::divided::{Argument, Run};
+use crate::passes::lower::TOP;
 use crate::passes::lower::names::Series;
 use crate::passes::lower::template::Source;
-use crate::passes::lower::TOP;
-use crate::table::{FunctionId, Id, ValueId};
+use crate::plan::shape::local;
+use crate::plan::table::{FunctionId, Id, ValueId};
 use moonlet::{Attr, Body, Carry, Instr, InstrId, InstrRef, Name, Op, Placed, Rounds, Type, Value, ValueName};
 
 impl<'a> Linker<'a> {

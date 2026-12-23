@@ -6,11 +6,11 @@ mod show;
 
 pub use gathers::Gathered;
 
-use crate::passes::links::Links;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
-use moonlet::verify::{State, Stored};
-use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
+use crate::plan::Plan;
+use crate::plan::links::Links;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, FunctionId, Id, LevelId, Table, ValueId};
+use moonlet::{Name, Op, Type, ValueName};
 use moonlet_logical::flat::{self, Flat, FlatFunction};
 
 /// The function that is placed. Only it has layers, and values of its own devices.
@@ -119,25 +119,6 @@ pub(crate) struct Value {
     pub(crate) place: Place,
 }
 
-/// What a device has of a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Shape {
-    pub(crate) axes: Vec<Extent>,
-    /// Digits over which it is a partial sum.
-    pub(crate) partial: Vec<DigitId>,
-    pub(crate) elem: Elem,
-}
-
-/// An axis of a value.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Extent {
-    pub(crate) axis: AxisId,
-    /// The digits that divide it, the one that counts most first.
-    pub(crate) digits: Vec<DigitId>,
-    /// As in [`Division::padded`](crate::placement::plan::Division::padded).
-    pub(crate) padded: Option<usize>,
-}
-
 impl Body {
     /// What a repeated function gives to the next layer.
     pub(crate) fn passed_on(&self) -> ValueId {
@@ -164,37 +145,6 @@ impl Body {
         }
         all
     }
-}
-
-impl Shape {
-    pub(crate) fn axis(&self, a: AxisId) -> Option<&Extent> {
-        self.axes.iter().find(|x| x.axis == a)
-    }
-
-    /// The axes that a device has only a piece of.
-    pub(crate) fn divided(&self) -> impl Iterator<Item = &Extent> {
-        self.axes.iter().filter(|x| !x.digits.is_empty())
-    }
-
-    /// The same without padding. Axes that had some are whole.
-    pub(crate) fn unpadded(&self) -> Shape {
-        let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
-        Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
-    }
-
-    /// The axes to pad, one after the other, to get from this to `to`; and what a device has after each. Only the last
-    /// step takes the pieces.
-    pub(crate) fn paddings(&self, to: &Shape) -> Vec<(AxisId, Shape)> {
-        let mut now = self.clone();
-        let mut all = vec![];
-        for (k, x) in to.axes.iter().enumerate().filter(|(k, x)| x.padded.is_some() && self.axes[*k].padded.is_none()) {
-            now.axes[k] = Extent { digits: vec![], ..x.clone() };
-            all.push((x.axis, now.clone()));
-        }
-        all.last_mut().into_iter().for_each(|(_, s)| *s = to.clone());
-        all
-    }
-
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -333,94 +283,10 @@ impl Divided {
     }
 }
 
-impl Plan {
-    /// The type of the system IR.
-    pub(crate) fn shape_type(&self, s: &Shape) -> Type {
-        let axis = |x: &Extent| {
-            let a = &self.axes[x.axis];
-            Axis { name: a.name.clone(), size: a.size_with(x.padded), split: self.names(&x.digits) }
-        };
-        let split: Vec<DigitId> = s.axes.iter().flat_map(|x| x.digits.iter().copied()).collect();
-        let placement = if split.is_empty() && s.partial.is_empty() {
-            Tail::Full
-        } else {
-            let kind = |d: &DigitId| if s.partial.contains(d) { MarkKind::Partial } else { MarkKind::Replicated };
-            let marks = self.digits.ids().filter(|d| !split.contains(d));
-            Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
-        };
-        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![], memory: None }
-    }
-
-    /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. `said` is the element type in the model, for instructions that take it from there.
-    pub(crate) fn shape_of(&self, s: &State, said: &Elem) -> Option<Shape> {
-        let digit = |d: &moonlet::Digit| self.digits.ids().find(|i| self.names(&[*i])[0] == *d);
-        let digits = |all: &[moonlet::Digit]| all.iter().map(digit).collect::<Option<Vec<_>>>();
-        let axis = |a: &Axis| {
-            let id = self.axes.ids().find(|i| self.axes[*i].name == a.name)?;
-            let (size, padded) = match a.size {
-                Size::Padded { actual, to, .. } => (Some(actual), Some(to)),
-                Size::Exact(n) => (Some(n), None),
-                Size::UpTo(max) => (Some(max), None),
-                Size::PaddedUpTo { max, parts, .. } => (Some(max), Some(parts)),
-                Size::Unknown => (None, None),
-            };
-            (size == self.axes[id].size && a.size.bound().is_some() == self.axes[id].bounded).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
-        };
-        let elem = if let Stored::As(elem) = &s.elem { elem.clone() } else { said.clone() };
-        let mut partial = digits(&s.partial)?;
-        partial.sort();
-        s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial, elem })
-    }
-
-    /// An operand that is read as `s` says.
-    pub(crate) fn operand(&self, name: &Name, s: &Shape) -> Operand {
-        let axes = s.axes.iter().map(|x| OperandAxis { name: self.axes[x.axis].name.clone(), split: self.names(&x.digits) });
-        Operand { value: local(name), axes: axes.collect() }
-    }
-}
-
-/// The name of a value that belongs to no layer.
-pub(crate) fn local(name: &Name) -> ValueName {
-    ValueName { base: name.clone(), layer: None, suffix: vec![] }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, looped, plan, shape, value};
-
-    fn over_chips() -> Plan {
-        plan(&context(2, 4, "  chip: h\n  node: t"), "f(x : {t:8, h:7, k:3}):\n  return x\n")
-    }
-
-    /// One axis after the other, and only the last step takes the pieces.
-    #[test]
-    fn padding_of_two_axes() {
-        let p = over_chips();
-        let whole = shape(vec![extent(&p, "h", &[], None), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]);
-        let to = shape(vec![extent(&p, "h", &[1], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[0], Some(4))]);
-        let steps = whole.paddings(&to);
-        assert_eq!(steps.len(), 2);
-        assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some(8)), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
-        assert_eq!(steps[1].1, to);
-        assert_eq!(to.unpadded(), whole);
-        assert!(to.paddings(&to).is_empty());
-    }
-
-    #[test]
-    fn types_and_back() {
-        let p = over_chips();
-        let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some(8))]) };
-        let ty = p.shape_type(&s);
-        assert_eq!(ty.to_string(), "{t:8, h:7▹8/chip} f32 +node");
-        assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(s.clone()));
-        // an axis that the plan does not know, and a size that is not that of the plan
-        let mut other = State::of(&ty);
-        other.axes[0].size = Size::Exact(9);
-        assert_eq!(p.shape_of(&other, &s.elem), None);
-        other.axes[0].name = Name::new("new").unwrap();
-        assert_eq!(p.shape_of(&other, &s.elem), None);
-    }
+    use crate::passes::testing::{context, looped, value};
 
     #[test]
     fn inputs_that_are_read() {

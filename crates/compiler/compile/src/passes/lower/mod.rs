@@ -49,13 +49,12 @@ mod names;
 mod padding;
 mod template;
 
-use crate::error::LowerError;
-use crate::mistake::Mistake;
+use crate::divided::{Divided, TOP};
+use crate::error::{LowerError, Mistake};
+use crate::pass::jobs::in_order;
+use crate::pass::memory::{elsewhere, HELP};
 use crate::pass::{Context, Outcome};
-use crate::passes::divided::{Divided, TOP};
-use crate::passes::jobs::in_order;
-use crate::passes::memory::{elsewhere, HELP};
-use crate::table::{FunctionId, Table};
+use crate::plan::table::{FunctionId, Table};
 use linker::Linker;
 use moonlet::error::{DefinitionError, TopologyError};
 use moonlet::ops::Instructions;
@@ -141,7 +140,7 @@ mod tests {
         let topology = |level: &str| Topology::parse("g", &format!("level {level} device\nlevel node = {level} × 4  nvswitch bw=900\n")).unwrap();
         for (axis, line) in [("h", 2), ("t", 3)] {
             let cx = Context::new(format!("place f on G:\n  chip: {axis}\n").parse().unwrap(), topology("chip"));
-            let divided = crate::testing::divided(&cx, text);
+            let divided = crate::passes::testing::divided(&cx, text);
             let all = run(&Context { topology: topology("tile"), ..cx }, divided).unwrap_err();
             assert_eq!(all.len(), 1);
             assert!(all[0].within == Within::Model && all[0].problem.message.contains("no link of the topology"), "{all:?}");

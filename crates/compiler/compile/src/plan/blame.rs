@@ -1,8 +1,8 @@
 //! Which lines of the placement are the reason of a mistake.
 
-use crate::passes::divided::{Extent, Shape};
-use crate::placement::plan::{Division, Plan};
-use crate::table::{AxisId, DigitId, FunctionId};
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, FunctionId};
+use crate::plan::{Division, Plan};
 use moonlet::Attr;
 use moonlet_logical::Pos;
 use std::collections::HashSet;
@@ -44,7 +44,7 @@ pub(crate) fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Exte
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, plan, shape};
+    use crate::passes::testing::{context, extent, plan, shape};
     use crate::{Context, Placement};
     use moonlet::{Name, Topology};
     use test_case::test_case;

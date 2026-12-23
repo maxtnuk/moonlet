@@ -1,9 +1,10 @@
 //! Cells that are added so that pieces are equal: which operand needs them, and how many. They are 0 in every value (SPEC 3.3).
 
 use super::Work;
-use crate::passes::divided::{Extent, Place, Shape, Step, Value};
-use crate::placement::plan::Plan;
-use crate::table::ValueId;
+use crate::divided::{Place, Step, Value};
+use crate::plan::Plan;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::ValueId;
 use moonlet::Name;
 
 /// If the pieces have padding, the one that has all of the axis needs the same padding first.
@@ -52,7 +53,7 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, plan, shape};
+    use crate::passes::testing::{context, extent, plan, shape};
     use test_case::test_case;
 
     const PRODUCT: &str = "f(x : {t:8, h:7}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
@@ -94,7 +95,7 @@ mod tests {
     #[test]
     fn copies_are_made_once() {
         let p = over_h();
-        let model = crate::testing::flat(PRODUCT);
+        let model = crate::passes::testing::flat(PRODUCT);
         let mut w = Work::new(&model.functions[0], Default::default());
         let whole = shape(vec![extent(&p, "h", &[], None)]);
         let v = w.body.values.add(Value { name: Name::new("w").unwrap(), suffix: None, shape: whole.clone(), place: Place::default() });

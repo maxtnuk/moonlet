@@ -1,6 +1,6 @@
 //! The names of instructions and values.
 
-use crate::passes::divided::local;
+use crate::plan::shape::local;
 use moonlet::{Name, ValueName};
 
 /// What an instruction is called: `m1` is the first product.
@@ -43,7 +43,7 @@ pub(super) fn named(name: &Name, suffix: Option<&str>) -> ValueName {
 }
 
 /// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
-pub(super) fn named_as(value: &crate::passes::divided::Value, suffix: Option<&str>) -> ValueName {
+pub(super) fn named_as(value: &crate::divided::Value, suffix: Option<&str>) -> ValueName {
     let mut name = named(&value.name, suffix);
     name.suffix.splice(0..0, value.suffix.clone());
     name
@@ -52,8 +52,8 @@ pub(super) fn named_as(value: &crate::passes::divided::Value, suffix: Option<&st
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::divided::{Place, Value};
-    use crate::testing::shape;
+    use crate::divided::{Place, Value};
+    use crate::passes::testing::shape;
     use test_case::test_case;
 
     #[test_case(None, None, "y"; "the value")]

@@ -1,8 +1,9 @@
 //! Whether the parts of a divided program fit together.
 
-use super::{Body, Divided, Extent, Gathering, Returned, Shape, Step, TOP};
+use super::{Body, Divided, Gathering, Returned, Step, TOP};
 use crate::error::IrError;
-use crate::table::{AxisId, FunctionId, ValueId};
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, FunctionId, ValueId};
 use moonlet::verify::Expected;
 use moonlet::{Op, Type};
 
@@ -123,10 +124,9 @@ fn check_padding(b: &Body, name: &str, from: ValueId, makes: ValueId) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::table::Id;
-    use crate::passes::divided::{Place, Run, Send, Why};
-    use crate::table::{AxisId, DigitId};
-    use crate::testing::{context, looped};
+    use crate::divided::{Place, Run, Send, Why};
+    use crate::passes::testing::{context, looped};
+    use crate::plan::table::{AxisId, DigitId, Id};
     use crate::Context;
     use test_case::test_case;
 
@@ -149,7 +149,7 @@ mod tests {
 
     /// Two axes over two levels, of which one is gathered and loses its padding.
     fn gathering() -> Divided {
-        crate::testing::divided(&context(2, 4, "  node: t\n  chip: h"), "f(x : {t:8, h:7}):\n  y = softmax(x, over=h)\n  return y\n")
+        crate::passes::testing::divided(&context(2, 4, "  node: t\n  chip: h"), "f(x : {t:8, h:7}):\n  y = softmax(x, over=h)\n  return y\n")
     }
 
     fn gather(d: &mut Divided) -> (&mut ValueId, &mut ValueId, &mut Gathering) {
@@ -176,7 +176,7 @@ mod tests {
     #[test_case(|d| d.plan.kept.clear(), Some("a result that is not whole"); "no line says so")]
     #[test_case(|d| d.plan.kept[0].axis = AxisId::FAR, Some("what stays divided"); "no axis")]
     fn kept(change: fn(&mut Divided), want: Option<&str>) {
-        let mut d = crate::testing::divided(&context(2, 4, "  chip: h\n  chip: y.h"), "f(x : {t:8, h:8}):\n  y = silu(x)\n  return y\n");
+        let mut d = crate::passes::testing::divided(&context(2, 4, "  chip: h\n  chip: y.h"), "f(x : {t:8, h:8}):\n  y = silu(x)\n  return y\n");
         change(&mut d);
         let said = d.check().err().map(|e| e.to_string());
         assert!(said.is_some() == want.is_some() && want.is_none_or(|w| said.as_ref().unwrap().contains(w)), "{said:?}");
@@ -187,7 +187,7 @@ mod tests {
     #[test_case(|x| x.digits.reverse(), false; "in another order")]
     #[test_case(|x| x.padded = Some(8), false; "padding that is lost")]
     fn larger_pieces(change: fn(&mut Extent), good: bool) {
-        let mut d = crate::testing::divided(&context(2, 4, "  node,chip: t\n  y → chip: h"), "f(x : {t:8, h:4}):\n  y = silu(x)\n  return silu(y)\n");
+        let mut d = crate::passes::testing::divided(&context(2, 4, "  node,chip: t\n  y → chip: h"), "f(x : {t:8, h:4}):\n  y = silu(x)\n  return silu(y)\n");
         let b = &mut d.bodies[TOP];
         let Step::Gather { from, makes, how, .. } = b.steps[1].clone() else { unreachable!() };
         change(&mut b.values[from].shape.axes[0]);

@@ -1,9 +1,10 @@
 //! What is gathered although the placement does not say so, for those who want to know what it costs.
 
-use super::{Divided, Extent, Shape, Step, TOP};
-use crate::placement::plan::Plan;
-use crate::passes::divide::result_names;
-use crate::table::{AxisId, FunctionId, Id, LevelId, ValueId};
+use super::{Divided, Step, TOP};
+use crate::plan::Plan;
+use crate::plan::results::result_names;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, FunctionId, Id, LevelId, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{LineName, Site};
 use moonlet_logical::Problem;
@@ -134,7 +135,7 @@ impl Display for Gathered {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, divided};
+    use crate::passes::testing::{context, divided};
     use crate::{Context, Placement};
     use moonlet::Topology;
     use test_case::test_case;

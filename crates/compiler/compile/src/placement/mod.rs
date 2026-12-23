@@ -1,8 +1,7 @@
 //! A placement file as types. The parser makes them, and so can a program; [`std::fmt::Display`] writes the canonical form.
 
-pub(crate) mod bind;
 mod parse;
-pub(crate) mod plan;
+pub(crate) mod sizes;
 
 use moonlet::Name;
 use moonlet_logical::syntax::Comments;

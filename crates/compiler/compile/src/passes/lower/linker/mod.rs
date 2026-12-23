@@ -6,8 +6,8 @@ mod sends;
 
 use super::names::Series;
 use super::template::{Line, Source, Template};
-use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
-use crate::table::{FunctionId, Id, Table, ValueId};
+use crate::divided::{Argument, Divided, Run, Step, TOP};
+use crate::plan::table::{FunctionId, Id, Table, ValueId};
 use moonlet::ops::Instructions;
 use moonlet::{BinaryName, Instr, InstrId, InstrRef, Layer, Name, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
@@ -267,8 +267,8 @@ fn round(ir: &Divided) -> Name {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::passes::divided::local;
-    use crate::testing::{context, looped};
+    use crate::passes::testing::{context, looped};
+    use crate::plan::shape::local;
     use moonlet::{Attr, Op, Operand, Topology};
 
     fn line(id: (Series, usize)) -> Line {

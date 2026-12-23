@@ -51,17 +51,18 @@ mod refuse;
 mod result;
 mod step;
 
-use crate::mistake::Mistake;
+use crate::divided::{Body, Divided, Place, Value, TOP};
+use crate::error::Mistake;
 use crate::pass::{Context, Outcome};
-use crate::passes::blame::lines;
-use crate::passes::divided::{Body, Divided, Extent, Place, Shape, Value, TOP};
-use crate::passes::links::Links;
-use crate::placement::plan::{AxisInfo, Division, Plan, ValueInfo};
-use crate::table::{AxisId, FunctionId, Table, ValueId};
+use crate::plan::blame::lines;
+use crate::plan::links::Links;
+use crate::plan::results::result_names;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, FunctionId, Table, ValueId};
+use crate::plan::{AxisInfo, Division, Plan, ValueInfo};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
-pub(crate) use result::{called, new_names, result_names, NEW};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// See [`Divided`].
@@ -288,7 +289,7 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
 
     #[test]
     fn what_a_device_has_of_an_input() {

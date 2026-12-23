@@ -19,11 +19,12 @@
 //! is the smaller one. If they have the same size, it is the right one. It is always all of an axis. Nothing is divided again.
 
 use super::Work;
+use crate::divided::{Gathering, Place, Step, Value};
 use crate::error::LinkError;
-use crate::passes::divided::{Extent, Gathering, Place, Shape, Step, Value};
-use crate::passes::links::Links;
-use crate::placement::plan::Plan;
-use crate::table::{AxisId, DigitId, ValueId};
+use crate::plan::Plan;
+use crate::plan::links::Links;
+use crate::plan::shape::{Extent, Shape};
+use crate::plan::table::{AxisId, DigitId, ValueId};
 use moonlet::Name;
 use std::cmp::Reverse;
 
@@ -85,7 +86,7 @@ impl Work<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, flat, plan, shape};
+    use crate::passes::testing::{context, extent, flat, plan, shape};
     use test_case::test_case;
 
     const MODEL: &str = "f(x : {t:8, h:4}, y : {u:8, h}, z : {k:4, h}):\n  return x *[h] z\n";

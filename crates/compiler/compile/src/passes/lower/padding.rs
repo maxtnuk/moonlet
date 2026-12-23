@@ -1,9 +1,9 @@
 //! Padding as instructions: one for each axis.
 
 use super::names::PADDED;
-use crate::passes::divided::Shape;
-use crate::placement::plan::Plan;
-use crate::table::AxisId;
+use crate::plan::Plan;
+use crate::plan::shape::Shape;
+use crate::plan::table::AxisId;
 use moonlet::{Attr, Size, Type};
 
 /// One axis that gets padding.
@@ -36,7 +36,7 @@ pub(super) fn paddings(plan: &Plan, from: &Shape, to: &Shape, suffix: &str) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, extent, plan, shape};
+    use crate::passes::testing::{context, extent, plan, shape};
     use test_case::test_case;
 
     /// Only the last step has the name of the padded value.

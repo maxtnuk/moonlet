@@ -2,8 +2,8 @@
 
 use super::compute::Call;
 use super::{Divider, Res, Work};
-use crate::passes::divided::Extent;
-use crate::table::ValueId;
+use crate::plan::shape::Extent;
+use crate::plan::table::ValueId;
 use moonlet::{Attr, Name};
 use moonlet_logical::flat::{self, Compute};
 use thiserror::Error;
@@ -118,7 +118,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::flat;
+    use crate::passes::testing::flat;
     use moonlet_logical::flat::Until;
     use test_case::test_case;
 

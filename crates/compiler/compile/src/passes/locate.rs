@@ -48,12 +48,12 @@
 //! - What a device has of the axes of a value: `divide`.
 //! - The `send` instructions, with their links: `lower`.
 
-use crate::mistake::Mistake;
+use crate::divided::{Argument, Body, Divided, Place, Send, Step, Why, TOP};
+use crate::error::Mistake;
 use crate::pass::{Context, Outcome};
-use crate::passes::blame::lines;
-use crate::passes::divided::{Argument, Body, Divided, Place, Send, Step, Why, TOP};
-use crate::placement::plan::Plan;
-use crate::table::{LevelId, ValueId};
+use crate::plan::Plan;
+use crate::plan::blame::lines;
+use crate::plan::table::{LevelId, ValueId};
 use moonlet_logical::MAX_PROBLEMS;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -227,7 +227,7 @@ fn reads(plan: &Plan, step: &Step, group: Option<usize>) -> Vec<Read> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{context, divided, value};
+    use crate::passes::testing::{context, divided, value};
     use test_case::test_case;
 
     /// Two nodes with a layer each, or `layers` of them. `c` is read by every layer.
@@ -236,7 +236,7 @@ mod tests {
     }
 
     fn located(model: &str) -> Divided {
-        crate::testing::located(&context(2, 2, "  node: layer"), model)
+        crate::passes::testing::located(&context(2, 2, "  node: layer"), model)
     }
 
     #[test_case("a", Some(0), Why::Readers; "before the layers, only the first one reads it")]
@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn one_group_has_all_layers() {
         let cx = context(1, 2, "  node: layer");
-        let ir = crate::testing::located(&cx, &model("silu(x)", "silu(y)", 2));
+        let ir = crate::passes::testing::located(&cx, &model("silu(x)", "silu(y)", 2));
         assert_eq!(ir.bodies[TOP].sends, []);
         assert_eq!(ir.bodies[TOP].values[value(&ir, "a")].place, Place { group: Some(0), why: Why::Readers });
     }
