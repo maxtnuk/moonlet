@@ -1,0 +1,25 @@
+[package]
+name = "moe"
+description = "Example: a mixture of experts on two chips, written in three ways, with an instruction that computes only the chosen experts"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+sort-top-k = { path = "../sort-top-k" }
+moonlet = { path = "../../crates/moonlet" }
+moonlet-runtime = { path = "../../crates/runtime/runtime" }
+moonlet-device = { path = "../../crates/runtime/device" }
+
+[dev-dependencies]
+moonlet-split = { path = "../../crates/compiler/split" }
+moonlet-cost = { path = "../../crates/compiler/cost" }
+
+# not a part of the workspace around it, like a crate somewhere else
+[workspace]
+
+[lints.clippy]
+wildcard_imports = "warn"
+enum_glob_use = "warn"

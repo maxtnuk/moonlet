@@ -1,4 +1,5 @@
-# Two of eight experts are chosen for every token.
+# Two of eight experts are chosen for every token. Each token reads the weights of its experts, so if `expert` were divided, the
+# weights would travel between devices. examples/moe in the repository compares this with two other ways.
 dim tok:8, hidden:4, ffn:16, expert:8
 
 op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over

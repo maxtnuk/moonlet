@@ -1,0 +1,37 @@
+# Two of eight experts for every token, written in three ways. The results are the same, the work and the communication are not.
+dim tok:6, hidden:8, ffn:12, expert:8, route:8
+
+op top_softmax x{*, over} n=number -> {*, over} whole over
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+op experts share{*, over}, x{*, hid}, gate{over, wide, hid}, up{over, wide, hid}, down{over, hid, wide} -> {*, hid} sum over, sum wide, whole hid
+
+params Mlp:
+  gate, up : {ffn, hidden}
+  down     : {hidden, ffn}
+
+params Moe:
+  router  : {route, hidden}
+  experts : Mlp over expert
+
+# The share of every expert in the result of a token: 0 for those that are not chosen. Choosing needs the scores of all experts, so
+# their axis has a name of its own here, and dividing `expert` does not divide it.
+shares(x, router):
+  return rename(top_softmax(x *[hidden] router, over=route, n=2), route -> expert)
+
+wide(x, p):
+  return silu(x *[hidden] p.gate) * (x *[hidden] p.up)
+
+# every expert computes every token
+all(x : {tok, hidden}, p : Moe):
+  return (wide(x, p.experts) * shares(x, p.router)) *[expert, ffn] p.experts.down
+
+# an instruction of its own leaves out the experts with the share 0
+chosen(x : {tok, hidden}, p : Moe):
+  e = p.experts
+  return experts(shares(x, p.router), x, e.gate, e.up, e.down, over=expert, hid=hidden, wide=ffn)
+
+# every token gets the weights of its experts
+fetched(x : {tok, hidden}, p : Moe):
+  share, which = top_k(shares(x, p.router), over=expert, k=best:2)
+  e = p.experts[expert=which]
+  return (wide(x, e) * share) *[best, ffn] e.down
