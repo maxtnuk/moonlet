@@ -19,7 +19,7 @@ pub(crate) mod computed;
 use std::collections::HashMap;
 use std::rc::Rc;
 use crate::cells::{Cell, Cells, rounding};
-use crate::cells::arith::{Budget, both, differ, most};
+use crate::cells::arith::{Budget, differ, most};
 use crate::cells::number::{elem, is_whole};
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::View;
@@ -82,38 +82,42 @@ const NUMBERS: [&str; 7] = ["other", "value", "fill_value", "min", "max", "scale
 /// With more numbers than these in its text nothing is said of a run that also loads one.
 const TRIED: usize = 16;
 
-/// Whether an input is compared with something. It can be a mask, which has only a few numbers, and `x ⊙ m` is `where(m > 0, x, 0)` only for these.
-fn compares(program: &Program, nodes: &[Node], node: &Node) -> bool {
-    let Node::Op { call, outs, reads, .. } = node else { return false };
-    let input = |k: &usize| matches!(&nodes[*k], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
-    let op = call.op.rsplit("::").next().unwrap_or_default();
-    outs[0].dtype == "bool" && !matches!(op, "bitwise_not" | "logical_not") && reads.values().any(input)
+impl Node {
+    /// Whether an input is compared with something. It can be a mask, which has only a few numbers, and `x ⊙ m` is `where(m > 0, x, 0)` only for these.
+    fn compares(&self, program: &Program, nodes: &[Node]) -> bool {
+        let Node::Op { call, outs, reads, .. } = self else { return false };
+        let input = |k: &usize| matches!(&nodes[*k], Node::Known(p) if program.whole.all()[p.of].op == "input" && !is_whole(&program.whole.all()[p.of].elem));
+        let op = call.op.rsplit("::").next().unwrap_or_default();
+        outs[0].dtype == "bool" && !matches!(op, "bitwise_not" | "logical_not") && reads.values().any(input)
+    }
 }
 
-/// What an input without axes can be if the program also has it in its text, once for each number there. `None` if these are too many, or if it does
-/// not read the input at all.
-fn texts(program: &Program, nodes: &[Node], from: usize) -> Option<Vec<f64>> {
-    if !program.has_numbers {
-        return Some(vec![]);
-    }
-    let all = needed(from, |k| nodes[k].reads());
-    let alone: Vec<usize> = program.loads.values().flatten().filter(|(_, ty)| ty.axes.is_empty()).map(|l| l.0).collect();
-    if !alone.iter().all(|id| all.iter().any(|k| matches!(&nodes[*k], Node::Known(p) if needed(p.of, |e| program.whole.all()[e].reads.clone()).contains(id)))) {
-        return None;
-    }
-    let mut found: Vec<f64> = vec![];
-    for k in &all {
-        let Node::Op { call, .. } = &nodes[*k] else { continue };
-        for (_, a) in call.args.iter().filter(|(n, _)| NUMBERS.contains(&n.as_str())) {
-            if let Arg::Number(n) = a {
-                let n = n.abs();
-                found.extend([n, 1.0 / n].into_iter().filter(|n| n.is_finite() && *n > 0.0));
+impl Program {
+    /// What an input without axes can be if the program also has it in its text, once for each number there. `None` if these are too many, or if it does
+    /// not read the input at all.
+    fn texts(&self, nodes: &[Node], from: usize) -> Option<Vec<f64>> {
+        if !self.has_numbers {
+            return Some(vec![]);
+        }
+        let all = needed(from, |k| nodes[k].reads());
+        let alone: Vec<usize> = self.loads.values().flatten().filter(|(_, ty)| ty.axes.is_empty()).map(|l| l.0).collect();
+        if !alone.iter().all(|id| all.iter().any(|k| matches!(&nodes[*k], Node::Known(p) if needed(p.of, |e| self.whole.all()[e].reads.clone()).contains(id)))) {
+            return None;
+        }
+        let mut found: Vec<f64> = vec![];
+        for k in &all {
+            let Node::Op { call, .. } = &nodes[*k] else { continue };
+            for (_, a) in call.args.iter().filter(|(n, _)| NUMBERS.contains(&n.as_str())) {
+                if let Arg::Number(n) = a {
+                    let n = n.abs();
+                    found.extend([n, 1.0 / n].into_iter().filter(|n| n.is_finite() && *n > 0.0));
+                }
             }
         }
+        found.sort_by(f64::total_cmp);
+        found.dedup();
+        (found.len() <= TRIED).then_some(found)
     }
-    found.sort_by(f64::total_cmp);
-    found.dedup();
-    (found.len() <= TRIED).then_some(found)
 }
 
 /// What the cells of a result say.
@@ -132,37 +136,39 @@ const HIDDEN: f64 = 1e-3;
 /// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
 const ROUNDS: usize = 8;
 
-/// The cells of each result, next to those of the system.
-pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
-    let budget = Budget::new(STEPS);
-    let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
-    let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
-    let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| compares(program, nodes, &nodes[*n]))).collect();
-    let mut other: Vec<Option<String>> = vec![None; open.len()];
-    // with which sizes the cells are equal
-    let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
-    for (size, round) in sets() {
-        let mut all = replay((size, round), None);
-        for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
-            if other[k].is_none() {
-                match all.verdict(o) {
-                    Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
-                    Verdict::Equal => equal[k].push(size),
-                    Verdict::Unknown => {}
+impl Replay<'_> {
+    /// The cells of each result, next to those of the system.
+    pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
+        let budget = Budget::new(STEPS);
+        let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
+        let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
+        let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| nodes[*n].compares(program, nodes))).collect();
+        let mut other: Vec<Option<String>> = vec![None; open.len()];
+        // with which sizes the cells are equal
+        let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
+        for (size, round) in sets() {
+            let mut all = replay((size, round), None);
+            for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
+                if other[k].is_none() {
+                    match all.verdict(o) {
+                        Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
+                        Verdict::Equal => equal[k].push(size),
+                        Verdict::Unknown => {}
+                    }
                 }
             }
         }
+        open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
+            let Some(text) = other else {
+                return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
+            };
+            let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
+            if program.texts(nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
+        }).collect()
     }
-    open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
-        let Some(text) = other else {
-            return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
-        };
-        let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
-        if texts(program, nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
-    }).collect()
 }
 
-struct Replay<'a> {
+pub(crate) struct Replay<'a> {
     program: &'a Program,
     nodes: &'a [Node],
     budget: &'a Budget,
@@ -225,9 +231,9 @@ impl Replay<'_> {
                     _ => return None,
                 };
                 let (first, rest) = all.split_first()?;
-                let sum = rest.iter().try_fold(first.clone(), |x, y| both(op, digit, &first.shape, &x, y, self.budget))?;
+                let sum = rest.iter().try_fold(first.clone(), |x, y| x.both_within(op, digit, &first.shape, y, self.budget))?;
                 let n = Cells::of(vec![], vec![(all.len() as f64, 0.0)]);
-                (if how == "avg" { both("div", digit, &first.shape, &sum, &n, self.budget)? } else { sum }).reshaped(&out.shape)
+                (if how == "avg" { sum.both_within("div", digit, &first.shape, &n, self.budget)? } else { sum }).reshaped(&out.shape)
             }
             Node::Gathered { parts, out } => {
                 let all = parts.iter().map(read).collect::<Option<Vec<_>>>()?;

@@ -113,7 +113,7 @@ mod tests {
 
     /// For each tensor the first one, and the operations since.
     fn paths(lines: &str) -> Vec<String> {
-        let log = crate::log::parse::parse("r", &format!("moonlet log 1\nrank 0 of 1\n{lines}")).unwrap();
+        let log = crate::log::Log::parse("r", &format!("moonlet log 1\nrank 0 of 1\n{lines}")).unwrap();
         let (mut views, mut seen): (Views, Vec<Rc<Tensor>>) = Default::default();
         for e in log.events {
             let Event::Op { call, out } = e else { panic!("{e:?}") };

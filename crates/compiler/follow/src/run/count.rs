@@ -34,41 +34,45 @@ fn width(dtype: &str) -> Option<usize> {
     })
 }
 
-/// Whether the log shows all that a rank sends: no library that it does not show has its cells, and no operation comes from elsewhere.
-pub(crate) fn all_is_shown(log: &Log) -> bool {
-    log.events.iter().all(|e| match e {
-        Event::Op { call, .. } => matches!(call.op.split_once("::"), Some(("aten" | "c10d" | "_c10d_functional", _))),
-        _ => true,
-    })
+impl Log {
+    /// Whether the log shows all that a rank sends: no library that it does not show has its cells, and no operation comes from elsewhere.
+    pub(crate) fn shows_all(&self) -> bool {
+        self.events.iter().all(|e| match e {
+            Event::Op { call, .. } => matches!(call.op.split_once("::"), Some(("aten" | "c10d" | "_c10d_functional", _))),
+            _ => true,
+        })
+    }
 }
 
-/// The numbers that are not those of the system, and whether that is a difference. `run`: what this rank sends, and the tensor.
-/// `complete`: whether these are all of its calls.
-pub(crate) fn counted(program: &Program, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<(bool, String)> {
-    let mut system: BTreeMap<Sent, Vec<String>> = BTreeMap::new();
-    let (mut cells, mut bytes) = (0, 0);
-    for x in program.exchanges.iter().filter(|x| x.groups[rank].len() > 1) {
-        let sent = Sent { moves: x.moves, ranks: x.groups[rank].iter().copied().collect(), cells: x.cells };
-        (cells, bytes) = (cells + x.cells, bytes + x.bytes);
-        system.entry(sent).or_default().push(x.line.to_string());
+impl Program {
+    /// The numbers that are not those of the system, and whether that is a difference. `run`: what this rank sends, and the tensor.
+    /// `complete`: whether these are all of its calls.
+    pub(crate) fn counted(&self, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<(bool, String)> {
+        let mut system: BTreeMap<Sent, Vec<String>> = BTreeMap::new();
+        let (mut cells, mut bytes) = (0, 0);
+        for x in self.exchanges.iter().filter(|x| x.groups[rank].len() > 1) {
+            let sent = Sent { moves: x.moves, ranks: x.groups[rank].iter().copied().collect(), cells: x.cells };
+            (cells, bytes) = (cells + x.cells, bytes + x.bytes);
+            system.entry(sent).or_default().push(x.line.to_string());
+        }
+        let in_run: usize = run.iter().map(|(s, _)| s.cells).sum();
+        let bytes_in_run: Option<usize> = run.iter().map(|(s, t)| Some(s.cells * width(&t.dtype)?)).sum();
+        // a run can leave out the padding
+        let less = complete && !self.exchanges.iter().any(|x| x.padded) && in_run < cells && bytes_in_run.is_some_and(|n| n < bytes);
+        let times = |n: usize| match n {
+            0 => "never".to_string(),
+            1 => "once".into(),
+            n => format!("{n} times"),
+        };
+        let each = system.iter().filter_map(|(s, lines)| {
+            let n = run.iter().filter(|(r, _)| r == s).count();
+            let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
+            let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
+            let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the system ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
+            (n != lines.len()).then(|| (less && n < lines.len(), text()))
+        });
+        each.collect()
     }
-    let in_run: usize = run.iter().map(|(s, _)| s.cells).sum();
-    let bytes_in_run: Option<usize> = run.iter().map(|(s, t)| Some(s.cells * width(&t.dtype)?)).sum();
-    // a run can leave out the padding
-    let less = complete && !program.exchanges.iter().any(|x| x.padded) && in_run < cells && bytes_in_run.is_some_and(|n| n < bytes);
-    let times = |n: usize| match n {
-        0 => "never".to_string(),
-        1 => "once".into(),
-        n => format!("{n} times"),
-    };
-    let each = system.iter().filter_map(|(s, lines)| {
-        let n = run.iter().filter(|(r, _)| r == s).count();
-        let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
-        let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
-        let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the system ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
-        (n != lines.len()).then(|| (less && n < lines.len(), text()))
-    });
-    each.collect()
 }
 
 #[cfg(test)]

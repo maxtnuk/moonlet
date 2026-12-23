@@ -7,6 +7,7 @@ pub(crate) mod views;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use crate::Error;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Log {
@@ -16,6 +17,19 @@ pub(crate) struct Log {
 }
 
 impl Log {
+    /// The logs in the order of the ranks, of which there must be one for each device. Each is a name for errors and a text.
+    pub(crate) fn all(logs: &[(String, String)], devices: usize) -> Result<Vec<Log>, Error> {
+        let mut logs = logs.iter().map(|(file, text)| Log::parse(file, text)).collect::<Result<Vec<_>, _>>()?;
+        if logs.len() != devices {
+            return Err(Error::Devices { devices, logs: logs.len() });
+        }
+        logs.sort_by_key(|l| l.rank);
+        if logs.iter().enumerate().any(|(k, l)| l.rank != k || l.ranks != logs.len()) {
+            return Err(Error::Ranks { last: logs.len() - 1 });
+        }
+        Ok(logs)
+    }
+
     /// Whether nothing but products with other tensors read what the operation number `at` made, as those of an attention do. Then nothing can make
     /// up for other numbers in a softmax. Something else can: the squares of `softmax(x · 0.5)`, divided by their sum, are `softmax(x)`.
     ///

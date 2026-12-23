@@ -43,17 +43,17 @@ impl Along {
     fn and(&self, other: &Along) -> Along {
         Along { n: self.n.max(other.n), axes: self.axes.union(&other.axes).cloned().collect() }
     }
-}
 
-/// The dimensions after a view: those that stay as they are, and others of which nothing is known.
-fn viewed(dims: &[Along], shape: &[usize]) -> Vec<Along> {
-    // a dimension stays if as many cells are after it, and it has as many
-    let after = |all: &[usize], k: usize| all[k + 1..].iter().product::<usize>();
-    let own: Vec<usize> = dims.iter().map(|d| d.n).collect();
-    shape.iter().enumerate().map(|(k, n)| {
-        let same = dims.iter().enumerate().find(|(j, d)| d.n == *n && after(&own, *j) == after(shape, k));
-        same.map_or(Along::of(*n), |(_, d)| d.clone())
-    }).collect()
+    /// The dimensions after a view: those that stay as they are, and others of which nothing is known.
+    fn viewed(dims: &[Along], shape: &[usize]) -> Vec<Along> {
+        // a dimension stays if as many cells are after it, and it has as many
+        let after = |all: &[usize], k: usize| all[k + 1..].iter().product::<usize>();
+        let own: Vec<usize> = dims.iter().map(|d| d.n).collect();
+        shape.iter().enumerate().map(|(k, n)| {
+            let same = dims.iter().enumerate().find(|(j, d)| d.n == *n && after(&own, *j) == after(shape, k));
+            same.map_or(Along::of(*n), |(_, d)| d.clone())
+        }).collect()
+    }
 }
 
 /// A tensor that is no value of the system, and what it is at the point.
@@ -211,7 +211,7 @@ impl Computer<'_> {
                         let Arg::List(order) = arg("dims") else { return None };
                         dims = order.iter().map(|d| Some(x.dims[d.whole()?.rem_euclid(n as i64) as usize].clone())).collect::<Option<_>>()?;
                     }
-                    _ => dims = viewed(&x.dims, &out.shape),
+                    _ => dims = Along::viewed(&x.dims, &out.shape),
                 }
                 return Some(Other { at: x.at, converted: x.converted, dims, first: x.first, why: x.why.unwrap_or_else(|| why.clone()) });
             }
@@ -311,7 +311,7 @@ program
     #[test_case(&[2, 3], &[3, 2] => vec!["", ""]; "other sizes")]
     fn views(from: &[usize], to: &[usize]) -> Vec<&'static str> {
         let names = ["0", "1", "2"];
-        viewed(&dims(from), to).iter().map(|d| d.axes.first().map_or("", |a| names[a[0].parse::<usize>().unwrap()])).collect()
+        Along::viewed(&dims(from), to).iter().map(|d| d.axes.first().map_or("", |a| names[a[0].parse::<usize>().unwrap()])).collect()
     }
 
     fn answer(system: &str, log: String) -> &'static str {

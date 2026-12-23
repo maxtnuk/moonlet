@@ -26,12 +26,11 @@ use crate::cells::Cells;
 use crate::cells::number::{elem, is_whole};
 use crate::compute::numbers::Numbers;
 use crate::compute::other::Other;
-use crate::compute::through::through;
 use crate::log::{Arg, Call, Tensor};
 use crate::log::views::VIEWS;
 use crate::piece::Piece;
 use crate::system::Program;
-use crate::system::chains::{Reader, moves, undone};
+use crate::system::chains::{Reader, moves};
 
 /// A tensor that is no value of the system.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,13 +48,24 @@ pub(crate) struct Lost {
     pub(crate) back: Option<&'static str>,
 }
 
+impl Lost {
+    pub(crate) fn new(sure: bool, why: impl Into<String>, place: &str) -> Lost {
+        Lost { why: why.into(), place: place.into(), sure, told: false, way: false, back: None }
+    }
+
+    /// Why, with the place if that is another one than the reader is at.
+    pub(crate) fn because(&self, place: &str) -> String {
+        if self.place.is_empty() || self.place == place { self.why.clone() } else { format!("{} ({})", self.why, self.place) }
+    }
+}
+
 /// What a tensor is: a piece of each of these, which are the same up to the names of the axes.
 pub(crate) type Known = Result<Vec<Piece>, Lost>;
 
 /// No value of the system, but what a program makes on the way to one that takes several operations.
 #[derive(Debug, Clone)]
 pub(crate) enum Step {
-    Norm(norm::Step),
+    Norm(norm::Norm),
     Rows(rows::Rows),
     Numbers(Numbers),
     /// The same number in every cell.
@@ -77,7 +87,7 @@ impl Step {
             Step::Other(o) => return o.lost(program, reader),
             Step::Made(_) => "numbers that the run makes without an input, and that the system does not have".into(),
         };
-        Lost { why, place: place.into(), sure: false, told: false, way: false, back: None }
+        Lost::new(false, why, place)
     }
 }
 
@@ -101,7 +111,7 @@ pub(crate) enum Made {
 
 impl Computer<'_> {
     pub(crate) fn lost(&self, sure: bool, why: impl Into<String>) -> Lost {
-        Lost { why: why.into(), place: self.call.place.clone(), sure, told: false, way: false, back: None }
+        Lost::new(sure, why, &self.call.place)
     }
 
     fn unknown(&self, what: &str) -> Lost {
@@ -135,12 +145,12 @@ impl Computer<'_> {
         }
         let values = self.values(outs);
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
+            && let Some(step) = self.norm_step(out).map(Step::Norm).or_else(|| self.rows_step(out).map(Step::Rows)).or_else(|| self.constant(out)).or(cells.map(|c| Step::Made(c.0))).or_else(|| self.numbers(out))
         {
             return vec![Made::Step(step)];
         }
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(all) = self.factors(out).or_else(|| through(self, out))
+            && let Some(all) = self.factors(out).or_else(|| self.through(out))
         {
             return vec![match self.numbered(all.clone(), out) {
                 Ok(found) => Made::Value(Ok(self.program.alike(found))),
@@ -187,7 +197,7 @@ impl Computer<'_> {
             return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
         }
         let plain = op.strip_suffix('_').unwrap_or(op);
-        if let Some(done) = outs.first().and_then(|o| norm::last(self, o).or_else(|| rows::last(self, o)).or_else(|| self.hidden(o).map(Ok))) {
+        if let Some(done) = outs.first().and_then(|o| self.norm_end(o).or_else(|| self.rows_end(o)).or_else(|| self.hidden(o).map(Ok))) {
             return Ok(vec![done]);
         }
         let one = Arg::Number(1.0);
@@ -287,7 +297,7 @@ impl Computer<'_> {
         // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, log(x ⊙ w) as log x + log w, and the
         // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
-        let part = sums || matches!(name, "exp" | "log" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || norm::can_begin(self, name, reads);
+        let part = sums || matches!(name, "exp" | "log" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || self.can_begin_norm(name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
@@ -298,11 +308,11 @@ impl Computer<'_> {
             let fits = e.op == name || same && matches!((e.op.as_str(), name), ("add", "sub") | ("sub", "add"));
             fits && chains.read_alike(&e.reads, &own) && sorted(e.reads.clone()) != sorted(own.clone()) && {
                 let ((x, l), (y, m)) = (chains.from(e.reads[0]), chains.from(own[0]));
-                same || x != y || undone(Reader::Line(name), &all[own[0]].elem, &m, &l)
+                same || x != y || Reader::Line(name).undone(&all[own[0]].elem, &m, &l)
             }
         };
         // a rotation can be written with the halves of a value, or with complex numbers
-        let turned = |p: &&Piece| rotate::rotates(self, p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
+        let turned = |p: &&Piece| self.rotates(p.of) && (name != "matmul" || p.fixed.keys().any(|d| d.count % 2 == 0));
         // numbers can be put together in another order: (x ⊙ cos) ⊙ 2 and x ⊙ (cos ⊙ 2)
         let made = reads.iter().any(|p| self.program.tables.cells(p).is_some());
         // a rank can compute a sum in two steps

@@ -13,16 +13,23 @@ pub(crate) enum Compared {
     Different,
 }
 
-/// Compares two numbers that meet cells of the type `elem`. PyTorch and the system compute with smaller types in more digits, and take the
-/// number as it is in `f32` at least.
-pub(crate) fn compared(elem: &str, a: f64, b: f64) -> Compared {
-    let short = matches!(elem, "f32" | "f16" | "bf16");
-    let (x, y, digit) = if short { (f64::from(a as f32), f64::from(b as f32), f64::from(f32::EPSILON)) } else { (a, b, f64::EPSILON) };
-    match (x - y).abs() {
-        _ if x == y => Compared::Same,
-        d if d.is_finite() && d <= 4.0 * digit * x.abs().max(y.abs()) => Compared::Near,
-        _ => Compared::Different,
+impl Compared {
+    /// Compares two numbers that meet cells of the type `elem`. PyTorch and the system compute with smaller types in more digits, and take the
+    /// number as it is in `f32` at least.
+    pub(crate) fn of(elem: &str, a: f64, b: f64) -> Compared {
+        let short = matches!(elem, "f32" | "f16" | "bf16");
+        let (x, y, digit) = if short { (f64::from(a as f32), f64::from(b as f32), f64::from(f32::EPSILON)) } else { (a, b, f64::EPSILON) };
+        match (x - y).abs() {
+            _ if x == y => Compared::Same,
+            d if d.is_finite() && d <= 4.0 * digit * x.abs().max(y.abs()) => Compared::Near,
+            _ => Compared::Different,
+        }
     }
+}
+
+/// The number that a line of the system has under this name: 0.5 of `by=0.5`.
+pub(crate) fn number_of(attrs: &[String], key: &str) -> Option<f64> {
+    attrs.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')).and_then(|n| n.parse().ok())
 }
 
 /// The name that the system has for an element type of PyTorch.
@@ -57,6 +64,6 @@ mod tests {
     #[test_case("f32", f64::INFINITY, 1.0 => Compared::Different; "infinity")]
     #[test_case("f32", 0.5, -0.5 => Compared::Different; "the sign")]
     fn numbers(elem: &str, a: f64, b: f64) -> Compared {
-        compared(elem, a, b)
+        Compared::of(elem, a, b)
     }
 }

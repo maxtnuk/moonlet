@@ -8,7 +8,7 @@
 pub(crate) mod digit;
 
 use std::collections::BTreeSet;
-use crate::piece::digit::{Digit, Dim, Fixed, cut, merged, merged_fixed, size, translate};
+use crate::piece::digit::{Digit, Dim, Fixed, cut, merged, merged_fixed, size};
 
 /// A tensor of a run: these cells of the expression `of`, or, with `sums`, only a part of their sum.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -193,7 +193,7 @@ impl Piece {
 
     /// With the axes that `table` gives for each digit. `None` if a digit does not fit.
     pub(crate) fn renamed(&self, of: moonlet_same::Id, table: &[(Digit, Digit)]) -> Option<Piece> {
-        let digit = |d: &Digit| translate(d, table);
+        let digit = |d: &Digit| d.translate(table);
         let dims = self.dims.iter().map(|dim| Some(merged(dim.iter().map(digit).collect::<Option<Vec<_>>>()?.concat()))).collect::<Option<_>>()?;
         let mut fixed = vec![];
         for (d, n) in &self.fixed {

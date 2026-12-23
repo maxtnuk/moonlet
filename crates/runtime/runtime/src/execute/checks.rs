@@ -96,7 +96,7 @@ impl Ready<'_> {
     /// Whether the backend knows the element type of a value, and that has a 0 if there are padded cells.
     fn storable(&self, v: &Value) -> Result<(), Error> {
         let format = Format::on(self.backend, &v.ty)?;
-        if v.ty.axes.iter().any(|a| a.size.is_padded()) {
+        if v.ty.is_padded() {
             // one group of cells that share a scale
             let block = v.ty.elem.dtype.block();
             let cells = v.ty.axes.iter().map(|a| if v.ty.elem.along.as_ref() == Some(&a.name) { block } else { 1 }).collect();

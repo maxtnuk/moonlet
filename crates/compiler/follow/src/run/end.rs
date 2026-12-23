@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use crate::inputs::names::unpaired;
 use crate::log::Event;
 use crate::run::Run;
-use crate::run::count::{Sent, all_is_shown, counted};
+use crate::run::count::Sent;
 use crate::system::Moves;
 
 impl<'a> Run<'a> {
@@ -78,8 +78,8 @@ impl<'a> Run<'a> {
                     run.push((Sent { moves, ranks, cells: sent.shape.iter().product() }, &**sent));
                 }
             }
-            let complete = rank.shared.is_empty() && all_is_shown(&rank.log);
-            all.extend(counted(self.program, r, &run, complete).into_iter().map(|(sure, text)| (r, sure, text)));
+            let complete = rank.shared.is_empty() && rank.log.shows_all();
+            all.extend(self.program.counted(r, &run, complete).into_iter().map(|(sure, text)| (r, sure, text)));
         }
         let before = std::mem::take(&mut self.found);
         for (r, sure, text) in all {

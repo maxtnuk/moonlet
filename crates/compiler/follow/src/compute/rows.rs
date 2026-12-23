@@ -54,146 +54,150 @@ impl Rows {
     }
 }
 
-/// The step that this operation makes, if it is one.
-pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Rows> {
-    let call = computer.call;
-    let op = computer.op().trim_end_matches('_');
-    let rows = |a: &str| if let Some(Step::Rows(r)) = (computer.step)(call.arg(a).tensor()?) { Some(r) } else { None };
-    if let Some((table, ids)) = match op {
-        "embedding" => Some(("weight", "indices")),
-        "index_select" if call.arg("dim").whole() == Some(0) => Some(("self", "index")),
-        _ => None,
-    } {
-        let Rows { ids, stage: Stage::Local(range) } = rows(ids)? else { return None };
-        let mut tables = computer.known(call.arg(table).tensor()?).ok()?;
-        tables.retain(|t| t.sums.is_empty() && has(t) == Some(range.clone()));
-        return (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } });
-    }
-    if let Some(r) = rows("self").filter(|r| matches!(r.stage, Stage::Looked { .. })) {
-        return on_tables(computer, r, rows("other"), out);
-    }
-    let x = call.arg("self").tensor()?;
-    let other = call.arg("other").whole();
-    let ids = computer.known(x).ok().map(|ids| ids.into_iter().filter(|p| p.sums.is_empty()).collect::<Vec<_>>());
-    if let Some(ids) = ids.clone().filter(|_| op != "masked_fill") {
-        let stage = match op {
-            _ if ids.is_empty() || !is_whole(elem(&x.dtype)) => return None,
-            "lt" => Stage::Below(other?),
-            "ge" => Stage::From(other?),
-            // the numbers have to fit
-            "sub" if *call.arg("alpha") == Arg::Number(1.0) && out.dtype == x.dtype => Stage::Shifted(other?),
+impl Computer<'_> {
+    /// The step that this operation makes, if it is one.
+    pub(crate) fn rows_step(&self, out: &Tensor) -> Option<Rows> {
+        let call = self.call;
+        let op = self.op().trim_end_matches('_');
+        let rows = |a: &str| if let Some(Step::Rows(r)) = (self.step)(call.arg(a).tensor()?) { Some(r) } else { None };
+        if let Some((table, ids)) = match op {
+            "embedding" => Some(("weight", "indices")),
+            "index_select" if call.arg("dim").whole() == Some(0) => Some(("self", "index")),
+            _ => None,
+        } {
+            let Rows { ids, stage: Stage::Local(range) } = rows(ids)? else { return None };
+            let mut tables = self.known(call.arg(table).tensor()?).ok()?;
+            tables.retain(|t| t.sums.is_empty() && t.some_rows() == Some(range.clone()));
+            return (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } });
+        }
+        if let Some(r) = rows("self").filter(|r| matches!(r.stage, Stage::Looked { .. })) {
+            return self.on_tables(r, rows("other"), out);
+        }
+        let x = call.arg("self").tensor()?;
+        let other = call.arg("other").whole();
+        let ids = self.known(x).ok().map(|ids| ids.into_iter().filter(|p| p.sums.is_empty()).collect::<Vec<_>>());
+        if let Some(ids) = ids.clone().filter(|_| op != "masked_fill") {
+            let stage = match op {
+                _ if ids.is_empty() || !is_whole(elem(&x.dtype)) => return None,
+                "lt" => Stage::Below(other?),
+                "ge" => Stage::From(other?),
+                // the numbers have to fit
+                "sub" if *call.arg("alpha") == Arg::Number(1.0) && out.dtype == x.dtype => Stage::Shifted(other?),
+                _ => return None,
+            };
+            return Some(Rows { ids, stage });
+        }
+        // the first rank takes 0 off
+        let mut of = rows("self").or_else(|| Some(Rows { ids: ids.filter(|_| is_whole(elem(&x.dtype)))?, stage: Stage::Shifted(0) }))?;
+        of.stage = match (op, of.stage) {
+            ("bitwise_or" | "logical_or", stage) => {
+                let more = rows("other")?;
+                let (Stage::Below(a), Stage::From(b)) = (match (stage, more.stage) {
+                    (a @ Stage::Below(_), b) => (a, b),
+                    (b, a) => (a, b),
+                }) else { return None };
+                both(&mut of.ids, &more.ids)?;
+                Stage::Outside { range: a..b, row: false }
+            }
+            // ids - 32 < 0 is ids < 32
+            ("lt", Stage::Shifted(start)) => Stage::Below(start.checked_add(other?)?),
+            ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
+            ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
+            ("masked_fill", Stage::Shifted(start)) => {
+                let (range, value) = (self.outside(&mut of.ids, "mask", false)?, Arg::Number(self.number("value")?).whole()?);
+                // the row has to be there
+                (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
+            }
             _ => return None,
         };
-        return Some(Rows { ids, stage });
+        Some(of)
     }
-    // the first rank takes 0 off
-    let mut of = rows("self").or_else(|| Some(Rows { ids: ids.filter(|_| is_whole(elem(&x.dtype)))?, stage: Stage::Shifted(0) }))?;
-    of.stage = match (op, of.stage) {
-        ("bitwise_or" | "logical_or", stage) => {
-            let more = rows("other")?;
-            let (Stage::Below(a), Stage::From(b)) = (match (stage, more.stage) {
-                (a @ Stage::Below(_), b) => (a, b),
-                (b, a) => (a, b),
-            }) else { return None };
-            both(&mut of.ids, &more.ids)?;
-            Stage::Outside { range: a..b, row: false }
-        }
-        // ids - 32 < 0 is ids < 32
-        ("lt", Stage::Shifted(start)) => Stage::Below(start.checked_add(other?)?),
-        ("ge", Stage::Shifted(start)) => Stage::From(start.checked_add(other?)?),
-        ("unsqueeze", Stage::Outside { range, row: false }) if out.shape[..out.shape.len() - 1] == x.shape => Stage::Outside { range, row: true },
-        ("masked_fill", Stage::Shifted(start)) => {
-            let (range, value) = (outside(computer, &mut of.ids, "mask", false)?, Arg::Number(computer.number("value")?).whole()?);
-            // the row has to be there
-            (range.start == start && (0..range.end - range.start).contains(&value)).then_some(Stage::Local(range))?
-        }
-        _ => return None,
-    };
-    Some(of)
-}
 
-/// `f(table[ids])` is `f(table)[ids]` for everything that computes cell by cell. So the system can have the first or the second.
-fn on_tables(computer: &Computer, rows: Rows, other: Option<Rows>, out: &Tensor) -> Option<Rows> {
-    let Rows { mut ids, stage: Stage::Looked { range, tables } } = rows else { return None };
-    let call = computer.call;
-    let (x, n) = (call.arg("self").tensor()?, ids[0].dims.len());
-    if out.shape.get(..n)? != &x.shape[..n] {
-        return None;
-    }
-    // the same with the rows of the table, and not of the tokens
-    let shape: Vec<usize> = [&[(range.end - range.start) as usize], &out.shape[n..]].concat();
-    let whole = Tensor { shape: shape.clone(), ..out.clone() };
-    let op = computer.op().trim_end_matches('_');
-    let made: Vec<Piece> = match op {
-        "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" if x.dtype == out.dtype => tables.iter().filter_map(|t| t.viewed(&shape)).collect(),
-        "_to_copy" if x.dtype == out.dtype => tables,
-        "_to_copy" => computer.unary_of("convert", &tables, &whole, None).ok()?,
-        "silu" | "exp" | "log" | "cos" | "sin" => computer.unary_of(op, &tables, &whole, None).ok()?,
-        "mul" | "add" | "sub" => {
-            let Rows { ids: more, stage: Stage::Looked { tables: others, .. } } = other? else { return None };
-            both(&mut ids, &more)?;
-            let plain = op == "mul" || *call.arg("alpha") == Arg::Number(1.0);
-            if !plain || call.arg("other").tensor()?.shape.len() != x.shape.len() {
-                return None;
+    /// `f(table[ids])` is `f(table)[ids]` for everything that computes cell by cell. So the system can have the first or the second.
+    fn on_tables(&self, rows: Rows, other: Option<Rows>, out: &Tensor) -> Option<Rows> {
+        let Rows { mut ids, stage: Stage::Looked { range, tables } } = rows else { return None };
+        let call = self.call;
+        let (x, n) = (call.arg("self").tensor()?, ids[0].dims.len());
+        if out.shape.get(..n)? != &x.shape[..n] {
+            return None;
+        }
+        // the same with the rows of the table, and not of the tokens
+        let shape: Vec<usize> = [&[(range.end - range.start) as usize], &out.shape[n..]].concat();
+        let whole = Tensor { shape: shape.clone(), ..out.clone() };
+        let op = self.op().trim_end_matches('_');
+        let made: Vec<Piece> = match op {
+            "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "clone" | "contiguous" | "detach" | "alias" if x.dtype == out.dtype => tables.iter().filter_map(|t| t.viewed(&shape)).collect(),
+            "_to_copy" if x.dtype == out.dtype => tables,
+            "_to_copy" => self.unary_of("convert", &tables, &whole, None).ok()?,
+            "silu" | "exp" | "log" | "cos" | "sin" => self.unary_of(op, &tables, &whole, None).ok()?,
+            "mul" | "add" | "sub" => {
+                let Rows { ids: more, stage: Stage::Looked { tables: others, .. } } = other? else { return None };
+                both(&mut ids, &more)?;
+                let plain = op == "mul" || *call.arg("alpha") == Arg::Number(1.0);
+                if !plain || call.arg("other").tensor()?.shape.len() != x.shape.len() {
+                    return None;
+                }
+                self.elementwise(op, tables, others, &whole).ok()?
             }
-            computer.elementwise(op, tables, others, &whole).ok()?
-        }
-        _ => return None,
-    };
-    let mut tables = computer.program.alike(made);
-    tables.retain(|t| t.shape() == shape && has(t) == Some(range.clone()));
-    (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } })
-}
-
-/// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
-pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
-    // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
-    let (rows, mask) = match computer.op().trim_end_matches('_') {
-        "masked_fill" if computer.number("value") == Some(0.0) => ("self", "mask"),
-        "where" if matches!((computer.step)(computer.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
-        _ => return None,
-    };
-    let rows = computer.call.arg(rows).tensor()?;
-    let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (computer.step)(rows) else { return None };
-    // a zero of a larger type or shape would change that of the result
-    if out.dtype != rows.dtype || out.shape != rows.shape || outside(computer, &mut ids, mask, true)? != range {
-        return None;
+            _ => return None,
+        };
+        let mut tables = self.program.alike(made);
+        tables.retain(|t| t.shape() == shape && t.some_rows() == Some(range.clone()));
+        (!tables.is_empty()).then_some(Rows { ids, stage: Stage::Looked { range, tables } })
     }
-    let mut found = vec![];
-    for t in &tables {
-        let axis = &t.dims[0][0].axis;
-        let (which, fixed): (Fixed, Fixed) = t.fixed.clone().into_iter().partition(|(d, _)| d.axis == *axis);
-        for n in ids.iter().filter(|n| n.fixed.keys().chain(n.dims.iter().flatten()).all(|d| t.fixed.keys().chain(t.dims.iter().flatten()).all(|e| e.axis != d.axis))) {
-            let e = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(&out.dtype).into() };
-            let Some(of) = computer.program.whole.find(e) else { continue };
-            let dims = n.dims.iter().chain(&t.dims[1..]).cloned().collect();
-            let fixed = fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
-            found.push(Piece { of, dims, fixed, sums: vec![which.clone()] });
+
+    /// The last operation, if it is one: rows that are 0 for all tokens whose rows are on another rank.
+    pub(crate) fn rows_end(&self, out: &Tensor) -> Option<Known> {
+        // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
+        let (rows, mask) = match self.op().trim_end_matches('_') {
+            "masked_fill" if self.number("value") == Some(0.0) => ("self", "mask"),
+            "where" if matches!((self.step)(self.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
+            _ => return None,
+        };
+        let rows = self.call.arg(rows).tensor()?;
+        let Some(Step::Rows(Rows { mut ids, stage: Stage::Looked { range, tables } })) = (self.step)(rows) else { return None };
+        // a zero of a larger type or shape would change that of the result
+        if out.dtype != rows.dtype || out.shape != rows.shape || self.outside(&mut ids, mask, true)? != range {
+            return None;
         }
+        let mut found = vec![];
+        for t in &tables {
+            let axis = &t.dims[0][0].axis;
+            let (which, fixed): (Fixed, Fixed) = t.fixed.clone().into_iter().partition(|(d, _)| d.axis == *axis);
+            for n in ids.iter().filter(|n| n.fixed.keys().chain(n.dims.iter().flatten()).all(|d| t.fixed.keys().chain(t.dims.iter().flatten()).all(|e| e.axis != d.axis))) {
+                let e = Expr { op: "lookup".into(), attrs: vec![axis.clone()], reads: vec![t.of, n.of], result: 0, elem: elem(&out.dtype).into() };
+                let Some(of) = self.program.whole.find(e) else { continue };
+                let dims = n.dims.iter().chain(&t.dims[1..]).cloned().collect();
+                let fixed = fixed.iter().chain(&n.fixed).map(|(d, k)| (d.clone(), *k)).collect();
+                found.push(Piece { of, dims, fixed, sums: vec![which.clone()] });
+            }
+        }
+        (!found.is_empty()).then_some(Ok(found))
     }
-    (!found.is_empty()).then_some(Ok(found))
-}
 
-/// The rows that a piece of a table has, if they are some and not all.
-fn has(table: &Piece) -> Option<Range<i64>> {
-    let [d] = &table.dims.first()?[..] else { return None };
-    let which: Vec<(&Digit, &usize)> = table.fixed.iter().filter(|(f, _)| f.axis == d.axis).collect();
-    let [(which, k)] = which[..] else { return None };
-    let cells = size(&table.dims[0]);
-    (d.inner == 1 && which.inner == cells).then(|| (k * cells) as i64..((k + 1) * cells) as i64)
-}
-
-/// The range of this mask, if it is made from the same numbers.
-fn outside(computer: &Computer, ids: &mut Vec<Piece>, mask: &str, needs_row: bool) -> Option<Range<i64>> {
-    let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (computer.step)(computer.call.arg(mask).tensor()?) else { return None };
-    both(ids, &of)?;
-    (row == needs_row).then_some(range)
+    /// The range of this mask, if it is made from the same numbers.
+    fn outside(&self, ids: &mut Vec<Piece>, mask: &str, needs_row: bool) -> Option<Range<i64>> {
+        let Some(Step::Rows(Rows { ids: of, stage: Stage::Outside { range, row } })) = (self.step)(self.call.arg(mask).tensor()?) else { return None };
+        both(ids, &of)?;
+        (row == needs_row).then_some(range)
+    }
 }
 
 /// Only what is in both. `None` if nothing is.
 fn both(a: &mut Vec<Piece>, b: &[Piece]) -> Option<()> {
     a.retain(|p| b.contains(p));
     (!a.is_empty()).then_some(())
+}
+
+impl Piece {
+    /// The rows that a piece of a table has, if they are some and not all.
+    fn some_rows(&self) -> Option<Range<i64>> {
+        let [d] = &self.dims.first()?[..] else { return None };
+        let which: Vec<(&Digit, &usize)> = self.fixed.iter().filter(|(f, _)| f.axis == d.axis).collect();
+        let [(which, k)] = which[..] else { return None };
+        let cells = size(&self.dims[0]);
+        (d.inner == 1 && which.inner == cells).then(|| (k * cells) as i64..((k + 1) * cells) as i64)
+    }
 }
 
 #[cfg(test)]

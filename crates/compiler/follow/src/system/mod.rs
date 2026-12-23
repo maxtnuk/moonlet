@@ -16,10 +16,9 @@ use moonlet_split::Machine;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::Error;
 use crate::piece::Piece;
-use crate::piece::digit::{Digit, Dim, Fixed, merged_fixed};
+use crate::piece::digit::{Digit, Fixed, merged_fixed};
 use crate::system::chains::Chains;
-use crate::system::points::{Halves, Point};
-use crate::system::read::is_partial;
+use crate::system::points::Point;
 use crate::system::tables::Tables;
 use crate::system::views::View;
 
@@ -85,7 +84,8 @@ pub(crate) struct Program {
     /// Which of them are made with a `cut` or a `join`. Such a value can be written in many ways: joined first and computed later, or the other way
     /// round. So that a tensor is another expression does not say that it has other cells.
     pub(crate) parted: Vec<bool>,
-    pub(crate) halves: Halves,
+    /// The axes that have the two halves of a `rotate_half`, by the digit that says which half: `hd`, and `r` if `hd` is `j, r`.
+    pub(crate) halves: BTreeMap<String, Digit>,
     /// For each device, which pieces of the axes it has.
     pub(crate) own: Vec<Fixed>,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
@@ -93,11 +93,6 @@ pub(crate) struct Program {
     before: HashMap<InstrRef, HashSet<InstrRef>>,
     /// What an expression is with its axes renamed, taken apart or joined, and back.
     views: HashMap<Id, Vec<View>>,
-}
-
-/// Whether some of the cells are only there so that all pieces have the same size.
-pub(crate) fn is_padded(t: &Type) -> bool {
-    t.axes.iter().any(|a| a.size.is_padded())
 }
 
 impl Program {
@@ -158,18 +153,13 @@ impl Program {
     /// What the system calls it.
     pub(crate) fn name(&self, p: &Piece) -> String {
         let all = &self.names[&p.of];
-        let (name, _) = all.iter().find(|(_, t)| is_partial(t) != p.sums.is_empty()).unwrap_or(&all[0]);
-        if p.sums.is_empty() || all.iter().any(|(_, t)| is_partial(t)) { name.to_string() } else { format!("a part of the sum {name}") }
+        let (name, _) = all.iter().find(|(_, t)| t.is_partial() != p.sums.is_empty()).unwrap_or(&all[0]);
+        if p.sums.is_empty() || all.iter().any(|(_, t)| t.is_partial()) { name.to_string() } else { format!("a part of the sum {name}") }
     }
 
     pub(crate) fn is_before(&self, a: &InstrRef, b: &InstrRef) -> bool {
         self.before.get(b).is_some_and(|all| all.contains(a))
     }
-}
-
-/// All cells of an axis of this size.
-pub(crate) fn full(axis: &str, size: usize) -> Dim {
-    if size == 1 { vec![] } else { vec![Digit::new(axis, 1, size)] }
 }
 
 #[cfg(test)]

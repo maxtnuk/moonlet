@@ -2,7 +2,7 @@
 //! with how far a run can be from it, as there. Both sides use these: the system, whose axes have names, and the run, whose dimensions have none.
 
 use std::cell::Cell as Counter;
-use crate::cells::{Cell, Cells, fitted, is_loose, rounded};
+use crate::cells::{Cell, Cells, fitted, rounded};
 use crate::system::points::NEAR;
 
 /// How many steps are done at most, in all of an answer. A product of `[16, 64]` and `[64, 64]` has 65,536.
@@ -32,57 +32,79 @@ pub(crate) fn most(cells: &[Cell]) -> f64 {
     cells.iter().map(|c| c.0.abs()).filter(|n| n.is_finite()).fold(0.0, f64::max)
 }
 
-/// `Σ x ⊙ y`. Each dimension of an operand has a label, and the labels that are not in `out` are summed over.
-pub(crate) fn product(x: (&Cells, &[usize]), y: (&Cells, &[usize]), out: &[usize], digit: f64, budget: &Budget) -> Option<Cells> {
-    let mut labels: Vec<usize> = out.to_vec();
-    labels.extend(x.1.iter().chain(y.1).filter(|l| !out.contains(l)));
-    let mut seen = vec![];
-    labels.retain(|l| !seen.contains(l) && { seen.push(*l); true });
-    let size = |l: usize| [x, y].iter().flat_map(|(c, own)| own.iter().zip(&c.shape)).filter(|(k, _)| **k == l).map(|(_, n)| *n).max();
-    let sizes: Vec<usize> = labels.iter().map(|l| size(*l)).collect::<Option<_>>()?;
-    let step = |(c, own): (&Cells, &[usize]), l: usize| {
-        let k = own.iter().position(|o| *o == l)?;
-        (c.shape[k] > 1).then(|| c.shape[k + 1..].iter().product::<usize>())
-    };
-    let steps: Vec<(usize, usize)> = labels.iter().map(|l| (step(x, *l).unwrap_or(0), step(y, *l).unwrap_or(0))).collect();
-    budget.take(sizes.iter().product())?;
-    // where the cells of both are for each combination of these labels, the last one first
-    let places = |of: std::ops::Range<usize>| {
-        let mut all = vec![(0, 0)];
-        for k in of {
-            let (p, q) = steps[k];
-            all = all.iter().flat_map(|(a, b)| (0..sizes[k]).map(move |i| (a + i * p, b + i * q))).collect();
-        }
-        all
-    };
-    let (outer, inner) = (places(0..out.len()), places(out.len()..labels.len()));
-    let cells = outer.iter().map(|(a, b)| {
-        let (mut v, mut e, mut size) = (0.0, 0.0, 0.0);
-        for (i, j) in &inner {
-            let ((p, ep), (q, eq)) = (x.0.cells[a + i], y.0.cells[b + j]);
-            v += p * q;
-            e += p.abs() * eq + q.abs() * ep;
-            size += (p * q).abs();
-        }
-        (v, e + 2.0 * digit * size)
-    });
-    Some(Cells::of(sizes[..out.len()].to_vec(), cells.collect()))
-}
+impl Cells {
+    /// Cell by cell, where a dimension of one cell goes with all of the other operand.
+    pub(crate) fn both(&self, op: &str, digit: f64, shape: &[usize], y: &Cells) -> Option<Cells> {
+        cell(op, digit, (1.0, 0.0), (1.0, 0.0))?;
+        let made = Cells::new(shape, |i| cell(op, digit, self.at(&i), y.at(&i)).expect("the operation is known"))?;
+        // f64::max and min take the other number for one that is none
+        let lost = matches!(op, "maximum" | "minimum") && self.cells.iter().chain(&*y.cells).any(|c| c.0.is_nan());
+        (!lost).then_some(made)
+    }
 
-/// Each line along a dimension for itself. All of them must become equally long.
-pub(crate) fn lines(x: &Cells, dim: usize, budget: &Budget, mut f: impl FnMut(&[Cell]) -> Option<Vec<Cell>>) -> Option<Cells> {
-    budget.take(x.cells.len())?;
-    let (n, inner) = (*x.shape.get(dim)?, x.shape[dim + 1..].iter().product::<usize>());
-    let outer = x.cells.len().checked_div(n * inner)?;
-    let made: Vec<Vec<Cell>> = (0..outer * inner).map(|k| {
-        let first = k / inner * inner * n + k % inner;
-        f(&(0..n).map(|i| x.cells[first + i * inner]).collect::<Vec<_>>())
-    }).collect::<Option<_>>()?;
-    let long = made.first()?.len();
-    let cells = (0..outer * long * inner).map(|k| made[k / (inner * long) * inner + k % inner][k / inner % long]).collect();
-    let mut shape = x.shape.clone();
-    shape[dim] = long;
-    Some(Cells::of(shape, cells))
+    /// The same, if the budget has that many steps.
+    pub(crate) fn both_within(&self, op: &str, digit: f64, shape: &[usize], y: &Cells, budget: &Budget) -> Option<Cells> {
+        budget.take(shape.iter().product())?;
+        self.both(op, digit, shape, y)
+    }
+
+    /// Each cell with the same number.
+    pub(crate) fn mapped(&self, op: &str, digit: f64, n: f64) -> Option<Cells> {
+        self.both(op, digit, &self.shape, &Cells::text(n, digit))
+    }
+
+    /// `Σ x ⊙ y`. Each dimension of an operand has a label, and the labels that are not in `out` are summed over.
+    pub(crate) fn product(x: (&Cells, &[usize]), y: (&Cells, &[usize]), out: &[usize], digit: f64, budget: &Budget) -> Option<Cells> {
+        let mut labels: Vec<usize> = out.to_vec();
+        labels.extend(x.1.iter().chain(y.1).filter(|l| !out.contains(l)));
+        let mut seen = vec![];
+        labels.retain(|l| !seen.contains(l) && { seen.push(*l); true });
+        let size = |l: usize| [x, y].iter().flat_map(|(c, own)| own.iter().zip(&c.shape)).filter(|(k, _)| **k == l).map(|(_, n)| *n).max();
+        let sizes: Vec<usize> = labels.iter().map(|l| size(*l)).collect::<Option<_>>()?;
+        let step = |(c, own): (&Cells, &[usize]), l: usize| {
+            let k = own.iter().position(|o| *o == l)?;
+            (c.shape[k] > 1).then(|| c.shape[k + 1..].iter().product::<usize>())
+        };
+        let steps: Vec<(usize, usize)> = labels.iter().map(|l| (step(x, *l).unwrap_or(0), step(y, *l).unwrap_or(0))).collect();
+        budget.take(sizes.iter().product())?;
+        // where the cells of both are for each combination of these labels, the last one first
+        let places = |of: std::ops::Range<usize>| {
+            let mut all = vec![(0, 0)];
+            for k in of {
+                let (p, q) = steps[k];
+                all = all.iter().flat_map(|(a, b)| (0..sizes[k]).map(move |i| (a + i * p, b + i * q))).collect();
+            }
+            all
+        };
+        let (outer, inner) = (places(0..out.len()), places(out.len()..labels.len()));
+        let cells = outer.iter().map(|(a, b)| {
+            let (mut v, mut e, mut size) = (0.0, 0.0, 0.0);
+            for (i, j) in &inner {
+                let ((p, ep), (q, eq)) = (x.0.cells[a + i], y.0.cells[b + j]);
+                v += p * q;
+                e += p.abs() * eq + q.abs() * ep;
+                size += (p * q).abs();
+            }
+            (v, e + 2.0 * digit * size)
+        });
+        Some(Cells::of(sizes[..out.len()].to_vec(), cells.collect()))
+    }
+
+    /// Each line along a dimension for itself. All of them must become equally long.
+    pub(crate) fn lines(&self, dim: usize, budget: &Budget, mut f: impl FnMut(&[Cell]) -> Option<Vec<Cell>>) -> Option<Cells> {
+        budget.take(self.cells.len())?;
+        let (n, inner) = (*self.shape.get(dim)?, self.shape[dim + 1..].iter().product::<usize>());
+        let outer = self.cells.len().checked_div(n * inner)?;
+        let made: Vec<Vec<Cell>> = (0..outer * inner).map(|k| {
+            let first = k / inner * inner * n + k % inner;
+            f(&(0..n).map(|i| self.cells[first + i * inner]).collect::<Vec<_>>())
+        }).collect::<Option<_>>()?;
+        let long = made.first()?.len();
+        let cells = (0..outer * long * inner).map(|k| made[k / (inner * long) * inner + k % inner][k / inner % long]).collect();
+        let mut shape = self.shape.clone();
+        shape[dim] = long;
+        Some(Cells::of(shape, cells))
+    }
 }
 
 pub(crate) fn softmax(line: &[Cell], digit: f64) -> Vec<Cell> {
@@ -145,35 +167,25 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         _ => return crate::cells::cell(op, digit, x, y),
     };
     let finite = a.is_finite() && b.is_finite();
-    if finite && op == "log" && is_loose(x) {
-        return Some((f64::NAN, 0.0));
-    }
     let (v, e) = if finite { fitted((v, e), digit) } else { (v, e) };
     Some((v, if v.is_infinite() { 0.0 } else { e + rounded(v, digit) }))
 }
 
-/// Cell by cell, where a dimension of one cell goes with all of the other operand.
-pub(crate) fn both(op: &str, digit: f64, shape: &[usize], x: &Cells, y: &Cells, budget: &Budget) -> Option<Cells> {
-    budget.take(shape.iter().product())?;
-    cell(op, digit, (1.0, 0.0), (1.0, 0.0))?;
-    let made = Cells::new(shape, |i| cell(op, digit, x.at(&i), y.at(&i)).expect("the operation is known"))?;
-    // f64::max and min take the other number for one that is none
-    let lost = matches!(op, "maximum" | "minimum") && x.cells.iter().chain(&*y.cells).any(|c| c.0.is_nan());
-    (!lost).then_some(made)
-}
+impl Cells {
 
-/// The entries of `x` along `dim` with these numbers. `None` if there is no such entry.
-pub(crate) fn taken(x: &Cells, dim: usize, at: &Cells, budget: &Budget) -> Option<Cells> {
-    let n = *x.shape.get(dim)?;
-    if at.cells.iter().any(|(v, e)| *e != 0.0 || v.fract() != 0.0 || *v < 0.0 || *v >= n as f64) {
-        return None;
+    /// The entries of `x` along `dim` with these numbers. `None` if there is no such entry.
+    pub(crate) fn taken(&self, dim: usize, at: &Cells, budget: &Budget) -> Option<Cells> {
+        let n = *self.shape.get(dim)?;
+        if at.cells.iter().any(|(v, e)| *e != 0.0 || v.fract() != 0.0 || *v < 0.0 || *v >= n as f64) {
+            return None;
+        }
+        let shape = [&self.shape[..dim], &at.shape[..], &self.shape[dim + 1..]].concat();
+        budget.take(shape.iter().product())?;
+        Cells::new(&shape, |i| {
+            let k = at.at(&i[dim..dim + at.shape.len()]).0 as usize;
+            self.at(&[&i[..dim], &[k], &i[dim + at.shape.len()..]].concat())
+        })
     }
-    let shape = [&x.shape[..dim], &at.shape[..], &x.shape[dim + 1..]].concat();
-    budget.take(shape.iter().product())?;
-    Cells::new(&shape, |i| {
-        let k = at.at(&i[dim..dim + at.shape.len()]).0 as usize;
-        x.at(&[&i[..dim], &[k], &i[dim + at.shape.len()..]].concat())
-    })
 }
 
 #[cfg(test)]
@@ -193,19 +205,19 @@ mod tests {
     fn products() {
         let (x, y) = (exact(&[2, 3], &[1., 2., 3., 4., 5., 6.]), exact(&[3], &[1., 10., 100.]));
         let b = Budget::new(100);
-        assert_eq!(numbers(&product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &b).unwrap()), [321., 654.]);
+        assert_eq!(numbers(&Cells::product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &b).unwrap()), [321., 654.]);
         // the labels say what goes together, and not the order
-        assert_eq!(numbers(&product((&x, &[1, 0]), (&exact(&[2], &[1., 10.]), &[1]), &[0], 0.0, &b).unwrap()), [41., 52., 63.]);
-        assert_eq!(numbers(&product((&x, &[0, 1]), (&exact(&[2, 1], &[1., 10.]), &[0, 1]), &[1, 0], 0.0, &b).unwrap()), [1., 40., 2., 50., 3., 60.]);
-        assert!(product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &Budget::new(5)).is_none());
+        assert_eq!(numbers(&Cells::product((&x, &[1, 0]), (&exact(&[2], &[1., 10.]), &[1]), &[0], 0.0, &b).unwrap()), [41., 52., 63.]);
+        assert_eq!(numbers(&Cells::product((&x, &[0, 1]), (&exact(&[2, 1], &[1., 10.]), &[0, 1]), &[1, 0], 0.0, &b).unwrap()), [1., 40., 2., 50., 3., 60.]);
+        assert!(Cells::product((&x, &[0, 1]), (&y, &[1]), &[0], 0.0, &Budget::new(5)).is_none());
     }
 
     #[test]
     fn each_line() {
         let x = exact(&[2, 2, 2], &[1., 2., 3., 4., 5., 6., 7., 8.]);
-        let sum = |dim| numbers(&lines(&x, dim, &Budget::new(99), |l| Some(vec![summed(l, 0.0)])).unwrap());
+        let sum = |dim| numbers(&x.lines(dim, &Budget::new(99), |l| Some(vec![summed(l, 0.0)])).unwrap());
         assert_eq!((sum(0), sum(1), sum(2)), (vec![6., 8., 10., 12.], vec![4., 6., 12., 14.], vec![3., 7., 11., 15.]));
-        let turned = lines(&x, 1, &Budget::new(99), |l| Some(l.iter().rev().copied().collect())).unwrap();
+        let turned = x.lines(1, &Budget::new(99), |l| Some(l.iter().rev().copied().collect())).unwrap();
         assert_eq!(numbers(&turned), [3., 4., 1., 2., 7., 8., 5., 6.]);
     }
 
@@ -248,10 +260,10 @@ mod tests {
     fn entries() {
         let x = exact(&[3, 2], &[1., 2., 3., 4., 5., 6.]);
         let b = Budget::new(99);
-        assert_eq!(numbers(&taken(&x, 0, &exact(&[2], &[2., 0.]), &b).unwrap()), [5., 6., 1., 2.]);
-        assert_eq!(numbers(&taken(&x, 1, &exact(&[1], &[1.]), &b).unwrap()), [2., 4., 6.]);
-        assert!(taken(&x, 0, &exact(&[1], &[3.]), &b).is_none());
-        assert!(taken(&x, 0, &exact(&[1], &[-1.]), &b).is_none());
+        assert_eq!(numbers(&x.taken(0, &exact(&[2], &[2., 0.]), &b).unwrap()), [5., 6., 1., 2.]);
+        assert_eq!(numbers(&x.taken(1, &exact(&[1], &[1.]), &b).unwrap()), [2., 4., 6.]);
+        assert!(x.taken(0, &exact(&[1], &[3.]), &b).is_none());
+        assert!(x.taken(0, &exact(&[1], &[-1.]), &b).is_none());
     }
 
     /// `x + 1e6 - 1e6` in `f32` can be off by more than a digit of x.

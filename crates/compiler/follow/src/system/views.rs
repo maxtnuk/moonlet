@@ -1,11 +1,10 @@
 //! Expressions of a system that have the same cells: an axis is renamed, taken apart, joined or cut, or one entry of it is taken.
 
 use moonlet_same::{Expr, Id};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::system::Program;
-use crate::system::points::Halves;
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
@@ -69,8 +68,8 @@ impl Program {
     }
 
     /// Which half of a rotated axis a cell is in, for each name of the axis. `None` if one axis is rotated in two ways.
-    pub(super) fn all_halves(&self) -> Option<Halves> {
-        let mut halves = Halves::new();
+    pub(super) fn all_halves(&self) -> Option<BTreeMap<String, Digit>> {
+        let mut halves = BTreeMap::new();
         for e in self.whole.all().iter().filter(|e| e.op == "rotate_half") {
             let axes = self.axes(e.reads[0]);
             let axis = axes.iter().find(|(a, _)| e.attrs.iter().any(|x| x.strip_prefix("axis=") == Some(*a)));

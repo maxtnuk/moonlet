@@ -8,8 +8,8 @@ pub(crate) mod names;
 use moonlet::{System, Type};
 use moonlet::ops::Instructions;
 use std::ops::Range;
-use crate::{Error, logs_of};
-use crate::inputs::fit::{Said, order};
+use crate::Error;
+use crate::inputs::fit::Said;
 use crate::log::{Event, Log};
 use crate::system::Program;
 
@@ -32,12 +32,12 @@ pub struct Input {
 pub fn inputs(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Vec<Input>, Error> {
     let program = Program::of(system, known)?;
     let mut all = vec![];
-    for Log { rank, events, .. } in logs_of(&program, logs)? {
+    for Log { rank, events, .. } in Log::all(logs, program.devices)? {
         for event in events {
             let Event::Input { name, tensor, start, axes } = event else { continue };
             let Some((id, ty)) = program.loaded(&name, rank).first().copied() else { continue };
             let sizes = program.piece(*id, ty, rank)?.shape();
-            let Ok(order) = order(ty, &sizes, Said { shape: &tensor.shape, start: start.as_deref(), axes: axes.as_deref() }) else { continue };
+            let Ok(order) = Said { shape: &tensor.shape, start: start.as_deref(), axes: axes.as_deref() }.order(ty, &sizes) else { continue };
             let block: Vec<_> = program.start(ty, rank)?.iter().zip(&sizes).map(|(s, n)| *s..s + n).collect();
             let whole = program.fixed(ty, rank)?.is_empty() && (axes.is_some() || order.is_sorted());
             all.push(Input { rank, name, ty: ty.clone(), block, order, said: start.is_some() || whole });

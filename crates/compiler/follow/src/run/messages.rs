@@ -17,7 +17,7 @@ use crate::compute::{Known, Lost};
 use crate::log::{Event, Tensor};
 use crate::piece::Piece;
 use crate::replay::Node;
-use crate::run::{Rank, Run, Started, because, lost};
+use crate::run::{Rank, Run, Started};
 use crate::system::Moves;
 
 impl Started {
@@ -90,7 +90,7 @@ impl Run<'_> {
     fn arrived(&mut self, from: (usize, usize), to: (usize, usize), paired: bool) -> Known {
         let (a, b) = (&self.ranks[from.0].started[from.1], &self.ranks[to.0].started[to.1]);
         let (place, there) = (a.call.place.clone(), b.call.place.clone());
-        let told = |sure| Lost { told: true, ..lost(sure, "a message", &there) };
+        let told = |sure| Lost { told: true, ..Lost::new(sure, "a message", &there) };
         // one that takes what comes from any rank may have taken this
         let taken = self.ranks[to.0].started[..to.1].iter().any(|s| s.group == b.group && s.call.op == "c10d::recv_any_source_");
         let (Some(sent), Some(target)) = (&a.sent, &b.sent) else { return Err(told(false)) };
@@ -112,14 +112,14 @@ impl Run<'_> {
             Err(e) => {
                 // a program can pack its values in another way for the way between the ranks
                 if !e.told {
-                    self.say_of_value(false, from.0, &place, format!("send of something else than the system has: {}", because(&e, &place)));
+                    self.say_of_value(false, from.0, &place, format!("send of something else than the system has: {}", e.because(&place)));
                 }
                 return Err(told(false));
             }
         };
         self.line_of(from, to, &given);
         let all: Vec<Piece> = given.iter().filter_map(|p| p.viewed(&shape)).collect();
-        if all.is_empty() { Err(lost(false, format!("the shape {shape:?} of what is received"), &there)) } else { Ok(all) }
+        if all.is_empty() { Err(Lost::new(false, format!("the shape {shape:?} of what is received"), &there)) } else { Ok(all) }
     }
 
     /// Looks for the line of the system that sends this, and says so if there is none.

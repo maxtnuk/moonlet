@@ -1,6 +1,6 @@
 //! Operations of two tensors, whose axes belong together: products, sums of two, `lookup` and attention.
 
-use moonlet_same::Expr;
+use moonlet_same::{Expr, Id};
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Known};
 use crate::log::{Arg, Tensor};
@@ -115,9 +115,9 @@ impl Computer<'_> {
         let mut found: Vec<Piece> = vec![];
         for a in all_a {
             for b in all_b {
-                for made in combined(a, b, letters, &self.shared(a, b)) {
-                    let e = Expr { op: name.into(), attrs: made.over, reads: vec![a.of, b.of], result: 0, elem: elem(&out.dtype).into() };
-                    let new = self.program.whole.find(e).map(|of| Piece { of, dims: made.dims, fixed: made.fixed, sums: made.sums });
+                for made in a.combined(b, letters, &self.shared(a, b)) {
+                    let e = Expr { op: name.into(), attrs: made.over.clone(), reads: vec![a.of, b.of], result: 0, elem: elem(&out.dtype).into() };
+                    let new = self.program.whole.find(e).map(|of| made.of(of));
                     if let Some(new) = new.filter(|p| !found.contains(p)) {
                         found.push(new);
                     }
@@ -144,83 +144,91 @@ fn takes_sums(name: &str, a: bool, b: bool) -> bool {
     }
 }
 
-/// A piece of a product or of something elementwise.
+/// A piece of the result of an operation, before it is known whether the system has that result.
 #[derive(Debug, PartialEq, Eq)]
-struct Paired {
+pub(super) struct Unnamed {
     /// The axes that were summed.
-    over: Vec<String>,
-    dims: Vec<Dim>,
-    fixed: Fixed,
-    sums: Vec<Fixed>,
+    pub(super) over: Vec<String>,
+    pub(super) dims: Vec<Dim>,
+    pub(super) fixed: Fixed,
+    pub(super) sums: Vec<Fixed>,
 }
 
-/// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
-/// cell of, nothing says whether it is summed. None if this is no computation over named axes.
-fn combined(a: &Piece, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Paired> {
-    let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
-    let has = |d: &Dim, axis: &str| d.iter().any(|x| x.axis == axis);
-    let mut letters: Vec<char> = la.chars().chain(lb.chars()).collect();
-    letters.sort_unstable();
-    letters.dedup();
-    let (mut over, mut open) = (vec![], vec![]);
-    // what each dimension of the result is, and the axes in it that `a` has too
-    let mut kept_dims: Vec<(char, Dim)> = vec![];
-    let mut kept_axes: Vec<String> = vec![];
-    for l in &letters {
-        let (x, y, summed) = (dim(a, la, *l), dim(b, lb, *l), !lo.contains(*l));
-        // a sum over cells that are repeated counts them several times
-        if summed && (x != y || x.iter().any(Digit::is_copy)) {
-            return vec![];
-        }
-        let Some(parts) = aligned(&x, &y) else { return vec![] };
-        // a shared axis has one place, and one that is not shared cannot be in the same dimension of both
-        let one_place = |[x, y]: &[Dim; 2]| x.iter().chain(y).all(|d| d.is_copy() || shared.contains(&d.axis) == (has(x, &d.axis) && has(y, &d.axis)));
-        if !parts.iter().all(one_place) {
-            return vec![];
-        }
-        if summed {
-            over.extend(x.iter().map(|d| d.axis.clone()));
-        } else {
-            kept_axes.extend(parts.iter().flat_map(|[x, _]| x).map(|d| d.axis.clone()));
-            kept_dims.push((*l, merged(parts.into_iter().flat_map(|[x, y]| if x.iter().all(Digit::is_copy) && !y.is_empty() { y } else { x }))));
-        }
+impl Unnamed {
+    pub(super) fn of(self, of: Id) -> Piece {
+        Piece { of, dims: self.dims, fixed: self.fixed, sums: self.sums }
     }
-    let sums_exist = letters.iter().any(|l| !lo.contains(*l));
-    for axis in shared {
-        let of = |p: &Piece| p.fixed.iter().filter(|(d, _)| d.axis == *axis).map(|(d, n)| (d.clone(), *n)).collect::<Vec<_>>();
-        if of(a) != of(b) {
-            return vec![];
+}
+
+impl Piece {
+    /// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
+    /// cell of, nothing says whether it is summed. None if this is no computation over named axes.
+    fn combined(&self, b: &Piece, [la, lb, lo]: [&str; 3], shared: &[String]) -> Vec<Unnamed> {
+        let dim = |p: &Piece, letters: &str, l: char| letters.find(l).map_or(vec![], |k| p.dims[k].clone());
+        let has = |d: &Dim, axis: &str| d.iter().any(|x| x.axis == axis);
+        let mut letters: Vec<char> = la.chars().chain(lb.chars()).collect();
+        letters.sort_unstable();
+        letters.dedup();
+        let (mut over, mut open) = (vec![], vec![]);
+        // what each dimension of the result is, and the axes in it that `self` has too
+        let mut kept_dims: Vec<(char, Dim)> = vec![];
+        let mut kept_axes: Vec<String> = vec![];
+        for l in &letters {
+            let (x, y, summed) = (dim(self, la, *l), dim(b, lb, *l), !lo.contains(*l));
+            // a sum over cells that are repeated counts them several times
+            if summed && (x != y || x.iter().any(Digit::is_copy)) {
+                return vec![];
+            }
+            let Some(parts) = aligned(&x, &y) else { return vec![] };
+            // a shared axis has one place, and one that is not shared cannot be in the same dimension of both
+            let one_place = |[x, y]: &[Dim; 2]| x.iter().chain(y).all(|d| d.is_copy() || shared.contains(&d.axis) == (has(x, &d.axis) && has(y, &d.axis)));
+            if !parts.iter().all(one_place) {
+                return vec![];
+            }
+            if summed {
+                over.extend(x.iter().map(|d| d.axis.clone()));
+            } else {
+                kept_axes.extend(parts.iter().flat_map(|[x, _]| x).map(|d| d.axis.clone()));
+                kept_dims.push((*l, merged(parts.into_iter().flat_map(|[x, y]| if x.iter().all(Digit::is_copy) && !y.is_empty() { y } else { x }))));
+            }
         }
-        let kept = kept_axes.contains(axis);
-        let summed = over.contains(axis);
-        if kept && summed {
-            return vec![];
+        let sums_exist = letters.iter().any(|l| !lo.contains(*l));
+        for axis in shared {
+            let of = |p: &Piece| p.fixed.iter().filter(|(d, _)| d.axis == *axis).map(|(d, n)| (d.clone(), *n)).collect::<Vec<_>>();
+            if of(self) != of(b) {
+                return vec![];
+            }
+            let kept = kept_axes.contains(axis);
+            let summed = over.contains(axis);
+            if kept && summed {
+                return vec![];
+            }
+            if !kept && !summed && sums_exist {
+                open.push(axis.clone());
+            }
         }
-        if !kept && !summed && sums_exist {
-            open.push(axis.clone());
+        over.sort_unstable();
+        over.dedup();
+        let dims: Vec<Dim> = lo.chars().map(|l| kept_dims.iter().find(|(k, _)| *k == l).map_or(vec![], |(_, d)| d.clone())).collect();
+        let mut all = vec![];
+        for choice in 0..1usize << open.len().min(8) {
+            let mut over = over.clone();
+            over.extend(open.iter().enumerate().filter(|(k, _)| choice >> k & 1 == 1).map(|(_, axis)| axis.clone()));
+            let of_both = self.fixed.iter().chain(&b.fixed).map(|(d, n)| (d.clone(), *n));
+            let (terms, fixed): (Fixed, Fixed) = of_both.partition(|(d, _)| over.contains(&d.axis));
+            // a sum of a product with a part of a sum is over both
+            let mut sums = if self.sums.is_empty() { b.sums.clone() } else { [self.sums.clone(), b.sums.clone()].concat() };
+            if sums.is_empty() && !terms.is_empty() {
+                sums.push(Fixed::new());
+            }
+            if sums.iter().any(|s| s.keys().any(|d: &Digit| terms.keys().any(|t| t.axis == d.axis))) {
+                continue;
+            }
+            sums.iter_mut().for_each(|s| s.extend(terms.clone()));
+            all.push(Unnamed { over, dims: dims.clone(), fixed, sums });
         }
+        all
     }
-    over.sort_unstable();
-    over.dedup();
-    let dims: Vec<Dim> = lo.chars().map(|l| kept_dims.iter().find(|(k, _)| *k == l).map_or(vec![], |(_, d)| d.clone())).collect();
-    let mut all = vec![];
-    for choice in 0..1usize << open.len().min(8) {
-        let mut over = over.clone();
-        over.extend(open.iter().enumerate().filter(|(k, _)| choice >> k & 1 == 1).map(|(_, a)| a.clone()));
-        let of_both = a.fixed.iter().chain(&b.fixed).map(|(d, n)| (d.clone(), *n));
-        let (terms, fixed): (Fixed, Fixed) = of_both.partition(|(d, _)| over.contains(&d.axis));
-        // a sum of a product with a part of a sum is over both
-        let mut sums = if a.sums.is_empty() { b.sums.clone() } else { [a.sums.clone(), b.sums.clone()].concat() };
-        if sums.is_empty() && !terms.is_empty() {
-            sums.push(Fixed::new());
-        }
-        if sums.iter().any(|s| s.keys().any(|d: &Digit| terms.keys().any(|t| t.axis == d.axis))) {
-            continue;
-        }
-        sums.iter_mut().for_each(|s| s.extend(terms.clone()));
-        all.push(Paired { over, dims: dims.clone(), fixed, sums });
-    }
-    all
 }
 
 #[cfg(test)]
@@ -230,7 +238,7 @@ pub(super) mod tests {
     use crate::compute::tests::piece;
 
     pub(in crate::compute) fn over(a: &Piece, b: &Piece, shared: &[&str]) -> Vec<String> {
-        combined(a, b, ["ik", "kj", "ij"], &shared.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|m| format!("{:?} {}", m.over, m.sums.len())).collect()
+        a.combined(b, ["ik", "kj", "ij"], &shared.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|m| format!("{:?} {}", m.over, m.sums.len())).collect()
     }
 
     #[test_case(&[("h", 0)], &[("h", 0)], &["h"] => vec!["[\"h\"] 1"]; "the same cells of h")]
@@ -251,7 +259,7 @@ pub(super) mod tests {
     #[test_case(&["", "t"], &["", "t"], &["t"] => Some(vec![String::new(), "t".into()]); "both repeated")]
     fn repeated_cells(a: &[&str], b: &[&str], shared: &[&str]) -> Option<Vec<String>> {
         let shared: Vec<String> = shared.iter().map(|s| s.to_string()).collect();
-        let made = combined(&piece(&[a, &["h"]], &[]), &piece(&[b, &["h"]], &[]), ["bh", "bh", "bh"], &[&shared[..], &["h".into()]].concat());
+        let made = piece(&[a, &["h"]], &[]).combined(&piece(&[b, &["h"]], &[]), ["bh", "bh", "bh"], &[&shared[..], &["h".into()]].concat());
         made.first().map(|m| m.dims[0].iter().map(|d| d.axis.clone()).collect())
     }
 
@@ -269,7 +277,7 @@ pub(super) mod tests {
     #[test]
     fn a_sum_over_repeated_cells_is_not_known() {
         let x = piece(&[&["t"], &["", "h"]], &[]);
-        assert!(combined(&x, &x, ["ti", "ti", "t"], &["t".into(), "h".into()]).is_empty());
-        assert_eq!(combined(&x, &x, ["ti", "ti", "ti"], &["t".into(), "h".into()]).len(), 1);
+        assert!(x.combined(&x, ["ti", "ti", "t"], &["t".into(), "h".into()]).is_empty());
+        assert_eq!(x.combined(&x, ["ti", "ti", "ti"], &["t".into(), "h".into()]).len(), 1);
     }
 }

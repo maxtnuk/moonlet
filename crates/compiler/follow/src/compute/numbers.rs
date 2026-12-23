@@ -13,15 +13,14 @@
 //! A factor of an operand is one of the product: `(x · 2) ⊙ w` is `(x ⊙ w) · 2`, and the same for `matmul`. So both the values of the system
 //! and those of a run are written with the numbers taken out, and it does not matter where a program has them.
 
-use moonlet_same::{Expr, Id};
+use moonlet_same::Id;
 use crate::cells::number::{Compared, elem, is_whole};
-use crate::compute::{Computer, Known, Lost, Step, rotate};
+use crate::compute::{Computer, Known, Lost, Step};
 use crate::log::{Arg, Tensor};
 use crate::log::views::VIEWS;
 use crate::piece::Piece;
 use crate::system::Program;
-use crate::system::chains::{Linear, Reader, moves, undone};
-use crate::system::points::is_read;
+use crate::system::chains::{Linear, Reader, moves};
 
 /// A tensor that is a value of the system with numbers that the system does not have for it.
 #[derive(Debug, Clone)]
@@ -50,8 +49,8 @@ impl Numbers {
             _ => !pairs.is_empty(),
         };
         // the system can have it in a way that is not found here
-        let equal = || self.all.iter().any(|(p, l)| is_read(program, reader, &there, p.of, l));
-        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !undone(reader, &self.elem, a, b)) && !equal();
+        let equal = || self.all.iter().any(|(p, l)| program.is_read(reader, &there, p.of, l));
+        let sure = program.understood && !is_whole(&self.elem) && known && pairs.iter().all(|(a, b)| !reader.undone(&self.elem, a, b)) && !equal();
         // the other numbers for this value, to say what could be meant
         let any = |l: &Linear| *l != Linear::X;
         let own = pairs.iter().map(|x| x.1).find(any).or_else(|| self.all.iter().find_map(|(p, _)| chains.with(p.of).map(|x| x.1).find(any)));
@@ -67,7 +66,7 @@ impl Numbers {
             (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the system does not compute", l.plus),
             (l, None) => format!("{}, which the system does not compute", l.of(&name)),
         };
-        Lost { why, place: self.place.clone(), sure, told: false, way: false, back: None }
+        Lost::new(sure, why, &self.place)
     }
 }
 
@@ -150,7 +149,7 @@ impl Computer<'_> {
         if let (true, "cat" | "stack", Arg::List(parts)) = (moves(elem), self.op(), self.call.arg("tensors")) {
             let parts: Vec<&Tensor> = parts.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>()?;
             let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(out.shape.len().max(1) as i64) as usize;
-            let all = rotate::joined(self, &parts, dim, self.op() == "stack", out)?.ok()?;
+            let all = self.halves_joined(&parts, dim, self.op() == "stack", out)?.ok()?;
             return Some(self.started(all));
         }
         let last = |t: &Tensor| ('a'..='z').take(out.shape.len()).skip(out.shape.len().saturating_sub(t.shape.len())).collect::<String>();
@@ -181,7 +180,7 @@ impl Computer<'_> {
             let with = self.program.chains.with(p.of).filter(|(of, own)| own.is_factor() && self.program.whole.all()[*of].elem == elem);
             with.flat_map(|(of, own)| {
                 let (p, left) = (Piece { of, ..p.clone() }, l.over(own));
-                let turned = rotate::turned(self, &p).into_iter().map(move |(q, sign)| (q, left.times(sign)));
+                let turned = self.half_rotated(&p).into_iter().map(move |(q, sign)| (q, left.times(sign)));
                 [(p, left)].into_iter().chain(turned)
             }).collect::<Vec<_>>()
         }).collect::<Vec<_>>());
@@ -274,11 +273,6 @@ impl Computer<'_> {
             _ => (n == 0.0 || n == 1.0).then_some(Step::Constant(n)),
         }
     }
-}
-
-/// The number that a line of the system has.
-pub(crate) fn number_of(e: &Expr, key: &str) -> Option<f64> {
-    e.attrs.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')).and_then(|n| n.parse().ok())
 }
 
 #[cfg(test)]

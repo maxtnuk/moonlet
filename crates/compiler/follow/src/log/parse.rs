@@ -7,27 +7,29 @@ use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 
 const TITLE: &str = "moonlet log 1";
 
-/// Reads the log of one rank. `file` is for errors.
-pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
-    let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
-    // a rank that was killed can leave a part of a line
-    let text = &text[..text.rfind('\n').map_or(0, |k| k + 1)];
-    let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l));
-    if lines.next().map(|l| l.1) != Some(TITLE) {
-        return Err(error(1, LogReason::Title));
-    }
-    let mut log = Log { rank: 0, ranks: 0, events: vec![] };
-    let mut tensors = HashMap::new();
-    for (k, line) in lines {
-        if let Some(rest) = line.strip_prefix("rank ") {
-            let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
-            (log.rank, log.ranks) = (rank, ranks);
-        } else if !line.starts_with("torch ") {
-            let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
-            log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
+impl Log {
+    /// Reads the log of one rank. `file` is for errors.
+    pub(crate) fn parse(file: &str, text: &str) -> Result<Log, Error> {
+        let error = |line: usize, reason: LogReason| Error::Log { file: file.into(), line, reason };
+        // a rank that was killed can leave a part of a line
+        let text = &text[..text.rfind('\n').map_or(0, |k| k + 1)];
+        let mut lines = text.lines().enumerate().map(|(k, l)| (k + 1, l));
+        if lines.next().map(|l| l.1) != Some(TITLE) {
+            return Err(error(1, LogReason::Title));
         }
+        let mut log = Log { rank: 0, ranks: 0, events: vec![] };
+        let mut tensors = HashMap::new();
+        for (k, line) in lines {
+            if let Some(rest) = line.strip_prefix("rank ") {
+                let (rank, ranks) = rest.split_once(" of ").and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))).ok_or_else(|| error(k, LogReason::Line))?;
+                (log.rank, log.ranks) = (rank, ranks);
+            } else if !line.starts_with("torch ") {
+                let event = Reader { rest: line, tensors: &mut tensors }.event().filter(|_| log.ranks > 0);
+                log.events.push(event.ok_or_else(|| error(k, LogReason::Line))?);
+            }
+        }
+        if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
     }
-    if log.ranks == 0 { Err(error(2, LogReason::NoRank)) } else { Ok(log) }
 }
 
 struct Reader<'a, 'b> {
@@ -205,7 +207,7 @@ mod tests {
     use test_case::test_case;
 
     fn read(lines: &str) -> Result<Vec<Event>, String> {
-        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
+        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).map(|l| l.events).map_err(|e| e.to_string())
     }
 
     #[test]
@@ -224,7 +226,7 @@ mod tests {
     #[test_case("begin 0 c10d::allreduce_(tensors=[!%1]) group 0 [0,1] reduce sum @ f.py:2\n" => false; "an exchange, after which anything can come")]
     fn a_softmax_that_only_weighs(after: &str) -> bool {
         let lines = format!("aten::softmax(self=%0:float32[2,2]&0, dim=1) -> %1:float32[2,2]&1 @ f.py:1\n{after}finished\n");
-        parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
+        Log::parse("r", &format!("moonlet log 1\ntorch 2.16.0\nrank 1 of 2\n{lines}")).unwrap().only_weighs(0)
     }
 
     #[test_case("indices=[%1:bool[4]&1], values=%2:int64[]&2, accumulate=false" => "aten::masked_fill_ self mask value"; "one number for a mask")]
@@ -266,6 +268,6 @@ mod tests {
     #[test_case("moonlet log 1\ntorch 2.16.0\n", "a.log:2: the log does not say which rank it is from"; "no rank")]
     #[test_case("moonlet log 1\nrank 0 of 2\nhello\n", "a.log:3: this line is not in a form that is known"; "another line")]
     fn errors(text: &str, want: &str) {
-        assert!(parse("a.log", text).unwrap_err().to_string().starts_with(want));
+        assert!(Log::parse("a.log", text).unwrap_err().to_string().starts_with(want));
     }
 }

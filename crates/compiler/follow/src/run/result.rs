@@ -7,14 +7,14 @@ use crate::log::Tensor;
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
 use crate::replay::Open;
-use crate::run::{Run, because};
-use crate::system::{full, is_padded};
+use crate::run::Run;
 use crate::system::chains::Reader;
-use crate::system::points::look_equal;
 
-/// Whether these are the same cells of two values with the same axes.
-fn same_cells(p: &Piece, want: &Piece) -> bool {
-    Piece { of: want.of, ..p.clone() }.same_but_for_single_cells(want)
+impl Piece {
+    /// Whether these are the same cells of two values with the same axes.
+    fn same_cells(&self, want: &Piece) -> bool {
+        Piece { of: want.of, ..self.clone() }.same_but_for_single_cells(want)
+    }
 }
 
 impl<'a> Run<'a> {
@@ -28,9 +28,9 @@ impl<'a> Run<'a> {
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         let (want, kept) = (self.program.piece(*id, ty, r)?, self.program.kept(ty, r)?);
-        let padded = is_padded(ty);
+        let padded = ty.is_padded();
         // where the axis is not divided, the value can be there without the padding
-        let bare = Piece { dims: ty.axes.iter().zip(&kept).map(|(a, n)| full(a.name.as_str(), *n)).collect(), ..want.clone() };
+        let bare = Piece { dims: ty.axes.iter().zip(&kept).map(|(a, n)| Digit::all(a.name.as_str(), *n)).collect(), ..want.clone() };
         let cells = |shape: &[usize]| shape.iter().product::<usize>();
         let node = self.node_of(r, t);
         let sizes = |ty: &Type| Ok([cells(&self.program.kept(ty, r)?), cells(&self.program.machine.local_shape(ty)?)]);
@@ -47,7 +47,7 @@ impl<'a> Run<'a> {
             Err(e) if e.told => open(self),
             Err(e) => {
                 open(self);
-                self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place)));
+                self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", e.because(place)));
             }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&bare)) => {}
             Ok(_) if padded => {
@@ -67,7 +67,7 @@ impl<'a> Run<'a> {
                 // the same numbers in a type that has all of them, which the system only makes larger at the end
                 let e = &self.program.whole.all()[*id];
                 let wide = |from: &str, to: &str| matches!((from, to), ("bf16" | "f16", "f32" | "f64") | ("f32", "f64"));
-                if e.op == "convert" && all.iter().any(|p| p.of == e.reads[0] && p.sums.is_empty() && wide(&self.program.whole.all()[p.of].elem, &e.elem) && same_cells(p, &want)) {
+                if e.op == "convert" && all.iter().any(|p| p.of == e.reads[0] && p.sums.is_empty() && wide(&self.program.whole.all()[p.of].elem, &e.elem) && p.same_cells(&want)) {
                     self.say(false, r, place, format!("{text}, which has the same cells in {}", e.elem));
                     return Ok(());
                 }
@@ -80,7 +80,7 @@ impl<'a> Run<'a> {
                 // the program can only have named its results in another order
                 let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
                 // and two formulas can be the same, above all if one of them has an infinite number
-                let equal = all.iter().any(|p| p.of != *id && look_equal(self.program, p.of, *id) != Some(false));
+                let equal = all.iter().any(|p| p.of != *id && self.program.look_equal(p.of, *id) != Some(false));
                 let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
                 if returned {
                     self.unclear = true;

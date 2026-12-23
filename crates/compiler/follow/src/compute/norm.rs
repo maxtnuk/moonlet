@@ -10,14 +10,12 @@
 //! y = x * d                     the rmsnorm
 //! ```
 //!
-//! `a` to `d` are no values of the system. What is known of them is a [`Step`], and only the last operation asks the system for an
+//! `a` to `d` are no values of the system. What is known of them is a [`Norm`], and only the last operation asks the system for an
 //! expression. Anything else that reads one of them is not understood.
 
 use moonlet_same::{Expr, Id};
-use crate::compute;
-use crate::cells::number::{Compared, compared, elem};
-use crate::compute::{Computer, Known};
-use crate::compute::numbers::number_of;
+use crate::cells::number::{Compared, elem, number_of};
+use crate::compute::{Computer, Known, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
 
@@ -33,126 +31,128 @@ enum Stage {
 
 /// What a tensor is on the way from `x` to its rmsnorm.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Step {
+pub(crate) struct Norm {
     /// Each piece that x is, and the axis that the mean is over, which is not there before the mean.
     x: Vec<(Piece, String)>,
     stage: Stage,
     eps: Option<f64>,
 }
 
-/// Whether the system has an rmsnorm of this value.
-fn read_by_norm(computer: &Computer, of: Id) -> bool {
-    computer.program.whole.all().iter().any(|e| matches!(e.op.as_str(), "rmsnorm" | "sumsq") && e.reads.contains(&of))
-}
-
-/// Whether this can be the beginning of an rmsnorm that is written in a way that is not known here, such as `x @ x`.
-pub(crate) fn can_begin(computer: &Computer, name: &str, reads: &[&Piece]) -> bool {
-    matches!(name, "mul" | "matmul" | "add" | "div" | "scale" | "convert") && reads.iter().all(|p| p.of == reads[0].of) && read_by_norm(computer, reads[0].of)
-}
-
-fn before(computer: &Computer, t: &Tensor) -> Option<Step> {
-    if let Some(step) = (computer.step)(t) {
-        return if let compute::Step::Norm(s) = step { Some(s) } else { None };
+impl Computer<'_> {
+    /// Whether the system has an rmsnorm of this value.
+    fn read_by_norm(&self, of: Id) -> bool {
+        self.program.whole.all().iter().any(|e| matches!(e.op.as_str(), "rmsnorm" | "sumsq") && e.reads.contains(&of))
     }
-    // the system can have the squares as a value too
-    let square = |p: &Piece| {
-        let e = &computer.program.whole.all()[p.of];
-        let of = *e.reads.first().filter(|x| e.op == "mul" && e.reads == [**x, **x])?;
-        (p.sums.is_empty() && read_by_norm(computer, of)).then(|| (Piece { of, ..p.clone() }, String::new()))
-    };
-    let x: Vec<(Piece, String)> = computer.known(t).ok()?.iter().filter_map(square).collect();
-    (!x.is_empty() && matches!(elem(&t.dtype), "f32" | "f64")).then_some(Step { x, stage: Stage::Squares, eps: None })
-}
 
-/// The step that this operation makes, if it is one.
-pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Step> {
-    let (own, other) = (computer.call.arg("self"), computer.call.arg("other"));
-    let op = computer.op().trim_end_matches('_');
-    let plain = |a: &str, n: f64| *computer.call.arg(a) == Arg::Number(n);
-    let x = own.tensor()?;
-    // in a smaller type the squares and the mean are rounded to it, and an rmsnorm is rounded once
-    if !matches!(elem(&out.dtype), "f32" | "f64") || x.dtype != out.dtype {
-        return None;
+    /// Whether this can be the beginning of an rmsnorm that is written in a way that is not known here, such as `x @ x`.
+    pub(crate) fn can_begin_norm(&self, name: &str, reads: &[&Piece]) -> bool {
+        matches!(name, "mul" | "matmul" | "add" | "div" | "scale" | "convert") && reads.iter().all(|p| p.of == reads[0].of) && self.read_by_norm(reads[0].of)
     }
-    let squares = match op {
-        "pow" => plain("exponent", 2.0),
-        "square" => true,
-        "mul" => other.tensor().is_some_and(|o| o.id == x.id),
-        _ => false,
-    };
-    if squares {
-        let mut all = computer.known(x).ok()?;
-        all.retain(|p| p.sums.is_empty() && read_by_norm(computer, p.of));
-        return (!all.is_empty()).then(|| Step { x: all.into_iter().map(|p| (p, String::new())).collect(), stage: Stage::Squares, eps: None });
+
+    fn norm_before(&self, t: &Tensor) -> Option<Norm> {
+        if let Some(step) = (self.step)(t) {
+            return if let Step::Norm(s) = step { Some(s) } else { None };
+        }
+        // the system can have the squares as a value too
+        let square = |p: &Piece| {
+            let e = &self.program.whole.all()[p.of];
+            let of = *e.reads.first().filter(|x| e.op == "mul" && e.reads == [**x, **x])?;
+            (p.sums.is_empty() && self.read_by_norm(of)).then(|| (Piece { of, ..p.clone() }, String::new()))
+        };
+        let x: Vec<(Piece, String)> = self.known(t).ok()?.iter().filter_map(square).collect();
+        (!x.is_empty() && matches!(elem(&t.dtype), "f32" | "f64")).then_some(Norm { x, stage: Stage::Squares, eps: None })
     }
-    let mut s = before(computer, x)?;
-    s.stage = match (op, s.stage) {
-        ("mean", Stage::Squares) => {
-            let Arg::List(dims) = computer.call.arg("dim") else { return None };
-            let [dim] = &dims[..] else { return None };
-            if *computer.call.arg("keepdim") != Arg::Bool(true) {
-                return None;
+
+    /// The step that this operation makes, if it is one.
+    pub(crate) fn norm_step(&self, out: &Tensor) -> Option<Norm> {
+        let (own, other) = (self.call.arg("self"), self.call.arg("other"));
+        let op = self.op().trim_end_matches('_');
+        let plain = |a: &str, n: f64| *self.call.arg(a) == Arg::Number(n);
+        let x = own.tensor()?;
+        // in a smaller type the squares and the mean are rounded to it, and an rmsnorm is rounded once
+        if !matches!(elem(&out.dtype), "f32" | "f64") || x.dtype != out.dtype {
+            return None;
+        }
+        let squares = match op {
+            "pow" => plain("exponent", 2.0),
+            "square" => true,
+            "mul" => other.tensor().is_some_and(|o| o.id == x.id),
+            _ => false,
+        };
+        if squares {
+            let mut all = self.known(x).ok()?;
+            all.retain(|p| p.sums.is_empty() && self.read_by_norm(p.of));
+            return (!all.is_empty()).then(|| Norm { x: all.into_iter().map(|p| (p, String::new())).collect(), stage: Stage::Squares, eps: None });
+        }
+        let mut s = self.norm_before(x)?;
+        s.stage = match (op, s.stage) {
+            ("mean", Stage::Squares) => {
+                let Arg::List(dims) = self.call.arg("dim") else { return None };
+                let [dim] = &dims[..] else { return None };
+                if *self.call.arg("keepdim") != Arg::Bool(true) {
+                    return None;
+                }
+                s.x = s.x.into_iter().filter_map(|(p, _)| self.axis(&p, dim.whole()?).map(|a| (p, a))).collect();
+                Stage::Mean
             }
-            s.x = s.x.into_iter().filter_map(|(p, _)| computer.axis(&p, dim.whole()?).map(|a| (p, a))).collect();
-            Stage::Mean
-        }
-        ("add", Stage::Mean) if s.eps.is_none() && plain("alpha", 1.0) => {
-            let Arg::Number(eps) = other else { return None };
-            s.eps = Some(*eps);
-            Stage::Mean
-        }
-        ("sqrt", Stage::Mean) => Stage::Root,
-        ("rsqrt", Stage::Mean) => Stage::InverseRoot,
-        ("pow", Stage::Mean) if plain("exponent", 0.5) => Stage::Root,
-        ("pow", Stage::Mean) if plain("exponent", -0.5) => Stage::InverseRoot,
-        ("reciprocal", Stage::Root) => Stage::InverseRoot,
-        ("mul", stage) if plain("other", 1.0) => stage,
-        _ => return None,
-    };
-    (!s.x.is_empty()).then_some(s)
-}
-
-/// The last operation, if it is one: `x` times or divided by a step that was made from the same cells of the same `x`.
-pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
-    let (a, b) = (computer.call.arg("self").tensor()?, computer.call.arg("other").tensor()?);
-    let (x, step) = match computer.op().trim_end_matches('_') {
-        "mul" => match (before(computer, a), before(computer, b)) {
-            (Some(s), None) => (b, s),
-            (None, Some(s)) => (a, s),
+            ("add", Stage::Mean) if s.eps.is_none() && plain("alpha", 1.0) => {
+                let Arg::Number(eps) = other else { return None };
+                s.eps = Some(*eps);
+                Stage::Mean
+            }
+            ("sqrt", Stage::Mean) => Stage::Root,
+            ("rsqrt", Stage::Mean) => Stage::InverseRoot,
+            ("pow", Stage::Mean) if plain("exponent", 0.5) => Stage::Root,
+            ("pow", Stage::Mean) if plain("exponent", -0.5) => Stage::InverseRoot,
+            ("reciprocal", Stage::Root) => Stage::InverseRoot,
+            ("mul", stage) if plain("other", 1.0) => stage,
             _ => return None,
-        },
-        "div" if *computer.call.arg("rounding_mode") == Arg::None => (a, before(computer, b)?),
-        _ => return None,
-    };
-    let needed = if computer.op().starts_with("div") { Stage::Root } else { Stage::InverseRoot };
-    if step.stage != needed || a.dtype != b.dtype || out.dtype != x.dtype {
-        return None;
+        };
+        (!s.x.is_empty()).then_some(s)
     }
-    let mine = computer.known(x).ok()?;
-    let same: Vec<&(Piece, String)> = step.x.iter().filter(|(p, _)| mine.contains(p)).collect();
-    let (first, axis) = same.first()?;
-    let eps = step.eps.unwrap_or(0.0);
-    let all = computer.program.whole.all();
-    let norms = |p: &Piece, axis: &str| {
-        let over = format!("over={axis}");
-        let of = p.of;
-        all.iter().filter(move |e| e.op == "rmsnorm" && e.reads == [of] && e.elem == elem(&out.dtype) && e.attrs.contains(&over))
-    };
-    let eps_of = |e: &Expr| number_of(e, "eps");
-    let mut found = vec![];
-    for (p, axis) in &same {
-        for e in norms(p, axis).filter(|e| eps_of(e).is_some_and(|n| compared(elem(&out.dtype), n, eps) == Compared::Same)) {
-            found.extend(computer.program.whole.find(e.clone()).map(|of| Piece { of, ..p.clone() }));
+
+    /// The last operation, if it is one: `x` times or divided by a step that was made from the same cells of the same `x`.
+    pub(crate) fn norm_end(&self, out: &Tensor) -> Option<Known> {
+        let (a, b) = (self.call.arg("self").tensor()?, self.call.arg("other").tensor()?);
+        let (x, step) = match self.op().trim_end_matches('_') {
+            "mul" => match (self.norm_before(a), self.norm_before(b)) {
+                (Some(s), None) => (b, s),
+                (None, Some(s)) => (a, s),
+                _ => return None,
+            },
+            "div" if *self.call.arg("rounding_mode") == Arg::None => (a, self.norm_before(b)?),
+            _ => return None,
+        };
+        let needed = if self.op().starts_with("div") { Stage::Root } else { Stage::InverseRoot };
+        if step.stage != needed || a.dtype != b.dtype || out.dtype != x.dtype {
+            return None;
         }
+        let mine = self.known(x).ok()?;
+        let same: Vec<&(Piece, String)> = step.x.iter().filter(|(p, _)| mine.contains(p)).collect();
+        let (first, axis) = same.first()?;
+        let eps = step.eps.unwrap_or(0.0);
+        let all = self.program.whole.all();
+        let norms = |p: &Piece, axis: &str| {
+            let over = format!("over={axis}");
+            let of = p.of;
+            all.iter().filter(move |e| e.op == "rmsnorm" && e.reads == [of] && e.elem == elem(&out.dtype) && e.attrs.contains(&over))
+        };
+        let eps_of = |e: &Expr| number_of(&e.attrs, "eps");
+        let mut found = vec![];
+        for (p, axis) in &same {
+            for e in norms(p, axis).filter(|e| eps_of(e).is_some_and(|n| Compared::of(elem(&out.dtype), n, eps) == Compared::Same)) {
+                found.extend(self.program.whole.find(e.clone()).map(|of| Piece { of, ..p.clone() }));
+            }
+        }
+        if !found.is_empty() {
+            return Some(Ok(found));
+        }
+        let near = same.iter().find_map(|(p, axis)| norms(p, axis).find_map(eps_of));
+        let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has eps={n:?}"));
+        let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", self.program.name(first));
+        let sure = self.program.understood && near.is_none_or(|n| Compared::of(elem(&out.dtype), n, eps) == Compared::Different);
+        Some(Err(self.lost(sure, text)))
     }
-    if !found.is_empty() {
-        return Some(Ok(found));
-    }
-    let near = same.iter().find_map(|(p, axis)| norms(p, axis).find_map(eps_of));
-    let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has eps={n:?}"));
-    let text = format!("rmsnorm of {} over={axis} eps={eps:?}, {but}", computer.program.name(first));
-    let sure = computer.program.understood && near.is_none_or(|n| compared(elem(&out.dtype), n, eps) == Compared::Different);
-    Some(Err(computer.lost(sure, text)))
 }
 
 #[cfg(test)]

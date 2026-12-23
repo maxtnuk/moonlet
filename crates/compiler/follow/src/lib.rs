@@ -72,20 +72,7 @@ impl fmt::Display for Finding {
 /// `known` are the instructions of the system.
 pub fn follow(system: &System, logs: &[(String, String)], known: &Instructions) -> Result<Answer, Error> {
     let program = system::Program::of(system, known)?;
-    run::Run::new(&program, logs_of(&program, logs)?).answer()
-}
-
-/// The logs in the order of the ranks, of which there must be one for each device.
-fn logs_of(program: &system::Program, logs: &[(String, String)]) -> Result<Vec<log::Log>, Error> {
-    let mut logs = logs.iter().map(|(file, text)| log::parse::parse(file, text)).collect::<Result<Vec<_>, _>>()?;
-    if logs.len() != program.devices {
-        return Err(Error::Devices { devices: program.devices, logs: logs.len() });
-    }
-    logs.sort_by_key(|l| l.rank);
-    if logs.iter().enumerate().any(|(k, l)| l.rank != k || l.ranks != logs.len()) {
-        return Err(Error::Ranks { last: logs.len() - 1 });
-    }
-    Ok(logs)
+    run::Run::new(&program, log::Log::all(logs, program.devices)?).answer()
 }
 
 /// Runs the Rust example of the README.

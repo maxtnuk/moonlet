@@ -1,9 +1,9 @@
 //! What is known of the tensors of one rank.
 
 use crate::cells::number::elem;
-use crate::compute::{Known, Step};
+use crate::compute::{Known, Lost, Step};
 use crate::log::Tensor;
-use crate::run::{Rank, State, lost};
+use crate::run::{Rank, State};
 use crate::system::Program;
 use crate::system::chains::Reader;
 
@@ -19,17 +19,17 @@ impl Rank {
         }
         match self.states.get(&t.id) {
             Some(State::Is(all)) if all.iter().all(|p| p.shape() == t.shape) => Ok(all.clone()),
-            Some(State::Is(all)) => Err(lost(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
+            Some(State::Is(all)) => Err(Lost::new(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
             Some(State::Lost(e)) => Err(e.clone()),
             Some(State::Step(s)) => Err(s.lost(program, reader, place)),
             Some(State::Waiting(k)) => {
                 let s = &self.started[*k];
                 Err(match &s.asked {
-                    Some(how) => lost(false, format!("the result of the {} at {}, of which the program found out with {how} whether it is done", s.name(), s.call.place), place),
-                    None => lost(s.moves.is_some(), format!("the result of the {} at {} is used before it is waited for", s.name(), s.call.place), place),
+                    Some(how) => Lost::new(false, format!("the result of the {} at {}, of which the program found out with {how} whether it is done", s.name(), s.call.place), place),
+                    None => Lost::new(s.moves.is_some(), format!("the result of the {} at {} is used before it is waited for", s.name(), s.call.place), place),
                 })
             }
-            None => Err(lost(false, format!("a tensor {}{:?} that the log does not explain", elem(&t.dtype), t.shape), place)),
+            None => Err(Lost::new(false, format!("a tensor {}{:?} that the log does not explain", elem(&t.dtype), t.shape), place)),
         }
     }
 
@@ -54,7 +54,7 @@ impl Rank {
     /// The cells of `t` change. No value of the system is found for other tensors on the same memory.
     pub(super) fn write(&mut self, t: &Tensor, state: State, place: &str) {
         for other in self.memory.get(&t.memory).cloned().unwrap_or_default() {
-            let e = lost(false, "memory that was written through another tensor", place);
+            let e = Lost::new(false, "memory that was written through another tensor", place);
             self.nodes.remove(&other);
             self.states.insert(other, if let State::Waiting(k) = state { State::Waiting(k) } else { State::Lost(e) });
         }

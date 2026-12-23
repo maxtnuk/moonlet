@@ -1,9 +1,10 @@
 //! Operations that move cells and compute nothing: views, `split`, `cat`, `expand` and `x[i]`.
 
-use crate::compute::{Computer, Known, Lost, rotate};
+use crate::compute::{Computer, Known, Lost};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
-use crate::system::{Program, full};
+use crate::piece::digit::Digit;
+use crate::system::Program;
 use crate::system::chains::Linear;
 
 /// Whether an operation changes the shape of its tensor. PyTorch says that it writes to it, but the cells stay.
@@ -67,7 +68,7 @@ impl Computer<'_> {
         all.filter_map(|e| {
             let (name, size) = e.attrs[1].split_once(':')?;
             let mut dims = p.dims.clone();
-            if keep { dims[dim] = full(name, n) } else { drop(dims.remove(dim)) }
+            if keep { dims[dim] = Digit::all(name, n) } else { drop(dims.remove(dim)) }
             (size.parse() == Ok(n)).then_some(Piece { of: self.program.whole.find(e.clone())?, dims, ..p.clone() })
         }).collect()
     }
@@ -78,13 +79,13 @@ impl Computer<'_> {
         let all = self.program.whole.all().iter().filter(|e| e.op == "join" && e.reads.len() == parts.len());
         all.filter_map(|e| {
             let (to, from) = e.attrs.split_last()?;
-            let whole = |p: &&Piece, of: usize, axis: &str| p.of == of && p.sums.is_empty() && size(p, axis).is_some_and(|n| p.dims[dim] == full(axis, n));
+            let whole = |p: &&Piece, of: usize, axis: &str| p.of == of && p.sums.is_empty() && size(p, axis).is_some_and(|n| p.dims[dim] == Digit::all(axis, n));
             let each = parts.iter().zip(&e.reads).zip(from).map(|((x, of), axis)| x.iter().find(|p| whole(p, *of, axis)));
             let each: Vec<&Piece> = each.collect::<Option<_>>()?;
             // the other axes are the same in all of them
             let rest = |p: &Piece| (p.fixed.clone(), [&p.dims[..dim], &p.dims[dim + 1..]].concat());
             let mut made = each[0].clone();
-            (made.of, made.dims[dim]) = (self.program.whole.find(e.clone())?, full(to, each.iter().zip(from).map(|(p, a)| size(p, a)).sum::<Option<_>>()?));
+            (made.of, made.dims[dim]) = (self.program.whole.find(e.clone())?, Digit::all(to, each.iter().zip(from).map(|(p, a)| size(p, a)).sum::<Option<_>>()?));
             each.iter().all(|p| rest(p) == rest(each[0])).then_some(made)
         }).collect()
     }
@@ -100,7 +101,7 @@ impl Computer<'_> {
                 return Ok(found);
             }
         }
-        let turned = rotate::joined(self, &all, dim, new, out);
+        let turned = self.halves_joined(&all, dim, new, out);
         if let Some(Ok(all)) = &turned {
             let known: Vec<Piece> = all.iter().filter(|(_, l)| *l == Linear::X).map(|(p, _)| p.clone()).collect();
             return if known.is_empty() { Err(self.unknown(" of a rotation with another factor")) } else { Ok(known) };
@@ -113,7 +114,7 @@ impl Computer<'_> {
             return Ok(parts[0].iter().map(|p| p.repeated(dim, parts.len())).collect());
         }
         // both halves in their order are the value itself
-        joined(self.program, &parts, |p| Some(p.clone()), dim).map_err(|why| turned.and_then(|t| t.err()).unwrap_or_else(|| self.lost(why.0, why.1)))
+        self.program.joined(&parts, |p| Some(p.clone()), dim).map_err(|why| turned.and_then(|t| t.err()).unwrap_or_else(|| self.lost(why.0, why.1)))
     }
 
     /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
@@ -134,31 +135,33 @@ impl Computer<'_> {
     }
 }
 
-/// Joins pieces that are each known in several ways. The error says whether the run does something else, and what.
-pub(crate) fn joined(program: &Program, parts: &[Vec<Piece>], shape: impl Fn(&Piece) -> Option<Piece>, dim: usize) -> Result<Vec<Piece>, (bool, String)> {
-    use crate::piece::Unjoined;
-    let (mut found, mut why) = (vec![], None);
-    for first in &parts[0] {
-        let fit = |p: &&Piece| p.of == first.of && p.dims == first.dims;
-        let Some(all) = parts.iter().map(|x| shape(x.iter().find(fit)?)).collect::<Option<Vec<_>>>() else { continue };
-        match Piece::joined(&all.iter().collect::<Vec<_>>(), dim) {
-            Ok(p) => found.push(p),
-            Err(e) => _ = why.get_or_insert((first, e)),
+impl Program {
+    /// Joins pieces that are each known in several ways. The error says whether the run does something else, and what.
+    pub(crate) fn joined(&self, parts: &[Vec<Piece>], shape: impl Fn(&Piece) -> Option<Piece>, dim: usize) -> Result<Vec<Piece>, (bool, String)> {
+        use crate::piece::Unjoined;
+        let (mut found, mut why) = (vec![], None);
+        for first in &parts[0] {
+            let fit = |p: &&Piece| p.of == first.of && p.dims == first.dims;
+            let Some(all) = parts.iter().map(|x| shape(x.iter().find(fit)?)).collect::<Option<Vec<_>>>() else { continue };
+            match Piece::joined(&all.iter().collect::<Vec<_>>(), dim) {
+                Ok(p) => found.push(p),
+                Err(e) => _ = why.get_or_insert((first, e)),
+            }
         }
+        if !found.is_empty() {
+            return Ok(found);
+        }
+        // two halves of a table can have the same cells, and then nothing says which one this is
+        // and what a system cuts a program can join again, or join first what the system joins later
+        let open = self.parted.contains(&true) || parts.iter().any(|x| x.iter().enumerate().any(|(k, p)| x[..k].iter().any(|q| q.of == p.of && q.dims == p.dims)));
+        let names: Vec<String> = parts.iter().map(|p| self.name(&p[0])).collect();
+        Err(match why {
+            Some((p, Unjoined::Order(order))) => (!open, format!("the pieces of {} are joined in the order {order:?}", self.name(p))),
+            Some((p, Unjoined::Same)) => (!open, format!("the same piece of {} is joined several times", self.name(p))),
+            Some((p, Unjoined::Numbers(n))) => (false, format!("the pieces {n:?} of {} are joined, which are no equal part of it", self.name(p))),
+            _ => (!open && names.windows(2).any(|n| n[0] != n[1]), format!("pieces of {} are joined", names.join(" and "))),
+        })
     }
-    if !found.is_empty() {
-        return Ok(found);
-    }
-    // two halves of a table can have the same cells, and then nothing says which one this is
-    // and what a system cuts a program can join again, or join first what the system joins later
-    let open = program.parted.contains(&true) || parts.iter().any(|x| x.iter().enumerate().any(|(k, p)| x[..k].iter().any(|q| q.of == p.of && q.dims == p.dims)));
-    let names: Vec<String> = parts.iter().map(|p| program.name(&p[0])).collect();
-    Err(match why {
-        Some((p, Unjoined::Order(order))) => (!open, format!("the pieces of {} are joined in the order {order:?}", program.name(p))),
-        Some((p, Unjoined::Same)) => (!open, format!("the same piece of {} is joined several times", program.name(p))),
-        Some((p, Unjoined::Numbers(n))) => (false, format!("the pieces {n:?} of {} are joined, which are no equal part of it", program.name(p))),
-        _ => (!open && names.windows(2).any(|n| n[0] != n[1]), format!("pieces of {} are joined", names.join(" and "))),
-    })
 }
 
 #[cfg(test)]
@@ -174,7 +177,7 @@ mod tests {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  return x\n";
         let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).unwrap();
         let half = |k: usize| Piece { of: 0, dims: vec![vec![Digit::new("h", 1, 2)]], fixed: [(Digit::new("h", 2, 2), k)].into(), sums: vec![] };
-        let sure = |parts: &[Vec<Piece>]| joined(&program, parts, |p| Some(p.clone()), 0).map_err(|e| e.0);
+        let sure = |parts: &[Vec<Piece>]| program.joined(parts, |p| Some(p.clone()), 0).map_err(|e| e.0);
         let either = vec![half(0), half(1)];
         assert_eq!(sure(&[vec![half(0)], vec![half(0)]]), Err(true));
         assert_eq!(sure(&[either.clone(), either]), Err(false));

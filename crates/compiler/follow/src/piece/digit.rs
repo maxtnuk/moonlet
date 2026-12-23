@@ -11,6 +11,11 @@ pub(crate) struct Digit {
 }
 
 impl Digit {
+    /// All cells of an axis of this size.
+    pub(crate) fn all(axis: &str, size: usize) -> Dim {
+        if size == 1 { vec![] } else { vec![Digit::new(axis, 1, size)] }
+    }
+
     pub(crate) fn new(axis: &str, inner: usize, count: usize) -> Digit {
         Digit { axis: axis.into(), inner, count }
     }
@@ -113,22 +118,24 @@ pub(crate) fn aligned(x: &[Digit], y: &[Digit]) -> Option<Vec<[Dim; 2]>> {
     (size(&x) == 1 && size(&y) == 1).then_some(parts)
 }
 
-/// The digit in terms of others: `table` says for digits that cover the axis which ones they are. Axes that are not in the table stay.
-pub(super) fn translate(d: &Digit, table: &[(Digit, Digit)]) -> Option<Dim> {
-    if table.iter().all(|(from, _)| from.axis != d.axis) {
-        return Some(vec![d.clone()]);
-    }
-    let mut out: Vec<(usize, Digit)> = vec![];
-    for (from, to) in table.iter().filter(|(from, _)| from.axis == d.axis) {
-        let (low, high) = (d.inner.max(from.inner), (d.inner * d.count).min(from.inner * from.count));
-        if low < high {
-            if low % from.inner != 0 || !high.is_multiple_of(low) {
-                return None;
-            }
-            out.push((low, Digit::new(&to.axis, to.inner * (low / from.inner), high / low)));
+impl Digit {
+    /// The digit in terms of others: `table` says for digits that cover the axis which ones they are. Axes that are not in the table stay.
+    pub(super) fn translate(&self, table: &[(Digit, Digit)]) -> Option<Dim> {
+        if table.iter().all(|(from, _)| from.axis != self.axis) {
+            return Some(vec![self.clone()]);
         }
+        let mut out: Vec<(usize, Digit)> = vec![];
+        for (from, to) in table.iter().filter(|(from, _)| from.axis == self.axis) {
+            let (low, high) = (self.inner.max(from.inner), (self.inner * self.count).min(from.inner * from.count));
+            if low < high {
+                if low % from.inner != 0 || !high.is_multiple_of(low) {
+                    return None;
+                }
+                out.push((low, Digit::new(&to.axis, to.inner * (low / from.inner), high / low)));
+            }
+        }
+        out.sort_by_key(|(low, _)| std::cmp::Reverse(*low));
+        let out: Dim = out.into_iter().map(|x| x.1).collect();
+        (size(&out) == self.count).then_some(out)
     }
-    out.sort_by_key(|(low, _)| std::cmp::Reverse(*low));
-    let out: Dim = out.into_iter().map(|x| x.1).collect();
-    (size(&out) == d.count).then_some(out)
 }

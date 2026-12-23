@@ -21,68 +21,72 @@ use crate::piece::Piece;
 use crate::piece::digit::{Digit, merged};
 use crate::system::chains::Linear;
 
-/// Whether the system rotates this value, or this value with other numbers.
-pub(crate) fn rotates(computer: &Computer, of: Id) -> bool {
-    computer.program.whole.all().iter().any(|e| e.op == "rotate_half" && computer.program.chains.alike(e.reads[0], of))
-}
+impl Computer<'_> {
+    /// Whether the system rotates this value, or this value with other numbers.
+    pub(crate) fn rotates(&self, of: Id) -> bool {
+        self.program.whole.all().iter().any(|e| e.op == "rotate_half" && self.program.chains.alike(e.reads[0], of))
+    }
 
-/// What the two parts are together, if they are halves of a value that the system rotates: values of the system, each with a factor. With
-/// `new`, the dimension `dim` is a new one.
-pub(crate) fn joined(computer: &Computer, parts: &[&Tensor], dim: usize, new: bool, out: &Tensor) -> Option<Result<Vec<(Piece, Linear)>, Lost>> {
-    let [first, second] = parts else { return None };
-    let (first, second) = (computer.chain(first)?, computer.chain(second)?);
-    let (chains, elem) = (&computer.program.chains, elem(&out.dtype));
-    let (mut found, mut halves) = (vec![], None);
-    for (b, minus) in &first {
-        for (a, plus) in &second {
-            let Some(half) = other_half(a, b) else { continue };
-            if !rotates(computer, a.of) {
-                continue;
-            }
-            halves = Some(a);
-            let turned = b.fixed[&half] == 1 && minus.compared(elem, &plus.scaled(-1.0)) == Compared::Same && plus.is_factor();
-            let mut dims = a.dims.clone();
-            if new {
-                dims.insert(dim, vec![]);
-            }
-            dims[dim] = merged([half.clone()].into_iter().chain(dims[dim].drain(..)).collect::<Vec<_>>());
-            let whole = Digit::new(&half.axis, 1, 2 * half.inner);
-            if !turned || dims[dim] != [whole.clone()] || !computer.program.axes(a.of).contains(&(half.axis.as_str(), whole.count)) {
-                continue;
-            }
-            let mut fixed = a.fixed.clone();
-            fixed.remove(&half);
-            for (x, own) in chains.with(a.of).filter(|(_, l): &(Id, Linear)| l.is_factor()) {
-                let left = if own.compared(elem, plus) == Compared::Same { Linear::X } else { plus.over(own) };
-                let e = Expr { op: "rotate_half".into(), attrs: vec![format!("axis={}", half.axis)], reads: vec![x], result: 0, elem: elem.into() };
-                found.extend(computer.program.whole.find(e).map(|of| (Piece { of, dims: dims.clone(), fixed: fixed.clone(), sums: a.sums.clone() }, left)));
+    /// What the two parts are together, if they are halves of a value that the system rotates: values of the system, each with a factor. With
+    /// `new`, the dimension `dim` is a new one.
+    pub(crate) fn halves_joined(&self, parts: &[&Tensor], dim: usize, new: bool, out: &Tensor) -> Option<Result<Vec<(Piece, Linear)>, Lost>> {
+        let [first, second] = parts else { return None };
+        let (first, second) = (self.chain(first)?, self.chain(second)?);
+        let (chains, elem) = (&self.program.chains, elem(&out.dtype));
+        let (mut found, mut halves) = (vec![], None);
+        for (b, minus) in &first {
+            for (a, plus) in &second {
+                let Some(half) = a.other_half(b) else { continue };
+                if !self.rotates(a.of) {
+                    continue;
+                }
+                halves = Some(a);
+                let turned = b.fixed[&half] == 1 && minus.compared(elem, &plus.scaled(-1.0)) == Compared::Same && plus.is_factor();
+                let mut dims = a.dims.clone();
+                if new {
+                    dims.insert(dim, vec![]);
+                }
+                dims[dim] = merged([half.clone()].into_iter().chain(dims[dim].drain(..)).collect::<Vec<_>>());
+                let whole = Digit::new(&half.axis, 1, 2 * half.inner);
+                if !turned || dims[dim] != [whole.clone()] || !self.program.axes(a.of).contains(&(half.axis.as_str(), whole.count)) {
+                    continue;
+                }
+                let mut fixed = a.fixed.clone();
+                fixed.remove(&half);
+                for (x, own) in chains.with(a.of).filter(|(_, l): &(Id, Linear)| l.is_factor()) {
+                    let left = if own.compared(elem, plus) == Compared::Same { Linear::X } else { plus.over(own) };
+                    let e = Expr { op: "rotate_half".into(), attrs: vec![format!("axis={}", half.axis)], reads: vec![x], result: 0, elem: elem.into() };
+                    found.extend(self.program.whole.find(e).map(|of| (Piece { of, dims: dims.clone(), fixed: fixed.clone(), sums: a.sums.clone() }, left)));
+                }
             }
         }
+        let halves = halves?;
+        Some(if found.is_empty() { Err(self.lost(false, format!("halves of {}, joined in another way than rotate_half does", self.program.name(halves)))) } else { Ok(found) })
     }
-    let halves = halves?;
-    Some(if found.is_empty() { Err(computer.lost(false, format!("halves of {}, joined in another way than rotate_half does", computer.program.name(halves)))) } else { Ok(found) })
+
+    /// What a half of a value is of the same value rotated, and the factor.
+    pub(crate) fn half_rotated(&self, p: &Piece) -> Vec<(Piece, Linear)> {
+        let all = self.program.whole.all().iter().enumerate().filter(|(_, e)| e.op == "rotate_half" && e.reads == [p.of]);
+        all.filter_map(|(of, e)| {
+            let axis = e.attrs.first()?.strip_prefix("axis=")?;
+            let (half, k) = p.fixed.iter().find(|(d, _)| d.axis == axis && d.count == 2 && self.program.halves.get(axis) == Some(*d))?;
+            let mut fixed = p.fixed.clone();
+            fixed.insert(half.clone(), 1 - k);
+            Some((Piece { of, fixed, ..p.clone() }, if *k == 1 { Linear::X.scaled(-1.0) } else { Linear::X }))
+        }).collect()
+    }
 }
 
-/// What a half of a value is of the same value rotated, and the factor.
-pub(crate) fn turned(computer: &Computer, p: &Piece) -> Vec<(Piece, Linear)> {
-    let all = computer.program.whole.all().iter().enumerate().filter(|(_, e)| e.op == "rotate_half" && e.reads == [p.of]);
-    all.filter_map(|(of, e)| {
-        let axis = e.attrs.first()?.strip_prefix("axis=")?;
-        let (half, k) = p.fixed.iter().find(|(d, _)| d.axis == axis && d.count == 2 && computer.program.halves.get(axis) == Some(*d))?;
-        let mut fixed = p.fixed.clone();
-        fixed.insert(half.clone(), 1 - k);
-        Some((Piece { of, fixed, ..p.clone() }, if *k == 1 { Linear::X.scaled(-1.0) } else { Linear::X }))
-    }).collect()
-}
-
-/// The digit that says which half each of them is, if that is all in which they differ.
-fn other_half(a: &Piece, b: &Piece) -> Option<Digit> {
-    if a.of != b.of || a.dims != b.dims || a.sums != b.sums || !a.fixed.keys().eq(b.fixed.keys()) {
-        return None;
+impl Piece {
+    /// The digit that says which half each of them is, if that is all in which they differ.
+    fn other_half(&self, b: &Piece) -> Option<Digit> {
+        if self.of != b.of || self.dims != b.dims || self.sums != b.sums || !self.fixed.keys().eq(b.fixed.keys()) {
+            return None;
+        }
+        let mut different = self.fixed.iter().filter(|(d, k)| b.fixed[*d] != **k).map(|(d, _)| d);
+        let half = different.next().filter(|d| d.count == 2)?;
+        different.next().is_none().then(|| half.clone())
     }
-    let mut different = a.fixed.iter().filter(|(d, k)| b.fixed[*d] != **k).map(|(d, _)| d);
-    let half = different.next().filter(|d| d.count == 2)?;
-    different.next().is_none().then(|| half.clone())
 }
 
 #[cfg(test)]

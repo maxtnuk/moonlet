@@ -48,7 +48,7 @@ pub(crate) fn fitted((v, e): Cell, digit: f64) -> Cell {
 }
 
 /// Whether a number can be 0, or far off next to its size.
-pub(crate) fn is_loose((v, e): Cell) -> bool {
+fn is_loose((v, e): Cell) -> bool {
     e >= v.abs() / 2.0 && e > 0.0
 }
 

@@ -2,13 +2,12 @@
 
 use moonlet::Decimal;
 use moonlet_same::Expr;
-use crate::cells::number::{Compared, compared, elem};
+use crate::cells::number::{Compared, elem, number_of};
 use crate::compute::{Computer, Known, Lost};
-use crate::compute::numbers::number_of;
+use crate::compute::products::Unnamed;
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
-use crate::piece::digit::{Dim, Fixed};
-use crate::system::full;
+use crate::piece::digit::{Digit, Fixed};
 use crate::system::chains::Reader;
 
 impl Computer<'_> {
@@ -92,9 +91,9 @@ impl Computer<'_> {
         let mut found = vec![];
         for p in all {
             let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
-            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
-                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
-                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
+            for made in p.added(dim, keep, &axes) {
+                let e = Expr { op: "sum".into(), attrs: vec![format!("over={}", made.over[0])], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
+                let new = self.program.whole.find(e).map(|of| made.of(of));
                 found.extend(new.filter(|p| !found.contains(p)));
             }
         }
@@ -132,11 +131,11 @@ impl Computer<'_> {
             self.whole_sums(name, &made)?;
             let mut found = vec![];
             for p in &made {
-                let same = |e: &&Expr| e.op == *name && e.reads == [p.of] && e.elem == elem(&out.dtype) && number_of(e, "by").is_some_and(|n| compared(&e.elem, n, *by) == Compared::Same);
+                let same = |e: &&Expr| e.op == *name && e.reads == [p.of] && e.elem == elem(&out.dtype) && number_of(&e.attrs, "by").is_some_and(|n| Compared::of(&e.elem, n, *by) == Compared::Same);
                 found.extend(self.program.whole.all().iter().filter(same).filter_map(|e| Some(Piece { of: self.program.whole.find(e.clone())?, ..p.clone() })));
             }
             if found.is_empty() {
-                let near = self.program.whole.all().iter().find(|e| e.op == *name && made.iter().any(|p| e.reads == [p.of])).and_then(|e| number_of(e, "by"));
+                let near = self.program.whole.all().iter().find(|e| e.op == *name && made.iter().any(|p| e.reads == [p.of])).and_then(|e| number_of(&e.attrs, "by"));
                 // as on a line
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
                 let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has by={}", shown(n)));
@@ -171,7 +170,7 @@ impl Computer<'_> {
         let d = &p.dims[dim.rem_euclid(p.dims.len().max(1) as i64) as usize];
         let axes = self.program.axes(p.of);
         // of an axis with one cell nothing is left to see
-        axes.iter().find(|(a, n)| *n > 1 && *d == full(a, *n)).map(|(a, _)| a.to_string())
+        axes.iter().find(|(a, n)| *n > 1 && *d == Digit::all(a, *n)).map(|(a, _)| a.to_string())
     }
 
     pub(super) fn topk(&self, outs: &[&Tensor]) -> Result<Vec<Known>, Lost> {
@@ -206,7 +205,7 @@ impl Computer<'_> {
             let e = Expr { op: op.clone(), attrs: vec![format!("over={axis}"), format!("k={name}:{size}")], reads: vec![p.of], result, elem: elem.into() };
             let (n, mut dims) = (size.parse().ok()?, p.dims.clone());
             let at = dim.rem_euclid(dims.len() as i64) as usize;
-            dims[at] = full(name, n);
+            dims[at] = Digit::all(name, n);
             Some((n, Piece { of: self.program.whole.find(e)?, dims, ..p.clone() }))
         }).collect()
     }
@@ -234,31 +233,32 @@ impl Computer<'_> {
     }
 }
 
-/// What a sum along a dimension can be: the axis, and the dimensions, the fixed digits and the terms of the result. Of an axis with one cell
-/// here nothing says that it is this dimension, so there can be several answers, which are all right.
-fn added(p: &Piece, dim: usize, keep: bool, axes: &[&str]) -> Vec<(String, Vec<Dim>, Fixed, Vec<Fixed>)> {
-    let mut dims = p.dims.clone();
-    let gone = if keep { std::mem::take(&mut dims[dim]) } else { dims.remove(dim) };
-    let elsewhere = |axis: &str| dims.iter().flatten().any(|d| d.axis == axis);
-    let mut all = vec![];
-    for axis in axes.iter().filter(|a| gone.iter().all(|d| d.axis == **a) && !elsewhere(a)) {
-        let (terms, fixed): (Fixed, Fixed) = p.fixed.clone().into_iter().partition(|(d, _)| d.axis == **axis);
-        let mut sums = p.sums.clone();
-        if sums.iter().any(|s| s.keys().any(|d| terms.keys().any(|t| t.axis == d.axis))) {
-            continue;
+impl Piece {
+    /// What a sum along a dimension can be: the axis, and the dimensions, the fixed digits and the terms of the result. Of an axis with one cell
+    /// here nothing says that it is this dimension, so there can be several answers, which are all right.
+    fn added(&self, dim: usize, keep: bool, axes: &[&str]) -> Vec<Unnamed> {
+        let mut dims = self.dims.clone();
+        let gone = if keep { std::mem::take(&mut dims[dim]) } else { dims.remove(dim) };
+        let elsewhere = |axis: &str| dims.iter().flatten().any(|d| d.axis == axis);
+        let mut all = vec![];
+        for axis in axes.iter().filter(|a| gone.iter().all(|d| d.axis == **a) && !elsewhere(a)) {
+            let (terms, fixed): (Fixed, Fixed) = self.fixed.clone().into_iter().partition(|(d, _)| d.axis == **axis);
+            let mut sums = self.sums.clone();
+            if sums.iter().any(|s| s.keys().any(|d| terms.keys().any(|t| t.axis == d.axis))) {
+                continue;
+            }
+            if sums.is_empty() && !terms.is_empty() {
+                sums.push(Fixed::new());
+            }
+            sums.iter_mut().for_each(|s| s.extend(terms.clone()));
+            all.push(Unnamed { over: vec![axis.to_string()], dims: dims.clone(), fixed, sums });
         }
-        if sums.is_empty() && !terms.is_empty() {
-            sums.push(Fixed::new());
-        }
-        sums.iter_mut().for_each(|s| s.extend(terms.clone()));
-        all.push((axis.to_string(), dims.clone(), fixed, sums));
+        all
     }
-    all
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use test_case::test_case;
     use crate::compute::tests::piece;
     use crate::compute::products::tests::over;
@@ -273,7 +273,7 @@ mod tests {
     #[test_case(&[&["t"], &[]], 1, false => vec!["h 1 0 1"]; "one cell")]
     fn sums(dims: &[&[&str]], dim: usize, keep: bool) -> Vec<String> {
         let p = piece(dims, &[("h", 1)]);
-        added(&p, dim, keep, &["t", "h"]).into_iter().map(|(a, dims, fixed, sums)| format!("{a} {} {} {}", dims.len(), fixed.len(), sums.len())).collect()
+        p.added(dim, keep, &["t", "h"]).into_iter().map(|m| format!("{} {} {} {}", m.over[0], m.dims.len(), m.fixed.len(), m.sums.len())).collect()
     }
 
     #[test]

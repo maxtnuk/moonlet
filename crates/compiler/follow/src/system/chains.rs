@@ -2,7 +2,7 @@
 
 use moonlet_same::{Expr, Id};
 use std::collections::HashMap;
-use crate::cells::number::{Compared, compared};
+use crate::cells::number::{Compared, number_of};
 use crate::system::Moves;
 
 /// `x · by + plus`, and how it was computed.
@@ -113,8 +113,8 @@ impl Linear {
     /// Whether cells of this type can tell the two apart.
     pub(crate) fn compared(&self, elem: &str, other: &Linear) -> Compared {
         // how much two numbers differ is seen next to the largest that was there
-        let number = |a: f64, b: f64, most: f64| match compared(elem, a, b) {
-            Compared::Different if compared(elem, most + (a - b), most) != Compared::Different => Compared::Near,
+        let number = |a: f64, b: f64, most: f64| match Compared::of(elem, a, b) {
+            Compared::Different if Compared::of(elem, most + (a - b), most) != Compared::Different => Compared::Near,
             c => c,
         };
         let by = number(self.by, other.by, self.most.0.max(other.most.0));
@@ -166,7 +166,7 @@ impl Chains {
         let mut products: HashMap<Product, (Id, Linear)> = HashMap::new();
         let mut known: HashMap<(String, usize, Vec<usize>), usize> = HashMap::new();
         for (id, e) in all.iter().enumerate() {
-            let number = || e.attrs.first().and_then(|a| a.strip_prefix("by=")?.parse::<f64>().ok());
+            let number = || number_of(&e.attrs, "by");
             let from = |k: usize| chains.from[e.reads[k]];
             chains.from.push(match (e.op.as_str(), number()) {
                 ("scale", Some(n)) => (from(0).0, from(0).1.scaled(n)),
@@ -240,14 +240,16 @@ pub(crate) enum Reader<'a> {
     Result(Id),
 }
 
-/// Whether an operation can make the same of `x · a` and of `x · b`.
-pub(crate) fn undone(reader: Reader, elem: &str, a: &Linear, b: &Linear) -> bool {
-    match reader {
-        // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
-        Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
-        // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), and √x² + 1 is x + 1, of which there is a root
-        Reader::Line("exp" | "log" | "sqrt" | "cos" | "sin") => true,
-        _ => a.compared(elem, b) != Compared::Different,
+impl Reader<'_> {
+    /// Whether an operation can make the same of `x · a` and of `x · b`.
+    pub(crate) fn undone(self, elem: &str, a: &Linear, b: &Linear) -> bool {
+        match self {
+            // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
+            Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
+            // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), and √x² + 1 is x + 1, of which there is a root
+            Reader::Line("exp" | "log" | "sqrt" | "cos" | "sin") => true,
+            _ => a.compared(elem, b) != Compared::Different,
+        }
     }
 }
 
@@ -333,6 +335,6 @@ mod tests {
     #[test_case("silu", 0.5 => false; "what nothing can undo")]
     #[test_case("softmax", 0.5 => false; "a softmax, of which only its readers can say")]
     fn made_up_for(op: &str, by: f64) -> bool {
-        undone(Reader::Line(op), "f32", &X.scaled(by), &X)
+        Reader::Line(op).undone("f32", &X.scaled(by), &X)
     }
 }

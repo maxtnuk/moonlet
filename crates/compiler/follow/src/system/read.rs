@@ -1,17 +1,17 @@
 //! How a [`Program`] is made from the text of a system.
 
-use moonlet::{InstrRef, MarkKind, Placement, System, Type, ValueName};
+use moonlet::{InstrRef, System, ValueName};
 use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet_same::Whole;
 use moonlet_split::{DeviceProgram, RunPlan};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::Error;
-use crate::compute::numbers::number_of;
+use crate::cells::number::number_of;
 use crate::piece::digit::Fixed;
-use crate::system::{Exchange, Moves, Program, is_padded};
+use crate::system::{Exchange, Moves, Program};
 use crate::system::chains::Chains;
-use crate::system::points::{Halves, blind, points};
+use crate::system::points::blind;
 use crate::system::tables::Tables;
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
@@ -20,13 +20,10 @@ use crate::system::tables::Tables;
 /// `top_k` is the name that files gave to `topk` before it was a standard instruction.
 const UNDERSTOOD: [&str; 33] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "log", "cos", "sin", "softmax", "topk", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
-fn unsupported(at: impl ToString, what: impl ToString) -> Error {
-    Error::Unsupported { at: at.to_string(), what: what.to_string() }
-}
-
-/// Whether each device has only a part of the sum.
-pub(super) fn is_partial(t: &Type) -> bool {
-    matches!(&t.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial))
+impl Error {
+    fn unsupported(at: impl ToString, what: impl ToString) -> Error {
+        Error::Unsupported { at: at.to_string(), what: what.to_string() }
+    }
 }
 
 impl Program {
@@ -41,7 +38,7 @@ impl Program {
         });
         let programs = programs.collect::<Result<Vec<_>, _>>()?;
         let machine = programs[0].machine.clone();
-        let infinite = whole.all().iter().any(|e| number_of(e, "by").is_some_and(f64::is_infinite));
+        let infinite = whole.all().iter().any(|e| number_of(&e.attrs, "by").is_some_and(f64::is_infinite));
         let mut p = Program {
             devices: programs.len(),
             loads: BTreeMap::new(),
@@ -55,7 +52,7 @@ impl Program {
             points: vec![],
             blind: vec![],
             parted: vec![],
-            halves: Halves::new(),
+            halves: BTreeMap::new(),
             own: vec![Fixed::new(); programs.len()],
             names: HashMap::new(),
             before: HashMap::new(),
@@ -71,7 +68,7 @@ impl Program {
             p.before.insert(line.clone(), before);
             for o in i.outs() {
                 if o.ty.axes.iter().any(|a| a.size.actual().is_none()) {
-                    return Err(unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
+                    return Err(Error::unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
                 }
                 o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
@@ -88,13 +85,13 @@ impl Program {
                 (Kind::Collective(_), "all_reduce" | "switch_reduce") => Moves::Reduce,
                 (Kind::Collective(_), "all_gather") => Moves::Gather,
                 (Kind::Send { .. }, _) => Moves::Send,
-                _ => return Err(unsupported(&line, i.op.mnemonic())),
+                _ => return Err(Error::unsupported(&line, i.op.mnemonic())),
             };
             let reads = i.op.operands()[0].value.clone();
             let of = p.whole.value(&reads).expect("it was made");
             let ty = &p.names[&of].iter().find(|(v, _)| *v == reads).expect("a value is made before it is read").1;
-            if moves == Moves::Send && is_partial(ty) {
-                return Err(unsupported(&line, format!("send of a part of the sum {reads}")));
+            if moves == Moves::Send && ty.is_partial() {
+                return Err(Error::unsupported(&line, format!("send of a part of the sum {reads}")));
             }
             // the others have nothing to do, and their programs do not have the line
             let there = |k: usize| p.holds(ty, k) || moves == Moves::Send && p.holds(&i.out.ty, k);
@@ -102,7 +99,7 @@ impl Program {
             let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
             let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
             let cells: usize = p.machine.local_shape(ty)?.iter().product();
-            let padded = is_padded(ty);
+            let padded = ty.is_padded();
             let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
             // a group of one device has nothing to do
             if groups.iter().any(|g| g.len() > 1) {
@@ -119,7 +116,7 @@ impl Program {
         p.points = match p.all_halves() {
             Some(halves) => {
                 p.halves = halves;
-                points(&p)
+                p.all_points()
             }
             None => vec![None; p.whole.all().len()],
         };

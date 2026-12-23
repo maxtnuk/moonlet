@@ -16,11 +16,11 @@ use crate::{Answer, Error, Finding};
 use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Known, Lost, Made, Step};
 use crate::compute::shapes::only_shapes;
-use crate::inputs::fit::{Said, order};
+use crate::inputs::fit::Said;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::log::views::{Path, Views, only_views};
 use crate::piece::Piece;
-use crate::replay::{Node, Open, Verdict, compared};
+use crate::replay::{Node, Open, Replay, Verdict};
 use crate::system::{Moves, Program};
 use crate::system::chains::Reader;
 
@@ -113,10 +113,6 @@ pub(crate) struct Run<'a> {
     guessed: bool,
 }
 
-fn lost(sure: bool, why: impl Into<String>, place: &str) -> Lost {
-    Lost { why: why.into(), place: place.into(), sure, told: false, way: false, back: None }
-}
-
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
@@ -175,7 +171,7 @@ impl<'a> Run<'a> {
             return false;
         }
         let open = std::mem::take(&mut self.open);
-        let cells = compared(self.program, &self.nodes, &open);
+        let cells = Replay::compared(self.program, &self.nodes, &open);
         for (o, c) in open.iter().zip(&cells) {
             if let Verdict::Different(text) = c {
                 self.say(true, o.rank, &o.place, text);
@@ -242,7 +238,7 @@ impl<'a> Run<'a> {
         self.ranks[r].given.insert(name.into(), t.id);
         if let Some(text) = twice {
             self.say(false, r, "", text);
-            self.ranks[r].write(t, State::Lost(Lost { told: true, ..lost(false, format!("the input {name}"), "") }), "");
+            self.ranks[r].write(t, State::Lost(Lost { told: true, ..Lost::new(false, format!("the input {name}"), "") }), "");
             return Ok(());
         }
         // a name that the system does not have is said at the end, with all others
@@ -253,9 +249,10 @@ impl<'a> Run<'a> {
             self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
             loads = p.loads[name].iter().collect();
         }
+        let said = Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() };
         for (id, ty) in loads {
             let mut piece = p.piece(*id, ty, r)?;
-            let order = match order(ty, &piece.shape(), Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() }) {
+            let order = match said.order(ty, &piece.shape()) {
                 Ok(order) => order,
                 Err(e) => {
                     sure &= e.sure();
@@ -276,7 +273,7 @@ impl<'a> Run<'a> {
         }
         // a program that does not say where its piece begins has the one that the system gives this device
         let known = pieces.first().cloned();
-        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
+        let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..Lost::new(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
         let node = known.map(|p| self.node(Node::Known(p)));
         let alone = self.ranks[r].is_alone(t);
         self.ranks[r].views.begin(t, alone);
@@ -330,7 +327,7 @@ impl<'a> Run<'a> {
             && (only_views(op) || only_shapes(op))
         {
             // nothing is read yet, and what will come has the shape from before
-            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(lost(false, format!("{} before it is waited for", call.op), &call.place)) };
+            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(Lost::new(false, format!("{} before it is waited for", call.op), &call.place)) };
             out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
             return;
         }
@@ -350,7 +347,7 @@ impl<'a> Run<'a> {
         self.read_numbers |= read;
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
-                let e = lost(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
+                let e = Lost::new(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
                 self.ranks[r].shared.entry(t.memory).or_insert(e);
             }
             return;
@@ -385,13 +382,9 @@ impl<'a> Run<'a> {
         }
         let rank = &mut self.ranks[r];
         for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {
-            rank.write(t, State::Lost(lost(false, format!("{} writes to it", call.op), &call.place)), &call.place);
+            rank.write(t, State::Lost(Lost::new(false, format!("{} writes to it", call.op), &call.place)), &call.place);
         }
     }
-}
-
-fn because(e: &Lost, place: &str) -> String {
-    if e.place.is_empty() || e.place == place { e.why.clone() } else { format!("{} ({})", e.why, e.place) }
 }
 
 #[cfg(test)]

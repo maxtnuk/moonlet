@@ -2,11 +2,11 @@
 
 use moonlet_same::{Expr, Id};
 use std::collections::HashMap;
-use crate::cells::{Cell, Cells, cell, indices, rounding};
-use crate::cells::number::is_whole;
+use crate::cells::{Cell, Cells, indices, rounding};
+use crate::cells::number::{is_whole, number_of};
 use crate::piece::Piece;
 use crate::piece::digit::Digit;
-use crate::system::{Program, full};
+use crate::system::Program;
 
 /// A value of the system with its axes.
 pub(crate) struct Table {
@@ -47,15 +47,15 @@ impl Tables {
     fn value(&self, program: &Program, id: Id, e: &Expr, axes: &[(String, usize)]) -> Option<Cells> {
         let digit = rounding(&e.elem)?;
         let shape: Vec<usize> = axes.iter().map(|a| a.1).collect();
-        let own = Piece { of: id, dims: axes.iter().map(|(a, n)| full(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
+        let own = Piece { of: id, dims: axes.iter().map(|(a, n)| Digit::all(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
         let read = |k: usize| Cells::new(&shape, |i| self.values[&e.reads[k]].named(axes, &i));
-        let by = || e.attrs.iter().find_map(|a| a.strip_prefix("by=")?.parse::<f64>().ok());
+        let by = || number_of(&e.attrs, "by");
         match (e.op.as_str(), e.reads.len()) {
             ("position", 0) => Cells::new(&shape, |i| (i[0] as f64, 0.0)),
-            ("scale", 1) => mapped("mul", digit, &read(0)?, by()?),
-            ("offset", 1) => mapped("add", digit, &read(0)?, by()?),
-            ("convert" | "exp" | "log" | "cos" | "sin", 1) => mapped(&e.op, digit, &read(0)?, 0.0),
-            ("add" | "sub" | "mul" | "div", 2) => both(&e.op, digit, &shape, &read(0)?, &read(1)?),
+            ("scale", 1) => read(0)?.mapped("mul", digit, by()?),
+            ("offset", 1) => read(0)?.mapped("add", digit, by()?),
+            ("convert" | "exp" | "log" | "cos" | "sin", 1) => read(0)?.mapped(&e.op, digit, 0.0),
+            ("add" | "sub" | "mul" | "div", 2) => read(0)?.both(&e.op, digit, &shape, &read(1)?),
             // the same cells under other names
             ("rename" | "flatten" | "unflatten" | "select", 1) => program.alike(vec![own]).iter().find(|p| p.of == e.reads[0]).and_then(|p| self.cells(p)),
             _ => None,
@@ -180,11 +180,3 @@ impl Table {
     }
 }
 
-pub(crate) fn mapped(op: &str, digit: f64, x: &Cells, n: f64) -> Option<Cells> {
-    both(op, digit, &x.shape, x, &Cells::text(n, digit))
-}
-
-pub(crate) fn both(op: &str, digit: f64, shape: &[usize], x: &Cells, y: &Cells) -> Option<Cells> {
-    cell(op, digit, (1.0, 0.0), (1.0, 0.0))?;
-    Cells::new(shape, |i| cell(op, digit, x.at(&i), y.at(&i)).expect("the operation is known"))
-}

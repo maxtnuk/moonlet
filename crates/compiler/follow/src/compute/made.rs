@@ -16,7 +16,6 @@ use crate::cells::number::{elem, is_whole};
 use crate::compute::{Computer, Step};
 use crate::log::{Arg, Tensor};
 use crate::piece::Piece;
-use crate::system::tables::{both, mapped};
 
 impl Computer<'_> {
     /// The cells of a tensor that no input is in.
@@ -104,16 +103,16 @@ impl Computer<'_> {
                         ("bool", _) => Cells::new(shape, |i| (f64::from(x.at(&i).0 != 0.0), 0.0)),
                         // to whole numbers it cuts
                         (e, from) if is_whole(e) && !matches!(from, "int64" | "int32" | "bool") => None,
-                        _ => mapped("convert", digit, &x, 0.0),
+                        _ => x.mapped("convert", digit, 0.0),
                     },
-                    "neg" => mapped("mul", 0.0, &x, -1.0),
-                    "reciprocal" => both("div", digit, shape, &Cells { shape: vec![], cells: Rc::new(vec![(1.0, 0.0)]) }, &x),
-                    "exp" | "log" | "cos" | "sin" => mapped(op, digit, &x, 0.0),
+                    "neg" => x.mapped("mul", 0.0, -1.0),
+                    "reciprocal" => Cells { shape: vec![], cells: Rc::new(vec![(1.0, 0.0)]) }.both("div", digit, shape, &x),
+                    "exp" | "log" | "cos" | "sin" => x.mapped(op, digit, 0.0),
                     "add" | "sub" | "rsub" if number("alpha") != Some(1.0) => None,
-                    "rsub" => both("sub", digit, shape, &operand("other")?, &x),
+                    "rsub" => operand("other")?.both("sub", digit, shape, &x),
                     "div" if *self.call.arg("rounding_mode") != Arg::None => None,
-                    "add" | "sub" | "mul" | "div" => both(op, digit, shape, &x, &operand("other")?),
-                    "pow" => both("pow", digit, shape, &x, &operand("exponent")?),
+                    "add" | "sub" | "mul" | "div" => x.both(op, digit, shape, &operand("other")?),
+                    "pow" => x.both("pow", digit, shape, &operand("exponent")?),
                     "lt" | "le" | "gt" | "ge" | "eq" | "ne" => {
                         let y = operand("other")?;
                         // two numbers that were rounded can be the same or not
@@ -180,10 +179,10 @@ impl Computer<'_> {
             "add" if *self.call.arg("alpha") == Arg::Number(1.0) => {
                 let (a, b) = (arg("self")?, arg("other")?);
                 let (x, m) = if self.cells(b).is_some() { (a, b) } else { (b, a) };
-                (x, added(&self.cells(m)?)?)
+                (x, self.cells(m)?.hides()?)
             }
             "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) => (arg("self")?, self.cells(arg("mask")?)?),
-            "where" if below(arg("other")?) => (arg("self")?, turned(&self.cells(arg("condition")?)?)),
+            "where" if below(arg("other")?) => (arg("self")?, self.cells(arg("condition")?)?.turned()),
             "where" if below(arg("self")?) => (arg("other")?, self.cells(arg("condition")?)?),
             _ => return None,
         };
@@ -210,7 +209,7 @@ impl Computer<'_> {
     pub(crate) fn attention_mask(&self, arg: &str) -> Option<Cells> {
         let mask = self.call.arg(arg).tensor()?;
         let cells = self.cells(mask)?;
-        if mask.dtype == "bool" { Some(turned(&cells)) } else { added(&cells) }
+        if mask.dtype == "bool" { Some(cells.turned()) } else { cells.hides() }
     }
 
     /// The mask of `is_causal=True`.
@@ -219,14 +218,16 @@ impl Computer<'_> {
     }
 }
 
-fn turned(seen: &Cells) -> Cells {
-    Cells { shape: seen.shape.clone(), cells: Rc::new(seen.cells.iter().map(|c| (f64::from(c.0 == 0.0), 0.0)).collect()) }
-}
+impl Cells {
+    fn turned(&self) -> Cells {
+        Cells { shape: self.shape.clone(), cells: Rc::new(self.cells.iter().map(|c| (f64::from(c.0 == 0.0), 0.0)).collect()) }
+    }
 
-/// Which cells are hidden by adding these numbers, if that is all that it does.
-fn added(mask: &Cells) -> Option<Cells> {
-    let hides = |c: &Cell| (c.0 == 0.0 || c.0 == f64::NEG_INFINITY).then_some((f64::from(c.0 != 0.0), 0.0));
-    Some(Cells { shape: mask.shape.clone(), cells: Rc::new(mask.cells.iter().map(hides).collect::<Option<_>>()?) })
+    /// Which cells are hidden by adding these numbers, if that is all that it does.
+    fn hides(&self) -> Option<Cells> {
+        let hides = |c: &Cell| (c.0 == 0.0 || c.0 == f64::NEG_INFINITY).then_some((f64::from(c.0 != 0.0), 0.0));
+        Some(Cells { shape: self.shape.clone(), cells: Rc::new(self.cells.iter().map(hides).collect::<Option<_>>()?) })
+    }
 }
 
 #[cfg(test)]
@@ -292,7 +293,7 @@ program
     #[test_case(&[1.0, f64::NEG_INFINITY] => None; "a mask that also adds")]
     fn masks(cells: &[f64]) -> Option<Vec<f64>> {
         let cells: Vec<Cell> = cells.iter().map(|c| (*c, 0.0)).collect();
-        added(&made(&[2], &cells)).map(|m| m.cells.iter().map(|c| c.0).collect())
+        made(&[2], &cells).hides().map(|m| m.cells.iter().map(|c| c.0).collect())
     }
 
     /// Of a mask over one cell nothing is hidden, and a program can leave it out.

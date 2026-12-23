@@ -1,8 +1,7 @@
 //! A few random numbers for each value of a system, as if it had only these cells. Two values with other numbers are not the same.
 
 use moonlet_same::{Expr, Id};
-use std::collections::BTreeMap;
-use crate::piece::digit::Digit;
+use crate::cells::number::number_of;
 use crate::system::Program;
 use crate::system::chains::{Linear, Reader};
 
@@ -36,23 +35,22 @@ pub(crate) fn half(k: usize) -> usize {
 
 /// `over`: whether the operation is over the axis that is rotated.
 pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, over: bool) -> Option<Point> {
-    let number = |name: &str| attrs.iter().find_map(|a| a.strip_prefix(name)?.parse::<f64>().ok());
     let each = |f: fn(f64) -> f64| Some(x.map(f));
     let both = |f: fn(f64, f64) -> f64| y.map(|y| std::array::from_fn(|k| f(x[k], y[k])));
     // the sum over the cells that a softmax sees next to this one
     let sum = |x: Point| -> Point { std::array::from_fn(|k| (0..CELLS).filter(|j| over || j / EACH == k / EACH).map(|j| x[j]).sum()) };
     let made: Point = match op {
         "convert" | "rename" | "flatten" | "unflatten" | "lookup" | "select" | "causal_inf" => Some(x),
-        "scale" => number("by=").map(|n| x.map(|v| v * n)),
-        "offset" => number("by=").map(|n| x.map(|v| v + n)),
+        "scale" => number_of(attrs, "by").map(|n| x.map(|v| v * n)),
+        "offset" => number_of(attrs, "by").map(|n| x.map(|v| v + n)),
         "silu" => each(|v| v / (1.0 + (-v).exp())),
         "exp" => each(f64::exp),
         "log" => each(f64::ln),
         "cos" => each(f64::cos),
         "sin" => each(f64::sin),
         "sqrt" => each(f64::sqrt),
-        "clamp_min" => number("by=").map(|n| x.map(|v| v.max(n))),
-        "clamp_max" => number("by=").map(|n| x.map(|v| v.min(n))),
+        "clamp_min" => number_of(attrs, "by").map(|n| x.map(|v| v.max(n))),
+        "clamp_max" => number_of(attrs, "by").map(|n| x.map(|v| v.min(n))),
         "rotate_half" => Some(std::array::from_fn(|k| if k < EACH { -x[half(k)] } else { x[half(k)] })),
         "matmul" if over => both(|a, b| a * b).map(|p: Point| std::array::from_fn(|k| p[k] + p[half(k)])),
         "mul" | "matmul" => both(|a, b| a * b),
@@ -65,7 +63,7 @@ pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, o
             let all = sum(x.map(f64::exp));
             Some(std::array::from_fn(|k| x[k].exp() / all[k]))
         }
-        "rmsnorm" => number("eps=").map(|eps| {
+        "rmsnorm" => number_of(attrs, "eps").map(|eps| {
             let (all, n) = (sum(x.map(|v| v * v)), if over { CELLS } else { EACH });
             std::array::from_fn(|k| x[k] / (all[k] / n as f64 + eps).sqrt())
         }),
@@ -75,39 +73,38 @@ pub(crate) fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, o
     made.iter().all(|v| v.abs() < 1e9).then_some(made)
 }
 
-/// The axes that have the two halves of a `rotate_half`, by the digit that says which half: `hd`, and `r` if `hd` is `j, r`.
-pub(crate) type Halves = BTreeMap<String, Digit>;
-
-/// The numbers of every value of the system.
-pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
-    let mut all: Vec<Option<Point>> = vec![];
-    for (id, e) in program.whole.all().iter().enumerate() {
-        let halves = |axis: &str| program.halves.get(axis);
-        let mut attrs = e.attrs.iter().map(|a| a.trim_start_matches("over=").trim_start_matches("axis="));
-        all.push(match (program.tables.last(id), &e.reads[..]) {
-            // the last cell stays the last one, whatever the shape. The run does not say which dimension is rotated
-            (Some(n), _) => program.axes(id).iter().filter_map(|a| halves(a.0)).all(|d| program.tables.last_but(id, d) == Some(n)).then_some([n; CELLS]),
-            (None, []) if e.op == "input" => Some(random(id, program.axes(id).iter().any(|a| halves(a.0).is_some()))),
-            (None, [x, more @ ..]) if e.result == 0 => all[*x].and_then(|x| {
-                let over = attrs.clone().any(|a| halves(a).is_some());
-                match (e.op.as_str(), more) {
-                    // of a mask and of a lookup only the first operand counts
-                    ("causal_inf", _) => Some(x),
-                    ("lookup", _) => (!over).then_some(x),
-                    ("select", _) if over => {
-                        let (size, index) = (halves(attrs.next()?)?, attrs.next()?.strip_prefix("index=")?.parse::<usize>().ok()?);
-                        // one of the two halves is the same for whoever asks
-                        (size.inner == 1).then(|| std::array::from_fn(|k| x[k % EACH + EACH * index]))
+impl Program {
+    /// The numbers of every value of the system.
+    pub(crate) fn all_points(&self) -> Vec<Option<Point>> {
+        let mut all: Vec<Option<Point>> = vec![];
+        for (id, e) in self.whole.all().iter().enumerate() {
+            let halves = |axis: &str| self.halves.get(axis);
+            let mut attrs = e.attrs.iter().map(|a| a.trim_start_matches("over=").trim_start_matches("axis="));
+            all.push(match (self.tables.last(id), &e.reads[..]) {
+                // the last cell stays the last one, whatever the shape. The run does not say which dimension is rotated
+                (Some(n), _) => self.axes(id).iter().filter_map(|a| halves(a.0)).all(|d| self.tables.last_but(id, d) == Some(n)).then_some([n; CELLS]),
+                (None, []) if e.op == "input" => Some(random(id, self.axes(id).iter().any(|a| halves(a.0).is_some()))),
+                (None, [x, more @ ..]) if e.result == 0 => all[*x].and_then(|x| {
+                    let over = attrs.clone().any(|a| halves(a).is_some());
+                    match (e.op.as_str(), more) {
+                        // of a mask and of a lookup only the first operand counts
+                        ("causal_inf", _) => Some(x),
+                        ("lookup", _) => (!over).then_some(x),
+                        ("select", _) if over => {
+                            let (size, index) = (halves(attrs.next()?)?, attrs.next()?.strip_prefix("index=")?.parse::<usize>().ok()?);
+                            // one of the two halves is the same for whoever asks
+                            (size.inner == 1).then(|| std::array::from_fn(|k| x[k % EACH + EACH * index]))
+                        }
+                        (_, []) => computed(&e.op, &e.attrs, x, None, over),
+                        (_, [y]) => computed(&e.op, &e.attrs, x, Some(all[*y]?), over),
+                        _ => None,
                     }
-                    (_, []) => computed(&e.op, &e.attrs, x, None, over),
-                    (_, [y]) => computed(&e.op, &e.attrs, x, Some(all[*y]?), over),
-                    _ => None,
-                }
-            }),
-            _ => None,
-        });
+                }),
+                _ => None,
+            });
+        }
+        all
     }
-    all
 }
 
 /// Which values of the system have no numbers because of a sum, the largest cells along an axis, a `cut` or a `join`, or a root or logarithm of a negative one. That a tensor of the run is none of these cannot be said.
@@ -130,23 +127,25 @@ pub(crate) fn read(op: &str, x: Point) -> Point {
     if op == "softmax" { std::array::from_fn(|k| x[k] - x[k / EACH * EACH]) } else { x }
 }
 
-/// Whether `x · by + plus` can be one of the values `there` that the system reads.
-pub(crate) fn is_read(program: &Program, reader: Reader, there: &[Id], x: Id, l: &Linear) -> bool {
-    let op = if let Reader::Line(op) = reader { op } else { "" };
-    let Some(at) = program.points[x].map(|x| read(op, x.map(|v| v * l.by + l.plus))) else { return false };
-    there.iter().filter_map(|id| program.points[*id]).any(|own| near(&read(op, own), &at))
-}
-
-/// Whether two values of the system look like the same numbers in two formulas, such as a bound of -0.5, and the same one twice. None if that is
-/// not known because of a sum or a root.
-pub(crate) fn look_equal(program: &Program, a: Id, b: Id) -> Option<bool> {
-    let all = program.whole.all();
-    if all[a].elem != all[b].elem {
-        return Some(false);
+impl Program {
+    /// Whether `x · by + plus` can be one of the values `there` that the system reads.
+    pub(crate) fn is_read(&self, reader: Reader, there: &[Id], x: Id, l: &Linear) -> bool {
+        let op = if let Reader::Line(op) = reader { op } else { "" };
+        let Some(at) = self.points[x].map(|x| read(op, x.map(|v| v * l.by + l.plus))) else { return false };
+        there.iter().filter_map(|id| self.points[*id]).any(|own| near(&read(op, own), &at))
     }
-    match (program.points[a], program.points[b]) {
-        (Some(x), Some(y)) => Some(near(&x, &y)),
-        _ => (!program.blind[a] && !program.blind[b]).then_some(false),
+
+    /// Whether two values of the system look like the same numbers in two formulas, such as a bound of -0.5, and the same one twice. None if that is
+    /// not known because of a sum or a root.
+    pub(crate) fn look_equal(&self, a: Id, b: Id) -> Option<bool> {
+        let all = self.whole.all();
+        if all[a].elem != all[b].elem {
+            return Some(false);
+        }
+        match (self.points[a], self.points[b]) {
+            (Some(x), Some(y)) => Some(near(&x, &y)),
+            _ => (!self.blind[a] && !self.blind[b]).then_some(false),
+        }
     }
 }
 
