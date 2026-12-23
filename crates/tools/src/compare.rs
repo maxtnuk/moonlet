@@ -2,7 +2,6 @@
 
 use crate::error::Error;
 use crate::given::{folders, format, whole, Given, Work};
-use crate::imitated;
 use crate::json::{list, number, or_null, text};
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
@@ -257,7 +256,7 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
             seeds.iter().map(set).collect::<Result<_, _>>()?
         }
     };
-    imitated::say(reference.parts.devices.iter().chain(&changed.parts.devices));
+    moonlet_device::output::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
     let names = ["the reference", "the changed file"];
     let sides = [&reference, &changed];
     let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Tensor; 2], Error> {

@@ -42,7 +42,6 @@ mod compare;
 mod compile;
 mod error;
 mod given;
-mod imitated;
 mod json;
 mod logical;
 mod run;
@@ -152,7 +151,7 @@ fn run() -> Result<bool, Error> {
     let done = match (o.device, a.named.get("--built")) {
         (None, built) if !watched => parts().and_then(|p| {
             // what the other programs do with memories is for them to say
-            imitated::say(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
+            moonlet_device::output::say_imitated(p.devices.iter().filter(|d| !others.contains_key(&d.kind)));
             run::all(dir, &p, &o.folders, built.map(Path::new), &others)
         }),
         (Some((device, from)), None) if others.is_empty() => parts().and_then(|p| device_run(&p, device, &from, &o.folders, &a.named)).map_err(Error::device(device)),
@@ -225,7 +224,7 @@ fn build() -> Result<bool, Error> {
     let library = moonlet_codegen::Library::find(a.named.get("--moonlet").map(Path::new))?;
     let files = read_folder(dir)?;
     let Some(sources) = or_print(moonlet_codegen::sources(&files).map_err(Error::file(dir))) else { return Ok(false) };
-    imitated::say(&Parts::read(dir, &files)?.devices);
+    moonlet_device::output::say_imitated(&Parts::read(dir, &files)?.devices);
     let built = or_print(moonlet_codegen::build(&sources, &library, out).map_err(Error::from));
     built.iter().for_each(|names| println!("{}: {}", out.display(), names.join(" ")));
     Ok(built.is_some())
