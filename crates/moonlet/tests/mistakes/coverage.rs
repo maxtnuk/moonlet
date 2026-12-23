@@ -4,10 +4,11 @@ use std::collections::BTreeSet;
 
 const SPEC: &str = include_str!("../../../../SPEC.md");
 
-const SAMPLES: [&str; 11] = [
+const SAMPLES: [&str; 12] = [
     include_str!("communication.rs"),
     include_str!("compute.rs"),
     include_str!("grammar.rs"),
+    include_str!("loops.rs"),
     include_str!("marks.rs"),
     include_str!("operands.rs"),
     include_str!("padding.rs"),

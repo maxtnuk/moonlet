@@ -1,7 +1,9 @@
 //! Types of the IR. The crate documentation explains why they are shaped this way.
 
 use crate::dtype::Elem;
-use crate::ops::Op;
+use crate::ops::{Kind, Op};
+use crate::system::Placed;
+use std::collections::HashSet;
 use std::fmt;
 
 /// One name (axis, level, instruction name, or one part of a value name): Unicode letters, digits and `_` only, never empty.
@@ -48,13 +50,54 @@ pub struct Instr {
     pub more: Vec<Value>,
     /// Instructions that must finish first on the same device.
     pub after: Vec<InstrRef>,
+    /// The lines inside of this one. A `loop` has one body, and every other instruction has none. **Provisional** (SPEC 1.7).
+    pub bodies: Vec<Body>,
+}
+
+/// Lines inside of an instruction, and what they give to it. **Provisional** (SPEC 1.7).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Body {
+    /// In canonical order when read from text. An `after` in them names only lines of the same body.
+    pub lines: Vec<Placed>,
+    /// One value for each result of the instruction.
+    pub yields: Vec<ValueName>,
+}
+
+/// What follows the `@` of a name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Layer {
+    /// `m1@15`: layer 15.
+    Number(usize),
+    /// `m1@l`: the layer that the loop `l` is at. Only inside of that loop.
+    Loop(Name),
+}
+
+impl From<usize> for Layer {
+    fn from(n: usize) -> Layer {
+        Layer::Number(n)
+    }
+}
+
+/// `l:3`, or `l:16..31`: the name of a loop and the numbers that it goes through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rounds {
+    pub name: Name,
+    pub first: usize,
+    pub count: usize,
+}
+
+/// `h=embed`: in the first round, `name` is the value `first`; in every other one, what the round before yields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carry {
+    pub name: ValueName,
+    pub first: ValueName,
 }
 
 /// Instruction name `m1`, or `m1@15` (layer 15).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct InstrId {
     pub name: Name,
-    pub layer: Option<usize>,
+    pub layer: Option<Layer>,
 }
 
 /// Reference to another instruction: `chip:m1@15`, or `prep/cpu:m1` for one of another program of the file.
@@ -70,7 +113,7 @@ pub struct InstrRef {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ValueName {
     pub base: Name,
-    pub layer: Option<usize>,
+    pub layer: Option<Layer>,
     pub suffix: Vec<Name>,
 }
 
@@ -264,6 +307,24 @@ impl Instr {
     /// All results, in the order of the text.
     pub fn outs(&self) -> impl Iterator<Item = &Value> + Clone {
         std::iter::once(&self.out).chain(&self.more)
+    }
+
+    /// The values that are read, also by the lines inside of it, without those that are made there.
+    pub fn reads(&self) -> Vec<&ValueName> {
+        let mut all = self.op.inputs();
+        for b in &self.bodies {
+            let mut own: HashSet<&ValueName> = b.lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
+            if let Kind::Loop { carry, .. } = self.op.kind() {
+                own.extend(carry.iter().map(|c| &c.name));
+            }
+            all.extend(b.lines.iter().flat_map(|p| p.instr.reads()).chain(&b.yields).filter(|v| !own.contains(v)));
+        }
+        all
+    }
+
+    /// How many lines of text it has.
+    pub(crate) fn height(&self) -> usize {
+        1 + self.bodies.iter().map(|b| b.lines.iter().map(|p| p.instr.height()).sum::<usize>() + 1).sum::<usize>()
     }
 }
 

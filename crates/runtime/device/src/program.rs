@@ -3,7 +3,7 @@
 use crate::options::named;
 use crate::sizes::{sized, Found};
 use crate::{options, run, Bounds, Error, Options, OptionsError, Part, DEVICE, SOURCE};
-use moonlet::{BinaryName, InstrId, InstrRef, Name, Sizes, Type};
+use moonlet::{BinaryName, InstrId, InstrRef, Layer, Name, Sizes, Type};
 use moonlet_runtime::{check_inputs, input, npy, whole_shape, CodecError, Format, NpyError, PlaceError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
@@ -66,7 +66,7 @@ pub fn id(text: &str) -> InstrRef {
         };
         let (binary, id) = text.split_once(':')?;
         let (name, layer) = match id.split_once('@') {
-            Some((name, layer)) => (name, Some(layer.parse().ok()?)),
+            Some((name, layer)) => (name, Some(Layer::Number(layer.parse().ok()?))),
             None => (id, None),
         };
         Some(InstrRef { section, binary: BinaryName::new(binary)?, id: InstrId { name: Name::new(name)?, layer } })

@@ -184,7 +184,7 @@ fn definition() -> ReduceScatter {
 cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
 ```
 
-`load`, `send` and `move` cannot be added to. They are the structure of a program: where values enter, and how they get from one group or program to another.
+`load`, `send`, `move` and `loop` cannot be added to. They are the structure of a program: where values enter, how they get from one group or program to another, and which lines are repeated.
 
 ## A backend
 

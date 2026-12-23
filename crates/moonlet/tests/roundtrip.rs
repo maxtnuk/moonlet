@@ -76,7 +76,7 @@ fn lines_cover_every_op() {
 fn fields_land_where_they_should() {
     let i: Instr = LINES[23].parse().unwrap();
     let ops::Kind::Send { x, hops } = i.op.kind() else { panic!() };
-    assert_eq!((x.base.as_str(), x.layer), ("residual2", Some(15)));
+    assert_eq!((x.base.as_str(), x.layer.clone()), ("residual2", Some(Layer::Number(15))));
     assert_eq!(hops.iter().map(|h| (h.digit.level.as_str(), h.from, h.to)).collect::<Vec<_>>(), [("pod", 0, 1), ("node", 1, 0)]);
     assert_eq!(i.out.name.suffix[0].as_str(), "to2");
     assert_eq!(i.out.ty.placement, Placement::Full);

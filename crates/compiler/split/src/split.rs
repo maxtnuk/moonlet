@@ -65,6 +65,10 @@ pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layo
     if let Some(n) = report.notes.iter().find(|n| n.rule == Rule::Outside) {
         return Err(Error::Undefined { note: n.clone().into() });
     }
+    let loops = system.sections.iter().flat_map(|s| &s.program.instrs).find(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }));
+    if let Some(p) = loops {
+        return Err(Error::Unsupported { what: "a system with loops cannot be split yet".to_string(), line: p.instr.op.to_string() });
+    }
     let layout = Layout::of(&system)?;
     Ok((system, layout))
 }
@@ -85,7 +89,7 @@ fn step(machine: &Machine, section: Option<&Name>, placed: &Placed, device: usiz
             None => (false, false),
         },
         Kind::Move { .. } => (has, has),
-        Kind::Load { .. } | Kind::Compute(_) | Kind::Collective(_) => (has, false),
+        Kind::Load { .. } | Kind::Compute(_) | Kind::Collective(_) | Kind::Loop { .. } => (has, false),
     };
     Ok(runs.then(|| Step { section: section.cloned(), placed: placed.clone(), receives }))
 }

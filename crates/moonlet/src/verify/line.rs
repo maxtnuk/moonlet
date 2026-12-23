@@ -20,15 +20,20 @@ impl<'a> Line<'a> {
         self.checker.made(&self.instr().op.operands().get(k)?.value)
     }
 
-    /// The line that makes a value.
+    /// The line that makes a value. `None` too for what a loop carries, which has a new one in every round.
     pub fn maker(&self, v: &ValueName) -> Option<&'a Instr> {
-        Some(&self.checker.all[*self.checker.makers.get(v)?.first()?].instr)
+        self.checker.maker(v)
     }
 
     /// The lines that read a value.
     pub fn readers(&self, v: &ValueName) -> impl Iterator<Item = &'a Instr> {
         let all = &self.checker.all;
         self.checker.readers.get(v).into_iter().flatten().map(|r| &all[*r].instr)
+    }
+
+    /// Whether the lines that this one stands among, inside of a loop, yield the value.
+    pub fn yielded(&self, v: &ValueName) -> bool {
+        self.checker.yields().contains(v)
     }
 
     /// The binary of the line.

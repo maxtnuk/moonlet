@@ -5,7 +5,7 @@ use super::TOP;
 use crate::passes::divided::*;
 use crate::table::*;
 use moonlet::ops::Instructions;
-use moonlet::{Attr, BinaryName, Hop, Instr, InstrId, InstrRef, Name, Op, Operand, Placed, Type, Value, ValueName};
+use moonlet::{Attr, BinaryName, Hop, Instr, InstrId, InstrRef, Layer, Name, Op, Operand, Placed, Type, Value, ValueName};
 use std::collections::HashMap;
 
 /// Something to write: a value and the instruction that makes it.
@@ -90,7 +90,7 @@ impl<'a> Linker<'a> {
         l.result = l.origin(l.templates[TOP].returned);
         for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
             let (name, _) = l.source(s);
-            let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer };
+            let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer.clone() };
             let level = ir.plan.digits[ir.plan.hops(s.from, s.to)[0].0].level;
             let binary = BinaryName::new(ir.links.joint(level).link.kind.as_str()).expect("the kind of a link is a name");
             let mut to = name.clone();
@@ -129,7 +129,7 @@ impl<'a> Linker<'a> {
         if self.result == Some((line, result, f, layer)) {
             return local(&self.ir.bodies[TOP].values[self.ir.bodies[TOP].returned].name);
         }
-        ValueName { layer, ..self.templates[f].lines[line].makes[result].0.clone() }
+        ValueName { layer: layer.map(Layer::Number), ..self.templates[f].lines[line].makes[result].0.clone() }
     }
 
     /// All that is to be written, in the order of the text.
@@ -181,7 +181,7 @@ impl<'a> Linker<'a> {
         let hops = plan.hops(s.from, s.to).into_iter().map(|(d, from, to)| Hop { digit: plan.names(&[d]).remove(0), from, to }).collect();
         let op = Op::new("send", vec![Operand { value: x.clone(), axes: vec![] }], vec![Attr::Hops(hops)]).expect("send is always there");
         let (name, this) = self.sent[&(x, s.to)].clone();
-        Placed { binary: this.binary, instr: Instr { id: this.id, op, out: Value { name, ty }, more: vec![], after: vec![at] } }
+        Placed { binary: this.binary, instr: Instr { id: this.id, op, out: Value { name, ty }, more: vec![], after: vec![at], bodies: vec![] } }
     }
 
     /// What a group reads: the value, or what it was sent.
@@ -209,14 +209,14 @@ impl<'a> Linker<'a> {
                 let owner = self.ir.plan.owner(group);
                 let (name, mut at) = self.loaded(v, layer);
                 let op = Op::new("load", vec![Operand { value: name.clone(), axes: vec![] }], vec![Attr::Coords(vec![])]).expect("load is always there");
-                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty.clone() } }, more: vec![], after: vec![] } });
+                all.push(Placed { binary: self.leaf.clone(), instr: Instr { id: at.id.clone(), op, out: Value { name: name.clone(), ty: Type { owner: owner.clone(), ..ty.clone() } }, more: vec![], after: vec![], bodies: vec![] } });
                 let mut x = name.clone();
                 for (k, p) in paddings(&self.ir.plan, &whole, &shape, PADDED).into_iter().enumerate() {
-                    let id = InstrId { name: Series::Pad.id(self.pads[&v].0 + k), layer };
+                    let id = InstrId { name: Series::Pad.id(self.pads[&v].0 + k), layer: layer.map(Layer::Number) };
                     let op = bare(self.known, "pad", x, p.attrs).expect("pad is always there");
                     x = ValueName { suffix: named(&self.ir.bodies[TOP].values[v].name, Some(&p.suffix)).suffix, ..name.clone() };
                     let after = vec![std::mem::replace(&mut at, InstrRef { section: None, binary: self.leaf.clone(), id: id.clone() })];
-                    all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: Type { owner: owner.clone(), ..p.ty } }, more: vec![], after } });
+                    all.push(Placed { binary: self.leaf.clone(), instr: Instr { id, op, out: Value { name: x.clone(), ty: Type { owner: owner.clone(), ..p.ty } }, more: vec![], after, bodies: vec![] } });
                 }
             }
         }
@@ -228,13 +228,13 @@ impl<'a> Linker<'a> {
         let (name, at) = self.loaded(v, layer);
         let Some((first, n)) = self.pads.get(&v) else { return (name, at) };
         let suffix = named(&self.ir.bodies[TOP].values[v].name, Some(PADDED)).suffix;
-        (ValueName { suffix, ..name }, InstrRef { id: InstrId { name: Series::Pad.id(first + n - 1), layer }, ..at })
+        (ValueName { suffix, ..name }, InstrRef { id: InstrId { name: Series::Pad.id(first + n - 1), layer: layer.map(Layer::Number) }, ..at })
     }
 
     /// What `load` gives.
     fn loaded(&self, v: ValueId, layer: Option<usize>) -> Made {
-        let id = InstrId { name: Series::Load.id(self.loads[&v].0), layer };
-        let name = ValueName { layer, ..local(&self.ir.bodies[TOP].values[v].name) };
+        let id = InstrId { name: Series::Load.id(self.loads[&v].0), layer: layer.map(Layer::Number) };
+        let name = ValueName { layer: layer.map(Layer::Number), ..local(&self.ir.bodies[TOP].values[v].name) };
         (name, InstrRef { section: None, binary: self.leaf.clone(), id })
     }
 
@@ -252,12 +252,12 @@ impl<'a> Linker<'a> {
         let owner = self.ir.plan.owner(group);
         let mut outs = l.makes.iter().enumerate().map(|(k, (_, ty))| Value { name: self.name(line, k, f, layer), ty: Type { owner: owner.clone(), ..ty.clone() } });
         let out = outs.next().expect("every instruction has a result");
-        Placed { binary: l.binary.clone(), instr: Instr { id: self.id(l, f, layer), op, out, more: outs.collect(), after } }
+        Placed { binary: l.binary.clone(), instr: Instr { id: self.id(l, f, layer), op, out, more: outs.collect(), after, bodies: vec![] } }
     }
 
     fn id(&self, l: &Line, f: FunctionId, layer: Option<usize>) -> InstrId {
         let before = self.before.get(&(f, l.id.0)).copied().unwrap_or(0);
-        InstrId { name: l.id.0.id(before + l.id.1), layer }
+        InstrId { name: l.id.0.id(before + l.id.1), layer: layer.map(Layer::Number) }
     }
 
     fn made(&self, line: usize, result: usize, f: FunctionId, layer: Option<usize>) -> Made {

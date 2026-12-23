@@ -63,6 +63,7 @@ impl Ctx<'_> {
             }
             Kind::Send { x, hops } => return self.comm(i, &[self.made[x]], self.sends(self.made[x], hops), None),
             Kind::Move { .. } => return Err(Error::NamedPrograms),
+            Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute(c) => {
                 // a line can read values of different element types

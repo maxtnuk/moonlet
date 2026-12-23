@@ -5,9 +5,9 @@
 ## 형식
 
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
-- **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
+- **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), 반복 ([1.7](../../SPEC.md#17-loops-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 22 가지와 프로그램 사이의 `move`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 22 가지, 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적는 `loop`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
 ## 컴파일러

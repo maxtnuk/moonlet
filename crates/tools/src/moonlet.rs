@@ -258,7 +258,7 @@ fn check() -> Result<bool, Error> {
             }
         }
         let r = verify_file(&s)?;
-        let n = s.sections.iter().map(|s| s.program.instrs.len()).sum::<usize>();
+        let n = s.sections.iter().map(|s| s.program.every().len()).sum::<usize>();
         instrs += n;
         println!("{file}: {n} instructions, {} violations, {} notes", r.violations.len(), r.notes.len());
         for h in s.sections.iter().filter_map(|s| s.head.as_ref()) {

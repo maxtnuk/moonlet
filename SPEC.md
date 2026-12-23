@@ -3,7 +3,7 @@
 This document defines the text of Moonlet IR, what a value means on each device, and the rules a program must follow. The rules can be checked without running the program. Points that are not decided are collected in section 6.
 
 - Every rule has a name (`F1`, `MM2`, …). The verifier reports these names, and the sample corpus (section 7) uses them.
-- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4) and `op` lines (1.5) in particular are provisional.
+- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4), `op` lines (1.5) and loops (1.7) in particular are provisional.
 
 ## 1. Grammar
 
@@ -22,6 +22,7 @@ ref        = binary ":" id
 binary     = name ("." name)*                               e.g. chip, sw.node
 id         = name ["@" layer]                               e.g. m1, ld1@3
 value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.to2
+layer      = number, or the name of a loop (1.7)            e.g. 3, l
 type       = "{" [axis (", " axis)*] "}" " " element tail
 element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
 axis       = name [":" size ["▹" padded "{" fill "}"]] ["/" split]
@@ -210,7 +211,7 @@ program
 - **Inputs** must not be partial sums (O3).
 - **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
 - **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
-- **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send` and `move` are the structure of a program, and there are no others like them.
+- **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send`, `move` and `loop` are the structure of a program, and there are no others like them.
 - **Errors (F2).** An instruction that nobody defines, two definitions of one name in a file, and a definition of a core instruction, or of one registered in the program that reads the file, that differs from it. The error gives the line and the name, and for an unknown instruction what to do.
 
 The definition is a claim about what the instruction computes, and nothing in the file can show that it is true. `moonlet_runtime::check_rules` compares it with an implementation, with padded axes too.
@@ -232,6 +233,39 @@ pad x axis=tok ..4096→×8 value=0                           makes the second f
 - **Rules.** A bound is compared as it is written: `tok:..8` and `tok:8` are different (N2). A split axis with a bound must be padded, also if the bound divides (L2).
 - **Refused, because it can be wrong for some n:** `rotate_half` over such an axis (PM3), `select` of an entry (SL1), a new axis in its place such as that of `top_k`, `unflatten` (UF1), and an element type whose groups are along it (DT3). **Refused because it is not supported yet:** `flatten` (FL1), and the `n=` of `rmsnorm_apply` (RA3), so `rmsnorm` over such an axis if it is split.
 - **What runs them:** `moonlet run`, and the executables of `moonlet build`. `moonlet compare` and `moonlet time` refuse them so far.
+
+### 1.7 Loops (provisional)
+
+> **This syntax is provisional and may change or go away.**
+
+Layers that do the same work can be written once:
+
+```
+loop line  = id ": loop " name ":" rounds " carry " value "=" value (", " value "=" value)*
+             " → " result (", " result)* ["  after(" ref (", " ref)* ")"]
+rounds     = number                                            that many, counted from 0
+           | number ".." number                                both ends included; the first is not 0
+body       = (a program line or a loop with its body)+  "yield " value (", " value)*
+```
+
+The leaf executes a loop line. Its body follows it, with every line indented by two more spaces:
+
+```
+  chip:lp1: loop l:3 carry h@l=embed → r@2 : {tok:4, hidden:16} f64 ^  after(chip:e1)
+    chip:ld1@l: load w@l ← ext → w@l : {hidden:16} f64 ^
+    chip:e1@l: mul h@l[tok, hidden], w@l[hidden] → r@l : {tok:4, hidden:16} f64 ^  after(chip:ld1@l)
+    yield r@l
+```
+
+- **Rounds.** `l:3` does the body for l = 0, 1, 2, and `l:16..31` for 16 to 31. All lines of a round finish before the next round starts. `@l` stands for the number of the round, so `w@l` is `w@0`, then `w@1`.
+- **`carry h@l=embed`.** In the first round `h@l` is `embed`, and in every other one what the round before yielded. After the last round, what it yielded is the result. A loop has one yielded value and one result for each value that it carries, in the same order. It carries at least one.
+- **What the body sees.** Its own values, those that the loop carries, and all values around the loop. What the body makes is not seen outside; only results are.
+- **`after`** in the body names only lines of the same body. The loop line waits for everything that its body reads from outside, and lines outside wait for the loop.
+- **Order.** The canonical order of 1.2 applies to every body by itself. In the lines around it, a loop is one instruction of the leaf.
+- **Devices.** The devices of the result do every round, all of them, so a body can communicate within groups. A pipeline has a loop for each stage and a `send` between them.
+- **Names** in a body differ from those around it. Two loops next to each other can use the same ones.
+
+A loop does not say that its rounds can run at the same time, and there is no way to stop it early. The rules are in 3.9.
 
 ## 2. What a state means
 
@@ -444,6 +478,24 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 **What is executed today.** `moonlet compile` writes the element types of the model; an input that has none there is `f32`. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`).
 
+### 3.9 Loops (provisional)
+
+The lines of a body are checked once, whatever the number of rounds, because no rule depends on which round it is. All other rules apply to them too. F3 and F4 count the names around the body as well, and F8 holds for a loop line if it waits for what its body reads from outside.
+
+| Rule | Content |
+|---|---|
+| LP1 | The name of a loop is not a number, and differs from those of the levels and of the loops around it. There is at least one round |
+| LP2 | `@l`, and what the body of a loop makes or the loop carries, appear only inside of that loop |
+| LP4 | For each value that a loop carries, the first value, the yielded one and the result have the same axes, sizes, padding, splits, partial sums and element type. The owners of the yielded value and the result are the same; the first value can be on more devices |
+| LP5 | Everything in a body has the owner of the result of the loop. There is no `send` and no `move` in it |
+| LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
+
+The number between LP2 and LP4 is kept for loops that go through the pieces of an axis.
+
+**Refused because it is not known:** padding other than 0 that goes into a loop or out of one, because the axis may be summed there (PD4), and a value between two stages of a sum that a loop carries (AR4).
+
+**What is executed today.** `moonlet split` and `moonlet-cost` refuse files with loops.
+
 ## 4. What can be judged, and by what
 
 The [samples with a mistake](#7-sample-corpus-and-tools) each contain one:
@@ -498,6 +550,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
+| `mistakes/loops.rs` | 36 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
+| `corpus/loops/` | 2 files with loops (1.7), without mistakes |
 
 These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
 

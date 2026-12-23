@@ -27,6 +27,8 @@ pub enum Rule {
     RT3, SP1,
     // 3.7 several programs in one file (provisional)
     GR1, GR2, GR3, GR4, GR5, GR6, MV1, MV2, MV3, MV4, MV5,
+    // 3.9 loops (provisional)
+    LP1, LP2, LP4, LP5, LP6,
     /// Outside the core form of section 1: SPEC defines no state rule for it.
     Outside,
 }

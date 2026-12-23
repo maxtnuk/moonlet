@@ -282,6 +282,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                     self.round(s);
                 }
             },
+            Kind::Loop { .. } => return Err(moonlet_split::Error::Unsupported { what: "not supported yet".to_string(), line: op.to_string() }.into()),
             Kind::Send { x, .. } | Kind::Move { x, .. } => {
                 let ends = self.groups(s)?;
                 fits(&if s.receives { shape.clone() } else { self.shape_of(x)? })?;

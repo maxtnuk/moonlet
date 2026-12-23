@@ -5,7 +5,7 @@
 //! passes.insert_after("lower", drop_unread::DropUnread).unwrap();
 //! ```
 
-use moonlet::{Placed, System, ValueName};
+use moonlet::{System, ValueName};
 use moonlet_compile::{Context, Mistake, Pass, Problem};
 use std::collections::HashSet;
 
@@ -23,9 +23,7 @@ impl Pass for DropUnread {
     fn run(&self, _: &Context, mut system: System) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
         loop {
             let instrs = &system.program.instrs;
-            // the operand of load is the input itself, which has the same name as the result
-            let others = |p: &Placed| !p.instr.op.operands().iter().any(|x| x.value == p.instr.out.name);
-            let read = instrs.iter().filter(|p| others(p)).flat_map(|p| p.instr.op.operands()).map(|x| &x.value);
+            let read = instrs.iter().flat_map(|p| p.instr.reads());
             let read: HashSet<ValueName> = read.chain([&system.returns]).cloned().collect();
             let before = instrs.len();
             system.program.instrs.retain(|p| p.instr.outs().any(|v| read.contains(&v.name)));

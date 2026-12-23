@@ -4,7 +4,7 @@ use super::*;
 use test_case::test_case;
 
 #[test_case("hidden-chip", "F1", &[change("chip:m1", "ffn:16}", "ffn:16")]; "the closing brace of a type is missing")]
-#[test_case("hidden-chip", "F1", &[change("nvswitch:ar1", "chip:m1)", "chip:m1@all)")]; "after has a tail that is not in the grammar")]
+#[test_case("hidden-chip", "F1", &[change("nvswitch:ar1", "chip:m1)", "chip:m1@)")]; "after has a tail that is not in the grammar")]
 #[test_case("hidden-chip", "F2", &[change("chip:m1", "matmul", "matmull")]; "unknown instruction")]
 fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
     broken(base, edits).cannot_be_read(rule);

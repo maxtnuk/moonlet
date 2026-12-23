@@ -31,7 +31,7 @@
 //! # Why the types are shaped this way
 //! - **An [`Op`] is data, and what it means is a trait** ([`mod@ops`]). So a new instruction changes no crate. In exchange, the
 //!   compiler does not point at places that forget one; a test asks every instruction for all its answers instead.
-//! - **What a tool must distinguish is closed:** the five cases of [`ops::Kind`], such as computing alone and communicating.
+//! - **What a tool must distinguish is closed:** the six cases of [`ops::Kind`], such as computing alone and communicating.
 //! - **An [`Op`] always fits its instruction.** Operands and attributes of the wrong number or kind cannot be built.
 //! - **A [`Digit`] is a level or a part of a level (`chip⟨4⟩`).** Splits, tails and owners all refer to digits.
 //!   `group=` of a communication instruction is a whole level, so it is a [`Name`]; only `send` names digits.

@@ -184,7 +184,7 @@ fn definition() -> ReduceScatter {
 cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
 ```
 
-`load`, `send`, `move` 와 같은 종류는 더할 수 없다. 값이 들어오는 곳, 값이 다른 묶음이나 다른 프로그램으로 가는 길이라서 프로그램의 구조에 속한다.
+`load`, `send`, `move`, `loop` 와 같은 종류는 더할 수 없다. 값이 들어오는 곳, 값이 다른 묶음이나 다른 프로그램으로 가는 길, 되풀이하는 줄이라서 프로그램의 구조에 속한다.
 
 ## Backend 더하기
 

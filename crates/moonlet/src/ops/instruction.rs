@@ -62,12 +62,12 @@ pub struct InParts {
     pub zeros: bool,
 }
 
-/// Who does the work of a line. Tools distinguish these five, and nothing else about an instruction.
+/// Who does the work of a line. Tools distinguish these six, and nothing else about an instruction.
 ///
-/// `load`, `send` and `move` are not open to others, because they belong to the structure of a program and not to what is computed.
+/// `load`, `send`, `move` and `loop` are not open to others, because they belong to the structure of a program and not to what is computed.
 /// `load` is where values enter it. The two ends of a `send` do different things, so a device program writes them as two
-/// instructions, `send` and `recv`. `move` joins two programs, which have rules of their own (SPEC 3.7). Any other exchange
-/// between devices is a [`Collective`], whatever each device sends in it.
+/// instructions, `send` and `recv`. `move` joins two programs, which have rules of their own (SPEC 3.7). `loop` has
+/// lines inside of it. Any other exchange between devices is a [`Collective`], whatever each device sends in it.
 pub enum Kind<'a> {
     /// Reads a value from outside. If `at` is not empty, only that device reads it.
     Load { source: &'a ValueName, at: &'a [Coord] },
@@ -79,6 +79,8 @@ pub enum Kind<'a> {
     Send { x: &'a ValueName, hops: &'a [Hop] },
     /// Gets the value `x` of another program of the file, and splits it as the output type says. **Provisional** (SPEC 1.4).
     Move { x: &'a ValueName, from: &'a Name },
+    /// Does the lines of its [`Body`] several times. **Provisional** (SPEC 1.7).
+    Loop { rounds: &'a Rounds, carry: &'a [Carry] },
 }
 
 /// What only instructions that are computed on one device answer.
@@ -217,6 +219,10 @@ pub enum AttrKind {
     Hops,
     /// Only in `move`.
     Program,
+    /// Only in `loop`.
+    Rounds,
+    /// Only in `loop`.
+    Carry,
 }
 
 impl Syntax {
@@ -239,6 +245,8 @@ impl Syntax {
     pub(crate) fn attr_under(mut self, rule: Option<Rule>, key: &str, kind: AttrKind) -> Syntax {
         let text = match kind {
             AttrKind::Hops => "", // it has three keys of its own
+            AttrKind::Rounds => "",
+            AttrKind::Carry => " carry ",
             _ if key.is_empty() => " ",
             _ => keep(&format!(" {key}=")),
         };
@@ -268,7 +276,7 @@ impl Syntax {
         if self.attrs.iter().enumerate().any(|(i, a)| self.attrs[..i].iter().any(|b| b.key == a.key)) {
             return Some(DefinitionError::SameAttributes { name });
         }
-        let only = |k| matches!(k, AttrKind::Coords | AttrKind::Hops | AttrKind::Program);
+        let only = |k| matches!(k, AttrKind::Coords | AttrKind::Hops | AttrKind::Program | AttrKind::Rounds | AttrKind::Carry);
         let a = self.attrs.iter().find(|a| only(a.kind))?;
         Some(DefinitionError::Reserved { name, kind: a.kind })
     }

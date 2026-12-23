@@ -164,5 +164,5 @@ fn gone(device: usize, f: &Fault) -> TcpError {
 }
 
 fn out_of_order(device: usize, h: &Head, here: &InstrRef) -> TcpError {
-    TcpError::Order { device, theirs: h.label.clone(), here: here.clone() }
+    TcpError::Order { device, theirs: h.label.clone(), here: here.clone().into() }
 }

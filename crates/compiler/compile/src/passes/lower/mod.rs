@@ -66,7 +66,7 @@ const TOP: FunctionId = FunctionId::FIRST;
 fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, DefinitionError> {
     let standard = Instructions::standard();
     let mut all: Vec<Arc<OpDef>> = vec![];
-    for p in &s.program.instrs {
+    for p in s.program.every() {
         let def = p.instr.op.def();
         if standard.find(def.name()).is_some() || all.iter().any(|d| d.name() == def.name()) {
             continue;

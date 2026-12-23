@@ -1,4 +1,4 @@
-//! `load`, `send` and `move`. [`Kind`] says why they are not like the others.
+//! `load`, `send`, `move` and `loop`. [`Kind`] says why they are not like the others.
 
 use super::*;
 use crate::rule::Rule;
@@ -7,6 +7,7 @@ use crate::verify::{Expected, State, Transfer};
 struct Load(Syntax);
 struct Send(Syntax);
 struct Move(Syntax);
+struct Loop(Syntax);
 
 pub(super) fn all() -> Vec<Arc<dyn Instruction>> {
     let tail = |s| Syntax { tail: " ← ext", ..s };
@@ -14,6 +15,7 @@ pub(super) fn all() -> Vec<Arc<dyn Instruction>> {
         Arc::new(Load(tail(Syntax::names("load", 1)).attr("at", AttrKind::Coords))),
         Arc::new(Send(Syntax::names("send", 1).attr("", AttrKind::Hops))),
         Arc::new(Move(Syntax::names("move", 1).attr("from", AttrKind::Program))),
+        Arc::new(Loop(Syntax::names("loop", 0).attr("", AttrKind::Rounds).attr("carry", AttrKind::Carry))),
     ]
 }
 
@@ -95,5 +97,25 @@ impl Instruction for Move {
 
     fn output_rule(&self) -> Rule {
         Rule::MV2
+    }
+}
+
+impl Instruction for Loop {
+    fn syntax(&self) -> &Syntax {
+        &self.0
+    }
+
+    fn kind<'a>(&'a self, op: &'a Op) -> Kind<'a> {
+        let [Attr::Rounds(rounds), Attr::Carry(carry)] = &op.attrs[..] else { unreachable!("loop has rounds and carry") };
+        Kind::Loop { rounds, carry }
+    }
+
+    /// Nothing follows from the operands alone; the verifier compares what goes in, around and out.
+    fn transfer(&self, _: &Op, _: &[&Type], _: &mut Transfer) -> Option<Expected> {
+        None
+    }
+
+    fn output_rule(&self) -> Rule {
+        Rule::LP4
     }
 }

@@ -89,6 +89,8 @@ impl Collective for AllReduce {
                 t.bad(Rule::AR4, what);
             } else if let Some(r) = line.readers(&ins.out.name).find(|r| !next(r)) {
                 t.bad(Rule::AR4, format!("{what}, and nothing else may, but {} does: some shares are added already", r.id));
+            } else if line.yielded(&ins.out.name) {
+                t.bad(Rule::AR4, format!("{what}, and nothing else may, but the body yields it: some shares are added already"));
             }
             return;
         }

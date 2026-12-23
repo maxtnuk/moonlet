@@ -22,6 +22,9 @@ pub enum Error {
     /// Not supported.
     #[error("files with named programs are not supported")]
     NamedPrograms,
+    /// Not supported yet.
+    #[error("the instructions inside of a loop are not counted yet")]
+    Loop,
     #[error("no device executes this instruction")]
     NoDevice,
     #[error("groups differ in size")]

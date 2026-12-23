@@ -50,7 +50,8 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device)
                     whole_shape(&i.out.ty)?;
                     program.machine.local_shape(&i.out.ty)?;
                 }
-                Kind::Send { .. } | Kind::Move { .. } => drop(program.members(s, device)?),
+                // a loop has no group, so this refuses it
+                Kind::Send { .. } | Kind::Move { .. } | Kind::Loop { .. } => drop(program.members(s, device)?),
                 Kind::Collective(_) => {
                     backend.exchange(&i.op)?;
                     program.members(s, device)?;
@@ -179,6 +180,7 @@ impl<'a> Ready<'a> {
                 let inputs = op.inputs().into_iter().map(|v| values.get(v)).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs.iter().collect::<Vec<_>>(), transport)?);
             }
+            Kind::Loop { .. } => return Err(moonlet_split::Error::Unsupported { what: "not supported yet".to_string(), line: op.to_string() }.into()),
             Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty)?),
             Kind::Send { x, .. } => return transport.send(&call, &values.get(x)?).map(|_| Some(vec![])),
             Kind::Move { .. } if s.receives => {

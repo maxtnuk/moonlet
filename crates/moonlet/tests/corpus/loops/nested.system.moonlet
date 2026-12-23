@@ -1,0 +1,16 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:4, hidden:4} f64 ^
+  chip:ld2: load w ← ext → w : {hidden:4} f64 ^
+  chip:lp1: loop i:3 carry a=x, b=x → p : {tok:4, hidden:4} f64 ^, q : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)
+    chip:lp2: loop j:2 carry c=a → t : {tok:4, hidden:4} f64 ^
+      chip:e1: mul c[tok, hidden], w[hidden] → s : {tok:4, hidden:4} f64 ^
+      chip:e2: silu s[tok, hidden] → s2 : {tok:4, hidden:4} f64 ^  after(chip:e1)
+      yield s2
+    chip:e3: add t[tok, hidden], b[tok, hidden] → u : {tok:4, hidden:4} f64 ^  after(chip:lp2)
+    yield b, u
+  chip:e4: add p[tok, hidden], q[tok, hidden] → y : {tok:4, hidden:4} f64 ^  after(chip:lp1)
+  return y
