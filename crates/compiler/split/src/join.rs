@@ -3,7 +3,7 @@
 use crate::layout::Layout;
 use crate::split::{load, sends};
 use crate::{DeviceProgram, Error, Files, Fingerprint, RunPlan, PLAN, PROGRAM, SYSTEM};
-use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, Type, ValueName};
+use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};
 use std::collections::{HashMap, HashSet};
 
@@ -162,13 +162,10 @@ fn values(system: &SystemFile, layout: &Layout, p: &DeviceProgram, device: usize
 fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
     let mut all: Vec<HashMap<InstrRef, Vec<usize>>> = vec![];
     for (device, p) in on.iter().enumerate() {
-        let mut types: HashMap<&ValueName, &Type> = HashMap::new();
-        for v in p.steps.iter().filter(|s| s.section == p.section).flat_map(|s| s.placed.instr.outs()) {
-            types.entry(&v.name).or_insert(&v.ty);
-        }
+        let values = p.values();
         let mut mine = HashMap::new();
         for s in &p.steps {
-            let Some(group) = p.members_of(s, device, &|v| types.get(v).copied())? else { continue };
+            let Some(group) = p.members_with(s, device, &values)? else { continue };
             mine.insert(s.id(), group);
         }
         all.push(mine);

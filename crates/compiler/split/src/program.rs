@@ -4,7 +4,8 @@
 
 use crate::{Crew, Error, Fingerprint, Machine, MachineError};
 use moonlet::ops::{Instructions, Kind, Party};
-use moonlet::{ops, Coord, Digit, Instr, InstrRef, Name, Op, OpDef, ParseError, ParseReason, Placed, Type, ValueName};
+use moonlet::{ops, Coord, Digit, Instr, InstrRef, Name, Op, OpDef, ParseError, ParseReason, Placed, Type, Value, ValueName};
+use std::collections::HashMap;
 use std::fmt::{self, Display};
 use std::sync::Arc;
 
@@ -31,7 +32,19 @@ pub struct DeviceProgram {
 }
 
 /// How to find the type of a value.
-pub(crate) type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
+type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
+
+/// The values that a program makes or receives, by name. Made by [`DeviceProgram::values`].
+///
+/// [`DeviceProgram::type_of`] looks at one line after the other, so whoever asks for every line should make this first. It borrows
+/// the program, so the lines cannot change while it is there.
+pub struct Values<'a>(HashMap<&'a ValueName, &'a Value>);
+
+impl<'a> Values<'a> {
+    pub fn get(&self, value: &ValueName) -> Option<&'a Value> {
+        self.0.get(value).copied()
+    }
+}
 
 /// One line of a device program: the line of the system, or the receiving side of a `send`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,7 +124,21 @@ impl DeviceProgram {
 
     /// The type of a value that this program makes or receives.
     pub fn type_of(&self, value: &ValueName) -> Option<&Type> {
-        self.steps.iter().filter(|s| s.section == self.section).flat_map(|s| s.placed.instr.outs()).find(|v| v.name == *value).map(|v| &v.ty)
+        self.made().find(|v| v.name == *value).map(|v| &v.ty)
+    }
+
+    /// All values that this program makes or receives, to find many of them.
+    pub fn values(&self) -> Values<'_> {
+        let mut all = HashMap::new();
+        for v in self.made() {
+            all.entry(&v.name).or_insert(v);
+        }
+        Values(all)
+    }
+
+    /// What a line of another program makes is not here, and its name can mean something else.
+    fn made(&self) -> impl Iterator<Item = &Value> {
+        self.steps.iter().filter(|s| s.section == self.section).flat_map(|s| s.placed.instr.outs())
     }
 
     /// The devices of the named program `name`.
@@ -132,8 +159,12 @@ impl DeviceProgram {
         self.members_of(s, device, &|v| self.type_of(v))
     }
 
-    /// Like [`DeviceProgram::members`], with another way than [`DeviceProgram::type_of`] to find types, which looks at all lines.
-    pub(crate) fn members_of<'a>(&self, s: &Step, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
+    /// Like [`DeviceProgram::members`], for whoever asks for many lines. `values` are those of this program.
+    pub fn members_with(&self, s: &Step, device: usize, values: &Values) -> Result<Option<Vec<usize>>, Error> {
+        self.members_of(s, device, &|v| values.get(v).map(|v| &v.ty))
+    }
+
+    fn members_of<'a>(&self, s: &Step, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
         let i = &s.placed.instr;
         let Kind::Move { from, .. } = i.op.kind() else { return self.group_of(i, device, type_of) };
         let to = self.crew(s.section.as_ref().ok_or(Error::Unnamed)?)?;
@@ -512,5 +543,32 @@ program
             let Error::Unsupported { what, .. } = e else { panic!("{e}") };
             what.split(" than ").next().unwrap().to_string()
         })
+    }
+
+    /// The table gives what looking at the lines gives. The sending side of a `move` belongs to the other program, whose `x` is not
+    /// the one here; and of two values with one name, which `split` never makes, the first counts.
+    #[test]
+    fn the_table_of_values_says_the_same_as_the_lines() {
+        let text = "moonlet device program (provisional)
+source fnv1a64:0000000000000000
+section prep
+devices prep on cpu 0
+devices train on chip 1 2  levels chip × 2
+
+program
+  cpu:ld1: load w ← ext → w : {tok:8} f64 ^
+  train/pcie:mv1: move w from=prep → x : {tok:8/chip} f64  after(cpu:ld1)
+  cpu:e1: silu w[tok] → y : {tok:8} f64 ^  after(cpu:ld1)
+  cpu:e2: convert w[tok] → y : {tok:8} f32 ^  after(cpu:ld1)
+";
+        let p = DeviceProgram::parse("t", text).unwrap();
+        let values = p.values();
+        let shown = |name: &str| {
+            let name = name.parse().unwrap();
+            assert_eq!(values.get(&name).map(|v| &v.ty), p.type_of(&name), "{name}");
+            values.get(&name).map(|v| v.ty.to_string())
+        };
+        assert_eq!(["w", "x", "y", "z"].map(shown), [Some("{tok:8} f64 ^".to_string()), None, Some("{tok:8} f64 ^".to_string()), None]);
+        assert_eq!(p.members_with(&p.steps[1], 0, &values).unwrap(), Some(vec![0, 1, 2]));
     }
 }
