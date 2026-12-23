@@ -1,7 +1,8 @@
 //! Functions that are repeated over layers.
 
-use super::{Divider, Reported, Res, Work};
-use crate::divided::{Argument, Step};
+use super::{Divider, Work};
+use crate::divided::{Argument, Repeat, Step};
+use crate::error::{Reported, Res};
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, Id};
 use moonlet_logical::flat;
@@ -52,7 +53,7 @@ impl<'a> Divider<'a> {
         }
         let makes = self.add(w, &s.outputs[0].name, after)?;
         w.stacks.insert(&s.outputs[0].name, (makes, layers));
-        w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, uses, makes, loops: vec![] });
+        w.body.steps.push(Step::Repeat(Repeat { function: id, axis: layer, layers, first, others, uses, makes, loops: vec![] }));
         Ok(())
     }
 
@@ -98,7 +99,7 @@ mod tests {
     #[test]
     fn what_a_layer_gets() {
         let d = divide(2, "  chip: h", "g(x, w, c):\n  return x * w * c\n\nf(x : {h:4}, c : {h}, w : {layer:1, h}):\n  return repeat g over layer (x ; w, c)\n");
-        let [Step::Repeat { layers, others, uses, .. }] = &d.bodies[FunctionId::FIRST].steps[..] else { panic!("one repeat") };
+        let [Step::Repeat(Repeat { layers, others, uses, .. })] = &d.bodies[FunctionId::FIRST].steps[..] else { panic!("one repeat") };
         assert_eq!((*layers, &others[..], &uses[..]), (1, &[Argument::Entry(ValueId::new(2)), Argument::Shared(ValueId::new(1))][..], &[0, 1, 2][..]));
         assert_eq!(d.bodies[FunctionId::new(1)].values[ValueId::new(1)].shape.axes.len(), 1);
     }

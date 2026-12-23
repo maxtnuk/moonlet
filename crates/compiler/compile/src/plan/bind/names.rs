@@ -1,6 +1,7 @@
 //! What the names in a placement mean: axes, sizes, levels and values.
 
-use super::{Binder, Found, Res};
+use super::Binder;
+use crate::error::Res;
 use crate::placement::{InputAxis, LevelRef, ValueRef};
 use crate::plan::results::called;
 use crate::plan::table::{AxisId, FunctionId, LevelId, ValueId};
@@ -92,8 +93,9 @@ impl<'a> Binder<'a> {
         self.reached[0].steps.iter().flat_map(|s| &s.outputs).find(|v| v.name == name)
     }
 
-    /// An input, or what a line of the model makes: in each of the calls, and in each layer that was written out.
-    pub(super) fn find_value(&mut self, v: &ValueRef) -> Res<Vec<Found<'a>>> {
+    /// An input, or what a line of the model makes: in each of the calls, and in each layer that was written out. With the function of the flat
+    /// program that has it.
+    pub(super) fn find_value(&mut self, v: &ValueRef) -> Res<Vec<(FunctionId, &'a Value)>> {
         let (path, pos) = (v.to_string(), v.0[0].pos);
         let placed = self.placement.function.as_str();
         let (function, name) = match &v.0[..] {
@@ -101,7 +103,7 @@ impl<'a> Binder<'a> {
             [function, name] => (function.as_str(), name.as_str()),
             _ => ("", ""),
         };
-        let inputs: Vec<Found> = self.reached[0].inputs.iter().filter(|i| i.path == path).map(|i| (FunctionId::FIRST, &i.value)).collect();
+        let inputs: Vec<(FunctionId, &Value)> = self.reached[0].inputs.iter().filter(|i| i.path == path).map(|i| (FunctionId::FIRST, &i.value)).collect();
         if let Some((_, x)) = inputs.first() {
             if x.axes.iter().any(|(a, _)| self.axis_ids.get(a.as_str()).is_some_and(|a| self.layer_axes.contains(a))) {
                 return self.fail(pos, format!("not supported yet: {path} has an entry for each layer, and each layer reads its own"), "");
@@ -144,7 +146,7 @@ impl<'a> Binder<'a> {
         self.fail(pos, format!("{path} is the name of {values} values, one after the other, and this does not say which"), "give the value a name of its own in the model")
     }
 
-    pub(super) fn has_axis(&mut self, v: &ValueRef, found: &[Found], axis: &Ident) -> Res<()> {
+    pub(super) fn has_axis(&mut self, v: &ValueRef, found: &[(FunctionId, &Value)], axis: &Ident) -> Res<()> {
         let Some((_, x)) = found.iter().find(|(_, x)| !x.axes.iter().any(|(a, _)| a == axis.as_str())) else { return Ok(()) };
         let has: Vec<&str> = x.axes.iter().map(|(a, _)| a.as_str()).collect();
         self.fail(axis.pos, format!("{v} has no axis {axis}. It has {}", has.join(", ")), "")

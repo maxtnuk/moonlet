@@ -1,7 +1,6 @@
 //! One function as instructions, with names that are good for one layer.
 
-use super::names::{named, named_as, Series};
-use super::padding::paddings;
+use super::names::{named, Series};
 use crate::divided::{Body, Divided, Gathering, Step};
 use crate::error::{LowerError, Mistake};
 use crate::pass::Context;
@@ -49,26 +48,27 @@ pub(super) struct Template {
     pub(super) from: HashMap<ValueId, Source>,
 }
 
-pub(super) struct Maker<'a> {
-    pub(super) cx: &'a Context,
-    pub(super) ir: &'a Divided,
-    pub(super) levels: &'a Levels,
-}
-
-impl Maker<'_> {
-    pub(super) fn template(&self, f: FunctionId) -> Result<Template, Box<Mistake>> {
-        let b = &self.ir.bodies[f];
-        let mut d = Draft::new(self, f);
-        for (k, s) in b.steps.iter().enumerate() {
-            d.step(s).map_err(|e| Box::new(Mistake::at(&self.ir.origin(f, k).site, e.to_string())))?;
+impl Template {
+    pub(super) fn of(cx: &Context, ir: &Divided, levels: &Levels, f: FunctionId) -> Result<Template, Box<Mistake>> {
+        let from = ir.plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
+        let mut d = Draft { cx, ir, levels, plan: &ir.plan, body: &ir.bodies[f], lines: vec![], calls: vec![], groups: vec![], from, counts: HashMap::new() };
+        for (k, s) in d.body.steps.iter().enumerate() {
+            d.step(s).map_err(|e| Box::new(Mistake::at(&ir.origin(f, k).site, e.to_string())))?;
         }
-        d.whole().map_err(|e| Box::new(Mistake::at(&self.ir.function(f).site, e.to_string())))
+        d.whole().map_err(|e| Box::new(Mistake::at(&ir.function(f).site, e.to_string())))
+    }
+
+    /// What a repeated function gives to the next layer.
+    pub(super) fn passed_on(&self) -> Source {
+        self.returned[0]
     }
 }
 
 /// A template while its lines are written.
 struct Draft<'a> {
-    maker: &'a Maker<'a>,
+    cx: &'a Context,
+    ir: &'a Divided,
+    levels: &'a Levels,
     plan: &'a Plan,
     body: &'a Body,
     lines: Vec<Line>,
@@ -77,21 +77,6 @@ struct Draft<'a> {
     /// The line that has the newest form of each value: first the partial sum, then the whole one.
     from: HashMap<ValueId, Source>,
     counts: HashMap<Series, usize>,
-}
-
-impl Template {
-    /// What a repeated function gives to the next layer.
-    pub(super) fn passed_on(&self) -> Source {
-        self.returned[0]
-    }
-}
-
-/// An instruction with one operand, before it is known what can execute it.
-struct One {
-    name: &'static str,
-    attrs: Vec<Attr>,
-    id: (Series, usize),
-    makes: (ValueName, Type),
 }
 
 /// One `all_reduce` of a sum over several levels, or over a level in stages.
@@ -106,13 +91,7 @@ struct Reduction<'a> {
     ends: bool,
 }
 
-impl<'a> Draft<'a> {
-    fn new(maker: &'a Maker<'a>, f: FunctionId) -> Draft<'a> {
-        let plan = &maker.ir.plan;
-        let from = plan.functions[f].values.ids().map(|v| (v, Source::Input(v))).collect();
-        Draft { maker, plan, body: &maker.ir.bodies[f], lines: vec![], calls: vec![], groups: vec![], from, counts: HashMap::new() }
-    }
-
+impl Draft<'_> {
     /// The next name of a series.
     fn count(&mut self, s: Series) -> (Series, usize) {
         let n = self.counts.entry(s).or_default();
@@ -134,13 +113,13 @@ impl<'a> Draft<'a> {
                 self.from.insert(*makes, self.from[from]);
                 let y = &self.body.values[*makes];
                 let trimmed = |k: usize| y.suffix.as_ref().map_or(format!("t{k}"), |s| format!("{s}_t{k}"));
-                self.gather(*makes, self.body.values[*from].shape.clone(), how, named_as(y, None), &trimmed)?;
+                self.gather(*makes, self.body.values[*from].shape.clone(), how, y.named(None), &trimmed)?;
                 *makes
             }
-            Step::Repeat { function, makes, .. } => {
-                self.calls.push((self.lines.len(), *function));
-                self.from.insert(*makes, Source::Last(*function));
-                *makes
+            Step::Repeat(r) => {
+                self.calls.push((self.lines.len(), r.function));
+                self.from.insert(r.makes, Source::Last(r.function));
+                r.makes
             }
         };
         self.groups.resize(self.lines.len(), self.body.values[made].place.group);
@@ -151,9 +130,10 @@ impl<'a> Draft<'a> {
         let (x, y) = (&self.body.values[from], &self.body.values[makes]);
         let suffix = y.suffix.as_ref().map_or(String::new(), |s| s.to_string());
         self.from.insert(makes, self.from[&from]);
-        for p in paddings(self.plan, &x.shape, &y.shape, &suffix) {
+        for p in self.plan.paddings(&x.shape, &y.shape, &suffix) {
             let id = self.count(Series::Pad);
-            self.alone(makes, One { name: "pad", attrs: p.attrs, id, makes: (named(&x.name, Some(&p.suffix)), p.ty) })?;
+            let op = self.op(makes, "pad", p.attrs)?;
+            self.push(makes, self.levels.leaf.clone(), op, id, (named(&x.name, Some(&p.suffix)), p.ty));
         }
         Ok(())
     }
@@ -163,13 +143,13 @@ impl<'a> Draft<'a> {
         let one = |(v, partial): &(ValueId, Vec<DigitId>)| {
             let value = &self.body.values[*v];
             let suffix = if !partial.is_empty() { Some("p") } else if self.gathered(*v) { Some("s") } else { None };
-            (named_as(value, suffix), self.plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
+            (value.named(suffix), self.plan.shape_type(&Shape { partial: partial.clone(), ..value.shape.clone() }))
         };
         let made = makes.iter().map(one).collect();
         let id = self.count(if op.mnemonic() == "matmul" { Series::Product } else { Series::Other });
         let reads = reads.iter().map(|v| self.from[v]).collect();
         let line = self.lines.len();
-        self.lines.push(Line { binary: self.maker.levels.leaf.clone(), id, op: op.clone(), reads, makes: made });
+        self.lines.push(Line { binary: self.levels.leaf.clone(), id, op: op.clone(), reads, makes: made });
         for (k, (v, partial)) in makes.iter().enumerate() {
             self.from.insert(*v, Source::Line(line, k));
             self.reduce(*v, partial)?;
@@ -186,7 +166,7 @@ impl<'a> Draft<'a> {
     fn reduce(&mut self, v: ValueId, partial: &[DigitId]) -> Result<(), LowerError> {
         let value = &self.body.values[v];
         let mut shape = Shape { partial: partial.to_vec(), ..value.shape.clone() };
-        let all = reductions(self.plan, &self.maker.ir.links.reduction(self.plan, partial)?);
+        let all = Reduction::all(self.plan, &self.ir.links.reduction(self.plan, partial)?);
         let last = all.len();
         let (mut stages, mut first) = (0, 0);
         for (k, r) in all.into_iter().enumerate() {
@@ -201,13 +181,14 @@ impl<'a> Draft<'a> {
                 shape.partial.retain(|d| self.plan.digits[*d].level != r.level);
                 if k + 1 < last { Some(format!("c{first}")) } else { self.gathered(v).then(|| "s".to_string()) }
             };
-            let makes = (named_as(value, suffix.as_deref()), self.plan.shape_type(&shape));
+            let makes = (value.named(suffix.as_deref()), self.plan.shape_type(&shape));
             let devices = match &r.group {
                 ReduceGroup::Stage { sets, .. } => sets.iter().map(Vec::len).max().unwrap_or(1),
                 ReduceGroup::Level(_) => self.plan.pieces(partial.iter().filter(|d| self.plan.digits[**d].level == r.level)),
             };
             let attrs = vec![Attr::Group(r.group), Attr::ReduceOp(ReduceOp::Sum), Attr::ReduceOrder(ReduceOrder::up(devices))];
-            self.exchange(v, One { name: "all_reduce", attrs, id, makes }, r.link)?;
+            let op = self.op(v, "all_reduce", attrs)?;
+            self.push(v, self.link(&op, r.link)?, op, id, makes);
         }
         Ok(())
     }
@@ -232,40 +213,31 @@ impl<'a> Draft<'a> {
         let plan = self.plan;
         let name = &self.body.values[v].name;
         for (k, (level, a)) in how.levels.iter().enumerate() {
-            let devices = join(plan, &mut shape, *level, *a);
+            let devices = shape.join(plan, *level, *a);
             let attrs = vec![Attr::Group(ReduceGroup::Level(plan.levels[*level].name.clone())), Attr::Axis(plan.axes[*a].name.clone()), Attr::Order((0..devices).collect())];
             let id = self.count(Series::Gather);
             let last = k + 1 == how.levels.len() && how.trimmed.is_empty();
             let name = if last { result.clone() } else { named(name, Some(&format!("g{}", id.1))) };
-            self.exchange(v, One { name: "all_gather", attrs, id, makes: (name, plan.shape_type(&shape)) }, None)?;
+            let op = self.op(v, "all_gather", attrs)?;
+            self.push(v, self.link(&op, None)?, op, id, (name, plan.shape_type(&shape)));
         }
         for (k, a) in how.trimmed.iter().enumerate() {
             shape.axes.iter_mut().filter(|x| x.axis == *a).for_each(|x| x.padded = None);
             let name = if k + 1 == how.trimmed.len() { result.clone() } else { named(name, Some(&trimmed(k + 1))) };
             let id = self.count(Series::Trim);
-            self.alone(v, One { name: "trim", attrs: vec![Attr::Axis(plan.axes[*a].name.clone())], id, makes: (name, plan.shape_type(&shape)) })?;
+            let op = self.op(v, "trim", vec![Attr::Axis(plan.axes[*a].name.clone())])?;
+            self.push(v, self.levels.leaf.clone(), op, id, (name, plan.shape_type(&shape)));
         }
         Ok(())
     }
 
-    /// Adds a line that every device does alone, and that makes a new form of `v`.
-    fn alone(&mut self, v: ValueId, new: One) -> Result<(), LowerError> {
-        let op = self.op(v, new.name, new.attrs)?;
-        self.push(v, self.maker.levels.leaf.clone(), op, new.id, new.makes);
-        Ok(())
-    }
-
-    /// Adds a line for communication, which makes a new form of `v`. The instruction says which links can execute it; `link` is one of
-    /// them, if there is a choice.
-    fn exchange(&mut self, v: ValueId, new: One, link: Option<&Name>) -> Result<(), LowerError> {
-        let op = self.op(v, new.name, new.attrs)?;
+    /// What executes an instruction for communication. It says itself which links can; `link` is one of them, if there is a choice.
+    fn link(&self, op: &Op, link: Option<&Name>) -> Result<BinaryName, LowerError> {
         let binary = match op.kind() {
-            Kind::Collective(c) => c.binaries(&op, self.maker.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
+            Kind::Collective(c) => c.binaries(op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
             _ => None,
         };
-        let binary = binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })?;
-        self.push(v, binary, op, new.id, new.makes);
-        Ok(())
+        binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })
     }
 
     /// An instruction that reads the newest form of `v`.
@@ -275,9 +247,10 @@ impl<'a> Draft<'a> {
             // the linker gives the name of what is not made here
             _ => local(&self.body.values[v].name),
         };
-        bare(&self.maker.cx.instructions, name, x, attrs)
+        bare(&self.cx.instructions, name, x, attrs)
     }
 
+    /// Adds a line with one operand, which makes a new form of `v`.
     fn push(&mut self, v: ValueId, binary: BinaryName, op: Op, id: (Series, usize), makes: (ValueName, Type)) {
         let reads = vec![self.from[&v]];
         self.from.insert(v, Source::Line(self.lines.len(), 0));
@@ -285,30 +258,34 @@ impl<'a> Draft<'a> {
     }
 }
 
-/// The instructions that add up a partial sum: one for each level, or for each stage of a level.
-fn reductions<'a>(plan: &Plan, order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
-    let mut all = vec![];
-    for (l, stages) in order {
-        let level = plan.levels[*l].name.clone();
-        if stages.is_empty() {
-            all.push(Reduction { level: *l, link: None, group: ReduceGroup::Level(level), starts: true, ends: true });
-            continue;
+impl<'a> Reduction<'a> {
+    /// The instructions that add up a partial sum: one for each level, or for each stage of a level.
+    fn all(plan: &Plan, order: &[(LevelId, &'a [Stage])]) -> Vec<Reduction<'a>> {
+        let mut all = vec![];
+        for (l, stages) in order {
+            let level = plan.levels[*l].name.clone();
+            if stages.is_empty() {
+                all.push(Reduction { level: *l, link: None, group: ReduceGroup::Level(level), starts: true, ends: true });
+                continue;
+            }
+            for (n, s) in stages.iter().enumerate() {
+                let group = ReduceGroup::Stage { level: level.clone(), sets: s.groups.clone() };
+                all.push(Reduction { level: *l, link: Some(&s.link), group, starts: n == 0, ends: n + 1 == stages.len() });
+            }
         }
-        for (n, s) in stages.iter().enumerate() {
-            let group = ReduceGroup::Stage { level: level.clone(), sets: s.groups.clone() };
-            all.push(Reduction { level: *l, link: Some(&s.link), group, starts: n == 0, ends: n + 1 == stages.len() });
-        }
+        all
     }
-    all
 }
 
-/// Joins the pieces of an axis that the devices of a level have. Gives the number of pieces.
-fn join(plan: &Plan, shape: &mut Shape, level: LevelId, axis: AxisId) -> usize {
-    let here = |d: &DigitId| plan.digits[*d].level == level;
-    let Some(x) = shape.axes.iter_mut().find(|x| x.axis == axis) else { return 1 };
-    let devices = plan.pieces(x.digits.iter().filter(|d| here(d)));
-    x.digits.retain(|d| !here(d));
-    devices
+impl Shape {
+    /// Joins the pieces of an axis that the devices of a level have. Gives the number of pieces.
+    fn join(&mut self, plan: &Plan, level: LevelId, axis: AxisId) -> usize {
+        let here = |d: &DigitId| plan.digits[*d].level == level;
+        let Some(x) = self.axes.iter_mut().find(|x| x.axis == axis) else { return 1 };
+        let devices = plan.pieces(x.digits.iter().filter(|d| here(d)));
+        x.digits.retain(|d| !here(d));
+        devices
+    }
 }
 
 /// An instruction that names its operand without axes.
@@ -334,11 +311,11 @@ mod tests {
         let p = two_levels();
         let stage = |link: &str| Stage { link: Name::new(link).unwrap(), bw: "1".parse().unwrap(), groups: vec![vec![0, 1]] };
         let stages = [stage("fast"), stage("middle"), stage("slow")];
-        let all = reductions(&p, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
+        let all = Reduction::all(&p, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
         let of: Vec<_> = all.iter().map(|r| (r.level.index(), r.link.map(|l| l.as_str()), r.starts, r.ends)).collect();
         assert_eq!(of, [(1, Some("fast"), true, false), (1, Some("middle"), false, false), (1, Some("slow"), false, true), (0, None, true, true)]);
         assert_eq!(all[3].group, ReduceGroup::Level(Name::new("node").unwrap()));
-        assert!(reductions(&p, &[]).is_empty());
+        assert!(Reduction::all(&p, &[]).is_empty());
     }
 
     #[test_case(1, 4, &[0]; "the chips of a node")]
@@ -347,10 +324,10 @@ mod tests {
         let p = two_levels();
         let mut s = shape(vec![extent(&p, "h", &[0, 1], None)]);
         let axis = s.axes[0].axis;
-        assert_eq!(join(&p, &mut s, LevelId::new(level), axis), devices);
+        assert_eq!(s.join(&p, LevelId::new(level), axis), devices);
         assert_eq!(s, shape(vec![extent(&p, "h", left, None)]));
         // there is nothing more to join
-        assert_eq!(join(&p, &mut s, LevelId::new(level), axis), 1);
+        assert_eq!(s.join(&p, LevelId::new(level), axis), 1);
     }
 
     #[test]

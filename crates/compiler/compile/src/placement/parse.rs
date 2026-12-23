@@ -167,7 +167,7 @@ fn after<'a>(body: &'a str, word: &str) -> Option<&'a str> {
 
 impl Placement {
     /// Reads a file. All lines with mistakes are reported, at most [`MAX_PROBLEMS`]. Whether the axes and levels exist is
-    /// checked by [`crate::bind`].
+    /// checked by [`Placement::bind`].
     pub fn parse(text: &str) -> Result<Placement, Vec<Problem>> {
         let mut problems: Vec<Problem> = vec![];
         let (mut logical, mut topology): (Option<Use>, Option<Use>) = (None, None);

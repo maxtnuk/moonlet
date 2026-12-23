@@ -1,6 +1,6 @@
 //! Whether the parts of a divided program fit together.
 
-use super::{Body, Divided, Gathering, Returned, Step, TOP};
+use super::{Body, Divided, Gathering, Repeat, Returned, Step, TOP};
 use crate::error::IrError;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, FunctionId, ValueId};
@@ -25,9 +25,9 @@ impl Divided {
             good(b.origins.len() == b.steps.len() && b.origins.iter().all(|k| *k < model), || format!("{name}: where its steps come from"))?;
             for s in &b.steps {
                 match s {
-                    Step::Pad { from, makes } => check_padding(b, name, *from, *makes)?,
+                    Step::Pad { from, makes } => b.check_padding(name, *from, *makes)?,
                     Step::Gather { from, makes, how, asked } => {
-                        check_gathering(b, name, *from, *makes, how)?;
+                        b.check_gathering(name, *from, *makes, how)?;
                         good(asked.is_none_or(|k| k < self.plan.changes.len()), || format!("{name}: the line that a value is gathered for"))?;
                     }
                     Step::Compute { op, reads, makes, .. } => {
@@ -35,7 +35,7 @@ impl Divided {
                         good(all && makes.iter().flat_map(|(_, p)| p).all(|d| self.plan.digits.has(*d)), || format!("{name}: a value or digit of {op}"))?;
                         self.check_rules(b, name, op, reads)?;
                     }
-                    Step::Repeat { .. } => self.check_repeat(b, name, s)?,
+                    Step::Repeat(r) => self.check_repeat(b, name, r)?,
                 }
             }
         }
@@ -81,12 +81,12 @@ impl Divided {
         Ok(())
     }
 
-    fn check_repeat(&self, b: &Body, name: &str, s: &Step) -> Result<(), IrError> {
-        let Step::Repeat { function, axis, first, others, uses, makes, layers, loops } = s else { return Ok(()) };
+    fn check_repeat(&self, b: &Body, name: &str, r: &Repeat) -> Result<(), IrError> {
+        let Repeat { function, axis, first, others, uses, makes, layers, loops } = r;
         good(uses.iter().all(|k| *k <= others.len()), || format!("{name}: what a layer reads"))?;
         good([*first, *makes].into_iter().chain(others.iter().map(|a| a.value())).all(|v| b.values.has(v)), || format!("{name}: a value of a repeat"))?;
         good(self.bodies.has(*function) && self.plan.axes.has(*axis), || format!("{name}: what a repeat calls"))?;
-        let groups = self.groups(s);
+        let groups = self.groups(r);
         let next = |l: usize, r: &super::Run| (r.first == l && r.count > 0 && groups.get(l..l + r.count)?.iter().all(|g| *g == r.group)).then_some(l + r.count);
         good(loops.is_empty() || loops.iter().try_fold(0, next) == Some(*layers), || format!("{name}: the loops of a repeat"))
     }
@@ -99,26 +99,28 @@ impl Gathering {
     }
 }
 
-/// The axes that are gathered are whole after it and without padding, or divided by the first of their digits with the same padding.
-/// The others stay as they are.
-fn check_gathering(b: &Body, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
-    good(b.values.has(from) && b.values.has(makes), || format!("{name}: a value that is gathered"))?;
-    let (x, y) = (&b.values[from].shape, &b.values[makes].shape);
-    let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
-    let one = |(x, y): (&Extent, &Extent)| {
-        let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits);
-        let padded = y.padded == x.padded.filter(|_| !y.digits.is_empty());
-        let trimmed = (x.padded != y.padded) == how.trimmed.contains(&x.axis);
-        x.axis == y.axis && if x == y { over(x.axis) == 0 } else { more && padded && trimmed && over(x.axis) > 0 }
-    };
-    good(how.fits(x) && x.axes.len() == y.axes.len() && x.axes.iter().zip(&y.axes).all(one), || format!("{name}: how {} is gathered", b.values[from].name))
-}
+impl Body {
+    /// The axes that are gathered are whole after it and without padding, or divided by the first of their digits with the same padding.
+    /// The others stay as they are.
+    fn check_gathering(&self, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
+        good(self.values.has(from) && self.values.has(makes), || format!("{name}: a value that is gathered"))?;
+        let (x, y) = (&self.values[from].shape, &self.values[makes].shape);
+        let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
+        let one = |(x, y): (&Extent, &Extent)| {
+            let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits);
+            let padded = y.padded == x.padded.filter(|_| !y.digits.is_empty());
+            let trimmed = (x.padded != y.padded) == how.trimmed.contains(&x.axis);
+            x.axis == y.axis && if x == y { over(x.axis) == 0 } else { more && padded && trimmed && over(x.axis) > 0 }
+        };
+        good(how.fits(x) && x.axes.len() == y.axes.len() && x.axes.iter().zip(&y.axes).all(one), || format!("{name}: how {} is gathered", self.values[from].name))
+    }
 
-fn check_padding(b: &Body, name: &str, from: ValueId, makes: ValueId) -> Result<(), IrError> {
-    good(b.values.has(from) && b.values.has(makes), || format!("{name}: a value that is padded"))?;
-    let (x, y) = (&b.values[from].shape, &b.values[makes].shape);
-    let whole = x.axes.iter().zip(&y.axes).all(|(x, y)| x == y || x.axis == y.axis && x.digits.is_empty() && x.padded.is_none() && y.padded.is_some());
-    good(x.axes.len() == y.axes.len() && whole, || format!("{name}: the padding of {}", b.values[from].name))
+    fn check_padding(&self, name: &str, from: ValueId, makes: ValueId) -> Result<(), IrError> {
+        good(self.values.has(from) && self.values.has(makes), || format!("{name}: a value that is padded"))?;
+        let (x, y) = (&self.values[from].shape, &self.values[makes].shape);
+        let whole = x.axes.iter().zip(&y.axes).all(|(x, y)| x == y || x.axis == y.axis && x.digits.is_empty() && x.padded.is_none() && y.padded.is_some());
+        good(x.axes.len() == y.axes.len() && whole, || format!("{name}: the padding of {}", self.values[from].name))
+    }
 }
 
 #[cfg(test)]
@@ -139,11 +141,11 @@ mod tests {
     }
 
     fn repeat(d: &mut Divided) -> &mut Step {
-        d.bodies[TOP].steps.iter_mut().find(|s| matches!(s, Step::Repeat { .. })).unwrap()
+        d.bodies[TOP].steps.iter_mut().find(|s| matches!(s, Step::Repeat(_))).unwrap()
     }
 
     fn loops(d: &mut Divided) -> &mut Vec<Run> {
-        let Step::Repeat { loops, .. } = repeat(d) else { unreachable!() };
+        let Step::Repeat(Repeat { loops, .. }) = repeat(d) else { unreachable!() };
         loops
     }
 
@@ -191,7 +193,7 @@ mod tests {
         let b = &mut d.bodies[TOP];
         let Step::Gather { from, makes, how, .. } = b.steps[1].clone() else { unreachable!() };
         change(&mut b.values[from].shape.axes[0]);
-        assert_eq!(check_gathering(b, "f", from, makes, &how).is_ok(), good);
+        assert_eq!(b.check_gathering("f", from, makes, &how).is_ok(), good);
     }
 
     const FAR: ValueId = ValueId::FAR;
@@ -212,9 +214,9 @@ mod tests {
     #[test_case(|d| loops(d).truncate(1), Some("the loops of a repeat"); "layers without a loop")]
     #[test_case(|d| loops(d)[1].group = Some(0), Some("the loops of a repeat"); "a loop on other devices")]
     #[test_case(|d| loops(d).clear(), None; "layers one by one")]
-    #[test_case(|d| if let Step::Repeat { uses, .. } = repeat(d) { uses.push(2) }, Some("what a layer reads"); "use")]
-    #[test_case(|d| if let Step::Repeat { first, .. } = repeat(d) { *first = FAR }, Some("a value of a repeat"); "first value")]
-    #[test_case(|d| if let Step::Repeat { function, .. } = repeat(d) { *function = FunctionId::FAR }, Some("what a repeat calls"); "function")]
+    #[test_case(|d| if let Step::Repeat(Repeat { uses, .. }) = repeat(d) { uses.push(2) }, Some("what a layer reads"); "use")]
+    #[test_case(|d| if let Step::Repeat(Repeat { first, .. }) = repeat(d) { *first = FAR }, Some("a value of a repeat"); "first value")]
+    #[test_case(|d| if let Step::Repeat(Repeat { function, .. }) = repeat(d) { *function = FunctionId::FAR }, Some("what a repeat calls"); "function")]
     #[test_case(|d| if let Step::Pad { from, makes } = &mut d.bodies[TOP].steps[0] { std::mem::swap(from, makes) }, Some("the padding of"); "padding is removed")]
     #[test_case(|d| if let Step::Compute { reads, .. } = &mut d.bodies[TOP].steps[1] { reads[1] = ValueId::new(1) }, Some("matmul"); "an operand without its padding")]
     fn broken_programs(change: fn(&mut Divided), want: Option<&str>) {

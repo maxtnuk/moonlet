@@ -1,9 +1,9 @@
 //! The order in which passes run.
 
 use super::ir::sealed::Sealed;
-use super::{from_fn, Context, Ir, Kind, Pass, Stage};
+use super::{from_fn, Context, Ir, Kind, Outcome, Pass, Stage};
 use crate::divided::Gathered;
-use crate::error::{Failure, IrError, Mistake, PipelineError};
+use crate::error::{Failure, PipelineError};
 use crate::passes::{conditions, divide, locate, loops, lower};
 use moonlet_logical::Problem;
 use std::time::{Duration, Instant};
@@ -12,26 +12,16 @@ use std::time::{Duration, Instant};
 trait AnyPass: Send + Sync {
     fn info(&self) -> PassInfo;
     /// `None` if it is given the wrong kind.
-    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Mistake>>>;
-}
-
-struct Made {
-    ir: Ir,
-    warnings: Vec<Problem>,
-    wrong: Result<(), IrError>,
-    time: Duration,
+    fn run(&self, cx: &Context, ir: Ir) -> Option<Outcome<Ir>>;
 }
 
 impl<P: Pass> AnyPass for P {
     fn info(&self) -> PassInfo {
         PassInfo { name: self.name().to_string(), from: P::From::KIND, to: P::To::KIND }
     }
-    fn run(&self, cx: &Context, ir: Ir) -> Option<Result<Made, Vec<Mistake>>> {
-        let ir = P::From::unwrap(ir)?;
-        let start = Instant::now();
-        let done = Pass::run(self, cx, ir);
-        let time = start.elapsed();
-        Some(done.map(|(to, warnings)| Made { wrong: to.verify(cx), ir: to.wrap(), warnings, time }))
+    fn run(&self, cx: &Context, ir: Ir) -> Option<Outcome<Ir>> {
+        let done = Pass::run(self, cx, P::From::unwrap(ir)?);
+        Some(done.map(|(to, warnings)| (to.wrap(), warnings)))
     }
 }
 
@@ -161,16 +151,18 @@ impl Pipeline {
         for p in &self.passes[..end] {
             let info = p.info();
             let kind = done.ir.kind();
+            let start = Instant::now();
             let made = p.run(cx, done.ir).ok_or_else(|| PipelineError::Given { pass: info.name.clone(), reads: info.from, given: kind })?;
-            let made = made.map_err(|problems| Failure::Problems { pass: info.name.clone(), problems })?;
-            see(&info.name, &made.ir);
-            made.wrong.map_err(|what| Failure::Wrong { pass: info.name.clone(), what })?;
-            if let Ir::Divided(d) = &made.ir {
+            let time = start.elapsed();
+            let (ir, warnings) = made.map_err(|problems| Failure::Problems { pass: info.name.clone(), problems })?;
+            see(&info.name, &ir);
+            ir.verify(cx).map_err(|what| Failure::Wrong { pass: info.name.clone(), what })?;
+            if let Ir::Divided(d) = &ir {
                 done.gathers = d.gathers();
             }
-            done.ir = made.ir;
-            done.warnings.extend(made.warnings);
-            done.times.push((info.name, made.time));
+            done.ir = ir;
+            done.warnings.extend(warnings);
+            done.times.push((info.name, time));
         }
         Ok(done)
     }

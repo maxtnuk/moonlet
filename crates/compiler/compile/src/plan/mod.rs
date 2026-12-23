@@ -1,6 +1,10 @@
-//! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
+//! How a program is divided over a topology: what [`crate::Placement::bind`] gives, and all that the steps after it look at.
+//!
+//! Everything here is about the plan, and nothing about the steps of a program. `table` has the numbers that point to its parts, and all
+//! others use it. `bind` makes a plan; `shape` says what a device has of a value, `groups` which devices compute a layer, `links` what joins
+//! the devices, `results` what the returned values are called, and `blame` which lines of the placement are the reason of a mistake.
 
-pub(crate) mod bind;
+mod bind;
 pub(crate) mod blame;
 mod groups;
 pub(crate) mod links;
@@ -17,7 +21,7 @@ use moonlet_logical::Pos;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Formatter};
 
-/// A placement that fits its program and its topology. Only [`crate::bind`] makes one, and nothing changes it afterwards.
+/// A placement that fits its program and its topology. Only [`crate::Placement::bind`] makes one, and nothing changes it afterwards.
 ///
 /// The functions here give names and types of the IR. Inside, the parts are in tables and point to each other by number.
 #[derive(Debug, Clone, PartialEq, Eq)]

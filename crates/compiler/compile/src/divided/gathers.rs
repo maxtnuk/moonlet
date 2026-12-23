@@ -61,7 +61,7 @@ impl Divided {
             value: b.values[*from].name.to_string(),
             axes: once(how.levels.iter().map(|(_, a)| *a)).into_iter().map(|a: AxisId| plan.axes[a].name.clone()).collect(),
             levels: once(how.levels.iter().map(|(l, _)| *l)).into_iter().map(|l: LevelId| plan.levels[l].name.clone()).collect(),
-            received: received(plan, had, has),
+            received: plan.received(had, has),
             held: plan.bytes(has),
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
@@ -108,11 +108,13 @@ fn once<T: PartialEq>(all: impl Iterator<Item = T>) -> Vec<T> {
     found
 }
 
-/// The pieces of the others come with their padding, which is removed afterwards.
-fn received(plan: &Plan, had: &Shape, has: &Shape) -> u64 {
-    let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
-    let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };
-    plan.bytes(&all).saturating_sub(plan.bytes(had))
+impl Plan {
+    /// The bytes that a device gets. The pieces of the others come with their padding, which is removed afterwards.
+    fn received(&self, had: &Shape, has: &Shape) -> u64 {
+        let joined = |(x, y): (&Extent, &Extent)| Extent { digits: y.digits.clone(), ..x.clone() };
+        let all = Shape { axes: had.axes.iter().zip(&has.axes).map(joined).collect(), ..had.clone() };
+        self.bytes(&all).saturating_sub(self.bytes(had))
+    }
 }
 
 impl Gathered {

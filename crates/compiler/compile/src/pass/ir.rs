@@ -43,6 +43,15 @@ impl Ir {
             Ir::System(_) => Kind::System,
         }
     }
+
+    /// What is wrong with it, if a pass has a mistake.
+    pub(super) fn verify(&self, cx: &Context) -> Result<(), IrError> {
+        match self {
+            Ir::Logical(x) => x.verify(cx),
+            Ir::Divided(x) => x.verify(cx),
+            Ir::System(x) => x.verify(cx),
+        }
+    }
 }
 
 impl Display for Ir {

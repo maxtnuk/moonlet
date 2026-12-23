@@ -1,6 +1,6 @@
 //! What a device has of a value, and the same as a type of the IR.
 
-use crate::plan::Plan;
+use crate::plan::{Division, Plan};
 use crate::plan::table::{AxisId, DigitId, LevelId};
 use moonlet::verify::{State, Stored};
 use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
@@ -98,6 +98,13 @@ impl Plan {
     pub(crate) fn operand(&self, name: &Name, s: &Shape) -> Operand {
         let axes = s.axes.iter().map(|x| OperandAxis { name: self.axes[x.axis].name.clone(), split: self.names(&x.digits) });
         Operand { value: local(name), axes: axes.collect() }
+    }
+}
+
+impl Extent {
+    /// An axis that is divided like this, or not at all.
+    pub(crate) fn of(axis: AxisId, how: Option<&Division>) -> Extent {
+        how.map_or(Extent { axis, digits: vec![], padded: None }, |d| Extent { axis, digits: d.digits.clone(), padded: d.padded })
     }
 }
 

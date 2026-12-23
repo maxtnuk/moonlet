@@ -17,8 +17,8 @@
 //! What stands in the way is gathered. For the pieces there is no step: a device has all of the axis, and every instruction reads
 //! only its own piece ([`Work::pieces`]).
 
-use super::gather::gathering;
-use super::{Divider, Res, Work};
+use super::{Divider, Work};
+use crate::error::Res;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::ValueId;
 use moonlet::Name;
@@ -37,7 +37,7 @@ impl<'a> Divider<'a> {
         }
         self.done.insert(k);
         let joined = self.plan.joined(&had, &to);
-        let how = match gathering(self.plan, self.links, &had, &joined) {
+        let how = match self.plan.gathering(self.links, &had, &joined) {
             Ok(how) => how,
             Err(why) => {
                 let axes: Vec<Extent> = had.divided().filter(|x| !joined.axes.contains(x)).cloned().collect();
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn an_input_and_another_value() {
         let cx = context(1, 4, "  chip: t\n  x → whole");
-        let all = crate::bind(&cx.placement, &flat("f(x : {t:8, h:4}):\n  x = silu(x)\n  return silu(x)\n"), &cx.topology).unwrap_err();
+        let all = cx.placement.bind(&flat("f(x : {t:8, h:4}):\n  x = silu(x)\n  return silu(x)\n"), &cx.topology).unwrap_err();
         assert!(all.len() == 1 && all[0].message.starts_with("x is the name of 2 values"), "{all:?}");
     }
 
@@ -166,7 +166,7 @@ mod tests {
     fn an_axis_with_the_name_whole() {
         let bound = |line: &str| {
             let cx = context(1, 4, &format!("  chip: whole\n  {line}"));
-            crate::bind(&cx.placement, &flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
+            cx.placement.bind(&flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
         };
         assert_eq!(bound("x → chip: whole").unwrap_err(), "x has an axis with the name whole, so this can mean two things");
         assert_eq!((bound("x → whole"), bound("x → chip: h")), (Ok(()), Ok(())));

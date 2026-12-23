@@ -1,7 +1,7 @@
 //! The values that are returned: their names, and how they become whole.
 
-use super::gather::gathering;
-use super::{Divider, Reported, Res, Work};
+use super::{Divider, Work};
+use crate::error::{Reported, Res};
 use crate::divided::{Gathering, Returned, Step};
 use crate::plan::results::{is_input, new_names, own_name, NEW};
 use crate::plan::shape::{local, Shape};
@@ -64,7 +64,7 @@ impl<'a> Divider<'a> {
             }
         }
         let gone: Vec<AxisId> = value.shape.axes.iter().map(|x| x.axis).filter(|a| kept.iter().all(|k| k.axis != *a)).collect();
-        match gathering(self.plan, self.links, &value.shape, &value.shape.whole(&gone)) {
+        match self.plan.gathering(self.links, &value.shape, &value.shape.whole(&gone)) {
             Ok(how) => Ok(how),
             Err(why) => self.fail(w.site, why.to_string(), ""),
         }
@@ -76,7 +76,7 @@ impl<'a> Divider<'a> {
             v = from;
         }
         while let Some((function, first, others)) = w.body.steps.iter().find_map(|s| match s {
-            Step::Repeat { function, first, others, makes, .. } if *makes == v => Some((function, first, others)),
+            Step::Repeat(r) if r.makes == v => Some((&r.function, &r.first, &r.others)),
             _ => None,
         }) {
             let body = &self.bodies.iter().find(|(f, _)| f == function).expect("a repeat looks at its function first").1;

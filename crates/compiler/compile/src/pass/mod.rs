@@ -4,6 +4,9 @@
 //! [`System`](moonlet::System) (the file). A [`Pass`] says in its type which kind it reads and which it makes, and a [`Pipeline`] accepts only
 //! passes that fit together. After each pass the result is checked, and the time is measured.
 //!
+//! `ir` has the three kinds, and `pipeline` the order of the standard passes. The passes themselves use `jobs`, for independent work on
+//! several threads, and `memory`, for instructions that cannot read what the compiler makes.
+//!
 //! ```
 //! use moonlet_compile::{Context, Flat, Mistake, Pass, Pipeline, Problem};
 //!

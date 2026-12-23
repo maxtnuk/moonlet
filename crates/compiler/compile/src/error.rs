@@ -70,6 +70,12 @@ impl Mistake {
     }
 }
 
+/// The mistake is noted already. Whatever depends on it is not looked at.
+pub(crate) struct Reported;
+
+/// What is found, unless there is a mistake that is noted already.
+pub(crate) type Res<T> = Result<T, Reported>;
+
 /// Why there is no result. For people, problems are written without their lines; [`Mistake::show`] writes them with the texts.
 #[derive(Debug, Clone, Error)]
 pub enum Failure {

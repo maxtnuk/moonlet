@@ -1,11 +1,12 @@
 //! The digits that follow from all lines together, their order, and whether they clash.
 
-use super::divide::times;
-use super::{Binder, Range, Res};
+use super::{Binder, Pieces};
+use crate::error::Res;
 use crate::placement::{LevelRef, LineKind};
 use crate::plan::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use crate::plan::{DigitInfo, Division, Layers, Plan};
 use moonlet_logical::{Ident, Pos};
+use moonlet_utils::text::join;
 use std::collections::BTreeSet;
 
 impl Binder<'_> {
@@ -27,18 +28,18 @@ impl Binder<'_> {
             }
             if let Some(n) = parts.iter().enumerate().find(|(k, n)| parts[..*k].contains(n)).map(|(_, n)| *n).filter(|_| part) {
                 let name = self.plan.levels[l].name.clone();
-                let _: Res<()> = self.fail(last, format!("{name} {count} is used as {}. The IR has the same name for two parts of size {n}, {name}⟨{n}⟩", times(&parts)), "");
+                let _: Res<()> = self.fail(last, format!("{name} {count} is used as {}. The IR has the same name for two parts of size {n}, {name}⟨{n}⟩", join(&parts, " × ")), "");
             }
         }
         if !self.errors.is_empty() {
             return;
         }
         for d in std::mem::take(&mut self.divided) {
-            let digits = self.digits_of(&d.range);
+            let digits = self.digits_of(&d);
             match (&d.blocks, d.input) {
                 (Some(blocks), _) => self.plan.layers = Some(Layers { axis: d.axis, digits, blocks: blocks.clone(), line: d.line }),
                 (None, input) => {
-                    let made = Division { digits, pieces: d.range.pieces, line: d.line, padded: d.padded };
+                    let made = Division { digits, pieces: d.pieces, line: d.line, padded: d.padded };
                     match input {
                         Some(v) => self.plan.functions[FunctionId::FIRST].values[v].own.push((d.axis, made)),
                         None => self.plan.axes[d.axis].division = Some(made),
@@ -50,7 +51,7 @@ impl Binder<'_> {
     }
 
     /// The digits that tell the pieces apart, outermost first.
-    pub(super) fn digits_of(&self, r: &Range) -> Vec<DigitId> {
+    pub(super) fn digits_of(&self, r: &Pieces) -> Vec<DigitId> {
         let mut inside = 1;
         let mut all = vec![];
         for &l in r.levels.iter().rev() {
@@ -128,7 +129,7 @@ impl Binder<'_> {
         };
         let name = |a: AxisId| self.plan.axes[a].name.as_str();
         if let Some(l) = &self.plan.layers {
-            for d in self.divided.iter().filter(|d| d.axis != l.axis && shared(&self.digits_of(&d.range), &l.digits)) {
+            for d in self.divided.iter().filter(|d| d.axis != l.axis && shared(&self.digits_of(d), &l.digits)) {
                 let pos = if d.pos.byte() > at(l.axis, None).byte() { d.pos } else { at(l.axis, None) };
                 let message = format!("{} is divided over the same devices as the layers of {}", name(d.axis), name(l.axis));
                 found.push((pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value".to_string()));

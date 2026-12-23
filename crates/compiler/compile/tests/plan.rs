@@ -4,7 +4,7 @@ mod common;
 use common::changes::Random;
 use common::*;
 use moonlet::{Digit, Size};
-use moonlet_compile::{bind, Placement, Plan};
+use moonlet_compile::{Placement, Plan};
 use std::collections::HashMap;
 
 const LLAMA: &str = include_str!("logical/llama.logical.moonlet");
@@ -14,7 +14,7 @@ fn plan(function: &str, lines: &str) -> Plan {
     let text = format!("place {function} on G:\n{lines}");
     let p = Placement::parse(&text).unwrap_or_else(|p| panic!("{}", shown(&p, &text)));
     assert_eq!(p.to_string(), text);
-    bind(&p, &flat(LLAMA), &topology(PODS)).unwrap_or_else(|p| panic!("{}", shown(&p, &text))).0
+    p.bind(&flat(LLAMA), &topology(PODS)).unwrap_or_else(|p| panic!("{}", shown(&p, &text))).0
 }
 
 fn axes(p: &Plan) -> Vec<String> {
@@ -118,7 +118,7 @@ fn pieces_of_every_device() {
         let logical = format!("f(x : {{{}}}):\n  return x\n", list(sizes.iter().enumerate().map(|(k, n)| format!("{}:{n}", axis(k))).collect(), ", "));
         let what = list((0..sizes.len()).map(|k| axis(k).to_string()).collect(), " · ");
         let place = format!("place f on G:\n  {}: ({what})\n", list(used.iter().map(|l| l.0.clone()).collect(), ","));
-        let Ok((p, _)) = bind(&place.parse().unwrap(), &flat(&logical), &topology(&topo)) else { continue };
+        let Ok((p, _)) = place.parse::<Placement>().unwrap().bind(&flat(&logical), &topology(&topo)) else { continue };
         good += 1;
         let parts: HashMap<String, Vec<usize>> = p.splits().iter().map(|s| (s.level.to_string(), s.parts.clone())).collect();
         cut += !parts.is_empty() as usize;

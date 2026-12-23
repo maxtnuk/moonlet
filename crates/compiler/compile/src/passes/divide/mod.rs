@@ -38,7 +38,7 @@
 //!
 //! # What is not decided here
 //!
-//! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it, and [`crate::bind`] reads that.
+//! - How the inputs are divided, and what is computed from nothing (`position`): the placement says it, and [`crate::Placement::bind`] reads that.
 //! - Which devices have a value of a layer: `locate`.
 //! - The instructions for communication and padding, and the names in the file: `lower`.
 
@@ -52,14 +52,13 @@ mod result;
 mod step;
 
 use crate::divided::{Body, Divided, Place, Value, TOP};
-use crate::error::Mistake;
+use crate::error::{Mistake, Reported, Res};
 use crate::pass::{Context, Outcome};
-use crate::plan::blame::lines;
 use crate::plan::links::Links;
 use crate::plan::results::result_names;
 use crate::plan::shape::{Extent, Shape};
 use crate::plan::table::{AxisId, FunctionId, Table, ValueId};
-use crate::plan::{AxisInfo, Division, Plan, ValueInfo};
+use crate::plan::{AxisInfo, Plan, ValueInfo};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
@@ -67,10 +66,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// See [`Divided`].
 pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
-    crate::check_sizes(&cx.placement, &ir)?;
-    let (mut plan, mut warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
-    computed_axes(&mut plan, &ir)?;
-    limits(&plan, cx)?;
+    cx.placement.check_sizes(&ir)?;
+    let (mut plan, mut warnings) = cx.placement.bind(&ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
+    plan.add_computed(&ir)?;
+    plan.limits(cx)?;
     let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
     let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![], done: BTreeSet::new() };
     d.function(TOP, None);
@@ -93,38 +92,6 @@ pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
 fn problem(message: String) -> Mistake {
     Problem::error(Pos::NONE, message).into()
 }
-
-/// Adds the axes that no input has, but a computed value does. A placement cannot name them.
-fn computed_axes(plan: &mut Plan, flat: &Flat) -> Result<(), Vec<Mistake>> {
-    let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
-    let mut known: HashSet<Name> = plan.axes.iter().map(|a| a.name.clone()).collect();
-    let reached = |f: &&FlatFunction| plan.functions.iter().any(|g| g.name == f.name);
-    let outputs = flat.functions.iter().filter(reached).flat_map(|f| &f.steps).flat_map(|s| s.outputs.iter().map(move |o| (o, &s.site)));
-    for ((a, size), site) in outputs.flat_map(|(o, site)| o.axes.iter().map(move |a| (a, site))) {
-        let name = Name::new(a).ok_or_else(|| vec![Mistake::at(site, format!("{a} cannot be the name of an axis in the IR"))])?;
-        if known.insert(name.clone()) {
-            let bound = flat.bounds.iter().find(|(x, _)| x == a).map(|(_, n)| *n);
-            let _: AxisId = plan.axes.add(AxisInfo { name, size: size.or(sizes.get(a.as_str()).copied()).or(bound), bounded: bound.is_some(), division: None });
-        }
-    }
-    Ok(())
-}
-
-/// What the compiler cannot do yet.
-fn limits(plan: &Plan, cx: &Context) -> Result<(), Vec<Mistake>> {
-    let no = |what: String| Err(vec![problem(format!("not supported yet: {what}"))]);
-    // the pieces are counted with the same number of devices in every group, also if this level divides nothing
-    let differs = |o: &&moonlet::topology::OverrideLine| plan.levels.iter().any(|l| l.name == o.sub && l.count != o.count);
-    if let Some(o) = cx.topology.overrides.iter().find(differs) {
-        return no(format!("a topology where not every {} has the same number of {}. {}[{}] has {}", o.name, o.sub, o.name, o.index, o.count));
-    }
-    Ok(())
-}
-
-/// The value was made by a step with a mistake. Whatever depends on it is not looked at.
-struct Reported;
-
-type Res<T> = Result<T, Reported>;
 
 struct Divider<'a> {
     cx: &'a Context,
@@ -184,7 +151,7 @@ impl<'a> Divider<'a> {
     fn mistake(&mut self, site: &Site, message: String, help: &str, axes: &[Extent]) -> Reported {
         let m = Mistake::at(site, message);
         let m = if help.is_empty() { m } else { m.help(help) };
-        self.problems.push(Mistake { divided: lines(self.plan, axes), ..m });
+        self.problems.push(Mistake { divided: self.plan.lines(axes), ..m });
         Reported
     }
 
@@ -269,20 +236,43 @@ impl<'a> Divider<'a> {
     }
 }
 
-fn extent(axis: AxisId, how: Option<&Division>) -> Extent {
-    how.map_or(Extent { axis, digits: vec![], padded: None }, |d| Extent { axis, digits: d.digits.clone(), padded: d.padded })
-}
-
 impl Plan {
+    /// Adds the axes that no input has, but a computed value does. A placement cannot name them.
+    fn add_computed(&mut self, flat: &Flat) -> Result<(), Vec<Mistake>> {
+        let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
+        let mut known: HashSet<Name> = self.axes.iter().map(|a| a.name.clone()).collect();
+        let reached = |f: &&FlatFunction| self.functions.iter().any(|g| g.name == f.name);
+        let outputs = flat.functions.iter().filter(reached).flat_map(|f| &f.steps).flat_map(|s| s.outputs.iter().map(move |o| (o, &s.site)));
+        for ((a, size), site) in outputs.flat_map(|(o, site)| o.axes.iter().map(move |a| (a, site))) {
+            let name = Name::new(a).ok_or_else(|| vec![Mistake::at(site, format!("{a} cannot be the name of an axis in the IR"))])?;
+            if known.insert(name.clone()) {
+                let bound = flat.bounds.iter().find(|(x, _)| x == a).map(|(_, n)| *n);
+                let _: AxisId = self.axes.add(AxisInfo { name, size: size.or(sizes.get(a.as_str()).copied()).or(bound), bounded: bound.is_some(), division: None });
+            }
+        }
+        Ok(())
+    }
+
+    /// What the compiler cannot do yet.
+    fn limits(&self, cx: &Context) -> Result<(), Vec<Mistake>> {
+        let no = |what: String| Err(vec![problem(format!("not supported yet: {what}"))]);
+        // the pieces are counted with the same number of devices in every group, also if this level divides nothing
+        let differs = |o: &&moonlet::topology::OverrideLine| self.levels.iter().any(|l| l.name == o.sub && l.count != o.count);
+        if let Some(o) = cx.topology.overrides.iter().find(differs) {
+            return no(format!("a topology where not every {} has the same number of {}. {}[{}] has {}", o.name, o.sub, o.name, o.index, o.count));
+        }
+        Ok(())
+    }
+
     /// What the placement says about an input.
     fn input(&self, v: &ValueInfo) -> Shape {
-        Shape { axes: v.axes.iter().map(|a| extent(*a, self.division(v, *a))).collect(), partial: vec![], elem: v.elem.clone() }
+        Shape { axes: v.axes.iter().map(|a| Extent::of(*a, self.division(v, *a))).collect(), partial: vec![], elem: v.elem.clone() }
     }
 
     /// What it says about an axis of a value that is computed from nothing: the same as for the inputs that have no line of their own.
     fn alone(&self, axis: &Name) -> Option<Extent> {
         let a = self.axes.ids().find(|a| self.axes[*a].name == *axis)?;
-        Some(extent(a, self.axes[a].division.as_ref()))
+        Some(Extent::of(a, self.axes[a].division.as_ref()))
     }
 }
 
@@ -317,14 +307,14 @@ mod tests {
         let model = "dim t: ..8\nf(x : {t, h:4}):\n  y = rename(x, t -> u)\n  z = unflatten(y, h -> a:2, b)\n  return z\n";
         let mut p = plan(&context(1, 4, "  chip: h"), model);
         assert_eq!(p.axes.ids().count(), 2);
-        computed_axes(&mut p, &flat(model)).unwrap();
+        p.add_computed(&flat(model)).unwrap();
         let axis = |n: &str| p.axes.iter().find(|a| a.name.as_str() == n).map(|a| (a.size, a.bounded, a.division.is_some()));
         assert_eq!((axis("a"), axis("b")), (Some((Some(2), false, false)), Some((Some(2), false, false))));
         // the upper bound of t is also that of its new name
         assert_eq!(axis("u"), Some((Some(8), true, false)));
         // and nothing is added twice
         let before = p.clone();
-        computed_axes(&mut p, &flat(model)).unwrap();
+        p.add_computed(&flat(model)).unwrap();
         assert_eq!(p, before);
     }
 
@@ -332,9 +322,9 @@ mod tests {
     fn nodes_of_different_sizes() {
         let mut cx = context(2, 4, "  node: t");
         let p = plan(&cx, "f(x : {t:8}):\n  return x\n");
-        assert!(limits(&p, &cx).is_ok());
+        assert!(p.limits(&cx).is_ok());
         cx.topology = moonlet::Topology::parse("g", "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nlevel node[1] = chip × 2  nvswitch bw=900\n").unwrap();
-        let all = limits(&p, &cx).unwrap_err();
+        let all = p.limits(&cx).unwrap_err();
         assert!(all[0].problem.message.ends_with("node[1] has 2"), "{all:?}");
     }
 }

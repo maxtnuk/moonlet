@@ -1,4 +1,7 @@
 //! The IR between the model and the system: the steps of the model, what every device has of each value, and why.
+//!
+//! The types are here. `check` says whether they fit together, `show` writes them for people, and `gathers` what is gathered without a line
+//! of the placement.
 
 mod check;
 mod gathers;
@@ -136,7 +139,7 @@ impl Body {
         let read = self.steps.iter().flat_map(|s| match s {
             Step::Pad { from, .. } | Step::Gather { from, .. } => vec![*from],
             Step::Compute { reads, .. } => reads.clone(),
-            Step::Repeat { .. } => vec![],
+            Step::Repeat(_) => vec![],
         });
         for v in read.chain(self.returned.iter().map(|r| r.value)).map(|v| v.index()) {
             if v < inputs && !all.contains(&v) {
@@ -164,12 +167,34 @@ pub(crate) enum Step {
         /// It is the first part of this instruction, which needs an axis whole that is divided.
         part_of: Option<Name>,
     },
-    /// Every layer of `axis` calls the function with the result of the one before.
-    Repeat { function: FunctionId, axis: AxisId, layers: usize, first: ValueId, others: Vec<Argument>,
-        /// The inputs that a layer reads, by their number, in this order.
-        uses: Vec<usize>, makes: ValueId,
-        /// The loops that all layers are written as. Empty: one by one.
-        loops: Vec<Run> },
+    Repeat(Repeat),
+}
+
+/// Every layer of `axis` calls the function with the result of the one before.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Repeat {
+    pub(crate) function: FunctionId,
+    pub(crate) axis: AxisId,
+    pub(crate) layers: usize,
+    pub(crate) first: ValueId,
+    pub(crate) others: Vec<Argument>,
+    /// The inputs that a layer reads, by their number, in this order.
+    pub(crate) uses: Vec<usize>,
+    pub(crate) makes: ValueId,
+    /// The loops that all layers are written as. Empty: one by one.
+    pub(crate) loops: Vec<Run>,
+}
+
+impl Repeat {
+    /// The inputs of which every layer reads an entry of its own.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = ValueId> {
+        self.others.iter().filter_map(|a| if let Argument::Entry(v) = a { Some(*v) } else { None })
+    }
+
+    /// Whether every layer reads an entry of its own of this input.
+    pub(crate) fn has_entry(&self, v: ValueId) -> bool {
+        self.others.contains(&Argument::Entry(v))
+    }
 }
 
 /// Layers that follow each other on the same devices: one loop.
@@ -211,7 +236,7 @@ impl Step {
     /// The results, which are made together and by the same devices.
     pub(crate) fn makes(&self) -> Vec<ValueId> {
         match self {
-            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat { makes, .. } => vec![*makes],
+            Step::Pad { makes, .. } | Step::Gather { makes, .. } | Step::Repeat(Repeat { makes, .. }) => vec![*makes],
             Step::Compute { makes, .. } => makes.iter().map(|(v, _)| *v).collect(),
         }
     }
@@ -256,10 +281,18 @@ impl Divided {
     }
 
     /// The group of devices for each layer of a repeat in the function that is placed.
-    pub(crate) fn groups(&self, repeat: &Step) -> Vec<Option<usize>> {
-        let Step::Repeat { axis, layers, makes, .. } = repeat else { return vec![] };
-        let all = self.bodies[TOP].values[*makes].place.group;
-        (0..*layers).map(|l| if self.plan.divides_layers(*axis) { self.plan.group(l) } else { all }).collect()
+    pub(crate) fn groups(&self, r: &Repeat) -> Vec<Option<usize>> {
+        (0..r.layers).map(|l| self.group(r, l)).collect()
+    }
+
+    /// The group of devices that computes a layer of a repeat in the function that is placed.
+    pub(crate) fn group(&self, r: &Repeat, layer: usize) -> Option<usize> {
+        if self.plan.divides_layers(r.axis) { self.plan.group(layer) } else { self.bodies[TOP].values[r.makes].place.group }
+    }
+
+    /// The repeats in the function that is placed. No other one has any.
+    pub(crate) fn repeats(&self) -> impl Iterator<Item = &Repeat> {
+        self.bodies[TOP].steps.iter().filter_map(|s| if let Step::Repeat(r) = s { Some(r) } else { None })
     }
 
     /// The group that loads an input, or its entry for a layer, which is where the layer is.
@@ -270,16 +303,7 @@ impl Divided {
 
     /// The axis of the layers, if each reads an entry of its own of this input.
     pub(crate) fn stack(&self, v: ValueId) -> Option<AxisId> {
-        self.bodies[TOP].steps.iter().find_map(|s| match s {
-            Step::Repeat { axis, others, .. } if others.contains(&Argument::Entry(v)) => Some(*axis),
-            _ => None,
-        })
-    }
-
-    /// The axis of layers, if they are divided and `v` has an entry for each.
-    fn divided_entry(&self, s: &Step, v: ValueId) -> Option<&Name> {
-        let Step::Repeat { axis, others, .. } = s else { return None };
-        (self.plan.divides_layers(*axis) && others.contains(&Argument::Entry(v))).then(|| &self.plan.axes[*axis].name)
+        self.repeats().find(|r| r.has_entry(v)).map(|r| r.axis)
     }
 }
 
@@ -298,6 +322,19 @@ mod tests {
         // only to be gathered
         let d = looped(&context(1, 2, "  chip: t"), "f(a : {t:8}, b : {t}):\n  y = softmax(b, over=t)\n  return y\n");
         assert_eq!(d.bodies[FunctionId::FIRST].uses(2), [1]);
+    }
+
+    /// The axis of the layers divides the first repeat, and nothing says where the second one is but its inputs.
+    #[test]
+    fn layers_and_their_groups() {
+        let functions = "g(x, w):\n  return x * w\n\nf(x : {t:8}, w : {layer:3, t}, v : {other:2, t}):\n  y = repeat g over layer (x ; w)\n";
+        let d = looped(&context(2, 2, "  node: layer"), &format!("{functions}  return repeat g over other (y ; v)\n"));
+        let all: Vec<&Repeat> = d.repeats().collect();
+        assert_eq!(all.len(), 2);
+        assert_eq!((d.groups(all[0]), d.groups(all[1])), (vec![Some(0), Some(0), Some(1)], vec![Some(1); 2]));
+        assert_eq!((d.group(all[0], 0), d.group(all[1], 0)), (Some(0), Some(1)));
+        assert_eq!(all[0].entries().collect::<Vec<_>>(), [value(&d, "w")]);
+        assert_eq!((all[1].has_entry(value(&d, "v")), all[1].has_entry(value(&d, "w"))), (true, false));
     }
 
     #[test]

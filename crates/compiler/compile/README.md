@@ -337,4 +337,4 @@ assert!(system.to_string().contains("all_gather"));
 
 There are three kinds of IR: `Flat` (the model), `Divided` (what every device has) and `moonlet::System` (the file). A pass goes from one kind to the same or another one. You can add your own, before or after one with a given name; if the kinds do not fit, this is an error. A pass is a type with the trait `Pass`, or only a function: `pass::from_fn("name", function)`. After every pass the result is checked, so a mistake in a pass is found where it happens. [`examples/drop-unread`](../../../examples/drop-unread) is a crate with such a pass.
 
-`bind` gives only the `Plan`, how a placement divides the inputs. Nothing is global, inputs are never changed, and all types can go to other threads.
+`Placement::bind` gives only the `Plan`, how a placement divides the inputs. Nothing is global, inputs are never changed, and all types can go to other threads.

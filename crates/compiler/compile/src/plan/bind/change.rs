@@ -1,10 +1,12 @@
 //! Lines that divide a value in another way after it is made.
 
-use super::{Binder, Divided, Found, Res, Share};
+use super::{Binder, Pieces, Share};
+use crate::error::Res;
 use crate::placement::{LineKind, Target, ValueRef};
 use crate::plan::Change;
 use crate::plan::results::{new_names, result_names, NEW};
 use crate::plan::table::FunctionId;
+use moonlet_logical::flat::Value;
 use moonlet_logical::{Pos, MAX_PROBLEMS};
 
 impl<'a> Binder<'a> {
@@ -21,13 +23,13 @@ impl<'a> Binder<'a> {
         if empty {
             return self.fail(Pos::NONE, format!("a line was built with an empty list: → {to}"), "");
         }
-        let found: Vec<Res<Vec<Found<'a>>>> = values.iter().map(|v| self.find_value(v)).collect();
+        let found: Vec<Res<Vec<(FunctionId, &Value)>>> = values.iter().map(|v| self.find_value(v)).collect();
         let over = match to {
             Target::Whole => None,
             Target::Over { levels, axis } => Some((self.find_levels(levels)?, levels, axis)),
         };
         // all values have the same new pieces, so what is to say about these is said once
-        let mut pieces: Option<Divided> = None;
+        let mut pieces: Option<Pieces> = None;
         for (v, found) in values.iter().zip(found) {
             let Ok(found) = found else { continue };
             let pos = v.0[0].pos;
@@ -72,7 +74,7 @@ impl<'a> Binder<'a> {
     pub(super) fn changes_over(&mut self) {
         for (k, d) in std::mem::take(&mut self.changed).into_iter().enumerate() {
             let Some(d) = d else { continue };
-            let digits = self.digits_of(&d.range);
+            let digits = self.digits_of(&d);
             if let Some(l) = self.plan.layers.as_ref().filter(|l| l.digits.iter().any(|x| digits.contains(x))) {
                 let message = format!("{} is divided over the same devices as the layers of {}", self.plan.axes[d.axis].name, self.plan.axes[l.axis].name);
                 let _: Res<()> = self.fail(d.pos, message, "every layer is only on some of these devices, so they cannot hold pieces of the same value");

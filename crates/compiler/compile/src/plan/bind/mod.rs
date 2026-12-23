@@ -1,69 +1,66 @@
 //! Fits a placement to a program and a topology.
+//!
+//! `names` finds what the lines name. With that, `divide` and `change` read the lines of the two kinds. When all are read, `digits` cuts the
+//! levels, and says in which order the pieces are numbered and what clashes.
 
 mod change;
 mod digits;
 mod divide;
 mod names;
 
-use crate::placement::{LevelRef, Placement};
-use crate::plan::table::{AxisId, FunctionId, LevelId, Table, ValueId};
+use crate::error::{Reported, Res};
+use crate::placement::Placement;
+use crate::plan::table::{AxisId, LevelId, Table, ValueId};
 use crate::plan::{AxisInfo, FunctionInfo, LevelInfo, Plan, ValueInfo};
 use moonlet::{Name, Topology};
-use moonlet_logical::flat::{Compute, FlatFunction, Value};
+use moonlet_logical::flat::{Compute, FlatFunction};
 use moonlet_logical::{near, Flat, Pos, Problem, MAX_PROBLEMS};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Checks a placement and says how every axis is divided. The second part of the result are warnings.
-///
-/// Nothing is chosen here: what the placement does not name is not divided, and what does not fit is an error. All mistakes
-/// that can be found are reported, at most [`MAX_PROBLEMS`]. Positions are in the text of the placement.
-pub fn bind(placement: &Placement, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
-    let mut b = Binder::new(placement, flat, topology).map_err(|p| vec![p])?;
-    b.divide_all();
-    b.change_all();
-    if b.errors.is_empty() {
-        b.make_digits();
-        // without digits, nothing is divided yet and there is nothing to order
+impl Placement {
+    /// Checks a placement and says how every axis is divided. The second part of the result are warnings.
+    ///
+    /// Nothing is chosen here: what the placement does not name is not divided, and what does not fit is an error. All mistakes
+    /// that can be found are reported, at most [`MAX_PROBLEMS`]. Positions are in the text of the placement.
+    pub fn bind(&self, flat: &Flat, topology: &Topology) -> Result<(Plan, Vec<Problem>), Vec<Problem>> {
+        let mut b = Binder::new(self, flat, topology).map_err(|p| vec![p])?;
+        b.divide_all();
+        b.change_all();
         if b.errors.is_empty() {
-            b.order_all();
-            b.changes_over();
-            b.clashes();
+            b.make_digits();
+            // without digits, nothing is divided yet and there is nothing to order
+            if b.errors.is_empty() {
+                b.order_all();
+                b.changes_over();
+                b.clashes();
+            }
         }
+        if !b.errors.is_empty() {
+            b.errors.sort_by_key(|p| p.pos.byte());
+            b.errors.truncate(MAX_PROBLEMS);
+            return Err(b.errors);
+        }
+        b.warnings.sort_by_key(|p| p.pos.byte());
+        b.warnings.truncate(MAX_PROBLEMS);
+        if let Err(what) = b.plan.check() {
+            unreachable!("the plan is wrong: {what}");
+        }
+        Ok((b.plan, b.warnings))
     }
-    if !b.errors.is_empty() {
-        b.errors.sort_by_key(|p| p.pos.byte());
-        b.errors.truncate(MAX_PROBLEMS);
-        return Err(b.errors);
-    }
-    b.warnings.sort_by_key(|p| p.pos.byte());
-    b.warnings.truncate(MAX_PROBLEMS);
-    if let Err(what) = b.plan.check() {
-        unreachable!("the plan is wrong: {what}");
-    }
-    Ok((b.plan, b.warnings))
-}
-
-/// The mistake is already in the list.
-struct Reported;
-
-type Res<T> = Result<T, Reported>;
-
-/// Some of the devices of some levels, as the piece of an axis sees them. The levels together number the devices they
-/// distinguish from 0, and the inner level counts least. The piece is `number / step % pieces`.
-#[derive(Clone)]
-struct Range {
-    levels: Vec<LevelId>,
-    step: usize,
-    pieces: usize,
 }
 
 /// What a line divides, before the digits are known.
+///
+/// A piece is that of some of the devices of some levels. The levels together number the devices they distinguish from 0, and the inner
+/// level counts least. The piece is `number / step % pieces`.
 #[derive(Clone)]
-struct Divided {
+struct Pieces {
     axis: AxisId,
     /// Only in this input of the first function.
     input: Option<ValueId>,
-    range: Range,
+    levels: Vec<LevelId>,
+    step: usize,
+    pieces: usize,
     padded: Option<usize>,
     /// The sizes of the blocks if it is the axis of the layers.
     blocks: Option<Vec<usize>>,
@@ -91,20 +88,13 @@ struct Binder<'a> {
     bounds: HashMap<&'a str, usize>,
     /// Axes that a function is repeated over, or was before the layers were written out.
     layer_axes: BTreeSet<AxisId>,
-    divided: Vec<Divided>,
+    divided: Vec<Pieces>,
     /// Where a level is cut: the number of its devices inside of the cut, and the line that says so.
     cuts: Vec<(LevelId, usize, Pos)>,
     errors: Vec<Problem>,
     warnings: Vec<Problem>,
     /// The new pieces of each of the plan's changes, before the digits are known.
-    changed: Vec<Option<Divided>>,
-}
-
-/// A value that a line can change: the function of the flat program that has it, its name there, and its axes.
-type Found<'a> = (FunctionId, &'a Value);
-
-fn quoted(all: &[LevelRef]) -> String {
-    all.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(",")
+    changed: Vec<Option<Pieces>>,
 }
 
 impl<'a> Binder<'a> {

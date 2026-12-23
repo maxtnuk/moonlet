@@ -1,10 +1,12 @@
 //! Lines that divide an axis: in all values, in single inputs, or the layers.
 
-use super::{quoted, Binder, Divided, Range, Reported, Res, Share};
+use super::{Binder, Pieces, Share};
+use crate::error::{Reported, Res};
 use crate::placement::{InputAxis, LevelRef, LineKind, What};
 use crate::plan::table::{FunctionId, LevelId, ValueId};
 use crate::plan::{Kept, LevelInfo};
 use moonlet_logical::{near, Ident, Pos, MAX_PROBLEMS};
+use moonlet_utils::text::join;
 
 impl Binder<'_> {
     pub(super) fn divide_all(&mut self) {
@@ -23,7 +25,7 @@ impl Binder<'_> {
             What::Inputs(all) => all.iter().any(|x| x.input.is_empty()),
         };
         if empty {
-            return self.fail(Pos::NONE, format!("a line was built with an empty list or 0 pieces: {}: {what}", quoted(levels)), "");
+            return self.fail(Pos::NONE, format!("a line was built with an empty list or 0 pieces: {}: {what}", join(levels, ",")), "");
         }
         let over = self.find_levels(levels);
         let shares = match what {
@@ -32,11 +34,11 @@ impl Binder<'_> {
             What::Blocks(a, sizes) => {
                 let (share, (over, devices)) = (self.share(a, None)?, over?);
                 if !self.layer_axes.contains(&share.axis) {
-                    return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), &format!("write {}: {a}", quoted(levels)));
+                    return self.fail(a.pos, format!("{a} is not an axis of layers, so its pieces have to be equal"), &format!("write {}: {a}", join(levels, ",")));
                 }
                 let sum = sizes.iter().try_fold(0usize, |n, s| n.checked_add(*s));
                 if sizes.len() != devices {
-                    self.fail(a.pos, format!("there are {} sizes, but {devices} times {} to give layers to", sizes.len(), quoted(levels)), "").or(Ok(()))?;
+                    self.fail(a.pos, format!("there are {} sizes, but {devices} times {} to give layers to", sizes.len(), join(levels, ",")), "").or(Ok(()))?;
                 }
                 if sum != Some(share.size) {
                     let sum = sum.map_or("too many".to_string(), |n| n.to_string());
@@ -45,8 +47,7 @@ impl Binder<'_> {
                 if sizes.len() != devices || sum != Some(share.size) {
                     return Err(Reported);
                 }
-                let range = Range { levels: over, step: 1, pieces: devices };
-                return self.add(Divided { axis: share.axis, input: None, range, padded: None, blocks: Some(sizes.clone()), pos: a.pos, line: levels[0].pos }, levels);
+                return self.add(Pieces { axis: share.axis, input: None, levels: over, step: 1, pieces: devices, padded: None, blocks: Some(sizes.clone()), pos: a.pos, line: levels[0].pos }, levels);
             }
             What::Inputs(all) => {
                 let (inputs, results): (Vec<&InputAxis>, Vec<&InputAxis>) = all.iter().partition(|x| self.result(x).is_none());
@@ -59,7 +60,7 @@ impl Binder<'_> {
                     let Ok(made) = self.give(vec![share], &over, devices, levels) else { continue };
                     for d in made {
                         for v in &inputs {
-                            let _ = self.add(Divided { input: Some(*v), ..d.clone() }, levels);
+                            let _ = self.add(Pieces { input: Some(*v), ..d.clone() }, levels);
                         }
                     }
                 }
@@ -125,7 +126,7 @@ impl Binder<'_> {
 
     /// Divides `devices` among the axes. The first one gets the outer part. Numbers that are written down are kept, and the
     /// others get as many pieces as they have entries or as there are devices left.
-    pub(super) fn give(&mut self, shares: Vec<Share>, over: &[LevelId], devices: usize, levels: &[LevelRef]) -> Res<Vec<Divided>> {
+    pub(super) fn give(&mut self, shares: Vec<Share>, over: &[LevelId], devices: usize, levels: &[LevelRef]) -> Res<Vec<Pieces>> {
         let name = |b: &Self, s: &Share| b.plan.axes[s.axis].name.clone();
         let written: Vec<usize> = shares.iter().filter_map(|s| s.pieces).collect();
         let product = written.iter().try_fold(1usize, |n, p| n.checked_mul(*p));
@@ -133,7 +134,7 @@ impl Binder<'_> {
         let fits = product.is_some_and(|p| if open { devices.is_multiple_of(p) } else { devices == p });
         if !fits {
             let all = if written.len() > 1 { product.map_or(String::new(), |p| format!(" = {p}")) } else { String::new() };
-            return self.fail(shares[0].pos, format!("{}{all} pieces do not fit the {devices} devices of {}", times(&written), quoted(levels)), "");
+            return self.fail(shares[0].pos, format!("{}{all} pieces do not fit the {devices} devices of {}", join(&written, " × "), join(levels, ",")), "");
         }
         let mut left = devices / product.unwrap_or(1);
         let last = shares.iter().rposition(|s| s.pieces.is_none());
@@ -159,7 +160,7 @@ impl Binder<'_> {
                     self.warn(s.pos, format!("no devices are left for {axis}, so it is not divided"));
                 }
                 if last == Some(k) && left > 1 {
-                    self.warn(s.pos, format!("{axis} has only {n} entries for the devices of {}. {left} devices each get the same ones", quoted(levels)));
+                    self.warn(s.pos, format!("{axis} has only {n} entries for the devices of {}. {left} devices each get the same ones", join(levels, ",")));
                 }
             }
             let piece = n.div_ceil(pieces);
@@ -176,13 +177,13 @@ impl Binder<'_> {
             }
             let blocks = layers.then(|| even_blocks(n, pieces));
             step /= pieces;
-            all.push(Divided { axis: s.axis, input: None, range: Range { levels: over.to_vec(), step, pieces }, padded: padded.flatten(), blocks, pos: s.pos, line: levels[0].pos });
+            all.push(Pieces { axis: s.axis, input: None, levels: over.to_vec(), step, pieces, padded: padded.flatten(), blocks, pos: s.pos, line: levels[0].pos });
         }
         Ok(all)
     }
 
     /// Adds a division, and cuts the levels where it needs it.
-    pub(super) fn add(&mut self, d: Divided, levels: &[LevelRef]) -> Res<()> {
+    pub(super) fn add(&mut self, d: Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
         if self.divided.iter().any(|o| o.axis == d.axis && o.input == d.input) {
             let help = if d.input.is_none() { format!("to divide it over several levels, write them in one line: node,chip: {axis}") } else { String::new() };
@@ -197,17 +198,17 @@ impl Binder<'_> {
     }
 
     /// Cuts the levels where a division needs it.
-    pub(super) fn cut(&mut self, d: &Divided, levels: &[LevelRef]) -> Res<()> {
+    pub(super) fn cut(&mut self, d: &Pieces, levels: &[LevelRef]) -> Res<()> {
         let axis = self.plan.axes[d.axis].name.clone();
         let mut inside = 1;
         let mut cuts = vec![];
-        for &l in d.range.levels.iter().rev() {
+        for &l in d.levels.iter().rev() {
             let count = self.plan.levels[l].count;
-            for at in [d.range.step, d.range.step * d.range.pieces] {
+            for at in [d.step, d.step * d.pieces] {
                 if inside < at && at < inside * count {
                     if at % inside != 0 || !(inside * count).is_multiple_of(at) {
                         let name = &self.plan.levels[l].name;
-                        let message = format!("{} pieces of {axis} do not fit {}: the {count} {name} would have to be cut where they cannot be", d.range.pieces, quoted(levels));
+                        let message = format!("{} pieces of {axis} do not fit {}: the {count} {name} would have to be cut where they cannot be", d.pieces, join(levels, ","));
                         return self.fail(d.pos, message, "");
                     }
                     cuts.push((l, at / inside));
@@ -234,10 +235,6 @@ impl Binder<'_> {
 fn even_blocks(n: usize, blocks: usize) -> Vec<usize> {
     let more = n % blocks;
     (0..blocks).map(|k| n / blocks + (k + 1 < blocks && k + 1 + more >= blocks) as usize).collect()
-}
-
-pub(super) fn times(all: &[usize]) -> String {
-    all.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" × ")
 }
 
 #[cfg(test)]

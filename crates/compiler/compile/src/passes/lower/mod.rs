@@ -52,7 +52,7 @@ mod template;
 use crate::divided::{Divided, TOP};
 use crate::error::{LowerError, Mistake};
 use crate::pass::jobs::in_order;
-use crate::pass::memory::{elsewhere, HELP};
+use crate::pass::memory::HELP;
 use crate::pass::{Context, Outcome};
 use crate::plan::table::{FunctionId, Table};
 use linker::Linker;
@@ -62,17 +62,16 @@ use moonlet::verify::{verify_system, Rule};
 use moonlet::{OpDef, Program, System};
 use moonlet_logical::{Pos, Problem};
 use std::sync::Arc;
-use template::Maker;
+use template::Template;
 
 /// See [`System`].
 pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
     let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
-    let maker = Maker { cx, ir: &ir, levels: &levels };
     let ids: Vec<FunctionId> = ir.bodies.ids().collect();
     let mut templates = Table::new();
     let mut problems = vec![];
-    for t in in_order(cx.threads, ids, |f| maker.template(f)) {
+    for t in in_order(cx.threads, ids, |f| Template::of(cx, &ir, &levels, f)) {
         match t {
             Ok(t) => {
                 let _: FunctionId = templates.add(t);
@@ -86,7 +85,7 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
     // `divide` has looked at all others, but these are added here
-    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| elsewhere(&cx.topology, name)) {
+    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| cx.elsewhere(name)) {
         return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
     }
     let returns = l.templates[TOP].returned.iter().map(|s| l.outer(*s).0).collect();

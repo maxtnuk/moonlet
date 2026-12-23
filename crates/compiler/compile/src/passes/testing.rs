@@ -20,7 +20,7 @@ pub(crate) fn flat(model: &str) -> Flat {
 }
 
 pub(crate) fn plan(cx: &Context, model: &str) -> Plan {
-    crate::bind(&cx.placement, &flat(model), &cx.topology).unwrap().0
+    cx.placement.bind(&flat(model), &cx.topology).unwrap().0
 }
 
 /// After the pass `divide`.

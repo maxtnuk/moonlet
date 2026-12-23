@@ -5,46 +5,48 @@ use crate::placement::Placement;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Value};
 use std::collections::{HashMap, HashSet};
 
-/// Whether every axis of the function that is placed, and of those that it repeats, has a size. Other functions of the file can
-/// leave sizes out, because they are not compiled.
-///
-/// The mistakes are in the model. If the placement names a function that is not there, nothing is said: [`crate::bind`] does that.
-pub fn check_sizes(placement: &Placement, flat: &Flat) -> Result<(), Vec<Mistake>> {
-    let wanted = placement.function.as_str();
-    let functions = reached(wanted, flat);
-    // a path with a dot is a weight in a group: these are the same in every run
-    let weights = functions.iter().flat_map(|f| &f.inputs).filter(|i| i.path.contains('.')).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
-    let mut c = Check { wanted, flat, weights, sizes: flat.sizes.iter().chain(&flat.bounds).map(|(a, n)| (a.as_str(), *n)).collect(), missing: HashSet::new(), found: vec![] };
-    for f in functions {
-        for i in &f.inputs {
-            c.value(&i.value, &i.path, &i.site);
-        }
-        for s in &f.steps {
-            // an axis that would get its size from one that is reported needs no message of its own
-            match &s.compute {
-                Compute::Rename { from, to, .. } if c.missing.contains(from.as_str()) => _ = c.missing.insert(to),
-                Compute::Unflatten { from, to, .. } | Compute::Cut { from, to, .. } if c.missing.contains(from.as_str()) => c.missing.extend(to.iter().filter(|(_, n)| n.is_none()).map(|(a, _)| a.as_str())),
-                Compute::Flatten { from, to, .. } | Compute::Join { from, to, .. } if from.iter().any(|a| c.missing.contains(a.as_str())) => _ = c.missing.insert(to),
-                _ => {}
+impl Placement {
+    /// Whether every axis of the function that is placed, and of those that it repeats, has a size. Other functions of the file can
+    /// leave sizes out, because they are not compiled.
+    ///
+    /// The mistakes are in the model. If the placement names a function that is not there, nothing is said: [`Placement::bind`] does that.
+    pub fn check_sizes(&self, flat: &Flat) -> Result<(), Vec<Mistake>> {
+        let wanted = self.function.as_str();
+        let functions = self.reached(flat);
+        // a path with a dot is a weight in a group: these are the same in every run
+        let weights = functions.iter().flat_map(|f| &f.inputs).filter(|i| i.path.contains('.')).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
+        let mut c = Check { wanted, flat, weights, sizes: flat.sizes.iter().chain(&flat.bounds).map(|(a, n)| (a.as_str(), *n)).collect(), missing: HashSet::new(), found: vec![] };
+        for f in functions {
+            for i in &f.inputs {
+                c.value(&i.value, &i.path, &i.site);
             }
-            s.outputs.iter().for_each(|o| c.value(o, &o.name, &s.site));
+            for s in &f.steps {
+                // an axis that would get its size from one that is reported needs no message of its own
+                match &s.compute {
+                    Compute::Rename { from, to, .. } if c.missing.contains(from.as_str()) => _ = c.missing.insert(to),
+                    Compute::Unflatten { from, to, .. } | Compute::Cut { from, to, .. } if c.missing.contains(from.as_str()) => c.missing.extend(to.iter().filter(|(_, n)| n.is_none()).map(|(a, _)| a.as_str())),
+                    Compute::Flatten { from, to, .. } | Compute::Join { from, to, .. } if from.iter().any(|a| c.missing.contains(a.as_str())) => _ = c.missing.insert(to),
+                    _ => {}
+                }
+                s.outputs.iter().for_each(|o| c.value(o, &o.name, &s.site));
+            }
         }
+        if c.found.is_empty() { Ok(()) } else { Err(c.found) }
     }
-    if c.found.is_empty() { Ok(()) } else { Err(c.found) }
-}
 
-/// The function that is placed first, and then those that it repeats.
-fn reached<'a>(wanted: &'a str, flat: &'a Flat) -> Vec<&'a FlatFunction> {
-    let mut names = HashSet::from([wanted]);
-    let mut all = vec![];
-    // a function comes after those that it repeats
-    for f in flat.functions.iter().rev() {
-        if names.contains(f.name.as_str()) {
-            names.extend(f.steps.iter().filter_map(|s| if let Compute::Repeat { function, .. } = &s.compute { Some(function.as_str()) } else { None }));
-            all.push(f);
+    /// The function that is placed first, and then those that it repeats.
+    fn reached<'a>(&'a self, flat: &'a Flat) -> Vec<&'a FlatFunction> {
+        let mut names = HashSet::from([self.function.as_str()]);
+        let mut all = vec![];
+        // a function comes after those that it repeats
+        for f in flat.functions.iter().rev() {
+            if names.contains(f.name.as_str()) {
+                names.extend(f.steps.iter().filter_map(|s| if let Compute::Repeat { function, .. } = &s.compute { Some(function.as_str()) } else { None }));
+                all.push(f);
+            }
         }
+        all
     }
-    all
 }
 
 struct Check<'a> {
