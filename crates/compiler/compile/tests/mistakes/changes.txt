@@ -96,13 +96,30 @@ place f on G:
   z →
 #    ^ expected whole, or a level and an axis, or an order of levels in parentheses, found the end of the line
   z → chip
-#     ^ after → comes whole, or a level and an axis
-#     help: as in k → whole, or k → chip: hidden
+#     ^ after → comes whole, or a level and what is divided over it
+#     help: as in k → whole, k → chip: hidden, or k → chip: whole
   z → chip:
-#          ^ expected an axis, found the end of the line
+#          ^ expected an axis, or whole, found the end of the line
   z →whole h
 #          ^ expected the end of the line, found 'h'
+  z → chip: whole h
+#                 ^ expected the end of the line, found 'h'
   z, → whole
 #    ^ expected a value, found '→ whole'
   z. → whole
 #    ^ expected a value, found '→ whole'
+
+--- whole over a level
+place f on G:
+  z → chp: whole
+#     ^ the topology has no level chp to divide something over. It has pod (2), node (3), chip (8)
+#     help: did you mean chip?
+  z → chip,node: whole
+#          ^ node is outside of chip, so it has to come first
+#          help: to number the pieces in another order, add a line such as kv → (chip·node)
+  z → whole: whole
+#     ^ the topology has no level whole to divide something over. It has pod (2), node (3), chip (8)
+  x → chip: whole
+  x → node: whole
+# ^ x is changed twice
+# help: one line says all that becomes of a value

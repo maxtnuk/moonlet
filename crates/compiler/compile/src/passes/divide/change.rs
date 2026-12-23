@@ -20,8 +20,8 @@
 use super::gather::gathering;
 use super::{Divider, Res, Work};
 use crate::passes::divided::{Extent, Shape};
-use crate::placement::plan::{Change, Plan};
-use crate::table::{DigitId, ValueId};
+use crate::placement::plan::Plan;
+use crate::table::{AxisId, DigitId, LevelId, ValueId};
 use moonlet::Name;
 use moonlet_logical::Problem;
 
@@ -31,7 +31,8 @@ impl<'a> Divider<'a> {
         let Some(&k) = w.changes.get(name) else { return Ok(()) };
         let Some(v) = w.known.get(name).copied().flatten() else { return Ok(()) };
         let had = w.body.values[v].shape.clone();
-        let to = self.plan.changed(&had, &self.plan.changes[k]);
+        let c = &self.plan.changes[k];
+        let to = self.plan.changed(&had, c.levels.as_deref(), c.to.as_ref());
         if to == had {
             return Ok(());
         }
@@ -59,7 +60,7 @@ impl<'a> Divider<'a> {
     pub(super) fn useless(&self) -> Vec<Problem> {
         let open = self.plan.changes.iter().enumerate().filter(|(k, _)| !self.done.contains(k));
         open.map(|(_, c)| {
-            let is = if c.to.is_some() { "divided like this" } else { "whole" };
+            let is = if c.to.is_some() || c.levels.is_some() { "divided like this" } else { "whole" };
             Problem { warning: true, ..Problem::error(c.pos, format!("{} is {is} already, so this changes nothing", c.of)) }
         }).collect()
     }
@@ -93,12 +94,13 @@ impl Work<'_> {
 }
 
 impl Plan {
-    /// What a line of the placement makes of this. Levels that it does not name stay as they are.
-    fn changed(&self, had: &Shape, c: &Change) -> Shape {
-        let stays = |d: &DigitId| c.levels.as_ref().is_some_and(|l| !l.contains(&self.digits[*d].level));
+    /// What a line of the placement makes of this: nothing stays divided over `levels`, or over any level, but for the new pieces. If only
+    /// the parts that count least go away, the padding is as before, so that nobody else has to be asked.
+    pub(in crate::passes) fn changed(&self, had: &Shape, levels: Option<&[LevelId]>, to: Option<&(AxisId, Vec<DigitId>)>) -> Shape {
+        let stays = |d: &DigitId| levels.is_some_and(|l| !l.contains(&self.digits[*d].level));
         let axis = |x: &Extent| {
             let mut digits: Vec<_> = x.digits.iter().copied().filter(|d| stays(d)).collect();
-            if let Some((_, more)) = c.to.as_ref().filter(|(a, _)| *a == x.axis) {
+            if let Some((_, more)) = to.filter(|(a, _)| *a == x.axis) {
                 digits.extend(more);
                 // the outer level counts most, unless the axis has this division already
                 digits.sort();
@@ -106,7 +108,8 @@ impl Plan {
                     return x.clone();
                 }
             }
-            if digits == x.digits { x.clone() } else { Extent { axis: x.axis, padded: self.padding(x, &digits), digits } }
+            let padded = if !digits.is_empty() && x.digits.starts_with(&digits) { x.padded } else { self.padding(x, &digits) };
+            Extent { axis: x.axis, padded, digits }
         };
         Shape { axes: had.axes.iter().map(axis).collect(), ..had.clone() }
     }
@@ -125,7 +128,7 @@ impl Plan {
     fn joined(&self, had: &Shape, to: &Shape) -> Shape {
         let axis = |(x, y): (&Extent, &Extent)| match () {
             _ if x == y => x.clone(),
-            _ if x.padded.is_none() && y.padded.is_none() && x.digits.starts_with(&y.digits) => y.clone(),
+            _ if x.digits.starts_with(&y.digits) => y.clone(),
             _ => Extent { axis: x.axis, digits: vec![], padded: None },
         };
         Shape { axes: had.axes.iter().zip(&to.axes).map(axis).collect(), ..had.clone() }
@@ -159,14 +162,19 @@ mod tests {
     #[test_case("x → node: h", &[("t", &[0], None), ("h", &[1], None)], &[("t", &[], None), ("h", &[0, 1], None)], &[("t", &[], None), ("h", &[], None)]; "the outer level counts most")]
     #[test_case("x → chip: t", &[("t", &[1, 0], None), ("h", &[], None)], &[("t", &[1, 0], None), ("h", &[], None)], &[("t", &[1, 0], None), ("h", &[], None)]; "an order that stays")]
     #[test_case("x → chip: p", &[("t", &[1], None), ("p", &[], None)], &[("t", &[], None), ("p", &[1], Some(8))], &[("t", &[], None), ("p", &[], None)]; "new padding")]
-    #[test_case("x → chip: h", &[("p", &[0, 1], Some(8)), ("h", &[], None)], &[("p", &[0], Some(6)), ("h", &[1], None)], &[("p", &[], None), ("h", &[], None)]; "less padding")]
+    #[test_case("x → chip: h", &[("p", &[0, 1], Some(8)), ("h", &[], None)], &[("p", &[0], Some(8)), ("h", &[1], None)], &[("p", &[0], Some(8)), ("h", &[], None)]; "the padding stays")]
+    #[test_case("x → node: h", &[("p", &[0, 1], Some(8)), ("h", &[], None)], &[("p", &[1], Some(8)), ("h", &[0], None)], &[("p", &[], None), ("h", &[], None)]; "the padding of other pieces")]
+    #[test_case("x → chip: whole", &[("u", &[0, 1], Some(8)), ("h", &[], None)], &[("u", &[0], Some(8)), ("h", &[], None)], &[("u", &[0], Some(8)), ("h", &[], None)]; "whole over the inner level, with an upper bound")]
+    #[test_case("x → chip: whole", &[("t", &[1], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[0], None)], &[("t", &[], None), ("h", &[0], None)]; "whole over a level, and another axis stays")]
+    #[test_case("x → node: whole", &[("t", &[0, 1], None), ("h", &[], None)], &[("t", &[1], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)]; "whole over the outer level")]
+    #[test_case("x → node,chip: whole", &[("t", &[0], None), ("h", &[1], None)], &[("t", &[], None), ("h", &[], None)], &[("t", &[], None), ("h", &[], None)]; "whole over all levels by name")]
     #[test_case("x → chip: h", &[("u", &[1], Some(4)), ("h", &[], None)], &[("u", &[], None), ("h", &[1], None)], &[("u", &[], None), ("h", &[], None)]; "an upper bound")]
     #[test_case("x → chip: u", &[("t", &[], None), ("u", &[], None)], &[("t", &[], None), ("u", &[1], Some(4))], &[("t", &[], None), ("u", &[], None)]; "an upper bound is always padded")]
     fn what_a_line_makes(line: &str, had: Axes, to: Axes, joined: Axes) {
         let cx = context(2, 4, &format!("  {line}"));
         let p = plan(&cx, "dim u: ..7\nf(x : {t:8, h:8, p:5, u}):\n  return silu(x)\n");
         let of = |axes: Axes| shape(axes.iter().map(|(a, d, n)| extent(&p, a, d, *n)).collect());
-        assert_eq!(p.changed(&of(had), &p.changes[0]), of(to));
+        assert_eq!(p.changed(&of(had), p.changes[0].levels.as_deref(), p.changes[0].to.as_ref()), of(to));
         assert_eq!(p.joined(&of(had), &of(to)), of(joined));
     }
 
@@ -232,6 +240,16 @@ mod tests {
         assert!(all.len() == 1 && all[0].message.starts_with("x is the name of 2 values"), "{all:?}");
     }
 
+    #[test]
+    fn an_axis_with_the_name_whole() {
+        let bound = |line: &str| {
+            let cx = context(1, 4, &format!("  chip: whole\n  {line}"));
+            crate::bind(&cx.placement, &flat("f(x : {whole:8, h:4}):\n  return silu(x)\n"), &cx.topology).map(|_| ()).map_err(|all| all[0].message.clone())
+        };
+        assert_eq!(bound("x → chip: whole").unwrap_err(), "x has an axis with the name whole, so this can mean two things");
+        assert_eq!((bound("x → whole"), bound("x → chip: h")), (Ok(()), Ok(())));
+    }
+
     /// By the names of the IR, where the result is called `f`.
     #[test_case("f", "h", &[1], true; "it divides this")]
     #[test_case("f", "h", &[0], false; "over other devices")]
@@ -254,10 +272,10 @@ mod tests {
 
     #[test]
     fn lines_that_change_nothing() {
-        let cx = context(1, 4, "  chip: t\n  w, y → whole\n  x → chip: t");
-        let (_, warnings) = divide::run(&cx, flat("f(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  return silu(y)\n")).unwrap();
+        let cx = context(1, 4, "  chip: t\n  w, y → whole\n  x → chip: t\n  z → node: whole");
+        let (_, warnings) = divide::run(&cx, flat("f(x : {t:8, h:4}, w : {h}):\n  y = x * w\n  z = silu(x)\n  return y + z\n")).unwrap();
         let said: Vec<&str> = warnings.iter().map(|p| p.message.as_str()).collect();
-        assert_eq!(said, ["w is whole already, so this changes nothing", "x is divided like this already, so this changes nothing"]);
+        assert_eq!(said, ["w is whole already, so this changes nothing", "x is divided like this already, so this changes nothing", "z is divided like this already, so this changes nothing"]);
         assert!(warnings.iter().all(|p| p.warning));
     }
 }

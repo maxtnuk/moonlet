@@ -90,15 +90,17 @@ impl Gathering {
     }
 }
 
-/// The axes that are gathered are whole after it, or without padding divided by the first of their digits. The others stay as they are.
+/// The axes that are gathered are whole after it and without padding, or divided by the first of their digits with the same padding.
+/// The others stay as they are.
 fn check_gathering(b: &Body, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
     good(b.values.has(from) && b.values.has(makes), || format!("{name}: a value that is gathered"))?;
     let (x, y) = (&b.values[from].shape, &b.values[makes].shape);
     let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
     let one = |(x, y): (&Extent, &Extent)| {
-        let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits) && (y.digits.is_empty() || x.padded.is_none());
-        let trimmed = x.padded.is_some() == how.trimmed.contains(&x.axis);
-        x.axis == y.axis && if x == y { over(x.axis) == 0 } else { more && trimmed && y.padded.is_none() && over(x.axis) > 0 }
+        let more = x.digits.len() > y.digits.len() && x.digits.starts_with(&y.digits);
+        let padded = y.padded == x.padded.filter(|_| !y.digits.is_empty());
+        let trimmed = (x.padded != y.padded) == how.trimmed.contains(&x.axis);
+        x.axis == y.axis && if x == y { over(x.axis) == 0 } else { more && padded && trimmed && over(x.axis) > 0 }
     };
     good(how.fits(x) && x.axes.len() == y.axes.len() && x.axes.iter().zip(&y.axes).all(one), || format!("{name}: how {} is gathered", b.values[from].name))
 }
@@ -164,7 +166,7 @@ mod tests {
     /// Only the inner level is gathered: the pieces are larger, and begin at the same places.
     #[test_case(|_| (), true; "as it is made")]
     #[test_case(|x| x.digits.reverse(), false; "in another order")]
-    #[test_case(|x| x.padded = Some(12), false; "with padding")]
+    #[test_case(|x| x.padded = Some(8), false; "padding that is lost")]
     fn larger_pieces(change: fn(&mut Extent), good: bool) {
         let mut d = crate::testing::divided(&context(2, 4, "  node,chip: t\n  y → chip: h"), "f(x : {t:8, h:4}):\n  y = silu(x)\n  return silu(y)\n");
         let b = &mut d.bodies[TOP];

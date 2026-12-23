@@ -498,7 +498,10 @@ impl<'a> Binder<'a> {
         for (v, found) in values.iter().zip(found) {
             let Ok(found) = found else { continue };
             let pos = v.0[0].pos;
-            if let Some(((over, devices), levels, axis)) = &over {
+            if let Some((_, x)) = found.iter().find(|(_, x)| matches!(over, Some((_, _, None))) && x.axes.iter().any(|(a, _)| a == "whole")) {
+                return self.fail(pos, format!("{} has an axis with the name whole, so this can mean two things", x.name), "give the axis another name in the model");
+            }
+            if let Some(((over, devices), levels, Some(axis))) = &over {
                 self.has_axis(v, &found, axis)?;
                 if pieces.is_none() {
                     let size = found[0].1.axes.iter().find(|(a, _)| a == axis.as_str()).and_then(|(_, n)| *n);

@@ -135,7 +135,8 @@ chip:e2: softmax a.whole1[tok, h/chip] over=tok → b : {tok:8, h:4/chip} f32
 ```
 
 - Everything that reads the value reads the changed one. If one of its readers cannot, the rule above helps it.
-- `whole` gathers over all levels. `a → chip: h` changes only what the chips divide; what the nodes divide stays.
+- `whole` gathers over all levels. `a → chip: whole` and `a → chip: h` change only what the chips divide; what the nodes divide stays, and keeps its padding.
+- If the pieces that stay are not next to each other, as with `node: whole` for an axis that `node,chip` divides, all of the axis is gathered first.
 - A value has the name that it has in the logical file: an input, or the left side of a line. In a function that is called, the name of the function comes first, `attention.k`, and the line is about every call and every layer. A part of a line has no name, and a name that is used for several values does not say which, so give the value one in the model.
 - The layers of a `repeat` still have to give what they get.
 - There is no `all_to_all` yet. Every chip gets all of the value, and then reads its piece.
@@ -236,6 +237,7 @@ mlp
 | `node: layer (12·10·10)` | The same, with the sizes of the blocks. |
 | `ffn → (chip·node)` | Changes which level counts most when the pieces are numbered. If the axis has several parts of a level, they stay together. |
 | `k, attention.v → whole` | These values are gathered after they are made, so every chip has all of them. |
+| `k → chip: whole` | The same over the chips only. What the nodes divide stays. |
 | `a → chip: h` | After `a` is made, it is divided along `h` over the chips, and not along what the chips divided before. |
 
 What no line names is not divided. `#` starts a comment. You can type `->` for `→`, and `*` for `·`.

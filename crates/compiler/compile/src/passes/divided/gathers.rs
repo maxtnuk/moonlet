@@ -36,7 +36,7 @@ pub struct Gathered {
     pub at_most: bool,
     /// What a device is called.
     pub device: Name,
-    /// The line of the placement that does the same: `k → whole`. `None` if no line can say it.
+    /// The line of the placement that does the same: `k → whole` or `k → chip: whole`. `None` if no line can say it.
     pub line: Option<String>,
 }
 
@@ -64,8 +64,20 @@ impl Divided {
             held: plan.bytes(has),
             at_most: has.axes.iter().any(|x| plan.axes[x.axis].bounded),
             device: plan.levels.iter().last().expect("a topology has levels").name.clone(),
-            line: self.written(f, *from).filter(|_| has.divided().next().is_none()).map(|v| format!("{v} → whole")),
+            line: self.written(f, *from).and_then(|v| self.whole(&v, had, has)),
         })
+    }
+
+    /// The line that makes this of a value: it can name the levels, but not the axis.
+    fn whole(&self, value: &str, had: &Shape, has: &Shape) -> Option<String> {
+        let plan = &self.plan;
+        if has.divided().next().is_none() {
+            return Some(plan.over(value, None, "whole"));
+        }
+        let over = |s: &Shape, l: LevelId| s.divided().flat_map(|x| &x.digits).any(|d| plan.digits[*d].level == l);
+        let levels: Vec<LevelId> = plan.levels.ids().filter(|l| over(had, *l) && !over(has, *l)).collect();
+        let to = plan.changed(had, Some(&levels), None);
+        (to == *has).then(|| plan.over(value, Some(&levels), "whole"))
     }
 
     /// What a placement calls a value, if that is possible.
@@ -123,6 +135,8 @@ impl Display for Gathered {
 mod tests {
     use super::*;
     use crate::testing::{context, divided};
+    use crate::{Context, Placement};
+    use moonlet::Topology;
     use test_case::test_case;
 
     const WHOLE: &str = "f(x : {t:8, h:4}):\n  a = softmax(x, over=t)\n  return a\n";
@@ -161,7 +175,7 @@ mod tests {
     #[test_case("  chip: t", "return g(x)", &["g.k → whole"]; "in a function that is called")]
     #[test_case("  chip: t", "z = g(x)\n  y = softmax(z, over=t)\n  return z + y", &["g.k → whole"]; "it is gathered once")]
     #[test_case("  chip: t", "y = g(x)\n  return y", &["g.k → whole"]; "the result")]
-    #[test_case("  chip: t\n  node: h", "a = softmax(x, over=t)\n  return a", &[""]; "another axis stays divided")]
+    #[test_case("  chip: t\n  node: h", "a = softmax(x, over=t)\n  return a", &["x → chip: whole"]; "another axis stays divided")]
     #[test_case("  chip: t\n  x → chip: h", "a = softmax(x, over=t)\n  return a", &[]; "a line says it")]
     #[test_case("  chip: t", "y = silu(x)\n  y = softmax(y, over=t)\n  return y", &[""]; "a name of two values")]
     #[test_case("  chip: t", "y = softmax(x, over=t)\n  x = y + y\n  return x", &[""]; "the name of an input and of another value")]
@@ -170,6 +184,19 @@ mod tests {
         let model = format!("dim t:8, h:4\ng(x : {{t, h}}):\n  k = silu(x)\n  return softmax(k, over=t)\n\nf(x : {{t, h}}):\n  {body}\n");
         let said: Vec<String> = all(2, lines, &model).into_iter().map(|g| g.line.unwrap_or_default()).collect();
         assert_eq!(said, want);
+    }
+
+    /// The other axis has a part of the chips, so no level can be named, and here only one of three is.
+    #[test]
+    fn levels_to_write() {
+        let model = "f(x : {t:8, h:4}):\n  y = silu(x)\n  return softmax(y, over=t)\n";
+        let line = |lines: &str, chips: usize| {
+            let topology = format!("level chip device\nlevel node = chip × {chips}  a\nlevel pod = node × 2  b\nlevel all = pod × 2  c\n");
+            let place = Placement::parse(&format!("place f on G:\n{lines}")).unwrap();
+            divided(&Context::new(place, Topology::parse("G", &topology).unwrap()), model).gathers()[0].line.clone()
+        };
+        assert_eq!(line("  node,chip: (t:4 · h)\n", 8), None);
+        assert_eq!(line("  chip: t\n  pod: h\n", 2).as_deref(), Some("y → chip: whole"));
     }
 
     fn names(all: &[Name]) -> Vec<&str> {
