@@ -40,6 +40,8 @@ def value(arg: str, transposed: bool, table: str) -> str:
         return OPERANDS[arg]
     if arg == "first":
         return f"first {table} axis"
+    if arg == "count":
+        return "count x0 over"
     if len(arg) == 1:
         return f"size {arg.lower()}"
     if arg in NUMBERS:
@@ -168,9 +170,15 @@ def main() -> None:
             name, how = f"causal_{fill}", {"FILL": fill, "BN": 1024}
             add(f"{name} {t} lines", kernels.causal_kernel, name, t, {**how, **row}, 4, CELLS, cells, needs, wide, over=(0,), own=whole)
             add(f"{name} {t}", kernels.causal_kernel, name, t, how, 4, CELLS, cells, {"step y n": 1}, over=(0,), own=whole)
+        # all n of a line have the same sum of squares
+        row, needs = {"BN": 1024, "san": 1, "sbn": 0}, {**line, "step x1 n": 0}
+        wide, name, kernel = ("a", "c", "N", "sag", "sam", "scg", "scm"), "rmsnorm_apply", kernels.rmsnorm_apply_kernel
+        add(f"{name} {t} lines", kernel, name, t, row, 4, CELLS, cells, needs, wide, over=(0,))
+        add(f"{name} {t}", kernel, name, t, {"BN": 1024}, 4, CELLS, cells, {"step y n": 1}, over=(0,))
         for op, kernel, axis, needs, over in (
             ("rmsnorm", kernels.rmsnorm_kernel, "over", line, (0,)),
             ("softmax", kernels.softmax_kernel, "over", line, (0,)),
+            ("sumsq", kernels.sumsq_kernel, "over", {"step x0 n": 1, "step y n": 0}, ()),
             ("rotate_half", kernels.rotate_half_kernel, "axis", line, ()),
             ("turn", kernels.turn_kernel, "axis", {**line, "step x1 n": 1, "step x2 n": 1}, ()),
         ):
@@ -178,7 +186,12 @@ def main() -> None:
                 loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
                 add(f"{op} {t}{name}", kernel, op, t, {"BN": 512}, 4, loops, grid, needs, aligned, over=over)
     each = {"OP": "convert", "BN": 1024, "by": 0.0}
-    add("convert i32 f32", kernels.each_kernel, "convert", "f32", each, 4, CELLS, cells, {"step y n": 1}, over=(0,), own={"a": "i32"})
+    for x, y in (("i32", "f32"), ("bf16", "f32"), ("f32", "bf16"), ("f16", "f32"), ("f32", "f16")):
+        name, own = f"convert {x} {y}", {"a": x}
+        add(f"{name} lines", kernels.each_kernel, "convert", y, {**each, "san": 1}, 4, CELLS, cells, line, True, own=own)
+        add(name, kernels.each_kernel, "convert", y, each, 4, CELLS, cells, {"step y n": 1}, own=own)
+    own, how = {"p": "i32", "t": "i32"}, {"FILL": "zero", "BN": 1024}
+    add("causal_zero i32", kernels.causal_kernel, "causal_zero", "i32", how, 4, CELLS, cells, {"step y n": 1}, over=(0,), own=own)
     add("position", kernels.position_kernel, "position", "i32", {"BN": 1024}, 4, {"n": "attr axis"}, [("n", 1024)], {})
     loops, grid = {"a": "attr axis", "i": "in x1 x2", "n": "rest", "g": "rest"}, [("n", 1024), ("i", 1), ("g", 1)]
     for t in NAMES:

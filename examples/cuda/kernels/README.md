@@ -63,6 +63,7 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 | `step x0 m` | how many cells further the next one along `m` is. 0 if the operand does not have the axis |
 | `attr eps` | a number of the instruction |
 | `first y axis` | the number, in the whole value, of the first cell of the result (or of an operand: `first x0 axis`) that this device has, along the axis that the attribute `axis` names. Its loop can only be the first of the `grid` |
+| `count x0 over` | how many cells the whole axis that the attribute `over` names has in an operand, on all devices and without padding |
 | `null` | 0 |
 
 **`loops`** says which axes of an instruction each loop goes over. The names of loops are small letters, and mean nothing by themselves.

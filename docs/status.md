@@ -43,7 +43,7 @@ This is an early version. What does not work is listed here, by part.
 - **A GPU only as an example.** [`examples/cuda`](../examples/cuda/src/lib.rs) is a device program for `moonlet run` that computes on an NVIDIA GPU.
   - It uses one GPU, the first. Several devices on a GPU, or several GPUs, have not been tried.
   - It starts [kernels that were compiled before](../examples/cuda/kernels/README.md), for one generation of GPUs. They are not in the repository; a script makes them.
-  - There are kernels for most instructions, but not for `sumsq` and `rmsnorm_apply`, and `convert` only makes `f32` from `i32`. A program with an instruction without a kernel is refused before it starts.
+  - There are kernels for all standard instructions, but not for all element types: `convert` goes only from `i32`, `bf16` and `f16` to `f32`, and from `f32` to `bf16` and `f16`. A program with an instruction without a kernel is refused before it starts.
   - The tests on GitHub have no GPU, so they do not check it.
 - **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
 - **Only small programs have been run**, such as products, attention, pipelines and a normalisation, on up to 18 devices. No large model has been run.
