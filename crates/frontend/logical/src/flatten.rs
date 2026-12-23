@@ -6,6 +6,7 @@
 //! Every value gets a name that depends only on the text around it: the calls that led to it, the name to the left of
 //! `=`, and the weight or operation used. So a new line does not rename the others.
 
+mod axes;
 mod calls;
 mod declarations;
 mod functions;
