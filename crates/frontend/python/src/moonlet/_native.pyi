@@ -38,6 +38,9 @@ def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:
     """The operations that a program can call by name: the name, the argument for the axis to work along, the one for
     the axis that replaces it, the number of results, and the argument that is a number."""
 
+def op_line(name: str) -> str | None:
+    """The `op` line of an operation, or `None` if every program can call it without one."""
+
 def decimal(n: float) -> str | None:
     """How a number is written, or `None` if it is negative or not finite."""
 

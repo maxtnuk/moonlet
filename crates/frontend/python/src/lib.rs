@@ -163,6 +163,12 @@ mod _native {
         all.map(one).collect()
     }
 
+    /// The `op` line of an operation, or `None` if every program can call it without one.
+    #[pyfunction]
+    fn op_line(name: &str) -> Option<String> {
+        ops::line(name).map(|l| format!("op {l}"))
+    }
+
     /// How a number is written, or `None` if it is negative or not finite.
     #[pyfunction]
     fn decimal(n: f64) -> Option<String> {

@@ -5,7 +5,7 @@ from types import FunctionType
 from typing import Any
 
 from .._source import Def, Layers, Shape
-from .._text import Axis, Document, Hanging, Mark, Model, Section, Text, UpTo, axes_in, concat, join
+from .._text import Axis, Document, Hanging, Mark, Model, Rows, Section, Text, UpTo, axes_in, concat, join
 from ..errors import ModelError, Problem, near
 from .part import Part
 from .settings import fixed
@@ -97,9 +97,10 @@ class Program(Part):
         if self.b.problems:
             raise ModelError(self.b.problems)
         first = [concat("dim ", join(", ", dims))] if dims else []
+        ops = [Rows("", tuple((line,) for line in sorted(self.b.op_lines)))] if self.b.op_lines else []
         heads = [Hanging(f"{f.name}(", f.inputs, concat(")", f.tail)) for f in functions]
         bodies = [Section(h, f.lines) for h, f in zip(heads, functions, strict=True)]
-        return Model(self.b.name, Document((*first, *(g.section for g in groups), *bodies)))
+        return Model(self.b.name, Document((*first, *ops, *(g.section for g in groups), *bodies)))
 
 
 def number(n: object) -> bool:

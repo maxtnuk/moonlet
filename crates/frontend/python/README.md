@@ -70,6 +70,8 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 
+`sort` and `top_k` are not standard in the IR. If a model calls one, `build` also writes [its `op` line](../logical/README.md#operations-of-your-own), and a device program must [compute it](../../../docs/extending.md#an-instruction).
+
 A new axis such as `t` is also a type parameter of the function: `def attention[tok, hidden, t](…)`. It gets no size in `build`.
 
 A value never changes, so there is no `x += y`. `x = x + y` makes a new value and calls it `x`.

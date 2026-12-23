@@ -35,6 +35,8 @@ class Builder:
         self.name = ""
         """The first function of the text."""
         self.taken: set[str] = set()
+        self.op_lines: set[str] = set()
+        """The `op` lines that the text needs, because not every program can call what the model does."""
         self.work = 0
         self.reader = Reader(self.report)
 

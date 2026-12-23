@@ -20,6 +20,8 @@ DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
 class Operations(Part):
     def apply(self, f: Frame, node: ast.Call, fn: FunctionType, called: str) -> Expr:
         name = ops.ALL[fn]
+        if line := _native.op_line(name):
+            self.b.op_lines.add(line)
         args = self.b.calls.match(f, node, called, self.signature(fn))
         return getattr(self, "op_" + name, self.op_plain)(f, node, args, name)
 
