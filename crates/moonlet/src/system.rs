@@ -11,7 +11,7 @@ pub use split::Split;
 use crate::error::{ParseError, ParseReason, TopologyError};
 use crate::ops::{self, Instructions, OpDef};
 use crate::ops::Kind;
-use crate::parse::{alone, head, list, op_def, placed, read, value_name, Fail};
+use crate::parse::{alone, head, list, op_def, placed, read, value_name, Fail, Signs};
 use crate::rule::Rule;
 use crate::sections::{Head, Section, SystemFile};
 use crate::topology::Topology;
@@ -415,7 +415,7 @@ impl<'a> Reader<'a> {
     /// The `op` lines and the blank line after them, if there are any.
     fn definitions(&mut self) -> Result<(), ParseError> {
         while let Some(def) = self.lines.get(self.at).and_then(|l| l.strip_prefix("op ")) {
-            let def = self.line(def, op_def(self.known.dtypes()))?;
+            let def = self.line(def, op_def(self.known.dtypes(), Signs::One))?;
             if let Err(e) = self.known.declare(&mut self.ops, def) {
                 self.at -= 1; // back to the line of the definition
                 return Err(ParseError { rule: Some(Rule::F2), ..self.refuse(0, e.into()) });
