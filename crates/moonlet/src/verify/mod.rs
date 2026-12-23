@@ -494,26 +494,33 @@ mod tests {
         assert_eq!(found, [(Rule::O3, None), (Rule::RT4, Some("correct the other violations of this program first"))]);
     }
 
-    /// Only partial sums are a mistake.
-    #[test_case("{tok:8/chip} f64 ^node" => (vec![], 1); "split")]
+    /// Only partial sums are a mistake. Pieces are as good as the whole value, and padded cells are noted.
+    #[test_case("{tok:8/chip} f64 ^node" => (vec![], 0); "split")]
     #[test_case("{tok:8} f64 ^" => (vec![], 0); "whole")]
     fn a_returned_value_that_is_no_partial_sum(ty: &str) -> (Vec<Rule>, usize) {
         let r = verified(&format!("  chip:ld1: load x ← ext → x : {ty}\n  return x\n"));
         (r.violations.iter().map(|f| f.rule).collect(), r.notes.iter().filter(|n| n.rule == Rule::RT2).count())
     }
 
+    #[test]
+    fn a_returned_value_with_padded_cells() {
+        let r = verified("  chip:ld1: load x ← ext → x : {tok:7} f64 ^\n  chip:pd1: pad x axis=tok 7→8 → y : {tok:7▹8} f64 ^  after(chip:ld1)\n  return y\n");
+        assert_eq!(r.violations, []);
+        assert_eq!(r.notes.iter().map(|n| n.detail.as_str()).collect::<Vec<_>>(), ["the returned value y has padded cells: {tok:7▹8} f64 ^ (SPEC 6.2)"]);
+    }
+
     /// Every value of `return` is looked at by itself.
-    #[test_case("x, s" => "RT2 x"; "two values, one of them split")]
-    #[test_case("s, x" => "RT2 x"; "in another order")]
+    #[test_case("x.pd, s" => "RT2 x.pd"; "two values, one of them padded")]
+    #[test_case("s, x.pd" => "RT2 x.pd"; "in another order")]
     #[test_case("s, z" => "RT3 some instruction must make the returned value z"; "the second is not there")]
-    #[test_case("s, x, s" => "RT3 s is returned twice, and its name says which result it is; name it once, RT2 x"; "one twice")]
+    #[test_case("s, x.pd, s" => "RT3 s is returned twice, and its name says which result it is; name it once, RT2 x.pd"; "one twice")]
     #[test_case("s, s.p" => "RT4 the returned value s.p is still a partial sum over chip where chip:e1 makes it: {} f64 ^node +chip"; "the second is a partial sum")]
     fn several_returned_values(all: &str) -> String {
-        let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:8/chip}} f64 ^node\n  chip:e1: sumsq x[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));
-        assert!(r.violations.iter().all(|f| f.line == 10), "the line of return");
+        let r = verified(&format!("  chip:ld1: load x ← ext → x : {{h:7}} f64 ^\n  chip:pd1: pad x axis=h 7→8 → x.pd : {{h:7▹8/chip}} f64 ^node  after(chip:ld1)\n  chip:e1: sumsq x.pd[h/chip] over=h → s.p : {{}} f64 ^node +chip  after(chip:pd1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1 2 3] → s : {{}} f64 ^  after(chip:e1)\n  return {all}\n"));
+        assert!(r.violations.iter().all(|f| f.line == 11), "the line of return");
         let wrong = r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail.split("; return").next().unwrap()));
-        let split = r.notes.iter().filter(|n| n.rule == Rule::RT2).map(|n| format!("RT2 {}", n.detail.split(' ').nth(3).unwrap()));
-        wrong.chain(split).collect::<Vec<_>>().join(", ")
+        let padded = r.notes.iter().filter(|n| n.rule == Rule::RT2).map(|n| format!("RT2 {}", n.detail.split(' ').nth(3).unwrap()));
+        wrong.chain(padded).collect::<Vec<_>>().join(", ")
     }
 
     #[test_case(1 => "N3 8"; "of every number")]

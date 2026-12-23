@@ -523,7 +523,7 @@ One limit: for **stages** (`group=chip[{…}]`), L5 only checks that the binary 
 | Rule | Content | Class |
 |---|---|---|
 | RT3 | Some instruction makes each value named by `return`, and none is named twice | T |
-| RT4 | None of these values is a partial sum. No device has the sum, so an `all_reduce` must come first. They can be split or padded (see 6.2) | T |
+| RT4 | None of these values is a partial sum. No device has the sum, so an `all_reduce` must come first. They can be split: then every device returns its own piece. Padded cells are noted (6.2) | T |
 | SP1 | The level of a `split` line exists in the topology, each level has at most one line, names of digits do not repeat, and the product of the counts is the count of the level (provisional, 1.3) | L |
 
 Topology lines that do not fit together (a missing level or element) are a read error, not a rule violation.
@@ -701,7 +701,7 @@ The T rules of 3.1 – 3.4 do not need the counts, because states change only by
 Except for 4, 5, 6 and 8, which have been decided and keep their numbers, these points are **undecided**: there is no rule, or there are several readings, or the rule has not been confirmed. Where the text says what the verifier does today, that is a description, not a decision. The samples of N5, RT1, RT2 and LD3 are in `undecided.rs` (section 7).
 
 1. **When must `^d` be written?** Either for every replicated digit, or only a single `^` when all digits are replicated. Both kinds of text exist. The verifier notes the difference (N5).
-2. **Final values.** May a returned value be split or padded (RT2)? That it is not a partial sum is decided (RT4). May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
+2. **Final values.** Decided: a returned value can be split, and is not a partial sum (RT4). May it be padded (RT2)? May there be instructions whose result nobody reads (RT1)? The verifier only notes both.
 3. **Reading a piece of a value that was loaded whole.** This is right if the placement does not split the input (as in `x-hidden-chip`), and wrong if the placement splits a weight and every device still loads all of it. The two texts look the same; telling them apart needs the placement. The verifier notes it (LD3), unless only a loop cuts the value: then a device reads all of it, one piece after the other.
 4. **Decided: multiplying or adding partial sums.** Allowed where it is arithmetically right, and the definition of the instruction says so with `linear` (1.5): a `+` value times a `^` value, and the sum of two values with the same `+`. All else is a violation of O3, such as adding a whole value to a partial sum.
 5. **Decided: what is in padded cells.** Always 0, also in cells that `trim` or a table lookup throws away (3.3, PD3). So the number is not written, and a text with one cannot be read.
