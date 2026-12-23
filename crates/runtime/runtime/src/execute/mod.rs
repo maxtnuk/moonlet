@@ -15,7 +15,6 @@ mod watch;
 
 pub use line::moved;
 pub use ready::Ready;
-pub(crate) use rounds::Round;
 pub use steps::{Carry, Steps};
-pub use uses::{last_uses, last_uses_inside};
+pub use uses::last_uses_inside;
 pub use watch::Watch;

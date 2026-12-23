@@ -7,6 +7,7 @@ mod groups;
 mod lines;
 mod plan;
 mod text;
+mod uses;
 
 pub use plan::{PlanLine, RunPlan};
 

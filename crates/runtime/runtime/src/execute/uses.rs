@@ -1,25 +1,12 @@
-//! When values are used for the last time.
+//! When the values of a loop are used for the last time.
 
 use moonlet::ops::Kind;
 use moonlet::{Instr, ValueName};
-use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
 
-/// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
-/// a line after the end for the returned values.
-pub fn last_uses(p: &DeviceProgram) -> HashMap<&ValueName, usize> {
-    let mut last = HashMap::new();
-    for (k, s) in p.steps.iter().enumerate() {
-        // the output of a line of another program is not on this device, and its name can mean something else here
-        let own = s.placed.instr.outs().map(|o| &o.name).filter(|_| s.section == p.section);
-        last.extend(s.reads().into_iter().chain(own).map(|v| (v, k)));
-    }
-    last.extend(p.returns.iter().map(|v| (v, p.steps.len())));
-    last
-}
-
-/// The same for the values that belong to one round of the loop `i`, which are those that its lines make and those that it carries: the number of the last
-/// line inside of it that uses each. That is the number of lines for a yielded value.
+/// Like [`DeviceProgram::last_uses`](moonlet_split::DeviceProgram::last_uses), for the values that belong to one round of the loop `i`: those that
+/// its lines make and those that it carries. For each, the number of the last line inside of it that uses it, and the number of lines for a yielded
+/// value.
 pub fn last_uses_inside(i: &Instr) -> HashMap<&ValueName, usize> {
     let (Kind::Loop { carry, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return HashMap::new() };
     let mut own: HashMap<_, _> = carry.iter().map(|c| (&c.name, 0)).collect();
@@ -31,19 +18,4 @@ pub fn last_uses_inside(i: &Instr) -> HashMap<&ValueName, usize> {
         }
     }
     own
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values_are_dropped_after_their_last_use() {
-        let files = moonlet_split::split(include_str!("../../../../../examples/matmul-2-chips.system.moonlet")).unwrap();
-        let p = DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-        let mut last: Vec<_> = last_uses(&p).into_iter().map(|(v, k)| (v.to_string(), k)).collect();
-        last.sort();
-        let want = [("W", 2), ("x", 2), ("y", 4), ("y.p", 3)];
-        assert_eq!(last, want.map(|(v, k)| (v.to_string(), k)));
-    }
 }

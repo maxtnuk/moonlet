@@ -4,7 +4,7 @@ use super::Emit;
 use crate::Error;
 use moonlet::ops::Kind;
 use moonlet::{Type, ValueName};
-use moonlet_runtime::{input_name, whole_shape};
+use moonlet_runtime::whole_shape;
 use moonlet_split::PROGRAM;
 use std::collections::HashMap;
 
@@ -63,7 +63,7 @@ impl Emit<'_> {
         let mut loads = vec![];
         for s in &p.steps {
             if let Kind::Load { source, .. } = s.placed.instr.op.kind() {
-                loads.push(format!("({:?}, &{:?})", input_name(p, source), most(&s.placed.instr.out.ty)?));
+                loads.push(format!("({:?}, &{:?})", p.input_name(source), most(&s.placed.instr.out.ty)?));
             }
         }
         let has = |what: &str| code.contains(what);

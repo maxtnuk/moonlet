@@ -6,7 +6,7 @@ use super::ids::{Ids, Origins};
 use moonlet::Type;
 use moonlet::dtype::Precision;
 use moonlet_device::{write_folder, Parts};
-use moonlet_runtime::{loads, npy, whole_shape, Tensor};
+use moonlet_runtime::{npy, whole_shape, Tensor};
 use moonlet_split::{split, Files};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -34,7 +34,7 @@ impl Given {
     pub fn read(name: &str, files: &Files, dir: &Path) -> Result<Given, Error> {
         let parts = Parts::read(name, files)?;
         let mut inputs: BTreeMap<String, Type> = BTreeMap::new();
-        for (_, input, ty) in parts.devices.iter().flat_map(|d| loads(&d.program)) {
+        for (_, input, ty) in parts.devices.iter().flat_map(|d| d.program.loads()) {
             let first = inputs.entry(input.clone()).or_insert_with(|| ty.clone());
             if whole(first)? != whole(ty)? {
                 return Err(Error::TwoTypes { name: name.to_string(), one: whole(first)?, other: whole(ty)?, input });

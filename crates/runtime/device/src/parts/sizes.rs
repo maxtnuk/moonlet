@@ -3,7 +3,7 @@
 use crate::{Error, Parts, Planned};
 use moonlet::sizes::{Given, Renamed};
 use moonlet::{Name, Sizes, Type, Value};
-use moonlet_runtime::{loads, npy, Inputs};
+use moonlet_runtime::{npy, Inputs};
 use moonlet_split::Fingerprint;
 use std::path::Path;
 
@@ -21,7 +21,7 @@ impl Parts {
             return Ok(Sizes::default());
         }
         let mut given: Vec<Given> = vec![];
-        for (_, name, ty) in self.devices.iter().flat_map(|d| loads(&d.program)) {
+        for (_, name, ty) in self.devices.iter().flat_map(|d| d.program.loads()) {
             if ty.axes.iter().any(|a| a.size.bound().is_some()) && given.iter().all(|g| g.name != name) {
                 given.push(Given { shape: shape(&name)?, name, ty });
             }

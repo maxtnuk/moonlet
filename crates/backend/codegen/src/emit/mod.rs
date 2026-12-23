@@ -23,7 +23,7 @@ use crate::source::{Emitters, Writer};
 use crate::Error;
 use moonlet::ops::Kind;
 use moonlet::{dtype, Type, Value, ValueName};
-use moonlet_runtime::{block, input_name, last_uses, whole_shape, Compute};
+use moonlet_runtime::{block, whole_shape, Compute};
 use moonlet_split::{DeviceProgram, Step, Values};
 use names::{names, Functions};
 use std::collections::{HashMap, HashSet};
@@ -88,7 +88,7 @@ impl<'a> Emit<'a> {
         // the output of a line of another program is not on this device
         let own = program.steps.iter().filter(|s| s.section == program.section);
         let names = names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name));
-        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: last_uses(program), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
+        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, last: program.last_uses(), set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
     /// Writes something, but not into the function that is written now.
@@ -219,7 +219,7 @@ impl<'a> Emit<'a> {
                 }
                 self.choose(1, "block", &cases.try_map(|b| self.formulas.block(&b))?);
                 let whole = self.formulas.list(&Num::all(&self.versions(|_, s| Ok(whole_shape(&s.placed.instr.out.ty)?))?))?;
-                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", input_name(self.program, source), out.ty.elem));
+                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", self.program.input_name(source), out.ty.elem));
             }
             Kind::Compute => match self.emitters.computed(op)? {
                 Writer::Own(o) => o.write(self, s)?,

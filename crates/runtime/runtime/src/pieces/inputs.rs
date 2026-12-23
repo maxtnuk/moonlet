@@ -1,10 +1,9 @@
 //! Where a device gets its inputs from.
 
 use super::{block, whole_shape, Block};
-use crate::execute::Round;
 use crate::{npy, Error, Format, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{Instr, Sizes, Type, ValueName};
+use moonlet::{Sizes, Type};
 use moonlet_split::DeviceProgram;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +47,7 @@ impl Inputs<'_> {
 /// A block of an input that a device reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Needed {
-    /// The name, as [`loads`] gives it.
+    /// The name, as [`DeviceProgram::loads`] gives it.
     pub input: String,
     /// The type of the whole input.
     pub ty: Type,
@@ -60,7 +59,7 @@ impl Needed {
     /// upper bound.
     pub fn of(program: &DeviceProgram, device: usize, sizes: &Sizes) -> Result<Vec<Needed>, Error> {
         let mut all: Vec<Needed> = vec![];
-        for (step, input, ty) in loads(program) {
+        for (step, input, ty) in program.loads() {
             let ty = sizes.ty(ty)?;
             let once = matches!(program.steps[step].placed.instr.op.kind(), Kind::Load { .. });
             let block = if once { block(&program.machine, &ty, program.local(device)?)? } else { whole_shape(&ty)?.into_iter().map(|n| 0..n).collect() };
@@ -71,43 +70,6 @@ impl Needed {
         }
         Ok(all)
     }
-}
-
-/// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type. A `load` in a
-/// loop has the place of the loop, and is there once for every input that its rounds read.
-pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
-    fn add<'a>(i: &'a Instr, rounds: &[Round<'a>], found: &mut Vec<(ValueName, &'a Type)>) {
-        match i.op.kind() {
-            Kind::Load { source: v, .. } => {
-                let v = Round::source(v, rounds);
-                if !found.iter().any(|f| f.0 == v) {
-                    found.push((v, &i.out.ty));
-                }
-            }
-            Kind::Loop { rounds: r, .. } => {
-                for number in r.first..r.first + r.count {
-                    let rounds = [rounds, &[Round { line: &i.id, name: &r.name, number }]].concat();
-                    i.bodies.iter().flat_map(|b| &b.lines).for_each(|p| add(&p.instr, &rounds, found));
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut all = vec![];
-    for (k, s) in program.steps.iter().enumerate() {
-        let mut found = vec![];
-        if s.placed.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Load { .. })) {
-            add(&s.placed.instr, &[], &mut found);
-        }
-        all.extend(found.into_iter().map(|(v, ty)| (k, input_name(program, &v), ty)));
-    }
-    all
-}
-
-/// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
-/// named program are in a folder of their own.
-pub fn input_name(program: &DeviceProgram, source: &ValueName) -> String {
-    program.section.as_ref().map_or(source.to_string(), |name| format!("{name}/{source}"))
 }
 
 #[cfg(test)]

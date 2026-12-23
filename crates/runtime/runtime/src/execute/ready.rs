@@ -3,10 +3,10 @@
 use super::line::{moved, Line};
 use super::rounds::{joined, Around, Round};
 use super::steps::carried as stays_here;
-use super::uses::{last_uses, last_uses_inside};
+use super::uses::last_uses_inside;
 use super::Watch;
 use crate::store::{Held, Memories};
-use crate::{block, input_name, loads, whole_shape, Block, Call, Compute, Device, Error, Format, Inputs, Meeting, PlaceError, Reason, Share, Tensor, Transport};
+use crate::{block, whole_shape, Block, Call, Compute, Device, Error, Format, Inputs, Meeting, PlaceError, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Instr, Type, Value, ValueName};
 use moonlet_split::{carried, DeviceProgram, Values};
@@ -23,7 +23,7 @@ pub struct Ready<'a> {
 
 impl<'a> Ready<'a> {
     /// Checks a program before anything starts: that every instruction is supported (see [`Unsupported::of`](crate::Unsupported::of)), and that `inputs` has a
-    /// file of the right shape for every `load` (see [`input_name`]). The error lists everything that is wrong.
+    /// file of the right shape for every `load` (see [`DeviceProgram::input_name`]). The error lists everything that is wrong.
     pub fn new(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path) -> Result<Ready<'a>, Error> {
         Ready::unchecked(program, device, backend, Inputs::Folder(inputs)).checked(&[])
     }
@@ -40,7 +40,7 @@ impl<'a> Ready<'a> {
             return Err(Error::Unsupported { backend: self.backend.name().to_string(), lines: refused });
         }
         let program = self.program;
-        let loads: Vec<_> = loads(program).into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name)).map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
+        let loads: Vec<_> = program.loads().into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name)).map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
         if let Inputs::Folder(folder) = self.inputs {
             Inputs::check(folder, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
         }
@@ -71,7 +71,7 @@ impl<'a> Ready<'a> {
         transport: &mut dyn Transport,
         watch: &mut W,
     ) -> Result<Vec<Tensor>, Error> {
-        let mut last = last_uses(self.program);
+        let mut last = self.program.last_uses();
         // the next run needs an input that stays
         last.extend(carry.iter().filter(|(v, from)| v == from).map(|(v, _)| (*v, self.program.steps.len())));
         let mut held = memory.held(there)?;
@@ -121,7 +121,7 @@ impl<'a> Ready<'a> {
             Kind::Load { source, .. } => {
                 let block = block(machine, &out.ty, self.program.local(self.device)?)?;
                 let source = Round::source(source, around.rounds);
-                Ok(self.inputs.read(&input_name(self.program, &source), &whole_shape(&out.ty)?, &block, &call.format)?)
+                Ok(self.inputs.read(&self.program.input_name(&source), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
             Kind::Compute => {
                 let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;

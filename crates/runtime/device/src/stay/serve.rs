@@ -5,7 +5,7 @@ use crate::one::{stop_on_eof, Ended, STOP_ON_EOF};
 use crate::{read_folder, Error, OptionsError, Parts};
 use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
-use moonlet_runtime::{loads, Device, Format, Inputs, Needed, Steps, Tensor, Transport};
+use moonlet_runtime::{Device, Format, Inputs, Needed, Steps, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Host, Key, Message, Run, Talk, Tcp, TcpError};
 use std::collections::BTreeMap;
@@ -113,7 +113,7 @@ impl Served<'_> {
 
     fn read(&mut self, input: &str, talk: &mut Talk) -> Result<(), Error> {
         let Some(x) = self.steps.read(input).map_err(Error::Program)? else { return Ok(talk.tell(&say(NONE, String::new()))?) };
-        let ty = loads(self.program).into_iter().find(|(_, name, _)| name == input).ok_or(Error::NothingReturned)?.2;
+        let ty = self.program.loads().into_iter().find(|(_, name, _)| name == input).ok_or(Error::NothingReturned)?.2;
         Ok(talk.tell(&encoded(input, ty, &x, self.backend)?)?)
     }
 }
