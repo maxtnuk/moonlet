@@ -18,8 +18,9 @@ pub fn out(text: Arguments) {
     checked(std::io::stdout().write_fmt(text), "stdout");
 }
 
+/// Written at once: standard error has no buffer, so the parts of a text would mix with those of other devices.
 pub fn err(text: Arguments) {
-    checked(std::io::stderr().write_fmt(text), "stderr");
+    checked(std::io::stderr().write_all(text.to_string().as_bytes()), "stderr");
 }
 
 #[doc(hidden)]
