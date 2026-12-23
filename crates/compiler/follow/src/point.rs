@@ -151,6 +151,19 @@ pub(crate) fn is_read(program: &Program, reader: Reader, there: &[Id], x: Id, l:
     there.iter().filter_map(|id| program.points[*id]).any(|own| near(&read(op, own), &at))
 }
 
+/// Whether two values of the system look like the same numbers in two formulas, such as a bound of -0.5, and the same one twice. None if that is
+/// not known because of a sum or a root.
+pub(crate) fn look_equal(program: &Program, a: Id, b: Id) -> Option<bool> {
+    let all = program.whole.all();
+    if all[a].elem != all[b].elem {
+        return Some(false);
+    }
+    match (program.points[a], program.points[b]) {
+        (Some(x), Some(y)) => Some(near(&x, &y)),
+        _ => (!program.blind[a] && !program.blind[b]).then_some(false),
+    }
+}
+
 /// A dimension of a tensor.
 #[derive(Debug, Clone, Default)]
 struct Along {
@@ -316,6 +329,9 @@ impl Computer<'_> {
             }
             // which cells it hides is not compared here
             "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) => ("mul", get("self")?, Operand::number(1.0)),
+            "square" => ("mul", get("self")?, get("self")?),
+            "pow" if *arg("exponent") == Arg::Number(2.0) => ("mul", get("self")?, get("self")?),
+            "pow" if *arg("exponent") == Arg::Number(0.5) => ("sqrt", get("self")?, Operand::number(1.0)),
             "exp" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
             "_to_copy" if out.dtype.contains("float") => ("convert", get("self")?, Operand::number(1.0)),
             "expand" | "transpose" | "t" | "permute" | "view" | "_unsafe_view" | "reshape" | "clone" | "unsqueeze" | "squeeze" | "contiguous" | "detach" | "alias" if same("self") => {
@@ -476,10 +492,10 @@ program
     }
 
     /// Each is the same formula written in another way, which is no mistake.
-    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "mul(self=%1, other=0.5) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a factor in a maximum")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "mul(self=%1, other=0.5) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "matches"; "a factor in a maximum")]
     #[test_case("maximum x[t], w[t] → a : {t:6} f32\nadd a[t], u[t] → y : {t:6} f32", &["add(self=%0, other=%2, alpha=1) -> %3:float32[6]&3", "add(self=%1, other=%2, alpha=1) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a sum in a maximum")]
     #[test_case("maximum x[t], w[t] → a : {t:6} f32\nminimum a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%2) -> %3:float32[6]&3", "minimum(self=%1, other=%2) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a minimum in a maximum")]
-    #[test_case("scale x[t] by=2 → a : {t:6} f32\nclamp_min a[t] by=1 → y : {t:6} f32", &["clamp_min(self=%0, min=0.5) -> %3:float32[6]&3", "mul(self=%3, other=2) -> %9:float32[6]&9"] => "unclear"; "a bound before the factor")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32\nclamp_min a[t] by=1 → y : {t:6} f32", &["clamp_min(self=%0, min=0.5) -> %3:float32[6]&3", "mul(self=%3, other=2) -> %9:float32[6]&9"] => "matches"; "a bound before the factor")]
     #[test_case("clamp_min x[t] by=0 → a : {t:6} f32\nclamp_max a[t] by=1 → y : {t:6} f32", &["clamp_max(self=%0, max=1) -> %3:float32[6]&3", "clamp_min(self=%3, min=0) -> %9:float32[6]&9"] => "unclear"; "two bounds in another order")]
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → y : {t:6} f32", &["sqrt(self=%0) -> %3:float32[6]&3", "sqrt(self=%1) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a root of each factor")]
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → b : {t:6} f32\nadd b[t], u[t] → y : {t:6} f32", &["mul(self=%0, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %4:float32[6]&4", "div(self=%4, other=%2) -> %5:float32[6]&5", "sqrt(self=%5) -> %6:float32[6]&6", "add(self=%6, other=%2, alpha=1) -> %9:float32[6]&9"] => "unclear"; "another way to the operand of a root")]

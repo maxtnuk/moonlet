@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (254, 89));
+    assert_eq!((RUNS.len(), matching(true).count()), (261, 94));
 }
 
 /// The system is the one of the run, or the one given.
@@ -133,6 +133,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("extremes/only one bound", "sqrt of b, which the system does not compute (torch_runs.py:"; "a bound left out")]
 #[test_case("extremes/no root", "add of c and e, which the system does not compute (torch_runs.py:"; "a root left out")]
 #[test_case("extremes/bounds that are tensors", "unclear: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
+#[test_case("extremes/relu with wrong numbers", "b · -1.0 + 0.5, which the system does not compute (torch_runs.py:"; "a wrong number before a relu")]
 #[test_case("largest/a piece each", "amax of x, over cells that are not all of an axis"; "the largest of each piece")]
 #[test_case("largest/the smallest", "amin, which is not understood here"; "the smallest")]
 #[test_case("largest/over tok", "amax of s_causal, but the system does this along other axes"; "the largest along another axis")]
@@ -141,6 +142,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("chosen/one by one", "amax of s, which the system does not compute"; "the largest one, and then the largest of the others")]
 #[test_case("chosen/the smallest", "topk, which is not understood here"; "the smallest ones")]
 #[test_case("chosen/swapped", "the result is i.s, and v in the system"; "the numbers in the place of the cells")]
+#[test_case("sums/mean of each piece", "scale by=0.3333333333333333 of d.p, which the system does not compute (torch_runs.py:"; "a mean of a piece of the cells")]
 #[test_case("sums/each alone", "all_reduce of c.p, which the system does not do"; "each sum reduced by itself")]
 #[test_case("sums/no reduce", "the result is f.p, before the ranks added up their parts"; "sums that nobody added up")]
 #[test_case("sums/reduced twice", "all_reduce of d.p, which the system does not do"; "one of two sums reduced twice")]

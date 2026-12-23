@@ -1121,10 +1121,22 @@ def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     a, sa = piece(x, 0, k, 2)
     log.input("x", a, sa)
     log.input("w", w, [0])
-    y = torch.minimum(a, w) if how == "the smaller one" else torch.maximum(w, a)
+    match how:
+        case "the smaller one":
+            y = torch.minimum(a, w)
+        case "of minus the cells":
+            y = -torch.minimum(-a, -w)
+        case _:
+            y = torch.maximum(w, a)
     match how:
         case "relu":
             y = F.relu(y).clamp_max(1)
+        case "relu with numbers":
+            y = 1 - F.relu(1 - F.relu(y))
+        case "relu with wrong numbers":
+            y = 1 - F.relu(0.5 - F.relu(y))
+        case "of minus the cells":
+            y = (y * 2).clamp(0, 2) / 2
         case "upper bound first":
             y = y.clamp_max(1).clamp_min(0)
         case "another bound":
@@ -1136,7 +1148,7 @@ def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         case _:
             y = y.clamp(0, 1)
     if how != "no root":
-        y = y.sqrt()
+        y = y**0.5 if how == "a power" else y.sqrt()
     y = gather(y + torch.minimum(a, w), 0)
     log.result(y)
     return y, right
@@ -1145,6 +1157,10 @@ def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
 for how in [
     "right",
     "relu",
+    "relu with numbers",
+    "relu with wrong numbers",
+    "of minus the cells",
+    "a power",
     "upper bound first",
     "the smaller one",
     "another bound",
@@ -1172,7 +1188,17 @@ def sums(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
         y = y.squeeze(1)
     if how == "other axis":
         y = gather(y, 0)[:4]
-    s = a.sum() if how == "all dimensions" else a.sum(-1)
+    match how:
+        case "all dimensions":
+            s = a.sum()
+        case "einsum":
+            s = torch.einsum("th->t", a)
+        case "mean":
+            s = a.mean(-1, keepdim=True).squeeze(1) * a.shape[1]
+        case "mean of each piece":
+            s = a.mean(-1)
+        case _:
+            s = a.sum(-1)
     y = y * half
     match how:
         case "each alone":
@@ -1192,7 +1218,18 @@ def sums(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
     return y, right
 
 
-for how in ["right", "kept", "each alone", "no reduce", "reduced twice", "other axis", "all dimensions"]:
+for how in [
+    "right",
+    "kept",
+    "einsum",
+    "mean",
+    "mean of each piece",
+    "each alone",
+    "no reduce",
+    "reduced twice",
+    "other axis",
+    "all dimensions",
+]:
     case(f"sums/{how}", "sums", sums, how=how)
 
 

@@ -15,6 +15,7 @@ use crate::point::Other;
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use crate::rotate;
 use crate::rows;
+use crate::through::through;
 use moonlet::Decimal;
 use moonlet_same::Expr;
 
@@ -155,7 +156,7 @@ impl Computer<'_> {
             return vec![Made::Step(step)];
         }
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(all) = self.factors(out)
+            && let Some(all) = self.factors(out).or_else(|| through(self, out))
         {
             return vec![match self.numbered(all.clone(), out) {
                 Ok(found) => Made::Value(Ok(self.program.alike(found))),
@@ -257,6 +258,9 @@ impl Computer<'_> {
             "amax" => vec![self.largest(outs[0])],
             // the second result says where they are
             "max" if outs.len() == 2 => vec![self.largest(outs[0]), Err(self.unknown(", of which this is not the first result"))],
+            "square" => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
+            "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
+            "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
             "silu" | "sqrt" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
@@ -418,7 +422,7 @@ impl Computer<'_> {
         Some(self.chains(&self.known(t).ok()?))
     }
 
-    fn chains(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
+    pub(crate) fn chains(&self, all: &[Piece]) -> Vec<(Piece, Linear)> {
         let mut out: Vec<(Piece, Linear)> = vec![];
         for p in all {
             let (from, l) = self.program.chains.from(p.of);
@@ -479,8 +483,12 @@ impl Computer<'_> {
         }
         let last = |t: &Tensor| ('a'..='z').take(out.shape.len()).skip(out.shape.len().saturating_sub(t.shape.len())).collect::<String>();
         let plain = |a: &str, n: Arg| *self.call.arg(a) == n;
-        let op = self.op().trim_end_matches('_');
+        let op = match self.op().trim_end_matches('_') {
+            "pow" if plain("exponent", Arg::Number(2.0)) => "square",
+            op => op,
+        };
         let ((a, b), letters) = match op {
+            "square" => (("self", "self"), None),
             "mul" => (("self", "other"), None),
             "div" if plain("rounding_mode", Arg::None) => (("self", "other"), None),
             "add" | "sub" if plain("alpha", Arg::Number(1.0)) => (("self", "other"), None),
@@ -518,7 +526,7 @@ impl Computer<'_> {
                         let (plus, minus) = if op == "add" { (*r, minus) } else { (minus, *r) };
                         [("add", a, b, *l, same(plus)), ("sub", a, b, *l, same(minus)), ("sub", b, a, plus, same(minus))].into_iter().filter(|w| w.4).map(|w| (w.0, w.1, w.2, w.3)).collect()
                     }
-                    "mul" => vec![("mul", a, b, l.times(*r))],
+                    "mul" | "square" => vec![("mul", a, b, l.times(*r))],
                     _ => vec![("matmul", a, b, l.times(*r))],
                 };
                 for (name, x, y, left) in ways {
@@ -680,15 +688,8 @@ impl Computer<'_> {
     /// Along one dimension. Of a rank that has only a piece of the axis, the result is a part of the sum.
     fn sum(&self, out: &Tensor) -> Known {
         let (dim, keep) = self.removed(out)?;
-        let (all, mut found) = (self.read("self")?, vec![]);
-        for p in &all {
-            let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
-            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
-                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
-                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
-                found.extend(new.filter(|p| !found.contains(p)));
-            }
-        }
+        let all = self.read("self")?;
+        let found = self.summed(&all, dim, keep, out);
         if found.is_empty() { Err(self.not_there("sum", &[&all[0]], out, 0)) } else { Ok(found) }
     }
 
@@ -713,7 +714,7 @@ impl Computer<'_> {
     }
 
     /// The only dimension that `sum` or `amax` goes over, and whether the result keeps it with one cell.
-    fn removed(&self, out: &Tensor) -> Result<(usize, bool), Lost> {
+    pub(crate) fn removed(&self, out: &Tensor) -> Result<(usize, bool), Lost> {
         let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
         if x.dtype != out.dtype {
             return Err(self.unknown(" in another element type"));
@@ -728,8 +729,22 @@ impl Computer<'_> {
         Ok((dim, *self.call.arg("keepdim") == Arg::Bool(true)))
     }
 
-    /// PyTorch does both bounds at once, first the lower one. The other order is the same unless they are the wrong way round.
-    fn clamp(&self, out: &Tensor) -> Known {
+    /// The sums of the system over the cells of one dimension.
+    pub(crate) fn summed(&self, all: &[Piece], dim: usize, keep: bool, out: &Tensor) -> Vec<Piece> {
+        let mut found = vec![];
+        for p in all {
+            let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
+            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
+                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
+                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
+                found.extend(new.filter(|p| !found.contains(p)));
+            }
+        }
+        found
+    }
+
+    /// The bounds of a `clamp`, the lower one first.
+    pub(crate) fn bounds(&self) -> Result<Vec<(&'static str, f64)>, Lost> {
         let mut bounds = vec![];
         for (arg, name) in [("min", "clamp_min"), ("max", "clamp_max")] {
             match self.call.arg(arg) {
@@ -738,6 +753,12 @@ impl Computer<'_> {
                 _ => return Err(self.unknown(" with a tensor")),
             }
         }
+        Ok(bounds)
+    }
+
+    /// PyTorch does both bounds at once, first the lower one. The other order is the same unless they are the wrong way round.
+    fn clamp(&self, out: &Tensor) -> Known {
+        let bounds = self.bounds()?;
         let x = self.read("self")?;
         let first = self.clamped(&x, &bounds, out);
         match bounds[..] {
