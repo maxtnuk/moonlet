@@ -3,9 +3,12 @@
 //! `libcuda.so.1` comes with the driver of the GPU and is opened when the program runs, so it builds without the CUDA toolkit and also
 //! where there is no GPU. The signatures are those of `cuda.h`.
 
+mod api;
+
+use api::{Copy2d, Functions, Handle, Pointer, Status, DEVICE, MAJOR, MAX_PITCH, MAX_SHARED, OUT_OF_MEMORY, PLAIN_SHARED, SET_SHARED};
 use libloading::Library;
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_uchar, c_uint, c_void, CStr, CString};
+use std::ffi::{c_int, c_void, CStr, CString};
 use thiserror::Error;
 
 /// Why the GPU cannot be used, or did not do what it was asked to.
@@ -23,81 +26,6 @@ pub enum DriverError {
     Name(String),
     #[error("{} bytes at {at} are not inside of a buffer of {size}", .len)]
     Outside { at: usize, len: usize, size: usize },
-}
-
-type Status = c_int;
-type Pointer = u64;
-type Handle = *mut c_void;
-
-const OUT_OF_MEMORY: Status = 2; // CUDA_ERROR_OUT_OF_MEMORY
-const DEVICE: c_int = 2; // CU_MEMORYTYPE_DEVICE
-const MAX_PITCH: c_int = 11; // CU_DEVICE_ATTRIBUTE_MAX_PITCH
-const MAX_SHARED: c_int = 97; // CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK_OPTIN
-const MAJOR: c_int = 75; // CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR
-const SET_SHARED: c_int = 8; // CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES
-/// More dynamic shared memory than this has to be asked for.
-const PLAIN_SHARED: u32 = 48 << 10;
-
-/// `CUDA_MEMCPY2D`.
-#[repr(C)]
-struct Copy2d {
-    src_x: usize,
-    src_y: usize,
-    src_type: c_int,
-    src_host: *const c_void,
-    src: Pointer,
-    src_array: Handle,
-    src_pitch: usize,
-    dst_x: usize,
-    dst_y: usize,
-    dst_type: c_int,
-    dst_host: *mut c_void,
-    dst: Pointer,
-    dst_array: Handle,
-    dst_pitch: usize,
-    width: usize,
-    height: usize,
-}
-
-macro_rules! functions {
-    ($($name:ident = $symbol:literal ($($arg:ty),*);)*) => {
-        #[allow(non_snake_case)]
-        struct Functions { $($name: unsafe extern "C" fn($($arg),*) -> Status,)* }
-
-        impl Functions {
-            fn new(library: &Library) -> Result<Functions, libloading::Error> {
-                // SAFETY: the types are those of `cuda.h`, and `Gpu` keeps the library open as long as the functions
-                unsafe { Ok(Functions { $($name: *library.get(concat!($symbol, "\0").as_bytes())?,)* }) }
-            }
-        }
-    };
-}
-
-functions! {
-    init = "cuInit"(c_uint);
-    device = "cuDeviceGet"(*mut c_int, c_int);
-    attribute = "cuDeviceGetAttribute"(*mut c_int, c_int, c_int);
-    retain = "cuDevicePrimaryCtxRetain"(*mut Handle, c_int);
-    release = "cuDevicePrimaryCtxRelease_v2"(c_int);
-    set_current = "cuCtxSetCurrent"(Handle);
-    stream = "cuStreamCreate"(*mut Handle, c_uint);
-    destroy = "cuStreamDestroy_v2"(Handle);
-    synchronize = "cuStreamSynchronize"(Handle);
-    alloc = "cuMemAlloc_v2"(*mut Pointer, usize);
-    free = "cuMemFree_v2"(Pointer);
-    to_device = "cuMemcpyHtoDAsync_v2"(Pointer, *const c_void, usize, Handle);
-    to_host = "cuMemcpyDtoHAsync_v2"(*mut c_void, Pointer, usize, Handle);
-    copy = "cuMemcpyDtoDAsync_v2"(Pointer, Pointer, usize, Handle);
-    fill = "cuMemsetD8Async"(Pointer, c_uchar, usize, Handle);
-    fill_2d = "cuMemsetD2D8Async"(Pointer, usize, c_uchar, usize, usize, Handle);
-    copy_2d = "cuMemcpy2DAsync_v2"(*const Copy2d, Handle);
-    load = "cuModuleLoadData"(*mut Handle, *const c_void);
-    unload = "cuModuleUnload"(Handle);
-    function = "cuModuleGetFunction"(*mut Handle, Handle, *const c_char);
-    param = "cuFuncGetParamInfo"(Handle, usize, *mut usize, *mut usize);
-    set_attribute = "cuFuncSetAttribute"(Handle, c_int, c_int);
-    launch = "cuLaunchKernel"(Handle, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, Handle, *mut *mut c_void, *mut *mut c_void);
-    error_text = "cuGetErrorString"(Status, *mut *const c_char);
 }
 
 /// The first GPU, with one stream: what is asked of it happens in that order, but later.

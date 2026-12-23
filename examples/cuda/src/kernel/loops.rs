@@ -7,20 +7,11 @@
 //!
 //! Nothing here knows an instruction by its name.
 
+use super::At;
 use moonlet::Name;
 use moonlet_runtime::{Buffer, View};
 use std::collections::BTreeMap;
 use thiserror::Error;
-
-/// The name of a loop: a small letter.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct At(pub char);
-
-impl std::fmt::Debug for At {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
 
 /// Which axes a loop goes over.
 #[derive(Debug, Clone, PartialEq, Eq)]
