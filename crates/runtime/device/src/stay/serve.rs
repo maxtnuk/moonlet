@@ -5,7 +5,7 @@ use crate::one::{stop_on_eof, Ended, STOP_ON_EOF};
 use crate::{read_folder, Error, OptionsError, Parts};
 use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
-use moonlet_runtime::{Device, Format, Inputs, Needed, Steps, Tensor, Transport};
+use moonlet_runtime::{Device, Format, Inputs, Needed, Steps, Tensor, Transport, Unsupported};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Host, Key, Message, Run, Talk, Tcp, TcpError};
 use std::collections::BTreeMap;
@@ -58,6 +58,13 @@ fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &d
         let at = asked(talk, JOIN)?.parse().map_err(|_| TcpError::FromCaller { what: "no address" })?;
         Tcp::join(at, run, device, limit)?
     };
+    // not before the devices have met: the others would wait for this one
+    let lines = Unsupported::at_any_size(&mine.program, device, backend);
+    if !lines.is_empty() {
+        let why = moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines };
+        net.stop(&why.to_string());
+        return Err(why.into());
+    }
     talk.tell(&say(READY, String::new()))?;
     let names = carry.iter().map(|c| c.input.clone()).chain(stay).collect();
     let mut served = Served { parts: &parts, program: &mine.program, device, backend, steps, kept: names, first: true };

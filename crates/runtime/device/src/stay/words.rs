@@ -15,7 +15,8 @@
 //!                                             a value, or none
 //! ```
 //!
-//! If the device cannot go on, it says why in the place of any answer. When the caller closes the connection, the device ends.
+//! Before `ready`, a device refuses what it cannot do at any size. If it cannot go on, it says why in the place of any answer.
+//! When the caller closes the connection, the device ends.
 
 use moonlet_runtime::Carry;
 use moonlet_tcp::{Message, TcpError};

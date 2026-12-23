@@ -20,7 +20,7 @@ pub enum Start {
     /// arguments `before`, and after them those of the device. It has to call [`interpret_args`](crate::interpret_args) with the same backend.
     Through { file: PathBuf, before: Vec<String> },
     /// Another program that calls one of these, or takes the same arguments. Only that program knows what its backend can do, so
-    /// nothing is checked for it before it starts.
+    /// nothing is checked for it before it starts. [`Parts::start`](crate::Parts::start) still fails if it refuses a line at any size.
     Program(PathBuf),
     /// The executable of the device in a folder that `moonlet build` wrote.
     Built(PathBuf),
