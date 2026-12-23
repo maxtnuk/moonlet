@@ -3,7 +3,7 @@
 use moonlet_device::{options, Error, OptionsError, Parts};
 use moonlet_runtime::{npy, prepare, Compute, Format, Kernels, NpyReason, Reason, Tensor, Transport};
 use moonlet_split::{split, DeviceProgram, Files, Fingerprint};
-use moonlet_tcp::{join, Host, Run, TcpError};
+use moonlet_tcp::{Host, Run, Tcp, TcpError};
 use std::collections::BTreeMap;
 use std::error::Error as _;
 use std::path::PathBuf;
@@ -94,7 +94,7 @@ fn errors_between_devices() {
     let host = any();
     let at = host.address().unwrap();
     let (a, b) = std::thread::scope(|s| {
-        let other = s.spawn(|| join(at, run(3), 1, 600 * limit).err().unwrap());
+        let other = s.spawn(|| Tcp::join(at, run(3), 1, 600 * limit).err().unwrap());
         (host.meet(run(2), 600 * limit).err().unwrap(), other.join().unwrap())
     });
     assert!(matches!(a, TcpError::OtherCount { device: 1, theirs: 3, here: 2 }));

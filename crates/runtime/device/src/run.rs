@@ -3,7 +3,7 @@
 use crate::Error;
 use moonlet_runtime::{npy, Format, Reason, Record, Replay, Tensor, Transport};
 use moonlet_split::Fingerprint;
-use moonlet_tcp::{Host, Run};
+use moonlet_tcp::{Host, Run, Tcp};
 use std::fmt::Display;
 use std::io::Read;
 use std::net::SocketAddr;
@@ -74,7 +74,7 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
                 println!("{LISTENS}{}", host.address()?);
                 host.meet(run, folders.limit)?
             } else {
-                moonlet_tcp::join(*at, run, device, folders.limit)?
+                Tcp::join(*at, run, device, folders.limit)?
             };
             match &folders.record {
                 None => program(&mut net).map_err(Error::Program)?,

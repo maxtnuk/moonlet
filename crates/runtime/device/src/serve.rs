@@ -25,7 +25,7 @@ use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
 use moonlet_runtime::{loads, pieces, Carry, Device, Format, Inputs, Piece, Steps, Tensor, Transport};
 use moonlet_split::DeviceProgram;
-use moonlet_tcp::{Host, Key, Message, Run, Talk, TcpError};
+use moonlet_tcp::{Host, Key, Message, Run, Talk, Tcp, TcpError};
 use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::net::SocketAddr;
@@ -133,7 +133,7 @@ fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &d
         host.meet(run, limit)?
     } else {
         let at = asked(talk, JOIN)?.parse().map_err(|_| TcpError::FromCaller { what: "no address" })?;
-        moonlet_tcp::join(at, run, device, limit)?
+        Tcp::join(at, run, device, limit)?
     };
     talk.tell(&say(READY, String::new()))?;
     let names = carry.iter().map(|c| c.input.clone()).chain(stay).collect();
