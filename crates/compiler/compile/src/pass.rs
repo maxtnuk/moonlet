@@ -176,6 +176,7 @@ pub(crate) fn reads(c: &Compute) -> Vec<&str> {
     match c {
         Compute::Contract { left, right, .. } => vec![left, right],
         Compute::Mul(a, b) | Compute::Outer(a, b) | Compute::Add(a, b) => vec![a, b],
+        Compute::Position { .. } => vec![],
         Compute::Op { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
         Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Entry { input, .. } => vec![input],
         Compute::Rename { input, until, same, .. } => {

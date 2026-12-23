@@ -39,6 +39,7 @@ const LINES: &[(&str, &[&str])] = &[
     ("chip:i: flatten x[b/chip, c] b,c→a → z : {a:4/chip} f64", &["{b:2/chip, c:2} f64"]),
     ("chip:i: lookup x[a, b], y[c] axis=a → z : {c:2, b:4} f64 ^", &["{a:4, b:4} f64 ^", "{c:2} i32 ^"]),
     ("chip:i: update x[a, b/chip], y[c], w[c, b/chip] axis=a → z : {a:4, b:4/chip} f64", &["{a:4, b:4/chip} f64", "{c:2} i32 ^", "{c:2, b:4/chip} f64"]),
+    ("chip:i: position axis=a → z : {a:4▹6/chip} i32", &[]),
     ("chip:i: pad x axis=a 4→6 → z : {a:4▹6} f64 ^", &["{a:4} f64 ^"]),
     ("chip:i: trim x axis=a → z : {a:4} f64 ^", &["{a:4▹6} f64 ^"]),
 ];
@@ -72,6 +73,10 @@ fn every_instruction_has_all_its_answers() {
         let state = match t.expected.unwrap_or_else(|| panic!("{line}: no result")) {
             Expected::Regrouped { state, read, made } => Some(state.regrouped(&read, &made, &|d| levels.count(d)).unwrap()),
             Expected::Exact(s) | Expected::Pad { state: s, .. } | Expected::Stage { last: s, .. } => Some(s),
+            Expected::Stated { axes, elem } => {
+                assert_eq!((axes, &elem), (out.axes.iter().map(|a| a.name.clone()).collect(), &out.elem), "{line}");
+                None
+            }
             Expected::Load | Expected::Outside(_) => None,
         };
         if let Some(s) = state {
@@ -115,6 +120,7 @@ const NUMBERS: &[(&str, bool, Option<usize>)] = &[
     ("mul", false, None),
     ("offset", false, None),
     ("pad", true, Some(0)),
+    ("position", true, None),
     ("rename", true, Some(0)),
     ("rmsnorm", false, None),
     ("rmsnorm_apply", false, None),

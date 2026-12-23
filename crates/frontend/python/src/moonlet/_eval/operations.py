@@ -83,6 +83,10 @@ class Operations(Part):
             )
         return Expr(Tensor(x.axes + y.axes), concat("outer(", a.text, ", ", b.text, ")"))
 
+    def op_position(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        a = self.b.names.axis(f, args["axis"])
+        return Expr(Tensor((a,)), concat("position(", Mark(f.d.file, args["axis"], a), ")"))
+
     def op_convert(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
         to = self.b.expressions.choose(f, args["to"])

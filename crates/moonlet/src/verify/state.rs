@@ -45,6 +45,9 @@ pub enum Expected {
     Load,
     /// Exactly this state. For what each device computes alone, `owner` means at least these owners (fewer devices may compute it).
     Exact(State),
+    /// These axes and this element type, and no partial sum. How the axes are split and padded is what the line says, because there is no
+    /// input that could.
+    Stated { axes: Vec<Name>, elem: Elem },
     /// pad: this state, except that the axis `may_split` can become split on this line (PD5).
     Pad { state: State, may_split: Vec<Name> },
     /// Axes are taken apart or put together (`unflatten`, `flatten`). The axes `read` of the input, and `made` of the result, must be split so

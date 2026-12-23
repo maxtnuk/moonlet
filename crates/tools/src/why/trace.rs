@@ -478,7 +478,7 @@ impl<'a> Lines<'a> {
                 (Err(why), Held::Piece(axis)) => return Err(End::Refused(k, axis, why.to_string())),
                 (Err(_), Held::Part) => return Err(End::Unknown(k)),
             },
-            Some(Expected::Load | Expected::Stage { .. } | Expected::Outside(_)) | None => return Err(End::Unknown(k)),
+            Some(Expected::Load | Expected::Stated { .. } | Expected::Stage { .. } | Expected::Outside(_)) | None => return Err(End::Unknown(k)),
         };
         let states = std::iter::once(first).chain(t.more);
         Ok(i.outs().zip(states).map(|(o, s)| Type { axes: s.axes, placement: marks(s.partial), ..o.ty.clone() }).collect())

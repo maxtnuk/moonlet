@@ -1,0 +1,16 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:7, h:4} f64 ^
+  chip:pd1: pad x axis=tok 7→8 → x.pd : {tok:7▹8/chip, h:4} f64  after(chip:ld1)
+  chip:e1: position axis=tok → position : {tok:7▹8/chip} i32
+  chip:e2: convert position[tok/chip] → f64 : {tok:7▹8/chip} f64  after(chip:e1)
+  chip:e3: position axis=h → position_2 : {h:4} i32 ^
+  chip:e4: convert position_2[h] → f64_2 : {h:4} f64 ^  after(chip:e3)
+  chip:e5: mul f64[tok/chip], f64_2[h] → outer : {tok:7▹8/chip, h:4} f64  after(chip:e2, chip:e4)
+  chip:e6: add x.pd[tok/chip, h], outer[tok/chip, h] → f.s : {tok:7▹8/chip, h:4} f64  after(chip:pd1, chip:e5)
+  nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1] → f.g1 : {tok:7▹8, h:4} f64 ^  after(chip:e6)
+  chip:tr1: trim f.g1 axis=tok → f : {tok:7, h:4} f64 ^  after(nvswitch:ag1)
+  return f

@@ -112,7 +112,8 @@ impl<'a> Checker<'a> {
             return Err(self.only_number(e, sc));
         }
         // all of them, so that mistakes in each are found
-        let values = parts(e).into_iter().filter(|x| !e.kind.arithmetic() || !self.numeric(x)).collect();
+        let of_axis = matches!(&e.kind, ExprKind::Call { function, .. } if self.built_in(function, "position"));
+        let values = parts(e).into_iter().filter(|x| !of_axis && (!e.kind.arithmetic() || !self.numeric(x))).collect();
         let parts = self.parts(values, b, sc);
         let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;

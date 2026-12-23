@@ -90,6 +90,8 @@ pub enum Compute {
     Add(String, String),
     /// The product of two values that have no axis in common.
     Outer(String, String),
+    /// The number of each entry of an axis, from 0.
+    Position { axis: String },
     /// A call of an instruction that has a definition ([`crate::ops`]). `attrs` are all of its attributes, in the order of
     /// [`OpDef::attributes`], also those that the call did not say.
     Op { def: Arc<OpDef>, inputs: Vec<String>, attrs: Vec<Attr> },
@@ -123,8 +125,8 @@ impl Flat {
         all.into_values().collect()
     }
 
-    /// The axes, and their sizes, that a step names before any value has them: in a condition of a `rename`, or as the axis of
-    /// the layers. The text gives them a dim line, because nothing else in it says their size.
+    /// The axes, and their sizes, that a step names before any value has them: in a condition of a `rename`, in `position`, or as the axis
+    /// of the layers. The text gives them a dim line, because nothing else in it says their size.
     fn named_only(&self) -> BTreeMap<&str, usize> {
         let sizes: HashMap<&str, usize> = self.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
         // the sizes in the types of all inputs are read before the steps
@@ -134,7 +136,7 @@ impl Flat {
             let named = match &s.compute {
                 Compute::Rename { until: Some(Until::Axis(a)), same, .. } => [Some(a), same.as_ref()],
                 Compute::Rename { same, .. } => [None, same.as_ref()],
-                Compute::Repeat { axis, .. } => [Some(axis), None],
+                Compute::Repeat { axis, .. } | Compute::Position { axis } => [Some(axis), None],
                 _ => [None, None],
             };
             found.extend(named.into_iter().flatten().map(|a| a.as_str()).filter(|a| !seen.contains(a)).filter_map(|a| Some((a, *sizes.get(a)?))));
@@ -193,6 +195,7 @@ impl Display for Step {
             Compute::Mul(a, b) => write!(f, "{a} ⊙ {b}")?,
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
             Compute::Outer(a, b) => write!(f, "outer({a}, {b})")?,
+            Compute::Position { axis } => write!(f, "position({axis})")?,
             // those with a symbol of their own
             Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
                 ([a, b], [], _) if def.name() == "sub" => write!(f, "{a} - {b}")?,

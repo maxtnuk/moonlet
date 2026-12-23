@@ -4,7 +4,7 @@ use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
 use crate::flat::Compute;
 use crate::ops;
 use crate::problem::{shape, some, Problem};
-use crate::syntax::{Expr, Ident, Named, NamedValue, Pos};
+use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::AttrKind;
 use moonlet::verify::{Rule, Stored};
 use moonlet::{near, Attr, Axis, Name, OpDef, Placement, Size, Type};
@@ -31,7 +31,7 @@ impl<'a> Checker<'a> {
         if let Some(line) = ops::line(name.as_str()) {
             return self.report(Problem::error(name.pos, message).help(format!("add the line: op {line}")), &sc.calls);
         }
-        let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer"]).collect();
+        let mut operations: Vec<&str> = self.operations.keys().copied().chain(["outer", "position"]).collect();
         operations.sort_unstable();
         let all: Vec<&str> = self.functions.keys().copied().chain(operations.iter().copied()).collect();
         if near(name.as_str(), all.iter().copied()).is_none() {
@@ -55,9 +55,24 @@ impl<'a> Checker<'a> {
         self.make_all(w, name.as_str(), name.pos, made, ids, move |_, r| Compute::Op { def: def.clone(), inputs: r.to_vec(), attrs: attrs.clone() })
     }
 
-    /// Whether a call is of the product of all cells, and not of something that the file calls so.
-    pub(super) fn is_outer(&self, name: &Ident) -> bool {
-        name.as_str() == "outer" && !self.functions.contains_key("outer") && !self.operations.contains_key("outer")
+    /// Whether a call is of `which`, a function that no definition describes, and not of something that the file calls so.
+    pub(super) fn built_in(&self, name: &Ident, which: &str) -> bool {
+        name.as_str() == which && !self.functions.contains_key(which) && !self.operations.contains_key(which)
+    }
+
+    /// `position(tok)`: the number of each entry of an axis, from 0. The name in brackets is that of an axis, as in `size(tok)`.
+    pub(super) fn position(&mut self, name: &Ident, args: &[Expr], named: &[Named], w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let ([Expr { kind: ExprKind::Path(p), .. }], []) = (args, named) else {
+            return Err(self.fail(sc, name.pos, "position takes the name of an axis and nothing else. It is called as position(<axis>)"));
+        };
+        let [a] = &p[..] else { return Err(self.fail(sc, p[0].pos, "position takes the name of an axis")) };
+        let axis = sc.axis(a);
+        if !self.sizes.contains_key(&axis) && !self.bounds.contains_key(&axis) {
+            let problem = Problem::error(a.pos, format!("the size of {axis} is not known here"));
+            return Err(self.report(problem.help(format!("write dim {axis}:<number>, if it is an axis")), &sc.calls));
+        }
+        self.make(w, "position", name.pos, (vec![axis.clone()], moonlet::dtype::i32()), vec![], move |_, _| Compute::Position { axis: axis.clone() })
     }
 
     /// `outer(a, b)`: each cell of `a` with each of `b`. It has a name of its own, because `*` for this is mostly a forgotten axis.
@@ -165,6 +180,18 @@ mod tests {
         let named = [Named { name: name("n"), value: NamedValue::Decimal(Decimal::new(n).unwrap()) }];
         let sc = c.scope("f");
         c.attributes(&name("clip"), &def, &[input(&mut Body::default(), "x", &["a"])], &named, &sc).ok().map(|a| a[0].to_string())
+    }
+
+    /// The axis is that of the call, a value can have the same name, and the text can be read again.
+    #[test]
+    fn numbers_of_an_axis() {
+        let text = "dim t:8, h:4, b: ..6\n\ng(x):\n  return x * convert(position(k), to=f32)\n\nf(t : {t, h} f32, y : {b} f32):\n  return g(t, k=h) + g(t, k=t) + outer(convert(position(b), to=f32), t) *[b] y\n";
+        let flat = |text: &str| crate::flatten(&read(text), crate::Options::default()).unwrap().0.to_string();
+        let made = flat(text);
+        for line in ["position(h)", "position(t)", "position(b)"] {
+            assert!(made.contains(line), "{made}");
+        }
+        assert_eq!(flat(&made), made);
     }
 
     /// The order is that of the definition, and what is not said has its usual value.

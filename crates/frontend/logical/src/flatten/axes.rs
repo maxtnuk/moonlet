@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
-                    ExprKind::Call { args, .. } if self.numeric(e) => {
+                    ExprKind::Call { function, args, .. } if self.numeric(e) || self.built_in(function, "position") => {
                         if let [Expr { kind: ExprKind::Path(p), .. }] = &args[..] {
                             p.iter().for_each(&mut add);
                         }

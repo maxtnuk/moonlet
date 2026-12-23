@@ -91,6 +91,7 @@ impl Emitters {
         add(&mut computed, "rotate_half", Writer::Own(|c| halves(c).map(drop), |e, s| e.rotate_half(s)));
         add(&mut computed, "lookup", Writer::Own(|c| rows(c).map(drop), |e, s| e.lookup(s)));
         add(&mut computed, "update", Writer::Own(|c| written(c).map(drop), |e, s| e.update(s)));
+        add(&mut computed, "position", Writer::Own(|_| Ok(()), |e, s| e.position(s)));
         add(&mut computed, "pad", Writer::Own(|_| Ok(()), |e, s| e.pad(s)));
         add(&mut computed, "trim", Writer::Own(|_| Ok(()), |e, s| e.trim(s)));
         add(&mut collective, "all_reduce", Writer::Own(|_| Ok(()), |e, s| e.all_reduce(s)));
