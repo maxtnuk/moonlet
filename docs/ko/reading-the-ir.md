@@ -108,6 +108,35 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 
 메모리의 크기보다 많으면 어김이다 (ME4). 무엇을 세는지는 [SPEC 3.10](../../SPEC.md#310-memory-provisional) 에 있다. CPU 로 이런 파일을 돌릴 수 있지만, [메모리는 흉내만 낸다](running.md#다른-메모리).
 
+### 조각씩 차례로
+
+값이 작은 메모리에 다 들어가지 않을 수 있다. 그러면 반복이 조각을 하나씩 돈다. [`matmul-4-cores-rounds.system.moonlet`](../../examples/matmul-4-cores-rounds.system.moonlet) 은 네 배 긴 `x` 를 같은 `scratch` 로 곱한다.
+
+```text
+  core:lp1: loop i:4 → product.p : {tok:256, o:512} f32 +core  after(core:ld1, core:cp1)
+    core:cp2: copy x[tok/i, h/core] → x.s : {tok:256/i, h:512/core} f32 in scratch
+    core:m1: matmul x.s[tok/i, h/core], W.s[h/core, o] contract=h → product.s : {tok:256/i, o:512} f32 +core in scratch  after(core:cp2)
+    core:cp3: copy product.s[tok/i, o] → product.i : {tok:256/i, o:512} f32 +core  after(core:m1)
+    yield product.i
+```
+
+- **`loop i:4`** 는 들여쓴 줄을 네 번 한다. 그 안에서 `/i` 는 `/core` 처럼 읽는다. `tok:256/i` 는 i 번째 차례의 조각이고 64 칸이다.
+- **`yield product.i`** 는 조각을 반복에 넘기고, 반복은 넷을 차례대로 이어 붙인다. 그래서 `product.p` 는 `/i` 없이 `tok` 을 다 갖는다.
+- **합** 도 같다. 곱셈이 더하는 축 `h` 를 차례로 자르면 한 차례는 합의 일부만 만든다. 표시는 `+i` 이고, 반복이 모두 더한다.
+- **`carry s=first`** 를 `loop i:4` 뒤에 적으면 값 하나를 다음 차례로 넘긴다.
+
+core 하나에 필요한 메모리는 앞과 같은 425984 바이트다.
+
+```console
+$ moonlet check --memory examples/matmul-4-cores-rounds.system.moonlet
+examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 notes
+  memory dram: 4194304 of 17179869184 bytes at noc:ar1 (line 17): product.p 4 × 524288, product 4 × 524288
+  memory scratch: 425984 of 524288 bytes at core:m1 (line 14): W.s 262144, product.s 131072, x.s 32768
+{"files": 1, "instrs": 8, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+이런 파일은 손으로 적고 검사할 수 있다. `moonlet compile` 은 아직 적어 주지 않고, 아직 돌릴 수도 없다. 규칙은 [SPEC 1.7](../../SPEC.md#17-loops-provisional) 에 있다.
+
 ### 찾지 못하는 것
 
 **글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet compare`](comparing.md) 는 알아챌 수 있다.

@@ -7,7 +7,7 @@
 - **바뀔 수 있다.** 어느 판에서든 그렇다.
 - **임시 첫걸음인 것**: 한 level 을 여러 자릿수로 쓰는 줄 `split chip = chip⟨4⟩ × chip⟨2⟩` ([SPEC 1.3](../../SPEC.md#13-one-level-used-as-several-digits-provisional)), 한 파일에 프로그램을 여럿 두는 것 ([1.4](../../SPEC.md#14-several-programs-in-one-file-provisional)), `op` 줄 ([1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)), 반복 ([1.7](../../SPEC.md#17-loops-provisional)), 장치의 메모리 ([3.10](../../SPEC.md#310-memory-provisional)), `moonlet split` 의 파일 ([도구 참고 (영어)](../tools-reference.md#device-programs)).
 - **정해지지 않은 물음이 12 개 있다** ([SPEC 6](../../SPEC.md#6-open-questions)).
-- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 22 가지, 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적는 `loop`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
+- **명령** 은 transformer 추론에 필요했던 것만 있다: 핵심 명령 22 가지, 프로그램 사이의 `move`, 같은 일을 하는 층을 한 번만 적거나 값을 조각씩 차례로 도는 `loop`. 캐시 갱신, 여러 값 돌려주기, mixture-of-experts 의 갈래 고르기는 없다.
 - **명령은 통신 명령까지** [더할 수 있지만](extending.md#명령-더하기), `moonlet` 명령은 `op` 줄로 정의할 수 있는 것만 읽는다.
 
 ## 컴파일러
@@ -20,6 +20,7 @@
 - [Llama 3 8B 예](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet) 는 `ffn` 을 chip 둘에 나누면 어김 없는 명령 1226 개로, `--loops` 로는 49 개로 컴파일된다. 돌려 보지는 않았다.
 - **상한만 있는 축** (`dim tok: ..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) 은 `moonlet run` 과 `build` 에서 된다. `compare` 와 `time` 에서는 아직 안 된다. 가중치나 층의 축이 될 수 없고, 쪼개기 · 합치기 · 반으로 자르기 · 한 칸 읽기도 안 된다. 그 축을 따라 하는 `rmsnorm` 은 축을 나누지 않았을 때만 된다.
 - **층은 하나씩 적는다.** `--loops` 를 주면 반복으로 적지만, 나누거나 세는 도구는 먼저 다시 펼친다 ([더 보기](../../crates/compiler/compile/README.md#loops)).
+- **값을 조각씩 도는 반복은 적지 않는다.** 손으로 적고 검사할 수는 있지만, 아직 나누거나 비용을 세거나 돌릴 수 없다 ([더 보기](reading-the-ir.md#조각씩-차례로)).
 - **값을 모두 기본 메모리에 둔다.** `copy` 를 적지 않는다. 토폴로지가 어떤 명령은 다른 메모리에서만 계산한다고 하면 멈춘다.
 
 ## 검증기
