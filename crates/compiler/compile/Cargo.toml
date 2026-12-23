@@ -19,3 +19,6 @@ rayon = "1.12"
 
 [dev-dependencies]
 test-case.workspace = true
+
+[lints]
+workspace = true

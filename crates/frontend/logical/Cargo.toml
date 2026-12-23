@@ -17,3 +17,6 @@ winnow = { version = "1.0.5", default-features = false, features = ["std", "pars
 
 [dev-dependencies]
 test-case.workspace = true
+
+[lints]
+workspace = true

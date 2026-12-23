@@ -30,3 +30,6 @@ name = "moonlet"
 path = "src/moonlet.rs"
 # The library has the same name, so both would write the same page.
 doc = false
+
+[lints]
+workspace = true
