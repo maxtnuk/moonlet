@@ -242,34 +242,6 @@ impl Transfer {
         }
     }
 
-    /// Input conditions of a product, and the partial sums that remain in it. `None` if multiplying the partial sum is arithmetically wrong.
-    pub(crate) fn products(&mut self, a: &State, b: &State, rule: Rule) -> Option<Vec<Digit>> {
-        self.match_axes(a, b, rule);
-        if a.partial.is_empty() && b.partial.is_empty() {
-            return Some(vec![]);
-        }
-        let lone = |p: &State, q: &State| p.partial.iter().all(|d| !q.partial.contains(d) && q.split().all(|e| e != d));
-        if !lone(a, b) || !lone(b, a) {
-            self.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {a}, {b}"));
-            return None;
-        }
-        self.open(Rule::O3, format!("multiplies a partial sum by a replicated value (SPEC 6.4): {a}, {b}"));
-        Some(a.partial.iter().chain(&b.partial).cloned().collect())
-    }
-
-    /// Input conditions of a sum, and the partial sums that remain in it. `None` if it is arithmetically wrong.
-    pub(crate) fn sums(&mut self, a: &State, b: &State, rule: Rule) -> Option<Vec<Digit>> {
-        self.match_axes(a, b, rule);
-        if !same_set(&a.partial, &b.partial) {
-            self.bad(Rule::O3, format!("a partial sum must be reduced before it is read: {a}, {b}"));
-            return None;
-        }
-        if !a.partial.is_empty() {
-            self.open(Rule::O3, format!("adds two equal kinds of partial sum (SPEC 6.4): {a}, {b}"));
-        }
-        Some(a.partial.clone())
-    }
-
     /// The owner that holds both inputs.
     pub fn owners(&mut self, a: &State, b: &State) -> Vec<Coord> {
         let mut o = a.owner.clone();

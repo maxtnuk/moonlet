@@ -61,6 +61,18 @@ def test_for_two_chips():
         m.compile(topology, "place best_of on G:\n  chip: hidden\n")
 
 
+@op("a{*}, b{*}, c{*} -> {*} linear (a, c), linear (b, c)")
+def fused(a: Tensor, b: Tensor, c: Tensor): ...
+
+
+def product_and_sum[tok, hidden](x: {tok, hidden}, y: {tok, hidden}):
+    return fused(x, y, x)
+
+
+def test_operands_that_can_be_partial_sums():
+    assert "op fused a{*}, b{*}, c{*} -> {*} linear (a, c), linear (b, c)\n" in text_of(product_and_sum, SIZES)
+
+
 def used[tok, hidden](x: {tok, hidden}, act):
     return act(x)
 

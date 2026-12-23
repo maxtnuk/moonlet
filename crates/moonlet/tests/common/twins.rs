@@ -1,7 +1,7 @@
 //! The instructions of `standard.ops` are not special: a file that defines the same ones under other names is judged the same.
 
 use moonlet::ops::Instructions;
-use moonlet::verify::{verify_file, Rule, State, SystemFinding};
+use moonlet::verify::{verify_file, Rule, SystemFinding};
 use moonlet::{Op, Placed, SystemFile, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,8 +17,6 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 /// What an `op` line cannot say, so that the twin is judged in another way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Differs {
-    /// `matmul`, `mul` and `add` can read partial sums (O3).
-    PartialSum,
     /// `rotate_half` needs an even size (PM3).
     OddSize,
     /// `select` needs an entry that is there (SL1).
@@ -29,7 +27,7 @@ pub enum Differs {
     CannotBeAdded,
 }
 
-pub const ALL: [Differs; 5] = [Differs::PartialSum, Differs::OddSize, Differs::NoSuchEntry, Differs::Converts, Differs::CannotBeAdded];
+pub const ALL: [Differs; 4] = [Differs::OddSize, Differs::NoSuchEntry, Differs::Converts, Differs::CannotBeAdded];
 
 /// The text with every instruction of `standard.ops` under another name, which it defines.
 fn twin(text: &str) -> String {
@@ -83,7 +81,6 @@ fn said(file: &SystemFile) -> Said {
 fn reason(op: &Op, made: &[&Type], out: &Type, said: &[(bool, Rule, String)]) -> Option<Differs> {
     let has = |rule| said.iter().any(|s| s.1 == rule);
     match op.mnemonic() {
-        "matmul" | "mul" | "add" if made.iter().any(|t| !State::of(t).partial.is_empty()) => Some(Differs::PartialSum),
         "rotate_half" if has(Rule::PM3) => Some(Differs::OddSize),
         "select" if has(Rule::SL1) => Some(Differs::NoSuchEntry),
         "convert" if made[0].elem != out.elem || !out.elem.dtype.adds() => Some(Differs::Converts),

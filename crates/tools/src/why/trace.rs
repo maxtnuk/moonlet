@@ -14,7 +14,7 @@
 //! carries and yields. The name of the loop is a digit too, but not one of a device: it is never what is asked about.
 
 use moonlet::ops::{AxisRule, Kind};
-use moonlet::verify::{transfer, Expected, Levels, Rule, State};
+use moonlet::verify::{transfer, Expected, Levels, State};
 use moonlet::{Carry, Digit, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placed, Placement, Rounds, Type, ValueName};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -464,8 +464,7 @@ impl<'a> Lines<'a> {
             }
         }
         if let Held::Part = at {
-            // that it is allowed is undecided (SPEC 6.4)
-            if !t.broken.is_empty() || t.open.iter().any(|r| r.rule == Rule::O3) {
+            if !t.broken.is_empty() {
                 return Err(End::Complete(k));
             }
         } else if let (Held::Piece(axis), Some(r)) = (&at, t.broken.first()) {
@@ -598,8 +597,9 @@ mod tests {
         assert_eq!(needed.ends.iter().map(short).collect::<Vec<_>>(), ["Unread(y)"]);
     }
 
-    /// That a product with a partial sum is accepted is undecided, so it is not a way on (SPEC 6.4). A copy computes nothing.
-    #[test_case("mul y[o], v[o] → z : {o:4} f64 ^" => vec!["Complete(5)"]; "a product")]
+    /// A product is linear, so the reduction could come after it.
+    #[test_case("mul y[o], v[o] → z : {o:4} f64 ^" => vec!["Unread(z)"]; "a product")]
+    #[test_case("add y[o], v[o] → z : {o:4} f64 ^" => vec!["Complete(5)"]; "a sum with a value that is no partial sum")]
     #[test_case("copy y[o] → z : {o:4} f64 ^ in near" => vec!["Unread(z)"]; "a copy")]
     fn who_needs_the_sum(line: &str) -> Vec<String> {
         let (_, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {{o:4}} f64 ^  after(chip:m1)\n  chip:ld3: load v ← ext → v : {{o:4}} f64 ^\n  chip:e1: {line}  after(nvswitch:ar1, chip:ld3)\n  return x\n"));

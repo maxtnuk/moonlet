@@ -97,6 +97,7 @@ best(x : {tok:8, h:4}):
 - It is the line of a system file ([SPEC 1.5](../../../SPEC.md#15-instructions-that-a-file-defines-provisional)), which `moonlet compile` writes there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
 - The call follows from the line: the values in order, then axes and numbers by name, `k=best:2` for a new axis, and a name on the left for each result.
 - `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
+- `linear x` says that `x` can be a partial sum. The compiler does not use this: it completes every sum before it is read. It is for system files that are written by hand.
 - The line stands outside of functions, before or after them. Its name cannot be that of a function or of an instruction of the IR.
 - To run the result, a device program must [compute the operation](../../../docs/extending.md#an-instruction).
 

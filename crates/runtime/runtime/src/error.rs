@@ -262,6 +262,9 @@ pub enum RuleError {
     /// A split for which the results differ, or for which the backend fails.
     #[error("{axis} {}split over {devices} devices, {op}: {reason}", .padded.map(|to| format!("padded to {to} and ")).unwrap_or_default())]
     Split { axis: Name, padded: Option<usize>, devices: usize, op: String, reason: Box<RuleError> },
+    /// The definition says `linear` of these operands, but the results of two parts of their sums do not add up to that of the whole.
+    #[error("{} taken apart into a sum over 2 devices, {op}: {reason}", .operands.join(" and "))]
+    NotLinear { operands: Vec<String>, op: String, reason: Box<RuleError> },
     /// The pieces are not those of the undivided result. `result` counts the results from 0. Without a `device`, it is the sum of all
     /// pieces that differs.
     #[error("the result {result} should be {ty}, but {}cell {cell} is {found}, and {expected} if nothing is split", .device.map(|d| format!("on device {d} ")).unwrap_or_default())]

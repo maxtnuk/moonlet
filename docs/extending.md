@@ -91,6 +91,8 @@ examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 | the channels, `in` | yes, and the result is a partial sum, so an `all_reduce` follows, as in this file |
 | the rows, `h` | no: `conv: axis row must exist and be neither split nor padded` |
 
+An operand can be a partial sum only if the definition says `linear`. `linear x, linear f` at the end of the line above would allow it for either of the two: with parts of the sum `x`, a convolution gives parts of the sum of the results. An addition says `linear (a, b)`, because both must be partial sums. `check_rules` tests this too.
+
 The [standard instructions](../SPEC.md#33-compute-instructions-input-state--output-state) such as `matmul` and `softmax` are written in the same way, and checked with the same rules, OP1 and OP2. What a definition cannot say:
 
 - **Neighbours.** A device with some of the rows would need a few rows of the next one. There is no rule for that, so `h` is whole.

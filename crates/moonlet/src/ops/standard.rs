@@ -2,7 +2,7 @@
 
 use super::for_tools::MOVED;
 use super::rules::append;
-use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
+use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, Syntax};
 use crate::types::{Axis, Size, Type};
 use crate::dtype::{DTypes, Precision};
 use crate::parse::Signs;
@@ -19,8 +19,6 @@ fn read(text: &str) -> OpDef {
 /// What a line of `standard.ops` cannot say. Nothing here is about how an axis can be split.
 fn with_the_rest(d: OpDef) -> OpDef {
     match d.name() {
-        "matmul" | "mul" => OpDef { partial: PartialInputs::Multiplied, ..d },
-        "add" => OpDef { partial: PartialInputs::Added, ..d },
         "rotate_half" => OpDef { also: Some(even), ..d },
         "convert" => OpDef { elems: Elems::Written, ..d },
         "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..d },
@@ -64,7 +62,7 @@ pub(super) fn all() -> Vec<OpDef> {
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2)).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
-        elems(def("copy x{*} → {*}", (ME2, ME2)).with_code(copy), Elems::Kept),
+        elems(def("copy x{*} → {*} linear x", (ME2, ME2)), Elems::Kept),
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
@@ -94,11 +92,6 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
         Some(size) if size.bound().is_some() => t.bad(Rule::SL1, format!("the size of {axis} is known only when the program starts, so it may have no entry {index}")),
         _ => {}
     }
-}
-
-/// Also of a partial sum: nothing is computed.
-fn copy(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    t.read(&c.operands[0], made[0]).map(Expected::Exact)
 }
 
 fn sumsq(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {

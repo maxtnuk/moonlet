@@ -286,6 +286,13 @@ fn element_types(function: &str, want: &[&str]) {
     assert_eq!(read(&file.to_string()), file);
 }
 
+/// The compiler does not need it, but the line goes into the system as it is.
+#[test]
+fn operands_that_can_be_partial_sums() {
+    let f = flat("op fused a{*}, b{*}, c{*} -> {*} linear (a, c), linear b\n\nf(x : {t:8}):\n  return fused(x, x, x)\n", false);
+    assert!(f.to_string().starts_with("op fused a{*}, b{*}, c{*} → {*} linear (a, c), linear b\n\n"), "{f}");
+}
+
 /// `op` is no word of the grammar.
 #[test]
 fn a_function_with_the_name_op() {

@@ -47,7 +47,7 @@ pub use def::{AxisRule, Code, OpDef};
 pub use for_tools::{ForTools, InParts, Muls};
 pub use instruction::{AttrKind, Collective, Def, Instruction, Kind, Party, Syntax};
 pub use regroup::{runs, NoRun, Regroup};
-pub(crate) use def::{Axes, Clause, Elems, PartialInputs, Pattern, Slot, Var};
+pub(crate) use def::{Axes, Clause, Elems, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
 
 use crate::decimal::Decimal;

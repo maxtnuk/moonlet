@@ -26,7 +26,7 @@ links (stages: devices that are joined by faster links make their sums first)
   node: ib bw=50
   chip: nvswitch bw=900
 
-rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep)
-  mul a{*}, b{*} → {*}
+rules (keep: stays divided; sum: becomes a partial sum; whole: must not be divided; * without a rule: keep; linear: can read a partial sum)
+  mul a{*}, b{*} → {*} linear a, linear b
   rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over
   sumsq x{*, over} → {*} sum over

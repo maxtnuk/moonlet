@@ -102,6 +102,25 @@ fn wrong_rules_are_found() {
     assert!(e.starts_with("hidden split over 2 devices, from_first x[tok, hidden/part] over=hidden: the result 0 should be {tok:2, hidden:6/part} f64, but on device 1 cell 0"), "{e}");
 }
 
+/// `a · b + c`, for operands with the same axes.
+fn plus_product(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+    let cells = x[0].data().iter().zip(x[1].data()).zip(x[2].data()).map(|((a, b), c)| a * b + c);
+    Ok(vec![Tensor::new(x[0].shape().to_vec(), cells.collect())])
+}
+
+/// In a · b + c, a and c together can be a sum. c alone cannot, because the product would be added twice.
+#[test_case("fused_right", "linear (a, c), linear (b, c)" => ""; "right")]
+#[test_case("fused_alone", "linear c" => "z taken apart into a sum over 2 devices, fused_alone x[t], y[t], z[t]: the result 0 should be {t:4} f64 +part, but cell 0 is"; "one without the other")]
+#[test_case("fused_all", "linear (a, b, c)" => "x and y and z taken apart into a sum over 2 devices, fused_all x[t], y[t], z[t]: the result 0 should be {t:4} f64 +part, but cell 0 is"; "two factors")]
+fn what_is_said_to_be_linear(name: &str, clauses: &str) -> String {
+    let def: OpDef = format!("{name} a{{*}}, b{{*}}, c{{*}} → {{*}} {clauses}").parse().unwrap();
+    moonlet::ops::register(def.clone()).unwrap();
+    let mut backend = Kernels::new("test");
+    backend.add_fn(def, plus_product).unwrap();
+    let found = tried(&format!("{name} x[t], y[t], z[t]"), &["{t:4} f64"; 3], &backend);
+    found.err().map_or(String::new(), |e| e.split_inclusive("cell 0 is").next().unwrap().to_string())
+}
+
 /// The CPU backend, but it computes with padded cells as with all others.
 struct ThroughPadding;
 

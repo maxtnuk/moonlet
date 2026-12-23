@@ -39,6 +39,9 @@ pub enum Outcome {
 /// because sums are added in another order. A [`Device`] with memory of its own rounds to the element type of the result, so there it is
 /// more: 8·10⁻⁵ for `f32`. Give such a device inputs of a type that it has.
 ///
+/// If the definition says `linear`, those operands are taken apart into sums of two values as well, one on each of two devices. The two
+/// results must add up to the undivided one. The list that is returned does not have these.
+///
 /// An error if the results differ, or if the backend fails. Not tried are padding with another value than 0, and two axes split at
 /// once.
 ///
@@ -67,7 +70,23 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
     let sums = if own { types.first().map(|t| t.elem.clone()) } else { None }.unwrap_or_else(dtype::f64);
     let undivided = results(op, &types, 1, &sums)?.map_err(|reason| RuleError::Undivided { reason })?;
     let want = compute(op, inputs, &types, &undivided, &alone, 0, backend)?;
+    let compare = |machine: &Machine, k: usize, out: &Type, made: &[Vec<Tensor>], want: &Tensor| {
+        let pieces: Vec<_> = made.iter().map(|m| &m[k]).collect();
+        together(machine, k, out, &pieces, want, if own { allowed(out) } else { SAME })
+    };
 
+    for together in op.def().definition().into_iter().flat_map(|d| d.linear()) {
+        let named = || together.iter().map(|k| op.operands()[*k].value.to_string()).collect();
+        let wrong = |reason: RuleError| RuleError::NotLinear { operands: named(), op: op.to_string(), reason: reason.into() };
+        let held = taken_apart(inputs, &together, &Digit { level: level.clone(), part: None });
+        let types: Vec<Type> = held[0].iter().map(|i| i.0.clone()).collect();
+        let outs = results(op, &types, 2, &sums)?.map_err(|reason| wrong(RuleError::Undivided { reason }))?;
+        let machine = Machine::new(vec![(level.clone(), 2)], vec![])?;
+        let made = held.iter().enumerate().map(|(d, x)| compute(op, x, &types, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
+        for (k, out) in outs.iter().enumerate() {
+            compare(&machine, k, out, &made, &want[k]).map_err(wrong)?;
+        }
+    }
     let mut axes: Vec<(&Name, usize)> = vec![];
     for a in types.iter().flat_map(|t| &t.axes) {
         match a.size {
@@ -101,8 +120,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
                     let machine = Machine::new(vec![(level.clone(), devices)], vec![])?;
                     let made = (0..devices).map(|d| compute(&op, &inputs, &types, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
                     for (k, out) in outs.iter().enumerate() {
-                        let pieces: Vec<_> = made.iter().map(|m| &m[k]).collect();
-                        together(&machine, k, out, &pieces, &extended(&want[k], out)?, if own { allowed(out) } else { SAME }).map_err(wrong)?;
+                        compare(&machine, k, out, &made, &extended(&want[k], out)?).map_err(wrong)?;
                     }
                     Outcome::Same
                 }
@@ -111,6 +129,27 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
         }
     }
     Ok(tried)
+}
+
+/// What each of two devices has if the operands `together` are partial sums over `digit`: the first one any values, the second one the
+/// rest. The other operands are the same on both, and so is padding.
+fn taken_apart(inputs: &[(Type, Tensor)], together: &[usize], digit: &Digit) -> [Vec<(Type, Tensor)>; 2] {
+    let mut held = [inputs.to_vec(), inputs.to_vec()];
+    for &k in together {
+        let (ty, x) = &inputs[k];
+        let cells: Vec<_> = ty.axes.iter().zip(x.shape()).map(|(a, n)| 0..a.size.actual().unwrap_or(*n)).collect();
+        let mut rest = x.block(&cells);
+        let mut first = random(rest.shape(), 1000 + k as u64);
+        if ty.elem.dtype.precision() == Precision::Whole {
+            first.data_mut().iter_mut().for_each(|v| *v = (*v * 8.0).round());
+        }
+        rest.data_mut().iter_mut().zip(first.data()).for_each(|(a, b)| *a -= b);
+        for (inputs, part) in held.iter_mut().zip([first, rest]) {
+            inputs[k].1.put(&vec![0; cells.len()], &part);
+            inputs[k].0.placement = Placement::Marks(vec![moonlet::Mark { kind: moonlet::MarkKind::Partial, digit: digit.clone() }]);
+        }
+    }
+    held
 }
 
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.

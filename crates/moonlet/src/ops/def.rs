@@ -22,7 +22,6 @@ pub struct OpDef {
     pub(crate) axes: Axes,
     /// What the inputs must also be, besides the rules.
     pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
-    pub(crate) partial: PartialInputs,
     pub(crate) elems: Elems,
     pub(crate) for_tools: ForTools,
     /// The rules of SPEC to report: for the inputs, and for the results.
@@ -52,16 +51,6 @@ pub enum AxisRule {
     Sum,
     /// The axis must be neither split nor padded.
     Whole,
-}
-
-/// What is done with inputs that are partial sums.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PartialInputs {
-    Refused,
-    /// Linear in each of two inputs.
-    Multiplied,
-    /// Linear in two inputs together.
-    Added,
 }
 
 /// The element type of the results (SPEC 3.8).
@@ -107,6 +96,9 @@ pub(crate) enum Clause {
     Rule(AxisRule, &'static str),
     /// `k ≤ over`: the new axis k takes the place of over and is not longer.
     Replaces { new: &'static str, old: &'static str },
+    /// `linear a` or `linear (a, b)`: these operands can be partial sums over a digit, all of them together, if the others have the
+    /// same value for all numbers of the digit. The results are partial sums over it then.
+    Linear(Vec<&'static str>),
 }
 
 impl AttrKind {
@@ -222,6 +214,18 @@ impl OpDef {
         written.unwrap_or(if key == REST { AxisRule::Keep } else { AxisRule::Whole })
     }
 
+    /// The operands, counted from 0, that can be partial sums together, one list for each `linear`. The result is one too then.
+    ///
+    /// ```
+    /// let def: moonlet::OpDef = "scaled x{*}, y{*}, by{*} → {*} linear (x, y), linear by".parse().unwrap();
+    /// assert_eq!(def.linear().collect::<Vec<_>>(), [vec![0, 1], vec![2]]);
+    /// ```
+    pub fn linear(&self) -> impl Iterator<Item = Vec<usize>> {
+        self.clauses.iter().filter_map(|c| if let Clause::Linear(together) = c { Some(together) } else { None }).map(|together| {
+            self.operands().enumerate().filter(|(_, o)| together.contains(&o.as_str())).map(|(k, _)| k).collect()
+        })
+    }
+
     /// The new axis that takes the place of `old`.
     pub(crate) fn replaced(&self, old: &str) -> Option<&'static str> {
         self.clauses.iter().find_map(|c| match c {
@@ -266,7 +270,6 @@ impl OpDef {
             clauses,
             axes: Axes::Rules,
             also: None,
-            partial: PartialInputs::Refused,
             elems: Elems::Computed,
             for_tools: ForTools::default(),
             broken: (Rule::OP1, Rule::OP2),
@@ -279,11 +282,12 @@ impl OpDef {
         let rest = self.operands.iter().any(|o| o.pattern.rest);
         for (i, c) in self.clauses.iter().enumerate() {
             let of = |c: &Clause| match c {
-                Clause::Rule(_, key) => *key,
-                Clause::Replaces { new, .. } => *new,
+                Clause::Rule(_, key) => Some(*key),
+                Clause::Replaces { new, .. } => Some(*new),
+                Clause::Linear(_) => None,
             };
-            if self.clauses[..i].iter().any(|d| of(d) == of(c)) {
-                return Err(contradiction(of(c), format!("{} has two rules", of(c))));
+            if let Some(key) = of(c).filter(|key| self.clauses[..i].iter().any(|d| of(d) == Some(*key))) {
+                return Err(contradiction(key, format!("{key} has two rules")));
             }
             match c {
                 Clause::Rule(_, key) if *key == REST && rest || vars.iter().any(|v| v.key == *key) => {}
@@ -297,6 +301,18 @@ impl OpDef {
                     }
                     if self.replaced(old) != Some(*k) || self.results.iter().any(|r| r.has(k) && r.has(old)) {
                         return Err(contradiction(old, format!("only one axis can take the place of {old}")));
+                    }
+                }
+                Clause::Linear(together) => {
+                    if let Some(x) = together.iter().find(|x| self.operands().all(|o| o.as_str() != **x)) {
+                        return Err(contradiction(x, format!("there is no operand {x} that it could be linear in")));
+                    }
+                    if let Some((_, x)) = together.iter().enumerate().find(|(k, x)| together[..*k].contains(x)) {
+                        return Err(contradiction(x, format!("{x} appears twice in {c}")));
+                    }
+                    let same = |d: &Clause| matches!(d, Clause::Linear(all) if all.len() == together.len() && all.iter().all(|x| together.contains(x)));
+                    if self.clauses[..i].iter().any(same) {
+                        return Err(contradiction(together[0], format!("{c} is there twice")));
                     }
                 }
             }
@@ -329,7 +345,7 @@ fn contradiction(key: &str, reason: String) -> DefinitionError {
 /// that repeats the definition gets the one with the condition.
 impl PartialEq for OpDef {
     fn eq(&self, o: &OpDef) -> bool {
-        let text = |d: &OpDef| (d.partial, d.elems, std::mem::discriminant(&d.axes));
+        let text = |d: &OpDef| (d.elems, std::mem::discriminant(&d.axes));
         text(self) == text(o) && (&self.syntax, &self.operands, &self.results, &self.stored, &self.clauses) == (&o.syntax, &o.operands, &o.results, &o.stored, &o.clauses)
     }
 }
@@ -437,6 +453,10 @@ impl fmt::Display for Clause {
         match self {
             Clause::Rule(r, key) => write!(f, "{r} {key}"),
             Clause::Replaces { new, old } => write!(f, "{new} ≤ {old}"),
+            Clause::Linear(together) => match &together[..] {
+                [one] => write!(f, "linear {one}"),
+                all => write!(f, "linear ({})", all.join(", ")),
+            },
         }
     }
 }
@@ -511,6 +531,17 @@ mod tests {
     #[test_case("top x{*, over} -> {*, k} whole over, k < over", "'<new axis> <= <axis>'"; "less")]
     fn mistakes_in_a_model_file_show_its_signs(text: &str, says: &str) {
         let e = OpDef::read_ascii(text, &known()).unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    }
+
+    #[test_case("blend a{*}, b{*} → {*} linear c", "there is no operand c"; "an operand that is not there")]
+    #[test_case("blend a{*, over}, b{*} → {*} sum over, linear over", "there is no operand over"; "an axis")]
+    #[test_case("blend a{*}, b{*} → {*} linear (a, a)", "a appears twice in linear (a, a)"; "an operand twice")]
+    #[test_case("blend a{*}, b{*} → {*} linear (a, b), linear (b, a)", "linear (b, a) is there twice"; "the same operands twice")]
+    #[test_case("blend a{*}, b{*} → {*} linear (a)", "without parentheses"; "one operand in parentheses")]
+    #[test_case("blend a{*}, b{*} → {*} linear", "after linear"; "nothing")]
+    fn what_cannot_be_linear(text: &str, says: &str) {
+        let e = text.parse::<OpDef>().unwrap_err().to_string();
         assert!(e.contains(says), "{e}");
     }
 
