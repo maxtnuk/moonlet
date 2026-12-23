@@ -18,7 +18,7 @@ block(x : {tok:4, hidden:16}, w1 : {hidden},
   y = x + o
   return y
 
-model(ids : {tok}, E : {vocab:32, hidden}, w1 : {layer:3, hidden},
+model(ids : {tok} i32, E : {vocab:32, hidden}, w1 : {layer:3, hidden},
       Wq : {layer, hidden, kv, g, hd}, Wk : {layer, hidden, kv, hd}, Wo : {layer, kv, g, hd, hidden}, cos : {tok, hd}):
   embed = E[ids]
   X = block(shift(X, layer, +1, fill=embed), w1, Wq, Wk, Wo, cos)

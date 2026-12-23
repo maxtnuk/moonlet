@@ -20,16 +20,18 @@ pub struct Op {
     /// The argument that is a number, and its value if a call does not say it: `eps` in `rmsnorm(x, over=hidden, eps=1e-6)`.
     pub decimal: Option<(&'static str, Decimal)>,
     pub results: usize,
+    /// Whether the last result says where the others were. It is of whole numbers, `i32`, and the others have the element type of the value.
+    pub positions: bool,
 }
 
 const TABLE: &[Op] = &[
-    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, decimal: Some(("eps", Decimal::known(1e-5))), results: 1 },
-    Op { name: "rotate_half", axis: Some("axis"), new_axis: None, decimal: None, results: 1 },
-    Op { name: "silu", axis: None, new_axis: None, decimal: None, results: 1 },
-    Op { name: "softmax", axis: Some("over"), new_axis: None, decimal: None, results: 1 },
-    Op { name: "sort", axis: Some("over"), new_axis: None, decimal: None, results: 1 },
+    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, decimal: Some(("eps", Decimal::known(1e-5))), results: 1, positions: false },
+    Op { name: "rotate_half", axis: Some("axis"), new_axis: None, decimal: None, results: 1, positions: false },
+    Op { name: "silu", axis: None, new_axis: None, decimal: None, results: 1, positions: false },
+    Op { name: "softmax", axis: Some("over"), new_axis: None, decimal: None, results: 1, positions: false },
+    Op { name: "sort", axis: Some("over"), new_axis: None, decimal: None, results: 1, positions: false },
     // the values, and where they were
-    Op { name: "top_k", axis: Some("over"), new_axis: Some("k"), decimal: None, results: 2 },
+    Op { name: "top_k", axis: Some("over"), new_axis: Some("k"), decimal: None, results: 2, positions: true },
 ];
 
 pub fn find(name: &str) -> Option<&'static Op> {

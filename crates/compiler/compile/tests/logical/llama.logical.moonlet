@@ -15,6 +15,6 @@ block(x : {tok, hidden}, p : Block):
   x = x + (scores *[t] v) *[kv, g, hd] p.o
   return x + silu(x *[hidden] p.up) *[ffn] p.down
 
-model(ids : {tok}, embed : {vocab, hidden}, layers : Block over layer, head : {hidden, vocab}, bias : {free, tok}):
+model(ids : {tok} i32, embed : {vocab, hidden}, layers : Block over layer, head : {hidden, vocab}, bias : {free, tok}):
   h = repeat block over layer (embed[vocab=ids] ; layers)
   return h *[hidden] head, bias

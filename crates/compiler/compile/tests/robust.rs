@@ -142,7 +142,7 @@ fn changed_files() {
         for k in 0..n {
             let text = change(&samples[k % samples.len()], &mut r);
             let start = Instant::now();
-            reached[std::panic::catch_unwind(|| all(&text, m, t)).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"))] += 1;
+            reached[std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all(&text, m, t))).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"))] += 1;
             slowest = slowest.max(start.elapsed());
         }
         println!("seed {seed}: {n} texts, {} not read, {} read, {} of them fit, slowest {slowest:?}", reached[0], n - reached[0], reached[2]);

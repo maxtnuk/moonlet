@@ -10,6 +10,8 @@ mod regroup;
 
 use crate::flat::*;
 use crate::ops;
+use moonlet::dtype::{self, DTypes, Elem as Stored};
+use moonlet::Name;
 use crate::problem::{near, shape, some, Problem, MAX_PROBLEMS};
 use crate::syntax::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -38,9 +40,23 @@ pub struct Options {
 /// Checks a file and flattens it. The result has the functions that nothing in the file calls, those that are
 /// repeated, and called ones whose inputs all have a type. The second part of the result are warnings.
 ///
-/// All mistakes that can be found are reported, at most [`MAX_PROBLEMS`].
+/// An input or weight without an element type is `f64`. A function that is called and does not say one takes what it is given; if it
+/// does not work for `f64`, it is only a part of the functions that call it.
+///
+/// All mistakes that can be found are reported, at most [`MAX_PROBLEMS`]. The element types are those of
+/// [`moonlet::ops::known`].
 pub fn flatten(file: &File, options: Options) -> Result<(Flat, Vec<Problem>), Vec<Problem>> {
-    let mut c = Checker::new(file, options);
+    flatten_with(file, options, moonlet::ops::known().dtypes())
+}
+
+/// The element type of an input or weight that does not say one.
+pub fn usual() -> Stored {
+    dtype::f64()
+}
+
+/// [`flatten`] with these element types.
+pub fn flatten_with(file: &File, options: Options, dtypes: &DTypes) -> Result<(Flat, Vec<Problem>), Vec<Problem>> {
+    let mut c = Checker::new(file, options, dtypes);
     c.declarations();
     c.all();
     let (warnings, mut errors): (Vec<_>, Vec<_>) = c.problems.into_iter().partition(|p| p.warning);
@@ -62,11 +78,22 @@ struct Tensor {
     /// Index in [`Body::values`].
     id: usize,
     axes: Vec<String>,
+    /// `None` in what a type says, if it says none. A value has one.
+    elem: Option<Stored>,
     /// If it is a weight: the last part of its name.
     weight: Option<String>,
     /// Axes of which only some entries exist: `Block over layer[2..5]`.
     parts: Vec<(String, (usize, usize))>,
 }
+
+impl Tensor {
+    fn stored(&self) -> &Stored {
+        self.elem.as_ref().expect("a value has an element type")
+    }
+}
+
+/// The axes and the element type of a value.
+type Made = (Vec<String>, Stored);
 
 #[derive(Debug, Clone)]
 enum Val {
@@ -99,6 +126,7 @@ struct Slot {
     wish: Wish,
     pos: Pos,
     axes: Vec<String>,
+    elem: Stored,
     used: bool,
     /// Someone gave it a name, so it is worth a warning if nothing reads it.
     named: bool,
@@ -190,6 +218,10 @@ type Parts = std::vec::IntoIter<Res<Vec<Val>>>;
 
 struct Checker<'a> {
     file: &'a File,
+    dtypes: &'a DTypes,
+    /// The function that is looked at does not say all of its element types, and others call it. If the usual one does not fit, that
+    /// is no mistake.
+    assumed: bool,
     options: Options,
     functions: HashMap<&'a str, &'a Function>,
     groups: HashMap<&'a str, &'a Params>,
@@ -249,7 +281,7 @@ fn parts(e: &Expr) -> Vec<&Expr> {
         ExprKind::Path(_) => vec![],
         ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Add(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
         ExprKind::Call { args, .. } => args.iter().collect(),
-        ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Entry { value, .. } => vec![value],
+        ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Entry { value, .. } => vec![value],
         ExprKind::Update { table, ids, value, .. } => vec![table, ids, value],
         ExprKind::Repeat { carried, rest, .. } => carried.iter().chain(rest).collect(),
     }
@@ -288,9 +320,11 @@ fn calls(g: &Function) -> Vec<&str> {
 }
 
 impl<'a> Checker<'a> {
-    fn new(file: &'a File, options: Options) -> Checker<'a> {
+    fn new(file: &'a File, options: Options, dtypes: &'a DTypes) -> Checker<'a> {
         Checker {
             file,
+            dtypes,
+            assumed: false,
             options,
             functions: HashMap::new(),
             groups: HashMap::new(),
@@ -356,6 +390,70 @@ impl<'a> Checker<'a> {
         Err(Reported)
     }
 
+    // ---------------- element types ----------------
+
+    /// Element types that do not fit each other.
+    fn unfit(&mut self, sc: &Scope, pos: Pos, message: String, help: &str) -> Reported {
+        if self.assumed { Reported } else { self.report(Problem::error(pos, message).help(help), &sc.calls) }
+    }
+    /// Looks one up.
+    fn elem(&mut self, e: &Elem, sc: &Scope) -> Res<Stored> {
+        let name = e.dtype.as_str();
+        let Some(dtype) = self.dtypes.find(name) else {
+            let all = self.dtypes.names();
+            let message = format!("there is no element type {name}. There are {}", some(all.iter().copied()));
+            return Err(self.unknown(&sc.calls, e.dtype.pos, message, name, all.into_iter()));
+        };
+        match (&e.along, dtype.block()) {
+            (Some(a), 1) => return Err(self.fail(sc, a.pos, format!("every cell of {name} is stored by itself, so it is written without ({a})"))),
+            (None, n) if n > 1 => return Err(self.fail(sc, e.dtype.pos, format!("{n} cells of {name} share a scale, so it has to say along which axis: {name}(<axis>)"))),
+            _ => {}
+        }
+        let along = e.along.as_ref().map(|a| Name::new(&sc.axis(a)).expect("the names of axes are names in the IR too"));
+        Ok(Stored { dtype, along })
+    }
+    /// Whether a value with these axes can be stored like this.
+    fn can_store(&mut self, e: &Stored, axes: &[String], what: &str, pos: Pos, sc: &Scope) -> Res<()> {
+        let Some(a) = e.along.as_ref().map(|a| a.as_str()) else { return Ok(()) };
+        if !axes.iter().any(|x| x == a) {
+            return Err(self.fail(sc, pos, format!("{what} is {}, without the axis {a}, along which cells of {} share a scale", shape(axes), e.dtype.name())));
+        }
+        let block = e.dtype.block();
+        match self.sizes.get(a) {
+            Some(n) if !n.is_multiple_of(block) => Err(self.fail(sc, pos, format!("{block} neighbouring cells of {} share a scale, and the {n} entries of {a} do not make whole groups", e.dtype.name()))),
+            _ => Ok(()),
+        }
+    }
+    /// The element type of what is computed from these: that of all whose values can be added.
+    fn computed(&mut self, sc: &Scope, pos: Pos, from: &[&Tensor]) -> Res<Stored> {
+        let mut adds = from.iter().map(|t| t.stored()).filter(|e| e.dtype.adds());
+        match (adds.next(), adds.next()) {
+            (Some(a), Some(b)) if a != b => Err(self.unfit(sc, pos, format!("the left side is {a} and the right side is {b}"), &format!("nothing is converted by itself; write convert(…, to={a}) or convert(…, to={b})"))),
+            (Some(a), _) => Ok(a.clone()),
+            (None, _) => {
+                let e = from[0].stored();
+                Err(self.unfit(sc, pos, format!("the values of {e} cannot be added, so nothing says which element type the result has"), "convert one operand first, as in convert(…, to=f32)"))
+            }
+        }
+    }
+    /// The numbers of entries have to be whole.
+    fn positions(&mut self, sc: &Scope, pos: Pos, ids: &Tensor, axis: &str) -> Res<()> {
+        let e = ids.stored();
+        if e.dtype.precision() == dtype::Precision::Whole {
+            return Ok(());
+        }
+        Err(self.unfit(sc, pos, format!("these are numbers of entries of {axis}, so they have to be whole numbers, but are {e}"), "write the element type where they come in, as in ids : {tok} i32"))
+    }
+    /// Each layer or reader gets one entry of `axis`.
+    fn can_divide(&mut self, sc: &Scope, pos: Pos, t: &Tensor, axis: &str) -> Res<()> {
+        match &t.elem {
+            Some(e) if e.along.as_ref().is_some_and(|a| a.as_str() == axis) => {
+                Err(self.fail(sc, pos, format!("one entry of {axis} cannot be read by itself, because cells of {} share a scale along it", e.dtype.name())))
+            }
+            _ => Ok(()),
+        }
+    }
+
     // ---------------- declarations ----------------
 
     /// What can be checked without following calls.
@@ -403,7 +501,7 @@ impl<'a> Checker<'a> {
             types.extend(g.body.iter().filter_map(|s| if let StatementKind::Let { ty, .. } = &s.kind { ty.as_ref() } else { None }));
         }
         for t in &types {
-            if let Type::Shape(_, axes) = t {
+            if let Type::Shape(_, axes, _) = t {
                 axes.iter().filter_map(|a| Some((&a.axis, a.size?))).for_each(|(a, n)| drop(self.size(a, a.as_str(), n)));
             }
         }
@@ -472,7 +570,7 @@ impl<'a> Checker<'a> {
     /// The value that a type describes. Its tensors have no index yet.
     fn val(&mut self, t: &Type, sc: &Scope, depth: usize) -> Res<Val> {
         match t {
-            Type::Shape(pos, all) => {
+            Type::Shape(pos, all, elem) => {
                 self.spend(1, sc, *pos)?;
                 if all.len() > MAX_AXES {
                     return Err(self.fail(sc, *pos, format!("a value can have at most {MAX_AXES} axes")));
@@ -493,9 +591,17 @@ impl<'a> Checker<'a> {
                     }
                     axes.push(here);
                 }
-                Ok(Val::Tensor(Tensor { id: usize::MAX, axes, weight: None, parts: vec![] }))
+                let elem = match elem {
+                    Some(e) => {
+                        let stored = self.elem(e, sc)?;
+                        self.can_store(&stored, &axes, "this", e.dtype.pos, sc)?;
+                        Some(stored)
+                    }
+                    None => None,
+                };
+                Ok(Val::Tensor(Tensor { id: usize::MAX, axes, elem, weight: None, parts: vec![] }))
             }
-            Type::Params { name, axes, over } => {
+            Type::Params { name, axes, elem, over } => {
                 self.spend(1, sc, name.pos)?;
                 let Some(group) = self.groups.get(name.as_str()).copied() else {
                     let all: Vec<&str> = self.groups.keys().copied().collect();
@@ -541,7 +647,15 @@ impl<'a> Checker<'a> {
                     }
                     fields.extend(f.names.iter().map(|n| (n.to_string(), v.clone())));
                 }
-                Ok(Val::Group(Rc::new(fields)))
+                let group = Val::Group(Rc::new(fields));
+                let Some(e) = elem else { return Ok(group) };
+                let stored = self.elem(e, sc)?;
+                map(&group, name.as_str(), &mut |path, t| {
+                    if t.elem.is_none() {
+                        self.can_store(&stored, &t.axes, path, e.dtype.pos, sc)?;
+                    }
+                    Ok(Tensor { elem: t.elem.clone().or(Some(stored.clone())), ..t.clone() })
+                })
             }
         }
     }
@@ -573,7 +687,8 @@ impl<'a> Checker<'a> {
         let is_called: HashSet<&str> = below.iter().flat_map(|(g, all)| all.iter().filter(move |c| *c != g).copied()).collect();
         let typed = |g: &Function| g.inputs.iter().all(|x| x.ty.is_some());
         let (called, start): (Vec<&Function>, Vec<&Function>) = functions.iter().partition(|g| is_called.contains(g.name.as_str()));
-        for g in start.into_iter().chain(called.into_iter().filter(|g| typed(g))) {
+        let alone = start.len();
+        for (n, g) in start.into_iter().chain(called.into_iter().filter(|g| typed(g))).enumerate() {
             self.visited.insert(g.name.as_str());
             let sc = self.scope(g.name.as_str());
             if let Some(x) = g.inputs.iter().find(|x| x.ty.is_none()) {
@@ -582,9 +697,22 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let args: Res<Vec<Val>> = g.inputs.iter().filter_map(|x| x.ty.as_ref()).map(|t| self.val(t, &sc, 0)).collect();
-            if let Ok(args) = args {
+            let Ok(args) = args else { continue };
+            let mut open = false;
+            args.iter().for_each(|v| leaves(v, "", &mut |_, t| open |= t.elem.is_none()));
+            let args = args.iter().map(|v| map(v, "", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
+            let Ok(args) = args else { continue };
+            if n < alone || !open {
                 let _ = self.function(g, args, sc, false);
+                continue;
             }
+            let before = (self.flat.functions.len(), self.names.clone(), self.repeated_names.clone(), self.done.clone());
+            self.assumed = true;
+            if self.function(g, args, sc, false).is_err() {
+                self.flat.functions.truncate(before.0);
+                (self.names, self.repeated_names, self.done) = (before.1, before.2, before.3);
+            }
+            self.assumed = false;
         }
         // below a mistake, some calls were not followed. The rest can only be called in a circle
         let mut todo: Vec<&str> = self.visited.iter().copied().collect();
@@ -617,7 +745,7 @@ impl<'a> Checker<'a> {
             let v = map(&v, x.name.as_str(), &mut |path, t| {
                 let id = b.values.len();
                 let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
-                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), used: false, named: true });
+                b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true });
                 // what goes from layer to layer is an input only in the first layer
                 if !repeated || id > 0 {
                     b.input_of.insert(id, b.inputs.len());
@@ -679,7 +807,7 @@ impl<'a> Checker<'a> {
                 self.warn(s.pos, format!("nothing reads {n}"));
             }
         }
-        let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect() };
+        let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect(), elem: b.values[i].elem.clone() };
         let mut inputs = vec![];
         for w in &b.inputs {
             for part in w.parts() {
@@ -779,7 +907,10 @@ impl<'a> Checker<'a> {
     fn fits(&mut self, want: &Val, v: &Val, pos: Pos, what: &str, sc: &Scope) -> Res<()> {
         match (want, v) {
             (_, Val::Unknown) => Err(Reported),
-            (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => Ok(()),
+            (Val::Tensor(a), Val::Tensor(b)) if same_axes(&a.axes, &b.axes) => match (&a.elem, b.stored()) {
+                (Some(e), found) if e != found => Err(self.unfit(sc, pos, format!("{what} should be {e}, but is {found}"), &format!("nothing is converted by itself; write convert(…, to={e})"))),
+                _ => Ok(()),
+            },
             (Val::Tensor(a), Val::Tensor(b)) => Err(self.fail(sc, pos, format!("{what} should be {}, but is {}", shape(&a.axes), shape(&b.axes)))),
             (Val::Group(a), Val::Group(b)) => a.iter().try_for_each(|(n, x)| match b.iter().find(|y| y.0 == *n) {
                 Some(y) => self.fits(x, &y.1, pos, &format!("{what}.{n}"), sc),
@@ -794,21 +925,21 @@ impl<'a> Checker<'a> {
 
     /// Makes a value. `label` is what to call it if it has no name of its own.
     #[allow(clippy::too_many_arguments, reason = "a value has this many properties")]
-    fn make(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, axes: Vec<String>, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
-        Ok(self.make_all(b, sc, wish, label, pos, vec![axes], reads, make)?.remove(0))
+    fn make(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, made: Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
+        Ok(self.make_all(b, sc, wish, label, pos, vec![made], reads, make)?.remove(0))
     }
     #[allow(clippy::too_many_arguments, reason = "a value has this many properties")]
-    fn make_all(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, outputs: Vec<Vec<String>>, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Vec<Val>> {
-        if outputs.iter().any(|a| a.len() > MAX_AXES) {
+    fn make_all(&mut self, b: &mut Body, sc: &Scope, wish: Option<Wish>, label: &str, pos: Pos, outputs: Vec<Made>, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Vec<Val>> {
+        if outputs.iter().any(|(a, _)| a.len() > MAX_AXES) {
             return Err(self.fail(sc, pos, format!("a value can have at most {MAX_AXES} axes")));
         }
         let wish = wish.unwrap_or_else(|| Wish { name: format!("{}{}{label}", sc.prefix, sc.line), claim: Claim::Made });
         // long names and shapes take memory
-        self.spend(outputs.iter().map(|a| a.len() / 4 + wish.name.len() / 64).sum(), sc, pos)?;
+        self.spend(outputs.iter().map(|(a, _)| a.len() / 4 + wish.name.len() / 64).sum(), sc, pos)?;
         let first = b.values.len();
-        b.values.extend(outputs.iter().map(|axes| Slot { wish: wish.clone(), pos, axes: axes.clone(), used: false, named: false }));
+        b.values.extend(outputs.iter().map(|(axes, elem)| Slot { wish: wish.clone(), pos, axes: axes.clone(), elem: elem.clone(), used: false, named: false }));
         b.steps.push(Draft { outputs: (first..b.values.len()).collect(), reads, make: Box::new(make), layers: sc.layers.clone(), site: sc.site(pos) });
-        Ok(outputs.into_iter().enumerate().map(|(n, axes)| Val::Tensor(Tensor { id: first + n, axes, weight: None, parts: vec![] })).collect())
+        Ok(outputs.into_iter().enumerate().map(|(n, (axes, elem))| Val::Tensor(Tensor { id: first + n, axes, elem: Some(elem), weight: None, parts: vec![] })).collect())
     }
     /// Notes that a value is read as it is.
     fn whole(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, pos: Pos) -> Res<()> {
@@ -824,6 +955,7 @@ impl<'a> Checker<'a> {
     }
     /// One entry of an axis of an input, as an input of its own.
     fn entry(&mut self, sc: &Scope, b: &mut Body, t: &Tensor, axis: &str, n: usize, pos: Pos) -> Res<Tensor> {
+        self.can_divide(sc, pos, t, axis)?;
         let Some(&i) = b.input_of.get(&t.id) else {
             if let Some(w) = b.inputs.iter().find(|w| w.entries.values().any(|id| *id == t.id)) {
                 let message = format!("{} is divided along two different axes, {} and {axis}", w.path, w.axis.as_deref().unwrap_or_default());
@@ -844,7 +976,7 @@ impl<'a> Checker<'a> {
         b.values[t.id].used = true;
         if e.id == b.values.len() {
             let wish = Wish { name: format!("{}_l{n}", b.values[t.id].wish.name), claim: Claim::Input };
-            b.values.push(Slot { wish, pos: b.values[t.id].pos, axes: e.axes.clone(), used: false, named: false });
+            b.values.push(Slot { wish, pos: b.values[t.id].pos, axes: e.axes.clone(), elem: t.stored().clone(), used: false, named: false });
         }
         Ok(e)
     }
@@ -904,6 +1036,7 @@ impl<'a> Checker<'a> {
             ExprKind::Add(x, y) => self.matching(e, x, y, false, from, b, sc, wish)?,
             ExprKind::Unflatten { value, from: old, to } => self.unflatten(e, value, old, to, from, b, sc, wish)?,
             ExprKind::Flatten { value, from: old, to } => self.flatten(e, value, old, to, from, b, sc, wish)?,
+            ExprKind::Convert { value, to } => self.convert(e, value, to, from, b, sc, wish)?,
             ExprKind::Rename { value, from: old, to, only } => self.rename(e, value, old, to, only, from, b, sc, wish)?,
             ExprKind::Entry { value, axis, index } => self.select(e, value, axis, *index, from, b, sc, wish)?,
             ExprKind::Lookup { table, axis, ids } => {
@@ -963,8 +1096,9 @@ impl<'a> Checker<'a> {
         let mut axes: Vec<String> = x.axes.iter().filter(|a| !names.contains(a)).cloned().collect();
         let more: Vec<String> = y.axes.iter().filter(|a| !names.contains(a) && !axes.contains(a)).cloned().collect();
         axes.extend(more);
+        let elem = self.computed(sc, e.pos, &[&x, &y])?;
         let label = y.weight.as_deref().or(x.weight.as_deref()).unwrap_or("dot");
-        self.make(b, sc, wish, label, e.pos, axes, vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
+        self.make(b, sc, wish, label, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| Compute::Contract { left: r[0].clone(), right: r[1].clone(), over: names.clone() })
     }
 
     /// `*` and `+`
@@ -983,9 +1117,19 @@ impl<'a> Checker<'a> {
         }
         let mut axes = x.axes.clone();
         axes.extend(y.axes.iter().filter(|a| !x.axes.contains(a)).cloned());
-        self.make(b, sc, wish, if mul { "mul" } else { "add" }, e.pos, axes, vec![x.id, y.id], move |_, r| {
+        let elem = self.computed(sc, e.pos, &[&x, &y])?;
+        self.make(b, sc, wish, if mul { "mul" } else { "add" }, e.pos, (axes, elem), vec![x.id, y.id], move |_, r| {
             if mul { Compute::Mul(r[0].clone(), r[1].clone()) } else { Compute::Add(r[0].clone(), r[1].clone()) }
         })
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
+    fn convert(&mut self, e: &Expr, value: &Expr, to: &Elem, from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
+        let t = self.one(value, from, b, sc)?;
+        let stored = self.elem(to, sc)?;
+        self.can_store(&stored, &t.axes, "the value", to.dtype.pos, sc)?;
+        let elem = stored.clone();
+        self.make(b, sc, wish, to.dtype.as_str(), e.pos, (t.axes.clone(), stored), vec![t.id], move |_, r| Compute::Convert { input: r[0].clone(), to: elem.clone() })
     }
 
     #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
@@ -1031,7 +1175,9 @@ impl<'a> Checker<'a> {
         }
         let same = only.same.as_ref().map(|s| sc.axis(s));
         let axes = t.axes.iter().map(|a| if *a == old { new.clone() } else { a.clone() }).collect();
-        self.make(b, sc, wish, &new.clone(), e.pos, axes, reads, move |_, r| Compute::Rename {
+        let mut elem = t.stored().clone();
+        elem.along.iter_mut().filter(|a| a.as_str() == old).for_each(|a| *a = Name::new(&new).expect("the names of axes are names in the IR too"));
+        self.make(b, sc, wish, &new.clone(), e.pos, (axes, elem), reads, move |_, r| Compute::Rename {
             input: r[0].clone(),
             from: old.clone(),
             to: new.clone(),
@@ -1054,9 +1200,10 @@ impl<'a> Checker<'a> {
                 if !t.axes.contains(&a) {
                     return Err(self.no_axis(sc, axis, "the value", &t.axes));
                 }
+                self.can_divide(sc, axis.pos, t, &a)?;
                 self.whole(sc, b, t, e.pos)?;
                 let axes = t.axes.iter().filter(|x| **x != a).cloned().collect();
-                self.make(b, sc, wish, "at", e.pos, axes, vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })
+                self.make(b, sc, wish, "at", e.pos, (axes, t.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: n })
             }
             // weights of one layer: each tensor is an input of its own
             Val::Group(_) => map(&v, "", &mut |path, t| {
@@ -1107,8 +1254,10 @@ impl<'a> Checker<'a> {
             // readers of the flat text may take the first axis of a table to be the one that is looked up
             b.values[t.id].axes.sort_by_key(|x| *x != a);
         }
+        self.positions(sc, e.pos, ids, &a)?;
+        let elem = self.computed(sc, e.pos, &[t])?;
         let axes = ids.axes.iter().cloned().chain(rest).collect();
-        let v = self.make(b, sc, wish, t.weight.as_deref().unwrap_or("lookup"), e.pos, axes, vec![t.id, ids.id], move |_, r| Compute::Lookup { table: r[0].clone(), axis: a.clone(), ids: r[1].clone() })?;
+        let v = self.make(b, sc, wish, t.weight.as_deref().unwrap_or("lookup"), e.pos, (axes, elem), vec![t.id, ids.id], move |_, r| Compute::Lookup { table: r[0].clone(), axis: a.clone(), ids: r[1].clone() })?;
         // weights that were looked up are still called by their name
         Ok(if let Val::Tensor(x) = v { Val::Tensor(Tensor { weight: t.weight.clone(), ..x }) } else { v })
     }
@@ -1130,7 +1279,12 @@ impl<'a> Checker<'a> {
         if !same_axes(&want, &v.axes) {
             return Err(self.fail(sc, value.pos, format!("the entries to write should be {}, but are {}", shape(&want), shape(&v.axes))));
         }
-        self.make(b, sc, wish, "update", e.pos, t.axes.clone(), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
+        self.positions(sc, ids.pos, &i, &a)?;
+        let elem = self.computed(sc, e.pos, &[&t, &v])?;
+        if elem != *t.stored() {
+            return Err(self.unfit(sc, e.pos, format!("the table is {} and the entries to write are {elem}", t.stored()), &format!("write convert(…, to={elem}) for the table")));
+        }
+        self.make(b, sc, wish, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
 
     // ---------------- calls ----------------
@@ -1197,8 +1351,11 @@ impl<'a> Checker<'a> {
         }
         let new_axis = new_axis.map(|(a, n, _)| (a, n));
         let decimal = op.decimal.map(|(k, usual)| (k.to_string(), decimal.unwrap_or(usual)));
+        let elem = self.computed(sc, name.pos, &[&t])?;
+        let mut made = vec![(axes, elem); op.results];
+        made.last_mut().into_iter().filter(|_| op.positions).for_each(|m| m.1 = dtype::i32());
         let name_ = name.to_string();
-        self.make_all(b, sc, wish, name.as_str(), name.pos, vec![axes; op.results], vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
+        self.make_all(b, sc, wish, name.as_str(), name.pos, made, vec![t.id], move |_, r| Compute::Op { name: name_.clone(), input: r[0].clone(), axis: axis.clone(), new_axis: new_axis.clone(), decimal: decimal.clone() })
     }
 
     /// Checks a call before its arguments are looked at.
@@ -1283,6 +1440,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
                     ExprKind::Unflatten { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
                     ExprKind::Flatten { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
+                    ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
                     ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),
@@ -1294,9 +1452,9 @@ impl<'a> Checker<'a> {
         let mut seen = HashSet::new();
         while let Some(t) = types.pop() {
             match t {
-                Type::Shape(_, axes) => axes.iter().for_each(|a| add(&a.axis)),
-                Type::Params { name, axes, over } => {
-                    axes.iter().map(|(_, b)| b).chain(over.iter().map(|l| &l.axis)).for_each(&mut add);
+                Type::Shape(_, axes, elem) => axes.iter().map(|a| &a.axis).chain(elem.iter().filter_map(|e| e.along.as_ref())).for_each(&mut add),
+                Type::Params { name, axes, elem, over } => {
+                    axes.iter().map(|(_, b)| b).chain(elem.iter().filter_map(|e| e.along.as_ref())).chain(over.iter().map(|l| &l.axis)).for_each(&mut add);
                     if let Some(p) = self.groups.get(name.as_str()).filter(|_| seen.insert(name.as_str())) {
                         types.extend(p.fields.iter().map(|f| &f.ty));
                     }
@@ -1330,6 +1488,11 @@ impl<'a> Checker<'a> {
             }
         }
         let from = first_layer;
+        for (v, e) in others.iter().zip(rest) {
+            let mut all = vec![];
+            leaves(v, "", &mut |_, t| all.push(t.clone()));
+            all.iter().try_for_each(|t| self.can_divide(sc, e.pos, t, &axis))?;
+        }
         // each layer needs its own entry of everything with this axis
         let mut plain = true;
         for (v, e) in others.iter().zip(rest) {
@@ -1429,10 +1592,10 @@ impl<'a> Checker<'a> {
         let all_axes: Vec<String> = std::iter::once(axis.to_string()).chain(first.axes.iter().cloned()).collect();
         let all_wish = if stacked { wish.clone() } else { Wish { name: format!("{}_layers", wish.name), claim: Claim::Made } };
         let a = axis.to_string();
-        let all = self.make(b, sc, Some(all_wish), "", pos, all_axes, reads, move |_, r| Compute::Repeat { function: name.clone(), axis: a.clone(), first: r[0].clone(), args: r[1..].to_vec() })?;
+        let all = self.make(b, sc, Some(all_wish), "", pos, (all_axes, first.stored().clone()), reads, move |_, r| Compute::Repeat { function: name.clone(), axis: a.clone(), first: r[0].clone(), args: r[1..].to_vec() })?;
         let (Val::Tensor(t), false) = (&all, stacked) else { return Ok(vec![all]) };
         self.whole(sc, b, t, pos)?;
         let a = axis.to_string();
-        Ok(vec![self.make(b, sc, Some(wish), "", pos, first.axes.clone(), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: last })?])
+        Ok(vec![self.make(b, sc, Some(wish), "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: a.clone(), index: last })?])
     }
 }

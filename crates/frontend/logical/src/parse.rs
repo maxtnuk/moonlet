@@ -11,7 +11,7 @@ use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::stream::{Location, LocatingSlice};
-use winnow::token::{literal, take_while};
+use winnow::token::{any, literal, take_while};
 
 /// The deepest nesting of brackets.
 const MAX_BRACKETS: usize = 32;
@@ -202,6 +202,7 @@ fn primary(i: &mut In) -> Res<Expr> {
         Some("rename") => return rename(i, at),
         Some("unflatten") => return unflatten(i, at),
         Some("flatten") => return flatten(i, at),
+        Some("convert") => return convert(i, at),
         Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
         _ => {}
     }
@@ -368,6 +369,18 @@ fn flatten(i: &mut In, at: usize) -> Res<Expr> {
     Ok(node(at, ExprKind::Flatten { value, from, to }))
 }
 
+/// `convert(x, to=bf16)`
+fn convert(i: &mut In, at: usize) -> Res<Expr> {
+    word("convert").parse_next(i)?;
+    need("(").parse_next(i)?;
+    let value = Box::new(value("a value").parse_next(i)?);
+    need(",").parse_next(i)?;
+    cut_err((word("to"), t("="))).context(Why::Want("to=<element type>")).parse_next(i)?;
+    let to = elem(i)?;
+    need(")").parse_next(i)?;
+    Ok(node(at, ExprKind::Convert { value, to }))
+}
+
 fn bound(i: &mut In) -> Res<Bound> {
     let a = name("an axis, or a value as in slot[tok]").parse_next(i)?;
     if !yes(i, "[")? {
@@ -407,16 +420,31 @@ fn conditions(i: &mut In, from: &Ident, to: &Ident) -> Res<Condition> {
 
 // ---------------- lines ----------------
 
+/// `bf16` or `nvfp4(hidden)`
+fn elem(i: &mut In) -> Res<Elem> {
+    let dtype = name("an element type").parse_next(i)?;
+    let along = if yes(i, "(")? { Some(terminated(name("an axis"), need(")")).parse_next(i)?) } else { None };
+    Ok(Elem { dtype, along })
+}
+
+/// An element type, if a name comes next.
+fn maybe_elem(i: &mut In) -> Res<Option<Elem>> {
+    // a name and : is the next input, after a comma that is missing. At the end of the line, the : ends a head
+    let input = peek(opt((ident, t(":"), any))).parse_next(i)?.is_some();
+    if !input && peek(opt(ident)).parse_next(i)?.is_some() { elem(i).map(Some) } else { Ok(None) }
+}
+
 fn ty(i: &mut In) -> Res<Type> {
     let at = i.current_token_start();
     if yes(i, "{")? {
         let axes = list(i, "}", |i| Ok(AxisSize { axis: name("an axis").parse_next(i)?, size: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
-        return Ok(Type::Shape(Pos::at(at), axes));
+        return Ok(Type::Shape(Pos::at(at), axes, maybe_elem(i)?));
     }
     let name = name("a type: {axis, …} or the name of a params group").parse_next(i)?;
     let axes = if yes(i, "(")? { list(i, ")", |i| (self::name("an axis"), need("="), self::name("an axis")).map(|x| (x.0, x.2)).parse_next(i))? } else { vec![] };
+    let elem = maybe_elem(i)?;
     let over = opt(preceded(word("over"), layers)).parse_next(i)?;
-    Ok(Type::Params { name, axes, over })
+    Ok(Type::Params { name, axes, elem, over })
 }
 
 fn field(i: &mut In) -> Res<Field> {
