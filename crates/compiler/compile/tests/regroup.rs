@@ -2,7 +2,6 @@
 
 mod common;
 use common::*;
-use moonlet::verify::verify_system;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use test_case::test_case;
 
@@ -42,7 +41,7 @@ const BOTH: &str = "f(x : {t:4, hidden:8}, w : {head:4}):\n  return unflatten(x,
 fn what_a_device_has(model: &str, lines: &str, name: &str) -> String {
     let cx = Context::new(format!("place f on G:\n  {lines}\n").parse().unwrap(), topology(TOPOLOGY));
     let Ir::System(s) = Pipeline::standard().run(&cx, flat(model), None).unwrap_or_else(|e| panic!("{e}")).ir else { panic!() };
-    let found = verify_system(&s).unwrap().violations;
+    let found = s.verify().unwrap().violations;
     assert!(found.is_empty(), "{found:?}\n{s}");
     let line = s.program.instrs.iter().find(|p| p.instr.op.mnemonic() == name).unwrap_or_else(|| panic!("no {name}\n{s}"));
     line.instr.out.ty.to_string()

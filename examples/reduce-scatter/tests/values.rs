@@ -1,7 +1,6 @@
 //! Whole runs with one process per device. The result is compared with the undivided product, which is written here a second
 //! time, and with `all_reduce` followed by cutting.
 
-use moonlet::verify::verify_system;
 use moonlet::{ops, System};
 use moonlet_device::{write_folder, Folders, Parts, Start};
 use moonlet_runtime::{npy, Format, Tensor};
@@ -115,7 +114,7 @@ fn mistakes_are_found() {
     let found = |text: &str| {
         let s = System::parse_with("t", text, &instructions()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(s.to_string(), text);
-        verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
+        s.verify().unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>()
     };
     let wrong = |from: &str, to: &str| {
         assert!(CHIP.contains(from));

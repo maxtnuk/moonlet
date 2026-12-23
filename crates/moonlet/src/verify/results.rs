@@ -1,6 +1,6 @@
 //! What an instruction makes, compared with its rules.
 
-use super::{join, same_set, transfer, Checker, Expected, Line, Rule, State, Stored, Transfer};
+use super::{join, same_set, Checker, Expected, Line, Rule, State, Stored, Transfer};
 use crate::ops::{runs, Kind};
 use crate::types::{Axis, Type, Value};
 
@@ -46,7 +46,7 @@ impl<'a> Checker<'a> {
         let Some(made) = ins.op.inputs().into_iter().map(|v| self.made(v)).collect::<Option<Vec<_>>>() else { return };
         let cut = self.in_rounds(i, &made);
         let made: Vec<&Type> = cut.iter().zip(made).map(|(c, m)| c.as_ref().unwrap_or(m)).collect();
-        let t = transfer(&ins.op, &made);
+        let t = ins.op.transfer(&made);
         let (expected, others) = (t.expected.clone(), t.more.clone());
         self.report(i, t);
         let got = State::of(&ins.out.ty);
@@ -217,7 +217,6 @@ impl<'a> Checker<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::verify::verify_system;
     use crate::System;
     use test_case::test_case;
 
@@ -226,7 +225,7 @@ mod tests {
         let last = lines.lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}\n  return {result}\n");
-        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        let r = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap();
         r.violations.iter().map(|f| f.rule.to_string()).collect::<Vec<_>>().join(" ")
     }
 

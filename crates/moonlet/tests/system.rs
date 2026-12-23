@@ -4,7 +4,7 @@ mod common;
 
 use common::{system, valid};
 use moonlet::{topology, ParseError, System, Topology};
-use moonlet::verify::{verify_system, Rule, SystemFinding, SystemReport};
+use moonlet::verify::{Rule, SystemFinding, SystemReport};
 use std::collections::BTreeSet;
 use test_case::test_case;
 
@@ -30,7 +30,7 @@ program
 fn smallest_example() {
     let s = System::parse("x", HIDDEN_CHIP).unwrap();
     assert_eq!(s, valid("hidden-chip"));
-    assert_eq!(verify_system(&s).unwrap(), SystemReport::default());
+    assert_eq!(s.verify().unwrap(), SystemReport::default());
 }
 
 // ---------------- order ----------------
@@ -144,7 +144,7 @@ fn with_split(line: &str) -> Result<SystemReport, ParseError> {
     let old = s.lines().skip_while(|l| *l != "program").nth(1).unwrap();
     assert!(old.starts_with("  split chip = chip⟨"), "{old}");
     let new = if line.is_empty() { String::new() } else { format!("  {line}\n") };
-    System::parse("x", &s.replacen(&format!("{old}\n"), &new, 1)).map(|s| verify_system(&s).unwrap())
+    System::parse("x", &s.replacen(&format!("{old}\n"), &new, 1)).map(|s| s.verify().unwrap())
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn split_lines_that_cannot_be_read(line: &str, why: &str) {
 
 #[test]
 fn return_must_be_made() {
-    let run = |ret: &str| verify_system(&System::parse("x", &HIDDEN_CHIP.replace("return y", ret)).unwrap()).unwrap();
+    let run = |ret: &str| System::parse("x", &HIDDEN_CHIP.replace("return y", ret)).unwrap().verify().unwrap();
     let r = run("return z");
     let f = &r.violations[0];
     assert_eq!((r.violations.len(), f.rule, f.line, &f.at), (1, Rule::RT3, 10, &None));
@@ -185,7 +185,7 @@ fn return_must_be_made() {
 #[test]
 fn findings_point_into_the_file() {
     let t = HIDDEN_CHIP.replace("+chip  after", "^  after");
-    let r = verify_system(&System::parse("x", &t).unwrap()).unwrap();
+    let r = System::parse("x", &t).unwrap().verify().unwrap();
     let f = r.violations.iter().find(|f| f.rule == Rule::OP2).unwrap();
     assert_eq!(f.to_string(), "OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^");
     assert!(t.lines().nth(7).unwrap().starts_with("  chip:m1: "));

@@ -1,7 +1,6 @@
 //! Definitions of instructions: their text, `op` lines in system files, and what the verifier makes of their rules.
 
 use moonlet::ops::{find, register};
-use moonlet::verify::verify_system;
 use moonlet::{Attr, Decimal, Name, Op, OpDef, Operand, OperandAxis, System};
 use test_case::test_case;
 
@@ -25,7 +24,7 @@ fn broken(ops: &[&str], x: &str, line: &str) -> Vec<String> {
     let text = text(ops, x, line);
     let system = System::parse("t.system.moonlet", &text).unwrap_or_else(|e| panic!("{e}\n{text}"));
     assert_eq!(system.to_string(), text);
-    verify_system(&system).unwrap().violations.iter().map(|v| v.to_string()).collect()
+    system.verify().unwrap().violations.iter().map(|v| v.to_string()).collect()
 }
 
 fn unreadable(ops: &[&str], line: &str) -> String {
@@ -164,7 +163,7 @@ fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
     let whole = out.replace("+chip", "^");
     let end = if out.ends_with("+chip") { format!("  nvswitch:ar1: all_reduce r group=chip op=sum order=[0 1] → y : {{{whole}  after(chip:c1)\n  return y\n") } else { "  return r\n".to_string() };
     let text = format!("{HEAD}{conv}\n\nprogram\n{}{}{line}{end}", load("ld1", "x", x), load("ld2", "f", f));
-    let found = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap().violations;
+    let found = System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}")).verify().unwrap().violations;
     assert_eq!(found.len(), wrong.iter().len(), "{found:?}");
     assert!(found.iter().zip(wrong).all(|(f, w)| f.to_string().starts_with(w)), "{found:?}");
 }

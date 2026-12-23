@@ -2,7 +2,6 @@
 //! that file, and says there whether the values of each run were right. That is not given to `follow`, so it shows whether an answer is wrong.
 
 use moonlet::ops::Instructions;
-use moonlet::verify::verify_system;
 use moonlet::System;
 use moonlet_follow::{follow, Answer, Finding};
 use std::collections::BTreeMap;
@@ -249,7 +248,7 @@ fn a_mistake_in_the_system() {
             for new in broken(line, &lines) {
                 let changed = [&lines[..k], &[new.as_str()], &lines[k + 1..]].concat().join("\n");
                 let text = format!("{head}\nprogram\n{changed}\n");
-                if !seen.insert(changed) || !System::parse("s", &text).is_ok_and(|s| verify_system(&s).is_ok_and(|v| v.violations.is_empty())) {
+                if !seen.insert(changed) || !System::parse("s", &text).is_ok_and(|s| s.verify().is_ok_and(|v| v.violations.is_empty())) {
                     continue;
                 }
                 tried += 1;

@@ -157,7 +157,7 @@ fn the_layers_around_a_loop_over_pieces_are_written_out() {
 fn groups_inside_of_a_loop() {
     let p = moonlet_split::DeviceProgram::parse("p1.prog", &split(STAGE).unwrap()["p1.prog"]).unwrap();
     let (values, of) = (p.values(), &p.steps[1].placed.instr);
-    let carried = moonlet_split::carried(of);
+    let carried = of.carried();
     let inside = values.inside(of, &carried);
     let lines = &of.bodies[0].lines;
     assert_eq!(p.group_with(&lines[0].instr, 3, &inside).unwrap(), None);
@@ -199,10 +199,10 @@ fn what_a_loop_carries_has_the_type_of_its_result() {
     let p = moonlet_split::DeviceProgram::parse("p0.prog", &split(NESTED).unwrap()["p0.prog"]).unwrap();
     let outer = &p.steps.iter().find(|s| !s.placed.instr.bodies.is_empty()).unwrap().placed.instr;
     let inner = &outer.bodies[0].lines.iter().find(|p| p.instr.id.to_string() == "lp3").unwrap().instr;
-    let shown: Vec<_> = moonlet_split::carried(inner).iter().map(|v| v.to_string()).collect();
+    let shown: Vec<_> = inner.carried().iter().map(|v| v.to_string()).collect();
     assert_eq!(shown, ["a : {tok:256/(core·i), o:512} f32"]);
-    assert_eq!(moonlet_split::carried(outer), []);
-    let (values, carried) = (p.values(), moonlet_split::carried(inner));
+    assert_eq!(outer.carried(), []);
+    let (values, carried) = (p.values(), inner.carried());
     assert_eq!(values.inside(inner, &carried).get(&"a".parse().unwrap()), Some(&carried[0]));
 }
 

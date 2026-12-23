@@ -4,7 +4,7 @@ mod common;
 
 use common::text;
 use moonlet::{Name, Section, System, SystemFile};
-use moonlet::verify::{verify_file, verify_system, Rule};
+use moonlet::verify::Rule;
 use test_case::test_case;
 
 fn sample(name: &str) -> SystemFile {
@@ -18,13 +18,13 @@ fn sample(name: &str) -> SystemFile {
 #[test_case("prep-train"; "one cpu computes what two chips use")]
 #[test_case("ping-pong"; "two programs that send to each other")]
 fn no_violation(name: &str) {
-    assert_eq!(verify_file(&sample(name)).unwrap().violations, []);
+    assert_eq!(sample(name).verify().unwrap().violations, []);
 }
 
 #[test]
 fn findings_name_the_program() {
     let t = text("sections/prep-train.system.moonlet").replace("move x from=prep → x : {tok:8", "move x from=prep → x : {tok:4");
-    let r = verify_file(&SystemFile::parse("x", &t).unwrap()).unwrap();
+    let r = SystemFile::parse("x", &t).unwrap().verify().unwrap();
     let f = r.violations.iter().find(|f| f.rule == Rule::MV2).unwrap();
     assert!(f.to_string().starts_with("MV2  train/pcie:mv1 (line 13): a move changes only how a value is split"), "{f}");
 }
@@ -64,7 +64,7 @@ fn one_program_without_a_name_is_a_system() {
     let t = text("valid/hidden-chip.system.moonlet");
     let (one, file) = (System::parse("x", &t).unwrap(), SystemFile::parse("x", &t).unwrap());
     assert_eq!((SystemFile::from(one.clone()), file.to_string()), (file.clone(), t));
-    assert_eq!(verify_system(&one).unwrap(), verify_file(&file).unwrap());
+    assert_eq!(one.verify().unwrap(), file.verify().unwrap());
     let two = text("sections/prep-train.system.moonlet");
     let no_name = two.replace("program train on chip[0..1]", "program");
     assert_ne!(two, no_name);

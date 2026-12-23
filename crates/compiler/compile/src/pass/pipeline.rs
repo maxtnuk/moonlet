@@ -146,7 +146,7 @@ impl Pipeline {
     /// Like [`Pipeline::run`]. `see` gets the name of every pass and what it made, also if that is wrong.
     pub fn watch(&self, cx: &Context, ir: impl Stage, last: Option<&str>, see: &mut dyn FnMut(&str, &Ir)) -> Result<Done, Failure> {
         let end = last.map_or(Ok(self.passes.len()), |n| self.position(n).map(|k| k + 1))?;
-        ir.verify(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;
+        ir.verify_in(cx).map_err(|what| Failure::Wrong { pass: "the input".to_string(), what })?;
         let mut done = Done { ir: ir.wrap(), warnings: vec![], gathers: vec![], times: vec![] };
         for p in &self.passes[..end] {
             let info = p.info();

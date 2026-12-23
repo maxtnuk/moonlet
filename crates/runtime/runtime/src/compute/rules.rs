@@ -2,7 +2,7 @@
 
 use crate::store::Stored;
 use crate::{block, whole_shape, Compute, Device, Error, PlaceError, RuleError, Tensor};
-use moonlet::verify::{self, transfer, Expected, State};
+use moonlet::verify::{self, Expected, State};
 use moonlet::ops::Kind;
 use moonlet::dtype::Precision;
 use moonlet::{dtype, BinaryName, Digit, InstrId, InstrRef, Name, Op, Placement, Size, Type, Value};
@@ -122,7 +122,7 @@ fn machine(devices: usize) -> Result<Machine, MachineError> {
 
 /// The types of the results, if every digit has `devices` numbers. The inner error says which condition of the rules is broken.
 fn results(op: &Op, inputs: &[(Type, Tensor)], devices: usize, backend: &dyn Device) -> Result<Result<Vec<Type>, String>, RuleError> {
-    let t = transfer(op, &inputs.iter().map(|i| &i.0).collect::<Vec<_>>());
+    let t = op.transfer(&inputs.iter().map(|i| &i.0).collect::<Vec<_>>());
     // what a backend computes a sum in
     let sums = || inputs.first().filter(|_| backend.backend().is_none()).map_or_else(dtype::f64, |i| i.0.elem.clone());
     if let Some(b) = t.broken.into_iter().next() {

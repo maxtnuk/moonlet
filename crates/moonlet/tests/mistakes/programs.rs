@@ -1,7 +1,6 @@
 //! What is wrong between the programs of one file (SPEC 3.7), and other rules that see several programs.
 
 use super::*;
-use moonlet::verify::verify_file;
 use moonlet::SystemFile;
 use test_case::test_case;
 
@@ -75,7 +74,7 @@ fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     let file = SystemFile::parse(base, &text).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(file.to_string(), text);
     common::twins::same_judgement(&text, &moonlet::ops::known());
-    let found = verify_file(&file).unwrap().violations;
+    let found = file.verify().unwrap().violations;
     assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
     // each one says a line of the program it is about
     let lines: Vec<_> = text.lines().map(str::trim).collect();

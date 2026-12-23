@@ -71,7 +71,7 @@ impl Divided {
     /// Asks the rules of the instruction again.
     fn check_rules(&self, b: &Body, name: &str, op: &Op, reads: &[ValueId]) -> Result<(), IrError> {
         let types: Vec<Type> = reads.iter().map(|v| self.plan.shape_type(&b.values[*v].shape)).collect();
-        let done = moonlet::verify::transfer(op, &types.iter().collect::<Vec<_>>());
+        let done = op.transfer(&types.iter().collect::<Vec<_>>());
         if let Some(r) = done.broken.first() {
             return Err(IrError::Unfit(format!("{name}: {op}: {}", r.detail)));
         }

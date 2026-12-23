@@ -87,6 +87,16 @@ impl From<usize> for Layer {
     }
 }
 
+impl Layer {
+    /// In lines that are written once for every round: the number of the round, if `number` knows that of the loop.
+    pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> Layer {
+        match self {
+            Layer::Loop(name) => number(name).map_or_else(|| self.clone(), Layer::Number),
+            Layer::Number(_) => self.clone(),
+        }
+    }
+}
+
 /// `l:3`, or `l:16..31`: the name of a loop and the numbers that it goes through.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rounds {
@@ -124,6 +134,13 @@ pub struct ValueName {
     pub base: Name,
     pub layer: Option<Layer>,
     pub suffix: Vec<Name>,
+}
+
+impl ValueName {
+    /// `w@2` for `w@i` in round 2 of the loop `i`. See [`Layer::in_rounds`].
+    pub fn in_rounds(&self, number: impl Fn(&Name) -> Option<usize>) -> ValueName {
+        ValueName { layer: self.layer.as_ref().map(|l| l.in_rounds(number)), ..self.clone() }
+    }
 }
 
 /// Name and type of a value.
@@ -380,6 +397,13 @@ impl Instr {
         self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
     }
 
+    /// The values that a loop carries, under the names that they have inside of it. They have the types of the results (LP4). None for other
+    /// instructions.
+    pub fn carried(&self) -> Vec<Value> {
+        let Kind::Loop { carry, .. } = self.op.kind() else { return vec![] };
+        carry.iter().zip(self.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
+    }
+
     /// How many lines of text it has.
     pub(crate) fn height(&self) -> usize {
         1 + self.bodies.iter().map(|b| b.lines.iter().map(|p| p.instr.height()).sum::<usize>() + 1).sum::<usize>()
@@ -411,6 +435,24 @@ mod tests {
         for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
             assert_eq!(Name::new(bad), None, "{bad}");
         }
+    }
+
+    /// In round 2 of the loop `i`.
+    #[test_case("w@i.a" => "w@2.a"; "of the loop")]
+    #[test_case("w@j" => "w@j"; "of a loop whose round is not known")]
+    #[test_case("w@7" => "w@7"; "a number")]
+    #[test_case("w" => "w"; "none")]
+    fn names_in_a_round(v: &str) -> String {
+        v.parse::<ValueName>().unwrap().in_rounds(|n| (n.as_str() == "i").then_some(2)).to_string()
+    }
+
+    /// The names are those inside of the loop, the types those of the results. Only the first results are carried.
+    #[test_case("loop i:2 carry a=x, b=w → p : {h:4} f64 ^, q : {h:8} f64 ^, r : {h:2} f64 ^" => vec!["a : {h:4} f64 ^", "b : {h:8} f64 ^"]; "two of three results")]
+    #[test_case("loop i:2 → p : {h:4} f64 ^" => Vec::<String>::new(); "nothing")]
+    fn what_a_loop_carries(head: &str) -> Vec<String> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:lp1: {head}\n    chip:e1: position axis=h → y : {{h:4}} i32 ^\n    yield y\n  return p\n");
+        let s = crate::System::parse("t", &text).unwrap();
+        s.program.instrs[0].instr.carried().iter().map(|v| format!("{} : {}", v.name, v.ty)).collect()
     }
 
     /// With padding, and without.

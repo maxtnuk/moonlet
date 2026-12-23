@@ -8,13 +8,13 @@
 //!
 //! Nothing here knows an instruction by its name. A digit can be at only one place of a value, so where it is before and after a line
 //! says what the line does with it: an axis that is still split is kept, and one whose digit became a `+` is summed. What a later line
-//! would do with the value as it was before the communication is asked of [`transfer`], which is what the verifier uses.
+//! would do with the value as it was before the communication is asked of [`moonlet::Op::transfer`], which is what the verifier uses.
 //!
 //! The lines of a loop over pieces come after the line of the loop, and a value goes in and out of the rounds through what the loop
 //! carries and yields. The name of the loop is a digit too, but not one of a device: it is never what is asked about.
 
 use moonlet::ops::{AxisRule, Kind};
-use moonlet::verify::{transfer, Expected, Levels, State};
+use moonlet::verify::{Expected, Levels, State};
 use moonlet::{Carry, Digit, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placed, Placement, Rounds, Type, ValueName};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -442,7 +442,7 @@ impl<'a> Lines<'a> {
         };
         let transfer = |op: &Op| {
             let types: Vec<Type> = op.operands().iter().zip(&types).map(|(o, ty)| cut(o, ty)).collect();
-            transfer(op, &types.iter().collect::<Vec<_>>())
+            op.transfer(&types.iter().collect::<Vec<_>>())
         };
         let Some(at) = at else { return Err(End::Unknown(k)) };
         let mut t = transfer(&op);
@@ -504,7 +504,7 @@ mod tests {
     fn asked(program: &str) -> (Made, Needed) {
         let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1GiB\n  memory near of chip  scratchpad size=1MiB  from dram bw=32\n\nop warp x{{*, a, b}} → {{*, a}} keep a, sum b\n\nprogram\n{program}");
         let f = SystemFile::parse("x", &text).unwrap();
-        let report = moonlet::verify::verify_file(&f).unwrap();
+        let report = f.verify().unwrap();
         assert_eq!(report.violations, []);
         let levels = f.levels(0).unwrap();
         let lines = Lines::new(&f.sections[0].program.instrs, &f.sections[0].returns, &levels);

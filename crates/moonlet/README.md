@@ -3,7 +3,7 @@
 The IR of [Moonlet](../../README.md): the text that says which device has which part of every value. This crate has its types, a strict parser, the printer, topologies, and the verifier. It does not run anything.
 
 ```rust
-use moonlet::{System, verify::verify_system};
+use moonlet::System;
 
 let text = "\
 topology
@@ -16,7 +16,7 @@ program
   return y
 ";
 let system = System::parse("example.system.moonlet", text).unwrap();
-let report = verify_system(&system).unwrap();
+let report = system.verify().unwrap();
 // each chip has only a piece of y, but the line says that it has all of it
 assert!(report.violations[0].to_string().contains("the output must be {tok:8/chip} f64"));
 ```

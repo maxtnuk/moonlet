@@ -222,7 +222,7 @@ fn definition() -> ReduceScatter {
 
 | Command | In Rust |
 |---|---|
-| `check` | `System::parse_with`, then `moonlet::verify::verify_system` |
+| `check` | `System::parse_with`, then `System::verify` |
 | `split` | `moonlet_split::split_with`, then `moonlet_device::write_folder` |
 | `run` | `Parts::run_all`, or the device program itself |
 | `build` | `moonlet_codegen::Sources::with_table`, then `Sources::build` |
@@ -347,7 +347,7 @@ moonlet = { path = "<the repository>/crates/moonlet" }
         let made = &placed.instr.out;
         println!("{}: {} makes {} : {}", placed.binary, placed.instr.op.mnemonic(), made.name, made.ty);
     }
-    let report = verify_system(&system)?;
+    let report = system.verify()?;
 ```
 
 ```console
@@ -359,7 +359,7 @@ nvswitch: all_reduce makes y : {tok:8, ffn:16} f64 ^
 returns y, 0 violations
 ```
 
-To generate IR, build the types and print them; `System::new` puts the instructions in canonical order. `verify::transfer` gives the output state of an instruction from the types of its inputs. `cargo doc --open` shows the full API.
+To generate IR, build the types and print them; `System::new` puts the instructions in canonical order. `Op::transfer` gives the output state of an instruction from the types of its inputs. `cargo doc --open` shows the full API.
 
 ## The crates
 

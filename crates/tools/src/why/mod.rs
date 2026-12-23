@@ -9,7 +9,7 @@ use crate::model::Sources;
 use crate::text::{listed, some, value, wrap};
 use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName};
 use moonlet::ops::Kind;
-use moonlet::verify::{verify_file, State};
+use moonlet::verify::State;
 use origin::Origin;
 use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
 use written::Written;
@@ -40,7 +40,7 @@ pub fn run(file: &str, id: &str, w: usize, placement: Option<&Sources>) -> Resul
 
 /// Without this, the types say nothing.
 fn sound(system: &SystemFile) -> Result<(), Error> {
-    let report = verify_file(system)?;
+    let report = system.verify()?;
     report.violations.first().map_or(Ok(()), |first| Err(Error::WhyBroken { count: report.violations.len(), first: first.clone().into() }))
 }
 

@@ -143,7 +143,7 @@ mod tests {
     /// What is wrong.
     fn says(op: &str, types: &[&str]) -> String {
         let types: Vec<Type> = types.iter().map(|t| t.parse().unwrap()).collect();
-        let t = crate::verify::transfer(&op.parse().unwrap(), &types.iter().collect::<Vec<_>>());
+        let t = op.parse::<Op>().unwrap().transfer(&types.iter().collect::<Vec<_>>());
         t.broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
     }
 

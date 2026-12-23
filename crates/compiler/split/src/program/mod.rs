@@ -99,17 +99,11 @@ impl<'a> Values<'a> {
         self.own.get(value).copied().or_else(|| self.around?.get(value))
     }
 
-    /// What the lines inside of the loop `i` see, which is one of the lines with these values. `carried` are the [`carried`] values of it.
+    /// What the lines inside of the loop `i` see, which is one of the lines with these values. `carried` are the [`carried`](Instr::carried) values of it.
     pub fn inside<'b>(&'b self, i: &'b Instr, carried: &'b [Value]) -> Values<'b> {
         let made = i.bodies.iter().flat_map(|b| &b.lines).flat_map(|p| p.instr.outs());
         Values { own: made.chain(carried).map(|v| (&v.name, v)).collect(), around: Some(self) }
     }
-}
-
-/// The values that a loop carries, under the names that they have inside of it. They have the types of the results (LP4).
-pub fn carried(i: &Instr) -> Vec<Value> {
-    let Kind::Loop { carry, .. } = i.op.kind() else { return vec![] };
-    carry.iter().zip(i.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
 }
 
 /// One line of a device program: the line of the system, or the receiving side of a `send`.

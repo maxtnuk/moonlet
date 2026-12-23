@@ -5,7 +5,7 @@
 //! computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
 
 use moonlet::ops::{AttrKind, Instructions};
-use moonlet::verify::{transfer, Expected, Rule, State};
+use moonlet::verify::{Expected, Rule, State};
 use moonlet::{Attr, Decimal, Name, Op, OpDef, Operand, OperandAxis, Type, ValueName};
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
@@ -90,7 +90,7 @@ pub fn results(def: &Arc<OpDef>, types: &[Type], attrs: Vec<Attr>) -> Result<Vec
         axes: t.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: vec![] }).collect(),
     };
     let op = Op::of(def.clone().into(), def.operands().zip(types).map(operand).collect(), attrs).map_err(|e| (None, e.to_string()))?;
-    let done = transfer(&op, &types.iter().collect::<Vec<_>>());
+    let done = op.transfer(&types.iter().collect::<Vec<_>>());
     if let Some(r) = done.broken.into_iter().next() {
         return Err((Some(r.rule), format!("{}: {}", def.name(), r.detail)));
     }

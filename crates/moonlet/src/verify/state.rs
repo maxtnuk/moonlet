@@ -1,6 +1,6 @@
 //! State rules (SPEC 3.2 – 3.4): the input states of one instruction → its output state.
 //!
-//! [`transfer`] covers every instruction. The verifier compares its result with the written output; a generator can use the same function to derive outputs.
+//! [`Op::transfer`] covers every instruction. The verifier compares its result with the written output; a generator can use the same method to derive outputs.
 
 use crate::dtype::Elem;
 use crate::ops::Op;
@@ -60,7 +60,7 @@ pub enum Expected {
     Outside(&'static str),
 }
 
-/// The result of [`transfer`].
+/// The result of [`Op::transfer`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Transfer {
     /// `None` if the inputs are so inconsistent that no output can be stated.
@@ -149,17 +149,19 @@ pub(crate) fn join<T: fmt::Display>(v: impl IntoIterator<Item = T>) -> String {
     v.into_iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" · ")
 }
 
-/// The output `op` must have when it reads values of the types `made`, in the order of [`Op::inputs`], and the input conditions it breaks.
-///
-/// `made` are the types written on the lines that make the values. A further cut within the device, written in the `[…]` of an operand, is applied here.
-///
-/// # Panics
-/// If the length of `made` differs from that of `op.inputs()`.
-pub fn transfer(op: &Op, made: &[&Type]) -> Transfer {
-    assert_eq!(made.len(), op.inputs().len(), "number of inputs of {}", op.mnemonic());
-    let mut t = Transfer::default();
-    t.expected = op.def().transfer(op, made, &mut t);
-    t
+impl Op {
+    /// The output that it must have if it reads values of the types `made`, in the order of [`Op::inputs`], and the input conditions that it breaks.
+    ///
+    /// `made` are the types written on the lines that make the values. A further cut within the device, written in the `[…]` of an operand, is applied here.
+    ///
+    /// # Panics
+    /// If the length of `made` differs from that of `self.inputs()`.
+    pub fn transfer(&self, made: &[&Type]) -> Transfer {
+        assert_eq!(made.len(), self.inputs().len(), "number of inputs of {}", self.mnemonic());
+        let mut t = Transfer::default();
+        t.expected = self.def().transfer(self, made, &mut t);
+        t
+    }
 }
 
 /// The checks on input conditions. Broken ones are collected in `broken`. The public ones are for new instructions ([`crate::ops::Instruction::transfer`]).
