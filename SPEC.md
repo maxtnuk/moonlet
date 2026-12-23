@@ -665,6 +665,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `corpus/loops/` | 2 files with loops (1.7), without mistakes |
 | `mistakes/memory.rs` | 21 more, made from the files of `corpus/memory/`: at least one for each rule of 3.10 |
 | `corpus/memory/` | 2 files with values in several memories (3.10), without mistakes |
+| `twins.rs` | Compares the standard instructions of 3.3 that need only the axis rules with `op` lines that say the same under other names, in all these files and in programs made at random. They are judged the same, except for the four things that 3.3 names |
 
 These rules have no sample and are covered by unit tests instead: RN2 and RA2 (the output equals the input), and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
 

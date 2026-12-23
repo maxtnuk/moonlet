@@ -81,6 +81,7 @@ fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     let text = edited(&format!("sections/{base}"), edits);
     let file = SystemFile::parse(base, &text).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(file.to_string(), text);
+    common::twins::same_judgement(&text, &moonlet::ops::known());
     let found = verify_file(&file).unwrap().violations;
     assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
     // each one says a line of the program it is about

@@ -1,6 +1,8 @@
 //! The sample corpus: `corpus/valid` holds programs without mistakes. `mistakes` changes them, one mistake each.
 #![allow(dead_code)] // each test file uses a part of this
 
+pub mod twins;
+
 use moonlet::{Program, System, Topology};
 use std::collections::HashMap;
 use std::path::Path;
