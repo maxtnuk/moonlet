@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use test_case::test_case;
 
 fn runs(parts: &Path, inputs: &Path, results: &Path, more: &[&str]) {
-    let args = [&["run", s(parts), "--inputs", s(inputs), "--results", s(results), "--timeout", "5"], more].concat();
+    let args = [&["run", s(parts), "--inputs", s(inputs), "--results", s(results), "--timeout", PATIENCE], more].concat();
     let (code, _, err) = moonlet(&args);
     assert_eq!((code, err.as_str()), (0, ""), "{}", parts.display());
 }

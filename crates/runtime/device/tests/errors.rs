@@ -94,8 +94,8 @@ fn errors_between_devices() {
     let host = any();
     let at = host.address().unwrap();
     let (a, b) = std::thread::scope(|s| {
-        let other = s.spawn(|| join(at, run(3), 1, 50 * limit).err().unwrap());
-        (host.meet(run(2), 50 * limit).err().unwrap(), other.join().unwrap())
+        let other = s.spawn(|| join(at, run(3), 1, 600 * limit).err().unwrap());
+        (host.meet(run(2), 600 * limit).err().unwrap(), other.join().unwrap())
     });
     assert!(matches!(a, TcpError::OtherCount { device: 1, theirs: 3, here: 2 }));
     assert!(matches!(b, TcpError::Stopped { reason } if reason.contains(&a.to_string())));

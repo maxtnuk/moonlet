@@ -19,7 +19,7 @@ fn text(p: &Path) -> String {
 
 /// Exit code, and standard output followed by standard error.
 fn run(args: &[&str]) -> (i32, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).args(args).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_moonlet")).args(args).env("TMPDIR", tmp()).output().unwrap();
     (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap() + &String::from_utf8(o.stderr).unwrap())
 }
 

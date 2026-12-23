@@ -485,7 +485,7 @@ fn executables_meet_interpreted_devices() {
         let executable = k.is_multiple_of(2);
         let mut c = Command::new(if executable { dir.join("built/p0") } else { MOONLET.into() });
         c.args(if executable { vec![] } else { vec!["run".to_string(), s(&dir.join("parts")).to_string()] });
-        c.args(["--device", &k.to_string(), "--join", at, "--timeout", "5", "--inputs", s(from), "--results", s(out)]);
+        c.args(["--device", &k.to_string(), "--join", at, "--timeout", PATIENCE, "--inputs", s(from), "--results", s(out)]);
         c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
     };
     for (other, meets) in [(0, true), (1, false)] {
@@ -512,7 +512,7 @@ fn not_yet() {
         vec!["time", s(&system), "--random", "1"],
     ];
     for args in all {
-        let o = Command::new(MOONLET).args(&args).output().unwrap();
+        let o = tool(&args).output().unwrap();
         let said = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
         assert!(o.status.code() == Some(1) && said.contains("known only when the program starts"), "{args:?}: {said}");
     }

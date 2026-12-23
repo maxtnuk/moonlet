@@ -1,4 +1,31 @@
-//! Texts with random mistakes. The tests of `moonlet-compile` use this file too.
+//! Texts with random mistakes, and how long the work on one takes. The tests of `moonlet-compile` use this file too.
+
+use std::time::{Duration, Instant};
+
+/// How long this thread computes. Unlike the time on a clock, that is about the same on a computer that is busy with other programs.
+pub struct Work {
+    cpu: Option<Duration>,
+    clock: Instant,
+}
+
+impl Work {
+    pub fn start() -> Work {
+        Work { cpu: cpu(), clock: Instant::now() }
+    }
+
+    /// Since the start. Where the system does not say it like Linux, the time on the clock.
+    pub fn so_far(&self) -> Duration {
+        self.cpu.and_then(|start| cpu()?.checked_sub(start)).unwrap_or_else(|| self.clock.elapsed())
+    }
+}
+
+/// The time that this thread had a CPU.
+fn cpu() -> Option<Duration> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    let [ran, _, times] = text.split_whitespace().map(|n| n.parse::<u64>().ok()).collect::<Option<Vec<_>>>()?[..] else { return None };
+    // how often it ran is 0 only on a system that does not count; the time can still be 0 in a thread that has just begun
+    (times > 0).then(|| Duration::from_nanos(ran))
+}
 
 /// Pseudo-random numbers (splitmix64).
 pub struct Random(pub u64);

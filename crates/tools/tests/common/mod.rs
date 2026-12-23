@@ -17,9 +17,40 @@ pub fn work() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")
 }
 
-/// Runs the tool until it ends: exit code, standard output, standard error. For `moonlet build`, nothing may be downloaded.
+/// Devices that have not met after so many seconds are an error. A computer that is busy can take several to start them.
+pub const PATIENCE: &str = "60";
+
+/// The tool. For `moonlet build`, nothing may be downloaded. Its temporary files are next to those of the tests, so a full `/tmp` does
+/// not matter.
+pub fn tool(args: &[&str]) -> Command {
+    let mut c = Command::new(MOONLET);
+    c.args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true").env("TMPDIR", env!("CARGO_TARGET_TMPDIR"));
+    c
+}
+
+/// Runs the tool until it ends: exit code, standard output, standard error.
 pub fn moonlet(args: &[&str]) -> (i32, String, String) {
-    output(Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true"))
+    output(&mut tool(args))
+}
+
+/// What Linux says about a process, from its state on.
+#[cfg(target_os = "linux")]
+fn stat(pid: &str) -> Option<Vec<String>> {
+    // the state comes after the name in parentheses
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    Some(text.rsplit(')').next()?.split_whitespace().map(String::from).collect())
+}
+
+/// Not a process that has ended and only waits to be collected.
+#[cfg(target_os = "linux")]
+pub fn runs_now(pid: &str) -> bool {
+    stat(pid).is_some_and(|s| s[0] != "Z")
+}
+
+/// How long a process has computed, in hundredths of a second.
+#[cfg(target_os = "linux")]
+pub fn computed(pid: &str) -> u64 {
+    stat(pid).map_or(0, |s| s[11..13].iter().map(|n| n.parse::<u64>().unwrap()).sum())
 }
 
 pub fn output(c: &mut Command) -> (i32, String, String) {
@@ -222,7 +253,7 @@ pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Devi
 
 /// The same, and `watch` gives what looks at the lines of a device.
 pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
-    let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(5));
+    let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(60));
     let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let at = host.address().unwrap();
     let mut host = Some(host);

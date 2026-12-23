@@ -52,7 +52,7 @@ fn a_cpu_prepares_what_two_chips_use() {
 #[test]
 fn two_programs_that_send_to_each_other_end() {
     let c = case("there-and-back", THERE_AND_BACK, 3);
-    let (code, out, err) = c.run(&["--timeout", "5"]);
+    let (code, out, err) = c.run(&["--timeout", PATIENCE]);
     assert_eq!((code, err.as_str()), (0, ""), "{out}");
     compare(&npy::read(&c.dir.join("out/z.npy"), &[8, 6], &Format::f64()).unwrap(), &c.matrices, &["p", "A", "B", "C"]).unwrap();
 }
@@ -101,7 +101,6 @@ fn if_a_device_of_one_program_is_killed_the_other_program_stops(victim: usize, w
     use std::process::Stdio;
     use std::time::{Duration, Instant};
     let text = PREP_TRAIN.replace("tok:8", "tok:2000").replace("feat:6", "feat:2000").replace("hidden:4", "hidden:2000");
-    let runs = |pid: &str| std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.rsplit(')').next().unwrap().trim().starts_with('Z'));
     let c = case(&this_test(), &text, 1);
     let mut run = Command::new(MOONLET)
         .args(["run", s(&c.parts), "--inputs", s(&c.inputs), "--results", s(&c.dir.join("out"))])
@@ -112,18 +111,22 @@ fn if_a_device_of_one_program_is_killed_the_other_program_stops(victim: usize, w
     let mut line = String::new();
     BufReader::new(run.stdout.take().unwrap()).read_line(&mut line).unwrap();
     let ids: Vec<_> = line.trim().split_once("each: ").unwrap().1.split(' ').map(str::to_string).collect();
-    // the devices meet within a moment, and then the CPU multiplies for much longer than this
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(run.try_wait().unwrap().is_none() && ids.iter().all(|p| runs(p)), "too fast for this test");
+    // the CPU has little to do until the devices have met, and then multiplies for much longer than this
+    let start = Instant::now();
+    while computed(&ids[2]) < 150 {
+        assert!(run.try_wait().unwrap().is_none() && start.elapsed() < Duration::from_secs(120), "the CPU does not multiply");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ids.iter().all(|p| runs_now(p)));
     assert!(Command::new("kill").args(["-KILL", &ids[victim]]).status().unwrap().success());
     let start = Instant::now();
     while run.try_wait().unwrap().is_none() {
-        assert!(start.elapsed() < Duration::from_secs(5), "the rest did not stop");
+        assert!(start.elapsed() < Duration::from_secs(30), "the rest did not stop");
         std::thread::sleep(Duration::from_millis(5));
     }
     let mut err = String::new();
     run.stderr.take().unwrap().read_to_string(&mut err).unwrap();
     whys.iter().for_each(|w| assert!(err.contains(w), "{w}: {err}"));
-    assert!(!ids.iter().any(|p| runs(p)) && !c.dir.join("out").exists());
+    assert!(!ids.iter().any(|p| runs_now(p)) && !c.dir.join("out").exists());
     std::fs::remove_dir_all(&c.dir).unwrap();
 }

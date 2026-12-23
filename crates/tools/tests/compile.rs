@@ -33,7 +33,7 @@ fn same(dir: &Path, whole: &str, divided: &str) {
     let (a, b) = (dir.join("a.system.moonlet"), dir.join("b.system.moonlet"));
     std::fs::write(&a, whole).unwrap();
     std::fs::write(&b, divided).unwrap();
-    let o = Command::new(MOONLET).args(["compare", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
+    let o = tool(&["compare", s(&a), s(&b), "--random", "1,2"]).output().unwrap();
     let out = String::from_utf8(o.stdout).unwrap();
     assert!(o.status.success() && out.lines().last().unwrap().starts_with("{\"result\": \"same\""), "{out}{divided}");
 }
