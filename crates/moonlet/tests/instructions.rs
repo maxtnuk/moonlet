@@ -1,7 +1,7 @@
 //! Instructions are found by name, so the compiler does not notice one that lacks an answer. These tests ask every instruction
 //! that is there for all of them.
 
-use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Computation, Fate, Instruction, Kind, Party, Syntax};
+use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Fate, Instruction, Kind, Local, Party, Syntax};
 use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
 use moonlet::{verify, Digit, Name, Op, OpDef, Placed, System, Type};
 
@@ -204,7 +204,7 @@ impl Instruction for Reverse {
     }
 }
 
-impl Computation for Reverse {
+impl Local for Reverse {
     fn fate(&self, _: &Op, _: usize, axis: &Name) -> Fate {
         Fate::Stays(axis.clone())
     }
