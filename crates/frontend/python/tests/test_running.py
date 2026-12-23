@@ -1,8 +1,10 @@
 """Devices that stay, each a process of its own."""
 
+import json
 import math
 import os
 import random
+import shutil
 import signal
 import subprocess
 import sys
@@ -130,6 +132,50 @@ def test_carry_with_other_names():
         assert [[x.tolist() for x in p.run(q=[q])] for q in (1, 2)] == [[[2], [1]], [[3], [2]]]
 
 
+@pytest.fixture(scope="module")
+def f32_memory() -> Path:
+    """The program of the example `f32-memory`, a device with a memory of its own."""
+    if not shutil.which("cargo"):
+        pytest.skip("cargo is not installed")
+    manifest = ROOT.parents[2] / "examples/f32-memory/Cargo.toml"
+    build = ["cargo", "build", "--locked", "--bin", "f32-memory", "--message-format", "json", "--manifest-path", str(manifest)]
+    said = subprocess.run(build, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+    (file,) = [file for line in said.splitlines() if (file := json.loads(line).get("executable"))]
+    return Path(file)
+
+
+def test_another_program_for_a_kind(f32_memory):
+    for program in (f32_memory, str(f32_memory)):
+        with build(named, {"a": 2}).compile(ONE).start(k=[1, 2], carry={"new": "k"}, device_programs={"chip": program}) as p:
+            if sys.platform == "linux":
+                assert [Path(f"/proc/{n}/exe").readlink() for n in p.processes] == [f32_memory.resolve()]
+            assert [p.run(q=[q, 0.5]).tolist() for q in (1, 2, 3)] == [[1, 1], [4, 1.25], [12, 1.5]]
+            assert p.read("k").tolist() == [7, 3.5]
+
+
+def test_the_other_program_says_what_it_cannot_do(f32_memory):
+    system = build(silu_of_f64, {"a": 1}).compile(ONE)
+    with system.start() as p:
+        assert p.run(x=[0]).tolist() == [0]
+    p = system.start(device_programs={"chip": f32_memory})
+    with pytest.raises(RuntimeError, match="^device 0: the memory of this device has only f32, not f64"):
+        p.run(x=[0])
+
+
+def silu_of_f64[a](x: {a} @ f64):
+    return silu(x)
+
+
+def takes_the_names_of_arguments[a](limit: {a}, device_programs: {a}):
+    return limit + device_programs
+
+
+def test_inputs_with_the_names_of_arguments():
+    system = build(takes_the_names_of_arguments, {"a": 1}).compile(ONE)
+    with system.start({"device_programs": [1], "limit": [2]}, limit=60, device_programs={}) as p:
+        assert p.run().tolist() == [3]
+
+
 def test_arrays_of_numpy():
     np = pytest.importorskip("numpy")
     with compiled(2).start(w=np.array(W, "f4"), cache=np.zeros((8, 4, 3), "f4")) as p:
@@ -151,11 +197,17 @@ def test_arrays_of_numpy():
         ({"w": W[:3], "cache": EMPTY}, {}, r"w has the shape \[3, 3\], the program needs \[4, 3\]"),
         ({"w": W, "cache": EMPTY}, {"carry": {"cache.old": "cache"}}, "there is no result cache.old. The results are y, cache.new"),
         ({"w": W, "cache": EMPTY}, {"limit": -1}, "limit: "),
+        ({"w": W, "cache": EMPTY}, {"device_programs": {"chip": "x", "gpu": "y"}}, "^no device of this run is a gpu$"),
     ],
 )
 def test_a_wrong_start(first, options, says):
     with pytest.raises(ValueError, match=says):
         compiled(2).start(first, **options)
+
+
+def test_a_program_that_is_not_there():
+    with pytest.raises(RuntimeError, match=r"^cannot start device 0 \(/no/such/file\): "):
+        compiled(2).start(w=W, cache=EMPTY, device_programs={"chip": "/no/such/file"})
 
 
 class Strange:

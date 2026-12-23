@@ -57,9 +57,7 @@ pub type DevicePrograms = BTreeMap<Name, PathBuf>;
 /// Every device is the program for its kind in `others`, or else the executable of its program in the folder `built`, or else this
 /// program.
 pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, others: &DevicePrograms) -> Result<(), Error> {
-    if let Some(kind) = others.keys().find(|k| parts.devices.iter().all(|d| d.kind != **k)) {
-        return Err(Error::NoSuchKind { kind: kind.clone() });
-    }
+    parts.has_kinds(others.keys().map(Name::as_str))?;
     let start = |d: &Planned| match (others.get(&d.kind), built) {
         (Some(file), _) => Start::Program(file.clone()),
         (None, Some(folder)) => Start::Built(folder.to_path_buf()),
