@@ -7,7 +7,8 @@ This is an early version. What does not work is listed here, by part.
 - **It may change** in any release.
 - **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), the memory of a device ([3.10](../SPEC.md#310-memory-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
-- **The instruction set** covers what was needed for transformer inference: 22 core instructions, `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Cache updates, several return values and mixture-of-experts routing are missing.
+- **The instruction set** covers what was needed for transformer inference: [compute instructions](../SPEC.md#33-compute-instructions-input-state--output-state), [communication](../SPEC.md#34-communication-instructions), `move` between programs, and `loop` for layers that do the same work and for going through a value piece by piece. Updates of a KV cache, several return values and mixture-of-experts routing are missing.
+- **No training.** There are no backward passes, gradients, losses or optimizers, in a model or in the IR.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
 
 ## The compiler
@@ -17,7 +18,7 @@ This is an early version. What does not work is listed here, by part.
 - **Every group of a level must have the same number of devices.**
 - **It does not say how to go round a ring.** A level is joined through a switch, or, with `ring`, `line` or `full` at the end of its line, only between neighbours or each with each ([SPEC 1.2](../SPEC.md#12-the-system-file)). A grid is a level for each direction. Faster links that join equal parts of a level are used first, in stages. The program says which devices take part, not in which order they pass the data on; that is up to whatever runs it. Links that are neither of these, such as a twisted torus, can be written with `edge` lines that replace those of the level, but only with another name: then `moonlet compile` stops where the devices must communicate.
 - **It reads more than it can compile.** A model that returns several values can be written and checked, but `moonlet compile` stops at it. It says so.
-- The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. It has not been run.
+- The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), which has small sizes, with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. No test runs it.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry. `rmsnorm` over it works only if it is not divided.
 - **Layers are written one by one** unless `--loops` is given, and the tools write such loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
 - **It writes no loops over the pieces of a value.** They can be written by hand, checked, run and compared, but `moonlet build` and `moonlet-cost` refuse them so far ([more](reading-the-ir.md#piece-by-piece)).
@@ -27,13 +28,27 @@ This is an early version. What does not work is listed here, by part.
 
 - **It checks consistency, not intent.** It does not notice `mul` where `add` was meant, because the types are the same ([SPEC 4](../SPEC.md#4-what-can-be-judged-and-by-what)). [`moonlet same`](comparing.md#does-it-compute-what-the-model-says) can, if there is a model. [`moonlet compare`](comparing.md) can, if there is a right version to compare with and the backend can run both.
 
+## Following a PyTorch program
+
+[`moonlet follow`](comparing.md#did-a-pytorch-program-do-what-the-ir-says) compares the logs of a run with an IR file.
+
+- **It knows few operations** ([list](../crates/compiler/follow/README.md)). If it meets another one, the answer is `unclear`.
+- **It refuses systems** with padding, with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce` and `all_gather`.
+- **It sees no wrong kernel,** because the log does not have the values that were computed.
+- **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. Backward passes, NCCL and real models have not been tried.
+
 ## Running
 
-- **One computer, on the CPU.** There is no backend for other hardware, and executables are for the CPU too.
+- **One computer, on the CPU.** There is no supported backend for other hardware, and executables are for the CPU too.
+- **A GPU only as an example.** [`examples/cuda`](../examples/cuda/src/lib.rs) is a device program for `moonlet run` that computes on an NVIDIA GPU.
+  - It uses one GPU, the first. Several devices on a GPU, or several GPUs, have not been tried.
+  - It starts [kernels that were compiled before](../examples/cuda/kernels/README.md), for one generation of GPUs. They are not in the repository; a script makes them.
+  - There are kernels for `matmul`, `add`, `mul`, `silu`, `softmax`, `rmsnorm` and `rotate_half`, but not for `convert`, `lookup`, `sumsq` and `rmsnorm_apply`. A program with an instruction without a kernel is refused before it starts.
+  - The tests on GitHub have no GPU, so they do not check it.
 - **What can run**: all compute instructions, but no `rename` with a range condition, and `all_reduce`, `all_gather`, `send` and `move`.
-- **Only small programs have been run**, such as products, pipelines and a normalisation, on up to 18 devices. A transformer has not.
+- **Only small programs have been run**, such as products, attention, pipelines and a normalisation, on up to 18 devices. No large model has been run.
 - **Computed in `f64`, stored in the element type.** `bf16`, `f16`, `f32`, `f64`, `i32` and `i64` can be run and built: each result is rounded once to its [element type](../SPEC.md#38-element-types). So the last digits are not those of hardware that computes in `bf16` itself, and it is not faster. An input without an element type in the model is `f32`.
-- **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
+- **The CPU backend is not optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
 - **Memories besides the default one are only imitated.** The CPU keeps all values in ordinary memory: they are right, but sizes are not enforced and times are not real. `moonlet-cost` refuses such programs.
 
