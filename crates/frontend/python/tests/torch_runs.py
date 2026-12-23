@@ -832,6 +832,9 @@ ROPES: dict[str, dict[str, tuple[Angles, Rope, Mask]]] = {
         "the other side hidden": (EXP, halves, lambda s: s + torch.full((6, 6), -math.inf).tril(-1)),
         "a large number": (EXP, halves, lambda s: s + torch.full((6, 6), -1.0).triu(1)),
         "no mask": (EXP, halves, lambda s: s),
+        "another scale": (EXP, halves, lambda s: dropped(s / 4)),
+        # only the distance between two tokens counts, so this is right
+        "all from 1": (lambda start: EXP(1), halves, dropped),
     },
     "turns": {
         "neighbours": (SIDE, neighbours, dropped),
@@ -900,6 +903,53 @@ def scaled_rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tens
 
 for how in ["rows first", "the numbers of other tokens", "one table only", "another function", "a number more", "no zeros"]:
     case(f"scaled-rows/{how}", "scaled-rows", scaled_rows, how=how)
+
+
+# one formula with a product, written in many ways
+
+
+type Written = Callable[..., torch.Tensor]
+PRODUCTS: dict[str, Written] = {
+    "as in the system": lambda x, w, u, m, c, z: (x * w + u) @ m.T * 0.3 + c * z,
+    "without the bracket": lambda x, w, u, m, c, z: (x * w @ m.T + u @ m.T) * 0.3 + c * z,
+    "a factor of the matrix": lambda x, w, u, m, c, z: x @ (m * w * 0.3).T + u @ (m * 0.3).T + z * c,
+    "a quotient": lambda x, w, u, m, c, z: (x + u / w) @ (m * w).T * 0.3 + c * z,
+    "a scaled quotient": lambda x, w, u, m, c, z: (x * 2 + u * 2 / w) @ (m * w * -2).T * -0.075 + c * z,
+    "the matrix first": lambda x, w, u, m, c, z: (m @ (x * w + u).T).T * 0.3 + c * z,
+    "two halves": lambda x, w, u, m, c, z: ((x * w + u)[:, :2] @ m[:, :2].T + (x * w + u)[:, 2:] @ m[:, 2:].T) * 0.3 + c * z,
+    "two scaled halves": lambda x, w, u, m, c, z: ((x * w + u)[:, :2] * 0.3) @ m[:, :2].T + ((x * w + u)[:, 2:] * 0.3) @ m[:, 2:].T + c * z,
+    # these are wrong
+    "another number": lambda x, w, u, m, c, z: (x * w + u) @ m.T * 0.2 + c * z,
+    "a number too early": lambda x, w, u, m, c, z: (x * w * 0.3 + u) @ m.T + c * z,
+    "a factor of both": lambda x, w, u, m, c, z: (x + u) @ (m * w).T * 0.3 + c * z,
+    "another sign": lambda x, w, u, m, c, z: (x * w - u) @ m.T * 0.3 + c * z,
+    "a factor twice": lambda x, w, u, m, c, z: (x * w + u) @ m.T * 0.3 + c * z * z,
+}
+
+
+def products(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w, u, m, c, z = rand(1, 6, 4), rand(2, 4), rand(3, 6, 4), rand(4, 4, 4), rand(5, 6, 4), rand(6, 4)
+    right = unseen(PRODUCTS["as in the system"])(x, w, u, m, c, z).softmax(-1) * z
+    given = {
+        "x": piece(x, 0, rank, 2),
+        "w": (w, [0]),
+        "u": piece(u, 0, rank, 2),
+        "m": (m, [0, 0]),
+        "c": piece(c, 0, rank, 2),
+        "z": (z, [0]),
+    }
+    for n, (t, start) in given.items():
+        log.input(n, t, start)
+    if how == "a number after the exchange":
+        y = gather(PRODUCTS["as in the system"](*(t for t, _ in given.values())).softmax(-1) * (z * 0.5), 0) * 2
+    else:
+        y = gather(PRODUCTS[how](*(t for t, _ in given.values())).softmax(-1) * z, 0)
+    log.result(y)
+    return y, right
+
+
+for how in [*PRODUCTS, "a number after the exchange"]:
+    case(f"products/{how}", "products", products, how=how)
 
 
 # the examples in examples/reported-bugs. The system is always the right one

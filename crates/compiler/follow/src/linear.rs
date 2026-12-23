@@ -192,7 +192,9 @@ impl Numbers {
         let own = pairs.iter().map(|x| x.1).find(any).or_else(|| self.all.iter().find_map(|(p, _)| chains.with(p.of).map(|x| x.1).find(any)));
         let (p, l) = &self.all[0];
         let name = program.name(p);
+        let close = |l: &Linear| chains.with(p.of).any(|(_, o)| l.compared(&self.elem, &o) == Compared::Near);
         let why = match (l, own) {
+            _ if close(l) => format!("{}, as in the system, but computed in steps that can lose digits", l.of(&name)),
             (l, Some(o)) if l.plus == 0.0 && o.plus == 0.0 => format!("scale of {name} by={:?}, and by={:?} in the system", l.by, o.by),
             (l, Some(o)) if l.by == 1.0 && o.by == 1.0 => format!("offset of {name} by={:?}, and by={:?} in the system", l.plus, o.plus),
             (l, Some(o)) => format!("{}, and {} in the system", l.of(&name), o.of(&name)),
@@ -200,7 +202,7 @@ impl Numbers {
             (l, None) if l.by == 1.0 => format!("offset by={:?} of {name}, which the system does not compute", l.plus),
             (l, None) => format!("{}, which the system does not compute", l.of(&name)),
         };
-        Lost { why, place: self.place.clone(), sure, told: false }
+        Lost { why, place: self.place.clone(), sure, told: false, way: false }
     }
 }
 
@@ -262,7 +264,7 @@ program
     #[test_case("aten::mul(self=%0, other=0.5) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "without w")]
     #[test_case("aten::silu(self=%0) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "another formula")]
     #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "a tensor with one number")]
-    #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::add_(self=!%4, other=1, alpha=1) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "unclear"; "a number that changed")]
+    #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::add_(self=!%4, other=1, alpha=1) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "a number that changed")]
     fn ways(run: &str) -> &'static str {
         said(SYSTEM, &["0"], run)
     }

@@ -17,6 +17,7 @@ mod made;
 mod norm;
 mod number;
 mod piece;
+mod point;
 mod rotate;
 mod rows;
 mod run;

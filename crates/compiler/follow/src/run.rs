@@ -105,7 +105,7 @@ fn understood(call: &Call) -> Option<(Moves, Rc<Tensor>, Vec<Rc<Tensor>>)> {
 }
 
 fn lost(sure: bool, why: impl Into<String>, place: &str) -> Lost {
-    Lost { why: why.into(), place: place.into(), sure, told: false }
+    Lost { why: why.into(), place: place.into(), sure, told: false, way: false }
 }
 
 /// Whether these are the same cells of two values with the same axes.
@@ -249,7 +249,7 @@ impl<'a> Run<'a> {
         let rank = &self.ranks[r];
         let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
-        let results = Computer { program: self.program, call, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
+        let results = Computer { program: self.program, call, rank: self.ranks[r].log.rank, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
                 let e = lost(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);

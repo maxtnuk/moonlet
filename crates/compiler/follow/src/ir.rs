@@ -2,6 +2,7 @@
 
 use crate::linear::Chains;
 use crate::made::Tables;
+use crate::point::{points, Halves, Point};
 use crate::piece::{merged_fixed, Digit, Dim, Fixed, Piece};
 use crate::Error;
 use moonlet::dtype::Precision;
@@ -81,6 +82,10 @@ pub(crate) struct Program {
     pub(crate) has_numbers: bool,
     pub(crate) chains: Chains,
     pub(crate) tables: Tables,
+    pub(crate) points: Vec<Option<Point>>,
+    pub(crate) halves: Halves,
+    /// For each device, which pieces of the axes it has.
+    pub(crate) own: Vec<Fixed>,
     names: HashMap<Id, Vec<(ValueName, Type)>>,
     /// The lines before each line, also by way of others.
     before: HashMap<InstrRef, HashSet<InstrRef>>,
@@ -113,6 +118,9 @@ impl Program {
             has_numbers: false,
             chains: Chains::of(whole.all()),
             tables: Tables::none(),
+            points: vec![],
+            halves: Halves::new(),
+            own: vec![Fixed::new(); programs.len()],
             names: HashMap::new(),
             before: HashMap::new(),
             views: HashMap::new(),
@@ -166,6 +174,17 @@ impl Program {
         p.views = p.all_views();
         p.tables = Tables::of(&p);
         p.understood &= p.tables.complete;
+        p.points = match p.all_halves() {
+            Some(halves) => {
+                p.halves = halves;
+                points(&p)
+            }
+            None => vec![None; p.whole.all().len()],
+        };
+        for k in 0..p.devices {
+            let all = p.names.values().flatten().map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
+            p.own[k] = all.into_iter().flatten().collect();
+        }
         Ok(p)
     }
 
@@ -222,6 +241,34 @@ impl Program {
             views.entry(of).or_default().push(View { of: id, table, entry: Entry::None });
         }
         views
+    }
+
+    /// Which half of a rotated axis a cell is in, for each name of the axis. `None` if one axis is rotated in two ways.
+    fn all_halves(&self) -> Option<Halves> {
+        let mut halves = Halves::new();
+        for e in self.whole.all().iter().filter(|e| e.op == "rotate_half") {
+            let axes = self.axes(e.reads[0]);
+            let axis = axes.iter().find(|(a, _)| e.attrs.iter().any(|x| x.strip_prefix("axis=") == Some(*a)));
+            let digit = axis.map(|(a, n)| Digit::new(a, n / 2, 2))?;
+            if halves.insert(digit.axis.clone(), digit.clone()).is_some_and(|d| d != digit) {
+                return None;
+            }
+        }
+        // the same digit under the other names of the axis
+        loop {
+            let tables = self.views.values().flatten().map(|v| &v.table);
+            let new: Vec<Digit> = tables.flat_map(|t| halves.values().filter_map(|d| t.iter().find_map(|(from, to)| {
+                let inner = d.inner.checked_div(from.inner)?;
+                (from.axis == d.axis && d.inner.is_multiple_of(from.inner) && inner < from.count).then(|| Digit::new(&to.axis, to.inner * inner, 2))
+            }))).filter(|d| halves.get(&d.axis) != Some(d)).collect();
+            if new.is_empty() {
+                return Some(halves);
+            }
+            if new.iter().any(|d| halves.contains_key(&d.axis) || new.iter().any(|e| e.axis == d.axis && e != d)) {
+                return None;
+            }
+            halves.extend(new.into_iter().map(|d| (d.axis.clone(), d)));
+        }
     }
 
     /// Which cells of what it reads a `select` is.
