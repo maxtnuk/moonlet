@@ -4,6 +4,7 @@
 use crate::decimal::Decimal;
 use crate::print::head;
 use crate::syntax::Pos;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;
 
@@ -105,12 +106,36 @@ pub enum Until {
     Entry { value: String, axis: String },
 }
 
+impl Flat {
+    /// The axes, and their sizes, that a step names before any value has them: in a condition of a `rename`, or as the axis of
+    /// the layers. The text gives them a dim line, because nothing else in it says their size.
+    fn named_only(&self) -> BTreeMap<&str, usize> {
+        let sizes: HashMap<&str, usize> = self.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
+        // the sizes in the types of all inputs are read before the steps
+        let mut seen: HashSet<&str> = self.functions.iter().flat_map(|g| &g.inputs).flat_map(|i| &i.value.axes).map(|(a, _)| a.as_str()).collect();
+        let mut found = BTreeMap::new();
+        for s in self.functions.iter().flat_map(|g| &g.steps) {
+            let named = match &s.compute {
+                Compute::Rename { until: Some(Until::Axis(a)), same, .. } => [Some(a), same.as_ref()],
+                Compute::Rename { same, .. } => [None, same.as_ref()],
+                Compute::Repeat { axis, .. } => [Some(axis), None],
+                _ => [None, None],
+            };
+            found.extend(named.into_iter().flatten().map(|a| a.as_str()).filter(|a| !seen.contains(a)).filter_map(|a| Some((a, *sizes.get(a)?))));
+            seen.extend(s.outputs.iter().flat_map(|o| &o.axes).map(|(a, _)| a.as_str()));
+        }
+        found
+    }
+}
+
 /// The text form, in the older symbols (`·[a]`, `⊙`, `→`). [`crate::File::parse`] reads it as well.
 impl Display for Flat {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         self.symbolic.iter().try_for_each(|(a, s)| writeln!(f, "dim {a} : {s}"))?;
+        let named = self.named_only();
+        named.iter().try_for_each(|(a, n)| writeln!(f, "dim {a}:{n}"))?;
         for (n, g) in self.functions.iter().enumerate() {
-            if n > 0 || !self.symbolic.is_empty() {
+            if n > 0 || !self.symbolic.is_empty() || !named.is_empty() {
                 writeln!(f)?;
             }
             write!(f, "{g}")?;
