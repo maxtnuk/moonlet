@@ -109,6 +109,8 @@ pub(crate) struct Computer<'a> {
     pub(crate) get: &'a dyn Fn(&Tensor) -> Known,
     /// What a tensor is that is only a step on the way to a value.
     pub(crate) step: &'a dyn Fn(&Tensor) -> Option<Step>,
+    /// Whether what this makes only weighs other tensors, see `Log::only_weighs`.
+    pub(crate) weighs: bool,
 }
 
 /// What an operation made.
@@ -660,7 +662,8 @@ impl Computer<'_> {
 
     fn unary(&self, name: &str, out: &Tensor, over: Option<i64>) -> Known {
         if let Some(step) = self.call.arg("self").tensor().and_then(|t| (self.step)(t)) {
-            return Err(step.lost(self.program, Reader::Line(name), &self.call.place));
+            let lost = step.lost(self.program, Reader::Line(name), &self.call.place);
+            return Err(Lost { sure: lost.sure && (name != "softmax" || self.weighs), ..lost });
         }
         let x = self.read("self").map_err(|e| Lost { sure: e.sure && e.back != Some(name), ..e })?;
         self.unary_of(name, &x, out, over)
@@ -931,7 +934,7 @@ impl Computer<'_> {
         // a rank can compute a sum in two steps
         let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
         let blind = matches!(name, "mul" | "matmul" | "add" | "sub" | "div" | "maximum" | "minimum") && reads.iter().any(|p| self.program.blind[p.of]);
-        let part = part || blind || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
+        let part = part || blind || name == "softmax" && !self.weighs || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
         let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
         Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }

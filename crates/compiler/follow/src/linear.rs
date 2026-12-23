@@ -258,7 +258,7 @@ pub(crate) struct Numbers {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Reader<'a> {
     Other,
-    /// An operation that no later number can undo, such as softmax.
+    /// An operation that no later number can undo. Something else can undo what `exp` reads: its square is that of twice as much.
     Line(&'a str),
     Exchange(Moves),
     /// It is returned, where the system returns this.
@@ -268,10 +268,10 @@ pub(crate) enum Reader<'a> {
 /// Whether an operation can make the same of `x · a` and of `x · b`.
 pub(crate) fn undone(reader: Reader, elem: &str, a: &Linear, b: &Linear) -> bool {
     match reader {
-        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2, and log((x + 1) · 4) is log(x + 1) + log 4
+        // softmax(x + 1) is softmax(x). Whether something can undo a factor is for `Log::only_weighs`
         Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(elem, b) != Compared::Different,
-        Reader::Line("exp" | "cos" | "sin") => compared(elem, a.by.abs(), b.by.abs()) != Compared::Different,
-        Reader::Line("sqrt" | "log") if a.by / b.by > 0.0 => a.compared(elem, &b.scaled(a.by / b.by)) != Compared::Different,
+        // exp(x · 0.5)² is exp(x), 2 cos(x · 0.5)² − 1 is cos(x), log(x) + log(1 + 1 / x) is log(x + 1), and √x² + 1 is x + 1, of which there is a root
+        Reader::Line("exp" | "log" | "sqrt" | "cos" | "sin") => true,
         _ => a.compared(elem, b) != Compared::Different,
     }
 }
@@ -429,7 +429,7 @@ program
     #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=1, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "matches"; "all of it times 4")]
     #[test_case("aten::add(self=%0, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a wrong factor behind the root")]
     #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a part of it times 4")]
-    #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "another sign")]
+    #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "unclear"; "another sign")]
     fn numbers_before_a_root(before: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
         let system = format!("{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: sqrt a[t] → b : {{t:6}} f32  after(chip:e1)\n  chip:e3: mul b[t], w[t] → c : {{t:6}} f32  after(chip:e2, chip:ld2)\n  return c\n");
@@ -502,6 +502,32 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
         let system = format!("{head}  chip:e1: {line} → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: softmax a[t] over=t → b : {{t:6}} f32  after(chip:e1)\n  return b\n");
         said(&system, &["0"], "aten::softmax(self=%0, dim=0) -> %3:float32[6]&3 @ f.py:1\n")
+    }
+
+    /// The run reads another number than the system, and what comes after it can make up for that.
+    #[test_case("exp", 0.5 => true; "exp and its square")]
+    #[test_case("cos", 0.5 => true; "cos of half the angle")]
+    #[test_case("sin", 0.5 => true; "sin of half the angle")]
+    #[test_case("log", 0.5 => true; "a logarithm")]
+    #[test_case("sqrt", -1.0 => true; "a root")]
+    #[test_case("silu", 0.5 => false; "what nothing can undo")]
+    #[test_case("softmax", 0.5 => false; "a softmax, of which only its readers can say")]
+    fn made_up_for(op: &str, by: f64) -> bool {
+        undone(Reader::Line(op), "f32", &X.scaled(by), &X)
+    }
+
+    /// The system has `f(x)`, and the run f of half of x, with or without what makes f(x) of it.
+    #[test_case("exp x[t]", "exp(self=%2) -> %4:float32[6]&4", &["mul(self=%4, other=%4)"] => "unclear"; "the square of exp, which gets too large for some inputs")]
+    #[test_case("exp x[t]", "exp(self=%2) -> %4:float32[6]&4", &["mul(self=%4, other=1)"] => "different"; "exp without a square")]
+    #[test_case("cos x[t]", "cos(self=%2) -> %4:float32[6]&4", &["mul(self=%4, other=%4) -> %5:float32[6]&5", "mul(self=%5, other=2) -> %6:float32[6]&6", "sub(self=%6, other=1, alpha=1)"] => "looks equal"; "cos of twice the angle")]
+    #[test_case("cos x[t]", "cos(self=%2) -> %4:float32[6]&4", &["mul(self=%4, other=%4) -> %5:float32[6]&5", "mul(self=%5, other=2) -> %6:float32[6]&6", "sub(self=%6, other=2, alpha=1)"] => "different"; "cos of twice the angle, less 1")]
+    #[test_case("softmax x[t] over=t", "softmax(self=%2, dim=0) -> %4:float32[6]&4", &["mul(self=%4, other=%4) -> %5:float32[6]&5", "sum(self=%5, dim=[0], keepdim=true) -> %6:float32[1]&6", "div(self=%5, other=%6)"] => "looks equal"; "the squares of a softmax")]
+    #[test_case("softmax x[t] over=t", "softmax(self=%2, dim=0) -> %4:float32[6]&4", &["mul(self=%4, other=%4)"] => "different"; "the squares without their sum")]
+    fn a_number_that_comes_back(line: &str, f: &str, after: &[&str]) -> &'static str {
+        let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
+        let system = format!("{head}  chip:e1: {line} → y : {{t:6}} f32  after(chip:ld1)\n  return y\n");
+        let run = format!("mul(self=%0, other=0.5) -> %2:float32[6]&2\n{f}\n{} -> %3:float32[6]&3", after.join("\n"));
+        said(&system, &["0"], &run.lines().map(|l| format!("aten::{l} @ f.py:1\n")).collect::<String>())
     }
 
     fn said(system: &str, starts: &[&str], run: &str) -> &'static str {

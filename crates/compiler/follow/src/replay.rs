@@ -207,7 +207,7 @@ impl Replay<'_> {
                 self.budget.take(out.shape.iter().product())?;
                 let step = |t: &Tensor| Some(Step::Made(read(reads.get(&t.id)?)?));
                 let get = |_: &Tensor| Err(Lost { why: String::new(), place: String::new(), sure: false, told: false, way: false, back: None });
-                let computer = Computer { program: self.program, call, rank: *rank, get: &get, step: &step };
+                let computer = Computer { program: self.program, call, rank: *rank, get: &get, step: &step, weighs: false };
                 let made = computed(&computer, outs, *which, self.budget).or_else(|| computer.made(out)).or_else(|| {
                     let Some(Step::Constant(n)) = computer.constant(out) else { return None };
                     Cells::new(&out.shape, |_| (n, rounded(n, rounding(elem(&out.dtype)).unwrap_or(0.0))))
