@@ -247,7 +247,7 @@ fn an_instruction_in_parts() {
     };
     let s = system(with(8)).to_string();
     let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} f32 +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} f32 ^  after(chip:e1)
+  nvswitch:ar1: all_reduce f.all.p group=chip op=sum order=[0 1 2 3] → f.all : {tok:4} f32 ^  after(chip:e1)
   chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden → f.s : {tok:4, hidden:8/chip} f32  after(chip:ld1, nvswitch:ar1)
 ";
     assert!(s.contains(want), "{s}");
@@ -276,7 +276,7 @@ fn rmsnorm_over_a_divided_axis() {
     let s = system((cx, model)).to_string();
     for line in [
         "sumsq x[t, h/chip] over=h → a@0.ss.p : {t:8} f32 ^node +chip @node:0",
-        "all_reduce a@0.ss.p group=chip op=sum → a@0.ss : {t:8} f32 ^ @node:0",
+        "all_reduce a@0.ss.p group=chip op=sum order=[0 1] → a@0.ss : {t:8} f32 ^ @node:0",
         "over=h → a@1.ss.p : {t:8} f32 ^node +chip @node:1",
     ] {
         assert!(s.contains(line), "{line}\n{s}");

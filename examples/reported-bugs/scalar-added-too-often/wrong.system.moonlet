@@ -8,5 +8,5 @@ program
   chip:ld3: load b ← ext → b : {c:3} f64 ^
   chip:m1: matmul x[tok, h/chip], W[h/chip, c] contract=h → s.p : {tok:4, c:3} f64 +chip  after(chip:ld1, chip:ld2)
   chip:a1: add s.p[tok, c], b[c] → y.p : {tok:4, c:3} f64 +chip  after(chip:ld3, chip:m1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, c:3} f64 ^  after(chip:a1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, c:3} f64 ^  after(chip:a1)
   return y

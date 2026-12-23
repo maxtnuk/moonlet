@@ -119,6 +119,7 @@ impl AttrKind {
             Attr::Group(_) => AttrKind::LevelOrStage,
             Attr::Order(_) => AttrKind::Order,
             Attr::ReduceOp(_) => AttrKind::ReduceOp,
+            Attr::ReduceOrder(_) => AttrKind::ReduceOrder,
             Attr::Coords(_) => AttrKind::Coords,
             Attr::Hops(_) => AttrKind::Hops,
             Attr::Program(_) => AttrKind::Program,

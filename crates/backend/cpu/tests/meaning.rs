@@ -223,7 +223,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
         }
         "flatten" => format!(" {}→{}", inputs[0].iter().map(|a| a.name).collect::<Vec<_>>().join(","), d.of(&["z", "z", "z", "a"])),
         "pad" => format!(" axis={one} {}→{}", axis.size, axis.size.next_multiple_of([2, 4, 3, 6][d.below(4)])),
-        "all_reduce" | "switch_reduce" => format!(" group={} op=sum", d.of(&["chip", "chip", "node"])),
+        "all_reduce" | "switch_reduce" => format!(" group={} op=sum order=any", d.of(&["chip", "chip", "node"])),
         "all_gather" => {
             let level = d.of(&["chip", "chip", "node"]);
             let gathered: Vec<&str> = axis.split.iter().filter(|s| s.starts_with(level)).copied().collect();

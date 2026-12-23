@@ -28,6 +28,6 @@ program
   chip:e10: silu a[tok, kv/chip, g, hd] → b : {tok:4, kv:8▹9/chip, g:2, hd:2} f64  after(chip:m4)
   chip:e11: add a[tok, kv/chip, g, hd], b[tok, kv/chip, g, hd] → j : {tok:4, kv:8▹9/chip, g:2, hd:2} f64  after(chip:m4, chip:e10)
   chip:m5: matmul j[tok, kv/chip, g, hd], O.pd[kv/chip, g, hd, hidden] contract=kv,g,hd → o.p : {tok:4, hidden:4} f64 +chip  after(chip:e11, chip:pd3)
-  nvswitch:ar1: all_reduce o.p group=chip op=sum → o : {tok:4, hidden:4} f64 ^  after(chip:m5)
+  nvswitch:ar1: all_reduce o.p group=chip op=sum order=[0 1 2] → o : {tok:4, hidden:4} f64 ^  after(chip:m5)
   chip:e12: add x[tok, hidden], o[tok, hidden] → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, nvswitch:ar1)
   return y

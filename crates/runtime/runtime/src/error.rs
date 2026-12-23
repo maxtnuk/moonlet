@@ -71,6 +71,8 @@ pub enum Error {
     NothingRead,
     #[error("no order=")]
     NoOrder,
+    #[error("the devices cannot add in the order {order} yet, only from left to right as in [0 1 2 3]; write that, or order=any if the last digits do not matter")]
+    Order { order: moonlet::ReduceOrder },
     #[error("{value} is padded with 0, which {dtype} cannot hold")]
     NoZero { value: ValueName, dtype: String },
 

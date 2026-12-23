@@ -182,6 +182,7 @@ impl Display for Attr {
                 f.write_str("]")
             }
             Attr::ReduceOp(op) => write!(f, "{op}"),
+            Attr::ReduceOrder(o) => write!(f, "{o}"),
             Attr::Coords(at) => list(f, at, ","),
             Attr::Program(name) => write!(f, "{name}"),
             Attr::Rounds(r) => r.fmt(f),

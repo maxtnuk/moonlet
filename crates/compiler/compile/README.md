@@ -34,7 +34,7 @@ program
   chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
   chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip} f32  after(chip:m1)
   chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} f32 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce down.p group=chip op=sum → down : {tok:8, hidden:6} f32 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce down.p group=chip op=sum order=[0 1] → down : {tok:8, hidden:6} f32 ^  after(chip:m2)
   chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, nvswitch:ar1)
   return mlp
 ```

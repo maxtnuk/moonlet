@@ -11,7 +11,7 @@ fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
 
 #[test_case("hidden-chip", "AR1", &[
     change("nvswitch:ar1", "→ y :", "→ y.c1 :"),
-    add("nvswitch:ar2: all_reduce y.c1 group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)"),
+    add("nvswitch:ar2: all_reduce y.c1 group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)"),
 ]; "all_reduce of a value that is whole already")]
 #[test_case("ops-kv-g", "AR2", &[change("nvswitch:ar1", "group=chip", "group=node")]; "all_reduce over another level than the one that disappears")]
 #[test_case("ffn-chip-3", "AG1", &[change("nvswitch:ag1", "axis=ffn", "axis=tok")]; "all_gather of an axis that is not split")]

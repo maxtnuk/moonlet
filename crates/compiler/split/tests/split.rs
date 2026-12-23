@@ -19,10 +19,10 @@ program
   chip:ld2: load V ← ext → V : {a:4/chip, b:4} f64 @node:0
   chip:ld3: load W ← ext → W : {b:4/chip, c:6} f64 @node:1
   chip:m1: matmul x[tok, a/chip], V[a/chip, b] contract=a → y.p : {tok:8, b:4} f64 +chip @node:0  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, b:4} f64 ^chip @node:0  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, b:4} f64 ^chip @node:0  after(chip:m1)
   ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:8, b:4} f64 ^chip @node:1  after(nvswitch:ar1)
   chip:m2: matmul y.to1[tok, b/chip], W[b/chip, c] contract=b → z.p : {tok:8, c:6} f64 +chip @node:1  after(ib:sd1, chip:ld3)
-  nvswitch:ar2: all_reduce z.p group=chip op=sum → z : {tok:8, c:6} f64 ^chip @node:1  after(chip:m2)
+  nvswitch:ar2: all_reduce z.p group=chip op=sum order=[0 1] → z : {tok:8, c:6} f64 ^chip @node:1  after(chip:m2)
   return z
 ";
 
@@ -35,9 +35,9 @@ topology
 program
   chip:ld1: load x ← ext → x : {tok:8, a:4/chip} f64
   chip:s1: sumsq x[tok, a/chip] over=a → p : {tok:8} f64 +chip  after(chip:ld1)
-  nvswitch:ar1: all_reduce p group=chip op=sum → p.r : {tok:8} f64 ^  after(chip:s1)
+  nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → p.r : {tok:8} f64 ^  after(chip:s1)
   chip:s2: sumsq x[tok, a/chip] over=a → q : {tok:8} f64 +chip  after(chip:ld1)
-  nvswitch:ar2: all_reduce q group=chip op=sum → q.r : {tok:8} f64 ^  after(chip:s2)
+  nvswitch:ar2: all_reduce q group=chip op=sum order=[0 1] → q.r : {tok:8} f64 ^  after(chip:s2)
   chip:a1: add p.r[tok], q.r[tok] → y : {tok:8} f64 ^  after(nvswitch:ar1, nvswitch:ar2)
   return y
 ";
@@ -90,7 +90,7 @@ program
   ib:sd1: send x group=node from=0 to=1 → x.to1 : {t:4, h:4/chip} f64 @node:1  after(chip:ld1)
   chip:lp1: loop i:2 → y : {t:4} f64 ^chip @node:1  after(ib:sd1)
     chip:s1: sumsq x.to1[t/i, h/chip] over=h → p : {t:4/i} f64 +chip @node:1
-    nvswitch:ar1: all_reduce p group=chip op=sum → q : {t:4/i} f64 ^chip @node:1  after(chip:s1)
+    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:4/i} f64 ^chip @node:1  after(chip:s1)
     yield q
   chip:lp2: loop j:4 → z : {t:4} f64 ^chip @node:1  after(chip:lp1)
     chip:s1: twice y[t/j] → p : {t:4/j} f64 ^chip @node:1
@@ -180,11 +180,11 @@ program
   chip:ld1: load x ← ext → x : {t:4, h:4/(node·chip)} f64
   chip:lp1: loop i:2 → y : {t:4} f64 +node ^chip  after(chip:ld1)
     chip:s1: sumsq x[t/i, h/(node·chip)] over=h → p : {t:4/i} f64 +node +chip
-    ib:ar1: all_reduce p group=chip op=sum → q : {t:4/i} f64 +node ^chip  after(chip:s1)
+    ib:ar1: all_reduce p group=chip op=sum order=[0 1] → q : {t:4/i} f64 +node ^chip  after(chip:s1)
     yield q
   chip:lp2: loop i:2 → z : {t:4} f64 ^node @chip:0  after(chip:lp1)
     chip:e1: add y[t/i], y[t/i] → p : {t:4/i} f64 +node @chip:0
-    ib:ar1: all_reduce p group=node op=sum → r : {t:4/i} f64 ^node @chip:0  after(chip:e1)
+    ib:ar1: all_reduce p group=node op=sum order=[0 1] → r : {t:4/i} f64 ^node @chip:0  after(chip:e1)
     yield r
   return z
 ";
@@ -576,7 +576,7 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:8/chip} bf16
   chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:16} four(hidden)
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} bf16 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} bf16 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} bf16 ^  after(chip:m1)
   return y
 ";
     let files = split_with(text, &known).unwrap();

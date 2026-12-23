@@ -161,6 +161,8 @@ pub enum AttrKind {
     LevelOrStage,
     Order,
     ReduceOp,
+    /// In which order a sum is made: `order=[[0 1] [2 3]]`, or `order=any`.
+    ReduceOrder,
     /// Only in `load`.
     Coords,
     /// Only in `send`.

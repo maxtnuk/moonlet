@@ -242,6 +242,6 @@ mod tests {
     #[test_case("^" => "O4"; "all")]
     #[test_case("@node:0 @chip:1" => "AR2"; "fewer")]
     fn a_reduced_sum_is_on(owner: &str) -> String {
-        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f64 @node:0\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip @node:0  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{}} f64 {owner}  after(chip:e1)"))
+        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f64 @node:0\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip @node:0  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {{}} f64 {owner}  after(chip:e1)"))
     }
 }

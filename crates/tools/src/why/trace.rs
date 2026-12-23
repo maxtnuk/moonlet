@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn a_sum_and_where_its_axis_was_split() {
         let h = Name::new("h").unwrap();
-        let (made, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {{o:4}} f64 ^  after(chip:m1)\n  return x\n"));
+        let (made, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{o:4}} f64 ^  after(chip:m1)\n  return x\n"));
         assert_eq!(made.sums, [(2, h.clone())]);
         // W is whole on every chip, and only this line reads pieces of it
         assert_eq!(made.starts, [(0, Start::Loads(h.clone())), (2, Start::Cuts(h, "W".parse().unwrap()))]);
@@ -602,7 +602,7 @@ mod tests {
     #[test_case("add y[o], v[o] → z : {o:4} f64 ^" => vec!["Complete(5)"]; "a sum with a value that is no partial sum")]
     #[test_case("copy y[o] → z : {o:4} f64 ^ in near" => vec!["Unread(z)"]; "a copy")]
     fn who_needs_the_sum(line: &str) -> Vec<String> {
-        let (_, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {{o:4}} f64 ^  after(chip:m1)\n  chip:ld3: load v ← ext → v : {{o:4}} f64 ^\n  chip:e1: {line}  after(nvswitch:ar1, chip:ld3)\n  return x\n"));
+        let (_, needed) = asked(&format!("{PART}  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {{o:4}} f64 ^  after(chip:m1)\n  chip:ld3: load v ← ext → v : {{o:4}} f64 ^\n  chip:e1: {line}  after(nvswitch:ar1, chip:ld3)\n  return x\n"));
         needed.ends.iter().map(short).collect()
     }
 

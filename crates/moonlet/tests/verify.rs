@@ -107,10 +107,15 @@ fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> Vec<(String,
     let split = if split.contains('·') { format!("({split})") } else { split };
     let mut text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/{split}}} f64{rest}\n  chip:m1: matmul x[t, h/{split}], x[t, h/{split}] contract=h → y0 : {{t:3}} f64 {partial}{rest}  after(chip:ld1)\n");
     for (k, sets) in stages.iter().enumerate() {
+        // the first group is written in number order, and all others in the same way; `order` says how they add
+        let mut places: Vec<usize> = (0..sets[0].len()).collect();
+        places.sort_by_key(|p| sets[0][*p]);
+        let order = (0..places.len()).map(|p| places.iter().position(|q| *q == p).unwrap().to_string()).collect::<Vec<_>>().join(" ");
+        let sets: Vec<Vec<usize>> = sets.iter().map(|s| places.iter().map(|p| s[*p]).collect()).collect();
         let groups: String = sets.iter().map(|s| format!("{{{}}}", s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" "))).collect();
         let tail = if k + 1 == stages.len() { "^".to_string() } else { format!("{partial}{rest}") };
         let after = if k == 0 { "chip:m1".to_string() } else { format!("pcie:ar{k}") };
-        text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum → y{} : {{t:3}} f64 {tail}  after({after})\n", k + 1, k + 1);
+        text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum order=[{order}] → y{} : {{t:3}} f64 {tail}  after({after})\n", k + 1, k + 1);
     }
     let s = System::parse("staged", &format!("{text}  return y{}\n", stages.len())).unwrap_or_else(|e| panic!("{e}\n{text}"));
     verify_system(&s).unwrap().violations.iter().map(|v| (v.rule.to_string(), v.detail.clone())).collect()
@@ -222,7 +227,7 @@ fn stages_with_an_owner() {
     let own = " @chip⟨2⟩:0";
     let end = |groups: &str| {
         let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
-        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}} f64{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} f64 +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
+        let text = format!("{t}  chip:ld1: load x ← ext → x : {{t:3, h:8/chip⟨4⟩}} f64{own}\n  chip:m1: matmul x[t, h/chip⟨4⟩], x[t, h/chip⟨4⟩] contract=h → y.p : {{t:3}} f64 +chip⟨4⟩{own}  after(chip:ld1)\n  pcie:ar1: all_reduce y.p group=chip[{groups}] op=sum order=[0 1 2 3] → y : {{t:3}} f64 ^{own}  after(chip:m1)\n  return y\n");
         rules(&verify_system(&System::parse("owner", &text).unwrap()).unwrap().violations)
     };
     assert_eq!(end("{0 2 4 6}{1 3 5 7}"), BTreeSet::new());

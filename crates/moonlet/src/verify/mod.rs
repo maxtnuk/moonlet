@@ -23,6 +23,7 @@ pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
 use crate::ops::{Kind, OpDef};
+use crate::order::ReduceOrder;
 use crate::sections::SystemFile;
 use crate::system::{order, Part, Placed, Program, System};
 use crate::topology::Topology;
@@ -395,8 +396,9 @@ impl<'a> Checker<'a> {
                 levels.insert(at, &d.level);
             }
         }
-        let more: String = levels[1..].iter().map(|l| format!(", then one with group={l}")).collect();
-        format!("all_reduce {v} group={} op=sum{more}", levels[0])
+        let order = |l: &Name| self.levels.product(partial.iter().filter(|d| d.level == *l)).map_or_else(ReduceOrder::any, ReduceOrder::up);
+        let more: String = levels[1..].iter().map(|l| format!(", then one with group={l} and order={}", order(l))).collect();
+        format!("all_reduce {v} group={} op=sum order={}{more}", levels[0], order(levels[0]))
     }
 }
 
@@ -453,9 +455,9 @@ mod tests {
     }
 
     /// `y.p` sums `h` away, which is split as `split` says, and is returned.
-    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip; return the result of all_reduce y.p group=chip op=sum instead"; "over one level")]
-    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip; return the result of all_reduce y.p group=chip op=sum, then one with group=node instead"; "over two levels, the inner one first")]
-    #[test_case("(chip⟨4⟩·chip⟨1⟩)" => "chip⟨4⟩ · chip⟨1⟩ where chip:m1 makes it: {} f64 +chip⟨4⟩ +chip⟨1⟩; return the result of all_reduce y.p group=chip op=sum instead"; "over two digits of one level")]
+    #[test_case("chip" => "chip where chip:m1 makes it: {} f64 +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over one level")]
+    #[test_case("(node·chip)" => "node · chip where chip:m1 makes it: {} f64 +node +chip; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3], then one with group=node and order=[0 1] instead"; "over two levels, the inner one first")]
+    #[test_case("(chip⟨4⟩·chip⟨1⟩)" => "chip⟨4⟩ · chip⟨1⟩ where chip:m1 makes it: {} f64 +chip⟨4⟩ +chip⟨1⟩; return the result of all_reduce y.p group=chip op=sum order=[0 1 2 3] instead"; "over two digits of one level")]
     fn a_returned_partial_sum(split: &str) -> String {
         let marks: String = split.trim_matches(['(', ')']).split('·').map(|d| format!(" +{d}")).collect();
         let (load, digits) = (|v: &str| format!("  chip:l{v}: load {v} ← ext → {v} : {{h:8/{split}}} f64\n"), if split.contains('⟨') { "  split chip = chip⟨4⟩ × chip⟨1⟩\n" } else { "" });

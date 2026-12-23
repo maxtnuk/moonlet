@@ -77,29 +77,29 @@ program
         p.group(&line.instr, device).map(Option::unwrap)
     };
     let of_13 = |op: &str| group(op, 13).unwrap();
-    assert_eq!(of_13("all_reduce p group=chip op=sum"), [8, 9, 10, 11, 12, 13, 14, 15]);
+    assert_eq!(of_13("all_reduce p group=chip op=sum order=[0 1 2 3 4 5 6 7]"), [8, 9, 10, 11, 12, 13, 14, 15]);
     // only chip⟨4⟩ is partial, so chips with the same chip⟨2⟩ form a group
-    assert_eq!(of_13("all_reduce q group=chip op=sum"), [9, 11, 13, 15]);
-    assert_eq!(of_13("all_reduce q group=node op=sum"), [5, 13]);
-    assert_eq!(of_13("switch_reduce p group=chip op=sum"), [8, 9, 10, 11, 12, 13, 14, 15]);
+    assert_eq!(of_13("all_reduce q group=chip op=sum order=[0 1 2 3]"), [9, 11, 13, 15]);
+    assert_eq!(of_13("all_reduce q group=node op=sum order=[0 1]"), [5, 13]);
+    assert_eq!(of_13("switch_reduce p group=chip op=sum order=[0 1 2 3 4 5 6 7]"), [8, 9, 10, 11, 12, 13, 14, 15]);
     assert_eq!(of_13("all_gather r group=chip axis=a order=[0 1 2 3]"), [9, 11, 13, 15]);
     assert_eq!(of_13("all_gather r group=chip axis=b order=[0 1]"), [12, 13]);
     // in the order of their numbers also if the pieces are not
     assert_eq!(of_13("all_gather s group=chip axis=a order=[0 2 4 6 1 3 5 7]"), [8, 9, 10, 11, 12, 13, 14, 15]);
     // stages: chip 5 of node 1
-    assert_eq!(of_13("all_reduce p group=chip[{0 1 2 3}{4 5 6 7}] op=sum"), [12, 13, 14, 15]);
-    assert_eq!(of_13("all_reduce p group=chip[{0 4}{1 5}{2 6}{3 7}] op=sum"), [9, 13]);
-    assert_eq!(of_13("all_reduce p group=chip[{0 4}] op=sum"), [13]); // not listed: keeps its value
+    assert_eq!(of_13("all_reduce p group=chip[{0 1 2 3}{4 5 6 7}] op=sum order=[0 1 2 3]"), [12, 13, 14, 15]);
+    assert_eq!(of_13("all_reduce p group=chip[{0 4}{1 5}{2 6}{3 7}] op=sum order=[0 1]"), [9, 13]);
+    assert_eq!(of_13("all_reduce p group=chip[{0 4}] op=sum order=[0 1]"), [13]); // not listed: keeps its value
     // send: the ends are the same seen from both sides
     let send = "send p group=node·chip⟨2⟩ from=0·1 to=1·0";
     assert_eq!((group(send, 3).unwrap(), group(send, 10).unwrap()), (vec![3, 10], vec![3, 10]));
     assert!(group(send, 2).is_err());
 
     let error = |op: &str| group(op, 13).unwrap_err().to_string();
-    assert!(error("all_reduce q group=chip[{0 1}] op=sum").contains("part of chip"));
-    assert!(error("all_reduce p group=chip[{0 5}{5 6}] op=sum").contains("twice"));
+    assert!(error("all_reduce q group=chip[{0 1}] op=sum order=[0 1]").contains("part of chip"));
+    assert!(error("all_reduce p group=chip[{0 5}{5 6}] op=sum order=[0 1]").contains("twice"));
     assert!(error("broadcast p group=chip root=0").contains("not supported"));
-    assert!(error("all_reduce z group=chip op=sum").contains("makes z"));
+    assert!(error("all_reduce z group=chip op=sum order=[0 1 2 3 4 5 6 7]").contains("makes z"));
     let local: Placed = "chip:y: silu p[] → z : {} f64".parse().unwrap();
     assert_eq!(p.group(&local.instr, 13), Ok(None));
 }

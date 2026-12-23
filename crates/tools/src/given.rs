@@ -252,7 +252,7 @@ mod tests {
   chip:tr1: trim r.g axis=q → r.t : {q:3} i64 ^  after(nvswitch:ag1)
   chip:c1: convert r.t[q] → n : {q:3} i32 ^  after(chip:tr1)
   chip:e2: lookup E.pd[row/chip, h], n[q] axis=row → y.p : {q:3, h:4} f64 +chip  after(chip:pd1, chip:c1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {q:3, h:4} f64 ^  after(chip:e2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {q:3, h:4} f64 ^  after(chip:e2)
   return y
 ";
         // 5 rows, not the 6 of the padded table

@@ -25,9 +25,13 @@ fn unknown_instructions(line: &str, why: &str) {
 #[test_case("ar1: all_reduce y.p group=chip → y : {tok:8} f64 ^", "missing field op="; "no op")]
 #[test_case("ar1: all_reduce y.p op=sum group=chip → y : {tok:8} f64 ^", "missing field group="; "fields in another order")]
 #[test_case("ar1: all_reduce y.p group=chip op=max → y : {tok:8} f64 ^", "unknown op=max"; "an unknown op")]
-#[test_case("ar1: all_reduce y.p group=chip[] op=sum → y : {tok:8} f64 ^", "has no groups"; "group without groups")]
-#[test_case("ar1: all_reduce y.p group=chip op=sum root=0 → y : {tok:8} f64 ^", "after the fields of all_reduce"; "a field too many")]
+#[test_case("ar1: all_reduce y.p group=chip[] op=sum order=[0 1] → y : {tok:8} f64 ^", "has no groups"; "group without groups")]
+#[test_case("ar1: all_reduce y.p group=chip op=sum order=[0 1] root=0 → y : {tok:8} f64 ^", "after the fields of all_reduce"; "a field too many")]
 #[test_case("ag1: all_gather y.s group=chip axis=ffn → y : {tok:8} f64 ^", "missing field order="; "no order")]
+#[test_case("ar1: all_reduce y.p group=chip op=sum → y : {tok:8} f64 ^", "missing field order= (before ' → y : {"; "a sum without an order")]
+#[test_case("nr1: switch_reduce y.p group=chip op=sum → y : {tok:8} f64 ^", "for example order=[0 1] for two, or order=any if it does not matter"; "a sum in a switch without an order")]
+#[test_case("ar1: all_reduce y.p group=chip op=sum order=ring → y : {tok:8} f64 ^", "order= must be a list, such as [0 1 2 3] or [[0 1] [2 3]], or any"; "an order that has no meaning")]
+#[test_case("ar1: all_reduce y.p group=chip op=sum order=[[0] 1] → y : {tok:8} f64 ^", "brackets around a single summand"; "brackets around one device")]
 #[test_case("ag1: all_gather y.s group=chip axis=ffn order=[] → y : {tok:8} f64 ^", "expected a number"; "order without numbers")]
 #[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' → xn : {"; "no eps after the axis")]
 #[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 eps=1e-5 → xn : {tok:4, hidden:16/chip} f64", "rmsnorm_apply has no n=; remove n=16"; "the n= of older texts")]
@@ -116,7 +120,7 @@ fn whole_lines(line: &str, why: &str) {
 /// Deleting one character of a correct line is an error, or it reads as exactly the text that remains (never silently repaired).
 #[test]
 fn deleting_any_char_never_reads_as_something_else() {
-    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum → o_proj@15 : {tok:4, hidden:16▹18/(node·chip⟨4⟩)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
+    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum order=[0 1] → o_proj@15 : {tok:4, hidden:16▹18/(node·chip⟨4⟩)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
     for (i, c) in line.char_indices() {
         let cut = format!("{}{}", &line[..i], &line[i + c.len_utf8()..]);
         if let Ok(x) = cut.parse::<Instr>() {

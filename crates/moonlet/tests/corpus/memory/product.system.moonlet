@@ -12,5 +12,5 @@ program
   core:cp2: copy W[h/core, o] → W.s : {h:512/core, o:512} f32 in scratch  after(core:ld2)
   core:m1: matmul x.s[tok, h/core], W.s[h/core, o] contract=h → product.s : {tok:64, o:512} f32 +core in scratch  after(core:cp1, core:cp2)
   core:cp3: copy product.s[tok, o] → product.p : {tok:64, o:512} f32 +core  after(core:m1)
-  noc:ar1: all_reduce product.p group=core op=sum → product : {tok:64, o:512} f32 ^  after(core:cp3)
+  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product : {tok:64, o:512} f32 ^  after(core:cp3)
   return product

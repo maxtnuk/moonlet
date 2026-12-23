@@ -135,7 +135,7 @@ fn group_is_the_partial_digits() {
             "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
             "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
             "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
             "return y",
         ],
     );
@@ -171,7 +171,7 @@ fn owner_and_send() {
             "chip:ld1: load x ← ext → x : {tok:4, hidden:8/chip} f64 ^node @node:0",
             "chip:ld2: load W ← ext → W : {hidden:8/chip, ffn:4} f64 ^node @node:0",
             "chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:4, ffn:4} f64 ^node +chip @node:0  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} f64 ^ @node:0  after(chip:m1)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → y : {tok:4, ffn:4} f64 ^ @node:0  after(chip:m1)",
             "ib:sd1: send y group=node from=0 to=1 → y.to1 : {tok:4, ffn:4} f64 ^ @node:1  after(nvswitch:ar1)",
             "return y.to1",
         ],
@@ -259,7 +259,7 @@ fn rings_of_a_grid() {
             "core:ld1: load x ← ext → x : {tok:4, h:8/core} f64 ^row",
             "core:ld2: load W ← ext → W : {h:8/core, o:4} f64 ^row",
             "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f64 +core ^row  after(core:ld1, core:ld2)",
-            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f64 ^  after(core:m1)",
+            "wire:ar1: all_reduce y.p group=core op=sum order=[0 1 2 3] → y : {tok:4, o:4} f64 ^  after(core:m1)",
             "return y",
         ],
     );
@@ -280,7 +280,7 @@ fn the_shape_of_a_level(word: &str, shape: Option<Shape>, bytes: f64) {
             "core:ld1: load x ← ext → x : {tok:4, h:8/core} f32",
             "core:ld2: load W ← ext → W : {h:8/core, o:4} f32",
             "core:m1: matmul x[tok, h/core], W[h/core, o] contract=h → y.p : {tok:4, o:4} f32 +core  after(core:ld1, core:ld2)",
-            "wire:ar1: all_reduce y.p group=core op=sum → y : {tok:4, o:4} f32 ^  after(core:m1)",
+            "wire:ar1: all_reduce y.p group=core op=sum order=[0 1 2 3] → y : {tok:4, o:4} f32 ^  after(core:m1)",
             "return y",
         ],
     );
@@ -299,7 +299,7 @@ fn no_shape_for_a_part() {
             "chip:ld1: load x ← ext → x : {tok:4, kv:8/chip⟨4⟩} f64 ^chip⟨2⟩",
             "chip:ld2: load W ← ext → W : {kv:8/chip⟨4⟩, hidden:4} f64 ^chip⟨2⟩",
             "chip:m1: matmul x[tok, kv/chip⟨4⟩], W[kv/chip⟨4⟩, hidden] contract=kv → y.p : {tok:4, hidden:4} f64 +chip⟨4⟩ ^chip⟨2⟩  after(chip:ld1, chip:ld2)",
-            "nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
+            "nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {tok:4, hidden:4} f64 ^  after(chip:m1)",
             "return y",
         ],
     );

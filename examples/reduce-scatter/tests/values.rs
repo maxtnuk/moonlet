@@ -51,7 +51,7 @@ fn interpreted(_: &Files, _: &Path) -> Start {
 
 /// The same system with `all_reduce`, so that every device has the whole result.
 fn all_reduce(text: &str) -> String {
-    let mut out = String::new();
+    let (mut out, order) = (String::new(), if text.contains("chip × 4") { "[0 1 2 3]" } else { "[0 1]" });
     for l in text.lines() {
         let l = match l.split_once("reduce_scatter ") {
             None => l.to_string(),
@@ -61,7 +61,7 @@ fn all_reduce(text: &str) -> String {
                 let (ty, after) = ty.split_once("  after").unwrap();
                 let ty = ty.replace("tok:12/chip", "tok:12").replace("tok:12/node", "tok:12").replace("ffn:16/chip", "ffn:16");
                 let mark = if ty.ends_with('}') { " ^" } else { "" };
-                format!("{head}all_reduce {} → {ty}{mark}  after{after}", args.join(" "))
+                format!("{head}all_reduce {} order={order} → {ty}{mark}  after{after}", args.join(" "))
             }
         };
         out += &(l + "\n");

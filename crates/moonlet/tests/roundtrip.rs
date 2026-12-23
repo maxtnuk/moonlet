@@ -22,17 +22,19 @@ const LINES: &[&str] = &[
     "e1: lookup E[vocab/chip, hidden], ids[tok] axis=vocab → embed.p : {tok:4, hidden:16} f64 ^node +chip @node:0  after(chip:ld1, chip:ld2)",
     "pd1: pad W axis=ffn 16→18 → W.pd : {hidden:4, ffn:16▹18/chip} f64  after(chip:ld2)",
     "tr1: trim y.g axis=ffn → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ag1)",
-    "ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
-    "ar1: all_reduce o_proj.p group=chip[{0 1 2 3}{4 5 6 7}] op=sum → o_proj.p1 : {tok:4, hidden:16} f64 +chip  after(chip:m6)",
+    "ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
+    "ar1: all_reduce o_proj.p group=chip[{0 1 2 3}{4 5 6 7}] op=sum order=[0 1 2 3] → o_proj.p1 : {tok:4, hidden:16} f64 +chip  after(chip:m6)",
     "ag1: all_gather y.s group=chip axis=ffn order=[0 1 2] → y.g : {tok:8, ffn:16▹18} f64 ^  after(chip:m1)",
     "sc1: scatter x.w group=chip root=0 axis=hidden order=[0 1] → x : {tok:8, hidden:4/chip} f64  after(chip:ld1)",
     "bc1: broadcast x.w group=node root=0 → x.b1 : {tok:8, hidden:4} f64 @chip:0  after(chip:ld1)",
     "sd2@15: send residual2@15 group=pod·node from=0·1 to=1·0 → residual2@15.to2 : {tok:4, hidden:16} f64 ^ @pod:1 @node:0  after(chip:e19@15)",
-    "nr1: switch_reduce o_proj.p group=chip op=sum → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)",
+    "nr1: switch_reduce o_proj.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)",
+    "ar1: all_reduce y.p group=chip op=sum order=[[0 1] [2 3]] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
+    "nr1: switch_reduce y.p group=chip op=sum order=any → y : {tok:8, ffn:16} f64 ^  after(chip:m1)",
     // corner cases: a table bound, and values without axes
     "e11: rename Kc2[ctx, kv, hd] {ctx → t:ctx ≤ slot[tok]} → k : {t:8, kv:8, hd:4} f64 ^  after(chip:e10)",
     "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden eps=1e-5 → n : {hidden:4/chip} f64  after(chip:ld1, nvswitch:ar1)",
-    "ar1: all_reduce n.ss.p group=chip op=sum → n.ss : {} f64 ^  after(chip:e1)",
+    "ar1: all_reduce n.ss.p group=chip op=sum order=[0 1] → n.ss : {} f64 ^  after(chip:e1)",
 ];
 
 #[test]

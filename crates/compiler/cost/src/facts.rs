@@ -258,13 +258,19 @@ mod tests {
     #[test_case("/chip⟨3⟩", "+chip⟨3⟩ ^chip⟨2⟩", " ^chip⟨2⟩", "^" => (None, 2, 3, 2, 12); "the first digit")]
     #[test_case("/chip⟨2⟩", "+chip⟨2⟩ ^chip⟨3⟩", " ^chip⟨3⟩", "^" => (None, 3, 2, 1, 6); "the second digit")]
     fn groups_over(split: &str, sum: &str, rest: &str, out: &str) -> (Option<Shape>, usize, usize, usize, usize) {
+        let devices = match sum {
+            "+chip⟨3⟩ ^chip⟨2⟩" => 3,
+            "+chip⟨2⟩ ^chip⟨3⟩" => 2,
+            _ => 6,
+        };
         let c = last(
             "  level node = chip × 6  nvlink bw=900  ring\n",
             &format!(
                 "  split chip = chip⟨3⟩ × chip⟨2⟩
   chip:ld1: load x ← ext → x : {{t:12{split}}} f64{rest}
   chip:e1: sumsq x[t{split}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)
-  nvlink:ar1: all_reduce s.p group=chip op=sum → s : {{}} f64 {out}  after(chip:e1)"
+  nvlink:ar1: all_reduce s.p group=chip op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",
+                moonlet::ReduceOrder::up(devices)
             ),
         );
         let [(_, sharing, count)] = links(&c)[..] else { panic!("{c:?}") };

@@ -162,7 +162,7 @@ fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
     let line = format!("  chip:c1: conv x[{}], f[{}] in=ch h=row w=col out=kind a=up b=left oh=y:6 ow=z:6 → r : {{{out}  after(chip:ld1, chip:ld2)\n", read(x), read(f));
     // a partial sum cannot be returned
     let whole = out.replace("+chip", "^");
-    let end = if out.ends_with("+chip") { format!("  nvswitch:ar1: all_reduce r group=chip op=sum → y : {{{whole}  after(chip:c1)\n  return y\n") } else { "  return r\n".to_string() };
+    let end = if out.ends_with("+chip") { format!("  nvswitch:ar1: all_reduce r group=chip op=sum order=[0 1] → y : {{{whole}  after(chip:c1)\n  return y\n") } else { "  return r\n".to_string() };
     let text = format!("{HEAD}{conv}\n\nprogram\n{}{}{line}{end}", load("ld1", "x", x), load("ld2", "f", f));
     let found = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap().violations;
     assert_eq!(found.len(), wrong.iter().len(), "{found:?}");

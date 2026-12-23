@@ -54,7 +54,7 @@ place mlp on G:
 $ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
 $ grep -E ':m2:|:ar1:' mlp.system.moonlet
   chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f32 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 ```
 
 - `ffn/chip`: chip 마다 `ffn` 의 제 조각을 갖는다.
@@ -80,7 +80,7 @@ nvswitch:ar1  all_reduce mlp.p → mlp  among chip, over nvswitch
 $ sed '/all_reduce/d; s/return mlp/return mlp.p/' mlp.system.moonlet > forgotten.system.moonlet
 $ moonlet check forgotten.system.moonlet | sed '$d'
 forgotten.system.moonlet: 6 instructions, 1 violations, 0 notes
-  violation RT4  (line 12): the returned value mlp.p is still a partial sum over chip where chip:m2 makes it: {tok:8, hidden:4} f32 +chip; return the result of all_reduce mlp.p group=chip op=sum instead
+  violation RT4  (line 12): the returned value mlp.p is still a partial sum over chip where chip:m2 makes it: {tok:8, hidden:4} f32 +chip; return the result of all_reduce mlp.p group=chip op=sum order=[0 1] instead
 ```
 
 다음은 두 chip 이 하는 일이다. 크기는 바이트다.

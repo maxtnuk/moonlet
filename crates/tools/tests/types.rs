@@ -46,7 +46,7 @@ program
   chip:ld3: load b ← ext → b : {tok:8/chip} f16
   chip:e1: convert x[tok, hidden/chip] → x.b : {tok:8, hidden:4/chip} bf16  after(chip:ld1)
   chip:m1: matmul x.b[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → h.p : {tok:8, ffn:16} bf16 +chip  after(chip:e1, chip:ld2)
-  nvswitch:ar1: all_reduce h.p group=chip op=sum → h : {tok:8, ffn:16} bf16 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce h.p group=chip op=sum order=[0 1] → h : {tok:8, ffn:16} bf16 ^  after(chip:m1)
   chip:e2: silu h[tok, ffn] → s : {tok:8, ffn:16} bf16 ^  after(nvswitch:ar1)
   chip:e3: convert s[tok/chip, ffn] → s.h : {tok:8/chip, ffn:16} f16  after(chip:e2)
   chip:e4: mul s.h[tok/chip, ffn], b[tok/chip] → m : {tok:8/chip, ffn:16} f16  after(chip:e3, chip:ld3)

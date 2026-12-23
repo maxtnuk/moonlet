@@ -319,7 +319,7 @@ program
   chip:ld2: load {load}
   chip:e1: mul x[t, h/chip], w@1[h/chip] → a : {{t:4, h:4/chip}} f32  after(chip:ld1, chip:ld2)
   chip:e2: {sum}[t, h/chip] over=h → s.p : {{t:4}} f32 +chip  after(chip:ld1, chip:e1)
-  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{t:4}} f32 ^  after(chip:e2)
+  nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {{t:4}} f32 ^  after(chip:e2)
   chip:e3: rmsnorm_apply a[t, h/chip], s[t] over=h {apply} → y.s : {{t:4, h:4/chip}} f32  after(chip:e1, nvswitch:ar1)
   nvswitch:ag1: all_gather y.s group=chip axis=h order=[0 1] → y : {{t:4, h:4}} f32 ^  after(chip:e3)
   return y
