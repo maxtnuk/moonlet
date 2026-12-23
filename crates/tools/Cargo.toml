@@ -21,6 +21,7 @@ moonlet-codegen.workspace = true
 moonlet-logical.workspace = true
 moonlet-compile.workspace = true
 moonlet-same.workspace = true
+moonlet-follow.workspace = true
 
 [dev-dependencies]
 moonlet-tcp.workspace = true

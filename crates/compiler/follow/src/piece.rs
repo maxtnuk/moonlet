@@ -1,0 +1,346 @@
+//! Which cells of a whole value a tensor has, and in which order.
+//!
+//! An axis of 8 cells that is cut into two pieces has the digits `(8/4) · 4`: the first says which piece, and the second which cell of it. A
+//! dimension of a tensor is a list of digits, so reshaping only moves digits, and a digit that the tensor has one number of is fixed.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The number `cell / inner % count` of the cells of an axis.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct Digit {
+    pub(crate) axis: String,
+    pub(crate) inner: usize,
+    pub(crate) count: usize,
+}
+
+impl Digit {
+    pub(crate) fn new(axis: &str, inner: usize, count: usize) -> Digit {
+        Digit { axis: axis.into(), inner, count }
+    }
+}
+
+pub(crate) type Dim = Vec<Digit>;
+pub(crate) type Fixed = BTreeMap<Digit, usize>;
+
+/// A tensor of a run: these cells of the expression `of`, or, with `sums`, only a part of their sum.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Piece {
+    pub(crate) of: moonlet_same::Id,
+    pub(crate) dims: Vec<Dim>,
+    pub(crate) fixed: Fixed,
+    /// Which term of the sum this is, by the digits of the axes that were summed. Several, if sums were added whose terms are divided
+    /// among the ranks in different ways.
+    pub(crate) sums: Vec<Fixed>,
+}
+
+pub(crate) fn size(dim: &[Digit]) -> usize {
+    dim.iter().map(|d| d.count).product()
+}
+
+/// The same with the fewest digits.
+pub(crate) fn merged(digits: impl IntoIterator<Item = Digit>) -> Dim {
+    let mut out: Dim = vec![];
+    for d in digits.into_iter().filter(|d| d.count > 1) {
+        match out.last_mut() {
+            Some(last) if last.axis == d.axis && last.inner == d.inner * d.count => (last.inner, last.count) = (d.inner, last.count * d.count),
+            _ => out.push(d),
+        }
+    }
+    out
+}
+
+/// The same with the fewest digits.
+pub(crate) fn merged_fixed(fixed: impl IntoIterator<Item = (Digit, usize)>) -> Fixed {
+    let mut all: Vec<(Digit, usize)> = fixed.into_iter().filter(|(d, _)| d.count > 1).collect();
+    // for each axis, the digit that counts most first
+    all.sort_by(|(a, _), (b, _)| a.axis.cmp(&b.axis).then(b.inner.cmp(&a.inner)));
+    let mut out: Vec<(Digit, usize)> = vec![];
+    for (d, n) in all {
+        match out.last_mut() {
+            Some((last, k)) if last.axis == d.axis && last.inner == d.inner * d.count => {
+                *k = *k * d.count + n;
+                (last.inner, last.count) = (d.inner, last.count * d.count);
+            }
+            _ => out.push((d, n)),
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// `dim` in two parts, of which the second has `n` cells. `None` if no digit can be cut there.
+fn cut(dim: &[Digit], mut n: usize) -> Option<(Dim, Dim)> {
+    let (mut outer, mut inner) = (dim.to_vec(), vec![]);
+    while n > 1 {
+        let d = outer.pop()?;
+        if n.is_multiple_of(d.count) {
+            n /= d.count;
+            inner.insert(0, d);
+        } else if d.count % n == 0 {
+            inner.insert(0, Digit::new(&d.axis, d.inner, n));
+            outer.push(Digit::new(&d.axis, d.inner * n, d.count / n));
+            n = 1;
+        } else {
+            return None;
+        }
+    }
+    Some((outer, inner))
+}
+
+impl Piece {
+    pub(crate) fn shape(&self) -> Vec<usize> {
+        self.dims.iter().map(|d| size(d)).collect()
+    }
+
+    /// The same cells with another shape.
+    pub(crate) fn viewed(&self, shape: &[usize]) -> Option<Piece> {
+        let (mut rest, mut dims) = (self.dims.concat(), vec![]);
+        for n in shape.iter().rev() {
+            let (outer, inner) = cut(&rest, *n)?;
+            dims.insert(0, merged(inner));
+            rest = outer;
+        }
+        rest.iter().all(|d| d.count == 1).then(|| Piece { dims, ..self.clone() })
+    }
+
+    /// The cells `start .. start + n` along a dimension, which `keep` says whether it stays. `None` if they are not one number of a digit.
+    pub(crate) fn taken(&self, dim: usize, start: usize, n: usize, keep: bool) -> Option<Piece> {
+        if n == 0 || !start.is_multiple_of(n) {
+            return None;
+        }
+        let (outer, inner) = cut(&self.dims[dim], n)?;
+        let mut p = self.clone();
+        // the number of each digit, the last one first
+        let mut k = start / n;
+        let mut fixed: Vec<(Digit, usize)> = self.fixed.clone().into_iter().collect();
+        for d in outer.into_iter().rev() {
+            fixed.push((d.clone(), k % d.count));
+            k /= d.count;
+        }
+        if k > 0 {
+            return None;
+        }
+        p.fixed = merged_fixed(fixed);
+        if keep {
+            p.dims[dim] = merged(inner);
+        } else {
+            p.dims.remove(dim);
+        }
+        Some(p)
+    }
+
+    /// The pieces one after the other along `dim`. They must be all numbers of one digit, in order.
+    pub(crate) fn joined(parts: &[&Piece], dim: usize) -> Result<Piece, Unjoined> {
+        let first = parts[0];
+        if parts.iter().any(|p| p.of != first.of || p.dims != first.dims || p.sums != first.sums || !p.fixed.keys().eq(first.fixed.keys())) {
+            return Err(Unjoined::Other);
+        }
+        if parts.len() == 1 {
+            return Ok(first.clone());
+        }
+        let different: Vec<&Digit> = first.fixed.keys().filter(|d| parts.iter().any(|p| p.fixed[*d] != first.fixed[*d])).collect();
+        let [d] = different[..] else { return Err(if different.is_empty() { Unjoined::Same } else { Unjoined::Other }) };
+        let numbers: Vec<usize> = parts.iter().map(|p| p.fixed[d]).collect();
+        let mut sorted = numbers.clone();
+        sorted.sort_unstable();
+        // they are the numbers of a digit within this one
+        let (n, step, low) = (parts.len(), sorted[1] - sorted[0], sorted[0]);
+        let whole = step > 0 && sorted.iter().enumerate().all(|(k, x)| *x == low + k * step) && d.count % (step * n) == 0 && (low / step).is_multiple_of(n);
+        if !whole {
+            return Err(Unjoined::Numbers(numbers));
+        }
+        if numbers != sorted {
+            return Err(Unjoined::Order(numbers.iter().map(|x| (x - low) / step).collect()));
+        }
+        let mut p = first.clone();
+        p.fixed.remove(d);
+        let rest = [(Digit::new(&d.axis, d.inner * step * n, d.count / (step * n)), low / (step * n)), (Digit::new(&d.axis, d.inner, step), low % step)];
+        p.fixed = merged_fixed(p.fixed.into_iter().chain(rest));
+        p.dims[dim] = merged([Digit::new(&d.axis, d.inner * step, n)].into_iter().chain(p.dims[dim].drain(..)).collect::<Dim>());
+        Ok(p)
+    }
+
+    /// What the ranks have after they added up their parts, or why that is not the sum.
+    pub(crate) fn reduced(parts: &[&Piece]) -> Result<Piece, Unreduced> {
+        let first = parts[0];
+        if parts.iter().any(|p| p.of != first.of || p.dims != first.dims || p.fixed != first.fixed || p.sums.len() != first.sums.len()) {
+            return Err(Unreduced::Other);
+        }
+        if parts.len() == 1 {
+            return Ok(first.clone());
+        }
+        if first.sums.is_empty() {
+            return Err(Unreduced::Whole);
+        }
+        let mut sums = vec![];
+        for (k, s) in first.sums.iter().enumerate() {
+            if parts.iter().any(|p| !p.sums[k].keys().eq(s.keys())) {
+                return Err(Unreduced::Other);
+            }
+            let (varies, stays): (Vec<&Digit>, Vec<&Digit>) = s.keys().partition(|d| parts.iter().any(|p| p.sums[k][*d] != s[*d]));
+            let terms: BTreeSet<Vec<usize>> = parts.iter().map(|p| varies.iter().map(|d| p.sums[k][*d]).collect()).collect();
+            if terms.len() != parts.len() {
+                return Err(Unreduced::Twice);
+            }
+            let all: usize = varies.iter().map(|d| d.count).product();
+            if all == parts.len() {
+                sums.push(stays.into_iter().map(|d| (d.clone(), s[d])).collect::<Fixed>());
+                continue;
+            }
+            // a group of the ranks that divide one axis between them
+            let [d] = varies[..] else { return Err(Unreduced::Missing) };
+            let numbers: Vec<Piece> = parts.iter().map(|p| Piece { of: 0, dims: vec![vec![]], fixed: [(d.clone(), p.sums[k][d])].into(), sums: vec![] }).collect();
+            let mut numbers: Vec<&Piece> = numbers.iter().collect();
+            numbers.sort_by_key(|p| p.fixed.values().copied().next());
+            let left = Piece::joined(&numbers, 0).map_err(|_| Unreduced::Missing)?;
+            sums.push(merged_fixed(left.fixed.into_iter().chain(stays.into_iter().map(|d| (d.clone(), s[d])))));
+        }
+        if sums.iter().all(|s| s.is_empty()) {
+            sums.clear();
+        } else if sums.iter().any(|s| s.is_empty()) {
+            // one sum is complete, and would be counted again with the rest of the other
+            return Err(Unreduced::Missing);
+        }
+        Ok(Piece { sums, ..first.clone() })
+    }
+
+    /// With the axes that `table` gives for each digit. `None` if a digit does not fit.
+    pub(crate) fn renamed(&self, of: moonlet_same::Id, table: &[(Digit, Digit)]) -> Option<Piece> {
+        let digit = |d: &Digit| translate(d, table);
+        let dims = self.dims.iter().map(|dim| Some(merged(dim.iter().map(digit).collect::<Option<Vec<_>>>()?.concat()))).collect::<Option<_>>()?;
+        let mut fixed = vec![];
+        for (d, n) in &self.fixed {
+            let mut n = *n;
+            for d in digit(d)?.into_iter().rev() {
+                let count = d.count;
+                fixed.push((d, n % count));
+                n /= count;
+            }
+        }
+        Some(Piece { of, dims, fixed: merged_fixed(fixed), sums: self.sums.clone() })
+    }
+}
+
+/// Why pieces do not make a larger one.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unjoined {
+    Other,
+    Same,
+    Order(Vec<usize>),
+    Numbers(Vec<usize>),
+}
+
+/// Why adding does not give the sum.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Unreduced {
+    /// Not parts of one sum.
+    Other,
+    /// There is nothing to add.
+    Whole,
+    /// Several have the same term.
+    Twice,
+    /// Terms are left out.
+    Missing,
+}
+
+/// The digit in terms of others: `table` says for digits that cover the axis which ones they are. Axes that are not in the table stay.
+fn translate(d: &Digit, table: &[(Digit, Digit)]) -> Option<Dim> {
+    if table.iter().all(|(from, _)| from.axis != d.axis) {
+        return Some(vec![d.clone()]);
+    }
+    let mut out: Vec<(usize, Digit)> = vec![];
+    for (from, to) in table.iter().filter(|(from, _)| from.axis == d.axis) {
+        let (low, high) = (d.inner.max(from.inner), (d.inner * d.count).min(from.inner * from.count));
+        if low < high {
+            if low % from.inner != 0 || !high.is_multiple_of(low) {
+                return None;
+            }
+            out.push((low, Digit::new(&to.axis, to.inner * (low / from.inner), high / low)));
+        }
+    }
+    out.sort_by_key(|(low, _)| std::cmp::Reverse(*low));
+    let out: Dim = out.into_iter().map(|x| x.1).collect();
+    (size(&out) == d.count).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// Axis, inner and count of a digit.
+    type Expected = (usize, usize, usize);
+
+    fn d(axis: &str, inner: usize, count: usize) -> Digit {
+        Digit::new(axis, inner, count)
+    }
+
+    fn p(dims: &[&[Digit]], fixed: &[(Digit, usize)]) -> Piece {
+        Piece { of: 0, dims: dims.iter().map(|d| d.to_vec()).collect(), fixed: fixed.iter().cloned().collect(), sums: vec![] }
+    }
+
+    fn term(k: usize, n: usize) -> Piece {
+        Piece { sums: vec![[(d("h", 1, n), k)].into()], ..p(&[], &[]) }
+    }
+
+    #[test]
+    fn views_move_digits() {
+        let x = p(&[&[d("a", 1, 4)], &[d("b", 1, 6)]], &[]);
+        let y = x.viewed(&[2, 4, 3]).unwrap();
+        assert_eq!(y.dims, [vec![d("a", 2, 2)], vec![d("a", 1, 2), d("b", 3, 2)], vec![d("b", 1, 3)]]);
+        assert_eq!(y.viewed(&[4, 6]).unwrap(), x);
+        // 24 cells, but 8 of them are no equal part of the 6
+        assert_eq!(x.viewed(&[3, 8]), None);
+        assert_eq!(x.viewed(&[4, 3]), None);
+    }
+
+    #[test_case(0, 2, Some(0); "the first half")]
+    #[test_case(2, 2, Some(1); "the second half")]
+    #[test_case(1, 2, None; "the middle")]
+    #[test_case(4, 2, None; "after the end")]
+    #[test_case(0, 3, None; "three of four")]
+    fn a_part_of_a_dimension(start: usize, n: usize, want: Option<usize>) {
+        let half = p(&[&[d("a", 1, 4)]], &[]).taken(0, start, n, true);
+        assert_eq!(half, want.map(|k| p(&[&[d("a", 1, 2)]], &[(d("a", 2, 2), k)])));
+    }
+
+    #[test_case(&[0, 1, 2, 3], Ok((4, vec![])); "all")]
+    #[test_case(&[2, 3], Ok((2, vec![(8, 2, 1)])); "one half")]
+    #[test_case(&[1, 3], Ok((2, vec![(4, 2, 1)])); "every other one")]
+    #[test_case(&[1, 0], Err(Unjoined::Order(vec![1, 0])); "backwards")]
+    #[test_case(&[1, 2], Err(Unjoined::Numbers(vec![1, 2])); "over the middle")]
+    #[test_case(&[1, 1], Err(Unjoined::Same); "one twice")]
+    fn pieces_joined(numbers: &[usize], want: Result<(usize, Vec<Expected>), Unjoined>) {
+        // 16 cells in 4 pieces
+        let parts: Vec<Piece> = numbers.iter().map(|k| p(&[&[d("a", 1, 4)]], &[(d("a", 4, 4), *k)])).collect();
+        let joined = Piece::joined(&parts.iter().collect::<Vec<_>>(), 0).map(|j| (size(&j.dims[0]) / 4, j.fixed.into_iter().map(|(d, k)| (d.inner, d.count, k)).collect()));
+        assert_eq!(joined, want);
+    }
+
+    #[test_case(&[0, 1], 2, Ok(true); "both terms")]
+    #[test_case(&[0, 1], 4, Ok(false); "a half of the terms")]
+    #[test_case(&[0, 0], 2, Err(Unreduced::Twice); "one term twice")]
+    #[test_case(&[1, 2], 4, Err(Unreduced::Missing); "terms that are no half")]
+    fn terms_added(numbers: &[usize], of: usize, whole: Result<bool, Unreduced>) {
+        let parts: Vec<Piece> = numbers.iter().map(|k| term(*k, of)).collect();
+        assert_eq!(Piece::reduced(&parts.iter().collect::<Vec<_>>()).map(|p| p.sums.is_empty()), whole);
+    }
+
+    #[test]
+    fn a_sum_that_is_complete_is_not_added_again() {
+        let whole = p(&[], &[]);
+        assert_eq!(Piece::reduced(&[&whole, &whole]), Err(Unreduced::Whole));
+        // s has two terms and t four: after two ranks, s is complete and t is not
+        let both = |k: usize| Piece { sums: [term(k % 2, 2).sums, term(k, 4).sums].concat(), ..p(&[], &[]) };
+        assert_eq!(Piece::reduced(&[&both(0), &both(1)]), Err(Unreduced::Missing));
+    }
+
+    #[test]
+    fn other_axes() {
+        // g is f (4) and two (2), so g's pieces of 4 cells are halves of f
+        let table = [(d("g", 2, 4), d("f", 1, 4)), (d("g", 1, 2), d("two", 1, 2))];
+        let piece = p(&[&[d("g", 1, 4)]], &[(d("g", 4, 2), 1)]);
+        assert_eq!(piece.renamed(1, &table).unwrap(), Piece { of: 1, ..p(&[&[d("f", 1, 2), d("two", 1, 2)]], &[(d("f", 2, 2), 1)]) });
+        // cells of g by threes are none of f and two
+        assert_eq!(p(&[&[d("g", 1, 3)]], &[]).renamed(1, &table), None);
+    }
+}

@@ -1,0 +1,254 @@
+//! Runs of small programs in PyTorch, whose logs are in `runs.txt`. `crates/frontend/python/tests/torch_runs.py` has the programs and writes
+//! that file, and says there whether the values of each run were right. That is not given to `follow`, so it shows whether an answer is wrong.
+
+use moonlet::ops::Instructions;
+use moonlet::verify::verify_system;
+use moonlet::System;
+use moonlet_follow::{follow, Answer, Finding};
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+use test_case::test_case;
+
+struct Run {
+    system: String,
+    right: bool,
+    /// One for each rank.
+    logs: Vec<String>,
+}
+
+const LOG: &str = "moonlet log 1\n";
+
+static RUNS: LazyLock<BTreeMap<String, Run>> = LazyLock::new(|| {
+    let each = parts(include_str!("runs.txt")).map(|(head, text)| {
+        let [name, system, values] = head.split(" | ").collect::<Vec<_>>()[..] else { panic!("{head}") };
+        let logs = text.split(LOG).skip(1).map(|l| format!("{LOG}{l}")).collect();
+        (name.to_string(), Run { system: system.into(), right: values == "right", logs })
+    });
+    each.collect()
+});
+
+fn parts(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.split("=== ").skip(1).map(|p| p.split_once('\n').expect("a name, and more"))
+}
+
+/// The text of a system of `systems.txt`, or of an example.
+fn text(name: &str) -> String {
+    let own = parts(include_str!("systems.txt")).find(|(n, _)| *n == name).map(|(_, t)| t.to_string());
+    let (folder, file) = name.split_once('/').unwrap_or((name, "right"));
+    own.unwrap_or_else(|| std::fs::read_to_string(format!("{}/../../../examples/reported-bugs/{folder}/{file}.system.moonlet", env!("CARGO_MANIFEST_DIR"))).unwrap())
+}
+
+fn answer(system: &str, logs: &[String]) -> Result<Answer, String> {
+    let system = System::parse("s", system).map_err(|e| e.to_string())?;
+    let logs: Vec<(String, String)> = logs.iter().enumerate().map(|(k, l)| (format!("rank{k}.log"), l.clone())).collect();
+    follow(&system, &logs, &Instructions::standard()).map_err(|e| e.to_string())
+}
+
+/// `matches`, or the first thing that is said after the ranks.
+fn said(run: &str, system: Option<&str>) -> String {
+    let r = &RUNS[run];
+    match answer(&text(system.unwrap_or(&r.system)), &r.logs).unwrap() {
+        Answer::Matches(notes) => [vec!["matches".into()], notes].concat().join("\n"),
+        Answer::Different(f) => format!("different: {}", list(&f)),
+        Answer::Unclear(f) => format!("unclear: {}", list(&f)),
+    }
+}
+
+fn list(found: &[Finding]) -> String {
+    found.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n")
+}
+
+/// Only here is something wrong that a log cannot show: the cells of an input were wrong before the run began.
+const NOT_SEEN: [&str; 1] = ["scales/wrong"];
+
+#[test]
+fn nothing_wrong_matches() {
+    let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
+    assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
+    assert_eq!((RUNS.len(), matching(true).count()), (58, 24));
+}
+
+/// The system is the one of the run, or the one given.
+#[test_case("product/right", None => "matches"; "a product")]
+#[test_case("product/async and wait", None => "matches"; "waited for")]
+#[test_case("product/no start", None => "unclear: rank 0 1: the log does not say which piece of w this is"; "which piece")]
+#[test_case("product/same piece", None => "different: rank 1: its piece of w begins at [0, 0], and at [2, 0] in the system"; "the wrong piece")]
+#[test_case("softmax/right", None => "matches"; "softmax")]
+#[test_case("gathers-without-order/b first, groups 1", None => "matches\nevery rank does nvswitch:ag2 before nvswitch:ag1, and the system has them in the other order; no value depends on it"; "another order")]
+#[test_case("gathers-without-order/b first, groups 1", Some("gathers-without-order/wrong") => "matches"; "an order where the system has none")]
+fn all_that_is_said(run: &str, system: Option<&str>) -> String {
+    said(run, system)
+}
+
+#[test_case("product/f64", "different: rank 0 1: the input x is f64, and f32 in the system"; "element types")]
+#[test_case("product/function", "unclear: rank 0 1, torch_runs.py:"; "a function that is not known")]
+#[test_case("product/alias", "memory that was written through another tensor"; "another tensor on the same memory")]
+#[test_case("product/async no wait", "different: rank 0 1: the result is not y: the result of the all_reduce at "; "never waited")]
+#[test_case("product/async, used before wait", "is used before it is waited for"; "waited too late")]
+#[test_case("product/async, asked in a loop", "unclear: rank 0 1: the result is not y"; "waited in another way")]
+#[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
+#[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
+#[test_case("product/send and receive", ": recv_ is not understood here"; "messages")]
+#[test_case("product/one rank skips", "waits in all_reduce of y.p f32[6, 8], and rank 1 finished without it"; "a rank that does not come")]
+#[test_case("product/no reduce", "different: rank 0 1: the result is y.p, before the ranks added up their parts"; "no sum")]
+#[test_case("product/max", ": all_reduce computes max, and y is a sum"; "another reduction")]
+#[test_case("product/twice", ": all_reduce of y, which every rank has whole, so it is counted 2 times"; "added twice")]
+#[test_case("ffn cut along ffn/no silu", "matmul of wide_dot and down, which the system does not compute (torch_runs.py:"; "a step left out")]
+#[test_case("ffn cut along ffn/up for down", "matmul of wide and up, which the system does not compute"; "a weight with the same shape")]
+#[test_case("ffn cut along hidden/joined backwards", "the pieces of mlp.s are joined in the order [1, 0]"; "backwards")]
+#[test_case("ffn on four/other group", "all_reduce of mlp.p over the ranks [0, 2], which have different pieces of it; bus:ar1 of the system is over the ranks [0, 1]"; "another group")]
+#[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
+#[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
+#[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
+#[test_case("token-from-a-piece/wrong", "top_k of logits.s, over cells that are not all of an axis"; "the largest of a piece")]
+#[test_case("mean-of-means/wrong", "div of sum.p and n.p, before the ranks added up their parts"; "a mean of means")]
+#[test_case("pieces-in-another-layout/wrong", "different: rank 0 1: the result is y with its cells in another order"; "axes in another order")]
+#[test_case("gathers-without-order/two orders, groups 1", "puts different values together: rank 0 gives a at "; "two values in one gather")]
+#[test_case("gathers-without-order/two orders, groups 2", "and rank 1 waits in all_gather of b"; "ranks that wait for each other")]
+#[test_case("gathers-without-order/two orders, groups 2, overlap", "different: rank 1: begins nvswitch:ag2 before nvswitch:ag1, and rank 0 begins them in the other order"; "ranks that could have waited for each other")]
+fn what_is_said(run: &str, want: &str) {
+    let said = said(run, None);
+    assert!(said.contains(want), "{said}");
+}
+
+/// The system says no order for the two gathers, so none is worth a note. Ranks with different orders are still wrong.
+#[test_case("one order, groups 1", "matches"; "one order, one group")]
+#[test_case("one order, groups 2", "matches"; "one order, two groups")]
+#[test_case("b first, groups 2", "matches"; "the other order, two groups")]
+#[test_case("two orders, groups 1", "puts different values together: rank 0 gives a at "; "two orders, one group")]
+#[test_case("two orders, groups 2", "and rank 1 waits in all_gather of b"; "two orders, two groups")]
+fn a_system_without_an_order(run: &str, want: &str) {
+    let said = said(&format!("gathers-without-order/{run}"), Some("gathers-without-order/wrong"));
+    assert!(if want == "matches" { said == want } else { said.starts_with("different: ") && said.contains(want) }, "{said}");
+}
+
+/// The runs that match, once more with one mistake in the system: in one line, whatever `moonlet check` lets through.
+#[test]
+fn a_mistake_in_the_system() {
+    let (mut tried, mut slipped) = (0, vec![]);
+    for (name, run) in right() {
+        let system = text(&run.system);
+        let (head, body) = system.split_once("\nprogram\n").unwrap();
+        let lines: Vec<&str> = body.lines().collect();
+        let mut seen = std::collections::BTreeSet::from([body.trim_end().to_string()]);
+        for (k, line) in lines.iter().enumerate() {
+            for new in broken(line, &lines) {
+                let changed = [&lines[..k], &[new.as_str()], &lines[k + 1..]].concat().join("\n");
+                let text = format!("{head}\nprogram\n{changed}\n");
+                if !seen.insert(changed) || !System::parse("s", &text).is_ok_and(|s| verify_system(&s).is_ok_and(|v| v.violations.is_empty())) {
+                    continue;
+                }
+                tried += 1;
+                if !matches!(answer(&text, &run.logs), Ok(Answer::Different(_) | Answer::Unclear(_)) | Err(_)) {
+                    slipped.push(format!("{name}: {}", new.trim()));
+                }
+            }
+        }
+    }
+    assert_eq!(slipped.join("\n"), "");
+    assert!(tried > 75, "{tried}");
+}
+
+fn right() -> impl Iterator<Item = (&'static String, &'static Run)> {
+    RUNS.iter().filter(|(n, r)| r.right && said(n, None).starts_with("matches"))
+}
+
+/// One line of a system with other names, axes, operations and so on.
+fn broken(line: &str, all: &[&str]) -> Vec<String> {
+    let mut new: Vec<String> = [
+        ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
+        ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
+    ].iter().map(|(a, b)| line.replace(a, b)).collect();
+    let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
+    let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };
+    // every value that is read, as every other one
+    for (at, _) in left.match_indices(' ').filter(|(k, _)| *k > 2) {
+        let name = &left[at + 1..];
+        let name = &name[..name.find(['[', ' ', ',']).unwrap_or(name.len())];
+        if made.contains(&name) {
+            new.extend(made.iter().map(|m| format!("{} {m}{} → {rest}", &left[..at], &left[at + 1 + name.len()..])));
+        }
+    }
+    // two operands exchanged. With their own axes that is a mistake only for div, and otherwise the values are, with the axes of the other
+    if let Some((op, reads)) = left.split_once("[").and_then(|(a, _)| a.rsplit_once(' ')).map(|(op, _)| (op, &left[op.len() + 1..]))
+        && let Some((a, b)) = reads.split_once("], ")
+        && let Some((b, attrs)) = b.split_once(']')
+    {
+        let ((x, ax), (y, ay)) = (a.split_once('[').unwrap(), b.split_once('[').unwrap());
+        if op.ends_with(" div") || ax != ay {
+            new.push(format!("{op} {y}[{ax}], {x}[{ay}]{attrs} → {rest}"));
+        }
+    }
+    new
+}
+
+/// The runs that match, once more with one mistake in the log of the last rank.
+#[test]
+fn a_mistake_in_a_log() {
+    let (mut tried, mut slipped) = (0, vec![]);
+    for (name, run) in right() {
+        let system = text(&run.system);
+        let log: Vec<&str> = run.logs.last().unwrap().lines().collect();
+        let mut one = |what: String, lines: Vec<String>| {
+            if lines == log {
+                return;
+            }
+            tried += 1;
+            let mut logs = run.logs.clone();
+            *logs.last_mut().unwrap() = lines.join("\n") + "\n";
+            if matches!(answer(&system, &logs), Ok(Answer::Matches(_))) {
+                slipped.push(format!("{name}: {what}"));
+            }
+        };
+        let after = log.iter().rposition(|l| l.starts_with("input ")).unwrap();
+        for (k, line) in log.iter().enumerate().filter(|(k, l)| *k > after || l.starts_with("input ")) {
+            // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
+            let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
+            if !nothing {
+                one(format!("without {line}"), without(&log, k, 1));
+            }
+            if line.starts_with("begin ") {
+                one(format!("without {line} and what follows"), without(&log, k, 3));
+                let again = log[k..k + 3].iter().map(|l| l.replacen(|c: char| c.is_ascii_digit(), "9", 1));
+                one(format!("twice {line}"), log[..k + 3].iter().map(|l| l.to_string()).chain(again).chain(log[k + 3..].iter().map(|l| l.to_string())).collect());
+                one(format!("killed at {line}"), log[..=k].iter().map(|l| l.to_string()).collect());
+                one(format!("max in {line}"), exchanged(&log, k, "reduce sum", "reduce max"));
+            }
+            if let Some(rest) = line.strip_prefix("input ") {
+                // a value that is not cut has only one piece
+                let cut = rest.split(" at ").nth(1).is_some_and(|at| at.contains(|c: char| c.is_ascii_digit() && c != '0'));
+                if cut {
+                    one(format!("no start in {line}"), log.iter().map(|l| l.split(" at ").next().unwrap()).zip(&log).map(|(cut, l)| if l == line { cut } else { l }.to_string()).collect());
+                }
+                for other in log.iter().filter_map(|l| l.strip_prefix("input ")).filter(|o| *o != rest) {
+                    let (a, b) = (rest.split_once(' ').unwrap(), other.split_once(' ').unwrap());
+                    let swapped = |l: &&str| if *l == *line { format!("input {} {}", b.0, a.1) } else if l.strip_prefix("input ") == Some(other) { format!("input {} {}", a.0, b.1) } else { l.to_string() };
+                    one(format!("{} for {}", b.0, a.0), log.iter().map(swapped).collect());
+                }
+            }
+        }
+    }
+    assert_eq!(slipped.join("\n"), "");
+    assert!(tried > 250, "{tried}");
+}
+
+fn exchanged(log: &[&str], k: usize, a: &str, b: &str) -> Vec<String> {
+    log.iter().enumerate().map(|(j, l)| if j == k { l.replace(a, b) } else { l.to_string() }).collect()
+}
+
+/// The log without `n` lines. The tensors that these describe are described where they are next.
+fn without(log: &[&str], k: usize, n: usize) -> Vec<String> {
+    let mut rest: Vec<String> = log[..k].iter().chain(&log[k + n..]).map(|l| l.to_string()).collect();
+    for part in log[k..k + n].iter().flat_map(|l| l.split('%').skip(1)) {
+        let Some((id, _)) = part.split_once(':').filter(|(id, _)| id.chars().all(|c| c.is_ascii_digit())) else { continue };
+        let end = part.find('&').map(|e| e + 1 + part[e + 1..].find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len() - e - 1)).unwrap();
+        let next = rest[k..].iter_mut().find_map(|l| {
+            let at = l.match_indices(&format!("%{id}")).map(|x| x.0).find(|at| !l[at + 1 + id.len()..].starts_with(|c: char| c.is_ascii_digit()))?;
+            Some((l, at))
+        });
+        if let Some((l, at)) = next.filter(|(l, at)| !l[at + 1 + id.len()..].starts_with(':')) {
+            l.replace_range(at..at + 1 + id.len(), &format!("%{}", &part[..end]));
+        }
+    }
+    rest
+}

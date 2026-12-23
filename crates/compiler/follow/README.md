@@ -1,0 +1,55 @@
+# moonlet-follow
+
+Says whether a run in PyTorch did what a system IR says. Every rank writes a log with the Python module `moonlet.torch`: its operations, its collectives, and which tensors are the inputs and the result. This crate needs no PyTorch.
+
+```rust
+use moonlet_follow::{follow, Answer};
+
+let system = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8/chip} f32
+  nvswitch:ag1: all_gather x group=chip axis=tok order=[0 1] → y : {tok:8} f32 ^  after(chip:ld1)
+  return y
+";
+let system = moonlet::System::parse("f", system).unwrap();
+let log = |rank: usize, order: &str| {
+    let text = format!("\
+moonlet log 1
+rank {rank} of 2
+input x %0:float32[4]&0 at [{}]
+begin 0 c10d::allgather_(output_tensors=[[%1:float32[4]&1, %2:float32[4]&2]], input_tensors=[%0]) group 0 [0,1] @ f.py:3
+waited 0
+aten::cat(tensors=[{order}], dim=0) -> %3:float32[8]&3 @ f.py:4
+result %3
+finished
+", 4 * rank);
+    (format!("rank{rank}.log"), text)
+};
+let known = moonlet::ops::known();
+
+let right = [log(0, "%1, %2"), log(1, "%1, %2")];
+assert_eq!(follow(&system, &right, &known).unwrap(), Answer::Matches(vec![]));
+
+let wrong = [log(0, "%1, %2"), log(1, "%2, %1")];
+let Answer::Different(found) = follow(&system, &wrong, &known).unwrap() else { panic!() };
+assert_eq!(found[0].to_string(), "rank 1: the result is not y: the pieces of x are joined in the order [1, 0] (f.py:4)");
+```
+
+- **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.
+- **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
+- **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same.
+- **`Unclear`** is the answer whenever something is not understood. These are: matrix products, `add`, `mul`, `div`, `silu`, `softmax`, `topk`, `cat`, conversions, views, `all_reduce` and `all_gather`. Of the system, those with padding, sizes that are known only later, or other communication are refused.
+
+Not seen: cells of an input that were wrong before the log began; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
+
+## Tests
+
+[`tests/runs.txt`](tests/runs.txt) has the logs of small programs, right and wrong ones, from `torch_runs.py` of the Python package. So these tests need no PyTorch. After a change of that file, or of what is logged:
+
+```bash
+python crates/frontend/python/tests/torch_runs.py crates/compiler/follow/tests/runs.txt
+```

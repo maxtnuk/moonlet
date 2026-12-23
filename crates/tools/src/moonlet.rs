@@ -10,6 +10,7 @@
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
 //! moonlet same <placement> <system file> [--assume <instruction>] …
+//! moonlet follow <system file> <folder with logs>
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -32,6 +33,8 @@
 //! same: says without running anything whether a system file computes what the model of a placement says: `same`, `different` or
 //! `unclear`, with the reason. Exit code 0 only if it is the same. `--assume` takes the result of an instruction that the model does not
 //! have for the value of the model with the same name, and prints what the instruction must compute for that.
+//! follow: says whether a run in PyTorch did what a system file says: `matches`, `different` or `unclear`, and which rank does something
+//! else at which line of its source. The logs are written by `moonlet.torch` of the Python package. Exit code 0 only if it matches.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -51,6 +54,7 @@ extern crate moonlet_device;
 mod compare;
 mod compile;
 mod error;
+mod follow;
 mod given;
 mod json;
 mod logical;
@@ -80,6 +84,7 @@ const USAGE: &str = "usage:
   moonlet compile --check <placement>
   moonlet compile --list-passes
   moonlet same <placement> <system file> [--assume <instruction>] …
+  moonlet follow <system file> <folder with logs>
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -380,6 +385,7 @@ fn main() {
     let r = match std::env::args().nth(1).as_deref() {
         Some("compile") => compile::run(),
         Some("same") => same::run(),
+        Some("follow") => follow::run(),
         Some("split") => split(),
         Some("join") => join(),
         Some("build") => build(),

@@ -1,6 +1,6 @@
 # Tools reference
 
-The files and the exact behaviour of `moonlet show`, `why`, `split`, `join`, `run`, `build`, `compare` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
+The files and the exact behaviour of `moonlet show`, `why`, `split`, `join`, `run`, `build`, `compare`, `follow` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
 
 **All of this is provisional.** It describes what the tools do today, and may change. Numbers in parentheses, such as (1.4), are sections of the [specification](../SPEC.md).
 
@@ -141,6 +141,36 @@ It splits both system files, runs both [with one process per device](#running-de
 - **The first value that differs.** After `different`, both run once more and keep all values. Those with the same name (in programs of the same name), the same axes and the same sizes without padding are compared in the order of the reference. A partial sum is added up first. Not compared are values between the stages of a reduction, more generally every `+` value that communication made. A name can mean something else in the changed file, so this is a hint.
 - **The last line is JSON**: `result`, `why` (text or null), `value`, `largest_difference`, `at` (seed, cell, both numbers), `allowed`, `same_bits`, `hidden_cells` (cells that pass only because of larger ones), `first_different` (value, the instructions that make it, cell, both numbers) or null, `notes`, `tolerance`, `seeds`. For `not compared` there are only `result`, `why`, `tolerance` and `seeds`. NaN and infinity are strings.
 - **Files** are in the folder for temporary files (`TMPDIR`) and are removed at the end, but not if the process is killed.
+
+## Following a run
+
+```text
+moonlet follow <system file> <folder with logs>
+```
+
+It reads all files in the folder that end in `.log`, one from each rank of one run. Rank k is device k of the system, which must have no violations.
+
+- **Answers.** `matches`, `different` or `unclear`, and then what was found, with ranks and place. The exit code is 0 only for `matches`, 1 for the other two, and 2 for wrong usage or a file that cannot be opened.
+- **`matches`** means that every rank computed its result as the system says, from the inputs that the program names, and that the ranks did the communication of the system and no other. Collectives in groups of one rank do not count. A `note` is no mistake.
+- **`different`** is only said if it is known. If something before it was not understood, the answer is `unclear`.
+- **Order.** Ranks that begin two exchanges in different orders are `different`, even if this run went well: with some libraries they wait for each other for ever. If all ranks have the same order and the system has another one, that is a note.
+- **`wait()`** is followed. A result that is used before it, and a tensor that is written before it, are `different`. If the program finds out in another way whether a collective is done, such as `is_completed()` or a future, the answer is `unclear`.
+
+`Log(folder)` in `moonlet.torch` writes `rank<k>.log`, a line for each thing that happens, and at once, so that a rank that hangs has a log too:
+
+| Line | Meaning |
+|---|---|
+| `moonlet log 1`, `torch <version>`, `rank 0 of 2` | the head |
+| `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell; `axes tok,hidden` if it has them in another order than the system |
+| `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
+| `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order |
+| `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
+| `result %2` | what the system returns |
+| `finished`, `stopped <error>` | the end; without it, the process was killed |
+
+`%2` is a tensor. After it come its element type, its shape and the number of its memory, where they are new. **Not in the log:** operations of other threads, what a compiled function does inside, and what other libraries write to the memory of a tensor. After `numpy()` or `data_ptr()` during the log, nothing is assumed about that memory.
+
+The log keeps no tensor alive, except those of a collective until `wait()`.
 
 ## Times
 
