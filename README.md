@@ -123,6 +123,7 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | know what does not work yet | [Status and limits](docs/status.md) |
 | write a model as text, or in Python | [Models](crates/frontend/logical/README.md), [Python](crates/frontend/python/README.md) |
 | see a PyTorch module go all the way to two devices | [The MLP of a Llama layer](examples/llama-mlp/README.md) |
+| divide the experts of a mixture, and see what each way of writing it costs | [A mixture of experts](examples/moe/README.md) |
 | write a placement, and know what the compiler does with it | [Placements](crates/compiler/compile/README.md) |
 | count bytes and estimate times | [Cost](crates/compiler/cost/README.md) |
 | look up the files and options of the tools | [Tools reference](docs/tools-reference.md) |
