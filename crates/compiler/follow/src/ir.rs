@@ -2,6 +2,7 @@
 
 use crate::piece::{merged_fixed, Digit, Dim, Fixed, Piece};
 use crate::Error;
+use moonlet::dtype::Precision;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{InstrRef, MarkKind, Placement, System, Type, ValueName};
 use moonlet_same::{Expr, Id, Whole};
@@ -39,6 +40,8 @@ pub(crate) struct Exchange {
     /// By device: who takes part, and the piece that it gives.
     pub(crate) groups: Vec<Vec<usize>>,
     pub(crate) pieces: Vec<Fixed>,
+    /// The line says in which order it adds, and another one could give other digits.
+    pub(crate) ordered: bool,
 }
 
 /// Expressions with the same cells as another one, and which digits of that one are which of theirs.
@@ -130,7 +133,9 @@ impl Program {
             let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
             // a group of one device has nothing to do
             if groups.iter().any(|g| g.len() > 1) {
-                p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces });
+                let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
+                let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
+                p.exchanges.push(Exchange { line, moves, of: p.whole.value(&reads).expect("it was made"), reads, groups, pieces, ordered });
             }
         }
         p.views = p.all_views();

@@ -60,6 +60,12 @@ impl Row<'_> {
     pub fn message(&self) -> bool {
         matches!(self.placed.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. })
     }
+
+    /// The `order=` of a sum, if it is not the usual one from left to right and there are enough devices for another one.
+    pub fn order(&self) -> Option<String> {
+        let order = self.placed.instr.op.reduce_order()?;
+        (self.group.as_ref()?.len() > 2 && !order.is_up()).then(|| format!("order={order}"))
+    }
 }
 
 impl<'a> Device<'a> {

@@ -398,3 +398,14 @@ fn compiled_systems_compute_the_same(chips: usize, lines: &str) {
     compare(&this_test(), &whole, &system, &["--random", "1,2"]).is(0, "same");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The two orders give other last digits, and the note says why. Nothing is said if all bits are equal, or if two devices add.
+#[test_case("[[0 1] [2 3]]", "f64" => (false, vec!["nvswitch:ar1 has order=[0 1 2 3] in the reference and order=[[0 1] [2 3]] in the changed file, so the last digits can differ".to_string()]); "another order")]
+#[test_case("any", "f64" => (true, vec![]); "no promise, and the same is done")]
+#[test_case("[[0 1] [2 3]]", "f32" => (true, vec![]); "rounded once at the end")]
+fn the_order_of_a_sum(order: &str, ty: &str) -> (bool, Vec<String>) {
+    let text = |order: &str| format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, h:16/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{h:16/chip, o:8}} {ty}\n  chip:m1: matmul x[tok, h/chip], w[h/chip, o] contract=h → y.p : {{tok:8, o:8}} {ty} +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:8, o:8}} {ty} ^  after(chip:m1)\n  return y\n");
+    let a = compare(&this_test(), &text("[0 1 2 3]"), &text(order), &["--random", "1"]);
+    assert_eq!(a.code, 0, "{}", a.out);
+    (a.json().contains("\"same_bits\": true"), a.out.lines().filter_map(|l| l.strip_prefix("note: ")).map(String::from).collect())
+}

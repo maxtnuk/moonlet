@@ -53,6 +53,7 @@ nvswitch:ag1  all_gather s → g  among chip, over nvswitch
 #[test_case("valid/ops-innet", "sw.node:nr1", "\
 sw.node:nr1  switch_reduce o.p → o.c1  among chip, over sw.node
   state      +chip⟨4⟩ +chip⟨2⟩: each device has only a part of the sum
+  adds       order=[0 1 2 3 4 5 6 7]
   made by    chip⟨4⟩: m5 matmul sums over kv (sum kv), and kv is split over
                chip⟨4⟩
              m1 matmul, m2 matmul, e3 rotate_half, e4 mul, e5 rotate_half, and 8
@@ -165,6 +166,7 @@ nvswitch:ar1  all_reduce p → q
     among chip, over nvswitch, in every round of lp2 (i = 0..7)
   state      +chip: each chip has only a part of the sum
              +i: every round of i has only a part of the sum
+  adds       ((0 + 1) + 2) + 3, by the place in the group
   made by    e1 sumsq sums over a (sum a), and a is split over chip
              e1 sumsq reads only the device's piece of a of y, which every
                device has whole
@@ -362,4 +364,34 @@ fn systems_that_do_not_fit(file: &str, id: &str, says: &str) {
     let place = placement(&folder(&this_test()), "x", TWO, "  chip: ffn\n");
     let (code, out, err) = moonlet(&["why", s(&corpus(&format!("{file}.system.moonlet"))), id, "--place", s(&place)]);
     assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
+}
+
+/// Four chips add their parts of y.
+const SUM: &str = "topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, h:16/chip} f64
+  chip:ld2: load w ← ext → w : {h:16/chip, o:4} f64
+  chip:m1: matmul x[tok, h/chip], w[h/chip, o] contract=h → y.p : {tok:8, o:4} f64 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2 3] → y : {tok:8, o:4} f64 ^  after(chip:m1)
+  return y
+";
+
+/// What `why` says about the order, and what `show` adds to the line, for all devices and for one.
+#[test_case("chip", "[0 1 2 3]" => ("((0 + 1) + 2) + 3, by the place in the group".to_string(), "among 0-3".to_string(), "with 0 2 3, over nvswitch".to_string()); "from left to right")]
+#[test_case("chip", "[[0 1] [2 3]]" => ("(0 + 1) + (2 + 3), by the place in the group".to_string(), "among 0-3 order=[[0 1] [2 3]]".to_string(), "with 0 2 3, over nvswitch, order=[[0 1] [2 3]]".to_string()); "in pairs")]
+#[test_case("chip", "any" => ("in any order (order=any): the last digits are not promised".to_string(), "among 0-3 order=any".to_string(), "with 0 2 3, over nvswitch, order=any".to_string()); "not promised")]
+#[test_case("chip[{0 1 2 3}]", "[2 3 1 0]" => ("((2 + 3) + 1) + 0, by the place in the group".to_string(), "among 0-3 order=[2 3 1 0]".to_string(), "with 0 2 3, over nvswitch, order=[2 3 1 0]".to_string()); "one stage")]
+fn the_order_of_a_sum(group: &str, order: &str) -> (String, String, String) {
+    let file = folder(&this_test()).join("x.system.moonlet");
+    std::fs::write(&file, SUM.replace("group=chip op=sum order=[0 1 2 3]", &format!("group={group} op=sum order={order}"))).unwrap();
+    let after = |args: &[&str], start: &str| {
+        let (code, out, err) = moonlet(args);
+        assert_eq!((code, err.as_str()), (0, ""));
+        out.lines().find_map(|l| Some(l[l.find(start)? + start.len()..].trim().to_string())).unwrap_or_else(|| panic!("{start}: {out}"))
+    };
+    let all = after(&["show", s(&file)], "all_reduce y  ");
+    (after(&["why", s(&file), "nvswitch:ar1"], "adds "), all[all.find("among").unwrap()..].to_string(), after(&["show", s(&file), "--device", "1"], "└ "))
 }
