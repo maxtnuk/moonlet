@@ -110,6 +110,19 @@ fn basic_is_s44_plus_latency() {
     assert!(m.comm(&comm(G3, "nvlink:ar1")).unwrap_err().to_string().contains("latency.nvlink"));
 }
 
+/// Only the instructions named have a speed of their own. In place of the 128 multiplications and 160 bytes, or of no time.
+#[test]
+fn an_instruction_with_its_own_speed() {
+    let m = |more: &str| Basic { constants: Constants::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap() };
+    let (matmul, load, gather) = (compute(NODE_CHIP, "chip:m1"), compute(NODE_CHIP, "chip:ld2"), comm(NODE_CHIP, "ib:ag2"));
+    near(m("bytes_per_s.matmul 4e9").compute(&matmul), 40e-9); // faster than the memory
+    near(m("bytes_per_s.load 1e8").compute(&matmul), 160e-9);
+    near(m("bytes_per_s.load 1e8").compute(&load), 32.0 / 1e8);
+    assert!(m("bytes_per_s.matmul 1").compute(&load).unwrap_err().to_string().contains("bytes_per_s.load"));
+    near(m("bytes_per_s.load 1").comm(&gather), 5e-6 + 128.0 * 2.0 / 50e9);
+    assert!(m("bytes_per_s.all_gather 1").comm(&gather).unwrap_err().to_string().contains("links"));
+}
+
 const BIG: [&str; 3] = ["level chip device", "level node = chip × 8  nvswitch bw=900", "level pod = node × 2  ib bw=50"];
 
 /// If the partial sum covers only one of the two digits of chip, groups have the size of that digit.
@@ -219,6 +232,8 @@ fn constants_file() {
 #[test_case("muls_per_s 1"; "a constant is missing")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 0"; "zero")]
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nlatncy.ib 1"; "an unknown name")]
+#[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nbytes_per_s.sofmax 1"; "a speed of no instruction")]
+#[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nbytes_per_s.softmax 0"; "a speed of zero")]
 #[test_case("muls_per_s x"; "not a number")]
 fn constants_that_cannot_be_used(text: &str) {
     assert!(Constants::parse(text).is_err());
