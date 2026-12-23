@@ -163,15 +163,17 @@ impl<'a> Stored<'a> {
         let first = outs.peek().ok_or(Error::Results { found: 0, expected: 1 })?;
         let aimed = self.aimed.contains_key(&first.name);
         let y = self.aimed.get(&first.name).cloned().map_or_else(|| whole(c.machine, &first.ty), Ok)?;
-        match moves(c, held.first(), &y)? {
+        match moves(c, &held, &y)?.as_deref() {
             // the result is nothing but cells of the operand
-            Some(Move { from, to }) if to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, &from) => {
-                self.views.insert(&first.name, from);
+            Some([Move { from, to }]) if *to == y && shares(&c.inputs[0].ty, &held[0], &first.ty, from) => {
+                self.views.insert(&first.name, from.clone());
                 return Ok(());
             }
-            Some(Move { from, to }) => {
+            Some(all) => {
                 let y = self.place(first, c.machine)?;
-                self.store.copy(&from, &View { buffer: y.buffer, ..to })?;
+                for Move { from, to } in all.iter().filter(|m| m.to.cells() > 0) {
+                    self.store.copy(from, &View { buffer: y.buffer, ..to.clone() })?;
+                }
                 made.push((*first, y));
             }
             None => {
@@ -278,11 +280,11 @@ pub(crate) fn whole(machine: &Machine, ty: &Type) -> Result<View, Error> {
 
 /// Whether a device with memory of its own can execute an instruction; if not, why.
 pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
-    let x = c.inputs.first().map(|v| whole(c.machine, &v.ty)).transpose()?;
-    match moves(c, x.as_ref(), &whole(c.machine, c.out)?)? {
+    let held = c.inputs.iter().map(|v| whole(c.machine, &v.ty)).collect::<Result<Vec<_>, _>>()?;
+    match moves(c, &held, &whole(c.machine, c.out)?)? {
         Some(_) => Ok(()),
         None => {
-            c.inputs.iter().enumerate().try_for_each(|(k, v)| operand(c, k, &whole(c.machine, &v.ty)?).map(drop))?;
+            held.iter().enumerate().try_for_each(|(k, x)| operand(c, k, x).map(drop))?;
             device.supports(c)
         }
     }
@@ -478,6 +480,33 @@ mod tests {
         let (log, y) = run(&Diary::default(), &format!("{X}  chip:e1: {op} → y : {ty} f64 ^  after(chip:ld1)"));
         assert_eq!(log, "");
         y
+    }
+
+    const W: &str = "  chip:ld2: load w ← ext → w : {c:1, a:2} f64 ^\n";
+
+    /// `x` has the cells 1 2 3 and 4 5 6, and `w` 1 2. A device need not know the instruction: every operand is one copy.
+    #[test_case("join x[a, b], w[c, a] b,c→d", "{a:2, d:4}" => ("make #2, copy #0 → #2, copy #1 → #2, free #0, free #1".into(), vec![1.0, 2.0, 3.0, 1.0, 4.0, 5.0, 6.0, 2.0]); "axes in another order")]
+    #[test_case("join w[c, a], x[a, b] c,b→d", "{d:4, a:2}" => ("make #2, copy #1 → #2, copy #0 → #2, free #0, free #1".into(), vec![1.0, 2.0, 1.0, 4.0, 2.0, 5.0, 3.0, 6.0]); "the order of the line")]
+    #[test_case("join x[a, b], x[a, b], x[a, b] b,b,b→d", "{a:2, d:9}" => ("make #2, copy #0 → #2, copy #0 → #2, copy #0 → #2, free #0, free #1".into(), [[1.0, 2.0, 3.0].repeat(3), [4.0, 5.0, 6.0].repeat(3)].concat()); "one value three times")]
+    fn values_one_after_the_other(op: &str, ty: &str) -> (String, Vec<f64>) {
+        run(&Diary::default(), &format!("{X}{W}  chip:e1: {op} → y : {ty} f64 ^  after(chip:ld1, chip:ld2)"))
+    }
+
+    /// The padding of `a` has other numbers in the operands here, and still becomes 0. Chip 1 has only one row that is no padding.
+    #[test]
+    fn values_with_padding_one_after_the_other() {
+        let lines = "  chip:ld1: load x ← ext → x : {a:3▹4/chip, b:2} f64\n  chip:ld2: load w ← ext → w : {c:1, a:3▹4/chip} f64\n  chip:e1: join x[a/chip, b], w[c, a/chip] b,c→d → y : {a:3▹4/chip, d:3} f64  after(chip:ld1, chip:ld2)";
+        assert_eq!(run(&Diary::default(), lines).1, [1.0, 2.0, 1.0, 0.0, 0.0, 0.0]);
+    }
+
+    /// Asked before a run starts. The verifier would refuse these too.
+    #[test_case("{a:2, d:4}" => "ok"; "all cells")]
+    #[test_case("{a:2, d:5}" => "d has 5 cells, but the operands have 4 together"; "a cell without a value")]
+    #[test_case("{a:2, d:3}" => "d has 3 cells, but the operands have 4 together"; "a value without a cell")]
+    #[test_case("{a:2, d:2}" => "d has 2 cells, but the operands have 4 together"; "not even the first operand has room")]
+    fn cells_that_are_not_those_of_the_operands(ty: &str) -> String {
+        let p = program(&format!("{X}{W}  chip:e1: join x[a, b], w[c, a] b,c→d → y : {ty} f64 ^  after(chip:ld1, chip:ld2)"));
+        supports(&Diary::default(), &Compute::new(&p, &p.steps[2], 0).unwrap()).map_or_else(|e| e.to_string(), |()| "ok".to_string())
     }
 
     /// `b` is not next to `a` in `y`, so no steps of one size go through both.

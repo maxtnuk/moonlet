@@ -13,15 +13,52 @@ pub(crate) struct Move {
     pub to: View,
 }
 
-/// What an instruction moves, or `None` if a device has to compute it. `x` is all that this device has of the first operand, if there is
-/// one, and `y` all of the result.
-pub(crate) fn moves(c: &Compute, x: Option<&View>, y: &View) -> Result<Option<Move>, Error> {
-    let Some(x) = x else { return Ok(None) };
-    let name = c.op.mnemonic();
-    if !ops::find(name).is_some_and(|def| &def == c.op.def()) {
+/// What an instruction moves, or `None` if a device has to compute it. `held` is all that this device has of every operand, and `y` all of
+/// the result. Only a `join` has several moves: one for each operand.
+pub(crate) fn moves(c: &Compute, held: &[View], y: &View) -> Result<Option<Vec<Move>>, Error> {
+    let Some(x) = held.first() else { return Ok(None) };
+    if !ops::find(c.op.mnemonic()).is_some_and(|def| &def == c.op.def()) {
         return Ok(None); // a file can define another instruction with the name of a standard one
     }
-    let (from, to) = match name {
+    if c.op.mnemonic() == "join" {
+        let Attr::Join { from, to } = c.op.attr("")? else { return Ok(None) };
+        return one_after_the_other(c, held, y, from, to).map(Some);
+    }
+    Ok(of_one(c, x, y)?.map(|m| vec![m]))
+}
+
+/// `join`: the cells of operand `k` along `from[k]` come behind those of the operands before it, along `to`.
+fn one_after_the_other(c: &Compute, held: &[View], y: &View, from: &[Name], to: &Name) -> Result<Vec<Move>, Error> {
+    let along = |v: &View, axis: &Name| v.axes.iter().position(|a| a.name == *axis).ok_or_else(|| Error::NoAxis { axis: axis.clone() });
+    let whole = result(c, y)?;
+    let at = along(&whole, to)?;
+    let cells = whole.axes[at].size;
+    let mut next = 0;
+    let mut all = vec![];
+    for (k, (held, axis)) in held.iter().zip(from).enumerate() {
+        let mut x = operand(c, k, held)?;
+        let own = along(&x, axis)?;
+        x.axes[own].name = to.clone();
+        let mut part: Vec<_> = whole.axes.iter().map(|a| 0..a.size).collect();
+        part[at] = next..next + x.axes[own].size;
+        next = part[at].end;
+        if next <= cells {
+            all.push(same(x, whole.part(&part))?);
+        }
+    }
+    // or some cells of the result would have no value, or some of the operands no place
+    if next == cells && all.len() == c.inputs.len() { Ok(all) } else { Err(Error::Together { axis: to.clone(), cells, together: next }) }
+}
+
+/// The same cells in the order of the result; an error if they are not the same, in both directions.
+fn same(from: View, to: View) -> Result<Move, Error> {
+    to.over(&from.axes)?;
+    Ok(Move { from: from.over(&to.axes)?, to })
+}
+
+/// The same for an instruction that moves cells of its first operand, `x`.
+fn of_one(c: &Compute, x: &View, y: &View) -> Result<Option<Move>, Error> {
+    let (from, to) = match c.op.mnemonic() {
         "pad" => {
             let from = x.part(&pad_cells(c, &x.shape())?);
             let cells: Vec<_> = from.axes.iter().map(|a| 0..a.size).collect();
@@ -86,10 +123,7 @@ pub(crate) fn moves(c: &Compute, x: Option<&View>, y: &View) -> Result<Option<Mo
         }
         _ => return Ok(None),
     };
-    // the same cells in the order of the result; an error if they are not the same, in both directions
-    to.over(&from.axes)?;
-    let from = from.over(&to.axes)?;
-    Ok(Some(Move { from, to }))
+    same(from, to).map(Some)
 }
 
 /// What operand `k` reads of `held`, with the type of that: a device can cut its share out of an axis.

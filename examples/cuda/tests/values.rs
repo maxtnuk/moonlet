@@ -184,6 +184,43 @@ fn to_the_last_bit(op: &str) {
     }
 }
 
+/// There is no kernel for these: the cells are where they were, or are copied. Every type has numbers here that only it has.
+#[test_case("cut a[t, h] h→p:700 from=5", "{t:6, p:700}"; "cut of every line")]
+#[test_case("cut a[t, h] t→p:2 from=3", "{p:2, h:1040}"; "cut of some lines")]
+#[test_case("join a[t, h], b[k, t] h,k→at", "{t:6, at:1047}"; "join along the lines")]
+#[test_case("join b[k, t], a[t, h] k,h→at", "{at:1047, t:6}"; "join of columns")]
+#[test_case("join a[t, h], c[t, h], a[t, h], c[t, h], a[t, h] t,t,t,t,t→at", "{at:30, h:1040}"; "join of five")]
+fn cells_that_only_move(op: &str, y: &str) {
+    let Some(device) = device() else { return };
+    for (dtype, cell) in [("bf16", 2f64.powi(-133)), ("f16", 2f64.powi(-24)), ("f32", 2f64.powi(-149)), ("i32", -2147483647.0), ("i64", 9007199254740991.0)] {
+        let types = [format!("{{t:6, h:1040}} {dtype}"), format!("{{k:7, t:6}} {dtype}"), format!("{{t:6, h:1040}} {dtype}")];
+        let types: Vec<&str> = types.iter().map(|t| &**t).collect();
+        let own: Vec<(&str, Tensor)> = ["a", "b", "c"].iter().zip(&types).enumerate().map(|(k, (name, ty))| {
+            let shape = shape(ty);
+            let cells = (0..shape.iter().product()).map(|i: usize| match i % 5 {
+                0 => cell,
+                1 if !dtype.starts_with('i') => [f64::NAN, -0.0, f64::INFINITY][i / 5 % 3],
+                _ => ((i * 31 + k * 7) % 113) as f64,
+            }).collect();
+            (*name, Tensor::new(shape, cells))
+        }).collect();
+        let after = if op.contains("c[") { "chip:la, chip:lc" } else if op.contains("b[") { "chip:la, chip:lb" } else { "chip:la" };
+        // and then an instruction with a kernel reads them
+        let sign = if dtype.starts_with('i') { "clamp_max x[AXES] by=100" } else { "scale x[AXES] by=-1" };
+        let axes: Vec<&str> = y.trim_matches(['{', '}']).split(", ").map(|a| a.split(':').next().unwrap()).collect();
+        let next = sign.replace("AXES", &axes.join(", "));
+        for (what, lines) in [
+            ("alone", format!("  chip:e1: {op} → y : {y} {dtype} ^  after({after})\n")),
+            ("read", format!("  chip:e1: {op} → x : {y} {dtype} ^  after({after})\n  chip:e2: {next} → y : {y} {dtype} ^  after(chip:e1)\n")),
+        ] {
+            let name = |on: &str| format!("moved {} {dtype} {what} {on}", op.replace(['[', ']', ',', '→'], " "));
+            let own = &own[..];
+            same_bits(&with(&device, &name("gpu"), &types, &lines, own).unwrap(), &with(&moonlet_cpu::kernels(), &name("cpu"), &types, &lines, own).unwrap());
+        }
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
 /// Numbers that an `f32` does not have: it would lose the last digit of them.
 #[test_case("maximum a[t, n], b[t, n]", "{t:3, n:NN}"; "maximum")]
 #[test_case("minimum a[t, n], b[t, n]", "{t:3, n:NN}"; "minimum")]
@@ -571,6 +608,8 @@ fn a_size_that_was_a_constant() {
 #[test_case("minimum a[tok, hidden], b[hidden]", &["{tok:4, hidden:6}", "{hidden:6}"]; "minimum")]
 #[test_case("clamp_min a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "clamp_min above 0")]
 #[test_case("clamp_max a[tok, hidden] by=-0.3", &["{tok:4, hidden:6}"]; "clamp_max below 0")]
+#[test_case("cut a[tok, hidden, z] hidden→h:3 from=2", &["{tok:4, hidden:6, z:2}"]; "cut")]
+#[test_case("join a[tok, h, z], b[z, tok, k] h,k→at", &["{tok:4, h:3, z:2}", "{z:2, tok:4, k:2}"]; "join")]
 fn every_split(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
