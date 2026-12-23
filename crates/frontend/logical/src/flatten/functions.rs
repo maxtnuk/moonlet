@@ -249,3 +249,70 @@ impl<'a> Checker<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flat::Compute;
+    use crate::flatten::tests::{checker, computed, ok, read, strings, wish};
+    use crate::flatten::Draft;
+    use crate::syntax::File;
+    use test_case::test_case;
+
+    /// One step that makes values with these wishes, and the names that they get.
+    fn given(c: &mut Checker, all: &[(&str, Claim)], repeated: bool) -> Vec<String> {
+        let mut b = Body { repeated, ..Body::default() };
+        for (name, claim) in all {
+            let t = computed(&mut b, name, &[], usual());
+            b.values[t.id].wish = wish(name, *claim);
+        }
+        let make = |_: &[String], _: &[String]| Compute::Mul(String::new(), String::new());
+        b.steps.push(Draft { outputs: (0..all.len()).collect(), reads: vec![], make: Box::new(make), layers: vec![], site: Site::default() });
+        c.finish("f".into(), b, &[], Site::default());
+        c.flat.functions.last().unwrap().steps[0].outputs.iter().map(|v| v.name.clone()).collect()
+    }
+
+    #[test_case(&[("x", Claim::Made), ("x", Claim::Called), ("x", Claim::Own), ("x", Claim::Input)] => strings(&["x_4", "x_3", "x_2", "x"]); "the strongest claim first")]
+    #[test_case(&[("x", Claim::Made), ("x_2", Claim::Own), ("x", Claim::Own)] => strings(&["x_3", "x_2", "x"]); "a number that is taken")]
+    #[test_case(&[("flatten", Claim::Made)] => strings(&["flatten_2"]); "a word of the grammar")]
+    fn values_that_want_one_name(all: &[(&str, Claim)]) -> Vec<String> {
+        given(&mut checker(&File::default()), all, false)
+    }
+
+    /// What has been written out is not written out again, but for another shape it is.
+    #[test]
+    fn a_function_for_two_shapes() {
+        let file = read("dim t:4, h:2\nf(x):\n  return silu(x)\ng(x : {t} f32, y : {h} f32):\n  return x\n");
+        let mut c = checker(&file);
+        for k in [0, 1, 0] {
+            let sc = c.scope("f");
+            let v = ok(c.val(c.functions["g"].inputs[k].ty.as_ref().unwrap(), &sc, 0));
+            ok(c.function(c.functions["f"], vec![v], sc, false));
+        }
+        assert_eq!(c.flat.functions.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["f", "f_2"]);
+    }
+
+    /// What a type asks for, and what is there.
+    #[test_case("{t, h}", "{h, t} f16" => true; "no element type, and the axes in another order")]
+    #[test_case("Two", "Other" => false; "a weight with another shape")]
+    fn what_fits(want: &str, given: &str) -> bool {
+        let groups = "params One:\n  a : {t} f32\nparams Two:\n  b : {h} f32\n  a : {t} f32\nparams Other:\n  a, b : {t} f32\n";
+        let file = read(&format!("dim t:4, h:2\n{groups}f(x : {want}, y : {given}):\n  return x\n"));
+        let mut c = checker(&file);
+        let sc = c.scope("f");
+        let inputs = &c.functions["f"].inputs;
+        let (a, b) = (ok(c.val(inputs[0].ty.as_ref().unwrap(), &sc, 0)), ok(c.val(inputs[1].ty.as_ref().unwrap(), &sc, 0)));
+        c.fits(&a, &b, Pos::NONE, "it", &sc).is_ok()
+    }
+
+    /// `g` is only tried with the usual type, which does not fit. The function that it repeats is gone too, also its name.
+    #[test]
+    fn what_a_try_leaves_behind() {
+        let file = read("dim t:4, n:3\nf(x : {t} f16):\n  return g(x)\ng(x : {t}):\n  return repeat k over n (x) + convert(x, to=f16)\nk(x):\n  return silu(x)\n");
+        let mut c = checker(&file);
+        c.all();
+        let names: Vec<_> = c.flat.functions.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!((c.errors, names, c.assumed), (0, vec!["k", "f"], false));
+        assert_eq!(c.names, HashSet::from(["k".to_string(), "f".into()]));
+    }
+}

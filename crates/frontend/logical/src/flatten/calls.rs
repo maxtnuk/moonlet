@@ -323,3 +323,107 @@ impl<'a> Checker<'a> {
         Ok(vec![self.make(w, "", pos, (first.axes.clone(), first.stored().clone()), vec![t.id], move |_, r| Compute::Entry { input: r[0].clone(), axis: axis.clone(), index: last })?])
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flatten::tests::{checker, expression, input, ok, read, wish, wishes, DTYPES};
+    use crate::flatten::Body;
+    use test_case::test_case;
+
+    const MODEL: &str = "dim n:4, h:2\nnext(x):\n  return silu(x)\n";
+
+    /// Only a repeat over all layers stays a function.
+    #[test_case("repeat next over n[1..3] (x)"; "without the first layer")]
+    #[test_case("repeat next over n[0..2] (x)"; "without the last layer")]
+    fn some_of_the_layers(text: &str) {
+        let (file, e) = (read(MODEL), expression(text));
+        let mut c = checker(&file);
+        let (mut b, mut sc) = (Body::default(), c.scope("f"));
+        sc.vars.insert("x".into(), Val::Tensor(input(&mut b, "x", &["h"])));
+        ok(c.eval(&e, &mut b, &sc, None));
+        assert!(c.flat.functions.is_empty());
+        assert_eq!(b.steps.len(), 3);
+    }
+
+    /// The line names the value that it is about: the last layer, or all layers in the older form. Without a line it is the function.
+    #[test_case(false, Some("y") => vec![("y_layers".to_string(), Claim::Made), ("y".into(), Claim::Own)]; "the last layer")]
+    #[test_case(true, Some("y") => vec![("y".to_string(), Claim::Own)]; "all layers")]
+    #[test_case(false, None => vec![("g_next_layers".to_string(), Claim::Made), ("g_next".into(), Claim::Called)]; "in a call, without a line")]
+    fn who_gets_the_wish(stacked: bool, name: Option<&str>) -> Vec<(String, Claim)> {
+        let (file, x) = (read(MODEL), [expression("x")]);
+        let mut c = checker(&file);
+        let (mut b, mut sc) = (Body::default(), c.scope("f"));
+        sc.prefix = "g_".into();
+        let parts = vec![Ok(vec![Val::Tensor(input(&mut b, "x", &["h"]))])].into_iter();
+        let axis = |a| Ident::new(a).unwrap();
+        let (function, layers) = (axis("next"), crate::syntax::Layers { axis: axis("n"), range: None });
+        let r = Repeat { pos: Pos::NONE, function: &function, layers: &layers, carried: &x, rest: &[], named: &[], stacked };
+        ok(c.repeat(&r, &mut Work { parts, body: &mut b, scope: &sc, wish: name.map(|n| wish(n, Claim::Own)) }));
+        wishes(&b, 1).into_iter().map(|(n, c)| (n.to_string(), c)).collect()
+    }
+
+    #[test_case(MAX_CALLS => true; "the deepest")]
+    #[test_case(MAX_CALLS + 1 => false; "deeper")]
+    fn calls_in_calls(n: usize) -> bool {
+        let file = read(MODEL);
+        let mut c = checker(&file);
+        let mut sc = c.scope("f");
+        sc.calls = (0..n).map(|n| (format!("f{n}"), Pos::NONE)).collect();
+        c.can_call(c.functions["next"], Pos::NONE, 1, &sc).is_ok()
+    }
+
+    /// Everywhere that a function can mention an axis `q`, a call can give it another name.
+    #[test_case("unflatten(x, q -> a, b)"; "an axis that is taken apart")]
+    #[test_case("unflatten(x, a -> b, q)"; "a part of an axis")]
+    #[test_case("flatten(x, a, q -> b)"; "an axis that is put together")]
+    #[test_case("flatten(x, a, b -> q)"; "axes that become one")]
+    #[test_case("convert(x, to=g(q))"; "an element type")]
+    #[test_case("rename(x, a -> q)"; "a new name")]
+    #[test_case("x[q=1]"; "an entry")]
+    #[test_case("x[q=x]"; "a lookup")]
+    #[test_case("x[q=x <- x]"; "an update")]
+    #[test_case("softmax(x, over=q)"; "an operation")]
+    #[test_case("top_k(x, over=a, k=q:2)"; "a new axis of an operation")]
+    #[test_case("repeat other over q (x)"; "layers")]
+    #[test_case("repeat other over a (x, b=q)"; "a name in a repeat")]
+    #[test_case("silu(x + silu(x[q=1]))"; "inside of an expression")]
+    #[test_case("other(x)\nother(x):\n  return x[q=1]"; "a function that it calls")]
+    #[test_case("x\n  y = other(shift(y, q, +1, fill=x))"; "the older form of a repeat")]
+    #[test_case("x\n  y : {q} = x"; "the type of a value")]
+    #[test_case("x\n  y : {a} g(q) = x"; "the element type of a value")]
+    #[test_case("x\n  y : P over q = x"; "the layers of weights")]
+    #[test_case("x\n  y : P(a=q) = x"; "the axis of a group")]
+    #[test_case("x\n  y : P g(q) = x"; "the element type of a group")]
+    #[test_case("x\n  y : R = x"; "a weight in a group in a group")]
+    fn axes_that_a_call_can_name(line: &str) {
+        let file = read(&format!("dim q:2, new:2\nparams P:\n  w : {{h}}\nparams Q:\n  w : {{q}}\nparams R:\n  q : Q\nf(x):\n  z = {line}\n"));
+        let mut c = Checker::new(&file, Default::default(), &DTYPES);
+        for i in &file.items {
+            match &i.kind {
+                crate::syntax::ItemKind::Function(g) => drop(c.functions.insert(g.name.as_str(), g)),
+                crate::syntax::ItemKind::Params(p) => drop(c.groups.insert(p.name.as_str(), p)),
+                _ => {}
+            }
+        }
+        let sc = c.scope("f");
+        let name = |a| Named { name: Ident::new(a).unwrap(), value: NamedValue::Axis(Ident::new("new").unwrap()) };
+        assert_eq!(ok(c.bind(c.functions["f"], Pos::NONE, &[name("q")], &sc)).axes["q"], "new");
+        assert!(c.bind(c.functions["f"], Pos::NONE, &[name("nowhere")], &sc).is_err());
+    }
+
+    /// `f(…, a=b, b=a)` in a function where `b` is called `c`.
+    #[test]
+    fn axes_change_places() {
+        let file = read("f(x):\n  return x *[a, b] x\n");
+        let mut c = checker(&file);
+        let mut sc = c.scope("g");
+        sc.axes = Rc::new([("b".to_string(), "c".to_string())].into());
+        let name = |a, b| Named { name: Ident::new(a).unwrap(), value: NamedValue::Axis(Ident::new(b).unwrap()) };
+        let axes = ok(c.bind(c.functions["f"], Pos::NONE, &[name("a", "b"), name("b", "a")], &sc)).axes;
+        assert_eq!([&axes["a"], &axes["b"]], ["c", "a"]);
+        // one of them alone would make both the same axis
+        assert!(c.bind(c.functions["f"], Pos::NONE, &[name("a", "b")], &sc).is_err());
+        assert!(ok(c.bind(c.functions["f"], Pos::NONE, &[name("a", "a")], &sc)).axes["a"] == "a");
+    }
+}

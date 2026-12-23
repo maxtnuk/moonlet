@@ -728,3 +728,53 @@ impl std::str::FromStr for File {
         File::parse(text)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// Reads all of `text`, or gives the message.
+    fn all<T>(text: &str, mut item: impl FnMut(&mut In) -> Res<T>) -> Result<T, String> {
+        read(text, 0, text.len(), |i| item(i), |_| "").map_err(|p| p.message)
+    }
+
+    #[test_case(MAX_NAME => true; "the longest")]
+    #[test_case(MAX_NAME + 1 => false; "one character more")]
+    fn long_names(n: usize) -> bool {
+        // two bytes each
+        all(&"é".repeat(n), ident).is_ok()
+    }
+
+    /// Without a semicolon only the first value goes from layer to layer, also if a name ends the values.
+    #[test]
+    fn what_a_repeat_gets() {
+        let e = all("repeat f over layer (x, w, k=h)", expr).unwrap();
+        let ExprKind::Repeat { carried, rest, named, .. } = e.kind else { panic!("{e}") };
+        assert_eq!((carried.len(), rest.len(), named.len()), (1, 1, 1));
+    }
+
+    #[test_case("t <= tok and same req(t, tok)" => Ok(()); "in any order")]
+    #[test_case("t <= tok and t <= a" => Err("this condition can only be written t <= …, and only once".to_string()); "two limits")]
+    #[test_case("same a(tok, t) and same b(tok, t)" => Err("this condition can only be written same b(tok, t), and only once".to_string()); "same twice")]
+    #[test_case("same a(t, t)" => Err("this condition can only be written same a(tok, t), and only once".to_string()); "one axis twice")]
+    #[test_case("same a(tok, t, t)" => Err("this condition can only be written same a(tok, t), and only once".to_string()); "three axes")]
+    fn conditions_of_a_rename(text: &str) -> Result<(), String> {
+        let axis = |a| Ident::new(a).unwrap();
+        all(text, |i| conditions(i, &axis("tok"), &axis("t"))).map(|_| ())
+    }
+
+    #[test_case("from, x = f(y)" => None; "one of several values")]
+    #[test_case("use : {t} = x" => None; "a value with a type")]
+    fn another_file(line: &str) -> Option<&str> {
+        import(line)
+    }
+
+    #[test_case("system ckpt = f(x)" => false; "not a name")]
+    #[test_case("systems = file" => false; "a longer word")]
+    #[test_case("W : {a} as [b]" => false; "not along an axis")]
+    #[test_case("W(x) : {a} as [b] along f" => false; "a head")]
+    fn storage(line: &str) -> bool {
+        is_storage(line)
+    }
+}

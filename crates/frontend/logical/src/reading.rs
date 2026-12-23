@@ -126,3 +126,27 @@ pub fn read<'a, T>(text: &'a str, start: usize, end: usize, mut item: impl FnMut
         if help.is_empty() { p } else { p.help(help) }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test]
+    fn a_byte_order_mark_is_a_blank() {
+        let mut i = LocatingSlice::new(" \t\u{feff}x");
+        space(&mut i).unwrap();
+        assert_eq!(i.next_slice(i.eof_offset()), "x");
+    }
+
+    fn message(text: &str, why: Why) -> String {
+        read(text, 0, text.len(), |_| -> Res<()> { Err(ErrMode::Cut(Fail { at: 0, why: why.clone() })) }, |_| "").unwrap_err().message
+    }
+
+    #[test_case("fil", "x" => "expected fil, found 'x'"; "three are a description")]
+    #[test_case("over", "x" => "expected 'over', found 'x'"; "over is a word of the grammar")]
+    #[test_case("fill", "" => "expected 'fill', found the end of the line"; "fill is one too")]
+    fn what_was_expected(want: &'static str, text: &str) -> String {
+        message(text, Why::Want(want))
+    }
+}

@@ -497,3 +497,108 @@ impl<'a> Checker<'a> {
         }
     }
 }
+
+/// The tests of the files below use these too.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::ItemKind;
+    use std::sync::LazyLock;
+
+    pub(super) static DTYPES: LazyLock<DTypes> = LazyLock::new(DTypes::standard);
+
+    /// Sixteen cells share a scale.
+    pub(super) struct Grouped;
+
+    impl moonlet::DType for Grouped {
+        fn name(&self) -> &str {
+            "grouped4"
+        }
+        fn bytes(&self, cells: u64) -> u64 {
+            cells / 16 * 9
+        }
+        fn block(&self) -> usize {
+            16
+        }
+        fn adds(&self) -> bool {
+            false
+        }
+        fn precision(&self) -> dtype::Precision {
+            dtype::Precision::Digits(2)
+        }
+    }
+
+    pub(super) fn read(text: &str) -> File {
+        File::parse(text).unwrap_or_else(|p| panic!("{p:?}"))
+    }
+    /// Knows what the file declares, and has not looked at its functions.
+    pub(super) fn checker(file: &File) -> Checker<'_> {
+        let mut c = Checker::new(file, Options::default(), &DTYPES);
+        c.declarations();
+        c
+    }
+    pub(super) fn messages(c: &Checker) -> Vec<String> {
+        c.problems.iter().map(|p| p.message.clone()).collect()
+    }
+    pub(super) fn expression(text: &str) -> Expr {
+        let file = read(&format!("f(x):\n  return {text}\n"));
+        let ItemKind::Function(f) = &file.items[0].kind else { panic!("{text}") };
+        let StatementKind::Return { values, .. } = &f.body[0].kind else { panic!("{text}") };
+        values[0].clone()
+    }
+    pub(super) fn strings(all: &[&str]) -> Vec<String> {
+        all.iter().map(|a| a.to_string()).collect()
+    }
+    pub(super) fn wish(name: &str, claim: Claim) -> Wish {
+        Wish { name: name.into(), claim }
+    }
+    /// A value that something before has computed.
+    pub(super) fn computed(b: &mut Body, name: &str, axes: &[&str], elem: Stored) -> Tensor {
+        let (id, axes) = (b.values.len(), strings(axes));
+        b.values.push(Slot { wish: wish(name, Claim::Own), pos: Pos::NONE, axes: axes.clone(), elem: elem.clone(), used: false, named: false });
+        Tensor { id, axes, elem: Some(elem), weight: None, parts: vec![] }
+    }
+    pub(super) fn input(b: &mut Body, name: &str, axes: &[&str]) -> Tensor {
+        let t = computed(b, name, axes, usual());
+        b.values[t.id].wish.claim = Claim::Input;
+        b.input_of.insert(t.id, b.inputs.len());
+        b.inputs.push(Weight { id: t.id, path: name.into(), entries: BTreeMap::new(), axis: None, whole: false });
+        t
+    }
+    pub(super) fn ok<T>(r: Res<T>) -> T {
+        r.unwrap_or_else(|Reported| panic!("there is a mistake"))
+    }
+    /// The names wished for, and how strongly, from the value `from` on.
+    pub(super) fn wishes(b: &Body, from: usize) -> Vec<(&str, Claim)> {
+        b.values[from..].iter().map(|v| (v.wish.name.as_str(), v.wish.claim)).collect()
+    }
+
+    /// Mistakes and warnings are counted apart.
+    #[test]
+    fn very_many_problems() {
+        let file = File::default();
+        let mut c = checker(&file);
+        for n in 0..MAX_PROBLEMS + 1 {
+            c.report(Problem::error(Pos::at(n), "mistake"), &[]);
+        }
+        assert_eq!(c.problems.len(), MAX_PROBLEMS);
+        for n in 0..MAX_PROBLEMS + 1 {
+            c.warn(Pos::at(n), "warning".into());
+        }
+        assert_eq!(c.problems.len(), 2 * MAX_PROBLEMS);
+    }
+
+    #[test]
+    fn work_has_an_end() {
+        let file = File::default();
+        let mut c = checker(&file);
+        let sc = c.scope("f");
+        assert!(c.spend(MAX_WORK, &sc, Pos::at(1)).is_ok());
+        assert!(c.spend(0, &sc, Pos::at(1)).is_ok());
+        assert!(c.spend(1, &sc, Pos::at(1)).is_err());
+        // it is said once
+        assert!(c.spend(1, &sc, Pos::at(2)).is_err());
+        assert_eq!(c.problems.len(), 1);
+        assert!(c.spend(usize::MAX, &sc, Pos::at(3)).is_err());
+    }
+}
