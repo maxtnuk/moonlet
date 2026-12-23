@@ -241,6 +241,34 @@ impl<'a> Filled<'a> {
                 own[dim] = (name.to_string(), k);
                 sorted(made, own)
             }
+            ("cut", 1) => {
+                let (t, (name, n)) = (table(0)?, e.attrs[1].split_once(':')?);
+                let (dim, n, first) = (along(t, &e.attrs[0])?, n.parse::<usize>().ok()?, text("from")?.parse::<usize>().ok()?);
+                let made = lines(&t.cells, dim, self.budget, |l| Some(l.get(first..first + n)?.to_vec()))?;
+                let mut own = t.axes.clone();
+                own[dim] = (name.to_string(), n);
+                sorted(made, own)
+            }
+            ("join", _) => {
+                let (to, from) = e.attrs.split_last()?;
+                let dim = axes.iter().position(|(a, _)| a == to)?;
+                // each with its own name for the axis, and where it begins
+                let (mut parts, mut names, mut end) = (vec![], vec![], 0);
+                for (k, axis) in from.iter().enumerate() {
+                    let t = table(k)?;
+                    let mut own = axes.to_vec();
+                    own[dim] = (axis.clone(), t.axes[along(t, axis)?].1);
+                    parts.push((t, end));
+                    end += own[dim].1;
+                    names.push(own);
+                }
+                self.budget.take(shape.iter().product())?;
+                Cells::new(&shape, |mut i| {
+                    let k = parts.iter().rposition(|(_, first)| *first <= i[dim]).expect("the first one begins at 0");
+                    i[dim] -= parts[k].1;
+                    parts[k].0.named(&names[k], &i)
+                })
+            }
             ("softmax" | "rmsnorm", 1) => {
                 let t = table(0)?;
                 let eps = if e.op == "rmsnorm" { by("eps")? } else { 0.0 };
@@ -314,6 +342,8 @@ mod tests {
     #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]
     #[test_case("sum x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]] + x[4 + i[0]]; "sum")]
     #[test_case("sumsq x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].powi(2) + x[4 + i[0]].powi(2); "sumsq")]
+    #[test_case("cut x[t, h] h→r:3 from=1 → y : {t:2, r:3} f32", |x, _, i| x[i[0] * 4 + i[1] + 1]; "cut")]
+    #[test_case("join x[t, h], w[h, f] t,f→r → y : {r:5, h:4} f32", |x, w, i| if i[0] < 2 { x[i[0] * 4 + i[1]] } else { w[i[1] * 3 + i[0] - 2] }; "join")]
     #[test_case("amax x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].max(x[4 + i[0]]); "amax")]
     #[test_case("clamp_min x[t, h] by=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].max(0.5); "a bound")]
     #[test_case("softmax x[t, h] over=t → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].exp() / (x[i[1]].exp() + x[4 + i[1]].exp()); "softmax")]

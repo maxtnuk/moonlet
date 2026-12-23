@@ -67,7 +67,8 @@ struct View {
     entry: Entry,
 }
 
-/// Entry 3 of `tok` is a piece of a value with the axis `tok`, and all of another value, `select … axis=tok index=3`.
+/// Entry 3 of `tok` is a piece of a value with the axis `tok`, and all of another value, `select … axis=tok index=3`. So are the cells 9 to 12 of 12,
+/// `cut … from=9`, and a value that is joined with others, if its cells are an equal part of the axis.
 enum Entry {
     None,
     /// Only the piece with this number of the digit is in this view, which does not have the axis.
@@ -98,6 +99,9 @@ pub(crate) struct Program {
     pub(crate) points: Vec<Option<Point>>,
     /// Which of them have none for a reason that leaves everything open.
     pub(crate) blind: Vec<bool>,
+    /// Which of them are made with a `cut` or a `join`. Such a value can be written in many ways: joined first and computed later, or the other way
+    /// round. So that a tensor is another expression does not say that it has other cells.
+    pub(crate) parted: Vec<bool>,
     pub(crate) halves: Halves,
     /// For each device, which pieces of the axes it has.
     pub(crate) own: Vec<Fixed>,
@@ -147,6 +151,7 @@ impl Program {
             tables: Tables::none(),
             points: vec![],
             blind: vec![],
+            parted: vec![],
             halves: Halves::new(),
             own: vec![Fixed::new(); programs.len()],
             names: HashMap::new(),
@@ -216,6 +221,9 @@ impl Program {
             None => vec![None; p.whole.all().len()],
         };
         p.blind = blind(p.whole.all(), &p.points);
+        for e in p.whole.all() {
+            p.parted.push(matches!(e.op.as_str(), "cut" | "join") || e.reads.iter().any(|r| p.parted[*r]));
+        }
         for k in 0..p.devices {
             let all = p.names.values().flatten().filter(|(_, ty)| p.holds(ty, k)).map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
             p.own[k] = all.into_iter().flatten().collect();
@@ -291,16 +299,40 @@ impl Program {
     fn all_views(&self) -> HashMap<Id, Vec<View>> {
         let mut views: HashMap<Id, Vec<View>> = HashMap::new();
         for (id, e) in self.whole.all().iter().enumerate() {
+            if let ("join", Some((to, from))) = (e.op.as_str(), e.attrs.split_last()) {
+                let mut first = 0;
+                for (part, axis) in e.reads.iter().zip(from) {
+                    first += self.part([id, *part], [to, axis], first, &mut views);
+                }
+            }
             let [of] = e.reads[..] else { continue };
             if let Some((digit, k)) = self.entry(e, of) {
                 views.entry(id).or_default().push(View { of, table: vec![], entry: Entry::Is(digit.clone(), k) });
                 views.entry(of).or_default().push(View { of: id, table: vec![], entry: Entry::Only(digit, k) });
+            }
+            if let ("cut", [axis, to, first]) = (e.op.as_str(), &e.attrs[..]) {
+                let first = first.strip_prefix("from=").and_then(|k| k.parse().ok()).expect("a cut says where it begins");
+                let name = to.split_once(':').expect("a cut has a size").0;
+                self.part([of, id], [axis, name], first, &mut views);
             }
             let Some(table) = self.table(e, of) else { continue };
             views.entry(id).or_default().push(View { of, table: table.iter().map(|(a, b)| (b.clone(), a.clone())).collect(), entry: Entry::None });
             views.entry(of).or_default().push(View { of: id, table, entry: Entry::None });
         }
         views
+    }
+
+    /// Notes that the value `part` is the cells of `whole` from `first` on, along an axis that has a name in each. Returns how many. Cells that are no
+    /// equal part of the axis have no digit, and are not noted.
+    fn part(&self, [whole, part]: [Id; 2], [axis, name]: [&str; 2], first: usize, views: &mut HashMap<Id, Vec<View>>) -> usize {
+        let size = |id: Id, axis: &str| self.axes(id).iter().find(|(a, _)| *a == axis).expect("the axis is there").1;
+        let (all, n) = (size(whole, axis), size(part, name));
+        if all.is_multiple_of(n) && first.is_multiple_of(n) {
+            let (which, long, short) = (Digit::new(axis, n, all / n), Digit::new(axis, 1, n), Digit::new(name, 1, n));
+            views.entry(whole).or_default().push(View { of: part, table: vec![(long.clone(), short.clone())], entry: Entry::Only(which.clone(), first / n) });
+            views.entry(part).or_default().push(View { of: whole, table: vec![(short, long)], entry: Entry::Is(which, first / n) });
+        }
+        n
     }
 
     /// Which half of a rotated axis a cell is in, for each name of the axis. `None` if one axis is rotated in two ways.

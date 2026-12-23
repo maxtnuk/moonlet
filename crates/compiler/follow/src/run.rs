@@ -103,6 +103,9 @@ pub(crate) struct Run<'a> {
     unclear: bool,
     /// Whether the program read a number that comes from the inputs. With other inputs it would have been another one.
     read_numbers: bool,
+    /// Whether an exchange was taken for one of the system that is made with `cut` or `join`, which may be another one. Then no later exchange is surely
+    /// one too many, and none that is missing is surely left out.
+    guessed: bool,
 }
 
 fn tensors(call: &Call, arg: &str) -> Vec<Rc<Tensor>> {
@@ -140,7 +143,7 @@ fn same_cells(p: &Piece, want: &Piece) -> bool {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), views: Views::default(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false, guessed: false }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -510,8 +513,9 @@ impl<'a> Run<'a> {
                     let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
                     format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
                 });
-                ranks.iter().zip(&places).for_each(|(r, place)| self.say(true, *r, if one { place } else { "" }, text.clone()));
-                return self.finish(calls, |place, _| Err(told(place)));
+                let sure = one || !given.iter().flatten().any(|g| self.program.parted[g.of]);
+                ranks.iter().zip(&places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
+                return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
             }
         };
         self.compare(calls, &places, moves, &all, &given);
@@ -575,6 +579,18 @@ impl<'a> Run<'a> {
         // the numbers can come after the exchange, and what comes then is compared. Two formulas can also be the same
         let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of) || look_equal(p, a.of, x.of) == Some(true)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
         let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
+        // a value that is cut or joined can be this one in another form
+        let parted = |x: &Exchange| all.iter().any(|a| (p.parted[a.of] || p.parted[x.of]) && look_equal(p, a.of, x.of) != Some(false));
+        let guess = || p.exchanges.iter().enumerate().find(|(k, x)| x.moves == moves && group(x) && parted(x) && !self.ranks[ranks[0]].done.contains(k));
+        if later.is_none() && !line.is_some_and(|(_, x)| group(x) && pieces(x)) && let Some((k, x)) = guess() {
+            let text = format!("{} of {}, which can be {} of the system: {} is made with cut or join", moves.name(), p.name(&given[0][0]), x.line, x.reads);
+            self.guessed = true;
+            for (r, place) in ranks.iter().zip(places) {
+                self.ranks[*r].done.insert(k);
+                self.say_of_value(false, *r, place, text.clone());
+            }
+            return;
+        }
         let line = line.or(later.as_ref());
         let text = match line {
             Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which is not the same formula", moves.name(), p.name(&given[0][0]), x.reads)),
@@ -593,7 +609,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded, *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none() && !padded && !self.guessed, *r, place, text.clone()));
         }
     }
 
@@ -740,7 +756,7 @@ impl<'a> Run<'a> {
             let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 // a program can do the same with messages that the system does not have
-                (!wrong && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
+                (!wrong && !self.guessed && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
             }).collect();
             let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
             // it says why the rest is not understood
