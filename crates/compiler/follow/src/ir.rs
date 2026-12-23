@@ -55,6 +55,8 @@ pub(crate) struct Exchange {
     /// What each device gives.
     pub(crate) cells: usize,
     pub(crate) bytes: usize,
+    /// The pieces have cells that a run can leave out.
+    pub(crate) padded: bool,
 }
 
 /// An expression with the same cells as another one.
@@ -110,6 +112,11 @@ fn unsupported(at: impl ToString, what: impl ToString) -> Error {
     Error::Unsupported { at: at.to_string(), what: what.to_string() }
 }
 
+/// Whether some of the cells are only there so that all pieces have the same size.
+pub(crate) fn is_padded(t: &Type) -> bool {
+    t.axes.iter().any(|a| a.size.is_padded())
+}
+
 /// Whether each device has only a part of the sum.
 fn is_partial(t: &Type) -> bool {
     matches!(&t.placement, Placement::Marks(m) if m.iter().any(|m| m.kind == MarkKind::Partial))
@@ -155,8 +162,8 @@ impl Program {
             i.after.iter().filter_map(|a| p.before.get(a)).for_each(|b| before.extend(b.iter().cloned()));
             p.before.insert(line.clone(), before);
             for o in i.outs() {
-                if o.ty.axes.iter().any(|a| a.size.actual().is_none() || a.size.is_padded()) {
-                    return Err(unsupported(&line, format!("{} has an axis that is padded or whose size is not known", o.ty)));
+                if o.ty.axes.iter().any(|a| a.size.actual().is_none()) {
+                    return Err(unsupported(&line, format!("{} has an axis whose size is not known", o.ty)));
                 }
                 o.ty.owner.iter().try_for_each(|c| p.machine.index(0, &c.digit).map(|_| ()))?;
                 let id = p.whole.value(&o.name).expect("every value of a system is an expression");
@@ -187,12 +194,13 @@ impl Program {
             let groups = programs.iter().enumerate().map(group).collect::<Result<Vec<_>, Error>>()?;
             let pieces = (0..p.devices).map(|k| p.fixed(ty, k)).collect::<Result<_, _>>()?;
             let cells: usize = p.machine.local_shape(ty)?.iter().product();
+            let padded = is_padded(ty);
             let bytes = ty.elem.dtype.bytes(cells as u64) as usize;
             // a group of one device has nothing to do
             if groups.iter().any(|g| g.len() > 1) {
                 let whole = i.out.ty.elem.dtype.precision() == Precision::Whole;
                 let ordered = !whole && groups.iter().any(|g| g.len() > 2) && i.op.reduce_order().is_some_and(|o| o.list().is_some());
-                p.exchanges.push(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes });
+                p.exchanges.push(Exchange { line, moves, of, reads, groups, pieces, ordered, cells, bytes, padded });
             }
         }
         let made = |v: &ValueName| system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("a returned value is made");
@@ -257,7 +265,13 @@ impl Program {
         Ok(Piece { of: id, dims, fixed: self.fixed(ty, device)?, sums: vec![] })
     }
 
-    /// The axes of an expression with their sizes. Their order says nothing.
+    /// How many cells of its piece a device has along each axis without the padding, which is at the end.
+    pub(crate) fn kept(&self, ty: &Type, device: usize) -> Result<Vec<usize>, Error> {
+        let (starts, sizes) = (self.start(ty, device)?, self.machine.local_shape(ty)?);
+        Ok(ty.axes.iter().zip(starts.iter().zip(&sizes)).map(|(a, (start, n))| a.size.actual().map_or(*n, |all| all.saturating_sub(*start).min(*n))).collect())
+    }
+
+    /// The axes of an expression with their sizes, without padding. Their order says nothing.
     pub(crate) fn axes(&self, id: Id) -> Vec<(&str, usize)> {
         let axes = self.names[&id][0].1.axes.iter();
         axes.map(|a| (a.name.as_str(), a.size.actual().expect("all sizes were looked at"))).collect()
@@ -372,4 +386,38 @@ impl Program {
 /// All cells of an axis of this size.
 pub(crate) fn full(axis: &str, size: usize) -> Dim {
     if size == 1 { vec![] } else { vec![Digit::new(axis, 1, size)] }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn program(lines: &str) -> Result<Program, Error> {
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n\nprogram\n{lines}");
+        Program::of(&System::parse("f", &text).unwrap(), &moonlet::ops::known())
+    }
+
+    /// Four devices divide 5 cells, padded to 8.
+    #[test]
+    fn cells_without_the_padding() {
+        let p = program("  chip:ld1: load x ← ext → x : {t:5, h:3} f32 ^\n  chip:pd1: pad x axis=t 5→8 → y : {t:5▹8/chip, h:3} f32  after(chip:ld1)\n  return y\n").unwrap();
+        let of = |device| p.kept(&p.returns[0].2, device).unwrap();
+        assert_eq!([0, 1, 2, 3].map(of), [[2, 3], [2, 3], [1, 3], [0, 3]]);
+        assert_eq!(p.axes(p.returns[0].0), [("t", 5), ("h", 3)]);
+    }
+
+    #[test]
+    fn values_that_only_some_devices_have() {
+        let p = program("  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0\n  nvswitch:sd1: send x group=chip from=0 to=2 → y : {t:4} f32 @chip:2  after(chip:ld1)\n  chip:ld2: load w ← ext → w : {t:4} f32 @chip:2\n  chip:e1: mul y[t], w[t] → z : {t:4} f32 @chip:2  after(nvswitch:sd1, chip:ld2)\n  return x, z\n").unwrap();
+        assert_eq!([0, 1, 2].map(|d| p.names_of(d).cloned().collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["w".into()]]);
+        assert_eq!([0, 1, 2].map(|d| p.returned(d).iter().map(|r| r.1.to_string()).collect::<Vec<_>>()), [vec!["x".to_string()], vec![], vec!["z".into()]]);
+        // the two others have nothing to do
+        assert_eq!(p.exchanges[0].groups, [vec![0, 2], vec![], vec![0, 2], vec![]]);
+    }
+
+    #[test]
+    fn a_size_that_is_known_later() {
+        let e = program("  chip:ld1: load x ← ext → x : {t:..8} f32 ^\n  return x\n").err().unwrap();
+        assert_eq!(e.to_string(), "chip:ld1: {t:..8} f32 ^ has an axis whose size is not known, which is not supported here yet");
+    }
 }

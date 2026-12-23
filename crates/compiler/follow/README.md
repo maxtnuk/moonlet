@@ -44,9 +44,10 @@ assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the piece
 - **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
 - **Messages.** The first `send` from one rank to another belongs to the first `recv` there, and so on, within a group. NCCL does this too, and does not look at tags. If they are in another order than the messages, the answer is `unclear`, because gloo looks at them. What a rank gets is what was sent, so two that are exchanged are found where they are used. A message that the system does not have is not `different` for that: a program can send a value in two parts. Then `matches` is not said.
 - **Devices with other values.** A value `@chip:0` is an input or a result of rank 0 only. If another rank names it as an input too, the answer is not `matches`.
+- **Padding.** Of `tok:5▹6/chip`, the ranks have 3 and 2 cells, or 3 and 3 with zeros at the end. Such pieces are no equal parts of an axis, so they are not followed step by step. The result is computed cell by cell instead, and the answer is `different` or `looks equal`, and never `matches`. A result can have the padding or not; if it does, the padded cells must be 0.
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same. So it is also the answer if a rank sends other values, and a later step removes the difference.
-- **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out.
-- **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either. Of the system, padding, sizes that are known only later, and other communication than `all_reduce`, `all_gather` and `send` of whole values are refused.
+- **`LooksEqual`** means that something is not understood, and every result has the cells of the system for seven sets of random inputs. That is no proof: it misses an eps of 1e-12 that the run leaves out, and another bound that is reached for rare inputs only.
+- **`Unclear`** is the answer whenever something is not understood, and its result cannot be computed either. Of the system, sizes that are known only later, and other communication than `all_reduce`, `all_gather` and `send` of whole values are refused.
 
 What is understood, of the operations that PyTorch does:
 
@@ -80,7 +81,7 @@ If the result is still unknown after all this, it is computed cell by cell, over
 - after more than 16,777,216 cells and products in all, or for a tensor of more than 262,144 cells;
 - if the program reads a number that comes from an input, such as with `x.max().item()`. With other inputs it would have been another one;
 - if an input that is not whole numbers is compared with something, since it may be a mask, or if the run does not have an input of the system;
-- if the run did not finish, or its result has another shape or type;
+- if the run did not finish, or its result has another type, or as many cells in another shape. With another number of cells it is `different`;
 - if two cells that a `topk` or a `max` chooses from are too close, or a number is larger or smaller than its type has.
 
 Numbers that are made without an input are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. Of a table or a mask that the system does not have, only the result says whether it is wrong.

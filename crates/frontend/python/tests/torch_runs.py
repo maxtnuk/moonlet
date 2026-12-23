@@ -1516,6 +1516,53 @@ for how in ["received in the other order", "to the other one", "sent too early",
     case(f"stages/{how}", "stages", stages, 4, how=how)
 
 
+# 5 tokens for two ranks: 3 and 2, or 3 and 3 with one that is padded
+
+
+def padded(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 5, 4)
+    log.input("x", x, [0, 0])
+    size = 2 if how == "cells left out" else 3
+    mine = x[k * size : (k + 1) * size]
+    if how == "padded first":
+        p = F.pad(x, (0, 0, 0, 1))[k * 3 : k * 3 + 3].softmax(-1)
+    else:
+        p = F.pad(mine.softmax(0 if how == "over tok" else -1), (0, 0, 0, 3 - len(mine)))
+    out = [torch.empty(3, 4) for _ in range(2)]
+    dist.all_gather(out, p)
+    y = torch.cat(out[::-1] if how == "backwards" else out)
+    if how != "not trimmed":
+        y = y[1:] if how == "trimmed in front" else y[:5]
+    log.result(y)
+    return y, x.softmax(-1)
+
+
+for how in ["right", "padded first", "over tok", "backwards", "not trimmed", "trimmed in front", "cells left out"]:
+    case(f"padded/{how}", "padded", padded, how=how)
+
+
+def padded_piece(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x = rand(1, 5, 4)
+    log.input("x", x, [0, 0])
+    mine = x[3 * k : 3 * k + 3]
+    right = mine.softmax(-1)
+    match how:
+        case "right":
+            y = right
+        case "with zeros":
+            y = right = F.pad(right, (0, 0, 0, 3 - len(mine)))
+        case "with other cells":  # softmax makes 1/4 of the padding
+            y, right = F.pad(mine, (0, 0, 0, 3 - len(mine))).softmax(-1), F.pad(right, (0, 0, 0, 3 - len(mine)))
+        case "the other piece":
+            y = (x[:3] if k else x[3:]).softmax(-1)
+    log.result(y)
+    return y, right
+
+
+for how in ["right", "with zeros", "with other cells", "the other piece"]:
+    case(f"padded piece/{how}", "padded-piece", padded_piece, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

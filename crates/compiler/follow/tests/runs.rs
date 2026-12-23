@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (294, 104));
+    assert_eq!((RUNS.len(), matching(true).count()), (305, 104));
 }
 
 /// The system is the one of the run, or the one given.
@@ -112,6 +112,13 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("stages/sent too early", "matmul of wide_dot and down, which the system does not compute"; "a value from before a step")]
 #[test_case("stages/nothing sent", "different: rank 0 1: never does cable:sd1: send of wide"; "no messages")]
 #[test_case("stages/only one received", ", which does not receive it"; "a message that nobody receives")]
+#[test_case("padded/right", "looks equal: "; "an axis that is padded")]
+#[test_case("padded/padded first", "looks equal: "; "an axis that is padded before the softmax")]
+#[test_case("padded/not trimmed", "the result has 24 cells, and y has 20 in the system"; "padding in the result")]
+#[test_case("padded/backwards", "different: rank 0 1, torch_runs.py:"; "padded pieces in another order")]
+#[test_case("padded piece/right", "looks equal: "; "a piece without its padding")]
+#[test_case("padded piece/with zeros", "looks equal: "; "a piece with its padding")]
+#[test_case("padded piece/with other cells", "of y is 0.25, and 0 in the system"; "padding that is not 0")]
 #[test_case("stages/one more", "unclear: rank 0, torch_runs.py:"; "a message too many")]
 #[test_case("stages/in two parts", "unclear: rank 0, torch_runs.py:"; "a value in two messages")]
 #[test_case("stages/in one message", "looks equal: "; "two values in one message")]
@@ -227,7 +234,7 @@ fn numbers_without_an_input() {
 /// A run that has the right numbers in another way is never called wrong.
 #[test]
 fn numbers_in_another_way() {
-    let ours = |n: &str| ["chains/", "products/", "angles/", "stages/"].iter().any(|p| n.starts_with(p));
+    let ours = |n: &str| ["chains/", "products/", "angles/", "stages/", "padded"].iter().any(|p| n.starts_with(p));
     for (name, _) in RUNS.iter().filter(|(n, r)| ours(n) && r.right) {
         assert!(!said(name, None).starts_with("different"), "{name}");
     }

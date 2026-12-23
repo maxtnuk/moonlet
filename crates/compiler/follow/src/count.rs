@@ -54,7 +54,8 @@ pub(crate) fn counted(program: &Program, rank: usize, run: &[(Sent, &Tensor)], c
     }
     let in_run: usize = run.iter().map(|(s, _)| s.cells).sum();
     let bytes_in_run: Option<usize> = run.iter().map(|(s, t)| Some(s.cells * width(&t.dtype)?)).sum();
-    let less = complete && in_run < cells && bytes_in_run.is_some_and(|n| n < bytes);
+    // a run can leave out the padding
+    let less = complete && !program.exchanges.iter().any(|x| x.padded) && in_run < cells && bytes_in_run.is_some_and(|n| n < bytes);
     let times = |n: usize| match n {
         0 => "never".to_string(),
         1 => "once".into(),
@@ -145,7 +146,7 @@ program
     fn what_a_number_says(run: String) -> (&'static str, Option<String>) {
         let log = |r: usize| {
             let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
-            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}result %5 @ f.py:20\nfinished\n"))
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}{}result %9 @ f.py:20\nfinished\n", unknown(9, "float32[6]")))
         };
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => ("matches", vec![]),
