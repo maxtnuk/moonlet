@@ -211,8 +211,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             format!(" contract={}", if both.is_empty() { one.to_string() } else { both[..n].join(",") })
         }
         "softmax" | "sumsq" => format!(" over={one}"),
-        "rmsnorm" => format!(" over={one} eps=0.25"),
-        "rmsnorm_apply" => format!(" over={one} n={} eps=0.25", axis.size),
+        "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
         "lookup" => " axis=v".to_string(),
         "select" => format!(" axis={one} index={}", d.below(axis.size)),

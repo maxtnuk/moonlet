@@ -29,8 +29,9 @@ fn unknown_instructions(line: &str, why: &str) {
 #[test_case("ar1: all_reduce y.p group=chip op=sum root=0 → y : {tok:8} f64 ^", "after the fields of all_reduce"; "a field too many")]
 #[test_case("ag1: all_gather y.s group=chip axis=ffn → y : {tok:8} f64 ^", "missing field order="; "no order")]
 #[test_case("ag1: all_gather y.s group=chip axis=ffn order=[] → y : {tok:8} f64 ^", "expected a number"; "order without numbers")]
-#[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden → xn : {tok:4, hidden:16/chip} f64", "missing field n="; "no n")]
-#[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' → xn : {"; "no eps after n")]
+#[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' → xn : {"; "no eps after the axis")]
+#[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 eps=1e-5 → xn : {tok:4, hidden:16/chip} f64", "rmsnorm_apply has no n=; remove n=16"; "the n= of older texts")]
+#[test_case("e2: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=16 → xn : {tok:4, hidden:16/chip} f64", "missing field eps= (before ' n=16"; "another field in the place of eps")]
 #[test_case("sd1: send x group=pod·node from=0 to=1·0 → x.to2 : {tok:4} f64 ^ @pod:1 @node:0", "different lengths (2, 1, 2)"; "coordinates of different lengths")]
 #[test_case("ld1: load x → x : {tok:8} f64 ^", "expected ' ← ext'"; "load without ext")]
 fn fields(line: &str, why: &str) {

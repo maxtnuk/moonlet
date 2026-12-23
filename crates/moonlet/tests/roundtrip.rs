@@ -14,7 +14,7 @@ const LINES: &[&str] = &[
     "e13: softmax scores[tok, kv/chip, g, t] over=t → probs : {tok:4, kv:8/chip, g:4, t:4} f64 ^pod ^node @pod:0 @node:1  after(chip:m4)",
     "e1@16: rmsnorm residual2@15.to1[tok, hidden] over=hidden eps=1e-5 → xn@16 : {tok:4, hidden:16} f64 ^ @node:1  after(ib:sd1@15)",
     "e1: sumsq x.pd[tok, hidden/(node·chip)] over=hidden → xn.ss.p : {tok:4} f64 +node +chip  after(chip:pd1)",
-    "e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=16 eps=1e-5 → xn : {tok:4, hidden:16▹18/(node·chip)} f64  after(chip:pd1, ib:ar2)",
+    "e2: rmsnorm_apply x.pd[tok, hidden/(node·chip)], xn.ss[tok] over=hidden eps=1e-5 → xn : {tok:4, hidden:16▹18/(node·chip)} f64  after(chip:pd1, ib:ar2)",
     "e11: rename k_rope[tok, kv, hd] tok→t → k : {t:4, kv:8, hd:4} f64 ^  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok ≤ tok} → k : {t, kv:8▹10/chip, hd:128} f64  after(chip:e10)",
     "e11: rename k_rope[tok, kv/chip, hd] {tok → t:tok | same req(tok, t) ∧ t ≤ tok} → k : {t, kv:8▹9/chip, hd:128} f64  after(chip:e10)",
@@ -31,7 +31,7 @@ const LINES: &[&str] = &[
     "nr1: switch_reduce o_proj.p group=chip op=sum → o_proj.c1 : {tok:4, hidden:16} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m6)",
     // corner cases: a table bound, and values without axes
     "e11: rename Kc2[ctx, kv, hd] {ctx → t:ctx ≤ slot[tok]} → k : {t:8, kv:8, hd:4} f64 ^  after(chip:e10)",
-    "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden n=4 eps=1e-5 → n : {hidden:4/chip} f64  after(chip:ld1, nvswitch:ar1)",
+    "e2: rmsnorm_apply w[hidden/chip], n.ss[] over=hidden eps=1e-5 → n : {hidden:4/chip} f64  after(chip:ld1, nvswitch:ar1)",
     "ar1: all_reduce n.ss.p group=chip op=sum → n.ss : {} f64 ^  after(chip:e1)",
 ];
 

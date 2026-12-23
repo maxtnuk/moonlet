@@ -133,7 +133,7 @@ impl Store for Memory<'_> {
             "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
             "convert" => over(0, &y.axes)?,
             "rmsnorm_apply" => {
-                let (n, eps) = (c.op.number("n")? as f64, c.op.decimal("eps")?);
+                let (n, eps) = (c.inputs[0].ty.axes.iter().find(|a| Ok(&a.name) == c.op.axis("over")).and_then(|a| a.size.actual()).unwrap() as f64, c.op.decimal("eps")?);
                 over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(x, s)| x / (s / n + eps).sqrt()).collect()
             }
             "softmax" => {

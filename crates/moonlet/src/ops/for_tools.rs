@@ -28,9 +28,9 @@ pub(super) const MOVED: ForTools = ForTools { muls: Muls::None, exact: true, cel
 /// Two instructions that take the place of one whose axis is split: every device sums up something of its own piece, the partial
 /// sums are reduced, and with the sum every device computes its piece of the result.
 ///
-/// `y = rmsnorm x over=a eps=e` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a n=<size of a> eps=e`.
+/// `y = rmsnorm x over=a eps=e` becomes `s = sumsq x over=a`, a reduction of `s`, and `y = rmsnorm_apply x, s over=a eps=e`.
 /// So the first attribute is the axis. `sum` reads the same and has only that attribute. `apply` also reads the sum, and has the
-/// axis, its actual size, and then the other attributes.
+/// same attributes. If it needs the size of the whole axis, that is in the type of what it reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InParts {
     pub sum: &'static str,

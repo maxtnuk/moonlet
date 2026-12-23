@@ -132,10 +132,10 @@ fn rmsnorm() {
     near(&alone("rmsnorm x[h, t] over=h eps=1e-5", &[("x", "{h:2, t:3} f64", &turned)], "{h:2, t:3} f64").unwrap(), &[want[0], want[2], 0.0, want[1], want[3], 0.0]);
     // the same from a sum of squares, 25, 2 and 0
     let s = ("s", "{t:3} f64", &[25.0, 2.0, 0.0][..]);
-    near(&alone("rmsnorm_apply x[t, h], s[t] over=h n=2 eps=1e-5", &[("x", "{t:3, h:2} f64", &x), s], "{t:3, h:2} f64").unwrap(), &want);
+    near(&alone("rmsnorm_apply x[t, h], s[t] over=h eps=1e-5", &[("x", "{t:3, h:2} f64", &x), s], "{t:3, h:2} f64").unwrap(), &want);
     // 1, 2 and 3, divided by √(14/3 + 0.00001) = 2.160249214018…
     let (x, s) = (("x", "{h:3} f64", &[1.0, 2.0, 3.0][..]), ("s", "{} f64", &[14.0][..]));
-    near(&alone("rmsnorm_apply x[h], s[] over=h n=3 eps=1e-5", &[x, s], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
+    near(&alone("rmsnorm_apply x[h], s[] over=h eps=1e-5", &[x, s], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
     near(&alone("rmsnorm x[h] over=h eps=1e-5", &[x], "{h:3} f64").unwrap(), &[0.4629095539120194, 0.9258191078240388, 1.3887286617360581]);
 }
 
@@ -147,7 +147,7 @@ fn rmsnorm_adds_the_number_of_the_line(eps: &str, size: f64) {
     let (x, s) = (("x", "{h:4} f64", &[0.0, 0.0, 3.0, 1.0][..]), ("s", "{} f64", &[10.0][..]));
     let want = [0.0, 0.0, 3.0 / size, 1.0 / size];
     near(&alone(&format!("rmsnorm x[h] over=h eps={eps}"), &[x], "{h:4} f64").unwrap(), &want);
-    near(&alone(&format!("rmsnorm_apply x[h], s[] over=h n=4 eps={eps}"), &[x, s], "{h:4} f64").unwrap(), &want);
+    near(&alone(&format!("rmsnorm_apply x[h], s[] over=h eps={eps}"), &[x, s], "{h:4} f64").unwrap(), &want);
 }
 
 /// Without a number, a line of zeros is divided by zero.
@@ -231,8 +231,7 @@ fn operands_that_are_cut_when_they_are_read() {
     assert!(e.starts_with("the cell [3] of b is 9, which is not a row"), "{e}");
 }
 
-/// The squares of the pieces add up to those of the whole. The definition refuses `sumsq` of an axis that is not split, so
-/// `check_rules` cannot try it.
+/// The squares of the pieces add up to those of the whole.
 #[test]
 fn sumsq() {
     let x = Tensor::new(vec![2, 4], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
@@ -252,7 +251,7 @@ fn sumsq() {
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
 #[test_case("rmsnorm x.pd[t, h/chip] over=t eps=1e-5"; "rmsnorm")]
 #[test_case("rotate_half x.pd[t, h/chip] axis=t"; "rotate_half")]
-#[test_case("rmsnorm_apply x.pd[t, h/chip], b[t] over=h n=5 eps=1e-5"; "rmsnorm_apply")]
+#[test_case("rmsnorm_apply x.pd[t, h/chip], b[t] over=h eps=1e-5"; "rmsnorm_apply")]
 #[test_case("lookup b[t], x.pd[z, h/chip] axis=t"; "lookup")] // would be row 0
 fn padded_cells_stay_0(op: &str) {
     let b = match op.split(' ').next().unwrap() {

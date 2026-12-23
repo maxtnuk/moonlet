@@ -131,6 +131,23 @@ fn expected(model: &str, n: usize) -> (Vec<usize>, Vec<f64>) {
     (vec![3, 2], product(&turned, &y, 2))
 }
 
+/// The two halves of the norm know the size of the whole axis from the type of what they read.
+#[test_case("chips", FOUR, "  chip: tok\n"; "over one level")]
+#[test_case("nodes", NODES, "  node,chip: tok\n"; "over two levels")]
+fn a_norm_in_parts(name: &str, topology: &str, lines: &str) {
+    let dir = parts(&format!("norm-{name}"), "dim tok: ..10, h:4\n\nf(x : {tok, h} f64):\n  return rmsnorm(x, over=tok)\n", topology, lines);
+    let system = std::fs::read_to_string(dir.join("f.system.moonlet")).unwrap();
+    assert!(system.contains(": rmsnorm_apply x.pd["), "{system}");
+    build(&dir);
+    for n in [1, 5, 8, 10] {
+        let to = runs(&dir, &inputs(&dir, &format!("in{n}"), &[("x", &[n, 4])]), &n.to_string());
+        let x = cells(0, &[n, 4]);
+        let size = |h: usize| ((0..n).map(|t| x[t * 4 + h].powi(2)).sum::<f64>() / n as f64 + 1e-5).sqrt();
+        let made = npy::read(&to.join("f.npy"), &[n, 4], &Format::f64()).unwrap();
+        assert!(made.data().iter().enumerate().all(|(k, y)| (y - x[k] / size(k % 4)).abs() < 1e-12), "{n}: {made:?}");
+    }
+}
+
 /// Compiled once for each case. With 1 entry most devices have only padding, and 8 entries need none.
 #[test_case("whole", ONE, ""; "one device")]
 #[test_case("tok", FOUR, "  chip: tok\n"; "divided")]

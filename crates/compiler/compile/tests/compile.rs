@@ -241,28 +241,28 @@ fn an_instruction_in_parts() {
         // the line of the model is the same definition, but only this one says how to do it in parts
         all.add(def("sort x{*, over} → {*, over} whole over").with(ForTools { parts: Some(InParts { sum: "total", apply: "divide_by", suffix: "all" }), ..ForTools::default() })).unwrap();
         all.add(def("total x{*, over} → {*} sum over")).unwrap();
-        all.add(def("divide_by x{*, over}, all{*} n=number → {*, over} keep over")).unwrap();
+        all.add(def("divide_by x{*, over}, all{*} → {*, over} keep over")).unwrap();
         cx.instructions = Arc::new(all);
         (cx, model)
     };
     let s = system(with(8)).to_string();
     let want = "  chip:e1: total x[tok, hidden/chip] over=hidden → f.all.p : {tok:4} f32 +chip  after(chip:ld1)
   nvswitch:ar1: all_reduce f.all.p group=chip op=sum → f.all : {tok:4} f32 ^  after(chip:e1)
-  chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden n=8 → f.s : {tok:4, hidden:8/chip} f32  after(chip:ld1, nvswitch:ar1)
+  chip:e2: divide_by x[tok, hidden/chip], f.all[tok] over=hidden → f.s : {tok:4, hidden:8/chip} f32  after(chip:ld1, nvswitch:ar1)
 ";
     assert!(s.contains(want), "{s}");
-    // the actual size, and not that with padding
-    assert!(system(with(6)).to_string().contains("over=hidden n=6 →"));
+    // with padding too: the actual size is in the type
+    assert!(system(with(6)).to_string().contains("divide_by x.pd[tok, hidden/chip], f.all[tok] over=hidden → "));
 }
 
-/// Attributes after the axis go to the second part, after the size.
+/// Attributes after the axis go to the second part.
 #[test_case("rmsnorm(x, over=h)", "1e-5"; "the number that is meant if none is written")]
 #[test_case("rmsnorm(x, over=h, eps=0.000001)", "1e-6"; "another form of the number")]
 #[test_case("rmsnorm(x, over=h, eps=0)", "0"; "zero")]
 fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
     let norm = |lines: &str| system(four_chips(&format!("f(x : {{t:8, h:6}}):\n  return {call}\n"), lines)).to_string();
     let divided = norm("  chip: h\n");
-    assert!(divided.contains("sumsq x.pd[t, h/chip] over=h → ") && divided.contains(&format!(" over=h n=6 eps={eps} → ")), "{divided}");
+    assert!(divided.contains("sumsq x.pd[t, h/chip] over=h → ") && divided.contains(&format!(" over=h eps={eps} → ")), "{divided}");
     let whole = norm("  chip: t\n");
     assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
 }

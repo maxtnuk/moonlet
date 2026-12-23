@@ -43,6 +43,14 @@ pub(crate) fn reads(c: &Compute, k: usize) -> Result<Vec<Axis>, PlanError> {
     axes(c, &ty)
 }
 
+/// How many cells the whole axis of the value that operand `k` reads has, without padding.
+pub(crate) fn size(c: &Compute, k: usize, axis: &Name) -> Result<usize, PlanError> {
+    let held = c.inputs.get(k).ok_or(PlanError::NoOperand { number: k })?;
+    let found = held.ty.axes.iter().find(|a| a.name == *axis).ok_or_else(|| PlanError::NoAxis { axis: axis.clone() })?;
+    let none = || if found.size.bound().is_some() { PlanError::SizeAtStart { axis: axis.clone() } } else { PlanError::NoSize { axis: axis.clone() } };
+    found.size.actual().ok_or_else(none)
+}
+
 /// A loop over one axis, for `N` arrays at once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loop<const N: usize> {

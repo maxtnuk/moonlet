@@ -160,19 +160,10 @@ impl<'a> Divider<'a> {
     /// over the piece of each device, and what follows from the whole sum.
     fn in_parts(&mut self, w: &mut Work<'a>, call: Call<'a>, axis: Name, parts: InParts) -> Res<ValueId> {
         let (name, s) = (call.name, call.step);
-        let info = self.plan.axes.iter().find(|a| a.name == axis).expect("an axis that is divided is in the plan");
-        let divided: Vec<Extent> = call.reads.iter().flat_map(|v| &w.body.values[*v].shape.axes).filter(|x| self.plan.axes[x.axis].name == axis).cloned().collect();
-        if info.bounded {
-            let message = format!("not supported yet: {}: {name} in parts over {axis}, whose size is known only when the program starts, in '{s}'", w.function.name);
-            return Err(self.mistake(w.site, message, &format!("divide another axis, or write a number in the dim line of {axis}"), &divided));
-        }
-        let size = info.size.expect("only axes of known size are divided") as u64;
-        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), attrs: vec![Attr::Axis(axis.clone())], part_of: Some((name, parts)) };
+        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), attrs: vec![Attr::Axis(axis)], part_of: Some((name, parts)) };
         let sum = self.compute(w, sum)?;
         let reads = call.reads.into_iter().chain([sum]).collect();
-        // after the axis, the instruction can have more attributes
-        let attrs = [&[Attr::Axis(axis), Attr::Number(size)], &call.attrs[1..]].concat();
-        self.compute(w, Call { step: s, name: parts.apply, reads, attrs, part_of: None })
+        self.compute(w, Call { step: s, name: parts.apply, reads, attrs: call.attrs, part_of: None })
     }
 }
 

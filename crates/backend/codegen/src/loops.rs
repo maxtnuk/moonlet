@@ -31,6 +31,11 @@ struct Distance {
 /// What a plan is in every version of the program.
 type Versions<P> = Vec<P>;
 
+/// A number of cells as an `f64` of the source.
+fn float(n: &str) -> String {
+    if n.parse::<usize>().is_ok() { format!("{n}.0") } else { format!("({n}) as f64") }
+}
+
 impl<'a> Emit<'a> {
     /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
     pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, PlanError>, each: &str) -> Result<(), Error> {
@@ -82,9 +87,16 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {
-        let op = &s.placed.instr.op;
-        let (n, eps) = (op.number("n")? as f64, op.decimal("eps")?);
-        self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {eps:?}).sqrt();"))
+        self.computed(s, applied, false, |e, plans| {
+            // the same on all devices
+            let first = &plans[0].1;
+            let (n, eps) = (e.formulas.num(&Num(first.iter().map(|p| p.count).collect()))?, first[0].eps);
+            let loops = e.write_loops(plans, |p| &p.cells.0)?;
+            let depth = e.open(1, &loops);
+            e.line(depth, &format!("{} = {} / ({} / {} + {eps:?}).sqrt();", cell("y", &loops, 2), cell("a", &loops, 0), cell("b", &loops, 1), float(&n)));
+            e.close(1, depth);
+            Ok(())
+        })
     }
 
     pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), Error> {
@@ -102,7 +114,7 @@ impl<'a> Emit<'a> {
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is the same on all devices
-            e.line(depth, &format!("let size = (squares / {} + {eps:?}).sqrt();", if n.parse::<usize>().is_ok() { format!("{n}.0") } else { format!("{n} as f64") }));
+            e.line(depth, &format!("let size = (squares / {} + {eps:?}).sqrt();", float(n)));
             e.line(depth, &format!("for {i} in 0..{n} {{"));
             e.line(depth + 1, &format!("{y} = {a} / size;"));
             e.line(depth, "}");
