@@ -105,13 +105,13 @@ program
     const STACK: &str = "aten::stack(tensors=[%3, %1], dim=-1) -> %5:float32[3,2,2]&4 @ f.py:2\naten::view(self=%5, size=[3, 4]) -> %4:float32[3,4]&4 @ f.py:2\n";
 
     #[test_case(&[CHUNK, TURN, CAT] => "matches"; "halves")]
-    #[test_case(&[CHUNK, TURN, &CAT.replace("%3, %1", "%1, %3")] => "unclear"; "the other order")]
-    #[test_case(&[CHUNK, &TURN.replace("%2", "%1"), &CAT.replace("%1", "%2")] => "unclear"; "the other sign")]
-    #[test_case(&[CHUNK, &CAT.replace("%3", "%2")] => "unclear"; "no sign")]
-    #[test_case(&[EVERY, TURN, CAT] => "unclear"; "neighbours that are put into halves")]
-    #[test_case(&[CHUNK, TURN, STACK] => "unclear"; "halves that are put next to each other")]
-    #[test_case(&[EVERY, TURN, STACK] => "unclear"; "neighbours, and the system has halves")]
-    #[test_case(&[CHUNK, "aten::add(self=%1, other=1, alpha=1) -> %5:float32[3,2]&5 @ f.py:1\naten::rsub(self=%2, other=-1, alpha=1) -> %6:float32[3,2]&6 @ f.py:1\naten::cat(tensors=[%6, %5], dim=-1) -> %4:float32[3,4]&4 @ f.py:2\n"] => "unclear"; "halves with a number added")]
+    #[test_case(&[CHUNK, TURN, &CAT.replace("%3, %1", "%1, %3")] => "different"; "the other order")]
+    #[test_case(&[CHUNK, &TURN.replace("%2", "%1"), &CAT.replace("%1", "%2")] => "different"; "the other sign")]
+    #[test_case(&[CHUNK, &CAT.replace("%3", "%2")] => "different"; "no sign")]
+    #[test_case(&[EVERY, TURN, CAT] => "different"; "neighbours that are put into halves")]
+    #[test_case(&[CHUNK, TURN, STACK] => "different"; "halves that are put next to each other")]
+    #[test_case(&[EVERY, TURN, STACK] => "different"; "neighbours, and the system has halves")]
+    #[test_case(&[CHUNK, "aten::add(self=%1, other=1, alpha=1) -> %5:float32[3,2]&5 @ f.py:1\naten::rsub(self=%2, other=-1, alpha=1) -> %6:float32[3,2]&6 @ f.py:1\naten::cat(tensors=[%6, %5], dim=-1) -> %4:float32[3,4]&4 @ f.py:2\n"] => "different"; "halves with a number added")]
     #[test_case(&["aten::silu(self=%0) -> %4:float32[3,4]&4 @ f.py:1\n"] => "different"; "something else")]
     fn halves(run: &[&str]) -> &'static str {
         said("rotate_half x[t, hd] axis=hd", &run.concat())
@@ -119,8 +119,8 @@ program
 
     /// The system has the same for neighbours.
     #[test_case(&[EVERY, TURN, STACK] => "matches"; "neighbours")]
-    #[test_case(&[CHUNK, TURN, CAT] => "unclear"; "halves")]
-    #[test_case(&[EVERY, TURN, &STACK.replace("%3, %1", "%1, %3")] => "unclear"; "the other order")]
+    #[test_case(&[CHUNK, TURN, CAT] => "different"; "halves")]
+    #[test_case(&[EVERY, TURN, &STACK.replace("%3, %1", "%1, %3")] => "different"; "the other order")]
     fn neighbours(run: &[&str]) -> &'static str {
         let lines = "unflatten x[t, hd] hd→j:2,r:2 → a : {t:3, j:2, r:2} f32  after(chip:ld1)\n  chip:e2: rotate_half a[t, j, r] axis=r → b : {t:3, j:2, r:2} f32  after(chip:e1)\n  chip:e3: flatten b[t, j, r] j,r→hd";
         let system = SYSTEM.replace("LINE", lines).replace("{t:3, hd:4} f32  after(chip:ld1)\n  return", "{t:3, hd:4} f32  after(chip:e2)\n  return");
@@ -137,7 +137,7 @@ program
         // each of them doubled in another way, so that only the factor says that they belong together
         let run = "aten::mul(self=%2, other=%2) -> %5:float32[3,2]&5 @ f.py:2\naten::mul(self=%1, other=%1) -> %6:float32[3,2]&6 @ f.py:2\naten::stack(tensors=[%5, %6], dim=-1) -> %7:float32[3,2,2]&7 @ f.py:2\naten::view(self=%7, size=[3, 4]) -> %4:float32[3,4]&7 @ f.py:2\n";
         let squares = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: mul r[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:e1)\n  return");
-        assert_eq!(answer(&squares, &[EVERY, run].concat()), "unclear");
+        assert_eq!(answer(&squares, &[EVERY, run].concat()), "different");
         assert_eq!(answer(&squares, &[CHUNK, &run[..run.find("aten::stack").unwrap()], "aten::cat(tensors=[%5, %6], dim=-1) -> %4:float32[3,4]&7 @ f.py:2\n"].concat()), "matches");
     }
 
@@ -145,7 +145,7 @@ program
     #[test_case("sub", "-1", "1" => "matches"; "taken away")]
     #[test_case("add", "-1", "1" => "different"; "added")]
     #[test_case("sub", "-2", "2" => "different"; "twice as much")]
-    #[test_case("sub", "-1", "2" => "unclear"; "with another factor for each half")]
+    #[test_case("sub", "-1", "2" => "different"; "with another factor for each half")]
     fn the_other_sign(op: &str, a: &str, b: &str) -> &'static str {
         let system = SYSTEM.replace("LINE", "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: add x[t, hd], r[t, hd]").replace("after(chip:ld1)\n  return", "after(chip:ld1, chip:e1)\n  return");
         let run = format!("aten::mul(self=%1, other={a}) -> %3:float32[3,2]&3 @ f.py:2\naten::mul(self=%2, other={b}) -> %5:float32[3,2]&5 @ f.py:2
@@ -168,8 +168,8 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
 
     /// `x + rotate_half(x) ⊙ silu(x)`, computed for each half.
     #[test_case(CHUNK => "matches"; "halves")]
-    #[test_case(EVERY => "unclear"; "neighbours")]
-    #[test_case(&CHUNK.replace("%1:", "%0:").replace("%2:", "%1:").replace("%0:", "%2:").replace("self=%2", "self=%0") => "unclear"; "the halves exchanged")]
+    #[test_case(EVERY => "different"; "neighbours")]
+    #[test_case(&CHUNK.replace("%1:", "%0:").replace("%2:", "%1:").replace("%0:", "%2:").replace("self=%2", "self=%0") => "different"; "the halves exchanged")]
     fn a_rotation_by_halves(cut: &str) -> &'static str {
         let lines = "rotate_half x[t, hd] axis=hd → r : {t:3, hd:4} f32  after(chip:ld1)\n  chip:e2: silu x[t, hd] → s : {t:3, hd:4} f32  after(chip:ld1)
   chip:e3: mul r[t, hd], s[t, hd] → p : {t:3, hd:4} f32  after(chip:e1, chip:e2)\n  chip:e4: add x[t, hd], p[t, hd]";

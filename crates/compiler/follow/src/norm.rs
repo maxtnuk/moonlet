@@ -186,8 +186,8 @@ aten::rsqrt(self=%3) -> %4:float32[6,1]&4 @ f.py:4
 
     #[test_case("aten::mul(self=%0, other=%4) -> %5:float32[6,6]&5 @ f.py:5\n" => "matches"; "all steps")]
     #[test_case("aten::mul(self=%4, other=%0) -> %5:float32[6,6]&5 @ f.py:5\n" => "matches"; "the other order")]
-    #[test_case("aten::t(self=%0) -> %6:float32[6,6]&0 @ f.py:5\naten::mul(self=%6, other=%4) -> %5:float32[6,6]&5 @ f.py:5\n" => "unclear"; "by the rows of another dimension")]
-    #[test_case("aten::div(self=%0, other=%4, rounding_mode=none) -> %5:float32[6,6]&5 @ f.py:5\n" => "unclear"; "divided by the inverse")]
+    #[test_case("aten::t(self=%0) -> %6:float32[6,6]&0 @ f.py:5\naten::mul(self=%6, other=%4) -> %5:float32[6,6]&5 @ f.py:5\n" => "different"; "by the rows of another dimension")]
+    #[test_case("aten::div(self=%0, other=%4, rounding_mode=none) -> %5:float32[6,6]&5 @ f.py:5\n" => "different"; "divided by the inverse")]
     fn the_last_step(last: &str) -> String {
         said(NORM, &format!("{INPUT}{STEPS}{last}result %5 @ f.py:6\n")).split(':').next().unwrap().into()
     }
@@ -202,7 +202,7 @@ aten::rsqrt(self=%3) -> %4:float32[6,1]&4 @ f.py:4
     #[test]
     fn squares_in_a_way_that_is_not_known() {
         let log = format!("{INPUT}aten::mm(self=%0, mat2=%0) -> %5:float32[6,6]&5 @ f.py:1\nresult %5 @ f.py:6\n");
-        assert!(said(NORM, &log).starts_with("unclear: "));
+        assert!(said(NORM, &log).starts_with("different: rank 0, f.py:6: cell ["));
         assert!(said(&NORM.replace("rmsnorm x[tok, hidden] over=hidden eps=0.1", "silu x[tok, hidden]"), &log).starts_with("different: "));
     }
 

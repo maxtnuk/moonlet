@@ -177,8 +177,8 @@ mod tests {
     /// The system has `sqrt(x ⊙ x + 0.25)`.
     #[test_case("pow(self=%0, exponent=2)", 0.25, "pow(self=%4, exponent=0.5)", 1.0 => "matches"; "powers")]
     #[test_case("square(self=%0)", 0.25, "sqrt(self=%4)", 1.0 => "matches"; "square")]
-    #[test_case("pow(self=%0, exponent=3)", 0.25, "sqrt(self=%4)", 1.0 => "unclear"; "the cube")]
-    #[test_case("pow(self=%0, exponent=2)", 0.25, "pow(self=%4, exponent=0.25)", 1.0 => "unclear"; "the fourth root")]
+    #[test_case("pow(self=%0, exponent=3)", 0.25, "sqrt(self=%4)", 1.0 => "different"; "the cube")]
+    #[test_case("pow(self=%0, exponent=2)", 0.25, "pow(self=%4, exponent=0.25)", 1.0 => "different"; "the fourth root")]
     #[test_case("pow(self=%0, exponent=2)", 0.25, "pow(self=%4, exponent=0.5)", 2.0 => "different"; "twice the root")]
     fn a_root(square: &str, plus: f64, root: &str, by: f64) -> &'static str {
         let run = [format!("{square} -> %3:T[6]&3"), format!("add(self=%3, other={plus}, alpha=1) -> %4:T[6]&4"), format!("{root} -> %5:T[6]&5"), format!("mul(self=%5, other={by}) -> %9:T[6]&9")];
@@ -213,9 +213,9 @@ mod tests {
     #[test_case("0.5" => "different"; "a larger bound")]
     fn the_bound_before(by: &str) -> &'static str {
         let sum = said("f32", &["clamp_min x[t] by=-0.5 → a : {t:6}", &format!("clamp_min a[t] by={by} → b : {{t:6}}"), "sum a[t] over=t → c : {}", "sum b[t] over=t → y : {}"], &["clamp_min(self=%0, min=-0.5) -> %3:T[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:T[]&9"]);
-        // nothing is computed for a sum, so it is not known whether two of them are equal
-        assert_eq!(sum, "unclear");
-        said("f32", &["clamp_min x[t] by=-0.5 → a : {t:6}", &format!("clamp_min a[t] by={by} → y : {{t:6}}")], &["clamp_min(self=%0, min=-0.5) -> %9:T[6]&9"])
+        let alone = said("f32", &["clamp_min x[t] by=-0.5 → a : {t:6}", &format!("clamp_min a[t] by={by} → y : {{t:6}}")], &["clamp_min(self=%0, min=-0.5) -> %9:T[6]&9"]);
+        assert_eq!(sum, alone);
+        alone
     }
 
     /// Two devices, of which each has half of the cells that are added up or gathered.
@@ -231,7 +231,7 @@ mod tests {
 
     /// The parts of a sum are not the sum: `max(p₀, 0) + max(p₁, 0)` is not `max(p₀ + p₁, 0)`.
     #[test_case(true => "matches"; "after the ranks added up their parts")]
-    #[test_case(false => "unclear"; "before")]
+    #[test_case(false => "different"; "before")]
     fn a_bound_of_a_part(after: bool) -> &'static str {
         let system = "  chip:ld1: load x ← ext → x : {t:6, k:4/chip} f32\n  chip:e1: sum x[t, k/chip] over=k → s.p : {t:6} f32 +chip  after(chip:ld1)
   nvswitch:ar1: all_reduce s.p group=chip op=sum order=[0 1] → s : {t:6} f32 ^  after(chip:e1)\n  chip:e2: clamp_min s[t] by=0 → y : {t:6} f32 ^  after(nvswitch:ar1)\n  return y\n";

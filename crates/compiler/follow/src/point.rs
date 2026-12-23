@@ -429,7 +429,7 @@ program
     #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "add(self=%4, other=%0, alpha=1) -> %9:float32[3,4]&9"] => "different"; "something added")]
     #[test_case(&["split(self=%0, split_size=2, dim=-1) -> [%3:float32[3,2]&0, %4:float32[3,2]&0]", "split(self=%2, split_size=2, dim=0) -> [%5:float32[2,4]&1, %6:float32[2,4]&1]", "mul(self=%3, other=0.5) -> %7:float32[3,2]&7", "mul(self=%4, other=0.5) -> %8:float32[3,2]&8", "mm(self=%7, mat2=%5) -> %11:float32[3,4]&11", "mm(self=%8, mat2=%6) -> %12:float32[3,4]&12", "add(self=%11, other=%12, alpha=1) -> %9:float32[3,4]&9"] => "unclear"; "two halves of the sum")]
     #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "_to_copy(self=%3, dtype=?dtype) -> %4:float64[3,4]&4", "_to_copy(self=%2, dtype=?dtype) -> %5:float64[4,4]&5", "mm(self=%4, mat2=%5) -> %6:float64[3,4]&6", "_to_copy(self=%6, dtype=?dtype) -> %9:float32[3,4]&9"] => "different"; "computed in another type")]
-    #[test_case(&["mul(self=%0, other=%0) -> %3:float32[3,4]&3", "div(self=%3, other=%0) -> %4:float32[3,4]&4", "abs(self=%2) -> %5:float32[4,4]&5", "mm(self=%4, mat2=%5) -> %9:float32[3,4]&9"] => "unclear"; "a value of the system, and then something unknown")]
+    #[test_case(&["mul(self=%0, other=%0) -> %3:float32[3,4]&3", "div(self=%3, other=%0) -> %4:float32[3,4]&4", "abs(self=%2) -> %5:float32[4,4]&5", "mm(self=%4, mat2=%5) -> %9:float32[3,4]&9"] => "different"; "a value of the system, and then something unknown")]
     fn ways(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}{ops}{SOFTMAX}result %10 @ f.py:10\nfinished\n");
@@ -535,9 +535,9 @@ program
 
     #[test_case("clamp_min x[t] by=-inf → y : {t:6} f32", &["clamp_min(self=%0, min=-inf) -> %9:float32[6]&9"] => "matches"; "the same bound")]
     #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["sub(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity subtracted")]
-    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "the other infinity")]
+    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "different"; "the other infinity")]
     #[test_case("offset x[t] by=-inf → a : {t:6} f32\noffset a[t] by=inf → y : {t:6} f32", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "one infinity of two")]
-    #[test_case("clamp_max x[t] by=inf → y : {t:6} f32", &["clamp_max(self=%0, max=-inf) -> %9:float32[6]&9"] => "unclear"; "the other bound")]
+    #[test_case("clamp_max x[t] by=inf → y : {t:6} f32", &["clamp_max(self=%0, max=-inf) -> %9:float32[6]&9"] => "different"; "the other bound")]
     fn infinite(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }

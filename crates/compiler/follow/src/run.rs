@@ -10,6 +10,7 @@ use crate::number::Compared;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::point::look_equal;
+use crate::replay::{different, Node, Open};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -52,9 +53,13 @@ struct Started {
     moves: Option<Moves>,
     sent: Option<Rc<Tensor>>,
     given: Known,
+    /// What it sends, as far as it can be computed.
+    node: Option<usize>,
     targets: Vec<Rc<Tensor>>,
     /// What the targets are afterwards, once all ranks were there.
     made: Option<Vec<Known>>,
+    /// The same, to be computed.
+    nodes: Vec<Option<usize>>,
     waited: bool,
     /// Another way than `wait` in which the program asked.
     asked: Option<String>,
@@ -64,6 +69,8 @@ struct Rank {
     log: Log,
     at: usize,
     states: HashMap<usize, State>,
+    /// How each tensor can be computed. It is not there if that is not known.
+    nodes: HashMap<usize, usize>,
     /// The tensors that share cells.
     memory: HashMap<usize, BTreeSet<usize>>,
     /// Memory that other libraries can write to, and how they got it.
@@ -83,6 +90,11 @@ pub(crate) struct Run<'a> {
     /// Who came to a collective, with the number of the call there.
     came: HashMap<(Group, usize), Vec<(usize, usize)>>,
     found: Vec<Finding>,
+    nodes: Vec<Node>,
+    /// The results of which nothing is known for sure.
+    open: Vec<Open>,
+    /// Whether the program read a number that comes from the inputs. With other inputs it would have been another one.
+    read_numbers: bool,
 }
 
 fn tensors(call: &Call, arg: &str) -> Vec<Rc<Tensor>> {
@@ -119,8 +131,8 @@ fn same_cells(p: &Piece, want: &Piece) -> bool {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![] }
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], read_numbers: false }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -137,6 +149,7 @@ impl<'a> Run<'a> {
         }
         self.end();
         self.count();
+        self.compute();
         let mut notes = self.orders();
         notes.extend(self.sums());
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
@@ -157,6 +170,24 @@ impl<'a> Run<'a> {
             Some(f) => f.ranks.push(rank),
             None => self.found.push(Finding { sure, ranks: vec![rank], place: place.into(), text }),
         }
+    }
+
+    /// Computes the results of which nothing is known for sure, and says which cells are others than in the system.
+    fn compute(&mut self) {
+        // an input that is missing can be a number in the text of the program
+        let given = self.ranks.iter().all(|r| self.program.loads.keys().all(|n| r.given.contains_key(n)));
+        if self.read_numbers || !given || self.found.iter().any(|f| f.sure) {
+            return;
+        }
+        let open = std::mem::take(&mut self.open);
+        for (k, text) in different(self.program, &self.nodes, &open) {
+            self.say(true, open[k].rank, &open[k].place, text);
+        }
+    }
+
+    fn node(&mut self, node: Node) -> usize {
+        self.nodes.push(node);
+        self.nodes.len() - 1
     }
 
     /// The next event of a rank. `false` if it has to wait for others, or is at the end.
@@ -238,8 +269,14 @@ impl<'a> Run<'a> {
                 pieces.push(piece);
             }
         }
+        // a program that does not say where its piece begins has the one that the system gives this device
+        let known = pieces.first().cloned();
         let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
         self.ranks[r].write(t, state, "");
+        if let Some(p) = known {
+            let node = self.node(Node::Known(p));
+            self.ranks[r].nodes.insert(t.id, node);
+        }
         Ok(())
     }
 
@@ -257,8 +294,16 @@ impl<'a> Run<'a> {
         }
         let rank = &self.ranks[r];
         let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
+        let operands: Vec<Rc<Tensor>> = call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
+        let reads: HashMap<usize, usize> = operands.iter().filter(|t| !rank.shared.contains_key(&t.memory)).filter_map(|t| Some((t.id, *rank.nodes.get(&t.id)?))).collect();
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
-        let results = Computer { program: self.program, call, rank: self.ranks[r].log.rank, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
+        let step = |t: &Tensor| rank.step(t);
+        let computer = Computer { program: self.program, call, rank: rank.log.rank, get: &get, step: &step };
+        // whatever is no tensor is a number, or cells that another library has now
+        let read = outs.is_empty() && !matches!(out, Arg::None) || call.op.starts_with("torch::");
+        let read = read && operands.iter().any(|t| computer.cells(t).is_none());
+        let results = computer.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
+        self.read_numbers |= read;
         if call.op.starts_with("torch::") {
             for (t, _) in call.args.iter().flat_map(|(_, a)| a.tensors()) {
                 let e = lost(false, format!("memory that is shared with other libraries since {}", call.op), &call.place);
@@ -276,10 +321,21 @@ impl<'a> Run<'a> {
                 }
             }
         }
-        let rank = &mut self.ranks[r];
-        for ((t, _), known) in outs.iter().zip(results) {
-            if written.iter().any(|w| w.id == t.id) { rank.write(t, known.into(), &call.place) } else { rank.put(t, known.into()) }
+        let (call_, reads) = (Rc::new(call.clone()), Rc::new(reads));
+        let all: Rc<Vec<Rc<Tensor>>> = Rc::new(outs.iter().map(|o| o.0.clone()).collect());
+        for (which, ((t, _), known)) in outs.iter().zip(results).enumerate() {
+            let state: State = known.into();
+            let node = match &state {
+                State::Is(all) if let Some(p) = all.iter().find(|p| p.sums.is_empty() && p.shape() == t.shape) => Node::Known(p.clone()),
+                _ => Node::Op { rank: r, call: call_.clone(), outs: all.clone(), which, reads: reads.clone() },
+            };
+            // an operand that is not known makes this one unknown too
+            let node = (matches!(node, Node::Known(_)) || operands.iter().all(|t| reads.contains_key(&t.id))).then(|| self.node(node));
+            let rank = &mut self.ranks[r];
+            if written.iter().any(|w| w.id == t.id) { rank.write(t, state, &call.place) } else { rank.put(t, state) }
+            node.and_then(|n| rank.nodes.insert(t.id, n));
         }
+        let rank = &mut self.ranks[r];
         for t in written.iter().filter(|t| outs.iter().all(|(o, _)| o.id != t.id)) {
             rank.write(t, State::Lost(lost(false, format!("{} writes to it", call.op), &call.place)), &call.place);
         }
@@ -291,9 +347,10 @@ impl<'a> Run<'a> {
         // these are between two ranks, and the others of the group do not count them
         let two = |s: &Call| matches!(s.op.as_str(), "c10d::send" | "c10d::recv_" | "c10d::recv_any_source_");
         let number = rank.started.iter().filter(|s| s.group == group && !two(&s.call)).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), targets: vec![], made: None, waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = understood(&s.call) {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
+            s.node = rank.nodes.get(&sent.id).copied().filter(|_| !rank.shared.contains_key(&sent.memory));
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
@@ -456,6 +513,10 @@ impl<'a> Run<'a> {
 
     /// `made` gets the place of the call, and the number of the target, the target and how many there are.
     fn finish(&mut self, calls: &[(usize, usize)], made: impl Fn(&str, (usize, &Tensor, usize)) -> Known) {
+        let sent: Vec<&Started> = calls.iter().map(|(r, k)| &self.ranks[*r].started[*k]).collect();
+        let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())));
+        let one = calls.len() == sent[0].group.ranks.len() && sent.iter().all(|s| kind(s) == kind(sent[0]));
+        let parts: Vec<Option<usize>> = sent.iter().map(|s| s.node.filter(|_| one)).collect();
         for (r, k) in calls {
             let s = &mut self.ranks[*r].started[*k];
             let n = s.targets.len();
@@ -471,6 +532,21 @@ impl<'a> Run<'a> {
             } else {
                 s.targets.iter().enumerate().map(|(j, t)| made(&s.call.place, (j, t, n))).collect()
             });
+            let whole: Vec<Tensor> = match (&s.sent, n) {
+                (Some(t), 0) => {
+                    let mut shape = if t.shape.is_empty() { vec![1] } else { t.shape.clone() };
+                    shape[0] *= if s.moves == Some(Moves::Gather) { parts.len() } else { 1 };
+                    vec![Tensor { shape: if s.moves == Some(Moves::Gather) { shape } else { t.shape.clone() }, ..(**t).clone() }]
+                }
+                _ => s.targets.iter().map(|t| (**t).clone()).collect(),
+            };
+            s.nodes = whole.iter().enumerate().map(|(j, t)| {
+                // a tensor for each rank has only what that one sent
+                let own = if s.moves == Some(Moves::Gather) && n > 1 { parts.get(j..=j)? } else { &parts[..] };
+                let node = Node::met(s.moves?, s.reduce.as_deref(), own, t)?;
+                self.nodes.push(node);
+                Some(self.nodes.len() - 1)
+            }).collect();
         }
     }
 
@@ -490,9 +566,14 @@ impl<'a> Run<'a> {
         };
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         let want = self.program.piece(*id, ty, r)?;
+        let node = self.ranks[r].nodes.get(&t.id).copied().filter(|_| !self.ranks[r].shared.contains_key(&t.memory));
+        let open = node.map(|node| Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone() });
         match known {
-            Err(e) if e.told => {}
-            Err(e) => self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place))),
+            Err(e) if e.told => self.open.extend(open),
+            Err(e) => {
+                self.open.extend(open);
+                self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place)));
+            }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&want)) => {}
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
             Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
@@ -522,6 +603,9 @@ impl<'a> Run<'a> {
                 // and two formulas can be the same, above all if one of them has an infinite number
                 let equal = all.iter().any(|p| p.of != *id && look_equal(self.program, p.of, *id) != Some(false));
                 let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
+                if equal && !same && !returned {
+                    self.open.extend(open);
+                }
                 self.say(!same && !returned && !equal, r, place, text);
             }
         }
@@ -715,6 +799,7 @@ impl Rank {
 
     fn put(&mut self, t: &Tensor, state: State) {
         self.memory.entry(t.memory).or_default().insert(t.id);
+        self.nodes.remove(&t.id);
         self.states.insert(t.id, state);
     }
 
@@ -722,6 +807,7 @@ impl Rank {
     fn write(&mut self, t: &Tensor, state: State, place: &str) {
         for other in self.memory.get(&t.memory).cloned().unwrap_or_default() {
             let e = lost(false, "memory that was written through another tensor", place);
+            self.nodes.remove(&other);
             self.states.insert(other, if let State::Waiting(k) = state { State::Waiting(k) } else { State::Lost(e) });
         }
         self.put(t, state);
@@ -734,10 +820,12 @@ impl Rank {
             let (targets, place) = (self.started[k].targets.clone(), self.started[k].call.place.clone());
             // something else may have been written there since
             let still: Vec<bool> = targets.iter().map(|t| matches!(self.states.get(&t.id), Some(State::Waiting(j)) if *j == k)).collect();
-            for ((t, known), still) in targets.iter().zip(made).zip(still) {
+            let nodes = self.started[k].nodes.clone();
+            for (j, ((t, known), still)) in targets.iter().zip(made).zip(still).enumerate() {
                 if still {
                     let state = known.into();
                     self.write(t, state, &place);
+                    nodes.get(j).copied().flatten().and_then(|n| self.nodes.insert(t.id, n));
                 }
             }
         }
