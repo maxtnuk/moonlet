@@ -33,7 +33,8 @@
 //! devices follow one sequence. Suppose that some devices wait for ever, and take the waiting instruction that comes
 //! first in that sequence. The other devices that take part in it have not finished it, because it finishes for all
 //! together. They do not wait at an earlier instruction, because this one is the first. So they reach it, it runs,
-//! and nobody waits there: a contradiction.
+//! and nobody waits there: a contradiction. The lines inside of a loop are in that sequence once for every round, since all devices that have a loop
+//! do all of its rounds.
 //!
 //! `after` is kept, so a later runtime may overlap work instead of following the lines one by one. It must then keep
 //! the order of communication in some other way.
@@ -50,7 +51,7 @@ pub use error::{Error, MachineError};
 pub use join::{join, join_with};
 pub use layout::Crew;
 pub use machine::Machine;
-pub use program::{DeviceProgram, PlanLine, RunPlan, Step, Values};
+pub use program::{carried, DeviceProgram, PlanLine, RunPlan, Step, Values};
 pub use split::{split, split_with};
 
 /// Runs the Rust example of the README.

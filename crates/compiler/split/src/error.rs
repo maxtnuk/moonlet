@@ -32,7 +32,7 @@ pub enum Error {
     #[error(transparent)]
     Unroll(#[from] UnrollError),
     /// Only somebody else than [`split`](crate::split) writes such a file.
-    #[error("{SYSTEM} has loops, but the device programs of a run folder have none; split the system again")]
+    #[error("{SYSTEM} has loops over layers, but the device programs of a run folder have a line for every round of them; split the system again")]
     Loops,
     #[error("not a fingerprint: '{text}'")]
     Fingerprint { text: String },

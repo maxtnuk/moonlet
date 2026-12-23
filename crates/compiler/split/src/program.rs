@@ -38,12 +38,28 @@ type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
 ///
 /// [`DeviceProgram::type_of`] looks at one line after the other, so whoever asks for every line should make this first. It borrows
 /// the program, so the lines cannot change while it is there.
-pub struct Values<'a>(HashMap<&'a ValueName, &'a Value>);
+pub struct Values<'a> {
+    own: HashMap<&'a ValueName, &'a Value>,
+    /// Those around a loop, if these are the values inside of it.
+    around: Option<&'a Values<'a>>,
+}
 
 impl<'a> Values<'a> {
     pub fn get(&self, value: &ValueName) -> Option<&'a Value> {
-        self.0.get(value).copied()
+        self.own.get(value).copied().or_else(|| self.around?.get(value))
     }
+
+    /// What the lines inside of the loop `i` see, which is one of the lines with these values. `carried` are the [`carried`] values of it.
+    pub fn inside<'b>(&'b self, i: &'b Instr, carried: &'b [Value]) -> Values<'b> {
+        let made = i.bodies.iter().flat_map(|b| &b.lines).flat_map(|p| p.instr.outs());
+        Values { own: made.chain(carried).map(|v| (&v.name, v)).collect(), around: Some(self) }
+    }
+}
+
+/// The values that a loop carries, under the names that they have inside of it. They have the types of the results (LP4).
+pub fn carried(i: &Instr) -> Vec<Value> {
+    let Kind::Loop { carry, .. } = i.op.kind() else { return vec![] };
+    carry.iter().zip(i.outs()).map(|(c, o)| Value { name: c.name.clone(), ty: o.ty.clone() }).collect()
 }
 
 /// One line of a device program: the line of the system, or the receiving side of a `send`.
@@ -63,12 +79,12 @@ impl Step {
         InstrRef { section: self.section.clone(), binary: self.placed.binary.clone(), id: self.placed.instr.id.clone() }
     }
 
-    /// The values that this device reads for the line.
+    /// The values that this device reads for the line, also those that the lines inside of it read from outside.
     pub fn reads(&self) -> Vec<&ValueName> {
         match self.placed.instr.op.kind() {
             _ if self.receives => vec![],
             Kind::Move { x, .. } => vec![x],
-            _ => self.placed.instr.op.inputs(),
+            _ => self.placed.instr.reads(),
         }
     }
 }
@@ -115,6 +131,15 @@ impl DeviceProgram {
                 let line = line.strip_prefix("  ").ok_or_else(|| form("expected a line indented by two spaces"))?;
                 match line.strip_prefix("return ") {
                     Some(v) => returns = Some(v.parse()?),
+                    None if c.inside().next().is_some() => {
+                        let text: String = std::iter::once(line).chain(c.inside()).flat_map(|l| ["  ", l, "\n"]).collect();
+                        let placed = Placed::read_lines(&text, &ops, known).map_err(|e| {
+                            c.at += e.line - 1;
+                            e.reason
+                        })?;
+                        (0..c.inside().count()).try_for_each(|_| c.next().map(drop))?;
+                        steps.push(Step { section: section.clone(), placed, receives: false });
+                    }
                     None => steps.push(step(line, section.as_ref(), &ops, known)?),
                 }
             }
@@ -133,7 +158,7 @@ impl DeviceProgram {
         for v in self.made() {
             all.entry(&v.name).or_insert(v);
         }
-        Values(all)
+        Values { own: all, around: None }
     }
 
     /// What a line of another program makes is not here, and its name can mean something else.
@@ -186,6 +211,11 @@ impl DeviceProgram {
     /// All numbers are those of the run.
     pub fn group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, Error> {
         self.group_of(i, device, &|v| self.type_of(v))
+    }
+
+    /// Like [`DeviceProgram::group`], with the values that the line sees. So `i` can be inside of a loop, see [`Values::inside`].
+    pub fn group_with(&self, i: &Instr, device: usize, values: &Values) -> Result<Option<Vec<usize>>, Error> {
+        self.group_of(i, device, &|v| values.get(v).map(|v| &v.ty))
     }
 
     fn group_of<'a>(&self, i: &Instr, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
@@ -254,7 +284,8 @@ impl Display for DeviceProgram {
             if s.section != self.section {
                 s.section.iter().try_for_each(|n| write!(f, "{n}/"))?;
             }
-            writeln!(f, "{s}")?;
+            // the lines inside of a line are indented with it
+            writeln!(f, "{}", s.to_string().replace('\n', "\n  "))?;
         }
         self.returns.iter().try_for_each(|v| writeln!(f, "  return {v}"))
     }
@@ -422,6 +453,11 @@ impl<'a> Cursor<'a> {
     fn next(&mut self) -> Result<&'a str, ParseReason> {
         self.at += 1;
         self.lines.next().ok_or_else(|| form("the text ends too early"))
+    }
+
+    /// The lines inside of the last one, without the indentation of that one.
+    fn inside(&self) -> impl Iterator<Item = &'a str> + use<'a> {
+        self.lines.clone().map_while(|l| l.strip_prefix("  ").filter(|l| l.starts_with("  ")))
     }
 
     fn after(&mut self, start: &str) -> Result<&'a str, ParseReason> {

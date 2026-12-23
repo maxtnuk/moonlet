@@ -9,7 +9,8 @@ use moonlet::verify::{verify_file, Rule};
 
 /// Splits the text of a system IR into the files of a run folder.
 ///
-/// Loops are written out first ([`moonlet::unroll`]), so `system.moonlet` has none.
+/// Loops over layers are written out first ([`SystemFile::unroll_layers`]). A loop that goes through the pieces of an axis is one instruction with
+/// lines inside of it, in `system.moonlet` and in the device programs.
 ///
 /// An error if the text cannot be read, breaks a rule of the specification, or uses something that cannot be split yet.
 pub fn split(text: &str) -> Result<Files, Error> {
@@ -20,8 +21,8 @@ pub fn split(text: &str) -> Result<Files, Error> {
 pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
     let system = SystemFile::parse_with(SYSTEM, text, known)?;
     right(&system)?;
-    if system.has_loops() {
-        return split_with(&system.unroll()?.to_string(), known);
+    if system.has_layers() {
+        return split_with(&system.unroll_layers()?.to_string(), known);
     }
     let layout = Layout::of(&system)?;
     let source = Fingerprint::of(text);
@@ -67,7 +68,7 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
 pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), Error> {
     let system = SystemFile::parse_with(SYSTEM, text, known)?;
     right(&system)?;
-    if system.has_loops() {
+    if system.has_layers() {
         return Err(Error::Loops);
     }
     let layout = Layout::of(&system)?;

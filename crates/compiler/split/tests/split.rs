@@ -67,10 +67,159 @@ fn loops_are_written_out_first() {
     let mut other = files.clone();
     other.insert("system.moonlet".to_string(), LOOP.to_string());
     let e = join(&other).unwrap_err().to_string();
-    assert!(e.contains("system.moonlet has loops"), "{e}");
+    assert!(e.contains("system.moonlet has loops over layers"), "{e}");
     // a mistake is one of the text that was given
     let e = split(&LOOP.replace("l:3", "chip:3")).unwrap_err().to_string();
     assert!(e.contains("LP1"), "{e}");
+}
+
+const JOINED: &str = include_str!("../../../moonlet/tests/corpus/pieces/joined.system.moonlet");
+const NESTED: &str = include_str!("../../../moonlet/tests/corpus/pieces/nested.system.moonlet");
+
+/// A reduction in every round, on the two chips of node 1 only, which node 0 sends its value to. An op line, and no name that is there once.
+const STAGE: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+op twice x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {t:4, h:4/chip} f64 @node:0
+  ib:sd1: send x group=node from=0 to=1 → x.to1 : {t:4, h:4/chip} f64 @node:1  after(chip:ld1)
+  chip:lp1: loop i:2 → y : {t:4} f64 ^chip @node:1  after(ib:sd1)
+    chip:s1: sumsq x.to1[t/i, h/chip] over=h → p : {t:4/i} f64 +chip @node:1
+    nvswitch:ar1: all_reduce p group=chip op=sum → q : {t:4/i} f64 ^chip @node:1  after(chip:s1)
+    yield q
+  chip:lp2: loop j:4 → z : {t:4} f64 ^chip @node:1  after(chip:lp1)
+    chip:s1: twice y[t/j] → p : {t:4/j} f64 ^chip @node:1
+    yield p
+  return z
+";
+
+/// `loop l:2` around a loop over pieces.
+const LAYERS: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {a:4} f64 ^
+  chip:lp1: loop l:2 carry h=x → y : {a:4} f64 ^  after(chip:ld1)
+    chip:lp2@l: loop i:2 → b@l : {a:4} f64 ^
+      chip:e1: silu h[a/i] → p : {a:4/i} f64 ^chip
+      yield p
+    yield b@l
+  return y
+";
+
+/// The lines of a loop over pieces stay together, in the text of the system and in the programs of the devices that do it.
+#[test_case(JOINED, 1; "pieces")]
+#[test_case(include_str!("../../../moonlet/tests/corpus/pieces/summed.system.moonlet"), 1; "a sum")]
+#[test_case(NESTED, 1; "loops inside of a loop")]
+#[test_case(STAGE, 2; "on some of the devices")]
+fn a_loop_over_pieces_stays(text: &str, programs: usize) {
+    let files = split(text).unwrap();
+    assert_eq!(files.len(), programs + 2);
+    assert_eq!(files["system.moonlet"], text);
+    assert_eq!(join(&files).unwrap(), text);
+    let block: String = text.lines().skip_while(|l| !l.contains(": loop ")).take_while(|l| !l.starts_with("  return") && !l.starts_with("  noc")).flat_map(|l| [l, "\n"]).collect();
+    let last = format!("p{}.prog", programs - 1);
+    assert!(files[&last].contains(&block), "{block}\nis not in\n{}", files[&last]);
+    // also after it has been read and written again
+    assert_eq!(moonlet_split::DeviceProgram::parse(&last, &files[&last]).unwrap().to_string(), files[&last]);
+}
+
+#[test]
+fn the_layers_around_a_loop_over_pieces_are_written_out() {
+    let files = split(LAYERS).unwrap();
+    let program = &files["p0.prog"];
+    assert!(program.contains("  chip:lp2@1: loop i:2 → y : {a:4} f64 ^  after(chip:lp2@0)\n    chip:e1: silu b@0[a/i] → p : {a:4/i} f64 ^chip\n    yield p\n  return y\n"), "{program}");
+    assert_eq!(join(&files).unwrap(), files["system.moonlet"]);
+    let mut other = files.clone();
+    other.insert("system.moonlet".to_string(), LAYERS.to_string());
+    rejected(&other, "system.moonlet has loops over layers");
+}
+
+/// The devices of a group inside of a loop: those of the two reductions differ, although the lines have one name.
+#[test]
+fn groups_inside_of_a_loop() {
+    let p = moonlet_split::DeviceProgram::parse("p1.prog", &split(STAGE).unwrap()["p1.prog"]).unwrap();
+    let (values, of) = (p.values(), &p.steps[1].placed.instr);
+    let carried = moonlet_split::carried(of);
+    let inside = values.inside(of, &carried);
+    let lines = &of.bodies[0].lines;
+    assert_eq!(p.group_with(&lines[0].instr, 3, &inside).unwrap(), None);
+    assert_eq!(p.group_with(&lines[1].instr, 3, &inside).unwrap(), Some(vec![2, 3]));
+    // what is around the loop is seen inside of it, and not the other way round
+    let known = |v: &str| (values.get(&v.parse().unwrap()).is_some(), inside.get(&v.parse().unwrap()).is_some());
+    assert_eq!([known("x.to1"), known("p"), known("nothing")], [(true, true), (false, true), (false, false)]);
+    assert_eq!(p.steps[1].reads(), [&"x.to1".parse().unwrap()]);
+}
+
+/// Two loops use the name ar1 for reductions over other devices, and chip 1 of each node does only one of the loops.
+#[test]
+fn lines_with_the_same_name_in_two_loops() {
+    let text = "\
+topology
+  level chip device
+  level node = chip × 2  ib bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {t:4, h:4/(node·chip)} f64
+  chip:lp1: loop i:2 → y : {t:4} f64 +node ^chip  after(chip:ld1)
+    chip:s1: sumsq x[t/i, h/(node·chip)] over=h → p : {t:4/i} f64 +node +chip
+    ib:ar1: all_reduce p group=chip op=sum → q : {t:4/i} f64 +node ^chip  after(chip:s1)
+    yield q
+  chip:lp2: loop i:2 → z : {t:4} f64 ^node @chip:0  after(chip:lp1)
+    chip:e1: add y[t/i], y[t/i] → p : {t:4/i} f64 +node @chip:0
+    ib:ar1: all_reduce p group=node op=sum → r : {t:4/i} f64 ^node @chip:0  after(chip:e1)
+    yield r
+  return z
+";
+    let files = split(text).unwrap();
+    assert_eq!(join(&files).unwrap(), files["system.moonlet"]);
+}
+
+/// The value that a loop carries has a type inside of it.
+#[test]
+fn what_a_loop_carries_has_the_type_of_its_result() {
+    let p = moonlet_split::DeviceProgram::parse("p0.prog", &split(NESTED).unwrap()["p0.prog"]).unwrap();
+    let outer = &p.steps.iter().find(|s| !s.placed.instr.bodies.is_empty()).unwrap().placed.instr;
+    let inner = &outer.bodies[0].lines.iter().find(|p| p.instr.id.to_string() == "lp3").unwrap().instr;
+    let shown: Vec<_> = moonlet_split::carried(inner).iter().map(|v| v.to_string()).collect();
+    assert_eq!(shown, ["a : {tok:256/(core·i), o:512} f32"]);
+    assert_eq!(moonlet_split::carried(outer), []);
+    let (values, carried) = (p.values(), moonlet_split::carried(inner));
+    assert_eq!(values.inside(inner, &carried).get(&"a".parse().unwrap()), Some(&carried[0]));
+}
+
+/// Somebody has changed the lines inside of a loop. The number is the line that the error is on, if the text cannot be read.
+#[test_case("    chip:s1: sumsq x.to1[t/i, h/chip] over=h", "    chip:s1: sumsq x.to1[t/i, h/chip] over=t", 0, "chip:lp1 differs from the line in system.moonlet"; "another instruction")]
+#[test_case("    chip:s1: sumsq", "    chip:s1: sumqs", 9, "sumqs"; "an unknown instruction")]
+#[test_case("    yield q\n", "", 11, "inside of chip:lp1, indented by 4 spaces"; "nothing is yielded")]
+#[test_case("    yield q\n", "    yield q\n    chip:e9: twice q[t/i] → r : {t:4/i} f64 ^chip @node:1\n", 12, "is not inside of chip:lp1"; "a line after the last one")]
+#[test_case("    yield p\n", "    yield p\n      yield p\n", 15, "is not inside of chip:lp2"; "a line too far in")]
+fn a_changed_loop_is_noticed(old: &str, new: &str, line: usize, why: &str) {
+    let mut files = split(STAGE).unwrap();
+    edit(&mut files, "p1.prog", old, new);
+    let e = join(&files).unwrap_err().to_string();
+    assert!(e.contains(why) && (line == 0 || e.contains(&format!("p1.prog:{line}"))), "{e}");
+}
+
+/// Sizes that are known at the start are those inside of a loop too.
+#[test]
+fn sizes_inside_of_a_loop() {
+    let text = JOINED.replace("o:512", "o:..512");
+    let p = moonlet_split::DeviceProgram::parse("p0.prog", &split(&text).unwrap()["p0.prog"]).unwrap();
+    let ty = p.steps.iter().flat_map(|s| s.placed.instr.outs()).find(|o| o.name.to_string() == "W").unwrap().ty.clone();
+    let given = [moonlet::sizes::Given { name: "W".to_string(), ty: &ty, shape: vec![512, 7] }];
+    assert_eq!(p.instrs().map(|i| i.op.mnemonic()).collect::<Vec<_>>(), ["load", "load", "loop", "matmul", "all_reduce"]);
+    let sizes = moonlet::Sizes::find(&given, &p.instrs().collect::<Vec<_>>()).unwrap();
+    let made = p.with_sizes(&sizes).unwrap().to_string();
+    assert!(made.contains("    core:m1: matmul") && made.contains("product.i : {tok:256/i, o:7} f32") && !made.contains(".."), "{made}");
 }
 
 fn names(files: &Files) -> Vec<&str> {

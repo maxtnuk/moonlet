@@ -315,6 +315,15 @@ impl Placed {
         let p = read(line, placed(known, ops)).map_err(|e| e.reason)?;
         Ok(Placed { instr: alone(p.instr)?, ..p })
     }
+
+    /// Reads an instruction of a program with the lines inside of it, if there are any. All lines have the indentation that they have in a file,
+    /// two spaces for the first one, and end with a newline. The line in an error is counted from 1.
+    pub fn read_lines(text: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseError> {
+        let mut r = Reader::new("", text, known)?;
+        let Some(first) = r.indented() else { return Err(r.fail(1, "expected an instruction indented by two spaces")) };
+        let p = r.instruction(first, ops, 1)?;
+        if r.at < r.lines.len() { Err(r.fail(1, format!("this line is not inside of {}:{}", p.binary, p.instr.id))) } else { Ok(p) }
+    }
 }
 
 impl std::str::FromStr for Placed {

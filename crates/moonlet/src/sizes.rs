@@ -128,7 +128,7 @@ impl Sizes {
         Ok(Type { axes: ty.axes.iter().map(axis).collect::<Result<_, _>>()?, ..ty.clone() })
     }
 
-    /// The line with these sizes.
+    /// The line with these sizes, and the lines inside of it.
     pub fn instr(&self, i: &Instr) -> Result<Instr, SizesError> {
         let value = |v: &Value| Ok(Value { name: v.name.clone(), ty: self.ty(&v.ty)? });
         let mut made = Instr { out: value(&i.out)?, more: i.more.iter().map(value).collect::<Result<_, _>>()?, ..i.clone() };
@@ -141,6 +141,9 @@ impl Sizes {
             if let (Attr::ResizeUpTo { .. }, Some(Size::Padded { actual, to, .. })) = (&*a, padded) {
                 *a = Attr::Resize { from: actual, to };
             }
+        }
+        for p in made.bodies.iter_mut().flat_map(|b| &mut b.lines) {
+            p.instr = self.instr(&p.instr)?;
         }
         Ok(made)
     }
