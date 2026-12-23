@@ -8,7 +8,7 @@ use crate::placement::plan::Plan;
 use crate::table::{AxisId, DigitId, LevelId, Table};
 use moonlet::error::TopologyError;
 use moonlet::topology::route::Net;
-use moonlet::topology::{Graph, Link};
+use moonlet::topology::{Bandwidth, Graph, Link};
 use moonlet::{Name, Topology};
 use std::collections::BTreeSet;
 
@@ -31,7 +31,7 @@ pub(crate) struct Joint {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stage {
     pub(crate) link: Name,
-    pub(crate) bw: u64,
+    pub(crate) bw: Bandwidth,
     /// Numbers of devices within the level.
     pub(crate) groups: Vec<Vec<usize>>,
 }
@@ -130,7 +130,7 @@ impl Joint {
 /// Which devices are joined, if only links from some bandwidth on are used.
 struct Speeds {
     /// Fastest first. For every device a number that is the same for those that are joined.
-    by: Vec<(u64, Vec<usize>)>,
+    by: Vec<(Bandwidth, Vec<usize>)>,
     /// With all links, also those without a bandwidth.
     all: Vec<usize>,
     net: Net,
@@ -141,8 +141,8 @@ impl Speeds {
         let net = Net::new(graph);
         let at: std::collections::HashMap<_, _> = graph.elements.iter().enumerate().map(|(i, (e, _))| (e, i)).collect();
         let mut above: Vec<usize> = (0..graph.elements.len()).collect();
-        let bws: BTreeSet<u64> = graph.edges.iter().filter_map(|e| e.link.bw).collect();
-        let mut add = |bw: Option<u64>| -> Vec<usize> {
+        let bws: BTreeSet<Bandwidth> = graph.edges.iter().filter_map(|e| e.link.bw).collect();
+        let mut add = |bw: Option<Bandwidth>| -> Vec<usize> {
             for e in graph.edges.iter().filter(|e| e.link.bw == bw) {
                 let (a, b) = (root(&mut above, at[&e.a]), root(&mut above, at[&e.b]));
                 above[a.max(b)] = a.min(b);
@@ -249,6 +249,11 @@ mod tests {
         let four = "level chip device\nlevel node = chip × 4  pcie bw=64\n";
         assert_eq!(links(four), ["pcie bw=64"]);
         assert_eq!(links(&format!("{four}{PAIRS}")), ["pcie bw=64; a sum over all of it in 2 stages: nvlink bw=900 {0 1}{2 3}, then pcie bw=64 {0 2}{1 3}"]);
+        // the order is that of the numbers, also below 1
+        assert_eq!(
+            links(&format!("{}{}", four.replace("=64", "=0.125"), PAIRS.replace("=900", "=0.5"))),
+            ["pcie bw=0.125; a sum over all of it in 2 stages: nvlink bw=0.5 {0 1}{2 3}, then pcie bw=0.125 {0 2}{1 3}"]
+        );
         // the bandwidth of pcie is not known, so nothing says that it is slower
         assert_eq!(links(&format!("{}{PAIRS}", four.replace(" bw=64", ""))), ["pcie"]);
         // a faster link for all of them is still one step

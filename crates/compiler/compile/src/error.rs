@@ -4,6 +4,7 @@
 use crate::pass::Kind;
 use crate::Mistake;
 use moonlet::error::{DefinitionError, OpError, ParseError, TopologyError};
+use moonlet::topology::Bandwidth;
 use moonlet::verify::SystemFinding;
 use moonlet::Name;
 use thiserror::Error;
@@ -72,9 +73,9 @@ pub(crate) enum LinkError {
     #[error("the fastest links do not join them in the same way everywhere, but the IR has the same stages for all groups")]
     Differ,
     #[error("links with bw={bw} join parts of different sizes ({}), and it is not defined how such parts add up their sums", .sizes.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", "))]
-    Sizes { bw: u64, sizes: Vec<usize> },
+    Sizes { bw: Bandwidth, sizes: Vec<usize> },
     #[error("several kinds of links have bw={bw} between them, but a stage has one kind")]
-    Kinds { bw: u64 },
+    Kinds { bw: Bandwidth },
     #[error("not supported yet: communication over the {devices} devices of {level}: {why}")]
     Unusable { level: Name, devices: usize, why: String },
 }

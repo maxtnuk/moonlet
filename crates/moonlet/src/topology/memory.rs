@@ -1,6 +1,6 @@
 //! The memory of a device: the lines `memory` and `compute`, and what must be true of them together (SPEC 1.2).
 
-use super::{Graph, Topology};
+use super::{Bandwidth, Graph, Topology};
 use crate::error::TopologyError;
 use crate::memory::{FilledBy, MemoryKindRef};
 use crate::types::Name;
@@ -21,11 +21,11 @@ pub struct MemoryLine {
     pub from: Option<From>,
 }
 
-/// `from dram bw=32`: the memory that this one exchanges values with, and the bandwidth in GB/s.
+/// `from dram bw=32`: the memory that this one exchanges values with, and the bandwidth between them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct From {
     pub memory: Name,
-    pub bw: Option<u64>,
+    pub bw: Option<Bandwidth>,
 }
 
 /// `compute matmul, mul, add in scratch`: these instructions read and write only values in these memories.
@@ -180,6 +180,7 @@ mod tests {
     #[test_case("memory m of core  dram size=1KiB align=2 align=4\n", "found align"; "a key twice")]
     #[test_case("memory m of core  dram size=1KiB align=0\n", "must be 1 or more"; "a key of 0")]
     #[test_case("memory m of core  dram size=1KiB\nmemory l of core  cache size=1KiB align=4  from m\n", "each once: none; found align"; "a kind without keys")]
+    #[test_case(&format!("{DRAM}memory m of core  scratchpad size=1KiB  from dram bw=0\n"), "above 0"; "a bandwidth of 0")]
     #[test_case("memory m of rack  dram size=1KiB\n", "no level rack"; "a level that is not there")]
     #[test_case("memory chip of core  dram size=1KiB\n", "the name of a level"; "the name of a level")]
     #[test_case("memory core of chip  dram size=1KiB\n", "the name of a level"; "the name of the device")]

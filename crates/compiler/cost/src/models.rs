@@ -171,7 +171,7 @@ fn ring_bytes(f: &CommFacts) -> Option<f64> {
 /// Time of the link that finishes last if each link carries `bytes`. `Err` if the bandwidth of a link is unknown.
 pub fn slowest(links: &[LinkUse], bytes: f64) -> Result<Seconds, ModelError> {
     links.iter().try_fold(0.0, |t: f64, l| {
-        let bw = l.bw.filter(|b| *b > 0).ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;
-        Ok(t.max(bytes * l.sharing as f64 / (bw as f64 * 1e9)))
+        let bw = l.bw.ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;
+        Ok(t.max(bytes * l.sharing as f64 / bw.bytes_per_s()))
     })
 }

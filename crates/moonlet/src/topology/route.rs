@@ -3,7 +3,7 @@
 //! The path whose slowest link is fastest; among those the shortest; among those the first by element names.
 //! Links without a bandwidth cannot be compared. They are used only if the others do not connect the two elements; the path is then the shortest over all links.
 
-use super::Graph;
+use super::{Bandwidth, Graph};
 use crate::error::TopologyError;
 use std::collections::{BTreeSet, HashMap};
 
@@ -13,9 +13,9 @@ pub struct Net {
     /// Per element: (neighbour, link number).
     near: Vec<Vec<(usize, usize)>>,
     /// Per link: (kind, bandwidth).
-    pub edges: Vec<(String, Option<u64>)>,
+    pub edges: Vec<(String, Option<Bandwidth>)>,
     /// The bandwidths that occur, fastest first.
-    speeds: Vec<u64>,
+    speeds: Vec<Bandwidth>,
 }
 
 /// One direction of a link: (link number, element it leaves).
@@ -31,7 +31,7 @@ impl Net {
             near[a].push((b, k));
             near[b].push((a, k));
         }
-        let speeds: BTreeSet<u64> = g.edges.iter().filter_map(|e| e.link.bw).collect();
+        let speeds: BTreeSet<Bandwidth> = g.edges.iter().filter_map(|e| e.link.bw).collect();
         Net {
             names: g.elements.iter().map(|(e, _)| e.to_string()).collect(),
             near,
@@ -47,7 +47,7 @@ impl Net {
             .ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
     }
 
-    fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<u64>) -> bool) -> Option<Vec<Hop>> {
+    fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<Bandwidth>) -> bool) -> Option<Vec<Hop>> {
         let next = |x: usize| self.near[x].iter().copied().filter(|&(_, k)| usable(self.edges[k].1));
         let mut left = vec![usize::MAX; self.names.len()];
         left[to] = 0;
@@ -73,5 +73,23 @@ impl Net {
             x = y;
         }
         Some(path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Topology;
+    use test_case::test_case;
+
+    /// The kinds of the links from chip 0 to chip 1: straight, or over a box with two links.
+    #[test_case("0.125", "0.05" => "a"; "both below 1, and the straight one is faster")]
+    #[test_case("0.05", "0.125" => "b b"; "both below 1, and the way round is faster")]
+    #[test_case("1.25", "1.3" => "b b"; "the same before the point")]
+    #[test_case("9.5", "10" => "b b"; "as numbers and not as text")]
+    #[test_case("1.0", "1" => "a"; "equally fast, so the shorter one")]
+    fn widest(straight: &str, round: &str) -> String {
+        let lines = format!("edge chip[0] — chip[1]  a bw={straight}  replace node\nelement box[0] box\nedge chip[c] — box[0]  b bw={round}\n");
+        let net = super::Net::new(&Topology::parse("t", &format!("level chip device\nlevel node = chip × 2  sw bw=1\n{lines}")).unwrap().graph().unwrap());
+        net.path(0, 1).unwrap().iter().map(|(k, _)| net.edges[*k].0.as_str()).collect::<Vec<_>>().join(" ")
     }
 }

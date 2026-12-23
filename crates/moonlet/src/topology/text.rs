@@ -1,6 +1,6 @@
 //! Reading and canonical output of topology text.
 
-use super::{ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
+use super::{Bandwidth, ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
 use crate::types::{BinaryName, Name};
 use crate::error::{MemoryKindError, ParseError, ParseReason, TopologyError};
 use crate::ops::{self, Instructions};
@@ -11,6 +11,7 @@ use winnow::combinator::{alt, cut_err, delimited, fail, opt, preceded, repeat, t
 use winnow::error::ErrMode;
 use winnow::prelude::*;
 use winnow::seq;
+use winnow::token::take_while;
 
 enum Line {
     Device(Name),
@@ -170,7 +171,7 @@ fn memory(known: &Instructions, i: &mut &str) -> Res<Line> {
         keys.push((key, positive("the value of a key must be 1 or more", i)?));
     }
     keys.sort_by_key(|(k, _)| kind.keys().iter().position(|x| *x == k.as_str()));
-    let from = after(" from ", seq!(From { memory: name("name of a memory"), bw: after(" bw=", num) })).parse_next(i)?;
+    let from = after(" from ", seq!(From { memory: name("name of a memory"), bw: after(" bw=", bandwidth) })).parse_next(i)?;
     Ok(Line::Memory(MemoryLine { name: new, of, kind, kib, keys, from }))
 }
 
@@ -205,7 +206,14 @@ fn positive<T: std::str::FromStr + Default + PartialEq>(why: &str, i: &mut &str)
 }
 
 fn link(i: &mut &str) -> Res<Link> {
-    seq!(Link { kind: name("link kind"), bw: after(" bw=", num) }).parse_next(i)
+    seq!(Link { kind: name("link kind"), bw: after(" bw=", bandwidth) }).parse_next(i)
+}
+
+/// All up to the next space, so that an error shows the whole word.
+fn bandwidth(i: &mut &str) -> Res<Bandwidth> {
+    let at = *i;
+    let s: &str = take_while(0.., |c: char| !c.is_whitespace()).parse_next(i)?;
+    s.parse().or_else(|e| refuse(at, Rule::F1, ParseReason::Bandwidth(e)))
 }
 
 /// The indices of `[…]`. The space after a comma is optional.

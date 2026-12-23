@@ -33,7 +33,7 @@ fn compute(text: &str, at: &str) -> ComputeFacts {
 }
 
 fn link(kind: &str, bw: impl Into<Option<u64>>, sharing: usize, count: usize) -> LinkUse {
-    LinkUse { kind: kind.to_string(), bw: bw.into(), sharing, count }
+    LinkUse { kind: kind.to_string(), bw: bw.into().map(|b| b.to_string().parse().unwrap()), sharing, count }
 }
 
 /// Builds a text from the lines of the `topology` and `program` sections.
@@ -184,6 +184,17 @@ fn owner_and_send() {
     assert_eq!(f.links, [link("ib", 50, 8, 2), link("nvswitch", 900, 1, 16)]);
     let e = Ring.comm(&f).unwrap_err();
     assert_eq!(e.downcast_ref(), Some(&ModelError::NoFormula { instruction: "send" }), "{e}");
+}
+
+#[test]
+fn a_bandwidth_need_not_be_whole() {
+    let t = NODE_CHIP.replace("nvswitch bw=900", "nvswitch bw=0.125");
+    let (f, whole) = (comm(&t, "nvswitch:ag1"), comm(NODE_CHIP, "nvswitch:ag1"));
+    assert_eq!(f.links[0].bw.unwrap().bytes_per_s(), 125e6);
+    // 7200 times as slow
+    near(Ring.comm(&f), Ring.comm(&whole).unwrap() * 7200.0);
+    let out = json::facts(&[("a".to_string(), try_facts(&t).unwrap())]);
+    assert!(out.contains(r#"{"kind": "nvswitch", "bw": 0.125, "sharing": 1, "count": 8}"#), "{out}");
 }
 
 /// A link written without a bandwidth gives `None`, and models cannot determine a time.

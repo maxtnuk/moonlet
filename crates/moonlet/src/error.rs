@@ -48,6 +48,8 @@ pub enum ParseReason {
     #[error(transparent)]
     Decimal(#[from] DecimalError),
     #[error(transparent)]
+    Bandwidth(#[from] BandwidthError),
+    #[error(transparent)]
     DType(#[from] DTypeError),
     #[error(transparent)]
     MemoryKind(#[from] MemoryKindError),
@@ -67,6 +69,20 @@ pub enum DecimalError {
     #[error("number too small: {text} would be read as 0")]
     TooSmall { text: String },
     #[error("number too large: {text}")]
+    TooLarge { text: String },
+}
+
+/// Why text is not a [`crate::topology::Bandwidth`]. `text` is shortened if it is long.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum BandwidthError {
+    #[error("expected a bandwidth in GB/s, written with digits and at most one point, such as 900 or 0.125, found '{text}'")]
+    Not { text: String },
+    #[error("a bandwidth must be above 0; if it is not known, leave out bw=")]
+    Zero,
+    #[error("a bandwidth has at most 9 digits after the point, which is one byte per second, found {text}")]
+    TooFine { text: String },
+    #[error("bandwidth too large: {text}")]
     TooLarge { text: String },
 }
 

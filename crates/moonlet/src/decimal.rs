@@ -50,17 +50,25 @@ impl fmt::Display for Decimal {
 impl FromStr for Decimal {
     type Err = DecimalError;
     fn from_str(s: &str) -> Result<Decimal, DecimalError> {
-        let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
         let (number, exponent) = s.split_once(['e', 'E']).map_or((s, None), |(n, e)| (n, Some(e)));
         let (whole, part) = number.split_once('.').map_or((number, None), |(w, p)| (w, Some(p)));
         let good = digits(whole) && part.is_none_or(digits) && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
-        let shown = || if s.chars().count() > 40 { s.chars().take(40).chain(['…']).collect() } else { s.to_string() };
-        let n = s.parse::<f64>().ok().filter(|_| good).ok_or_else(|| DecimalError::Not { text: shown() })?;
+        let n = s.parse::<f64>().ok().filter(|_| good).ok_or_else(|| DecimalError::Not { text: shown(s) })?;
         if n == 0.0 && number.bytes().any(|b| matches!(b, b'1'..=b'9')) {
-            return Err(DecimalError::TooSmall { text: shown() });
+            return Err(DecimalError::TooSmall { text: shown(s) });
         }
-        Decimal::new(n).ok_or_else(|| DecimalError::TooLarge { text: shown() })
+        Decimal::new(n).ok_or_else(|| DecimalError::TooLarge { text: shown(s) })
     }
+}
+
+/// One or more of `0` to `9`.
+pub(crate) fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The text for an error, shortened if it is long.
+pub(crate) fn shown(s: &str) -> String {
+    if s.chars().count() > 40 { s.chars().take(40).chain(['…']).collect() } else { s.to_string() }
 }
 
 #[cfg(test)]
