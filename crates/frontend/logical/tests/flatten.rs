@@ -246,3 +246,22 @@ fn built_by_hand() {
     assert_eq!(problems[0].show("model.py", ""), "model.py: p has no weight v. It has w\n");
     assert!(["", "2x", "a b", "over", "x-y", "a.b"].iter().all(|s| Ident::new(s).is_none()));
 }
+
+/// The conditions of `rename`, and `repeat`, can name an axis that no value has. The flat text says its size, so it can be read again.
+#[test_case("dim tok:8, tik:16\nf(x : {tok}):\n  return rename(x, tok -> t where t <= tik)\n", "dim tik:16\n"; "an upper limit")]
+#[test_case("dim tok:8, req:3, h : H\nf(x : {tok, h}):\n  return rename(x, tok -> t where same req(tok, t))\n", "dim h : H\ndim req:3\n"; "the same entry of an axis")]
+#[test_case("dim tok:8, req:3, tik:16\nf(x : {tok}):\n  return rename(x, tok -> t where same req(tok, t) and t <= tik)\n", "dim req:3\ndim tik:16\n"; "both")]
+#[test_case("dim tok:8, tik:16\nf(x : {tok}):\n  a = rename(x, tok -> t where t <= tik)\n  b = rename(a, t -> u where u <= tik)\n  return b\n", "dim tik:16\n"; "twice")]
+#[test_case("dim tok:8, a:2, b:4\nf(x : {tok}):\n  y = rename(x, tok -> t where t <= a)\n  z = unflatten(x, tok -> a, b)\n  return y, z\n", "dim a:2\n"; "a value has it only later")]
+#[test_case("dim tok:8, tik:16\nf(x : {tok}, y : {tik}):\n  return rename(x, tok -> t where t <= tik), y\n", ""; "an input has it")]
+#[test_case("dim tok:8\nf(x : {tok}):\n  return rename(x, tok -> t where t <= tok)\n", ""; "the axis itself")]
+#[test_case("f(x : {tok:8, h}):\n  return rename(x, tok -> t where same req(tok, t))\n", ""; "no size is known")]
+#[test_case("f(x : {tok:8, h}):\n  return rename(x, tok -> t where t <= tik)\ng(z : {tik:16}):\n  return z\n", ""; "an input of a later function has it")]
+#[test_case("dim tok:8, layer:4\nf(x : {tok}):\n  return repeat one over layer (x)\none(x):\n  return silu(x)\n", "dim layer:4\n"; "layers without weights")]
+fn an_axis_that_no_value_has(text: &str, dims: &str) {
+    let first = flat(text, false);
+    let printed = first.to_string();
+    let written: String = printed.lines().filter(|l| l.starts_with("dim ")).map(|l| format!("{l}\n")).collect();
+    assert_eq!(written, dims, "{printed}");
+    assert_eq!(flat(&printed, false).to_string(), printed);
+}
