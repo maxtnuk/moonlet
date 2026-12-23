@@ -11,7 +11,7 @@ use test_case::test_case;
     change("chip:m1", "y.s :", "y :"),
     delete("nvswitch:ag1"),
     delete("chip:tr1"),
-]; "the returned value is not gathered")]
+]; "the returned value is not gathered, and padded")]
 #[test_case("ffn-chip-3", "RT2", &[change("nvswitch:ag1", "→ y.g", "→ y"), delete("chip:tr1")]; "the returned value is still padded")]
 #[test_case("hidden-chip", "RT1", &[
     add("chip:m2: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → z.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)"),
