@@ -1,7 +1,7 @@
 //! The pass `lower`: writes the instructions.
 //!
 //! Every function is translated by itself and once, into a [`template::Template`]. The layers of a repeated function are
-//! copies of its template with their own names, which a [`Linker`] makes. Templates and copies are independent jobs; what
+//! copies of its template with their own names, or one loop, which a [`Linker`] makes. Templates and copies are independent jobs; what
 //! they give is put together in the order of the text, so the result does not depend on the number of threads.
 
 mod linker;
@@ -50,12 +50,12 @@ impl Pass for Lower {
         if !problems.is_empty() {
             return Err(problems);
         }
-        let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
+        let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions, cx.loops);
         let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
         let returns = l.outer(l.templates[TOP].returned).0;
         let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
         system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
-        Ok((system, vec![]))
+        Ok((system, l.warnings()))
     }
 }
 

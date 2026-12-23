@@ -7,6 +7,8 @@ use moonlet::verify::{verify_system, Levels};
 use moonlet::ops::{Kind, Muls, Party};
 use moonlet::*;
 
+/// Loops are written out first ([`moonlet::unroll`]), so there are facts for every round.
+///
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`]).
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
@@ -14,6 +16,7 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
     if let Some(f) = verify_system(s)?.violations.first() {
         return Err(Error::Violation(f.clone().into()));
     }
+    let s = &s.clone().unroll()?;
     let graph = s.topology.graph()?;
     let device = s.topology.device.as_str();
     let c = Ctx {

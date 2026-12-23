@@ -2,7 +2,7 @@
 //! [`source`](std::error::Error::source), so a chain of errors never says anything twice.
 
 use crate::{Fingerprint, PLAN, PROGRAM, SYSTEM};
-use moonlet::error::{GroupError, ParseError, TopologyError};
+use moonlet::error::{GroupError, ParseError, TopologyError, UnrollError};
 use moonlet::verify::SystemFinding;
 use moonlet::{Digit, InstrRef, Name, Split, ValueName};
 use thiserror::Error;
@@ -29,6 +29,11 @@ pub enum Error {
     Topology(#[from] TopologyError),
     #[error(transparent)]
     Group(#[from] GroupError),
+    #[error(transparent)]
+    Unroll(#[from] UnrollError),
+    /// Only somebody else than [`split`](crate::split) writes such a file.
+    #[error("{SYSTEM} has loops, but the device programs of a run folder have none; split the system again")]
+    Loops,
     #[error("not a fingerprint: '{text}'")]
     Fingerprint { text: String },
     #[error("{file} is missing")]

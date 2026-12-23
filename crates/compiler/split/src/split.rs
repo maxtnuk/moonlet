@@ -8,6 +8,8 @@ use moonlet::*;
 
 /// Splits the text of a system IR into the files of a run folder.
 ///
+/// Loops are written out first ([`moonlet::unroll`]), so `system.moonlet` has none.
+///
 /// An error if the text cannot be read, breaks a rule of the specification, or uses something that cannot be split yet.
 pub fn split(text: &str) -> Result<Files, Error> {
     split_with(text, &ops::known())
@@ -15,6 +17,11 @@ pub fn split(text: &str) -> Result<Files, Error> {
 
 /// Like [`split`], with another table of instructions than the default one.
 pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
+    let given = SystemFile::parse_with(SYSTEM, text, known)?;
+    if given.has_loops() {
+        right(&given)?;
+        return split_with(&given.unroll()?.to_string(), known);
+    }
     let (system, layout) = load(text, known)?;
     let source = Fingerprint::of(text);
     let order = system.order();
@@ -58,19 +65,24 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
 /// Reads and verifies a system. An error if it cannot be split.
 pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), Error> {
     let system = SystemFile::parse_with(SYSTEM, text, known)?;
-    let report = verify_file(&system)?;
+    right(&system)?;
+    if system.has_loops() {
+        return Err(Error::Loops);
+    }
+    let layout = Layout::of(&system)?;
+    Ok((system, layout))
+}
+
+/// An error if a system breaks a rule, or if it is not defined what it means.
+fn right(system: &SystemFile) -> Result<(), Error> {
+    let report = verify_file(system)?;
     if let Some(v) = report.violations.first() {
         return Err(Error::Violations { count: report.violations.len(), first: v.clone().into() });
     }
     if let Some(n) = report.notes.iter().find(|n| n.rule == Rule::Outside) {
         return Err(Error::Undefined { note: n.clone().into() });
     }
-    let loops = system.sections.iter().flat_map(|s| &s.program.instrs).find(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }));
-    if let Some(p) = loops {
-        return Err(Error::Unsupported { what: "a system with loops cannot be split yet".to_string(), line: p.instr.op.to_string() });
-    }
-    let layout = Layout::of(&system)?;
-    Ok((system, layout))
+    Ok(())
 }
 
 /// Whether an instruction of another program is a `move` that gets its value from the program `own`. A program that values are

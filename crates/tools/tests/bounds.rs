@@ -159,6 +159,63 @@ fn every_size(name: &str, topology: &str, lines: &str) {
     }
 }
 
+/// Layers over an axis with a bound. In a layer `t` is a second name for it.
+const LAYERS: &str = "dim tok: ..8, h:4
+
+g(x : {tok, h}, w : {h, k:4}, v : {k, h}):
+  a = silu(x *[h] w) *[k] v
+  p = softmax(a *[h] rename(x, tok -> t), over=t)
+  return x + p *[t] rename(a, tok -> t)
+
+f(x : {tok, h}, w : {layer:3, h, k:4}, v : {layer, k, h}, o : {h, n:2}):
+  y = repeat g over layer (x ; w, v)
+  return y *[h] o
+";
+
+/// Here `tok` can be divided.
+const ROWS: &str = "dim tok: ..8, h:4
+
+g(x : {tok, h}, w : {h, k:4}, v : {k, h}):
+  return x + silu(x *[h] w) *[k] v
+
+f(x : {tok, h}, w : {layer:3, h, k:4}, v : {layer, k, h}, o : {h, n:2}):
+  y = repeat g over layer (x ; w, v)
+  return y *[h] o
+";
+
+/// A loop is compiled once for all sizes too, and gives the same bits as layers one by one.
+#[test_case("whole", LAYERS, ONE, "", "@l : {tok:..8, h:4} f32 ^"; "one device")]
+#[test_case("k", LAYERS, FOUR, "  chip: k\n", "nvswitch:ar1@l: all_reduce"; "another axis is divided")]
+#[test_case("pipeline", LAYERS, NODES, "  node: layer\n  chip: k\n", "ib:sd1"; "a loop for each node")]
+#[test_case("tok", ROWS, FOUR, "  chip: tok\n", "@l : {tok:..8▹×4{0}/chip, h:4} f32"; "divided")]
+fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &str) {
+    let dir = parts(&format!("loop-{name}"), model, topology, lines);
+    let file = |name: &str| dir.join(name);
+    for args in [&["compile", "--loops", "f.place.moonlet", "loop.system.moonlet"][..], &["split", "loop.system.moonlet", "loop-parts"]] {
+        let (options, files) = args.split_at(args.len() - 2);
+        let (code, err) = moonlet(&[options, &[s(&file(files[0])), "-o", s(&file(files[1]))]].concat());
+        assert_eq!((code, err.as_str()), (0, ""));
+    }
+    let text = std::fs::read_to_string(file("loop.system.moonlet")).unwrap();
+    assert!(text.contains(": loop l:") && text.contains(has), "{text}");
+    for n in [1, 5, 8] {
+        let from = file(&format!("in{n}"));
+        std::fs::create_dir(&from).unwrap();
+        let of_layers = (0..3).flat_map(|l| [(format!("w@{l}"), [4, 4]), (format!("v@{l}"), [4, 4])]);
+        for (k, (value, shape)) in of_layers.chain([("x".to_string(), [n, 4]), ("o".to_string(), [4, 2])]).enumerate() {
+            npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), cells(k, &shape)), &Format::standard("f32")).unwrap();
+        }
+        let [one_by_one, looped] = ["parts", "loop-parts"].map(|parts| {
+            let to = file(&format!("{parts}-out{n}"));
+            let (code, err) = moonlet(&["run", s(&file(parts)), "--inputs", s(&from), "--results", s(&to)]);
+            assert_eq!((code, err.as_str()), (0, ""), "{parts}, {n}");
+            npy::read(&to.join("f.npy"), &[n, 2], &Format::standard("f32")).unwrap()
+        });
+        let cells = looped.data();
+        assert!(looped == one_by_one && cells.iter().all(|x| x.is_finite()) && cells.iter().any(|x| *x != 0.0), "{n}: {looped:?}");
+    }
+}
+
 /// Every result is rounded to its element type, also in the padded pieces, so all bits are the same.
 #[test_case("whole", ONE, ""; "one device")]
 #[test_case("tok", FOUR, "  chip: tok\n"; "divided")]

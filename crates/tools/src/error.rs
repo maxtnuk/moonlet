@@ -2,7 +2,7 @@
 //! behind it, so only the text is printed.
 
 use crate::USAGE;
-use moonlet::error::{ParseError, TopologyError};
+use moonlet::error::{ParseError, TopologyError, UnrollError};
 use moonlet::{Name, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
@@ -104,6 +104,8 @@ pub enum Error {
     // the libraries
     #[error(transparent)]
     Parse(Box<ParseError>),
+    #[error(transparent)]
+    Unroll(#[from] UnrollError),
     #[error(transparent)]
     Topology(#[from] TopologyError),
     #[error(transparent)]

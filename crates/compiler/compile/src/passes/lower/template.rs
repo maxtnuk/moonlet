@@ -32,6 +32,7 @@ pub(super) enum Series {
     Pad,
     Trim,
     Send,
+    Loop,
 }
 
 impl Series {
@@ -45,6 +46,7 @@ impl Series {
             Series::Pad => "pd",
             Series::Trim => "tr",
             Series::Send => "sd",
+            Series::Loop => "lp",
         };
         Name::new(&format!("{s}{number}")).expect("letters and digits")
     }

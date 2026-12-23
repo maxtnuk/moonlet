@@ -49,12 +49,14 @@ pub struct Context {
     pub instructions: Arc<Instructions>,
     /// How many threads to use. The result does not depend on it.
     pub threads: usize,
+    /// Write the layers of a `repeat` as a loop, and not one by one.
+    pub loops: bool,
 }
 
 impl Context {
-    /// With the standard instructions, and one thread.
+    /// With the standard instructions, one thread, and layers one by one.
     pub fn new(placement: Placement, topology: Topology) -> Context {
-        Context { placement, topology, instructions: Arc::new(Instructions::standard()), threads: 1 }
+        Context { placement, topology, instructions: Arc::new(Instructions::standard()), threads: 1, loops: false }
     }
 }
 

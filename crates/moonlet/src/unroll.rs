@@ -1,0 +1,236 @@
+//! Writes loops out: every round as lines of its own, which every tool can read. **Provisional**, like loops (SPEC 1.7).
+//!
+//! - `@l` becomes the number of the round, and a carried value the one that it is in that round.
+//! - The value that the last round yields gets the name of the result, so the lines after the loop stay as they are.
+//! - A line of the body also waits for what it reads from outside, because the loop no longer does that for it. That one round
+//!   starts after another is not kept, only what it reads from the other; there is nothing else to tell them apart.
+//!
+//! ```
+//! let text = "\
+//! topology
+//!   level chip device
+//!   level node = chip × 2  nvswitch bw=900
+//!
+//! program
+//!   chip:ld1: load x ← ext → x : {h:4} f64 ^
+//!   chip:lp1: loop l:2 carry a=x → y : {h:4} f64 ^  after(chip:ld1)
+//!     chip:e1@l: silu a[h] → b@l : {h:4} f64 ^
+//!     yield b@l
+//!   return y
+//! ";
+//! let out = moonlet::System::parse("x", text).unwrap().unroll().unwrap().to_string();
+//! assert!(out.ends_with("\
+//!   chip:e1@0: silu x[h] → b@0 : {h:4} f64 ^  after(chip:ld1)
+//!   chip:e1@1: silu b@0[h] → y : {h:4} f64 ^  after(chip:e1@0)
+//!   return y
+//! "));
+//! ```
+
+use crate::error::UnrollError;
+use crate::ops::Kind;
+use crate::sections::{Section, SystemFile};
+use crate::system::{in_block, Placed, Program, System};
+use crate::types::*;
+use std::collections::{HashMap, HashSet};
+
+/// More lines than this are most likely a mistake in the number of rounds.
+const MOST: usize = 100_000;
+
+impl System {
+    /// The same program without loops. It must have no violations.
+    pub fn unroll(self) -> Result<System, UnrollError> {
+        let device = self.topology.device.clone();
+        let (program, top) = whole(device.as_str(), self.program)?;
+        Ok(System { ops: self.ops, ..System::new(self.topology, program, top.read(&self.returns)) })
+    }
+}
+
+impl SystemFile {
+    /// Whether there are loops in it.
+    pub fn has_loops(&self) -> bool {
+        self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }))
+    }
+
+    /// The same programs without loops. They must have no violations.
+    pub fn unroll(self) -> Result<SystemFile, UnrollError> {
+        let (mut sections, mut tops) = (vec![], vec![]);
+        for s in self.sections {
+            let device = s.head.as_ref().map_or(&self.topology.device, |h| &h.on.kind).clone();
+            let (program, top) = whole(device.as_str(), s.program)?;
+            sections.push(Section { returns: s.returns.map(|v| top.read(&v)), program, head: s.head });
+            tops.push(top);
+        }
+        // a program can get what a loop of another one gives
+        let of: HashMap<Name, &Lines> = sections.iter().zip(&tops).filter_map(|(s, t)| Some((s.name()?.clone(), t))).collect();
+        for i in sections.iter_mut().flat_map(|s| &mut s.program.instrs).map(|p| &mut p.instr) {
+            let Kind::Move { x, from } = i.op.kind() else { continue };
+            let Some(top) = of.get(from) else { continue };
+            let (from, x) = (from.clone(), top.read(x));
+            let mut after = vec![];
+            for r in std::mem::take(&mut i.after) {
+                let there = InstrRef { section: None, ..r.clone() };
+                match top.loops.get(&there).filter(|_| r.section.as_ref() == Some(&from)) {
+                    Some(_) => top.makers.get(&x).into_iter().for_each(|m| add(&mut after, InstrRef { section: Some(from.clone()), ..m.clone() })),
+                    None => add(&mut after, r),
+                }
+            }
+            i.after = after;
+            i.op.operands_mut()[0].value = x;
+        }
+        Ok(SystemFile { ops: self.ops, ..SystemFile::new(self.topology, sections) })
+    }
+}
+
+fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
+    if !to.contains(&r) {
+        to.push(r);
+    }
+}
+
+/// A program without its loops, and what became of the values and loops outside of any loop.
+fn whole(leaf: &str, p: Program) -> Result<(Program, Lines), UnrollError> {
+    let mut top = Lines::default();
+    if p.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
+        return Ok((p, top));
+    }
+    let mut out = vec![];
+    top.write(leaf, &p.instrs, &mut out)?;
+    let (mut ids, mut values) = (HashSet::new(), HashSet::new());
+    for p in &out {
+        if !ids.insert((&p.binary, &p.instr.id)) {
+            return Err(UnrollError::Line { line: Box::new(line(p)) });
+        }
+        if let Some(o) = p.instr.outs().find(|o| !values.insert(&o.name)) {
+            return Err(UnrollError::Value { value: Box::new(o.name.clone()) });
+        }
+    }
+    Ok((Program { splits: p.splits, instrs: out }, top))
+}
+
+fn line(p: &Placed) -> InstrRef {
+    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
+}
+
+/// What the names mean in lines that stand together: those of a program, or of one round of a loop.
+#[derive(Clone, Default)]
+struct Lines {
+    /// The numbers of the rounds that they are in.
+    rounds: HashMap<Name, usize>,
+    /// The names that values of the last round get.
+    renamed: HashMap<ValueName, ValueName>,
+    /// Which value a carried one is, and a result that no line makes under its own name.
+    values: HashMap<ValueName, ValueName>,
+    /// What makes every value written so far, by its new name.
+    makers: HashMap<ValueName, InstrRef>,
+    /// The loops among these lines, by their old names, and the values that they give.
+    loops: HashMap<InstrRef, Vec<ValueName>>,
+    /// Whether they are inside of a loop.
+    inside: bool,
+}
+
+impl Lines {
+    fn layer(&self, l: &Option<Layer>) -> Option<Layer> {
+        match l {
+            Some(Layer::Loop(name)) => Some(self.rounds.get(name).map_or(Layer::Loop(name.clone()), |k| Layer::Number(*k))),
+            other => other.clone(),
+        }
+    }
+
+    /// The name of a value where it is made.
+    fn made(&self, v: &ValueName) -> ValueName {
+        self.renamed.get(v).cloned().unwrap_or_else(|| ValueName { layer: self.layer(&v.layer), ..v.clone() })
+    }
+
+    /// The name of a value where it is read.
+    fn read(&self, v: &ValueName) -> ValueName {
+        self.values.get(v).cloned().unwrap_or_else(|| self.made(v))
+    }
+
+    fn id(&self, id: &InstrId) -> InstrId {
+        InstrId { layer: self.layer(&id.layer), ..id.clone() }
+    }
+
+    fn write(&mut self, leaf: &str, lines: &[Placed], out: &mut Vec<Placed>) -> Result<(), UnrollError> {
+        let own: HashSet<&ValueName> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
+        // in this order, what is read is there
+        for p in in_block(leaf, lines).into_iter().map(|i| &lines[i]) {
+            if let Kind::Loop { rounds, carry } = p.instr.op.kind() {
+                self.rounds_of(p, rounds, carry, out)?;
+                continue;
+            }
+            let mut new = p.clone();
+            new.instr.id = self.id(&p.instr.id);
+            new.instr.after = self.after(&p.instr, &own);
+            for x in new.instr.op.operands_mut() {
+                x.value = self.read(&x.value);
+            }
+            for o in std::iter::once(&mut new.instr.out).chain(&mut new.instr.more) {
+                o.name = self.made(&o.name);
+                self.makers.insert(o.name.clone(), InstrRef { section: None, binary: p.binary.clone(), id: new.instr.id.clone() });
+            }
+            if out.len() >= MOST {
+                return Err(UnrollError::TooLong { most: MOST });
+            }
+            out.push(new);
+        }
+        Ok(())
+    }
+
+    fn after(&self, i: &Instr, own: &HashSet<&ValueName>) -> Vec<InstrRef> {
+        let reads = i.op.inputs();
+        let now: Vec<ValueName> = reads.iter().map(|v| self.read(v)).collect();
+        let waits_for_loop = |r: &InstrRef| self.loops.contains_key(r);
+        let mut all = vec![];
+        for r in &i.after {
+            let Some(given) = self.loops.get(r) else {
+                add(&mut all, InstrRef { id: self.id(&r.id), ..r.clone() });
+                continue;
+            };
+            // the results that this line reads, or all if it only waits
+            let mut some: Vec<_> = given.iter().filter(|v| now.contains(v)).collect();
+            if some.is_empty() {
+                some = given.iter().collect();
+            }
+            some.into_iter().filter_map(|v| self.makers.get(v)).for_each(|m| add(&mut all, m.clone()));
+        }
+        if !self.inside && !i.after.iter().any(waits_for_loop) {
+            return all;
+        }
+        // in the order in which the line reads, as the compiler writes them
+        let mut sorted = vec![];
+        for (v, now) in reads.into_iter().zip(&now) {
+            if let Some(m) = self.makers.get(now).filter(|m| !own.contains(v) || all.contains(m)) {
+                add(&mut sorted, m.clone());
+            }
+        }
+        all.into_iter().for_each(|r| add(&mut sorted, r));
+        sorted
+    }
+
+    /// All rounds of the loop `p`.
+    fn rounds_of(&mut self, p: &Placed, rounds: &Rounds, carry: &[Carry], out: &mut Vec<Placed>) -> Result<(), UnrollError> {
+        let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(line(p)) }) };
+        // to load a value under another name would read another input
+        let loads = |p: &&Placed| matches!(p.instr.op.kind(), Kind::Load { .. });
+        let own: HashSet<&ValueName> = body.lines.iter().filter(|p| !loads(p)).flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
+        let mut now: Vec<ValueName> = carry.iter().map(|c| self.read(&c.first)).collect();
+        for k in 0..rounds.count {
+            let mut round = Lines { inside: true, loops: HashMap::new(), makers: std::mem::take(&mut self.makers), ..self.clone() };
+            round.rounds.insert(rounds.name.clone(), rounds.first + k);
+            round.values.extend(carry.iter().map(|c| c.name.clone()).zip(now));
+            if k + 1 == rounds.count {
+                for (y, o) in body.yields.iter().zip(p.instr.outs()).filter(|(y, _)| own.contains(y)) {
+                    round.renamed.entry(y.clone()).or_insert_with(|| self.made(&o.name));
+                }
+            }
+            round.write(p.binary.as_str(), &body.lines, out)?;
+            now = body.yields.iter().map(|y| round.read(y)).collect();
+            self.makers = round.makers;
+        }
+        for (o, v) in p.instr.outs().zip(&now) {
+            self.values.insert(o.name.clone(), v.clone());
+        }
+        self.loops.insert(line(p), now);
+        Ok(())
+    }
+}

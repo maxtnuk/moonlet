@@ -4,7 +4,7 @@
 //! moonlet check <system file> …
 //! moonlet topo <.topo.moonlet file> …
 //! moonlet logical [--format] <logical file>
-//! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--times] [--threads <number>]
+//! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
 //! moonlet split <system file> -o <new folder>
@@ -58,7 +58,7 @@ const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet topo <.topo.moonlet file> …
   moonlet logical [--format] <logical file>
-  moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--times] [--threads <number>]
+  moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
   moonlet compile --check <placement>
   moonlet compile --list-passes
   moonlet split <system file> -o <new folder>

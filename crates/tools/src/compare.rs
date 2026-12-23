@@ -346,7 +346,7 @@ fn partial(ty: &Type) -> Vec<&Digit> {
 /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
 /// Also says how many values have the same name and could be compared, the result not counted.
 fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), Error> {
-    let system = SystemFile::parse("reference", &texts[0])?;
+    let system = SystemFile::parse("reference", &texts[0])?.unroll()?;
     let mut shared = 0;
     let mut first = None;
     let order = system.order();
