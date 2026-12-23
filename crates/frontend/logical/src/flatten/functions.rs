@@ -184,9 +184,10 @@ impl<'a> Checker<'a> {
                 StatementKind::Stack { name, function, axis, first, args } => {
                     sc.line = format!("{name}_");
                     let layers = Layers { axis: axis.clone(), range: None };
-                    let w = Wish { name: format!("{}{name}", sc.prefix), claim };
-                    let mut from = self.parts(std::iter::once(first).chain(args).collect(), b, &sc);
-                    let v = self.repeat(name.pos, function, &layers, std::slice::from_ref(first), args, &[], &mut from, b, &sc, Some(w), true);
+                    let wish = Some(Wish { name: format!("{}{name}", sc.prefix), claim });
+                    let parts = self.parts(std::iter::once(first).chain(args).collect(), b, &sc);
+                    let all = Repeat { pos: name.pos, function, layers: &layers, carried: std::slice::from_ref(first), rest: args, named: &[], stacked: true };
+                    let v = self.repeat(&all, &mut Work { parts, body: b, scope: &sc, wish });
                     let v = v.ok().and_then(|v| v.into_iter().next()).unwrap_or(Val::Unknown);
                     sc.vars.insert(name.to_string(), v);
                 }
