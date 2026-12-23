@@ -64,6 +64,11 @@ impl Talk {
         read().map_err(|f| self.fault(&f))
     }
 
+    /// Whether [`Talk::hear`] would not have to wait for the beginning of a message, or the other side has gone. Looks for about a millisecond.
+    pub fn incoming(&self) -> bool {
+        self.stream.incoming()
+    }
+
     /// The same connection for another thread, which can [close](Talk::close) it while this one waits in [`Talk::hear`] or [`Talk::tell`].
     pub fn again(&self) -> Result<Talk, TcpError> {
         Ok(Talk { stream: self.stream.again()?, device: self.device })

@@ -36,8 +36,12 @@ impl Running<'_> {
         self.say(0, START, kept);
         let at = self.heard(0, LISTENS)?;
         self.say(1, JOIN, &at);
-        for device in 0..processes.len() {
-            self.heard(device, READY)?;
+        // whoever speaks first: a device that fails before it has met the others leaves them waiting, and only it knows why
+        let mut left: Vec<usize> = (0..processes.len()).collect();
+        while !left.is_empty() {
+            let (now, later): (Vec<_>, Vec<_>) = left.into_iter().partition(|d| self.talks[*d].incoming());
+            left = later;
+            now.into_iter().try_for_each(|d| self.heard(d, READY).map(drop))?;
         }
         Ok(())
     }

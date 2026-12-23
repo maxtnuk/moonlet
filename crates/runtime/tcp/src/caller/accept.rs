@@ -140,6 +140,29 @@ mod tests {
         assert!(matches!(device.hear(soon()), Err(TcpError::CallerGone)));
     }
 
+    /// To look takes nothing away.
+    #[test]
+    fn who_has_said_something() {
+        let caller = Caller::bind().unwrap();
+        let mut devices: Vec<_> = (0..2).map(|d| Talk::join(caller.address().unwrap(), caller.key(), d, LIMIT).unwrap()).collect();
+        let mut talks = caller.wait::<TcpError>(2, LIMIT, || Ok(())).unwrap();
+        assert!(!talks[0].incoming() && !talks[1].incoming());
+        devices[1].tell(&say("me", "")).unwrap();
+        let until = Instant::now() + LIMIT;
+        while !talks[1].incoming() {
+            assert!(Instant::now() < until);
+        }
+        assert!(!talks[0].incoming());
+        assert_eq!(talks[1].hear(soon()).unwrap(), say("me", ""));
+        assert!(!talks[1].incoming());
+        // one that has gone
+        drop(devices.remove(0));
+        while !talks[0].incoming() {
+            assert!(Instant::now() < until);
+        }
+        assert!(matches!(talks[0].hear(soon()), Err(TcpError::Closed { device: 0 })));
+    }
+
     #[test]
     fn waiting_ends() {
         let caller = Caller::bind().unwrap();

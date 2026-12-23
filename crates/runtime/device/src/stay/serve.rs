@@ -48,6 +48,10 @@ fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &d
     let (carry, stay) = read_kept(&asked(talk, START)?)?;
     let parts = Parts::read_with(dir, &read_folder(dir)?, known)?;
     let mine = parts.devices.get(device).ok_or(Error::NoDevice { devices: parts.devices.len() })?;
+    let lines = Unsupported::at_any_size(&mine.program, device, backend);
+    if !lines.is_empty() {
+        return Err(moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines }.into());
+    }
     let steps = Steps::new(&mine.program, device, backend, &carry, &stay)?;
     let run = Run { source: parts.source, devices: parts.devices.len() };
     let mut net = if device == 0 {
@@ -58,13 +62,6 @@ fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &d
         let at = asked(talk, JOIN)?.parse().map_err(|_| TcpError::FromCaller { what: "no address" })?;
         Tcp::join(at, run, device, limit)?
     };
-    // not before the devices have met: the others would wait for this one
-    let lines = Unsupported::at_any_size(&mine.program, device, backend);
-    if !lines.is_empty() {
-        let why = moonlet_runtime::Error::Unsupported { backend: backend.name().to_string(), lines };
-        net.stop(&why.to_string());
-        return Err(why.into());
-    }
     talk.tell(&say(READY, String::new()))?;
     let names = carry.iter().map(|c| c.input.clone()).chain(stay).collect();
     let mut served = Served { parts: &parts, program: &mine.program, device, backend, steps, kept: names, first: true };
