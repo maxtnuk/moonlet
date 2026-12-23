@@ -2,7 +2,7 @@
 
 use crate::plan::{axes, reads, Axis, Loop, Plan};
 use crate::PlanError;
-use moonlet::{Size, ValueName};
+use moonlet::ValueName;
 use moonlet_runtime::{row, Compute, RowError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,11 +33,8 @@ pub fn rows(c: &Compute) -> Result<Lookup, PlanError> {
     if ids.iter().any(|a| a.name == *axis) {
         return Err(PlanError::TableAxisInIds { axis: axis.clone() });
     }
-    let rows = match size {
-        Size::Exact(n) | Size::Padded { actual: n, .. } => n,
-        Size::Unknown => return Err(PlanError::NoSize { axis: axis.clone() }),
-        Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(PlanError::SizeAtStart { axis: axis.clone() }),
-    };
+    let none = || if size.bound().is_some() { PlanError::SizeAtStart { axis: axis.clone() } } else { PlanError::NoSize { axis: axis.clone() } };
+    let rows = size.actual().ok_or_else(none)?;
     let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
     let mut cells = Plan::new([ids.clone(), table, axes(c, c.out)?], std::slice::from_ref(axis))?;
     let row = cells.take(axis)?;

@@ -1,7 +1,7 @@
 //! The devices as numbers: which coordinates a device has, which piece it holds, and who is in its group.
 
 use crate::MachineError;
-use moonlet::{Coord, Digit, Hop, Name, Size, Split, System, Type};
+use moonlet::{Coord, Digit, Hop, Name, Split, System, Type};
 use std::fmt;
 
 /// The levels of a system, all groups of a level being equally large.
@@ -128,11 +128,8 @@ impl Machine {
     /// The size of the local piece along every axis, padding included. It is the same on every device that holds the value.
     pub fn local_shape(&self, ty: &Type) -> Result<Vec<usize>, MachineError> {
         let each = ty.axes.iter().map(|a| {
-            let size = match a.size {
-                Size::Unknown => return Err(MachineError::NoSize { axis: a.name.clone() }),
-                Size::Exact(n) | Size::Padded { to: n, .. } => n,
-                Size::UpTo(_) | Size::PaddedUpTo { .. } => return Err(MachineError::SizeAtStart { axis: a.to_string() }),
-            };
+            let none = || if a.size.bound().is_some() { MachineError::SizeAtStart { axis: a.to_string() } } else { MachineError::NoSize { axis: a.name.clone() } };
+            let size = a.size.cells().ok_or_else(none)?;
             let pieces = self.pieces(&a.split).map_err(|e| MachineError::Axis { axis: a.to_string(), reason: e.into() })?;
             if size % pieces != 0 {
                 return Err(MachineError::Pieces { axis: a.to_string(), pieces });

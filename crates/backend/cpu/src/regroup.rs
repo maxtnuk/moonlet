@@ -3,7 +3,7 @@
 use crate::plan::{axes, reads, Axis, Plan};
 use crate::PlanError;
 use moonlet::ops::Attr;
-use moonlet::{Name, Size, Type};
+use moonlet::{Name, Type};
 use moonlet_runtime::Compute;
 
 /// The loops go over the several axes. Where the single axis is, its cells are as far apart as if the others stood in its place,
@@ -31,10 +31,7 @@ fn replaced(mut one: Vec<Axis>, single: &Name, several: &[&Name], other: &[Axis]
     let (mut first, mut cells, mut actual, mut parts) = (0, 1, 1, vec![]);
     for name in several {
         let a = other.iter().find(|a| a.name == **name).ok_or_else(|| PlanError::NoSuchAxis { axis: (*name).clone() })?;
-        let whole = match ty.axes.iter().find(|a| a.name == **name).map(|a| a.size) {
-            Some(Size::Exact(n) | Size::Padded { to: n, .. }) => n,
-            _ => return Err(PlanError::NoSize { axis: (*name).clone() }),
-        };
+        let whole = ty.axes.iter().find(|a| a.name == **name).and_then(|a| a.size.cells()).ok_or_else(|| PlanError::NoSize { axis: (*name).clone() })?;
         first = first * whole + a.cells.start;
         cells *= a.cells.len();
         actual *= a.actual;

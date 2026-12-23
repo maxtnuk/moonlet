@@ -7,12 +7,8 @@ use std::ops::Range;
 
 /// The size of the whole value along every axis, padding included.
 pub fn whole_shape(ty: &Type) -> Result<Vec<usize>, PlaceError> {
-    let size = |s: &Size| match s {
-        Size::Unknown => Err(PlaceError::NoSize { ty: ty.clone().into() }),
-        Size::Exact(n) | Size::Padded { to: n, .. } => Ok(*n),
-        Size::UpTo(_) | Size::PaddedUpTo { .. } => Err(PlaceError::SizeAtStart { ty: ty.clone().into() }),
-    };
-    ty.axes.iter().map(|a| size(&a.size)).collect()
+    let none = |s: Size| if s.bound().is_some() { PlaceError::SizeAtStart { ty: ty.clone().into() } } else { PlaceError::NoSize { ty: ty.clone().into() } };
+    ty.axes.iter().map(|a| a.size.cells().ok_or_else(|| none(a.size))).collect()
 }
 
 /// The row of a table with `rows` rows that a number read from a value means, or an error with the name of the `cell` that has it.
