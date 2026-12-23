@@ -16,7 +16,7 @@
 
 use crate::compute::{elem, Computer, Lost, Step};
 use crate::ir::Program;
-use crate::linear::Reader;
+use crate::linear::{Linear, Reader};
 use crate::log::{Arg, Tensor};
 use crate::piece::{Digit, Piece};
 use moonlet_same::{Expr, Id};
@@ -142,6 +142,13 @@ fn near(a: &Point, b: &Point) -> bool {
 /// What an operation reads of its operand: `softmax(x + 1)` is `softmax(x)`.
 fn read(op: &str, x: Point) -> Point {
     if op == "softmax" { std::array::from_fn(|k| x[k] - x[k / EACH * EACH]) } else { x }
+}
+
+/// Whether `x · by + plus` can be one of the values `there` that the system reads.
+pub(crate) fn is_read(program: &Program, reader: Reader, there: &[Id], x: Id, l: &Linear) -> bool {
+    let op = if let Reader::Line(op) = reader { op } else { "" };
+    let Some(at) = program.points[x].map(|x| read(op, x.map(|v| v * l.by + l.plus))) else { return false };
+    there.iter().filter_map(|id| program.points[*id]).any(|own| near(&read(op, own), &at))
 }
 
 /// A dimension of a tensor.
@@ -398,7 +405,7 @@ program
 
     /// Each line is an operation. %0 is x, %1 is w, %2 is w with its dimensions exchanged, and %9 goes into the softmax.
     #[test_case(&["mm(self=%0, mat2=%2) -> %3:float32[3,4]&3", "div(self=%3, other=2) -> %9:float32[3,4]&9"] => "matches"; "as in the system")]
-    #[test_case(&["mul(self=%0, other=0.25) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "mul(self=%4, other=2) -> %9:float32[3,4]&9"] => "unclear"; "a number in two places")]
+    #[test_case(&["mul(self=%0, other=0.25) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "mul(self=%4, other=2) -> %9:float32[3,4]&9"] => "matches"; "a number in two places")]
     #[test_case(&["mul(self=%0, other=0.25) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %9:float32[3,4]&9"] => "different"; "half of it")]
     #[test_case(&["mul(self=%0, other=0.5000001) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %9:float32[3,4]&9"] => "unclear"; "another digit")]
     #[test_case(&["mul(self=%0, other=0.5) -> %3:float32[3,4]&3", "mm(self=%3, mat2=%2) -> %4:float32[3,4]&4", "add(self=%4, other=7, alpha=1) -> %9:float32[3,4]&9"] => "unclear"; "a number that a softmax does not see")]

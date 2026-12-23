@@ -5,6 +5,7 @@ use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
 use crate::linear::Reader;
+use crate::number::Compared;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::{Answer, Error, Finding};
@@ -505,7 +506,10 @@ impl<'a> Run<'a> {
                 }
                 // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
                 let chains = &self.program.chains;
-                let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && chains.from(p.of).0 != chains.from(*id).0);
+                let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && {
+                    let (own, want) = (chains.from(p.of), chains.from(*id));
+                    own.0 != want.0 || own.1.compared(&e.elem, &want.1) != Compared::Different
+                });
                 // the program can only have named its results in another order
                 let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
                 self.say(!same && !returned, r, place, text);
