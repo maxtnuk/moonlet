@@ -105,3 +105,44 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
         Compute::Repeat { .. } => return Err(NoInstruction::Layers),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::flat;
+    use moonlet_logical::flat::Until;
+    use test_case::test_case;
+
+    fn one(a: &str) -> String {
+        a.to_string()
+    }
+
+    #[test_case("x *[h] w", "matmul", &["x", "w"], Meaning::Product; "product")]
+    #[test_case("x * w", "mul", &["x", "w"], Meaning::Product; "product of cells")]
+    #[test_case("x + w", "add", &["x", "w"], Meaning::Sum; "sum")]
+    #[test_case("rename(x, h -> k)", "rename", &["x"], Meaning::Moved; "rename")]
+    #[test_case("softmax(x, over=h)", "softmax", &["x"], Meaning::Any; "a function")]
+    fn instructions(text: &str, name: &str, reads: &[&str], means: Meaning) {
+        let f = flat(&format!("f(x : {{t:8, h:8}}, w : {{h}}):\n  return {text}\n"));
+        let c = &f.functions[0].steps[0].compute;
+        let (n, r, _) = instruction(c).unwrap();
+        assert_eq!((n, &r[..], meaning(c)), (name, reads, means));
+    }
+
+    #[test]
+    fn what_has_no_instruction() {
+        let rename = |until: Option<Until>, same: Option<String>, to: &str| Compute::Rename { input: one("x"), from: one("h"), to: one(to), until, same };
+        let all = [
+            (rename(Some(Until::Axis(one("t"))), None, "k"), NoInstruction::Condition),
+            (rename(None, Some(one("t")), "k"), NoInstruction::Condition),
+            (rename(None, None, "not a name"), NoInstruction::Name),
+            (Compute::Unflatten { input: one("x"), from: one("h"), to: vec![(one("a"), Some(2)), (one("b"), None)] }, NoInstruction::Size),
+            (Compute::Flatten { input: one("x"), from: vec![one("t"), one("not a name")], to: one("k") }, NoInstruction::Name),
+            (Compute::Update { table: one("x"), axis: one("h"), ids: one("i"), value: one("v") }, NoInstruction::Update),
+            (Compute::Repeat { function: one("g"), axis: one("l"), first: one("x"), args: vec![] }, NoInstruction::Layers),
+        ];
+        for (c, want) in all {
+            assert_eq!(instruction(&c).unwrap_err(), want, "{c:?}");
+        }
+    }
+}

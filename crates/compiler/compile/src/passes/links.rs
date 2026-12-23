@@ -231,13 +231,13 @@ fn root(above: &mut [usize], mut x: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::plan;
+    use crate::Context;
 
     /// The links of the levels, outermost first, as they are shown; or why nothing can be reduced over a level.
     fn links(topology: &str) -> Vec<String> {
-        let logical = moonlet_logical::File::parse("f(x : {t:8}):\n  return x\n").unwrap();
-        let flat = moonlet_logical::flatten(&logical, Default::default()).unwrap().0;
         let t = Topology::parse("t", topology).unwrap();
-        let plan = crate::bind(&"place f on G:\n".parse().unwrap(), &flat, &t).unwrap().0;
+        let plan = plan(&Context::new("place f on G:\n".parse().unwrap(), t.clone()), "f(x : {t:8}):\n  return x\n");
         let links = Links::of(&t, &plan).unwrap();
         plan.digits.ids().map(|d| links.reduction(&plan, &[d]).map_or_else(|why| why.to_string(), |r| links.joint(r[0].0).show())).collect()
     }

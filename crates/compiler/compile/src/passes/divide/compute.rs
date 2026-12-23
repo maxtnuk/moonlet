@@ -35,6 +35,14 @@ pub(super) struct Asked {
     parts: Option<InParts>,
 }
 
+#[cfg(test)]
+impl Asked {
+    /// Of an instruction that cannot be done in parts.
+    pub(super) fn new(op: Op, made: Vec<Shape>, types: Vec<Type>, done: Transfer) -> Asked {
+        Asked { op, made, types, done, parts: None }
+    }
+}
+
 impl<'a> Divider<'a> {
     /// Adds the step of a call, and those before it that pad its operands. Gives the first result.
     pub(super) fn compute(&mut self, w: &mut Work<'a>, mut call: Call<'a>) -> Res<ValueId> {
@@ -206,4 +214,41 @@ fn cut(mut all: Vec<Shape>) -> Vec<Shape> {
         }
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, extent, flat, plan, shape};
+
+    #[test]
+    fn only_the_same_piece_is_read() {
+        let p = plan(&context(2, 4, "  chip: h\n  node: t"), "f(x : {t:8, h:8}):\n  return x\n");
+        let x = shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], None)]);
+        let y = shape(vec![extent(&p, "h", &[], None)]);
+        assert_eq!(cut(vec![x.clone(), y.clone()]), [x, shape(vec![extent(&p, "h", &[1], None)])]);
+        // two whole ones stay whole
+        assert_eq!(cut(vec![y.clone(), y.clone()]), [y.clone(), y]);
+    }
+
+    /// Only an instruction that says how, over an axis that is divided, and that is not itself such a part.
+    #[test]
+    fn when_it_is_done_in_parts() {
+        let p = plan(&context(1, 4, "  chip: h"), "f(x : {t:8, h:8}):\n  return x\n");
+        let model = flat("f(x : {t:8, h:8}):\n  return rmsnorm(x, over=h)\n");
+        let h = Name::new("h").unwrap();
+        let known = moonlet::ops::Instructions::standard();
+        let parts = known.find("rmsnorm").unwrap().in_parts();
+        let of = |digits: &[usize], parts: Option<InParts>, part_of: Option<(&'static str, InParts)>| {
+            let made = vec![shape(vec![extent(&p, "t", &[], None), extent(&p, "h", digits, None)])];
+            let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();
+            let types = made.iter().map(|s| p.shape_type(s)).collect();
+            let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], attrs: vec![Attr::Axis(h.clone())], meaning: Meaning::Any, part_of };
+            over_parts(&call, &Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
+        };
+        assert_eq!(of(&[0], parts, None), Some(h.clone()));
+        assert_eq!(of(&[], parts, None), None);
+        assert_eq!(of(&[0], None, None), None);
+        assert_eq!(of(&[0], parts, parts.map(|x| ("rmsnorm", x))), None);
+    }
 }

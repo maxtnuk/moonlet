@@ -62,3 +62,41 @@ fn runs(groups: &[Option<usize>], number: &mut usize) -> Vec<Run> {
     }
     all
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, located};
+    use test_case::test_case;
+
+    #[test_case(&[], &[]; "no layers")]
+    #[test_case(&[None], &[(0, 1)]; "one layer")]
+    #[test_case(&[Some(0), Some(0), Some(1)], &[(0, 2), (2, 1)]; "two groups")]
+    #[test_case(&[Some(0), Some(1), Some(0)], &[(0, 1), (1, 1), (2, 1)]; "a group that comes again is another loop")]
+    fn layers_of_one_group(groups: &[Option<usize>], want: &[(usize, usize)]) {
+        let mut number = 4;
+        let all = runs(groups, &mut number);
+        assert_eq!(all.iter().map(|r| (r.first, r.count)).collect::<Vec<_>>(), want);
+        assert_eq!(all.iter().map(|r| r.number).collect::<Vec<_>>(), (5..5 + want.len()).collect::<Vec<_>>());
+        assert_eq!(number, 4 + want.len());
+    }
+
+    const TWICE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  y = repeat g over layer (x ; w)\n  z = repeat g over layer (y ; w)\n  return z\n";
+    const ONCE: &str = "f(x : {t:8}, w : {layer:2, t}):\n  return repeat g over layer (x ; w)\n";
+
+    #[test_case("x * w", ONCE, &[None]; "a loop")]
+    #[test_case("x", ONCE, &[Some("a layer gives back")]; "nothing is computed")]
+    #[test_case("x * w", TWICE, &[Some("another repeat"), Some("another repeat")]; "a stack that two repeats read")]
+    #[test_case("x", TWICE, &[Some("a layer gives back"), Some("a layer gives back")]; "the first of two reasons")]
+    fn why_not(body: &str, f: &str, want: &[Option<&str>]) {
+        let cx = Context { loops: true, ..context(1, 2, "") };
+        let ir = located(&cx, &format!("g(x, w):\n  return {body}\n\n{f}"));
+        let all: Vec<_> = (0..ir.bodies[TOP].steps.len()).filter(|k| matches!(ir.bodies[TOP].steps[*k], Step::Repeat { .. })).map(|k| one_by_one(&ir, k)).collect();
+        assert!(all.len() == want.len() && all.iter().zip(want).all(|(a, w)| a.is_some() == w.is_some() && a.unwrap_or("").starts_with(w.unwrap_or(""))), "{all:?}");
+        let (after, warnings) = run(&cx, ir.clone()).unwrap();
+        assert_eq!(warnings.len(), want.iter().flatten().count());
+        assert_eq!(after == ir, want.iter().all(|w| w.is_some()));
+        // nothing changes if nobody asks
+        assert_eq!(run(&context(1, 2, ""), ir.clone()).unwrap(), (ir, vec![]));
+    }
+}

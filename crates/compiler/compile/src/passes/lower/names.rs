@@ -48,3 +48,28 @@ pub(super) fn named_as(value: &crate::passes::divided::Value, suffix: Option<&st
     name.suffix.splice(0..0, value.suffix.clone());
     name
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::passes::divided::{Place, Value};
+    use crate::testing::shape;
+    use test_case::test_case;
+
+    #[test_case(None, None, "y"; "the value")]
+    #[test_case(None, Some("p"), "y.p"; "its partial sum")]
+    #[test_case(Some("ss"), None, "y.ss"; "a sum that it is computed from")]
+    #[test_case(Some("ss"), Some("p"), "y.ss.p"; "the partial sum of that")]
+    fn values_on_their_way(own: Option<&str>, suffix: Option<&str>, want: &str) {
+        let value = Value { name: Name::new("y").unwrap(), suffix: own.map(|s| Name::new(s).unwrap()), shape: shape(vec![]), place: Place::default() };
+        assert_eq!(named_as(&value, suffix).to_string(), want);
+    }
+
+    /// Two series with one name would make two instructions with one name.
+    #[test]
+    fn series_have_different_names() {
+        let all = [Series::Load, Series::Product, Series::Other, Series::Reduce, Series::Gather, Series::Pad, Series::Trim, Series::Send, Series::Loop];
+        let names: std::collections::BTreeSet<String> = all.iter().map(|s| s.id(1).to_string()).collect();
+        assert_eq!(names.len(), all.len());
+    }
+}

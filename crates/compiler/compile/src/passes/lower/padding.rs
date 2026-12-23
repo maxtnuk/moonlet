@@ -32,3 +32,25 @@ pub(super) fn paddings(plan: &Plan, from: &Shape, to: &Shape, suffix: &str) -> V
     };
     steps.into_iter().enumerate().map(one).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, extent, plan, shape};
+    use test_case::test_case;
+
+    /// Only the last step has the name of the padded value.
+    #[test_case(PADDED, &["pd1", "pd"]; "an input")]
+    #[test_case("pad1", &["pad1_1", "pad1"]; "a copy")]
+    fn names_of_the_steps(suffix: &str, want: &[&str]) {
+        let p = plan(&context(2, 4, "  chip: h\n  node: t"), "dim t: ..9\nf(x : {t, h:7}):\n  return x\n");
+        let whole = shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[], None)]);
+        let to = shape(vec![extent(&p, "t", &[0], Some((2, true))), extent(&p, "h", &[1], Some((8, true)))]);
+        let all = paddings(&p, &whole, &to, suffix);
+        assert_eq!(all.iter().map(|x| x.suffix.as_str()).collect::<Vec<_>>(), want);
+        // up to a multiple if the size is known only when the program starts
+        assert_eq!((&all[0].attrs[1], &all[1].attrs[1]), (&Attr::ResizeUpTo { max: 9, parts: 2 }, &Attr::Resize { from: 7, to: 8 }));
+        assert_eq!(all[1].ty, p.shape_type(&to));
+        assert!(paddings(&p, &whole, &whole, suffix).is_empty());
+    }
+}

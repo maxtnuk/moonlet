@@ -90,3 +90,91 @@ impl Work<'_> {
         makes
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, extent, plan, shape};
+    use moonlet::ops::Instructions;
+    use moonlet::Attr;
+    use test_case::test_case;
+
+    const PRODUCT: &str = "f(x : {t:8, h:7}, w : {h, o:4}):\n  y = x *[h] w\n  return y\n";
+
+    /// `h` has 7 cells, so 4 chips need 8.
+    fn over_h() -> Plan {
+        plan(&context(1, 4, "  chip: h"), PRODUCT)
+    }
+
+    fn op(p: &Plan, name: &str, made: &[Shape], attrs: Vec<Attr>) -> Op {
+        let x = made.iter().map(|s| p.operand(&Name::new("x").unwrap(), s)).collect();
+        Op::of(Instructions::standard().find(name).unwrap(), x, attrs).unwrap()
+    }
+
+    #[test]
+    fn a_whole_axis_gets_the_padding_of_the_other_operand() {
+        let p = over_h();
+        let (piece, whole) = (extent(&p, "h", &[0], Some((8, false))), extent(&p, "h", &[], None));
+        // the cells that are added now are 0, whatever is in those of the other one
+        let all = pad(vec![shape(vec![piece.clone()]), shape(vec![whole.clone()])]);
+        assert_eq!((&all[0].axes[0], &all[1].axes[0]), (&piece, &extent(&p, "h", &[0], Some((8, true)))));
+        // an axis that nothing pads, and one that is divided without padding, stay as they are
+        let t = shape(vec![extent(&p, "t", &[0], None), whole]);
+        assert_eq!(pad(vec![t.clone(), t.clone()]), [t.clone(), t]);
+    }
+
+    #[test_case(Meaning::Product, true, false, None; "one factor is 0")]
+    #[test_case(Meaning::Product, false, false, Some(0); "no factor is known to be 0")]
+    #[test_case(Meaning::Any, false, true, Some(0); "0 in one operand says nothing if it is no product")]
+    #[test_case(Meaning::Any, true, true, None; "0 in all operands")]
+    fn sums_over_padding(meaning: Meaning, x: bool, w: bool, want: Option<usize>) {
+        let p = over_h();
+        let made = [shape(vec![extent(&p, "h", &[0], Some((8, x)))]), shape(vec![extent(&p, "h", &[0], Some((8, w)))])];
+        let matmul = op(&p, "matmul", &made, vec![Attr::Axes(vec![Name::new("h").unwrap()])]);
+        assert_eq!(not_zero(&p, &matmul, &made, meaning).map(|(_, k)| k), want);
+        // an axis that stays in the result is not added up
+        let mul = op(&p, "mul", &made, vec![]);
+        assert_eq!(not_zero(&p, &mul, &made, meaning), None);
+    }
+
+    #[test_case(Meaning::Product, true, false, true; "product with one 0")]
+    #[test_case(Meaning::Product, false, false, false; "product")]
+    #[test_case(Meaning::Sum, true, true, true; "sum of 0 and 0")]
+    #[test_case(Meaning::Sum, true, false, false; "sum with one 0")]
+    #[test_case(Meaning::Moved, true, false, true; "only the first operand is moved")]
+    #[test_case(Meaning::Moved, false, true, false; "moved")]
+    #[test_case(Meaning::Any, true, true, false; "any instruction")]
+    fn what_is_known_of_the_result(meaning: Meaning, x: bool, w: bool, want: bool) {
+        let p = over_h();
+        let made = [shape(vec![extent(&p, "h", &[0], Some((8, x)))]), shape(vec![extent(&p, "h", &[0], Some((8, w)))])];
+        assert_eq!(zero(&p, &op(&p, "mul", &made, vec![]), &made, meaning, made[0].axes[0].axis), want);
+    }
+
+    #[test_case(8, None; "the next multiple of 4")]
+    #[test_case(12, Some(8); "more than that")]
+    fn how_far_an_axis_can_be_padded(to: usize, want: Option<usize>) {
+        let p = over_h();
+        let (now, to) = (shape(vec![extent(&p, "h", &[], None)]), shape(vec![extent(&p, "h", &[0], Some((to, true)))]));
+        assert_eq!(too_long(&p, &now, &to).map(|(_, least)| least), want);
+        // what is padded already is not padded again
+        assert_eq!(too_long(&p, &to, &to), None);
+    }
+
+    #[test]
+    fn copies_are_made_once() {
+        let p = over_h();
+        let model = crate::testing::flat(PRODUCT);
+        let mut w = Work::new(&model.functions[0], Default::default());
+        let whole = shape(vec![extent(&p, "h", &[], None)]);
+        let v = w.body.values.add(Value { name: Name::new("w").unwrap(), suffix: None, shape: whole.clone(), place: Place::default() });
+        assert_eq!(w.padded(v, &whole), v);
+        assert!(w.body.steps.is_empty());
+        let (a, b) = (shape(vec![extent(&p, "h", &[0], Some((8, true)))]), shape(vec![extent(&p, "h", &[0], Some((12, true)))]));
+        let copy = w.padded(v, &a);
+        assert_eq!(w.padded(v, &a), copy);
+        let other = w.padded(v, &b);
+        let suffix = |v: ValueId| w.body.values[v].suffix.as_ref().unwrap().to_string();
+        assert_eq!((suffix(copy), suffix(other)), ("pad1".to_string(), "pad2".to_string()));
+        assert_eq!(w.body.steps, [Step::Pad { from: v, makes: copy }, Step::Pad { from: v, makes: other }]);
+    }
+}

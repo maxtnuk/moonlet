@@ -255,10 +255,9 @@ mod tests {
     use crate::table::Id;
 
     fn plan(place: &str) -> Plan {
-        let logical = moonlet_logical::File::parse("dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n").unwrap();
-        let flat = moonlet_logical::flatten(&logical, Default::default()).unwrap().0;
+        let model = "dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n";
         let topology = moonlet::Topology::parse("t", "level chip device\nlevel node = chip × 8  sw bw=9\nlevel all = node × 2  ib bw=1\n").unwrap();
-        crate::bind(&place.parse().unwrap(), &flat, &topology).unwrap().0
+        crate::testing::plan(&crate::Context::new(place.parse().unwrap(), topology), model)
     }
 
     /// Every kind of number that points nowhere is found.

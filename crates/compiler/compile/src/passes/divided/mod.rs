@@ -353,3 +353,78 @@ impl Plan {
 pub(crate) fn local(name: &Name) -> ValueName {
     ValueName { base: name.clone(), layer: None, suffix: vec![] }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, extent, looped, plan, shape, value};
+
+    fn over_chips() -> Plan {
+        plan(&context(2, 4, "  chip: h\n  node: t"), "f(x : {t:8, h:7, k:3}):\n  return x\n")
+    }
+
+    /// One axis after the other, and only the last step takes the pieces.
+    #[test]
+    fn padding_of_two_axes() {
+        let p = over_chips();
+        let whole = shape(vec![extent(&p, "h", &[], None), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]);
+        let to = shape(vec![extent(&p, "h", &[1], Some((8, true))), extent(&p, "t", &[], None), extent(&p, "k", &[0], Some((4, true)))]);
+        let steps = whole.paddings(&to);
+        assert_eq!(steps.len(), 2);
+        assert_eq!(steps[0].1, shape(vec![extent(&p, "h", &[], Some((8, true))), extent(&p, "t", &[], None), extent(&p, "k", &[], None)]));
+        assert_eq!(steps[1].1, to);
+        assert_eq!(to.unpadded(), whole);
+        assert!(to.paddings(&to).is_empty());
+    }
+
+    #[test]
+    fn what_is_true_of_both() {
+        let p = over_chips();
+        let of = |to: usize, zero: bool| shape(vec![extent(&p, "h", &[1], Some((to, zero)))]);
+        assert_eq!(of(8, true).common(&of(8, false)), Some(of(8, false)));
+        assert_eq!(of(8, false).common(&of(8, true)), Some(of(8, false)));
+        assert_eq!(of(8, true).common(&of(8, true)), Some(of(8, true)));
+        // another size, another division, and more axes are not the same
+        assert_eq!(of(8, true).common(&of(12, true)), None);
+        assert_eq!(of(8, true).common(&shape(vec![extent(&p, "h", &[0], Some((8, true)))])), None);
+        assert_eq!(of(8, true).common(&shape(vec![extent(&p, "h", &[1], Some((8, true))), extent(&p, "t", &[], None)])), None);
+        assert_eq!(of(8, true).common(&Shape { partial: vec![DigitId::new(0)], ..of(8, true) }), None);
+    }
+
+    #[test]
+    fn types_and_back() {
+        let p = over_chips();
+        let s = Shape { partial: vec![DigitId::new(0)], ..shape(vec![extent(&p, "t", &[], None), extent(&p, "h", &[1], Some((8, true)))]) };
+        let ty = p.shape_type(&s);
+        assert_eq!(ty.to_string(), "{t:8, h:7▹8{0}/chip} f32 +node");
+        // the type does not say what is in the padded cells
+        let back = Shape { axes: vec![s.axes[0].clone(), extent(&p, "h", &[1], Some((8, false)))], ..s.clone() };
+        assert_eq!(p.shape_of(&State::of(&ty), &s.elem), Some(back));
+        // an axis that the plan does not know, and a size that is not that of the plan
+        let mut other = State::of(&ty);
+        other.axes[0].size = Size::Exact(9);
+        assert_eq!(p.shape_of(&other, &s.elem), None);
+        other.axes[0].name = Name::new("new").unwrap();
+        assert_eq!(p.shape_of(&other, &s.elem), None);
+    }
+
+    #[test]
+    fn inputs_that_are_read() {
+        let d = looped(&context(1, 2, ""), "f(a : {t:8}, b : {t}, c : {t}):\n  y = c * a\n  return y * c\n");
+        // in the order in which that happens, and once each
+        assert_eq!(d.bodies[FunctionId::FIRST].uses(3), [2, 0]);
+        let d = looped(&context(1, 2, ""), "f(a : {t:8}, b : {t}):\n  y = a * a\n  return b\n");
+        assert_eq!(d.bodies[FunctionId::FIRST].uses(2), [0, 1]);
+    }
+
+    #[test]
+    fn where_an_input_is_loaded() {
+        let d = looped(&context(2, 2, "  node: layer"), "g(x, w, c):\n  return x * w * c\n\nf(x : {t:8}, c : {t}, w : {layer:3, t}):\n  return repeat g over layer (x ; w, c)\n");
+        let of = |n: &str, l: Option<usize>| d.loaded_by(value(&d, n), l);
+        assert_eq!((of("w", Some(0)), of("w", Some(1)), of("w", Some(2))), (d.plan.group(0), d.plan.group(1), d.plan.group(2)));
+        assert_ne!(of("w", Some(0)), of("w", Some(2)));
+        // these have no entries for the layers
+        assert_eq!((of("x", Some(2)), of("c", Some(2))), (Some(0), None));
+        assert_eq!((d.stack(value(&d, "x")), d.stack(value(&d, "w")).map(|a| d.plan.axes[a].name.to_string())), (None, Some("layer".to_string())));
+    }
+}

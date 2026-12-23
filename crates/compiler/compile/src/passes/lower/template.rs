@@ -285,3 +285,46 @@ pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<At
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::Id;
+    use crate::testing::{context, extent, plan, shape};
+    use test_case::test_case;
+
+    fn two_levels() -> Plan {
+        plan(&context(2, 4, "  node,chip: h"), "f(x : {h:8}):\n  return x\n")
+    }
+
+    /// `starts` and `ends` say which of the instructions belong to one level.
+    #[test]
+    fn stages_and_levels() {
+        let p = two_levels();
+        let stage = |link: &str| Stage { link: Name::new(link).unwrap(), bw: 1, groups: vec![vec![0, 1]] };
+        let stages = [stage("fast"), stage("middle"), stage("slow")];
+        let all = reductions(&p, &[(LevelId::new(1), &stages), (LevelId::new(0), &[])]);
+        let of: Vec<_> = all.iter().map(|r| (r.level.index(), r.link.map(|l| l.as_str()), r.starts, r.ends)).collect();
+        assert_eq!(of, [(1, Some("fast"), true, false), (1, Some("middle"), false, false), (1, Some("slow"), false, true), (0, None, true, true)]);
+        assert_eq!(all[3].group, ReduceGroup::Level(Name::new("node").unwrap()));
+        assert!(reductions(&p, &[]).is_empty());
+    }
+
+    #[test_case(1, 4, &[0]; "the chips of a node")]
+    #[test_case(0, 2, &[1]; "the nodes")]
+    fn pieces_that_are_joined(level: usize, devices: usize, left: &[usize]) {
+        let p = two_levels();
+        let mut s = shape(vec![extent(&p, "h", &[0, 1], None)]);
+        let axis = s.axes[0].axis;
+        assert_eq!(join(&p, &mut s, LevelId::new(level), axis), devices);
+        assert_eq!(s, shape(vec![extent(&p, "h", left, None)]));
+        // there is nothing more to join
+        assert_eq!(join(&p, &mut s, LevelId::new(level), axis), 1);
+    }
+
+    #[test]
+    fn instructions_that_are_not_there() {
+        let e = bare(&Instructions::standard(), "nothing", local(&Name::new("x").unwrap()), vec![]).unwrap_err();
+        assert_eq!(e.to_string(), "there is no instruction nothing");
+    }
+}

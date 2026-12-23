@@ -20,6 +20,9 @@ macro_rules! ids {
         #[allow(dead_code)]
         impl $name {
             pub(crate) const FIRST: $name = $name(0);
+            /// One that no table has.
+            #[cfg(test)]
+            pub(crate) const FAR: $name = $name(99);
         }
         impl Id for $name {
             fn new(index: usize) -> $name {

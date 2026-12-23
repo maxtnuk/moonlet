@@ -76,3 +76,22 @@ pub(super) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
     names.extend(Name::new(&result).map(|n| (returned.as_str(), n)));
     names
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::flat;
+    use test_case::test_case;
+
+    #[test_case("y : {t}", "z = silu(y)\n  return z", &[("z", "f")]; "the result has the name of the function")]
+    #[test_case("f : {t}", "z = silu(f)\n  return z", &[("z", "f_2")]; "an input has that name")]
+    #[test_case("f : {t}, f_2 : {t}", "z = f + f_2\n  return z", &[("z", "f_3")]; "two inputs have it")]
+    #[test_case("y : {t}", "f = silu(y)\n  z = silu(f)\n  return z", &[("f", "z"), ("z", "f")]; "another value has it")]
+    #[test_case("y : {t}", "z = silu(y)\n  return y", &[]; "an input is returned")]
+    fn names(inputs: &str, body: &str, want: &[(&str, &str)]) {
+        let model = flat(&format!("dim t:8\nf({inputs}):\n  {body}\n"));
+        let mut all: Vec<(String, String)> = result_names(&model.functions[0]).into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        all.sort();
+        assert_eq!(all, want.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>());
+    }
+}

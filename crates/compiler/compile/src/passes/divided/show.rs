@@ -255,3 +255,22 @@ fn stays(from: &[(String, Divisions)], a: &str, d: &str) -> String {
     let other = from.iter().find_map(|(n, x)| Some((n, x.iter().find(|(_, y)| *y == d)?.0)));
     other.map_or(format!("{a} is divided over {d}"), |(n, b)| format!("{a} is divided over {d}, as {b} in {n}"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn one_layer_or_several() {
+        assert_eq!((layers_from(3, 1), layers_from(3, 2)), ("layer 3".to_string(), "layers 3 to 4".to_string()));
+    }
+
+    /// The operand that has the axis is named, and only if there is none one that has another axis over the same devices.
+    #[test]
+    fn why_an_axis_is_divided() {
+        let of = |n: &str, a: &str| (n.to_string(), Divisions::from([(a.to_string(), "chip".to_string())]));
+        let from = [of("x", "k"), of("y", "h")];
+        assert_eq!(stays(&from, "h", "chip"), "h stays divided over chip, as in y");
+        assert_eq!(stays(&from, "t", "chip"), "t is divided over chip, as k in x");
+        assert_eq!(stays(&from, "h", "node"), "h is divided over node");
+    }
+}

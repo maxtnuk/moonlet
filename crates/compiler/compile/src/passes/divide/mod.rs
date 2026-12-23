@@ -221,3 +221,46 @@ impl Plan {
         Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![], elem: v.elem.clone() }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, extent, flat, plan, shape};
+
+    #[test]
+    fn what_a_device_has_of_an_input() {
+        let p = plan(&context(2, 4, "  chip: h\n  node: w.t"), "f(x : {t:8, h:7}, w : {t, h}):\n  return x + w\n");
+        let of = |k: usize| p.input(p.functions[FunctionId::FIRST].values.iter().nth(k).unwrap());
+        // the padding of an input is made of zeros
+        let h = extent(&p, "h", &[1], Some((8, true)));
+        assert_eq!(of(0), shape(vec![extent(&p, "t", &[], None), h.clone()]));
+        // and only w is divided over the nodes
+        assert_eq!(of(1), shape(vec![extent(&p, "t", &[0], None), h]));
+    }
+
+    #[test]
+    fn axes_of_computed_values() {
+        let model = "dim t: ..8\nf(x : {t, h:4}):\n  y = rename(x, t -> u)\n  z = unflatten(y, h -> a:2, b)\n  return z\n";
+        let mut p = plan(&context(1, 4, "  chip: h"), model);
+        assert_eq!(p.axes.ids().count(), 2);
+        computed_axes(&mut p, &flat(model)).unwrap();
+        let axis = |n: &str| p.axes.iter().find(|a| a.name.as_str() == n).map(|a| (a.size, a.bounded, a.division.is_some()));
+        assert_eq!((axis("a"), axis("b")), (Some((Some(2), false, false)), Some((Some(2), false, false))));
+        // the upper bound of t is also that of its new name
+        assert_eq!(axis("u"), Some((Some(8), true, false)));
+        // and nothing is added twice
+        let before = p.clone();
+        computed_axes(&mut p, &flat(model)).unwrap();
+        assert_eq!(p, before);
+    }
+
+    #[test]
+    fn nodes_of_different_sizes() {
+        let mut cx = context(2, 4, "  node: t");
+        let p = plan(&cx, "f(x : {t:8}):\n  return x\n");
+        assert!(limits(&p, &cx).is_ok());
+        cx.topology = moonlet::Topology::parse("g", "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\nlevel node[1] = chip × 2  nvswitch bw=900\n").unwrap();
+        let all = limits(&p, &cx).unwrap_err();
+        assert!(all[0].problem.message.ends_with("node[1] has 2"), "{all:?}");
+    }
+}

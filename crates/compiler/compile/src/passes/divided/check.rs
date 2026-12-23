@@ -85,3 +85,62 @@ fn check_padding(b: &Body, name: &str, from: ValueId, makes: ValueId) -> Result<
     let whole = x.axes.iter().zip(&y.axes).all(|(x, y)| x == y || x.axis == y.axis && x.digits.is_empty() && x.padded.is_none() && y.padded.is_some());
     good(x.axes.len() == y.axes.len() && whole, || format!("{name}: the padding of {}", b.values[from].name))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::table::Id;
+    use crate::passes::divided::{Place, Run, Send, Why};
+    use crate::table::{AxisId, DigitId};
+    use crate::testing::{context, looped};
+    use crate::Context;
+    use test_case::test_case;
+
+    const TOP: FunctionId = FunctionId::FIRST;
+
+    /// With a product, padding of a whole operand, layers in loops, and something that is sent.
+    fn program() -> Divided {
+        let cx = Context { loops: true, ..context(2, 4, "  node: layer\n  chip: x.h") };
+        looped(&cx, "g(y, w):\n  return y * w\n\nf(x : {t:8, h:7}, m : {h, o:4}, w : {layer:3, o}):\n  a = x *[h] m\n  return repeat g over layer (a ; w)\n")
+    }
+
+    fn repeat(d: &mut Divided) -> &mut Step {
+        d.bodies[TOP].steps.iter_mut().find(|s| matches!(s, Step::Repeat { .. })).unwrap()
+    }
+
+    fn loops(d: &mut Divided) -> &mut Vec<Run> {
+        let Step::Repeat { loops, .. } = repeat(d) else { unreachable!() };
+        loops
+    }
+
+    const FAR: ValueId = ValueId::FAR;
+
+    #[test_case(|_| (), None; "as it is made")]
+    #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].shape.axes[0].axis = AxisId::FAR, Some("an axis or digit of x"); "axis of a value")]
+    #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].shape.partial.push(DigitId::FIRST), Some("x stays a partial sum"); "partial sum")]
+    #[test_case(|d| d.bodies[TOP].values[ValueId::FIRST].place = Place { group: Some(2), why: Why::Readers }, Some("the devices of x"); "place")]
+    #[test_case(|d| d.bodies[TOP].returned = FAR, Some("the returned value"); "result")]
+    #[test_case(|d| d.bodies[TOP].sends[0].to = 2, Some("what is sent"); "send to nobody")]
+    #[test_case(|d| { let s: &mut Send = &mut d.bodies[TOP].sends[0]; s.to = s.from }, Some("what is sent"); "send to itself")]
+    #[test_case(|d| d.bodies[TOP].origins[0] = 99, Some("where its steps come from"); "origin")]
+    #[test_case(|d| d.bodies[TOP].origins.truncate(1), Some("where its steps come from"); "no origin")]
+    #[test_case(|d| loops(d)[0].count += 1, Some("the loops of a repeat"); "loops that overlap")]
+    #[test_case(|d| loops(d)[1].first = 0, Some("the loops of a repeat"); "a loop that begins too early")]
+    #[test_case(|d| loops(d).truncate(1), Some("the loops of a repeat"); "layers without a loop")]
+    #[test_case(|d| loops(d)[1].group = Some(0), Some("the loops of a repeat"); "a loop on other devices")]
+    #[test_case(|d| loops(d).clear(), None; "layers one by one")]
+    #[test_case(|d| if let Step::Repeat { uses, .. } = repeat(d) { uses.push(2) }, Some("what a layer reads"); "use")]
+    #[test_case(|d| if let Step::Repeat { first, .. } = repeat(d) { *first = FAR }, Some("a value of a repeat"); "first value")]
+    #[test_case(|d| if let Step::Repeat { function, .. } = repeat(d) { *function = FunctionId::FAR }, Some("what a repeat calls"); "function")]
+    #[test_case(|d| if let Step::Pad { from, makes } = &mut d.bodies[TOP].steps[0] { std::mem::swap(from, makes) }, Some("the padding of"); "padding is removed")]
+    #[test_case(|d| if let Step::Compute { reads, .. } = &mut d.bodies[TOP].steps[1] { reads[1] = ValueId::new(1) }, Some("matmul"); "an operand without its padding")]
+    fn broken_programs(change: fn(&mut Divided), want: Option<&str>) {
+        let mut d = program();
+        change(&mut d);
+        match (d.check(), want) {
+            (Ok(()), None) => {}
+            (Err(e), Some(want)) => assert!(e.to_string().contains(want), "{e}"),
+            (found, _) => panic!("{found:?}"),
+        }
+    }
+}

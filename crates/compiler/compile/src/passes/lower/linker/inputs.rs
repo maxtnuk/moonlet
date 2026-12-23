@@ -94,3 +94,22 @@ pub(super) fn numbers(ir: &Divided, calls: &HashMap<FunctionId, Call>) -> (Loads
     }
     (loads, pads, padded)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{context, looped, value};
+
+    /// Inputs with and without a layer are counted by themselves, and `pad` instructions apart from `load`.
+    #[test]
+    fn numbers_of_inputs() {
+        let d = looped(&context(1, 6, "  chip: (t:2 · h:3)"), "g(x, w, v):\n  return x * w * v\n\nf(x : {t:7, h:4}, v : {layer:2, h}, c : {k:2}, w : {layer, t}):\n  return repeat g over layer (x ; w, v)\n");
+        let (loads, pads, padded) = numbers(&d, &super::super::calls(&d));
+        let of = |n: &str| (loads[&value(&d, n)], pads.get(&value(&d, n)).copied());
+        assert_eq!(of("x"), ((1, None), Some((1, 2))));
+        assert_eq!(of("v"), ((1, Some(2)), Some((1, 1))));
+        assert_eq!(of("c"), ((2, None), None));
+        assert_eq!(of("w"), ((2, Some(2)), Some((2, 1))));
+        assert_eq!(padded, [2, 2]);
+    }
+}
