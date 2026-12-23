@@ -40,4 +40,4 @@ This is an early version. What does not work is listed here, by part.
 ## Times
 
 - **Measured times are those of one CPU,** with processes instead of chips and loopback instead of links. Executables and other device programs are not timed yet.
-- **Estimated times have never been compared with measurements.** `moonlet-cost` does not read files with named programs.
+- **Estimated times have been compared with measurements only on one CPU** ([what came out](../crates/compiler/cost/README.md#compared-with-measured-times)). `moonlet-cost` does not read files with named programs.

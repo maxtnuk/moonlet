@@ -1,6 +1,7 @@
-//! Two example models. Neither has been compared with measured times.
+//! Two example models. The README says how `Basic` compares with measured times.
 
 use crate::{CommFacts, ComputeFacts, CostModel, LinkUse, NoTime, Seconds, Shape};
+use moonlet::ops;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
@@ -13,6 +14,8 @@ pub struct Constants {
     pub memory_bytes_per_s: f64,
     /// Latency of each link kind, in seconds.
     pub latency: BTreeMap<String, Seconds>,
+    /// Bytes per second, read and written together, of the compute instructions that have a speed of their own, and of `load`.
+    pub bytes_per_s: BTreeMap<String, f64>,
 }
 
 /// What is wrong with a constants file.
@@ -28,16 +31,22 @@ pub enum ConstantsError {
     Missing { name: &'static str },
     #[error("unknown name in the constants file: {name}")]
     Unknown { name: String },
+    #[error("the constants file has {name}, but no instruction has this name")]
+    NoInstruction { name: String },
+    #[error("the constants file must give more than 0 for {name}")]
+    Zero { name: String },
 }
 
 /// Why the models of this module have no time for an instruction.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
 pub enum ModelError {
-    #[error("the constants have no bandwidth for reading from outside")]
+    #[error("the constants have no bytes_per_s.load, the speed of reading from outside")]
     Outside,
     #[error("the constants have no latency.{link}")]
     NoLatency { link: String },
+    #[error("bytes_per_s.{instruction} is not used: the time of communication follows from its links")]
+    Speed { instruction: &'static str },
     /// The topology does not say it.
     #[error("bandwidth of {link} is unknown")]
     NoBandwidth { link: String },
@@ -67,11 +76,23 @@ impl Constants {
         }
         let mut speed = |name| all.remove(name).filter(|x| *x > 0.0).ok_or(ConstantsError::Missing { name });
         let (muls_per_s, memory_bytes_per_s) = (speed("muls_per_s")?, speed("memory_bytes_per_s")?);
-        let latency = all.into_iter().map(|(k, x)| match k.strip_prefix("latency.") {
-            Some(link) => Ok((link.to_string(), x)),
-            None => Err(ConstantsError::Unknown { name: k }),
-        });
-        Ok(Constants { muls_per_s, memory_bytes_per_s, latency: latency.collect::<Result<_, _>>()? })
+        let (mut latency, mut bytes_per_s) = (BTreeMap::new(), BTreeMap::new());
+        for (name, x) in all {
+            if let Some(link) = name.strip_prefix("latency.") {
+                latency.insert(link.to_string(), x);
+            } else if let Some(instruction) = name.strip_prefix("bytes_per_s.") {
+                if ops::find(instruction).is_none() {
+                    return Err(ConstantsError::NoInstruction { name });
+                }
+                if x == 0.0 {
+                    return Err(ConstantsError::Zero { name });
+                }
+                bytes_per_s.insert(instruction.to_string(), x);
+            } else {
+                return Err(ConstantsError::Unknown { name });
+            }
+        }
+        Ok(Constants { muls_per_s, memory_bytes_per_s, latency, bytes_per_s })
     }
 }
 
@@ -79,21 +100,29 @@ impl Constants {
 ///
 /// - Communication: bytes are those of a ring (as in [`Ring`]). For instructions without a ring formula, the input is taken to cross
 ///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
-/// - Compute: the longer of multiplication time and memory time. Instructions without a multiplication count use memory time only.
+/// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
+///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
 pub struct Basic {
     pub constants: Constants,
 }
 
 impl CostModel for Basic {
     fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
+        let bytes = (f.bytes_read + f.bytes_written) as f64;
+        if let Some(speed) = self.constants.bytes_per_s.get(f.kind) {
+            return Ok(bytes / speed);
+        }
         if f.kind == "load" {
             return Err(ModelError::Outside.into());
         }
-        let memory = (f.bytes_read + f.bytes_written) as f64 / self.constants.memory_bytes_per_s;
+        let memory = bytes / self.constants.memory_bytes_per_s;
         Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.constants.muls_per_s))
     }
 
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+        if self.constants.bytes_per_s.contains_key(f.kind) {
+            return Err(ModelError::Speed { instruction: f.kind }.into());
+        }
         let (k, once) = (f.group_size as f64, f.bytes_in as f64);
         let bytes = ring_bytes(f).unwrap_or(match f.kind {
             "scatter" => (k - 1.0) / k * once,

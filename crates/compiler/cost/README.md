@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-Reads a Moonlet system IR file and computes **facts** about every instruction. **A model that you write turns facts into time.** Nothing here has been compared with measured times, so every time is an **estimate**. Only single instructions are timed; overlap between communications and the total running time are not covered.
+Reads a Moonlet system IR file and computes **facts** about every instruction. **A model that you write turns facts into time.** Every time is an **estimate**; [how far off it can be](#compared-with-measured-times) was measured only on one CPU. Only single instructions are timed; overlap between communications and the total running time are not covered.
 
 ```bash
 # in crates/compiler/cost
@@ -76,12 +76,25 @@ The following choices are provisional. They have not been validated and may chan
 
 | | communication | compute |
 |---|---|---|
-| `Basic` | latency + bytes × `sharing` ÷ bandwidth. Bytes as in a ring. Latency once per instruction, the largest among the link kinds crossed | the longer of multiplication time and memory time. No time for `load` |
+| `Basic` | latency + bytes × `sharing` ÷ bandwidth. Bytes as in a ring. Latency once per instruction, the largest among the link kinds crossed | the longer of multiplication time and memory time, or bytes ÷ `bytes_per_s.<instruction>` if the constants have that line. No time for `load` without it |
 | `Ring` | no latency. `all_reduce` 2(k−1)/k·S, `all_gather` (k−1)/k·S, where S is the size of the value (after gathering, for `all_gather`). Half of that on a `ring` of three or more, and 2/k·S and 1/k·S with `full`. No formula for the others | not covered |
 | `examples/tree.rs` | reduces and broadcasts along a binary tree | not covered |
 | `examples/model.py` | same form as `Basic`, reads only JSON | not covered |
 
 Why the shape changes the bytes: through a switch or on a `line` the data goes round one ring (on a line, the way back takes the other direction of the same links); a `ring` carries two, one in each direction, with half of the data each; with `full`, each device sends its 1/k share straight to each other one.
+
+## Compared with measured times
+
+`Basic` against `moonlet time`: single instructions and products of two matrices on one desktop CPU and its loopback network, with constants fitted to that computer. Other programs were running, so the smallest of many times counts. This says nothing about a GPU or a real network.
+
+- **Constants have to be measured.** With those of `example.constants` the compute times are up to 3000 times too short.
+- **`softmax` and `silu` need a speed of their own.** They have no count of multiplications, and memory time alone was 11 and 4.5 times too short. With `bytes_per_s.softmax` and `bytes_per_s.silu` the estimates were within 2 % for `softmax` and 3 % for `silu` from 16384 cells on.
+- **The shape of a `matmul` is not in the facts.** With 262144 multiplications each, 8×64×512 took 36 µs and 512×512×1 took 1396 µs, because that CPU is fast along the last axis of the result.
+- **`load` of a piece that is not in one run** in the file took up to 60 times as long as one of the same size that is.
+- **Element types.** The CPU computes everything in `f64` and rounds, so `f32` was slower there, not twice as fast.
+- **Small instructions** take 1 to 2 µs however small they are, which is not in the formula.
+
+**Which of two plans is faster?** Of 83 pairs of ways to split a product or a `softmax` that differed by more than 10 %, the estimated totals were right for 65, equal for 7 and wrong for 11. The plan with the lowest estimate took at most 1.5 times as long as the fastest one. Without `bytes_per_s.load` it was 63, 10 and 10, and 3.3 times.
 
 ## Comparing two placements (estimates)
 
