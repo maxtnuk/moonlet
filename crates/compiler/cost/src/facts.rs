@@ -174,13 +174,7 @@ impl Ctx<'_> {
 
     /// (Stride within the device number, count) of a digit.
     fn place(&self, d: &Digit) -> Result<(usize, usize), Error> {
-        let unknown = || Error::NoDigit { digit: d.clone() };
-        let at = self.levels.levels.iter().position(|l| l.name == d.level).ok_or_else(unknown)?;
-        let stride: usize = self.levels.levels[at + 1..].iter().map(|l| l.count).product();
-        let l = &self.levels.levels[at];
-        let Some(n) = d.part else { return Ok((stride, l.count)) };
-        let k = l.parts.iter().position(|p| *p == n).ok_or_else(unknown)?;
-        Ok((stride * l.parts[k + 1..].iter().product::<usize>(), n))
+        self.levels.place(d).ok_or_else(|| Error::NoDigit { digit: d.clone() })
     }
 
     /// The devices that hold a value. Owners on `level` are ignored.

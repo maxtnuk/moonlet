@@ -30,7 +30,7 @@ pub enum Rule {
     // 3.9 loops (provisional)
     LP1, LP2, LP4, LP5, LP6,
     // 3.10 memory
-    ME1, ME2, ME3, ME5,
+    ME1, ME2, ME3, ME4, ME5,
     /// Outside the core form of section 1: SPEC defines no state rule for it.
     Outside,
 }

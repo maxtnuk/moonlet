@@ -1,7 +1,7 @@
 //! Checks Moonlet system IR files, and splits them into device programs.
 //!
 //! ```text
-//! moonlet check <system file> …
+//! moonlet check [--memory] <system file> …
 //! moonlet topo <.topo.moonlet file> …
 //! moonlet logical [--format] <logical file>
 //! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
@@ -50,7 +50,7 @@ mod time;
 use error::Error;
 use std::collections::BTreeMap;
 use std::path::Path;
-use moonlet::verify::{verify_file, Rule, SystemFinding};
+use moonlet::verify::{verify_file, Peak, Rule, SystemFinding};
 use moonlet::{Name, SystemFile, Topology};
 use moonlet_cpu::Cpu;
 use moonlet_device::{read_folder, Folders, Others, Parts};
@@ -233,13 +233,14 @@ fn json(m: &BTreeMap<Rule, usize>) -> String {
 }
 
 fn check() -> Result<bool, Error> {
-    let a = args(&[])?;
-    if a.rest.is_empty() {
+    let (options, files): (Vec<String>, Vec<String>) = std::env::args().skip(2).partition(|a| a.starts_with('-'));
+    let memory = !options.is_empty();
+    if files.is_empty() || options.iter().any(|o| o != "--memory") {
         return Err(Error::Usage);
     }
     let (mut instrs, mut differ, mut errors, mut bad, mut notes) = (0, 0, 0, BTreeMap::new(), BTreeMap::new());
     let count = |to: &mut BTreeMap<Rule, usize>, found: &[SystemFinding]| found.iter().for_each(|f| *to.entry(f.rule).or_default() += 1);
-    for file in &a.rest {
+    for file in &files {
         let text = read(Path::new(file))?;
         let s = match SystemFile::parse(file, &text) {
             Ok(s) => s,
@@ -268,16 +269,31 @@ fn check() -> Result<bool, Error> {
         }
         r.violations.iter().for_each(|f| println!("  violation {f}"));
         r.notes.iter().for_each(|f| println!("  note {f}"));
+        r.peaks.iter().filter(|_| memory).for_each(|p| println!("  memory {}", used(p)));
+        if memory && r.peaks.is_empty() {
+            let why = if s.topology.memories.is_empty() { "the topology has no memory lines" } else { "the program has violations or no instructions" };
+            println!("  memory is not counted: {why}");
+        }
         count(&mut bad, &r.violations);
         count(&mut notes, &r.notes);
     }
     println!(
         "{{\"files\": {}, \"instrs\": {instrs}, \"parse_errors\": {errors}, \"differ\": {differ}, \"violations\": {}, \"notes\": {}}}",
-        a.rest.len(),
+        files.len(),
         json(&bad),
         json(&notes)
     );
     Ok(bad.is_empty() && differ == 0)
+}
+
+/// `scratch: 589824 of 524288 bytes at core:m1 (line 13): product.s 262144, W.s 262144, x.s 65536`
+fn used(p: &Peak) -> String {
+    let of: String = p.of.iter().map(|c| format!(" {c}")).collect();
+    let values = p.values.iter().map(|v| {
+        let part = if v.cut { "part of " } else { "" };
+        format!("{part}{} {}", v.value, if v.devices > 1 { format!("{} × {}", v.devices, v.each) } else { v.each.to_string() })
+    });
+    format!("{}{of}: {} of {} bytes at {} (line {}): {}", p.memory, p.bytes, p.size, p.round, p.line, values.collect::<Vec<_>>().join(", "))
 }
 
 fn topo() -> Result<bool, Error> {

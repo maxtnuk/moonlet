@@ -49,6 +49,15 @@ impl Levels {
         }
     }
 
+    /// How far apart the numbers of two devices are that differ by one in this digit, and its count. `None` as for [`Levels::count`].
+    pub fn place(&self, d: &Digit) -> Option<(usize, usize)> {
+        let at = self.levels.iter().position(|l| l.name == d.level)?;
+        let (l, inside) = (&self.levels[at], self.levels[at + 1..].iter().map(|l| l.count).product::<usize>());
+        let Some(n) = d.part else { return Some((inside, l.count)) };
+        let k = l.parts.iter().position(|p| *p == n)?;
+        Some((inside * l.parts[k + 1..].iter().product::<usize>(), n))
+    }
+
     /// Product of the counts of the digits. `None` if one is unknown or the product overflows.
     pub(crate) fn product<'a>(&self, ds: impl IntoIterator<Item = &'a Digit>) -> Option<usize> {
         ds.into_iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?))

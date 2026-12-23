@@ -42,6 +42,19 @@ fn split_and_join_round_trip() {
     }
 }
 
+/// The bytes are there to be compared, also if all is well.
+#[test]
+fn how_much_of_a_memory_is_used() {
+    let at = |f: &str| corpus().join(f).to_str().unwrap().to_string();
+    let (code, out) = run(&["check", "--memory", &at("memory/product.system.moonlet")]);
+    assert!(code == 0 && out.contains("\n  memory dram: 1179648 of 17179869184 bytes at core:ld2 (line 10): W 4 × 262144, x 4 × 32768\n"), "{out}");
+    assert!(out.contains("\n  memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768\n"), "{out}");
+    assert!(!run(&["check", &at("memory/product.system.moonlet")]).1.contains("  memory "));
+    let (code, out) = run(&["check", &at("valid/hidden-chip.system.moonlet"), "--memory"]);
+    assert!(code == 0 && out.contains("\n  memory is not counted: the topology has no memory lines\n"), "{out}");
+    assert_eq!(run(&["check", "--memories", &at("valid/hidden-chip.system.moonlet")]).0, 2);
+}
+
 /// A program with values in another memory is checked and split. It is not run, and says so before anything starts.
 #[test]
 fn another_memory_is_carried_but_not_run() {

@@ -8,6 +8,7 @@ mod line;
 mod loops;
 mod memory;
 mod names;
+mod peak;
 mod results;
 mod sections;
 mod state;
@@ -15,6 +16,7 @@ mod topology;
 
 pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
+pub use peak::{Held, Peak};
 pub use line::Line;
 pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
@@ -59,6 +61,9 @@ pub struct SystemReport {
     pub violations: Vec<SystemFinding>,
     /// Noted only: the rule is undecided, or SPEC defines no rule for the form.
     pub notes: Vec<SystemFinding>,
+    /// When most of each memory is used (ME4), in the order of the `memory` lines. Empty without such lines, or if another rule is
+    /// broken.
+    pub peaks: Vec<Peak>,
 }
 
 /// Checks a system file.
@@ -93,6 +98,7 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
         let order = order.iter().filter(|o| o.0 == k).map(|o| o.1).collect();
         all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
     }
+    let counted = (parts[0], all[0].levels);
     for c in &mut all {
         c.check(&mut Marks::of(c.part.program));
         c.splits();
@@ -113,6 +119,17 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
     };
     report.notes.extend(memory::unknown(t, ops, parts));
     report.violations.extend(detail.map(|(line, detail)| SystemFinding { rule: Rule::RT3, line, at: None, detail }));
+    // a value of which nothing is wrong has one size, one maker and one place in the text
+    if report.violations.is_empty() && !t.memories.is_empty() {
+        let (part, levels) = counted;
+        match peak::peaks(t, part, levels, titles[0] + 1) {
+            Ok(all) => {
+                report.violations.extend(all.iter().filter_map(Peak::too_much));
+                report.peaks = all;
+            }
+            Err(f) => report.violations.push(*f),
+        }
+    }
     Ok(report)
 }
 
