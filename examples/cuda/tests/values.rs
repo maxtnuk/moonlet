@@ -105,6 +105,15 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case("softmax a[tok, past, heads] over=past", &["{tok:5, past:700, heads:3}"], "{tok:5, past:700, heads:3}"; "softmax in the middle")]
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:37, hidden:1300}"], "{tok:37, hidden:1300}"; "rmsnorm")]
 #[test_case("rotate_half a[tok, heads, d] axis=d", &["{tok:37, heads:3, d:22}"], "{tok:37, heads:3, d:22}"; "rotate_half")]
+// these fit the kernels for multiples of 16
+#[test_case("matmul a[tok, hidden], b[ffn, hidden] contract=hidden", &["{tok:37, hidden:64}", "{ffn:48, hidden:64}"], "{tok:37, ffn:48}"; "lines of both operands")]
+#[test_case(SCORES, &["{tok:50, heads:3, d:64}", "{past:80, heads:3, d:64}"], "{tok:50, heads:3, past:80}"; "scores in multiples of 16")]
+#[test_case("mul a[tok, heads, d], b[tok, d]", &["{tok:5, heads:32, d:80}", "{tok:5, d:80}"], "{tok:5, heads:32, d:80}"; "short lines")]
+#[test_case("add a[tok, heads, d], b[tok, d]", &["{tok:37, heads:3, d:1040}", "{tok:37, d:1040}"], "{tok:37, heads:3, d:1040}"; "long lines")]
+#[test_case("silu a[tok, hidden]", &["{tok:37, hidden:304}"], "{tok:37, hidden:304}"; "silu of a multiple of 16")]
+#[test_case("softmax a[tok, past] over=past", &["{tok:5, past:720}"], "{tok:5, past:720}"; "softmax of a multiple of 16")]
+#[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:37, hidden:1312}"], "{tok:37, hidden:1312}"; "rmsnorm of a multiple of 16")]
+#[test_case("rotate_half a[tok, heads, d] axis=d", &["{tok:37, heads:3, d:32}"], "{tok:37, heads:3, d:32}"; "rotate_half of a multiple of 16")]
 #[test_case("rotate_half a[d, tok] axis=d", &["{d:22, tok:37}"], "{d:22, tok:37}"; "rotate_half of the first axis")]
 fn as_on_the_cpu(op: &str, types: &[&str], y: &str) {
     let Some(device) = device() else { return };
@@ -120,6 +129,7 @@ fn as_on_the_cpu(op: &str, types: &[&str], y: &str) {
 /// Three operands, and no crate knows the instruction: only its `op` line and `kernels.json`. The device takes the same loops for it.
 #[test_case("tok:37", "heads:3", "d:22"; "small")]
 #[test_case("tok:5", "heads:7", "d:1500"; "long lines")]
+#[test_case("tok:5", "heads:7", "d:64"; "a multiple of 16")]
 fn an_instruction_from_outside(tok: &str, heads: &str, d: &str) {
     let Some(device) = device() else { return };
     let (all, row) = (format!("{{{tok}, {heads}, {d}}} f32"), format!("{{{tok}, {d}}} f32"));
@@ -133,8 +143,8 @@ fn an_instruction_from_outside(tok: &str, heads: &str, d: &str) {
     ];
     let four: String = parts.iter().enumerate().map(|(k, l)| format!("  chip:e{k}: {l} : {all} ^  after(chip:la)\n")).collect();
     let types = [&*all, &row, &row];
-    let own = on(&device, &format!("turn {tok}"), &types, &one).unwrap();
-    same(&own, &on(&moonlet_cpu::kernels(), &format!("turn parts {tok}"), &types, &four).unwrap(), 24);
+    let own = on(&device, &format!("turn {tok} {d}"), &types, &one).unwrap();
+    same(&own, &on(&moonlet_cpu::kernels(), &format!("turn parts {tok} {d}"), &types, &four).unwrap(), 24);
 }
 
 /// Over all numbers of devices and with padding, so with pieces, and with parts of values whose cells are not next to each other.

@@ -135,6 +135,23 @@ def cells_kernel(a, b, c, N, sag, sam, san, sbg, sbm, sbn, scg, scm, OP: gl.cons
 
 
 @gluon.jit
+def tile_kernel(a, b, c, M, N, sag, sam, sbg, sbm, scg, scm, OP: gl.constexpr, BM: gl.constexpr, BN: gl.constexpr, num_warps: gl.constexpr):
+    """The same as `cells_kernel` for short lines: a program computes `BM` of them."""
+    l: gl.constexpr = gl.BlockedLayout([1, BN // 8], [BM // num_warps, 8], [num_warps, 1], [1, 0])
+    m = gl.program_id(1) * BM + gl.arange(0, BM, gl.SliceLayout(1, l))
+    n = gl.program_id(0) * BN + gl.arange(0, BN, gl.SliceLayout(0, l))
+    g = gl.program_id(2)
+    ok = (m < M)[:, None] & (n < N)[None, :]
+    x = gl.load(a + g * sag + m[:, None] * sam + n[None, :], mask=ok, other=0.0).to(gl.float32)
+    y = gl.load(b + g * sbg + m[:, None] * sbm + n[None, :], mask=ok, other=0.0).to(gl.float32)
+    if OP == "add":
+        z = x + y
+    else:
+        z = x * y
+    gl.store(c + g * scg + m[:, None] * scm + n[None, :], z.to(c.dtype.element_ty), mask=ok)
+
+
+@gluon.jit
 def silu_kernel(a, c, N, sag, sam, san, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
     """c[g, m, n] = x / (1 + exp(-x)) for x = a[g, m, n]"""
     l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
