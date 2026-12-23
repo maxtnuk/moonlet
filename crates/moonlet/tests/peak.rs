@@ -3,8 +3,9 @@
 mod common;
 
 use moonlet::verify::{verify_file, Peak};
-use moonlet::{Size, System, SystemFile, Type};
-use std::collections::{BTreeMap, BTreeSet};
+use moonlet::ops::Kind;
+use moonlet::{Placed, Size, SystemFile, Type, ValueName};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
 const TOP: &str = "topology
@@ -39,22 +40,33 @@ struct V {
     by: Option<(String, usize)>,
     shape: usize,
     split: bool,
+    /// The loops whose rounds make pieces of `h` and of `o`, the outermost first.
+    rounds: [Vec<String>; 2],
     memory: usize,
 }
 
 impl V {
     fn same_type(&self, o: &V) -> bool {
-        (self.shape, self.split, self.memory) == (o.shape, o.split, o.memory)
+        (self.shape, self.split, &self.rounds, self.memory) == (o.shape, o.split, &o.rounds, o.memory)
     }
     fn ty(&self) -> String {
         let axes: Vec<_> = SHAPES[self.shape].iter().map(|a| match *a {
-            "h" => format!("h:64{}", if self.split { "/core" } else { "" }),
-            _ => "o:10".to_string(),
+            "h" => format!("h:64{}", self.digits(0, self.split)),
+            _ => format!("o:10{}", self.digits(1, false)),
         }).collect();
-        format!("{{{}}} f32{}{}", axes.join(", "), if self.split { "" } else { " ^" }, MEMORIES[self.memory])
+        let same = if self.split { "" } else if self.rounds.iter().all(Vec::is_empty) { " ^" } else { " ^core" };
+        format!("{{{}}} f32{same}{}", axes.join(", "), MEMORIES[self.memory])
+    }
+    fn digits(&self, axis: usize, split: bool) -> String {
+        let all: Vec<&str> = split.then_some("core").into_iter().chain(self.rounds[axis].iter().map(|r| r.as_str())).collect();
+        match &all[..] {
+            [] => String::new(),
+            [one] => format!("/{one}"),
+            _ => format!("/({})", all.join("·")),
+        }
     }
     fn read(&self, split: bool) -> String {
-        let axes: Vec<_> = SHAPES[self.shape].iter().map(|a| if *a == "h" && split { "h/core" } else { a }).collect();
+        let axes: Vec<_> = SHAPES[self.shape].iter().map(|a| if *a == "h" { format!("h{}", self.digits(0, split)) } else { format!("o{}", self.digits(1, false)) }).collect();
         format!("{}[{}]", self.name, axes.join(", "))
     }
 }
@@ -68,6 +80,10 @@ enum Has {
     FirstReadAfterLoop,
     Cut,
     YieldsOfOutside,
+    Pieces,
+    PiecesInLoop,
+    PiecesOfPieces,
+    PiecesAndCarry,
 }
 
 struct Writer {
@@ -82,7 +98,7 @@ impl Writer {
     fn compute(&mut self, all: &[V], depth: usize, end: &str) -> V {
         self.n += 1;
         let (k, x) = (self.n, self.r.one(all));
-        let cut = !x.split && x.shape != 1 && self.r.below(4) == 0;
+        let cut = !x.split && x.shape != 1 && x.rounds[0].is_empty() && self.r.below(4) == 0;
         let split = x.split || cut;
         let (mut reads, mut v) = (vec![x.clone()], V { name: format!("v{k}{end}"), by: Some((format!("core:i{k}{end}"), depth)), split, ..x.clone() });
         let mut op = format!("silu {}", x.read(split));
@@ -93,7 +109,7 @@ impl Writer {
             }
             2 => {
                 // both have the same split, and what they share
-                let others: Vec<V> = all.iter().filter(|y| y.memory == x.memory && (y.split == split || y.shape == 1) && (!split || x.shape != 1)).cloned().collect();
+                let others: Vec<V> = all.iter().filter(|y| y.memory == x.memory && (y.split == split || y.shape == 1) && (!split || x.shape != 1) && y.rounds == x.rounds).cloned().collect();
                 if !others.is_empty() {
                     let y = self.r.one(&others);
                     v.shape = if x.shape == y.shape { x.shape } else { 2 };
@@ -110,6 +126,9 @@ impl Writer {
         }
         if cut {
             self.has.insert(Has::Cut);
+        }
+        if depth > 0 && end.is_empty() {
+            self.has.insert(Has::Pieces);
         }
         if depth > 0 && reads.iter().any(|v| v.by.as_ref().is_some_and(|b| b.1 == 0)) {
             self.has.insert(Has::OutsideReadInLoop);
@@ -143,6 +162,10 @@ impl Writer {
             let v = self.compute(&inside, 1, &end);
             inside.extend([v.clone(), v]);
         }
+        if self.r.below(3) == 0 {
+            self.has.insert(Has::PiecesInLoop);
+            self.pieces(&mut inside, 1, &end);
+        }
         let mut yields = vec![];
         for c in &carried {
             let same: Vec<V> = inside.iter().filter(|v| v.same_type(c)).cloned().collect();
@@ -156,7 +179,7 @@ impl Writer {
         let body = std::mem::replace(&mut self.text, before);
         // what the body reads from around the loop
         let mut reads = first.clone();
-        reads.extend(all.iter().filter(|v| body.contains(&format!("{}[", v.name)) || yields.contains(&v.name)).cloned());
+        reads.extend(read_in(&body, all, &yields));
         let results: Vec<V> = first.iter().enumerate().map(|(i, v)| V { name: format!("r{k}.n{i}"), by: Some((format!("core:lp{k}"), 0)), ..v.clone() }).collect();
         let carry: Vec<_> = carried.iter().zip(&first).map(|(c, f)| format!("{}={}", c.name, f.name)).collect();
         self.line(0, &format!("lp{k}"), &format!("loop {l}:{rounds} carry {}", carry.join(", ")), &results, &reads);
@@ -173,20 +196,89 @@ impl Writer {
     }
 }
 
+/// Those of `all` that the lines of a body name.
+fn read_in(body: &str, all: &[V], yields: &[String]) -> Vec<V> {
+    let words: BTreeSet<&str> = body.split(|c: char| !c.is_alphanumeric() && c != '@' && c != '.').chain(yields.iter().map(|y| y.as_str())).collect();
+    all.iter().filter(|v| words.contains(v.name.as_str())).cloned().collect()
+}
+
+impl Writer {
+    /// A loop that goes through the pieces of an axis.
+    fn pieces(&mut self, all: &mut Vec<V>, depth: usize, end: &str) {
+        self.n += 1;
+        let (k, axis) = (self.n, self.r.below(2));
+        // o:10 is cut only once, and 64 is enough for three loops
+        let can = |v: &V| v.shape != 1 - axis && if axis == 0 { v.rounds[0].len() < 2 } else { v.rounds[1].is_empty() };
+        let of: Vec<V> = all.iter().filter(|v| can(v)).cloned().collect();
+        if of.is_empty() {
+            return;
+        }
+        let (i, rounds) = (format!("i{k}"), self.r.one([[2, 4], [2, 5]][axis].as_slice()));
+        let x = self.r.one(&of);
+        if x.rounds.iter().any(|r| !r.is_empty()) {
+            self.has.insert(Has::PiecesOfPieces);
+        }
+        let before = std::mem::take(&mut self.text);
+        let mut p = V { name: format!("p{k}{end}"), by: Some((format!("core:q{k}{end}"), depth + 1)), ..x.clone() };
+        p.rounds[axis].push(i.clone());
+        let read = V { name: x.name.clone(), ..p.clone() }.read(p.split);
+        self.line(depth + 1, &format!("q{k}{end}"), &format!("silu {read}"), std::slice::from_ref(&p), &[]);
+        let mut inside: Vec<V> = all.iter().chain([&p, &p, &p]).cloned().collect();
+        let carried = (self.r.below(2) == 0).then(|| {
+            self.has.insert(Has::PiecesAndCarry);
+            let first = self.r.one(all);
+            (V { name: format!("c{k}{end}"), by: None, ..first.clone() }, first)
+        });
+        inside.extend(carried.iter().flat_map(|(c, _)| [c.clone(), c.clone()]));
+        for _ in 0..self.r.below(5) {
+            let v = self.compute(&inside, depth + 1, end);
+            inside.extend([v.clone(), v]);
+        }
+        if depth < 2 && self.r.below(3) == 0 {
+            self.pieces(&mut inside, depth + 1, end);
+        }
+        let mut yields: Vec<V> = vec![];
+        if let Some((c, _)) = &carried {
+            yields.push(self.r.one(&inside.iter().filter(|v| v.same_type(c)).cloned().collect::<Vec<_>>()));
+        }
+        let made: Vec<V> = inside.iter().filter(|v| v.rounds[axis].last() == Some(&i)).cloned().collect();
+        for _ in 0..1 + self.r.below(2) {
+            yields.push(self.r.one(&made));
+        }
+        let names: Vec<String> = yields.iter().map(|y| y.name.clone()).collect();
+        let body = std::mem::replace(&mut self.text, before);
+        let mut reads: Vec<V> = carried.iter().map(|(_, f)| f.clone()).collect();
+        reads.extend(read_in(&body, all, &names));
+        let results: Vec<V> = yields.into_iter().enumerate().map(|(n, mut v)| {
+            if v.rounds[axis].last() == Some(&i) {
+                v.rounds[axis].pop();
+            }
+            V { name: format!("r{k}{end}.n{n}"), by: Some((format!("core:lp{k}{end}"), depth)), ..v }
+        }).collect();
+        let carry = carried.iter().map(|(c, f)| format!(" carry {}={}", c.name, f.name)).collect::<String>();
+        self.line(depth, &format!("lp{k}{end}"), &format!("loop {i}:{rounds}{carry}"), &results, &reads);
+        self.text += &body;
+        writeln!(self.text, "{}yield {}", "  ".repeat(depth + 2), names.join(", ")).unwrap();
+        all.extend(results);
+    }
+}
+
 fn random(seed: u64) -> (String, BTreeSet<Has>) {
     let mut w = Writer { r: Random(seed), n: 0, text: TOP.to_string(), has: BTreeSet::new() };
     let mut all = vec![];
     for i in 0..3 {
-        let v = V { name: format!("x{i}"), by: Some((format!("core:ld{i}"), 0)), shape: i, split: false, memory: 0 };
+        let v = V { name: format!("x{i}"), by: Some((format!("core:ld{i}"), 0)), shape: i, split: false, rounds: [vec![], vec![]], memory: 0 };
         w.line(0, &format!("ld{i}"), &format!("load x{i} ← ext"), std::slice::from_ref(&v), &[]);
         all.push(v);
     }
     for _ in 0..2 + w.r.below(4) {
-        if w.r.below(2) == 0 {
-            w.looped(&mut all);
-        } else {
-            let v = w.compute(&all, 0, "");
-            all.push(v);
+        match w.r.below(3) {
+            0 => w.looped(&mut all),
+            1 => w.pieces(&mut all, 0, ""),
+            _ => {
+                let v = w.compute(&all, 0, "");
+                all.push(v);
+            }
         }
     }
     let last = w.r.one(&all.iter().filter(|v| v.memory == 0).cloned().collect::<Vec<_>>());
@@ -202,36 +294,109 @@ fn peaks(text: &str) -> Vec<Peak> {
     r.peaks
 }
 
-/// The bytes on both cores of `chip`, or on one core for `l1`.
-fn room(ty: &Type, split: bool) -> u64 {
-    let axes = ty.axes.iter().map(|a| match a.size {
-        Size::Exact(n) if a.name.as_str() == "h" && split => n as u64 / 2,
-        Size::Exact(n) => n as u64,
-        _ => panic!("{ty}"),
-    });
-    let bytes = 4 * axes.product::<u64>();
-    if ty.memory.as_ref().is_some_and(|m| m.as_str() == "l1") { bytes.next_multiple_of(96) } else { 2 * bytes }
+/// A line as it is done in one round. Every value has a number, and its place is in the memory of that name.
+#[derive(Default)]
+struct Done {
+    reads: Vec<usize>,
+    makes: Vec<usize>,
+    /// What is there only during this line.
+    parts: Vec<(String, u64)>,
 }
 
-/// For every memory the most bytes at one line. Looks at all lines for every line.
-fn counted(s: &System) -> BTreeMap<String, u64> {
-    let lines: Vec<_> = s.program.instrs.iter().map(|p| &p.instr).collect();
+/// Every round of every loop, line by line. What a rule says about loops is written as something that a line makes or reads.
+#[derive(Default)]
+struct Plain {
+    done: Vec<Done>,
+    places: Vec<(String, u64)>,
+    rounds: HashMap<String, usize>,
+}
+
+impl Plain {
+    /// The memory and the bytes on both cores of `chip`, or on one core for `l1`, if `splits` are the splits of the axes.
+    fn room(&self, ty: &Type, splits: &[&[moonlet::Digit]]) -> (String, u64) {
+        let mut cells = 1;
+        for (a, split) in ty.axes.iter().zip(splits) {
+            let (Size::Exact(n) | Size::Padded { to: n, .. }) = a.size else { panic!("{ty}") };
+            let parts: usize = split.iter().map(|d| self.rounds.get(d.level.as_str()).copied().unwrap_or(2)).product();
+            assert_eq!(n % parts, 0);
+            cells *= n / parts;
+        }
+        let bytes = 4 * cells as u64;
+        let memory = ty.memory.as_ref().map_or("dram", |m| m.as_str()).to_string();
+        let bytes = if memory == "l1" { bytes.next_multiple_of(96) } else { 2 * bytes };
+        (memory, bytes)
+    }
+
+    fn place(&mut self, ty: &Type) -> usize {
+        let room = self.room(ty, &ty.axes.iter().map(|a| &a.split[..]).collect::<Vec<_>>());
+        self.places.push(room);
+        self.places.len() - 1
+    }
+
+    fn lines(&mut self, lines: &[Placed], see: &mut HashMap<ValueName, (usize, Type)>) {
+        for i in lines.iter().map(|p| &p.instr) {
+            let Kind::Loop { rounds, carry } = i.op.kind() else {
+                let mut one = Done { reads: i.op.inputs().iter().map(|v| see[*v].0).collect(), ..Done::default() };
+                for x in i.op.written_axes() {
+                    let ty = &see[&x.value].1;
+                    if x.axes.iter().zip(&ty.axes).any(|(r, a)| r.split != a.split) {
+                        one.parts.push(self.room(ty, &x.axes.iter().map(|r| &r.split[..]).collect::<Vec<_>>()));
+                    }
+                }
+                for o in i.outs() {
+                    one.makes.push(self.place(&o.ty));
+                    see.insert(o.name.clone(), (one.makes[one.makes.len() - 1], o.ty.clone()));
+                }
+                self.done.push(one);
+                continue;
+            };
+            let begin = self.done.len();
+            let outside = see.clone();
+            let joined: Vec<_> = i.outs().skip(carry.len()).map(|o| (o.name.clone(), (self.place(&o.ty), o.ty.clone()))).collect();
+            self.rounds.insert(rounds.name.to_string(), rounds.count);
+            let body = &i.bodies[0];
+            let mut now: Vec<_> = carry.iter().map(|c| see[&c.first].clone()).collect();
+            for _ in 0..rounds.count {
+                let mut inside = outside.clone();
+                inside.extend(carry.iter().map(|c| c.name.clone()).zip(now));
+                self.lines(&body.lines, &mut inside);
+                let all: Vec<_> = body.yields.iter().map(|y| inside[y].clone()).collect();
+                self.done.last_mut().unwrap().reads.extend(all.iter().map(|v| v.0));
+                now = all[..carry.len()].to_vec();
+            }
+            self.done[begin].makes.extend(joined.iter().map(|(_, v)| v.0));
+            // the whole text of the body, so also what loops inside of it read
+            let made = |v: &ValueName| body.lines.iter().any(|p| p.instr.outs().any(|o| o.name == *v)) || carry.iter().any(|c| c.name == *v);
+            let around = body.lines.iter().flat_map(|p| p.instr.reads()).chain(&body.yields).filter(|v| !made(v)).map(|v| outside[v].0);
+            let last = self.done.last_mut().unwrap();
+            last.reads.extend(around.chain(joined.iter().map(|(_, v)| v.0)));
+            see.extend(i.outs().map(|o| o.name.clone()).zip(now));
+            see.extend(joined);
+        }
+    }
+}
+
+/// For every memory the most bytes at one line. The file has no loops over layers.
+fn counted(s: &SystemFile) -> BTreeMap<String, u64> {
+    let (mut p, mut see) = (Plain::default(), HashMap::new());
+    p.lines(&s.sections[0].program.instrs, &mut see);
+    let returned = see[s.sections[0].returns.as_ref().unwrap()].0;
+    p.done.last_mut().unwrap().reads.push(returned);
+    // from the line that makes a value to the last one that reads it
+    let mut there: Vec<(usize, usize)> = vec![(0, 0); p.places.len()];
+    for (k, l) in p.done.iter().enumerate() {
+        l.makes.iter().for_each(|v| there[*v] = (k, k));
+        l.reads.iter().for_each(|v| there[*v].1 = k);
+    }
     let mut most = BTreeMap::new();
-    for now in 0..lines.len() {
+    for now in 0..p.done.len() {
         let mut here: BTreeMap<String, u64> = BTreeMap::new();
-        let place = |ty: &Type| ty.memory.as_ref().map_or("dram".to_string(), |m| m.to_string());
-        for (made, v) in lines.iter().enumerate().flat_map(|(i, l)| l.outs().map(move |o| (i, o))) {
-            let last = lines.iter().rposition(|l| l.op.inputs().contains(&&v.name)).unwrap_or(made);
-            if made <= now && (now <= last || s.returns == v.name) {
-                *here.entry(place(&v.ty)).or_default() += room(&v.ty, v.ty.axes.iter().any(|a| !a.split.is_empty()));
+        for ((memory, bytes), &(made, last)) in p.places.iter().zip(&there) {
+            if made <= now && now <= last {
+                *here.entry(memory.clone()).or_default() += bytes;
             }
         }
-        for x in lines[now].op.written_axes() {
-            let ty = &lines.iter().flat_map(|l| l.outs()).find(|o| o.name == x.value).unwrap().ty;
-            if x.axes.iter().zip(&ty.axes).any(|(r, a)| r.split != a.split) {
-                *here.entry(place(ty)).or_default() += room(ty, true);
-            }
-        }
+        p.done[now].parts.iter().for_each(|(m, b)| *here.entry(m.clone()).or_default() += b);
         for (m, n) in here {
             let most: &mut u64 = most.entry(m).or_default();
             *most = n.max(*most);
@@ -244,9 +409,9 @@ fn bytes(all: &[Peak]) -> BTreeMap<String, u64> {
     all.iter().filter(|p| p.bytes > 0).map(|p| (p.memory.to_string(), p.bytes)).collect()
 }
 
-/// A program with loops needs what it needs without them.
-fn as_without_loops(text: &str) -> (BTreeMap<String, u64>, System) {
-    let flat = System::parse("x", text).unwrap().unroll().unwrap();
+/// A program with loops over layers needs what it needs without them.
+fn as_without_loops(text: &str) -> (BTreeMap<String, u64>, SystemFile) {
+    let flat = SystemFile::parse("x", text).unwrap().unroll_layers().unwrap();
     let (a, b) = (peaks(text), peaks(&flat.to_string()));
     let but_for_the_line = |all: &[Peak]| all.iter().map(|p| Peak { line: 0, at: p.round.clone(), ..p.clone() }).collect::<Vec<_>>();
     assert_eq!(but_for_the_line(&a), but_for_the_line(&b), "{text}");
@@ -273,7 +438,7 @@ fn programs_made_at_random() {
         h.into_iter().for_each(|h| *has.entry(h).or_default() += 1);
         different.insert(right(&text));
     }
-    assert!(has.len() == 5 && has.values().all(|n| *n > 50) && different.len() > 100, "{has:?} {}", different.len());
+    assert!(has.len() == 9 && has.values().all(|n| *n > 50) && different.len() > 100, "{has:?} {}", different.len());
 }
 
 #[test]
@@ -281,6 +446,8 @@ fn samples() {
     let need = |name: &str| as_without_loops(&common::text(&format!("memory/{name}.system.moonlet"))).0.into_values().collect::<Vec<_>>();
     // counted by hand: dram, scratch and dram, l1, l2
     assert_eq!(need("product"), [4 * (262144 + 32768), 262144 + 131072 + 32768]);
+    // x and W, and the result of the loop on every core; in a round a piece of x, of the sum, and what the copy reads of x
+    assert_eq!(need("rounds"), [4 * (524288 / 4 + 1048576 / 4 + 524288 + 131072), 1048576 / 4 + 131072 / 4 + 131072]);
     assert_eq!(need("layers"), [2 * (6 + 5) * 64 * 4, (3 + 3 + 1) * 64 * 4, 2 * 3 * 64 * 4]);
 }
 
@@ -288,6 +455,25 @@ fn samples() {
 fn dram(program: &str) -> u64 {
     let text = format!("{TOP}{program}");
     right(&text)["dram"] / 512
+}
+
+/// In `dram`, counted in pieces of 32 cells on two cores.
+#[test]
+fn what_a_loop_over_pieces_needs() {
+    let ld = "  core:ld1: load a ← ext → a : {h:64} f32 ^\n";
+    let line = |body: &str| format!("{ld}  core:lp1: loop i:2 → r : {{h:64}} f32 ^  after(core:ld1)\n{body}");
+    let e1 = "    core:e1: silu a[h/i] → p : {h:64/i} f32 ^core\n";
+    let halves = |text: &str| right(&format!("{TOP}{text}"))["dram"] / 256;
+    // a, the place of r, the half of a that is read, and p
+    assert_eq!(halves(&line(&format!("{e1}    yield p\n  return r\n"))), 6);
+    // p is still there at the end of the round, together with q and s
+    let more = "    core:e2: silu p[h/i] → q : {h:64/i} f32 ^core  after(core:e1)\n    core:e3: silu q[h/i] → s : {h:64/i} f32 ^core  after(core:e2)\n";
+    assert_eq!(halves(&line(&format!("{e1}{more}    yield p\n  return r\n"))), 7);
+    assert_eq!(halves(&line(&format!("{e1}{more}    yield s\n  return r\n"))), 6);
+    // a carried value is there until it is read, and the next one until the end of the round
+    let scan = format!("{ld}  core:lp1: loop i:2 carry s=a → t : {{h:64}} f32 ^, r : {{h:64}} f32 ^  after(core:ld1)\n    core:e1: silu s[h] → u : {{h:64}} f32 ^\n    core:e2: silu u[h] → v : {{h:64}} f32 ^  after(core:e1)\n    core:e3: mul a[h/i], a[h/i] → p : {{h:64/i}} f32 ^core\n    yield v, p\n  return r\n");
+    // a, r, v, the half of a twice, and p
+    assert_eq!(halves(&scan), 9);
 }
 
 #[test]

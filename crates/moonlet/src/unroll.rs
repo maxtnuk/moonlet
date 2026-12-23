@@ -121,27 +121,27 @@ fn whole(leaf: &str, p: Program, keep: bool) -> Result<(Program, Lines), UnrollE
 }
 
 /// The line of the text that an instruction comes from.
-#[derive(Clone)]
-pub(crate) struct Origin {
+#[derive(Clone, Copy)]
+pub(crate) struct Origin<'a> {
     /// Counted from 0 at the first instruction.
     pub(crate) line: usize,
-    pub(crate) id: InstrId,
+    pub(crate) of: &'a Placed,
 }
 
-/// A program without loops, as [`flat`] gives it.
-pub(crate) struct Flat {
+/// A program without loops over layers, as [`flat`] gives it.
+pub(crate) struct Flat<'a> {
     /// In canonical order.
-    pub(crate) lines: Vec<(Origin, Placed)>,
+    pub(crate) lines: Vec<(Origin<'a>, Placed)>,
     pub(crate) returns: Option<ValueName>,
 }
 
-/// What [`System::unroll`] makes, for a tool that has to say where in the text something is.
-pub(crate) fn flat(leaf: &str, p: &Program, returns: Option<&ValueName>) -> Result<Flat, UnrollError> {
-    let mut top = Lines::default();
+/// What [`SystemFile::unroll_layers`] makes, for a tool that has to say where in the text something is.
+pub(crate) fn flat<'a>(leaf: &str, p: &'a Program, returns: Option<&ValueName>) -> Result<Flat<'a>, UnrollError> {
+    let mut top = Lines { keep: true, ..Lines::default() };
     let (at, all): (Vec<Origin>, Vec<Placed>) = top.written_out(leaf, p)?.into_iter().unzip();
     let order = in_block(leaf, &all);
     let mut all: Vec<Option<Placed>> = all.into_iter().map(Some).collect();
-    let lines = order.into_iter().filter_map(|i| Some((at[i].clone(), all[i].take()?))).collect();
+    let lines = order.into_iter().filter_map(|i| Some((at[i], all[i].take()?))).collect();
     Ok(Flat { lines, returns: returns.map(|v| top.read(v)) })
 }
 
@@ -191,7 +191,7 @@ impl Lines {
     }
 
     /// All lines of a program, after checking that their names differ.
-    fn written_out(&mut self, leaf: &str, p: &Program) -> Result<Vec<(Origin, Placed)>, UnrollError> {
+    fn written_out<'a>(&mut self, leaf: &str, p: &'a Program) -> Result<Vec<(Origin<'a>, Placed)>, UnrollError> {
         let mut out = vec![];
         self.write(leaf, &p.instrs, 0, &mut out)?;
         let (mut ids, mut values) = (HashSet::new(), HashSet::new());
@@ -207,7 +207,7 @@ impl Lines {
     }
 
     /// These lines, of which the first is line `at` of the text.
-    fn write(&mut self, leaf: &str, lines: &[Placed], mut at: usize, out: &mut Vec<(Origin, Placed)>) -> Result<(), UnrollError> {
+    fn write<'a>(&mut self, leaf: &str, lines: &'a [Placed], mut at: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let own: HashSet<&ValueName> = lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
         // in this order, what is read is there
         for p in in_block(leaf, lines).into_iter().map(|i| &lines[i]) {
@@ -226,7 +226,7 @@ impl Lines {
             if out.len() >= MOST {
                 return Err(UnrollError::TooLong { most: MOST });
             }
-            out.push((Origin { line: here, id: p.instr.id.clone() }, new));
+            out.push((Origin { line: here, of: p }, new));
         }
         Ok(())
     }
@@ -282,7 +282,7 @@ impl Lines {
     }
 
     /// All rounds of the loop `p`, whose body starts at line `first`.
-    fn rounds_of(&mut self, p: &Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin, Placed)>) -> Result<(), UnrollError> {
+    fn rounds_of<'a>(&mut self, p: &'a Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin<'a>, Placed)>) -> Result<(), UnrollError> {
         let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(line(p)) }) };
         if pieces(&p.instr) {
             return Err(UnrollError::Pieces { line: Box::new(line(p)) });

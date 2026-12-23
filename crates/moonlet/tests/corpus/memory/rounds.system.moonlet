@@ -1,0 +1,18 @@
+topology
+  level core device
+  level chip = core × 4  noc bw=64
+  memory dram of chip  dram size=16GiB
+  memory scratch of core  scratchpad size=512KiB  from dram bw=32
+  compute matmul, mul, add in scratch
+
+program
+  core:ld1: load x ← ext → x : {tok:256, h:512/core} f32
+  core:ld2: load W ← ext → W : {h:512/core, o:512} f32
+  core:cp1: copy W[h/core, o] → W.s : {h:512/core, o:512} f32 in scratch  after(core:ld2)
+  core:lp1: loop i:4 → product.p : {tok:256, o:512} f32 +core  after(core:ld1, core:cp1)
+    core:cp2: copy x[tok/i, h/core] → x.s : {tok:256/i, h:512/core} f32 in scratch
+    core:m1: matmul x.s[tok/i, h/core], W.s[h/core, o] contract=h → product.s : {tok:256/i, o:512} f32 +core in scratch  after(core:cp2)
+    core:cp3: copy product.s[tok/i, o] → product.i : {tok:256/i, o:512} f32 +core  after(core:m1)
+    yield product.i
+  noc:ar1: all_reduce product.p group=core op=sum → product : {tok:256, o:512} f32 ^  after(core:lp1)
+  return product

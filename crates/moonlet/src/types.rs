@@ -324,6 +324,15 @@ pub enum Bound {
     Table { table: Name, axis: Name },
 }
 
+impl Body {
+    /// The values from outside that are read, where `carry` is not from outside.
+    pub(crate) fn reads(&self, carry: &[Carry]) -> Vec<&ValueName> {
+        let made = self.lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name);
+        let own: HashSet<&ValueName> = made.chain(carry.iter().map(|c| &c.name)).collect();
+        self.lines.iter().flat_map(|p| p.instr.reads()).chain(&self.yields).filter(|v| !own.contains(v)).collect()
+    }
+}
+
 impl Instr {
     /// All results, in the order of the text.
     pub fn outs(&self) -> impl Iterator<Item = &Value> + Clone {
@@ -332,15 +341,8 @@ impl Instr {
 
     /// The values that are read, also by the lines inside of it, without those that are made there.
     pub fn reads(&self) -> Vec<&ValueName> {
-        let mut all = self.op.inputs();
-        for b in &self.bodies {
-            let mut own: HashSet<&ValueName> = b.lines.iter().flat_map(|p| p.instr.outs()).map(|o| &o.name).collect();
-            if let Kind::Loop { carry, .. } = self.op.kind() {
-                own.extend(carry.iter().map(|c| &c.name));
-            }
-            all.extend(b.lines.iter().flat_map(|p| p.instr.reads()).chain(&b.yields).filter(|v| !own.contains(v)));
-        }
-        all
+        let carry = if let Kind::Loop { carry, .. } = self.op.kind() { carry } else { &[] };
+        self.op.inputs().into_iter().chain(self.bodies.iter().flat_map(|b| b.reads(carry))).collect()
     }
 
     /// How many lines of text it has.
