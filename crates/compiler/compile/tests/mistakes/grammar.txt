@@ -21,9 +21,8 @@ place model on G:
 #           ^ a size has to be at least 1
   chip: (kv:99999999999999999999999)
 #           ^ this number is too large
-  kv -> (chip·node)
-#    ^ expected ':', found '-> (chip·node)'
-#    help: the arrow is written →
+  chip: kv -> (chip·node)
+#          ^ expected the end of the line, found '-> (chip·node)'
   chip: return
 #       ^ nothing in a logical file can have this name
 #       help: it is a word of the grammar, or too long

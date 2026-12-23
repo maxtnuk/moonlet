@@ -3,7 +3,7 @@
 
 use crate::{Pos, Problem};
 use moonlet::Name;
-use winnow::combinator::{cut_err, eof, opt, terminated};
+use winnow::combinator::{alt, cut_err, eof, opt, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};
 use winnow::prelude::*;
 use winnow::stream::{Location, LocatingSlice, Stream};
@@ -84,6 +84,11 @@ pub fn yes(i: &mut In, s: &'static str) -> Res<bool> {
     Ok(opt(t(s)).parse_next(i)?.is_some())
 }
 
+/// `->` or `→`, which mean the same.
+pub fn arrow(i: &mut In) -> Res<()> {
+    alt((t("->"), t("→"))).parse_next(i)
+}
+
 /// Letters, digits and `_`: a name, a reserved word or a number.
 pub fn letters<'a>(i: &mut In<'a>) -> Res<&'a str> {
     terminated(take_while(1.., Name::allows), space).parse_next(i)
@@ -138,6 +143,14 @@ mod tests {
         let mut i = LocatingSlice::new(" \t\u{feff}x");
         space(&mut i).unwrap();
         assert_eq!(i.next_slice(i.eof_offset()), "x");
+    }
+
+    #[test_case("-> x", Some("x"); "typed")]
+    #[test_case("→x", Some("x"); "as it is printed")]
+    #[test_case("- > x", None; "two signs")]
+    fn arrows(text: &str, rest: Option<&str>) {
+        let mut i = LocatingSlice::new(text);
+        assert_eq!(arrow(&mut i).ok().map(|()| i.next_slice(i.eof_offset())), rest);
     }
 
     fn message(text: &str, why: Why) -> String {
