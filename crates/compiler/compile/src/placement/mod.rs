@@ -7,6 +7,7 @@ pub(crate) mod plan;
 use moonlet::Name;
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos};
+use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
 
 /// A whole file.
@@ -103,10 +104,6 @@ pub struct Part {
 pub struct InputAxis {
     pub input: Vec<Ident>,
     pub axis: Ident,
-}
-
-fn join<T: Display>(all: &[T], by: &str) -> String {
-    all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(by)
 }
 
 fn above(f: &mut Formatter, comments: &[String], indent: &str) -> fmt::Result {

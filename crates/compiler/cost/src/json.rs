@@ -1,6 +1,7 @@
 //! Facts as JSON. Field names are those of the Rust types.
 
 use crate::{Fact, LinkUse, Work};
+use moonlet_utils::json::{or_null, text};
 
 /// `{"files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
 pub fn facts(files: &[(String, Vec<Fact>)]) -> String {
@@ -40,20 +41,4 @@ fn fact(f: &Fact) -> String {
         }
     };
     format!("{{\"at\": {}, \"binary\": {}, {work}}}", text(&f.at), text(&f.binary))
-}
-
-fn or_null(x: Option<impl ToString>) -> String {
-    x.map_or("null".to_string(), |x| x.to_string())
-}
-
-fn text(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => out.extend(['\\', c]),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out + "\""
 }

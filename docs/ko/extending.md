@@ -379,11 +379,12 @@ crates/
     cpu/      backend 하나: 계산 명령 모두, 단순한 반복문으로
     codegen/  장치 프로그램 → Rust 소스와 실행 파일
   tools/      명령 줄 도구
+  utils/      여러 crate 가 함께 쓰는 작은 것
 ```
 
-`crates/backend/cpu` 의 패키지 이름은 `moonlet-cpu` 이고 나머지도 같다. `crates/tools` 는 `moonlet-tools` 다. 이들을 둘러싼 폴더는 crate 가 아니라, 무엇이 함께 있는지만 말한다.
+`crates/backend/cpu` 의 패키지 이름은 `moonlet-cpu` 이고 나머지도 같다. `crates/tools` 와 `crates/utils` 는 `moonlet-tools` 와 `moonlet-utils` 다. 이들을 둘러싼 폴더는 crate 가 아니라, 무엇이 함께 있는지만 말한다.
 
-`moonlet` 은 다른 crate 를 모른다. `moonlet-logical` 은 이름, 수, 원소 타입을 `moonlet` 에서 가져오고, 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-same` 도 그 둘을 쓰지만 컴파일러는 쓰지 않는다. 컴파일러의 잘못을 찾는 것이기 때문이다. `moonlet-follow` 는 기록을 `moonlet-same` 의 식과, 그룹을 `moonlet-split` 의 그룹과 맞댄다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다.
+`moonlet` 은 다른 crate 를 모른다. `moonlet-logical` 은 이름, 수, 원소 타입을 `moonlet` 에서 가져오고, 둘을 잇는 것은 `moonlet-compile` 이다. `moonlet-same` 도 그 둘을 쓰지만 컴파일러는 쓰지 않는다. 컴파일러의 잘못을 찾는 것이기 때문이다. `moonlet-follow` 는 기록을 `moonlet-same` 의 식과, 그룹을 `moonlet-split` 의 그룹과 맞댄다. `moonlet-split` 은 `moonlet` 만, `moonlet-runtime` 은 그 둘을 쓴다. `moonlet-cpu` 와 `moonlet-tcp` 는 `moonlet-runtime` 의 인터페이스를 구현하므로 다른 backend 나 transport 로 바꿀 수 있다. 만들어진 소스는 `moonlet-device` 에만 의존하고, 다른 종류의 장치를 맡는 프로그램도 이것을 쓴다. `moonlet-tools` 에는 아무것도 의존하지 않아야 한다. `moonlet-utils` 는 거꾸로다. 아무것에도 의존하지 않고, 프로그램이 무엇인지 모른다. `moonlet` 의 타입에 딸린 것은 거기에 두지 않고 그 타입의 메서드로 한다.
 
 crate 를 더하는 법:
 

@@ -173,7 +173,7 @@ impl<'a> Checker<'a> {
             return Err(self.report(q, &sc.calls));
         };
         for (i, k) in p.iter().enumerate().skip(1) {
-            let so_far = || crate::print::join(&p[..i], ".");
+            let so_far = || moonlet_utils::text::join(&p[..i], ".");
             let fields = match v {
                 Val::Group(g) => g,
                 Val::Unknown => return Err(Reported),

@@ -2,7 +2,6 @@
 
 use crate::error::Error;
 use crate::given::{folders, format, whole, Given, Work};
-use crate::json::{list, number, or_null, text};
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, ReduceOrder, Size, SystemFile, Type, Value, ValueName};
@@ -10,6 +9,7 @@ use moonlet_cpu::Cpu;
 use moonlet_device::{Parts, Start, Tensor};
 use moonlet_runtime::{assemble, npy, Reason, Watch};
 use moonlet_split::DeviceProgram;
+use moonlet_utils::json::{list, number, or_null, text};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 

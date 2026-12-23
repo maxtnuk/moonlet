@@ -3,14 +3,11 @@
 use crate::syntax::{
     AxisSize, Bound, Comments, Dim, DimSize, Elem, Expr, ExprKind, File, Input, ItemKind, Layers, Named, NamedValue, StatementKind, Type,
 };
+use moonlet_utils::text::join;
 use std::fmt::{self, Display, Formatter};
 
 /// Longer function heads have one input per line.
 pub(crate) const LINE: usize = 100;
-
-pub(crate) fn join<T: Display>(all: &[T], by: &str) -> String {
-    all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(by)
-}
 
 /// `name(a, b) end`, on several lines if it is long.
 pub(crate) fn head(name: &str, inputs: &[String], end: &str) -> String {
