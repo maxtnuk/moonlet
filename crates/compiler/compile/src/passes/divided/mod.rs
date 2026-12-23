@@ -108,7 +108,7 @@ pub(crate) struct Extent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Padded {
-    /// As in [`Division::padded`].
+    /// As in [`Division::padded`](crate::placement::plan::Division::padded).
     pub(crate) to: usize,
     /// Whether the added cells are known to be 0. The type of the IR says `{0}` also after instructions that may write
     /// something else there.
