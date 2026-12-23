@@ -108,6 +108,13 @@ fn nest<const N: usize>(loops: &[Loop<N>], mut at: [usize; N], f: &mut impl FnMu
     }
 }
 
+impl Plan<2> {
+    /// Whether the loops go over all `cells` of the result, and each one is at the same place in the operand. Not if there is padding.
+    pub fn keeps_places(&self, cells: usize) -> bool {
+        self.0.iter().map(|l| l.count).product::<usize>() == cells && self.0.iter().all(|l| l.count < 2 || l.step[0] == l.step[1])
+    }
+}
+
 /// The distance of neighbouring cells along an axis of an array in row-major order.
 fn step(array: &[Axis], name: &Name) -> usize {
     let at = array.iter().position(|a| a.name == *name);

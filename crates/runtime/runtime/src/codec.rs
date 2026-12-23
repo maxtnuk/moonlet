@@ -287,12 +287,12 @@ impl<const N: usize> Codec for Each<N> {
     }
 
     fn round(&self, mut x: Tensor, _: Option<usize>) -> Result<Tensor, CodecError> {
-        for k in 0..x.data().len() {
-            let n = x.data()[k];
-            match (self.round)(n) {
-                Some(y) => x.data_mut()[k] = y,
-                None => return Err(cannot(x.shape(), k, n, self.name)),
-            }
+        // a value that is rounded already keeps its cells, which others may share
+        let changes = |n: &f64| (self.round)(*n).is_none_or(|y| y.to_bits() != n.to_bits());
+        let Some(first) = x.data().iter().position(changes) else { return Ok(x) };
+        let shape = x.shape().to_vec();
+        for (k, n) in x.data_mut().iter_mut().enumerate().skip(first) {
+            *n = (self.round)(*n).ok_or_else(|| cannot(&shape, k, *n, self.name))?;
         }
         Ok(x)
     }

@@ -71,10 +71,10 @@ impl Emitters {
         add(&mut computed, "mul", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} * {b};")));
         add(&mut computed, "add", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} + {b};")));
         add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
-        add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a};")));
-        add(&mut computed, "rename", Writer::Own(|c| renamed(c).map(drop), |e, s| e.cells(s, renamed, "{y} = {a};")));
+        add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));
+        add(&mut computed, "rename", Writer::Own(|c| renamed(c).map(drop), |e, s| e.same(s, renamed)));
         for name in ["unflatten", "flatten"] {
-            add(&mut computed, name, Writer::Own(|c| regrouped(c).map(drop), |e, s| e.cells(s, regrouped, "{y} = {a};")));
+            add(&mut computed, name, Writer::Own(|c| regrouped(c).map(drop), |e, s| e.same(s, regrouped)));
         }
         add(&mut computed, "select", Writer::Own(|c| selected(c).map(drop), |e, s| e.select(s)));
         add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));

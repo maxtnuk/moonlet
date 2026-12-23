@@ -121,3 +121,17 @@ fn the_sum_of_a_group_is_rounded() {
     let sum = net.all_reduce(&call, ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap();
     assert_eq!((sum.data(), &net.0[..]), (&[1.0][..], &[1.0][..]), "half of the last digit goes to the even neighbour");
 }
+
+/// Rounding writes only if a number changes, and then not into the cells that another value shares.
+#[test]
+fn a_rounded_value_keeps_its_cells() {
+    let format = Format::standard("f32");
+    let x = Tensor::new(vec![3], vec![0.5, -0.0, 0.1]);
+    let y = format.round(x.clone()).unwrap();
+    assert_eq!((x.data()[2], y.data()), (0.1, &[0.5, -0.0, 0.1f32 as f64][..]));
+    assert!(y.data()[1].is_sign_negative());
+    assert!(std::ptr::eq(format.round(y.clone()).unwrap().data(), y.data()));
+    // the first number that is wrong is named, also after one that changed
+    let e = Format::standard("i32").round(Tensor::new(vec![2, 2], vec![-0.0, 2.0, 0.5, 0.25])).unwrap_err();
+    assert_eq!(e.to_string(), "the cell [1, 0] is 0.5, which i32 cannot hold");
+}
