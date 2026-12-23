@@ -1,0 +1,10 @@
+# Writes to a cache, and returns it.
+
+dim tok:8, h:4
+
+step(x : {tok, h}, kc : {tok, h}, w : {h}):
+  k = x * w
+  kc = kc + k
+  y = silu(kc)
+  y = rename(y, h -> o)
+  return y, kc

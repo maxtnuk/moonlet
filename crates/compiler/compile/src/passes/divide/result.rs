@@ -1,11 +1,13 @@
 //! The values that are returned: their names, and how they become whole.
 
 use super::gather::gathering;
-use super::{Divider, Res, Work};
+use super::{Divider, Reported, Res, Work};
 use crate::passes::divided::{local, Gathering, Returned, Shape, Step};
-use crate::table::{AxisId, Id, ValueId};
+use crate::placement::plan::{Kept, Plan};
+use crate::table::{AxisId, Id, LevelId, ValueId};
 use moonlet::{Name, ValueName};
 use moonlet_logical::flat::FlatFunction;
+use moonlet_logical::Problem;
 use std::collections::HashMap;
 
 /// What a result has after its name if an input is called like it.
@@ -32,7 +34,10 @@ impl<'a> Divider<'a> {
             if f.returns.len() > 1 && !is_input(f, name) && own_name(f, name).is_none() {
                 return self.fail(w.site, format!("{} returns several values, and result {} has no name in it", f.name, sources.len()), "write a line 'name = …' for it, and return the name: the file with the result is called so");
             }
-            let how = if repeated { Gathering::default() } else { self.made_whole(w, id, source)? };
+            let how = if repeated { Gathering::default() } else { self.made_whole(w, name, id, source)? };
+            // a step can have needed all of it before
+            let there = w.wholes.iter().find(|(from, whole)| *from == id && !how.is_empty() && w.body.values[*whole].shape == how.after(&w.body.values[id].shape));
+            let (id, how) = there.map_or((id, how), |(_, whole)| (*whole, Gathering::default()));
             let name = new.get(name.as_str()).map_or_else(|| local(&w.body.values[id].name), |input| ValueName { suffix: vec![Name::new(NEW).expect("letters")], ..local(input) });
             w.body.returned.push(Returned { value: id, how, name });
         }
@@ -45,15 +50,23 @@ impl<'a> Divider<'a> {
         Ok(w.body.values[first].shape.clone())
     }
 
-    /// How a returned value becomes whole. It is `source`, perhaps changed by a line of the placement.
-    fn made_whole(&mut self, w: &Work<'a>, id: ValueId, source: ValueId) -> Res<Gathering> {
+    /// How a returned value becomes whole, but for the axes that a line of the placement keeps divided. It is `source`, perhaps changed
+    /// by a line.
+    fn made_whole(&mut self, w: &Work<'a>, name: &str, id: ValueId, source: ValueId) -> Res<Gathering> {
         let (f, value) = (w.function, &w.body.values[id]);
         if (value.shape.divided().next().is_some() || value.suffix.is_some()) && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
             return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
-        let all: Vec<AxisId> = value.shape.axes.iter().map(|x| x.axis).collect();
-        match gathering(self.plan, self.links, &value.shape, &value.shape.whole(&all)) {
+        let kept: Vec<&Kept> = self.plan.kept.iter().filter(|k| k.value == name).collect();
+        for k in &kept {
+            if let Err(why) = self.plan.keeps(&value.shape, k) {
+                self.problems.push(why.into());
+                return Err(Reported);
+            }
+        }
+        let gone: Vec<AxisId> = value.shape.axes.iter().map(|x| x.axis).filter(|a| kept.iter().all(|k| k.axis != *a)).collect();
+        match gathering(self.plan, self.links, &value.shape, &value.shape.whole(&gone)) {
             Ok(how) => Ok(how),
             Err(why) => self.fail(w.site, why.to_string(), ""),
         }
@@ -76,6 +89,26 @@ impl<'a> Divider<'a> {
             };
         }
         v
+    }
+}
+
+impl Plan {
+    /// Whether the axis is divided over the levels that the line names, and over no other.
+    fn keeps(&self, shape: &Shape, k: &Kept) -> Result<(), Problem> {
+        let mut levels: Vec<LevelId> = shape.axis(k.axis).iter().flat_map(|x| &x.digits).map(|d| self.digits[*d].level).collect();
+        levels.sort();
+        levels.dedup();
+        if levels == k.levels {
+            return Ok(());
+        }
+        let axis = &self.axes[k.axis].name;
+        let list = |all: &[LevelId]| all.iter().map(|l| self.levels[*l].name.as_str()).collect::<Vec<_>>().join(",");
+        let (problem, help) = if levels.is_empty() {
+            (format!("{axis} of {} is not divided, so there is nothing to keep", k.of), format!("divide {axis} in the inputs that {} is made from, or leave this out", k.of))
+        } else {
+            (format!("{axis} of {} is divided over {}, and not over {}", k.of, list(&levels), list(&k.levels)), format!("write {}: {}.{axis}", list(&levels), k.of))
+        };
+        Err(Problem::error(k.pos, problem).help(help))
     }
 }
 
@@ -109,11 +142,21 @@ pub(crate) fn result_names(f: &FlatFunction) -> HashMap<&str, Name> {
 }
 
 /// What the function itself calls a value at its end. A name that a later line gives to another value is no longer one.
-fn own_name<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a str> {
+fn own_names<'a>(f: &'a FlatFunction, value: &str) -> impl Iterator<Item = &'a str> {
     let all = || f.steps.iter().flat_map(|s| s.outputs.iter().zip(&s.written)).flat_map(|(v, w)| w.0.iter().map(move |n| (v, n))).filter(|(_, n)| n.function == f.name);
-    let last = |name: &str| all().filter(|(_, n)| n.name == name).max_by_key(|(_, n)| n.pos.byte());
-    let is_last = |name: &str| last(name).is_some_and(|(v, _)| v.name == value);
-    all().filter(|(v, _)| v.name == value).map(|(_, n)| n.name.as_str()).find(|n| is_last(n))
+    let last = move |name: &str| all().filter(|(_, n)| n.name == name).max_by_key(|(_, n)| n.pos.byte()).map(|(v, _)| v.name.as_str());
+    all().filter(move |(v, _)| v.name == value).map(|(_, n)| n.name.as_str()).filter(move |n| last(n) == Some(value))
+}
+
+fn own_name<'a>(f: &'a FlatFunction, value: &str) -> Option<&'a str> {
+    own_names(f, value).next()
+}
+
+/// The returned value that a line of the placement calls `name`, by its name in the flat program: `k`, or `kc.new` next to an input `kc`.
+/// A result without a name has that of the function.
+pub(crate) fn called<'a>(f: &'a FlatFunction, name: &str) -> Option<&'a str> {
+    let is = |n: &str| if is_input(f, n) { name.strip_suffix(NEW).and_then(|x| x.strip_suffix('.')) == Some(n) } else { n == name };
+    f.returns.iter().map(|r| r.as_str()).filter(|r| !is_input(f, r)).find(|r| own_names(f, r).any(is) || own_name(f, r).is_none() && is(r))
 }
 
 #[cfg(test)]
@@ -141,6 +184,19 @@ mod tests {
         let mut all: Vec<(String, String)> = names(&model.functions[0]).into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
         all.sort();
         all
+    }
+
+    #[test_case("z = silu(y)\n  return z", "z" => Some("z".into()); "a single one has the name of its line")]
+    #[test_case("z = silu(y)\n  return z", "f" => None; "and not that of the function")]
+    #[test_case("return silu(y)", "f" => Some("f".into()); "it has no name but that")]
+    #[test_case("z = silu(y)\n  a = z\n  return a", "a" => Some("z".into()); "one of two names")]
+    #[test_case("z = silu(y)\n  z = exp(z)\n  return z", "z" => Some("z_2".into()); "the last value with this name")]
+    #[test_case("y = silu(y)\n  z = exp(y)\n  return z, y", "y.new" => Some("y_2".into()); "next to an input")]
+    #[test_case("y = silu(y)\n  z = exp(y)\n  return z, y", "z.new" => None; "there is no input z")]
+    #[test_case("z = silu(y)\n  a = exp(z)\n  return a", "z" => None; "it is not returned")]
+    #[test_case("z = silu(y)\n  return z, y", "y" => None; "an input is no result")]
+    fn a_line_calls_a_result(body: &str, name: &str) -> Option<String> {
+        called(&flat(&format!("dim t:8\nf(y : {{t}}):\n  {body}\n")).functions[0], name).map(String::from)
     }
 
     #[test_case("f : {t}", "z = silu(f)\n  return z", &[("z", "f")]; "the function is called like an input")]

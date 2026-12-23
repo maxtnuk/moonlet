@@ -91,7 +91,7 @@ The placement divides the inputs, and [single values](#dividing-a-value-again) i
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.
-- Returned values have to be whole: `all_gather`, at the end.
+- Returned values are made whole at the end, with `all_gather`, unless a line [keeps them divided](#results-that-stay-divided).
 - `rmsnorm` over a divided axis is done in parts: each device sums the squares of its piece (`sumsq`), the sums are added up (`all_reduce`), and with the result each device computes its own piece (`rmsnorm_apply`, with the same `eps`). An instruction that you define can have such parts too, with the `parts` of `ForTools`.
 - If an instruction cannot read the pieces that the devices have, they are [gathered](#gathering-in-the-middle) directly before it.
 
@@ -142,6 +142,27 @@ chip:e2: softmax a.whole1[tok, h/chip] over=tok → b : {tok:8, h:4/chip} f32
 - The layers of a `repeat` still have to give what they get.
 - There is no `all_to_all` yet. Every chip gets all of the value, and then reads its piece.
 - A line that changes nothing gets a warning.
+
+### Results that stay divided
+
+The next run would cut a gathered cache again. `chip: k.kv` for a returned value `k` says that the chips keep their pieces of `kv`:
+
+```text
+step(q : {kv:4, h:8}, kc : {kv, h}):      place step on G:
+  kc = kc + q                               chip: kv
+  y = silu(kc)                              chip: kc.new.kv
+  return y, kc
+```
+
+```text
+chip:e1: add kc[kv/chip, h], q[kv/chip, h] → kc.new : {kv:4/chip, h:8} f32
+nvswitch:ag1: all_gather y.s group=chip axis=kv order=[0 1] → y : {kv:4, h:8} f32 ^
+return y, kc.new
+```
+
+- `kc.new` is the result that is [called like the input](#the-names-of-the-results) `kc`. `chip: kc.kv` divides the input.
+- The line divides nothing. If `kv` of the result is not divided over exactly these levels, the compiler stops. All other axes are gathered.
+- `moonlet run` writes the pieces and also puts them together in `kc.new.npy`. Rename that file, and it is the next input. If the axis is padded, the file has the padding too.
 
 ### Several levels and links
 

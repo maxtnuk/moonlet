@@ -236,7 +236,7 @@ program
 ");
         let system = System::parse("s", &text).unwrap_or_else(|e| panic!("{e}"));
         match same(&flat(&format!("{TOP_K}f({INPUTS}):\n{body}")), "f", &system, &Instructions::standard(), &["fused"]) {
-            Ok(Answer::Same(all)) => Ok(all[0].function.clone()),
+            Ok(Answer::Same(all)) => Ok(all.trusted[0].function.clone()),
             Ok(Answer::Different(d)) => Err(d.problem.message),
             Err(e) => Err(e.to_string()),
         }

@@ -17,8 +17,8 @@ place model on G:
 --- a value that is computed
 place model on G:
   chip: h.hidden
-#       ^ h is computed. Only inputs can be divided one by one
-#       help: computed values are divided like the inputs they are made of
+#       ^ h is computed, and model does not return it. Such a line divides an input, or keeps a result divided
+#       help: computed values are divided like the inputs they are made of. To divide it again, write h → <level>: hidden
 
 --- an axis and an input in one list
 place model on G:

@@ -1,6 +1,6 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Gathering, Returned, Run, Step, Why};
+use super::{Body, Divided, Extent, Gathering, Returned, Run, Step, Why};
 use crate::passes::links::Stage;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::{Name, Op, Operand, Size, Type};
@@ -259,6 +259,10 @@ impl Part<'_> {
             told.levels.extend(how.levels.iter().map(|(l, _)| *l));
             if !how.levels.is_empty() {
                 writeln!(f, "  {} is returned, so it has to be whole: all_gather of {}", self.name(*value), self.levels(how))?;
+            }
+            let kept: Vec<&Extent> = b.values[*value].shape.divided().filter(|x| !how.levels.iter().any(|(_, a)| *a == x.axis)).collect();
+            for x in kept {
+                writeln!(f, "  {} is returned with {} divided over {}, as the placement says", self.name(*value), self.axis(x.axis), digits(&plan.names(&x.digits)))?;
             }
             for a in &how.trimmed {
                 writeln!(f, "  {} is padded in it, and the added cells do not belong to the result: trim", self.axis(*a))?;

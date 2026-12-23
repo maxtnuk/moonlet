@@ -61,7 +61,7 @@ use crate::table::{AxisId, FunctionId, Table, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
-pub(crate) use result::{new_names, result_names, NEW};
+pub(crate) use result::{called, new_names, result_names, NEW};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// See [`Divided`].

@@ -23,6 +23,8 @@ const DECODE: &str = include_str!("../../frontend/logical/examples/decode.logica
 #[test_case(ALONE, "  chip: kv\n"; "one device")]
 #[test_case(NODES, "  node,chip: kv\n"; "heads over four")]
 #[test_case(NODES, "  node: kv\n  chip: g\n"; "heads and groups")]
+#[test_case(NODES, "  node,chip: kv\n  node,chip: kc.new.kv, vc.new.kv\n"; "caches that stay divided")]
+#[test_case(NODES, "  node: kv\n  chip: g\n  node: vc.new.kv\n"; "one of them stays divided")]
 fn a_cache_that_is_returned(topology: &str, lines: &str) {
     const TOKENS: usize = 5;
     let (kv, g, hd, ctx) = (8, 4, 4, 16);
@@ -39,6 +41,10 @@ fn a_cache_that_is_returned(topology: &str, lines: &str) {
         std::fs::write(at.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse ../g.topo.moonlet\n\nplace attn on G:\n{lines}")).unwrap();
         let text = compile(&at.join("p.place.moonlet"));
         assert!(text.ends_with("  return y, kc.new, vc.new\n"), "{text}");
+        let gathers = |name: &str| text.lines().any(|l| l.contains(": all_gather ") && l.contains(&format!("→ {name}.new : ")));
+        for name in ["kc", "vc"] {
+            assert_eq!(gathers(name), topology != ALONE && !lines.contains(&format!("{name}.new")), "{text}");
+        }
         let part = |x: &Tensor| {
             let row = x.data().len() / TOKENS;
             Tensor::new([&[tok], &x.shape()[1..]].concat(), x.data()[first * row..(first + tok) * row].to_vec())

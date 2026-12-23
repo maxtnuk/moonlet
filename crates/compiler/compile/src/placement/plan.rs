@@ -24,6 +24,21 @@ pub struct Plan {
     pub(crate) layers: Option<Layers>,
     /// What lines of the placement say of single values after they are made. See [`FunctionInfo::changes`].
     pub(crate) changes: Vec<Change>,
+    /// Axes of results that are not gathered at the end.
+    pub(crate) kept: Vec<Kept>,
+}
+
+/// `chip: k.kv` for a value that is returned: it stays divided like this.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// The value as the placement calls it.
+    pub(crate) of: String,
+    /// Its name in the flat program.
+    pub(crate) value: String,
+    pub(crate) axis: AxisId,
+    /// Outermost first.
+    pub(crate) levels: Vec<LevelId>,
+    pub(crate) pos: Pos,
 }
 
 /// `k → whole`, `k → chip: whole` or `a → chip: h`, of one of the values that the line names.
@@ -289,6 +304,7 @@ impl Plan {
             good(c.levels.iter().flatten().all(|l| self.levels.has(*l)), "the level of a change")?;
             good(c.to.iter().all(|(a, d)| self.axes.has(*a) && d.iter().all(|d| self.digits.has(*d))), "the axis of a change")?;
         }
+        good(self.kept.iter().all(|k| self.axes.has(k.axis) && k.levels.iter().all(|l| self.levels.has(*l))), "what stays divided")?;
         good(self.functions.iter().flat_map(|f| f.changes.values()).all(|k| *k < self.changes.len()), "the change of a value")?;
         for l in self.layers.iter() {
             good(self.axes.has(l.axis), "the axis of the layers")?;

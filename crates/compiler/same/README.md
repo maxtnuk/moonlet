@@ -22,7 +22,7 @@ program
   return y
 ";
 let system = moonlet::System::parse("f", system).unwrap();
-assert_eq!(same(&flat, "f", &system, &moonlet::ops::known(), &[]).unwrap(), Answer::Same(vec![]));
+assert_eq!(same(&flat, "f", &system, &moonlet::ops::known(), &[]).unwrap(), Answer::Same(moonlet_same::Same::default()));
 ```
 
 If somebody puts the work of several instructions into one, such as `attention`, its definition says only what becomes of the axes. The answer is then an error, "nothing says what attention computes". With its name in the last argument, its result is taken for the value of the model that has the same name, the rest is compared, and `Answer::Same` has what the instruction must compute for that:
