@@ -52,6 +52,8 @@ mlp(x : {tok, hidden}, p : Mlp) -> {tok, hidden}:
 
 `build(…)` gives a `Model`. It has the `text`, `save(path)`, and `check()`, which looks for mistakes that only show in the whole text and gives the warnings. `flat()` gives the program with one computation in each line.
 
+A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpTo(4096), "hidden": 4, "ffn": 16})`, with `from moonlet.model import UpTo, build`. This writes `dim tok:..4096`. The program is compiled once, and finds the size in its inputs when it starts. Weights and the number of layers need a number.
+
 ### Computations
 
 | Python | Meaning |

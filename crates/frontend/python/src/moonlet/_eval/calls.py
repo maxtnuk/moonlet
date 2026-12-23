@@ -36,7 +36,7 @@ class Calls(Part):
                 and isinstance(s := self.b.expressions.eval(f, node.args[0]).value, Stacked)
                 and s.axis.size is not None
             ):
-                return Expr(Setting(s.axis.size))
+                return Expr(Setting(self.b.expressions.layers(f, node, s.axis)))
             return self.b.expressions.compute(f, node, fn, *(self.b.expressions.setting(f, a, f"what {name} gets") for a in node.args))
         if isinstance(fn, type) and issubclass(fn, Params):
             return self.wrong(f, node, "weights cannot be made in a function", "they are inputs of the model")

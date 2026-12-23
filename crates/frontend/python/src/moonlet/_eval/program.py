@@ -5,7 +5,7 @@ from types import FunctionType
 from typing import Any
 
 from .._source import Def, Layers, Shape
-from .._text import Axis, Document, Hanging, Mark, Model, Section, Text, axes_in, concat, join
+from .._text import Axis, Document, Hanging, Mark, Model, Section, Text, UpTo, axes_in, concat, join
 from ..errors import ModelError, Problem, near
 from .part import Part
 from .settings import fixed
@@ -13,7 +13,7 @@ from .values import Frame, Setting, Value
 
 
 class Program(Part):
-    def model(self, model: Any, sizes: Mapping[str, int], settings: dict[str, Any]) -> Model:
+    def model(self, model: Any, sizes: Mapping[str, int | UpTo], settings: dict[str, Any]) -> Model:
         if not isinstance(model, FunctionType):
             wrapped = getattr(model, "__wrapped__", None)
             help = (
@@ -41,8 +41,9 @@ class Program(Part):
                 self.b.report(
                     d.file, d.axes[n], f"{n} is in no input of {name}, so it can get no size", "it has the size of what it is made of"
                 )
-            elif not isinstance(size, int) or isinstance(size, bool) or size < 1:
-                self.b.report(d.file, d.axes[n], f"the size of {n} has to be a number from 1, not {size!r}")
+            elif not number(size.max if isinstance(size, UpTo) else size):
+                help = () if isinstance(size, (int, UpTo)) else ("if it differs from run to run, write UpTo(<the largest size>)",)
+                self.b.report(d.file, d.axes[n], f"the size of {n} has to be a number from 1, not {size!r}", *help)
             else:
                 self.b.names.given[n] = Axis(n, size)
         axes: dict[str, Axis | None] = {n: self.b.names.given.setdefault(n, Axis(n)) if n in used else None for n in d.axes}
@@ -92,10 +93,14 @@ class Program(Part):
             if a in there and n in self.b.names.given and self.b.names.given[n] is a:
                 if a.size is None:
                     self.b.report(d.file, d.axes[n], f"the axis {n} has no size", f"write build({d.node.name}, {{{n!r}: …}})")
-                dims.append(Mark(d.file, d.axes[n], f"{n}:{a.size}"))
+                dims.append(Mark(d.file, d.axes[n], f"{n}:..{a.size.max}" if isinstance(a.size, UpTo) else f"{n}:{a.size}"))
         if self.b.problems:
             raise ModelError(self.b.problems)
         first = [concat("dim ", join(", ", dims))] if dims else []
         heads = [Hanging(f"{f.name}(", f.inputs, concat(")", f.tail)) for f in functions]
         bodies = [Section(h, f.lines) for h, f in zip(heads, functions, strict=True)]
         return Model(self.b.name, Document((*first, *(g.section for g in groups), *bodies)))
+
+
+def number(n: object) -> bool:
+    return isinstance(n, int) and not isinstance(n, bool) and n >= 1

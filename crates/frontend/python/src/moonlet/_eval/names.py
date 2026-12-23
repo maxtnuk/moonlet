@@ -6,7 +6,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from .._source import ADVICE, Reported, made
-from .._text import Axis
+from .._text import Axis, UpTo
 from ..errors import near
 from .part import Part
 from .settings import fixed
@@ -81,7 +81,7 @@ class Names(Part):
             raise Reported
         return a
 
-    def new_axis(self, f: Frame, node: ast.expr, size: int | None) -> Axis:
+    def new_axis(self, f: Frame, node: ast.expr, size: int | UpTo | None) -> Axis:
         """The axis that a value gets, which is a new one if this function has not made it yet."""
         if isinstance(node, ast.Name) and node.id in f.axes and f.axes[node.id] is None:
             base, name, n = node.id, node.id, 2

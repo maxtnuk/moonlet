@@ -6,7 +6,7 @@ from typing import Any
 
 from .. import _native
 from .._source import File, Reader
-from .._text import Model
+from .._text import Model, UpTo
 from ..errors import ModelError, Place, Problem
 from .binding import Binding
 from .calls import Calls
@@ -72,10 +72,10 @@ class Builder:
             raise ModelError(self.problems)
 
 
-def build(model: Any, sizes: Mapping[str, int], /, **settings: Any) -> Model:
+def build(model: Any, sizes: Mapping[str, int | UpTo], /, **settings: Any) -> Model:
     """Reads `model` and the functions it calls, and writes them as a logical program.
 
-    `sizes` has the size of each axis of `model`, and `settings` its inputs that are not tensors or weights. The result
+    `sizes` has the size of each axis of `model`, or `UpTo(4096)` for one that differs from run to run, and `settings` its inputs that are not tensors or weights. The result
     is text. It does not change when the settings or the files change later.
     """
     try:
