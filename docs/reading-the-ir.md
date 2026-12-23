@@ -86,4 +86,28 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 - *Notes* are points on which the specification is undecided.
 - The exit code is 0 without violations, 1 with violations or text that cannot be read, and 2 for wrong usage.
 
+### The memory of a device
+
+A topology can also say which memories a device has. A value is then in one of them: `in scratch` at the end of its type, or nothing for the default memory. In [`matmul-4-cores.system.moonlet`](../examples/matmul-4-cores.system.moonlet), four cores share a `dram`, each has a small `scratch`, and they multiply only what is there:
+
+```text
+  memory dram of chip  dram size=16GiB
+  memory scratch of core  scratchpad size=512KiB  from dram bw=32
+  compute matmul, mul, add in scratch
+```
+
+So `copy` lines bring the values there and back. With `--memory`, `moonlet check` also says how much of each memory is used, in which line most of it, and by what:
+
+```console
+$ moonlet check --memory examples/matmul-4-cores.system.moonlet
+examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
+  memory dram: 1179648 of 17179869184 bytes at core:ld2 (line 10): W 4 × 262144, x 4 × 32768
+  memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768
+{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../SPEC.md#310-memory-provisional) says what is counted. Such files can be checked and split, but not run yet.
+
+### What it does not find
+
 **It checks that the text fits together, not that it is what you meant.** It does not notice `mul` where `add` was meant, because the types are the same. [`moonlet compare`](comparing.md) can.

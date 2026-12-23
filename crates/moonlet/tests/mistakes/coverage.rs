@@ -4,12 +4,13 @@ use std::collections::BTreeSet;
 
 const SPEC: &str = include_str!("../../../../SPEC.md");
 
-const SAMPLES: [&str; 12] = [
+const SAMPLES: [&str; 13] = [
     include_str!("communication.rs"),
     include_str!("compute.rs"),
     include_str!("grammar.rs"),
     include_str!("loops.rs"),
     include_str!("marks.rs"),
+    include_str!("memory.rs"),
     include_str!("operands.rs"),
     include_str!("padding.rs"),
     include_str!("programs.rs"),
@@ -23,7 +24,7 @@ const SAMPLES: [&str; 12] = [
 const WITHOUT: [(&[&str], &str); 3] = [
     (&["NM2", "PM2", "RA2", "RN2"], "the output must equal the input, in all of them: verify.rs"),
     (&["OP1", "OP2"], "need an instruction that a file defines: ops.rs"),
-    (&["CV1", "DT1", "DT2", "DT3", "DT4", "DT5", "DT6"], "need element types that the test adds: dtype.rs"),
+    (&["CV1", "DT1", "DT2", "DT3", "DT4", "DT6"], "need element types that the test adds: dtype.rs"),
 ];
 
 /// `F1`, `MM2`: one or two capital letters and a number.

@@ -106,6 +106,10 @@ impl DType for Grouped4 {
 
 `moonlet` 명령과 `moonlet build` 의 실행 파일은 기본 형식만 안다.
 
+## 메모리의 종류 더하기
+
+`memory scratch of core  scratchpad size=512KiB  from dram` 같은 줄은 메모리의 종류를 부른다 ([SPEC 1.2](../../SPEC.md#12-the-system-file)). 검증기는 그 종류에게 누가 메모리를 채우는지, 줄에 어떤 열쇠를 적을 수 있는지, 조각 하나가 몇 바이트를 차지하는지 묻는다. 새 종류는 trait `moonlet::memory::MemoryKind` 를 가진 타입 하나이고, 원소 타입처럼 `moonlet::memory::register` 나 `Instructions::memories_mut` 로 더한다. 온전한 예는 `moonlet::memory` 의 문서에 있다: 줄마다 메모리의 새 줄에서 시작하는 종류다.
+
 ## 통신 명령 더하기
 
 `reduce_scatter` 는 장치마다 합에서 자기 조각만 받는 명령이다.

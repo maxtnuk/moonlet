@@ -86,4 +86,28 @@ examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 n
 - *note* 는 명세가 아직 정하지 않은 점이다.
 - 종료 코드는 어김이 없으면 0, 어김이 있거나 글을 못 읽으면 1, 쓰는 법이 틀리면 2 다.
 
+### 장치의 메모리
+
+토폴로지는 장치에 어떤 메모리가 있는지도 말할 수 있다. 그러면 값은 그 가운데 하나에 있다. 타입 끝에 `in scratch` 라고 적고, 적지 않으면 기본 메모리다. [`matmul-4-cores.system.moonlet`](../../examples/matmul-4-cores.system.moonlet) 에서는 core 넷이 `dram` 하나를 함께 쓰고, 저마다 작은 `scratch` 가 있고, 거기 있는 것만 곱한다.
+
+```text
+  memory dram of chip  dram size=16GiB
+  memory scratch of core  scratchpad size=512KiB  from dram bw=32
+  compute matmul, mul, add in scratch
+```
+
+그래서 `copy` 줄이 값을 그리로 가져가고 다시 가져온다. `--memory` 를 주면 `moonlet check` 가 메모리마다 얼마나 쓰는지, 어느 줄에서 가장 많이 쓰는지, 무엇이 차지하는지도 말한다.
+
+```console
+$ moonlet check --memory examples/matmul-4-cores.system.moonlet
+examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
+  memory dram: 1179648 of 17179869184 bytes at core:ld2 (line 10): W 4 × 262144, x 4 × 32768
+  memory scratch: 425984 of 524288 bytes at core:m1 (line 13): W.s 262144, product.s 131072, x.s 32768
+{"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+메모리의 크기보다 많으면 어김이다 (ME4). 무엇을 세는지는 [SPEC 3.10](../../SPEC.md#310-memory-provisional) 에 있다. 이런 파일은 검사하고 나눌 수 있지만 아직 돌릴 수는 없다.
+
+### 찾지 못하는 것
+
 **글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet compare`](comparing.md) 는 알아챌 수 있다.
