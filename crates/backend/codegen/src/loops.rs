@@ -50,7 +50,7 @@ impl<'a> Emit<'a> {
     /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
     pub(crate) fn same(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<2>, PlanError>) -> Result<(), Error> {
         let (id, y, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&Compute::new(p, s, d)?)?))).map_err(|e| line(id, e))?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
         // for every size
         let cells = product(&shape);
         if !plans.iter().flat_map(|(_, all)| all.iter().zip(&cells.0)).all(|(p, n)| p.keeps_places(*n)) {
@@ -176,7 +176,7 @@ impl<'a> Emit<'a> {
     /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it.
     fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, body: impl FnOnce(&mut Self, &Cases<Versions<P>>) -> Result<(), Error>) -> Result<(), Error> {
         let (id, y, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&Compute::new(p, s, d)?)?))).map_err(|e| line(id.clone(), e))?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(plan(&p.compute(s, d)?)?))).map_err(|e| line(id.clone(), e))?;
         let (inputs, cuts) = self.reads(s)?;
         self.line(1, &format!("let {y} = {{"));
         self.bring(s, cuts)?;
