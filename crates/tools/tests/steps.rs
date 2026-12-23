@@ -188,6 +188,7 @@ fn weights_that_stay() {
 /// Nothing has started then.
 #[test_case(&["kc", "vc"], &[("kc", "kc.new"), ("cache", "vc.new")] => "there is no input cache. The inputs are k, kc, q, slot, v, vc"; "no such input")]
 #[test_case(&["kc", "vc"], &[("kc", "kc.old")] => "there is no result kc.old. The results are y, kc.new, vc.new"; "no such result")]
+#[test_case(&["kc", "cv"], &[("kc", "kc.new"), ("vc", "vc.new")] => "there is no input cv. The inputs are k, kc, q, slot, v, vc"; "a wrong name of a first value")]
 #[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "vc.new is the next vc, but the first run needs vc too: give it at the start"; "no first value")]
 #[test_case(&["kc", "vc", "w"], &[] => "there is no input w. The inputs are k, kc, q, slot, v, vc"; "a value that is no input")]
 #[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: k has an axis with an upper bound: {tok:..5, kv:8/(node·chip), hd:4} f64. What stays from run to run needs a size that does not change"; "a size that can change")]
@@ -317,6 +318,16 @@ fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
     let (folder, parts) = parts(&folder(&this_test()), LOOKUP);
     let said = parts.start(&folder, &Kernels::new("mine"), |_| start(), BTreeMap::new(), vec![], LIMIT).err().unwrap().to_string();
     assert!(said.starts_with(why), "{said}");
+}
+
+/// A size that is not known yet is no reason, not even for a backend that has nothing.
+#[test]
+fn a_backend_is_asked_with_the_largest_sizes() {
+    let dir = folder("steps-largest");
+    let (folder, parts) = parts(&dir, &compiled(&dir, NODES, KEPT));
+    let carry = parts.carried();
+    let said = parts.start(&folder, &Kernels::new("mine"), |_| Start::Myself(vec![]), empty(), carry, LIMIT).err().unwrap().to_string();
+    assert!(said.contains("matmul: not implemented") && !said.contains("known only when"), "{said}");
 }
 
 #[test]
