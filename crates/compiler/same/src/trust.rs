@@ -151,7 +151,7 @@ impl Writer<'_> {
             Compute::Add(..) => ExprKind::Add(one(), two()),
             Compute::Position { axis } => ExprKind::Call { function: ident("position"), args: vec![path(axis)], named: vec![] },
             Compute::Outer(..) => ExprKind::Call { function: ident("outer"), args: vec![read(0), read(1)], named: vec![] },
-            Compute::Op { def, attrs, .. } if let Some(kind) = arithmetic(def.name(), attrs, one, two) => kind,
+            Compute::Op { def, attrs, .. } if let Some(kind) = unnamed(def.name(), attrs, one, two) => kind,
             Compute::Op { def, attrs, .. } => {
                 let named = def.attributes().zip(attrs).filter_map(|((key, _), a)| Named::new(key, named(a)?)).collect();
                 ExprKind::Call { function: ident(def.name()), args: (0..m.reads.len()).map(read).collect(), named }
@@ -167,10 +167,13 @@ impl Writer<'_> {
     }
 }
 
-/// The instructions that a model writes with a sign.
-fn arithmetic(name: &str, attrs: &[Attr], one: impl Fn() -> Box<Expr>, two: impl Fn() -> Box<Expr>) -> Option<ExprKind> {
+/// The instructions that a model does not write with their name: with a sign, or `maximum(x, 0)`.
+fn unnamed(name: &str, attrs: &[Attr], one: impl Fn() -> Box<Expr>, two: impl Fn() -> Box<Expr>) -> Option<ExprKind> {
     let number = || if let [Attr::Decimal(by)] = attrs { Some(Box::new(Expr::new(ExprKind::Number(*by)))) } else { None };
+    let call = |name| Some(ExprKind::Call { function: ident(name), args: vec![*one(), *number()?], named: vec![] });
     Some(match name {
+        "clamp_min" => call("maximum")?,
+        "clamp_max" => call("minimum")?,
         "sub" => ExprKind::Sub(one(), two()),
         "div" => ExprKind::Div(one(), two()),
         "scale" => ExprKind::Mul(one(), number()?),
@@ -243,6 +246,8 @@ program
 
     #[test_case("  return x * w + b\n", "  return p * q + r\n"; "a line")]
     #[test_case("  return (x - w) * 0.5 / (b + 2) - 1\n", "  return (p - q) * 0.5 / (r + 2) + -1\n"; "signs and numbers")]
+    #[test_case("  return maximum(minimum(x * w, 2), -1) + sqrt(maximum(b, x))\n", "  return maximum(minimum(p * q, 2), -1) + sqrt(maximum(r, p))\n"; "extremes and a root")]
+    #[test_case("  return sum(x * w, over=h) * b\n", "  return sum(p * q, over=h) * r\n"; "a sum")]
     #[test_case("  return outer(b[h=0], x[t=0]) + x * w\n", "  return outer(r[h=0], p[t=0]) + p * q\n"; "a product of all cells")]
     #[test_case("  return outer(x, rename(b, h -> k))[k=1] * w\n", "  return outer(p, rename(r, h -> k))[k=1] * q\n"; "a product of all cells that match along an axis")]
     #[test_case("  return x * w + outer(convert(position(t), to=f32), w) + b\n", "  return p * q + outer(convert(position(t), to=f32), q) + r\n"; "the numbers of an axis")]

@@ -21,7 +21,7 @@ convert	weights in bf16, converted to the f32 of the input
 heads	unflatten and flatten; the levels of hidden go to head and to hd
 every-second	select after unflatten: every second entry of an axis
 tok-bound	an axis with an upper bound: pad to a multiple, all_gather, trim
-numbers	sub, div, scale and offset, and partial sums that pass through three of them; exp, cos and sin
+numbers	sub, div, scale and offset, and partial sums that pass through three of them; exp, cos, sin and sqrt; maximum, minimum, clamp_min and clamp_max; sum over a split axis, and of a partial sum
 cache-kv	update: every device writes the rows that it holds, in a table that is split along both axes
 position	position: of an axis that is split and padded, and of a whole one
 causal	causal_inf before a softmax and causal_zero before a sum, with the positions of a split axis

@@ -10,7 +10,7 @@ from .._text import Axis, Mark, UpTo, concat
 from ..errors import near
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, shape, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, Unknown, Weights, apart, one_side, shape, what
 
 
 class Expressions(Part):
@@ -247,14 +247,14 @@ class Expressions(Part):
         if isinstance(a.value, Setting) or isinstance(b.value, Setting):
             return self.with_number(f, node, sign, a, b)
         x, a, y, b = self.two(f, node.left, node.right)
-        if not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes)):
+        if apart(x, y):
             both = [ax.name for ax in x.axes if ax in y.axes]
             help = f"to multiply matrices, write dot({ast.unparse(node.left)}, {ast.unparse(node.right)}, over={both[0] if len(both) == 1 else f'({", ".join(both)})'}). To multiply without a sum, matching along {', '.join(both)}, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)})"
             outer = f"to multiply each cell of one with each of the other, write outer({ast.unparse(node.left)}, {ast.unparse(node.right)}). A matrix product, dot(…, over=<axis>), needs an axis that both have"
             return self.wrong(
                 f,
                 node,
-                f"{sign} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}",
+                one_side(sign, x, y),
                 *([help if both else outer] if sign == "*" else []),
             )
         v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
@@ -273,10 +273,15 @@ class Expressions(Part):
         number = a.value.value if isinstance(a.value, Setting) else b.value.value if isinstance(b.value, Setting) else None
         if sign == "/" and first:
             return self.wrong(f, node, "a number divided by a tensor is not supported yet")
-        text = self.b.operations.number(number)
-        if text is None:
-            return self.wrong(f, n, f"a tensor or a number is needed here, but this is {what(Setting(number))}")
+        c = self.written(f, n, number)
         if sign == "/" and number == 0:
             return self.wrong(f, n, "this would divide by 0")
-        c = Expr(Setting(number), Mark(f.d.file, n, text))
         return self.signed(v, c, sign, e) if first else self.signed(v, e, sign, c)
+
+    def written(self, f: Frame, node: ast.AST, number: Any) -> Expr:
+        """A setting that stands where a tensor could be, as the number that it is."""
+        text = self.b.operations.number(number)
+        if text is None:
+            self.wrong(f, node, f"a tensor or a number is needed here, but this is {what(Setting(number))}")
+            raise Reported
+        return Expr(Setting(number), Mark(f.d.file, node, text))

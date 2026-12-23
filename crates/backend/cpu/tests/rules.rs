@@ -47,6 +47,11 @@ fn matmul() {
 #[test_case("div a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"]; "div with axes in another order")]
 #[test_case("scale x[tok, hidden] by=-0.3", &["{tok:4, hidden:6} f64"]; "scale")]
 #[test_case("offset x[tok, hidden] by=0.3", &["{tok:4, hidden:6} f64"]; "offset")]
+#[test_case("maximum a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"]; "maximum with axes in another order")]
+#[test_case("minimum b[hidden], a[tok, hidden]", &["{hidden:6} f64", "{tok:4, hidden:6} f64"]; "minimum with an axis that one operand lacks")]
+#[test_case("clamp_min x[tok, hidden] by=0.3", &["{tok:4, hidden:6} f64"]; "clamp_min")]
+#[test_case("clamp_max x[tok, hidden] by=-0.3", &["{tok:4, hidden:6} f64"]; "clamp_max")]
+#[test_case("sqrt x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "sqrt")]
 #[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "silu")]
 #[test_case("exp x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "exp")]
 #[test_case("cos x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "cos")]
@@ -61,6 +66,7 @@ fn cells_by_themselves(op: &str, inputs: &[&str]) {
 #[test_case("rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rmsnorm")]
 #[test_case("rotate_half x[tok, hidden, z] axis=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rotate_half")]
 #[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
+#[test_case("sum x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sum")]
 #[test_case("sumsq x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sumsq")]
 fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
     every_split(op, inputs, whole);

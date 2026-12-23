@@ -2,7 +2,7 @@
 
 use crate::linear::Chains;
 use crate::made::Tables;
-use crate::point::{points, Halves, Point};
+use crate::point::{blind, points, Halves, Point};
 use crate::piece::{merged_fixed, Digit, Dim, Fixed, Piece};
 use crate::Error;
 use moonlet::dtype::Precision;
@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 24] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
+const UNDERSTOOD: [&str; 30] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;
@@ -83,6 +83,8 @@ pub(crate) struct Program {
     pub(crate) chains: Chains,
     pub(crate) tables: Tables,
     pub(crate) points: Vec<Option<Point>>,
+    /// Which of them have none for a reason that leaves everything open.
+    pub(crate) blind: Vec<bool>,
     pub(crate) halves: Halves,
     /// For each device, which pieces of the axes it has.
     pub(crate) own: Vec<Fixed>,
@@ -119,6 +121,7 @@ impl Program {
             chains: Chains::of(whole.all()),
             tables: Tables::none(),
             points: vec![],
+            blind: vec![],
             halves: Halves::new(),
             own: vec![Fixed::new(); programs.len()],
             names: HashMap::new(),
@@ -181,6 +184,7 @@ impl Program {
             }
             None => vec![None; p.whole.all().len()],
         };
+        p.blind = blind(p.whole.all(), &p.points);
         for k in 0..p.devices {
             let all = p.names.values().flatten().map(|(_, ty)| p.fixed(ty, k)).collect::<Result<Vec<_>, _>>()?;
             p.own[k] = all.into_iter().flatten().collect();

@@ -119,13 +119,13 @@ fn programs_made_at_random_are_judged_the_same() {
                 let v = r.below(3);
                 format!("x{v}[{}]", values[v].1)
             };
-            let operands = if ["matmul", "mul", "add", "sub", "div"].contains(&name) { format!("{}, {}", operand(), operand()) } else { operand() };
+            let operands = if ["matmul", "mul", "add", "sub", "div", "maximum", "minimum"].contains(&name) { format!("{}, {}", operand(), operand()) } else { operand() };
             let axis = r.one(&["a", "b", "c"]);
             let attrs = match name {
                 "matmul" => format!(" contract={}", r.one(&["a", "b", "c", "a,b"])),
-                "softmax" | "sumsq" => format!(" over={axis}"),
+                "softmax" | "sum" | "sumsq" => format!(" over={axis}"),
                 "rmsnorm" => format!(" over={axis} eps=1e-5"),
-                "scale" | "offset" => " by=-0.5".to_string(),
+                "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.5".to_string(),
                 "rotate_half" => format!(" axis={axis}"),
                 "select" => format!(" axis={axis} index={}", r.below(5)),
                 _ => String::new(),

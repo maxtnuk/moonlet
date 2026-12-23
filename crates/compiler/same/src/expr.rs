@@ -47,9 +47,9 @@ impl Exprs {
     }
 }
 
-/// Axes have names, so the order of the factors of a product, and of the axes that are summed, does not matter.
+/// Axes have names, so the order of the factors of a product, of two values of which one is the larger, and of the axes that are summed, does not matter.
 fn ordered(mut e: Expr) -> Expr {
-    if matches!(e.op.as_str(), "matmul" | "mul" | "add") {
+    if matches!(e.op.as_str(), "matmul" | "mul" | "add" | "maximum" | "minimum") {
         e.reads.sort_unstable();
         e.attrs.sort_unstable();
     }
@@ -73,6 +73,9 @@ mod tests {
         let mut all = Exprs::default();
         let (x, y) = (all.add(e("input", &["x"], &[])), all.add(e("input", &["y"], &[])));
         assert_eq!(all.add(e("add", &[], &[x, y])), all.add(e("add", &[], &[y, x])));
+        assert_eq!(all.add(e("maximum", &[], &[x, y])), all.add(e("maximum", &[], &[y, x])));
+        assert_eq!(all.add(e("minimum", &[], &[x, y])), all.add(e("minimum", &[], &[y, x])));
+        assert_ne!(all.add(e("sub", &[], &[x, y])), all.add(e("sub", &[], &[y, x])));
         assert_eq!(all.add(e("matmul", &["a", "b"], &[x, y])), all.add(e("matmul", &["b", "a"], &[y, x])));
         assert_eq!(all.find(e("add", &[], &[y, x])), Some(all.add(e("add", &[], &[x, y]))));
         assert_eq!(all.find(e("add", &[], &[x, x])), None);

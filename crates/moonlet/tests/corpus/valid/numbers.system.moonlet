@@ -15,4 +15,14 @@ program
   chip:e6: exp y[tok, ffn] → r : {tok:4, ffn:4} f64 ^  after(nvswitch:ar1)
   chip:e7: cos r[tok, ffn] → s : {tok:4, ffn:4} f64 ^  after(chip:e6)
   chip:e8: sin s[tok, ffn] → t : {tok:4, ffn:4} f64 ^  after(chip:e7)
-  return t
+  chip:e9: clamp_min t[tok, ffn] by=0 → u : {tok:4, ffn:4} f64 ^  after(chip:e8)
+  chip:e10: sqrt u[tok, ffn] → v : {tok:4, ffn:4} f64 ^  after(chip:e9)
+  chip:e11: clamp_max t[tok, ffn] by=0.5 → w : {tok:4, ffn:4} f64 ^  after(chip:e8)
+  chip:e12: maximum v[tok, ffn], w[tok, ffn] → m : {tok:4, ffn:4} f64 ^  after(chip:e10, chip:e11)
+  chip:e13: minimum m[tok, ffn], c[tok, ffn] → n : {tok:4, ffn:4} f64 ^  after(chip:e12, chip:e3)
+  chip:e14: sum x[tok, hidden/chip] over=hidden → o.p : {tok:4} f64 +chip  after(chip:ld1)
+  chip:e15: sum a.p[tok, ffn] over=ffn → q.p : {tok:4} f64 +chip  after(chip:e1)
+  chip:e16: add o.p[tok], q.p[tok] → u.p : {tok:4} f64 +chip  after(chip:e14, chip:e15)
+  nvswitch:ar2: all_reduce u.p group=chip op=sum order=[0 1] → u.s : {tok:4} f64 ^  after(chip:e16, nvswitch:ar1)
+  chip:e17: add n[tok, ffn], u.s[tok] → z : {tok:4, ffn:4} f64 ^  after(chip:e13, nvswitch:ar2)
+  return z

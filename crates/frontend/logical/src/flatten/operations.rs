@@ -1,6 +1,6 @@
 //! Calls of operations. What one takes and gives is asked of its definition, with the function that the verifier uses.
 
-use super::values::all_axes;
+use super::values::{all_axes, apart};
 use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
 use crate::flat::Compute;
 use crate::ops;
@@ -50,6 +50,12 @@ impl<'a> Checker<'a> {
             return Err(self.fail(sc, name.pos, format!("{name} takes {takes}, but gets {}. It is called as {}", args.len(), ops::usage(&def))));
         }
         let read = args.iter().map(|a| self.one(a, w)).collect::<Res<Vec<Tensor>>>()?;
+        if let [x, y] = &read[..]
+            && self.is_extreme(name)
+            && let Some(p) = apart(name.as_str(), name.pos, x, y)
+        {
+            return Err(self.report(p, &sc.calls));
+        }
         let attrs = self.attributes(name, &def, &read, named, sc)?;
         let made = self.results(name.pos, &def, &read, &attrs, sc)?;
         let ids = read.iter().map(|t| t.id).collect();

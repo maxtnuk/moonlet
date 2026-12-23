@@ -20,6 +20,8 @@ __all__ = [
     "dot",
     "exp",
     "flatten",
+    "maximum",
+    "minimum",
     "op",
     "outer",
     "position",
@@ -31,6 +33,8 @@ __all__ = [
     "sin",
     "softmax",
     "sort",
+    "sqrt",
+    "sum",
     "take",
     "top_k",
     "unflatten",
@@ -89,6 +93,16 @@ def position(axis: Any) -> Tensor:
     not_run("position")
 
 
+def maximum(a: Tensor | float, b: Tensor | float) -> Tensor:
+    """The larger one of two cells, or of each cell and a number. One of the two has all axes of the other."""
+    not_run("maximum")
+
+
+def minimum(a: Tensor | float, b: Tensor | float) -> Tensor:
+    """The smaller one of two cells, or of each cell and a number. One of the two has all axes of the other."""
+    not_run("minimum")
+
+
 def silu(x: Tensor) -> Tensor:
     """`x * sigmoid(x)` for each cell."""
     not_run("silu")
@@ -99,6 +113,11 @@ def exp(x: Tensor) -> Tensor:
     not_run("exp")
 
 
+def sqrt(x: Tensor) -> Tensor:
+    """The square root of each cell. For the root of a number, write `math.sqrt`."""
+    not_run("sqrt")
+
+
 def cos(x: Tensor) -> Tensor:
     """The cosine of each cell, in radians."""
     not_run("cos")
@@ -107,6 +126,11 @@ def cos(x: Tensor) -> Tensor:
 def sin(x: Tensor) -> Tensor:
     """The sine of each cell, in radians."""
     not_run("sin")
+
+
+def sum(x: Tensor, *, over: Any) -> Tensor:
+    """The cells along the axis `over` added up. The result does not have this axis."""
+    not_run("sum")
 
 
 def softmax(x: Tensor, *, over: Any) -> Tensor:
@@ -185,10 +209,14 @@ ALL: dict[Callable[..., Any], str] = {
         dot,
         outer,
         position,
+        maximum,
+        minimum,
         silu,
         exp,
+        sqrt,
         cos,
         sin,
+        sum,
         softmax,
         rmsnorm,
         rotate_half,

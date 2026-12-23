@@ -93,6 +93,15 @@ def shape(axes: tuple[Axis, ...]) -> str:
     return "{" + ", ".join(a.name for a in axes) + "}"
 
 
+def apart(x: Tensor, y: Tensor) -> bool:
+    """Whether neither has all axes of the other."""
+    return not (set(x.axes) <= set(y.axes) or set(y.axes) <= set(x.axes))
+
+
+def one_side(name: str, x: Tensor, y: Tensor) -> str:
+    return f"{name} needs one side to have all axes of the other. Left is {shape(x.axes)}, right is {shape(y.axes)}"
+
+
 def what(v: Value) -> str:
     match v:
         case Tensor():

@@ -10,11 +10,12 @@ use crate::log::{Arg, Call, Tensor};
 use crate::linear::{Linear, Numbers, Reader};
 use crate::made::Cells;
 use crate::norm;
-use crate::number::Compared;
+use crate::number::{compared, Compared};
 use crate::point::Other;
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
 use crate::rotate;
 use crate::rows;
+use moonlet::Decimal;
 use moonlet_same::Expr;
 
 /// A tensor that is no value of the system.
@@ -231,7 +232,11 @@ impl Computer<'_> {
             "add" if *self.call.arg("alpha") == one => vec![self.elementwise("add", self.read("self")?, self.read("other")?, outs[0])],
             "mul" => vec![self.elementwise("mul", self.read("self")?, self.read("other")?, outs[0])],
             "div" if *self.call.arg("rounding_mode") == Arg::None => vec![self.elementwise("div", self.read("self")?, self.read("other")?, outs[0])],
-            "silu" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
+            "maximum" | "minimum" => vec![self.elementwise(plain, self.read("self")?, self.read("other")?, outs[0])],
+            "relu" => vec![self.clamped(&self.read("self")?, &[("clamp_min", 0.0)], outs[0])],
+            "clamp" | "clamp_min" | "clamp_max" => vec![self.clamp(outs[0])],
+            "sum" => vec![self.sum(outs[0])],
+            "silu" | "sqrt" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
             "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.top_k(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
@@ -571,6 +576,74 @@ impl Computer<'_> {
         }
     }
 
+    /// Along one dimension. Of a rank that has only a piece of the axis, the result is a part of the sum.
+    fn sum(&self, out: &Tensor) -> Known {
+        let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
+        if x.dtype != out.dtype {
+            return Err(self.unknown(" in another element type"));
+        }
+        let dim = match self.call.arg("dim") {
+            Arg::List(all) if all.len() == 1 => all[0].whole(),
+            // all dimensions
+            Arg::List(_) | Arg::None if x.shape.len() == 1 => Some(0),
+            n => n.whole(),
+        };
+        let dim = dim.ok_or_else(|| self.unknown(" along several dimensions"))?.rem_euclid(x.shape.len().max(1) as i64) as usize;
+        let keep = *self.call.arg("keepdim") == Arg::Bool(true);
+        let (all, mut found) = (self.read("self")?, vec![]);
+        for p in &all {
+            let axes: Vec<&str> = self.program.axes(p.of).into_iter().map(|a| a.0).collect();
+            for (axis, dims, fixed, sums) in added(p, dim, keep, &axes) {
+                let e = Expr { op: "sum".into(), attrs: vec![format!("over={axis}")], reads: vec![p.of], result: 0, elem: elem(&out.dtype).into() };
+                let new = self.program.whole.find(e).map(|of| Piece { of, dims, fixed, sums });
+                found.extend(new.filter(|p| !found.contains(p)));
+            }
+        }
+        if found.is_empty() { Err(self.not_there("sum", &[&all[0]], out, 0)) } else { Ok(found) }
+    }
+
+    /// PyTorch does both bounds at once, first the lower one. The other order is the same unless they are the wrong way round.
+    fn clamp(&self, out: &Tensor) -> Known {
+        let mut bounds = vec![];
+        for (arg, name) in [("min", "clamp_min"), ("max", "clamp_max")] {
+            match self.call.arg(arg) {
+                Arg::Number(n) => bounds.push((name, *n)),
+                Arg::None => {}
+                _ => return Err(self.unknown(" with a tensor")),
+            }
+        }
+        let x = self.read("self")?;
+        let first = self.clamped(&x, &bounds, out);
+        match bounds[..] {
+            [low, high] if low.1 <= high.1 => first.or_else(|e| self.clamped(&x, &[high, low], out).map_err(|_| e)),
+            _ => first,
+        }
+    }
+
+    /// One `clamp_min` or `clamp_max` after the other.
+    fn clamped(&self, x: &[Piece], bounds: &[(&str, f64)], out: &Tensor) -> Known {
+        let mut made = x.to_vec();
+        for (name, by) in bounds {
+            self.whole_sums(name, &made)?;
+            let mut found = vec![];
+            for p in &made {
+                let same = |e: &&Expr| e.op == *name && e.reads == [p.of] && e.elem == elem(&out.dtype) && number_of(e, "by").is_some_and(|n| compared(&e.elem, n, *by) == Compared::Same);
+                found.extend(self.program.whole.all().iter().filter(same).filter_map(|e| Some(Piece { of: self.program.whole.find(e.clone())?, ..p.clone() })));
+            }
+            if found.is_empty() {
+                let near = self.program.whole.all().iter().find(|e| e.op == *name && made.iter().any(|p| e.reads == [p.of])).and_then(|e| number_of(e, "by"));
+                // as on a line
+                let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
+                let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has by={}", shown(n)));
+                let sure = self.program.understood && !made.iter().any(|p| self.program.blind[p.of]);
+                // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
+                return Err(Lost { way: true, ..self.lost(sure, format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
+            }
+            made = self.program.alike(found);
+        }
+        Ok(made)
+    }
+
     fn not_whole(&self, name: &str, x: &Piece) -> Lost {
         self.lost(self.program.understood, format!("{name} of {}, over cells that are not all of an axis", self.program.name(x)))
     }
@@ -639,12 +712,7 @@ impl Computer<'_> {
     fn pairs(&self, name: &str, all_a: &[Piece], all_b: &[Piece], letters: [&str; 3], out: &Tensor) -> Known {
         let (a, b) = (&all_a[0], &all_b[0]);
         // the names of the axes do not matter for this
-        let sums_fit = match name {
-            "add" | "sub" => a.sums.is_empty() == b.sums.is_empty(),
-            "div" => b.sums.is_empty(),
-            _ => a.sums.is_empty() || b.sums.is_empty(),
-        };
-        if !sums_fit {
+        if !takes_sums(name, !a.sums.is_empty(), !b.sums.is_empty()) {
             let (x, y) = (self.program.name(a), self.program.name(b));
             return Err(self.lost(true, format!("{name} of {x} and {y}, before the ranks added up their parts")));
         }
@@ -683,8 +751,10 @@ impl Computer<'_> {
             None => "which the system does not compute".into(),
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
-        // a softmax can be written with exp, and a rotation in many ways
-        let part = matches!(name, "exp" | "cos" | "sin") || norm::can_begin(self, name, reads);
+        // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, and the
+        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x
+        let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
+        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number
@@ -701,11 +771,27 @@ impl Computer<'_> {
         let made = reads.iter().any(|p| self.program.tables.cells(p).is_some());
         // a rank can compute a sum in two steps
         let steps = name == "add" && reads.iter().all(|p| !p.sums.is_empty() && p.of == reads[0].of) && reads[0].sums != reads[1].sums;
-        let part = part || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
+        let blind = matches!(name, "mul" | "matmul" | "add" | "sub" | "div" | "maximum" | "minimum") && reads.iter().any(|p| self.program.blind[p.of]);
+        let part = part || blind || made || steps || all.iter().any(numbers) || matches!(name, "mul" | "add" | "sub" | "matmul") && reads.iter().any(turned);
         let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         let way = !self.program.whole.all().iter().any(|e| near(&e));
         Lost { way, ..self.lost(sure, format!("{name} of {}, {why}", names.join(" and "))) }
     }
+}
+
+/// Whether an operation of two operands gives a part of the sum if each rank does it with its parts. `a` and `b`: which ones are parts.
+fn takes_sums(name: &str, a: bool, b: bool) -> bool {
+    match name {
+        "add" | "sub" => a == b,
+        "maximum" | "minimum" => !a && !b,
+        "div" => !b,
+        _ => !a || !b,
+    }
+}
+
+/// The number that a line of the system has.
+pub(crate) fn number_of(e: &Expr, key: &str) -> Option<f64> {
+    e.attrs.iter().find_map(|a| a.strip_prefix(key)?.strip_prefix('=')).and_then(|n| n.parse().ok())
 }
 
 /// A piece of a product or of something elementwise.
@@ -716,6 +802,28 @@ struct Paired {
     dims: Vec<Dim>,
     fixed: Fixed,
     sums: Vec<Fixed>,
+}
+
+/// What a sum along a dimension can be: the axis, and the dimensions, the fixed digits and the terms of the result. Of an axis with one cell
+/// here nothing says that it is this dimension, so there can be several answers, which are all right.
+fn added(p: &Piece, dim: usize, keep: bool, axes: &[&str]) -> Vec<(String, Vec<Dim>, Fixed, Vec<Fixed>)> {
+    let mut dims = p.dims.clone();
+    let gone = if keep { std::mem::take(&mut dims[dim]) } else { dims.remove(dim) };
+    let elsewhere = |axis: &str| dims.iter().flatten().any(|d| d.axis == axis);
+    let mut all = vec![];
+    for axis in axes.iter().filter(|a| gone.iter().all(|d| d.axis == **a) && !elsewhere(a)) {
+        let (terms, fixed): (Fixed, Fixed) = p.fixed.clone().into_iter().partition(|(d, _)| d.axis == **axis);
+        let mut sums = p.sums.clone();
+        if sums.iter().any(|s| s.keys().any(|d| terms.keys().any(|t| t.axis == d.axis))) {
+            continue;
+        }
+        if sums.is_empty() && !terms.is_empty() {
+            sums.push(Fixed::new());
+        }
+        sums.iter_mut().for_each(|s| s.extend(terms.clone()));
+        all.push((axis.to_string(), dims.clone(), fixed, sums));
+    }
+    all
 }
 
 /// What the dimensions mean for the axes `shared`, which both operands have. Several answers are all right: of an axis that both have one
@@ -850,6 +958,30 @@ mod tests {
         let shared: Vec<String> = shared.iter().map(|s| s.to_string()).collect();
         let made = combined(&piece(&[a, &["h"]], &[]), &piece(&[b, &["h"]], &[]), ["bh", "bh", "bh"], &[&shared[..], &["h".into()]].concat());
         made.first().map(|m| m.dims[0].iter().map(|d| d.axis.clone()).collect())
+    }
+
+    /// `x : {t:8, h:8}`, of which a rank has 4 cells of t and the second half of h.
+    #[test_case(&[&["t"], &["h"]], 1, false => vec!["h 1 0 1"]; "a part of the sum")]
+    #[test_case(&[&["t"], &["h"]], 1, true => vec!["h 2 0 1"]; "the dimension stays")]
+    #[test_case(&[&["t"], &["h"]], 0, false => vec!["t 1 1 0"]; "another axis, of which h stays cut")]
+    #[test_case(&[&["t", "h"]], 0, false => Vec::<String>::new(); "two axes in one dimension")]
+    #[test_case(&[&["h"], &["h"]], 0, false => Vec::<String>::new(); "an axis that is also elsewhere")]
+    #[test_case(&[&["t"], &["", "h"]], 1, false => Vec::<String>::new(); "repeated cells")]
+    #[test_case(&[&["t"], &[]], 1, false => vec!["h 1 0 1"]; "one cell")]
+    fn sums(dims: &[&[&str]], dim: usize, keep: bool) -> Vec<String> {
+        let p = piece(dims, &[("h", 1)]);
+        added(&p, dim, keep, &["t", "h"]).into_iter().map(|(a, dims, fixed, sums)| format!("{a} {} {} {}", dims.len(), fixed.len(), sums.len())).collect()
+    }
+
+    /// Of two whole values, a part and a whole value, a whole value and a part, and two parts.
+    #[test_case("add" => [true, false, false, true]; "add")]
+    #[test_case("sub" => [true, false, false, true]; "sub")]
+    #[test_case("div" => [true, true, false, false]; "div")]
+    #[test_case("mul" => [true, true, true, false]; "mul")]
+    #[test_case("maximum" => [true, false, false, false]; "maximum")]
+    #[test_case("minimum" => [true, false, false, false]; "minimum")]
+    fn parts_of_a_sum(name: &str) -> [bool; 4] {
+        [(false, false), (true, false), (false, true), (true, true)].map(|(a, b)| takes_sums(name, a, b))
     }
 
     #[test]

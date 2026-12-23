@@ -1,4 +1,4 @@
-//! What a logical file can call by name: seven standard instructions of the IR, and those that the file defines with `op` lines.
+//! What a logical file can call by name: some standard instructions of the IR, and those that the file defines with `op` lines.
 //!
 //! What an operation takes and gives is asked of its definition ([`OpDef`]), which the verifier and the compiler use too. Here is
 //! only what a definition does not say: which ones can be called without a line, and a number that a call can leave out. The basic
@@ -11,10 +11,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 /// The standard instructions that a file can call. The others are what the compiler writes for the grammar, or makes itself.
-const CALLED: [&str; 7] = ["cos", "exp", "rmsnorm", "rotate_half", "silu", "sin", "softmax"];
+const CALLED: [&str; 11] = ["cos", "exp", "maximum", "minimum", "rmsnorm", "rotate_half", "silu", "sin", "softmax", "sqrt", "sum"];
 
-/// Those that it writes with a sign, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
-const WRITTEN: [&str; 4] = ["sub", "div", "scale", "offset"];
+/// Those that it writes with a sign, or as `maximum(x, 0)` and `minimum(x, 0)`, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
+const WRITTEN: [&str; 6] = ["sub", "div", "scale", "offset", "clamp_min", "clamp_max"];
 
 /// Those that [`Flat::without_conditions`](crate::Flat::without_conditions) writes.
 const FILLS: [&str; 2] = ["causal_inf", "causal_zero"];
@@ -29,7 +29,7 @@ fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static st
     names.into_iter().map(|name| (name, Arc::new(def(name)))).collect()
 }
 
-/// The definitions of the standard instructions that a file writes with a sign, by name.
+/// The definitions of the standard instructions that a file does not write with their name.
 pub(crate) fn signs() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &SIGNS
 }
@@ -79,7 +79,7 @@ pub fn usage(def: &OpDef) -> String {
 /// use moonlet::{ops::known, Attr, Name, OpDef, Type};
 /// use std::sync::Arc;
 ///
-/// let def = Arc::new(OpDef::read_ascii("sum x{*, over} -> {*} sum over", &known()).unwrap());
+/// let def = Arc::new(OpDef::read_ascii("total x{*, over} -> {*} sum over", &known()).unwrap());
 /// let x: Type = "{tok:8, hidden:4} f32 ^".parse().unwrap();
 /// let made = moonlet_logical::ops::results(&def, &[x], vec![Attr::Axis(Name::new("hidden").unwrap())]).unwrap();
 /// assert_eq!(made[0].axes[0].to_string(), "tok:8");

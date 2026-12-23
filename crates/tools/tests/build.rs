@@ -153,7 +153,13 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   c = softmax(a + b, over=k)
   d = rotate_half(c * a, axis=k)
   e = rmsnorm(d + b, over=k, eps=1e-6)
-  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c)
+  g = maximum(a, b) * minimum(c, 0.1) + sqrt(maximum(b, 0)) - minimum(a, d)
+  return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c) + g
+";
+
+/// About half of the roots are NaN, and so are the cells made of them.
+const ROOTS: &str = "f(x : {t:5, h:4}, w : {h}):
+  return minimum(maximum(minimum(maximum(sqrt(x), 0), 2), w), w)
 ";
 
 /// Each `t` sees the `u` up to itself, with -∞ before a softmax and 0 before a sum.
@@ -176,9 +182,9 @@ const POSITIONS: &str = "f(x : {t:5, h:4}):
 /// Sums over `h`, which is padded, after instructions that make something else than 0 out of 0.
 const SUMS: &str = "f(x : {t:4, h:5}):
   a = softmax(x, over=t)
-  b = a + silu(x)
+  b = maximum(a, 1) + silu(x)
   c = rmsnorm(a, over=h)
-  return c *[h] rename(b, t -> u)
+  return maximum(c, 1) *[h] rename(b, t -> u) + sum(b, over=h)
 ";
 
 struct Case {
@@ -319,6 +325,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         case("padded", PADDED),
         case("only-padded", ONLY_PADDED),
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
+        compiled("roots", ROOTS, "  node,chip: t\n"),
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
         compiled("causal", CAUSAL, "  node,chip: t\n"),
@@ -339,9 +346,13 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
+
+    let roots = named("roots");
+    let y = npy::read(&roots.dir.join(format!("joint/{}.npy", roots.returns)), &roots.shape, &Format::f64()).unwrap();
+    assert!(y.data().iter().any(|v| v.is_nan()) && y.data().iter().any(|v| !v.is_nan()), "{y:?}");
 
     let y = npy::read(&named("padded").dir.join("joint/y.npy"), &[2, 8], &Format::f64()).unwrap();
     assert!(y.data().iter().enumerate().all(|(k, v)| (*v == 0.0) == (k % 8 >= 5)), "{y:?}");

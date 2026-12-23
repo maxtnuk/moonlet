@@ -41,11 +41,11 @@ The core instructions:
 |---|---|
 | leaf | `load X ← ext` |
 | leaf | `matmul A[…], B[…] contract=<axis>[,<axis>…]` |
-| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `silu A[…]`; `exp A[…]`; `cos A[…]`; `sin A[…]` |
-| leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>` |
+| leaf | `mul A[…], B[…]`; `add A[…], B[…]`; `sub A[…], B[…]`; `div A[…], B[…]`; `maximum A[…], B[…]`; `minimum A[…], B[…]`; `sqrt A[…]`; `silu A[…]`; `exp A[…]`; `cos A[…]`; `sin A[…]` |
+| leaf | `scale A[…] by=<decimal>`; `offset A[…] by=<decimal>`; `clamp_min A[…] by=<decimal>`; `clamp_max A[…] by=<decimal>` |
 | leaf | `rmsnorm A[…] over=<axis> eps=<decimal>`; `softmax A[…] over=<axis>`; `rotate_half A[…] axis=<axis>` |
 | leaf | `rename A[…] <old axis>→<new axis>`; `unflatten A[…] <axis>→<axis>:<size>,<axis>:<size>,…`; `flatten A[…] <axis>,<axis>,…→<axis>`; `select A[…] axis=<axis> index=<k>`; `lookup E[…], ids[…] axis=<axis>`; `update E[…], ids[…], x[…] axis=<axis>` |
-| leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
+| leaf | `sum A[…] over=<axis>`; `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
 | leaf | `position axis=<axis>`: the number of each entry of the axis, from 0. It reads nothing |
 | leaf | `causal_inf S[…], P[…], T[…]`; `causal_zero S[…], P[…], T[…]`: a cell of S where T ≤ P, and −∞ or 0 elsewhere |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
@@ -366,12 +366,18 @@ op sub a{*}, b{*} → {*} linear (a, b)
 op div a{*}, b{*} → {*} linear a
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
+op maximum a{*}, b{*} → {*}
+op minimum a{*}, b{*} → {*}
+op clamp_min x{*} by=decimal → {*}
+op clamp_max x{*} by=decimal → {*}
+op sqrt x{*} → {*}
 op silu x{*} → {*}
 op exp x{*} → {*}
 op cos x{*} → {*}
 op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
+op sum x{*, over} → {*} sum over, linear x
 op sumsq x{*, over} → {*} sum over
 op rotate_half x{*, axis} → {*, axis} whole axis
 op convert x{*} → {*}
@@ -387,7 +393,7 @@ They are checked like the ones that a file defines, and with the same rules. A v
 | PM3 | The axis of `rotate_half` has an even size | T |
 | SL1 | The `index` of `select`, counted from 0, is smaller than the size of the axis | T |
 
-The definition cannot say these things: PM3 and SL1; that the line says the element type of a `convert`, and that `select` keeps any element type (3.8).
+The definition cannot say these things: PM3 and SL1; that `sqrt` refuses whole numbers (DT5); that the line says the element type of a `convert`, and that `select` keeps any element type (3.8).
 
 **Instructions with rules of their own.** An `op` line cannot say everything about these:
 
@@ -417,12 +423,16 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 | matmul | the sum of a · b over the contract axes |
 | mul, add, sub, div | a · b, a + b, a − b, a / b |
 | scale by=c, offset by=c | x · c, x + c |
+| maximum, minimum | the larger and the smaller one of a and b. NaN if one of them is NaN. −0 is smaller than 0 |
+| clamp_min by=c, clamp_max by=c | the same of x and c: `clamp_min` gives at least c, and `clamp_max` at most c |
+| sqrt | √x, which is NaN for x < 0 |
 | silu | x / (1 + exp(−x)) |
 | exp, cos, sin | eˣ, and the cosine and sine of x in radians. The last digit of an `f64` can differ between backends |
 | softmax over=a | exp(x − m) / Σ exp(x − m), where m is the largest x along a, and Σ is along a |
 | causal_inf s, pos, t; causal_zero s, pos, t | s if t ≤ pos, and otherwise −∞ or 0. With `position` of the axes tok and t, a tok sees only the t up to itself |
 | position axis=a | the number of the cell along a, counted from 0 **in the whole value**: with 8 cells on 2 devices, the second one has 4, 5, 6 and 7 |
 | rmsnorm over=a eps=e | x / √(mean of x² along a + e) |
+| sum over=a | Σ x along a |
 | sumsq over=a | Σ x² along a |
 | rmsnorm_apply over=a eps=e | x / √(ss / n + e), where n is the size of the whole a in the type of x, without padding |
 | rotate_half axis=a | with a cut into halves (p, q): (−q, p) (see 6.8) |
@@ -435,7 +445,7 @@ The rules above do not need to know this. Axes are matched by name. An operand t
 
 - **eps** keeps a line of zeros from being divided by 0. With `eps=0`, the result of such a line is NaN. The two halves of a divided `rmsnorm` compute the same only if `rmsnorm_apply` has the `eps` of the `rmsnorm`. No rule can check that, because the text does not say what a `rmsnorm_apply` comes from; `moonlet compare` can show it.
 - **Element types.** Everything is computed in `f64`, and each result is then rounded once to its element type, to the nearest number that the type has; of two that are equally near, the one whose last digit is even. What is too large becomes infinite. A whole-number type is not rounded to: a result with a fraction, or outside of its range, stops the run. `moonlet run` holds every number as an `f64`, so an `i64` of 2⁵³ or more stops it too.
-- **Numbers on a line.** There is one form for each: x / 2 is `scale` with `by=0.5`, and x − 1 is `offset` with `by=-1`. So x / 3 is x times the `f64` that is nearest to 1/3, which can differ from the quotient in the last digit of an `f64`. A division by 0 gives an infinity or NaN and does not stop the run.
+- **Numbers on a line.** There is one form for each: x / 2 is `scale` with `by=0.5`, and x − 1 is `offset` with `by=-1`. The larger one of x and a number is `clamp_min`, the smaller one `clamp_max`. So x / 3 is x times the `f64` that is nearest to 1/3, which can differ from the quotient in the last digit of an `f64`. A division by 0 gives an infinity or NaN and does not stop the run.
 - **Why two instructions fill cells.** −∞ before a `softmax` and 0 before a sum leave the cells out. A partial sum can be filled with 0, but −∞ of several devices would be added to what the others have. A `softmax` over nothing but −∞ gives NaN.
 - **An id** must be an integer and the number of an actual row, not of a padded one. The ids of an `update` must differ, or it would not be clear which cells of x stay; along an axis that the table has too, only those at the same place. Nothing else is checked by looking at values.
 - **Padded cells** of a result are the 0 that its type says, also where the formula gives something else for 0, as `add` and `softmax` can, and all other cells are what they would be without padding. This is a duty of every backend, because later instructions rely on it. `moonlet run` and executables leave padded cells out of the computation. No run looks at the values to check it; `moonlet_runtime::check_rules` tests a backend with small values (1.5).
@@ -569,6 +579,7 @@ A program in Rust can add others (`moonlet::DType`), without a change in this cr
 | unflatten, flatten | that of the input. If the groups are along an axis that is taken apart or put together, they are along the one that counts least afterwards, and that must hold whole groups (DT3) |
 | lookup, update | as for the others below, but the ids do not count |
 | those of 1.5, for a result with an element type in the definition | that one |
+| sqrt | that of the input, which cannot be one of whole numbers: a root need not be whole |
 | all others | that of the operands whose values can be added; they must all have the same one. If there is no such operand, what the line says, which must be one whose values can be added |
 
 So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gives what its line says, for example `bf16`.
@@ -700,7 +711,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 
 | What | Content |
 |---|---|
-| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 33 core instructions |
+| `corpus/valid/`, `corpus/valid.tsv` | 26 programs without mistakes; they cover all 39 core instructions |
 | `mistakes/` | 104 programs with one mistake each, one file for each topic. A sample says which program of `corpus/valid/` it changes, what it changes, and the rule that this breaks. Class L is in `topology.rs`, V in `values.rs`, U in `undecided.rs`, and T in the others. One more in `topology.rs` is right and only gets a note (L10) |
 | `mistakes/programs.rs` | 24 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |

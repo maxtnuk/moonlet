@@ -27,6 +27,9 @@ impl<'a> Checker<'a> {
         if self.built_in(name, "position") {
             return self.position(name, args, named, w).map(|v| vec![v]);
         }
+        if named.is_empty() && self.is_extreme(name) && let Some(v) = self.clamped(name, args, w)? {
+            return Ok(vec![v]);
+        }
         let Some(def) = self.operations.get(name.as_str()).cloned() else { return Err(self.no_operation(name, sc)) };
         self.operation(name, def, args, named, w)
     }

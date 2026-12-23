@@ -13,7 +13,7 @@
 //! `a` to `d` are no values of the system. What is known of them is a [`Step`], and only the last operation asks the system for an
 //! expression. Anything else that reads one of them is not understood.
 
-use crate::compute::{self, elem, Computer, Known};
+use crate::compute::{self, elem, number_of, Computer, Known};
 use crate::log::{Arg, Tensor};
 use crate::number::{compared, Compared};
 use crate::piece::Piece;
@@ -126,7 +126,7 @@ pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
         let of = p.of;
         all.iter().filter(move |e| e.op == "rmsnorm" && e.reads == [of] && e.elem == elem(&out.dtype) && e.attrs.contains(&over))
     };
-    let eps_of = |e: &Expr| e.attrs.iter().find_map(|a| a.strip_prefix("eps=")).and_then(|n| n.parse::<f64>().ok());
+    let eps_of = |e: &Expr| number_of(e, "eps");
     let mut found = vec![];
     for (p, axis) in &same {
         for e in norms(p, axis).filter(|e| eps_of(e).is_some_and(|n| compared(elem(&out.dtype), n, eps) == Compared::Same)) {

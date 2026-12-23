@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -127,6 +127,10 @@ impl Store for Memory<'_> {
                 let products: Vec<f64> = over(0, &axes)?.iter().zip(over(1, &axes)?).map(|(a, b)| a * b).collect();
                 (0..y.cells()).map(|k| products[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x)).collect()
             }
+            "sum" => {
+                let axes = with(std::slice::from_ref(c.op.axis("over")?));
+                over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| x.iter().fold(0.0, |s, x| s + x)).collect()
+            }
             "sumsq" => {
                 let axes = with(std::slice::from_ref(c.op.axis("over")?));
                 let (n, x) = (axes.last().unwrap().size, over(0, &axes)?);
@@ -142,6 +146,14 @@ impl Store for Memory<'_> {
             "add" => zip(|a, b| a + b)?,
             "sub" => zip(|a, b| a - b)?,
             "div" => zip(|a, b| a / b)?,
+            // here no cell is NaN
+            "maximum" => zip(f64::max)?,
+            "minimum" => zip(f64::min)?,
+            "clamp_min" | "clamp_max" => {
+                let by = c.op.decimal("by")?;
+                over(0, &y.axes)?.iter().map(|x| if c.op.mnemonic() == "clamp_min" { x.max(by) } else { x.min(by) }).collect()
+            }
+            "sqrt" => over(0, &y.axes)?.iter().map(|x| x.sqrt()).collect(),
             "scale" => {
                 let by = c.op.decimal("by")?;
                 over(0, &y.axes)?.iter().map(|x| x * by).collect()

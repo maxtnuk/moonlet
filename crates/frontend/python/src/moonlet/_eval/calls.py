@@ -31,7 +31,8 @@ class Calls(Part):
             return self.call_function(f, node, self.function(f, node, fn))
         if any(fn is b for b in BUILTINS):
             if node.keywords:
-                return self.wrong(f, node, f"{name} can only have plain arguments here")
+                more = [f"from moonlet.ops import {name}"] if name in ops.ALL.values() else []
+                return self.wrong(f, node, f"{name} can only have plain arguments here", *more)
             if (
                 fn is len
                 and len(node.args) == 1

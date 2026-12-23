@@ -184,7 +184,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
     };
     let mut inputs = vec![x];
     match name {
-        "matmul" | "mul" | "add" | "sub" => {
+        "matmul" | "mul" | "add" | "sub" | "maximum" | "minimum" => {
             let of = some(d, &all, 0);
             inputs.push(operand(d, &of));
         }
@@ -218,8 +218,8 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             let n = 1 + d.below(both.len().max(1));
             format!(" contract={}", if both.is_empty() { one.to_string() } else { both[..n].join(",") })
         }
-        "scale" | "offset" => " by=-0.25".to_string(),
-        "softmax" | "sumsq" => format!(" over={one}"),
+        "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.25".to_string(),
+        "softmax" | "sum" | "sumsq" => format!(" over={one}"),
         "rmsnorm" | "rmsnorm_apply" => format!(" over={one} eps=0.25"),
         "rotate_half" | "trim" => format!(" axis={one}"),
         "lookup" | "update" => " axis=v".to_string(),
@@ -276,7 +276,7 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
             if taken.iter().any(|t| overlap(t, digit)) {
                 continue;
             }
-            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "sub" | "scale" | "mul" | "matmul" | "copy") { 3 } else { 10 };
+            let more = if matches!(name, "all_reduce" | "switch_reduce" | "add" | "sub" | "scale" | "mul" | "matmul" | "sum" | "copy") { 3 } else { 10 };
             if d.one_in(more) {
                 ty += &format!(" +{digit}");
                 taken.push(digit);
@@ -508,8 +508,8 @@ fn judge(d: &mut Draw, place: &Place, name: &str) -> Option<(String, Found)> {
         if let (1, Some(numbers)) = (k, &written) {
             x.clone_from(numbers);
         }
-        if name == "rmsnorm_apply" {
-            x.data_mut().iter_mut().for_each(|v| *v = v.abs()); // no sum of squares is below 0
+        if ["rmsnorm_apply", "sqrt"].contains(&name) {
+            x.data_mut().iter_mut().for_each(|v| *v = v.abs()); // no sum of squares is below 0, and a root of what is would be NaN
         }
         x
     }).collect();
@@ -560,6 +560,11 @@ fn system(text: &str) -> System {
 #[test_case("sub")]
 #[test_case("scale")]
 #[test_case("offset")]
+#[test_case("maximum")]
+#[test_case("minimum")]
+#[test_case("clamp_min")]
+#[test_case("clamp_max")]
+#[test_case("sqrt")]
 #[test_case("silu")]
 #[test_case("exp")]
 #[test_case("cos")]
@@ -575,6 +580,7 @@ fn system(text: &str) -> System {
 #[test_case("flatten")]
 #[test_case("lookup")]
 #[test_case("update")]
+#[test_case("sum")]
 #[test_case("sumsq")]
 #[test_case("rmsnorm_apply")]
 #[test_case("pad")]

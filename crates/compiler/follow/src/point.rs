@@ -19,7 +19,7 @@ use crate::ir::Program;
 use crate::linear::Reader;
 use crate::log::{Arg, Tensor};
 use crate::piece::{Digit, Piece};
-use moonlet_same::Id;
+use moonlet_same::{Expr, Id};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How many random numbers each input gets, for each half of an axis that is rotated. A softmax and an rmsnorm need several cells.
@@ -64,12 +64,17 @@ fn computed(op: &str, attrs: &[String], x: Point, y: Option<Point>, over: bool) 
         "exp" => each(f64::exp),
         "cos" => each(f64::cos),
         "sin" => each(f64::sin),
+        "sqrt" => each(f64::sqrt),
+        "clamp_min" => number("by=").map(|n| x.map(|v| v.max(n))),
+        "clamp_max" => number("by=").map(|n| x.map(|v| v.min(n))),
         "rotate_half" => Some(std::array::from_fn(|k| if k < EACH { -x[half(k)] } else { x[half(k)] })),
         "matmul" if over => both(|a, b| a * b).map(|p: Point| std::array::from_fn(|k| p[k] + p[half(k)])),
         "mul" | "matmul" => both(|a, b| a * b),
         "add" => both(|a, b| a + b),
         "sub" => both(|a, b| a - b),
         "div" => both(|a, b| a / b),
+        "maximum" => both(f64::max),
+        "minimum" => both(f64::min),
         "softmax" => {
             let all = sum(x.map(f64::exp));
             Some(std::array::from_fn(|k| x[k].exp() / all[k]))
@@ -117,6 +122,15 @@ pub(crate) fn points(program: &Program) -> Vec<Option<Point>> {
         });
     }
     all
+}
+
+/// Which values of the system have no numbers because of a sum, or a root of a negative one. That a tensor of the run is none of these cannot be said.
+pub(crate) fn blind(all: &[Expr], points: &[Option<Point>]) -> Vec<bool> {
+    let mut blind: Vec<bool> = vec![];
+    for (e, p) in all.iter().zip(points) {
+        blind.push(p.is_none() && (matches!(e.op.as_str(), "sqrt" | "sum") || e.reads.iter().any(|r| blind[*r])));
+    }
+    blind
 }
 
 /// Whether these can be the same but for digits.
@@ -260,8 +274,8 @@ impl Computer<'_> {
 
     /// `why`, if no value of the system in this type is this at the point.
     fn first(&self, at: &Point, elem: &str, why: &Lost) -> Option<Lost> {
-        let own = self.program.points.iter().zip(self.program.whole.all()).filter(|(_, e)| e.elem == elem);
-        own.filter_map(|(p, _)| p.as_ref()).all(|p| !near(p, at)).then(|| why.clone())
+        let own = self.program.whole.all().iter().enumerate().filter(|(_, e)| e.elem == elem);
+        own.map(|(id, _)| id).all(|id| !self.program.blind[id] && self.program.points[id].is_none_or(|p| !near(&p, at))).then(|| why.clone())
     }
 
     /// What this operation makes at the point. `why` says why it is no value of the system.
@@ -282,9 +296,20 @@ impl Computer<'_> {
             "rsub" if *arg("alpha") == one => ("sub", get("other")?, get("self")?),
             "neg" => ("mul", get("self")?, Operand::number(-1.0)),
             "mm" | "bmm" => ("matmul", get("self")?, get("mat2")?),
+            "maximum" | "minimum" => (op, get("self")?, get("other")?),
+            "relu" | "clamp" | "clamp_min" | "clamp_max" => {
+                let bound = |a: &str, without: f64| match arg(a) {
+                    Arg::Number(n) => Some(*n),
+                    Arg::None => Some(without),
+                    _ => None,
+                };
+                let (low, high) = if op == "relu" { (0.0, f64::INFINITY) } else { (bound("min", f64::NEG_INFINITY)?, bound("max", f64::INFINITY)?) };
+                let x = get("self")?;
+                ("mul", Operand { at: x.at.map(|v| v.max(low).min(high)), ..x }, Operand::number(1.0))
+            }
             // which cells it hides is not compared here
             "masked_fill" if *arg("value") == Arg::Number(f64::NEG_INFINITY) => ("mul", get("self")?, Operand::number(1.0)),
-            "exp" | "cos" | "sin" => (op, get("self")?, Operand::number(1.0)),
+            "exp" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
             "_to_copy" if out.dtype.contains("float") => ("convert", get("self")?, Operand::number(1.0)),
             "expand" | "transpose" | "t" | "permute" | "view" | "_unsafe_view" | "reshape" | "clone" | "unsqueeze" | "squeeze" | "contiguous" | "detach" | "alias" if same("self") => {
                 let x = get("self")?;
@@ -341,7 +366,7 @@ impl Computer<'_> {
 
     /// Whether a `matmul` of the system is over just these axes.
     fn is_summed(&self, axes: &[String]) -> bool {
-        let over = |e: &moonlet_same::Expr| {
+        let over = |e: &Expr| {
             let mut own = e.attrs.clone();
             own.sort_unstable();
             e.op == "matmul" && own == axes
@@ -430,6 +455,45 @@ program
             crate::Answer::Different(_) => "different",
             crate::Answer::Unclear(_) => "unclear",
         }
+    }
+
+    /// `x`, `w` and `u` are `{t:6}`, and `n` is `{}`, which is only there if it is read. `made` is what the system does, up to `y`.
+    fn rewritten(made: &str, run: &[&str]) -> &'static str {
+        // a loaded number can be one in the text of the run, so that less is sure
+        let (number, after) = if made.contains("n[]") { ("  chip:ld4: load n ← ext → n : {} f32\n", ", chip:ld4") } else { ("", "") };
+        let made: String = made.lines().enumerate().map(|(k, l)| format!("  chip:e{k}: {}  after(chip:ld1, chip:ld2, chip:ld3{after}{})\n", l.trim(), if k > 0 { format!(", chip:e{}", k - 1) } else { String::new() })).collect();
+        let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load x ← ext → x : {{t:6}} f32\n  chip:ld2: load w ← ext → w : {{t:6}} f32\n  chip:ld3: load u ← ext → u : {{t:6}} f32\n{number}{made}  return y\n");
+        let ops: String = run.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
+        answer(&system, format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[6]&0\ninput w %1:float32[6]&1\ninput u %2:float32[6]&2\n{}{ops}result %9 @ f.py:3\nfinished\n", if number.is_empty() { "" } else { "input n %8:float32[]&8\n" }))
+    }
+
+    /// Each is the same formula written in another way, which is no mistake.
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "mul(self=%1, other=0.5) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a factor in a maximum")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nadd a[t], u[t] → y : {t:6} f32", &["add(self=%0, other=%2, alpha=1) -> %3:float32[6]&3", "add(self=%1, other=%2, alpha=1) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a sum in a maximum")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nminimum a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%2) -> %3:float32[6]&3", "minimum(self=%1, other=%2) -> %4:float32[6]&4", "maximum(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a minimum in a maximum")]
+    #[test_case("scale x[t] by=2 → a : {t:6} f32\nclamp_min a[t] by=1 → y : {t:6} f32", &["clamp_min(self=%0, min=0.5) -> %3:float32[6]&3", "mul(self=%3, other=2) -> %9:float32[6]&9"] => "unclear"; "a bound before the factor")]
+    #[test_case("clamp_min x[t] by=0 → a : {t:6} f32\nclamp_max a[t] by=1 → y : {t:6} f32", &["clamp_max(self=%0, max=1) -> %3:float32[6]&3", "clamp_min(self=%3, min=0) -> %9:float32[6]&9"] => "unclear"; "two bounds in another order")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → y : {t:6} f32", &["sqrt(self=%0) -> %3:float32[6]&3", "sqrt(self=%1) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "a root of each factor")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsqrt a[t] → b : {t:6} f32\nadd b[t], u[t] → y : {t:6} f32", &["mul(self=%0, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %4:float32[6]&4", "div(self=%4, other=%2) -> %5:float32[6]&5", "sqrt(self=%5) -> %6:float32[6]&6", "add(self=%6, other=%2, alpha=1) -> %9:float32[6]&9"] => "unclear"; "another way to the operand of a root")]
+    #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["mul(self=%1, other=%2) -> %3:float32[6]&3", "sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%3, other=%4) -> %9:float32[6]&9"] => "unclear"; "factors of a root in another order")]
+    #[test_case("sqrt x[t] → a : {t:6} f32\nmul a[t], w[t] → b : {t:6} f32\nmul b[t], u[t] → y : {t:6} f32", &["sqrt(self=%0) -> %4:float32[6]&4", "mul(self=%4, other=%2) -> %3:float32[6]&3", "mul(self=%3, other=%1) -> %9:float32[6]&9"] => "unclear"; "a root times the last factor")]
+    #[test_case("mul x[t], n[] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "mul(self=%3, other=%8) -> %9:float32[]&9"] => "unclear"; "a factor after a sum")]
+    #[test_case("sum x[t] over=t → a : {} f32\nmul a[], n[] → y : {} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a factor before a sum")]
+    #[test_case("mul x[t], w[t] → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["dot(self=%0, tensor=%1) -> %9:float32[]&9"] => "unclear"; "a product and a sum at once")]
+    #[test_case("matmul x[t], w[t] contract=t → y : {} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[]&9"] => "unclear"; "a product and then a sum")]
+    #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "unclear"; "a number once for each cell")]
+    #[test_case("scale x[t] by=1000000000000 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nscale w[t] by=2 → c : {t:6} f32\nmaximum b[t], c[t] → y : {t:6} f32", &["mul(self=%0, other=1000000000000) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %4:float32[6]&4", "mul(self=%4, other=2) -> %9:float32[6]&9"] => "unclear"; "a maximum of numbers that are too large here")]
+    fn other_ways(made: &str, run: &[&str]) -> &'static str {
+        rewritten(made, run)
+    }
+
+    /// What no way to write the formula makes right.
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nscale a[t] by=0.5 → y : {t:6} f32", &["mul(self=%0, other=0.5) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %9:float32[6]&9"] => "different"; "a factor for one operand")]
+    #[test_case("maximum x[t], w[t] → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["minimum(self=%0, other=%1) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "the smaller one")]
+    #[test_case("clamp_min x[t] by=1 → a : {t:6} f32\nmul a[t], u[t] → y : {t:6} f32", &["relu(self=%0) -> %3:float32[6]&3", "mul(self=%3, other=%2) -> %9:float32[6]&9"] => "different"; "another bound")]
+    fn mistakes(made: &str, run: &[&str]) -> &'static str {
+        rewritten(made, run)
     }
 
     /// The system adds up each half by itself, and the run all at once.
