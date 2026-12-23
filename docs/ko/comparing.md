@@ -56,6 +56,27 @@ examples/two-products.logical.moonlet:6:12: chip:m3: matmul v[tok, b], W[b, c] c
 - **`unclear`** 는 아무 말도 할 수 없다는 뜻이고, 까닭을 함께 적는다. 종료 코드는 `same` 일 때만 0 이다.
 - **보지 못하는 것**: 모델을 잘못 읽은 것, 명령이 말하는 것과 다르게 계산하는 kernel, 반올림. (a + b) + c 와 a + (b + c) 처럼 계산 법칙으로만 같은 식은 `different` 다.
 
+### 여러 명령을 하나로
+
+`op` 줄은 ([SPEC 1.5](../../SPEC.md#15-instructions-that-a-file-defines-provisional)) 명령이 축을 어떻게 다루는지만 말하고 무엇을 계산하는지는 말하지 않는다. [`two-products-in-one.system.moonlet`](../../examples/two-products-in-one.system.moonlet) 의 `chain` 은 `matmul` 둘의 일을 한다.
+
+```console
+$ moonlet same examples/two-products.place.moonlet examples/two-products-in-one.system.moonlet
+unclear
+examples/two-products-in-one.system.moonlet: chip:c1: nothing says what chain computes. The model does not have it
+  help: if its result has the name of a value of the model, --assume chain takes it for that value and compares the rest
+$ moonlet same examples/two-products.place.moonlet examples/two-products-in-one.system.moonlet --assume chain
+same, if this is what these instructions compute, which was not checked:
+
+chain at chip:c1
+  chain(x, V, W):
+    return x *[a] V *[b] W
+```
+
+`--assume` 은 그 명령의 결과를 모델에서 이름이 같은 값으로 친다. 여기서는 돌려주는 값이다. 나머지는 견주고, 함수는 모델이 피연산자에서 거기까지 계산하는 것이다. **이것을 kernel 과 맞대 보아야 한다.** 다른 어디서도 확인하지 않는다. `--assume` 은 여러 번 줄 수 있다.
+
+모델에서 그 값을 내는 데 필요한 것을 명령이 읽지 않으면 답은 `different` 다. 같은 명령이 두 가지를 계산해야 하면 `unclear` 다. 한 층에서만 `k` 와 `v` 를 바꾼 것이 그런 예다.
+
 ## 시간이 어디로 가는가
 
 `moonlet time` 은 시스템을 10 번 돌려 장치마다 명령마다 걸린 시간을 알려 준다. 마지막 줄은 같은 수와 더 자세한 수를 담은 JSON 인데 여기서는 뺐다.

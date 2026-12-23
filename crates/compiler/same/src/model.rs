@@ -4,20 +4,35 @@ use crate::expr::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet_logical::flat::{Compute, Flat, FlatFunction, Site, Step, Value};
 use std::collections::HashMap;
+use std::rc::Rc;
+
+/// A line of the model with the expressions that it reads, in the order of the line, and those that it makes.
+#[derive(Debug)]
+pub(crate) struct Made<'a> {
+    pub(crate) step: &'a Step,
+    pub(crate) reads: Vec<Id>,
+    pub(crate) ids: Vec<Id>,
+}
 
 /// Where an expression is in the model.
 #[derive(Debug, Clone)]
-pub(crate) struct Origin {
+pub(crate) struct Origin<'a> {
     /// `q_proj@2` in layer 2.
     pub(crate) name: String,
+    /// With the name that the line gives it, and its axes.
+    pub(crate) value: Value,
     pub(crate) site: Site,
+    /// `None` for an input and an entry.
+    pub(crate) made: Option<Rc<Made<'a>>>,
+    /// Of which axis it is which entry.
+    pub(crate) entry: Option<(String, usize)>,
 }
 
 pub(crate) struct Model<'a> {
     pub(crate) flat: &'a Flat,
     pub(crate) function: &'a FlatFunction,
     /// The first line that computes each expression.
-    pub(crate) origins: HashMap<Id, Origin>,
+    pub(crate) origins: HashMap<Id, Origin<'a>>,
     pub(crate) named: HashMap<String, Id>,
     pub(crate) returned: Id,
     /// The value that is returned, for its axes.
@@ -34,7 +49,7 @@ enum Held {
 struct Reader<'a, 'b> {
     exprs: &'b mut Exprs,
     flat: &'a Flat,
-    origins: HashMap<Id, Origin>,
+    origins: HashMap<Id, Origin<'a>>,
     named: HashMap<String, Id>,
 }
 
@@ -53,7 +68,7 @@ pub(crate) fn read<'a>(exprs: &mut Exprs, flat: &'a Flat, function: &str) -> Res
     let mut given = vec![];
     for i in &f.inputs {
         let id = r.exprs.add(input(&i.value.name, i.value.elem.to_string()));
-        r.origin(id, i.value.name.clone(), &i.site);
+        r.origin(id, "", i.value.clone(), &i.site, None, None);
         given.push(Held::One(id));
     }
     let Held::One(returned) = r.function(f, given, "")? else { return Err(unknown(f, "a result with all layers")) };
@@ -67,12 +82,13 @@ fn unknown(at: impl ToString, what: &str) -> Unclear {
 }
 
 impl<'a> Reader<'a, '_> {
-    fn origin(&mut self, id: Id, name: String, site: &Site) {
+    /// `layer`: what follows the names, such as `@2`.
+    fn origin(&mut self, id: Id, layer: &str, value: Value, site: &Site, made: Option<Rc<Made<'a>>>, entry: Option<(String, usize)>) {
+        let name = format!("{}{layer}", value.name);
         self.named.entry(name.clone()).or_insert(id);
-        self.origins.entry(id).or_insert_with(|| Origin { name, site: site.clone() });
+        self.origins.entry(id).or_insert_with(|| Origin { name, value, site: site.clone(), made, entry });
     }
 
-    /// `layer`: what follows the names, such as `@2`.
     fn function(&mut self, f: &'a FlatFunction, given: Vec<Held>, layer: &str) -> Result<Held, Unclear> {
         let mut held: HashMap<&str, Held> = f.inputs.iter().map(|i| i.value.name.as_str()).zip(given).collect();
         let mut types: HashMap<&str, &Value> = f.inputs.iter().map(|i| (i.value.name.as_str(), &i.value)).collect();
@@ -119,19 +135,17 @@ impl<'a> Reader<'a, '_> {
                     return Ok(vec![Held::One(all[*index])]);
                 }
                 let id = self.exprs.add(select(one(input)?, axis, *index, elem));
-                self.origin(id, format!("{}{layer}", s.outputs[0].name), &s.site);
+                self.origin(id, layer, s.outputs[0].clone(), &s.site, None, Some((axis.clone(), *index)));
                 return Ok(vec![Held::One(id)]);
             }
             Compute::Update { .. } => return Err(unknown(s, "writing entries of a table")),
             Compute::Repeat { function, axis, first, args } => return Ok(vec![self.repeat(s, function, axis, one(first)?, args, held, types)?]),
         };
-        let mut made = vec![];
-        for (result, o) in s.outputs.iter().enumerate() {
-            let id = self.exprs.add(Expr { op: op.into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.elem.to_string() });
-            self.origin(id, format!("{}{layer}", o.name), &s.site);
-            made.push(Held::One(id));
-        }
-        Ok(made)
+        let each = s.outputs.iter().enumerate();
+        let ids: Vec<Id> = each.map(|(result, o)| self.exprs.add(Expr { op: op.into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.elem.to_string() })).collect();
+        let made = Rc::new(Made { step: s, reads, ids });
+        s.outputs.iter().zip(&made.ids).for_each(|(o, id)| self.origin(*id, layer, o.clone(), &s.site, Some(made.clone()), None));
+        Ok(made.ids.iter().map(|id| Held::One(*id)).collect())
     }
 
     #[expect(clippy::too_many_arguments, reason = "all fields of a repeat, and what the step can read")]
@@ -146,7 +160,8 @@ impl<'a> Reader<'a, '_> {
                 given.push(match &held[a.as_str()] {
                     Held::One(id) if ty.axes.iter().any(|(x, _)| x == axis) => {
                         let entry = self.exprs.add(select(*id, axis, l, ty.elem.to_string()));
-                        self.origin(entry, format!("{a}@{l}"), &s.site);
+                        let axes = ty.axes.iter().filter(|(x, _)| x != axis).cloned().collect();
+                        self.origin(entry, &format!("@{l}"), Value { name: a.clone(), axes, elem: ty.elem.clone() }, &s.site, None, Some((axis.into(), l)));
                         Held::One(entry)
                     }
                     Held::Layers(each) => Held::One(each[l]),

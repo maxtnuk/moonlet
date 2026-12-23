@@ -22,7 +22,16 @@ program
   return y
 ";
 let system = moonlet::System::parse("f", system).unwrap();
-assert_eq!(same(&flat, "f", &system, &moonlet::ops::known()).unwrap(), Answer::Same);
+assert_eq!(same(&flat, "f", &system, &moonlet::ops::known(), &[]).unwrap(), Answer::Same(vec![]));
 ```
+
+If somebody puts the work of several instructions into one, such as `attention`, its definition says only what becomes of the axes. The answer is then an error, "nothing says what attention computes". With its name in the last argument, its result is taken for the value of the model that has the same name, the rest is compared, and `Answer::Same` has what the instruction must compute for that:
+
+```text
+attention(q, k, v):
+  return softmax(q *[hd] k, over=t) *[t] v
+```
+
+This is for a person to compare with the kernel.
 
 Not seen: a mistake in reading the model, since both sides begin with what `moonlet_logical::flatten` gives; a kernel that computes something else than its instruction says; and rounding.

@@ -1,0 +1,13 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op chain x{*, a}, V{a, b}, W{*, b} → {*} sum a, whole b
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, a:4/chip} f64
+  chip:ld2: load V ← ext → V : {a:4/chip, b:6} f64
+  chip:ld3: load W ← ext → W : {b:6, c:5} f64 ^
+  chip:c1: chain x[tok, a/chip], V[a/chip, b], W[b, c] a=a b=b → y.p : {tok:8, c:5} f64 +chip  after(chip:ld1, chip:ld2, chip:ld3)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, c:5} f64 ^  after(chip:c1)
+  return y
