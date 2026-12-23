@@ -10,7 +10,7 @@ use crate::number::Compared;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::point::look_equal;
-use crate::replay::{different, Node, Open};
+use crate::replay::{compared, Node, Open, Verdict};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -93,6 +93,8 @@ pub(crate) struct Run<'a> {
     nodes: Vec<Node>,
     /// The results of which nothing is known for sure.
     open: Vec<Open>,
+    /// Whether something else than a value is not known, such as how the run ended. Then equal cells do not help.
+    unclear: bool,
     /// Whether the program read a number that comes from the inputs. With other inputs it would have been another one.
     read_numbers: bool,
 }
@@ -132,7 +134,7 @@ fn same_cells(p: &Piece, want: &Piece) -> bool {
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
         let rank = |log| Rank { log, at: 0, states: HashMap::new(), nodes: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
-        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], read_numbers: false }
+        Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![], nodes: vec![], open: vec![], unclear: false, read_numbers: false }
     }
 
     pub(crate) fn answer(mut self) -> Result<Answer, Error> {
@@ -149,7 +151,7 @@ impl<'a> Run<'a> {
         }
         self.end();
         self.count();
-        self.compute();
+        let equal = self.compute();
         let mut notes = self.orders();
         notes.extend(self.sums());
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
@@ -158,12 +160,19 @@ impl<'a> Run<'a> {
         Ok(match self.found.first() {
             None => Answer::Matches(notes),
             Some(f) if f.sure => Answer::Different(self.found),
+            Some(_) if equal => Answer::LooksEqual(self.found),
             Some(_) => Answer::Unclear(self.found),
         })
     }
 
-    /// Ranks that do the same are said together.
     fn say(&mut self, sure: bool, rank: usize, place: &str, text: impl Into<String>) {
+        self.unclear |= !sure;
+        self.say_of_value(sure, rank, place, text);
+    }
+
+    /// What is said of a value, or of how it was computed. If it is not sure, the cells of the results can still tell.
+    /// Ranks that do the same are said together.
+    fn say_of_value(&mut self, sure: bool, rank: usize, place: &str, text: impl Into<String>) {
         let text = text.into();
         match self.found.iter_mut().find(|f| f.sure == sure && f.place == place && f.text == text) {
             Some(f) if f.ranks.contains(&rank) => {}
@@ -172,17 +181,21 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Computes the results of which nothing is known for sure, and says which cells are others than in the system.
-    fn compute(&mut self) {
+    /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
+    fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
         let given = self.ranks.iter().all(|r| self.program.loads.keys().all(|n| r.given.contains_key(n)));
         if self.read_numbers || !given || self.found.iter().any(|f| f.sure) {
-            return;
+            return false;
         }
         let open = std::mem::take(&mut self.open);
-        for (k, text) in different(self.program, &self.nodes, &open) {
-            self.say(true, open[k].rank, &open[k].place, text);
+        let cells = compared(self.program, &self.nodes, &open);
+        for (o, c) in open.iter().zip(&cells) {
+            if let Verdict::Different(text) = c {
+                self.say(true, o.rank, &o.place, text);
+            }
         }
+        !self.unclear && !open.is_empty() && cells.iter().all(|c| *c == Verdict::Equal)
     }
 
     fn node(&mut self, node: Node) -> usize {
@@ -402,7 +415,7 @@ impl<'a> Run<'a> {
             let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
             let sure = all.iter().all(|x| x.2.sure);
             for (r, place, e) in all.into_iter().filter(|x| !x.2.told) {
-                self.say(e.sure, r, &place, format!("{} of something else than the system has: {}", moves.name(), because(&e, &place)));
+                self.say_of_value(e.sure, r, &place, format!("{} of something else than the system has: {}", moves.name(), because(&e, &place)));
             }
             return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
         }
@@ -507,7 +520,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say(later.is_none(), *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say_of_value(later.is_none(), *r, place, text.clone()));
         }
     }
 
@@ -567,12 +580,15 @@ impl<'a> Run<'a> {
         let known = self.ranks[r].read(t, place, self.program, Reader::Result(*id));
         let want = self.program.piece(*id, ty, r)?;
         let node = self.ranks[r].nodes.get(&t.id).copied().filter(|_| !self.ranks[r].shared.contains_key(&t.memory));
-        let open = node.map(|node| Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone() });
+        let open = |run: &mut Self| match node {
+            Some(node) => run.open.push(Open { rank: r, place: place.into(), name: name.to_string(), node, want: want.clone() }),
+            None => run.unclear = true,
+        };
         match known {
-            Err(e) if e.told => self.open.extend(open),
+            Err(e) if e.told => open(self),
             Err(e) => {
-                self.open.extend(open);
-                self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place)));
+                open(self);
+                self.say_of_value(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place)));
             }
             Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&want)) => {}
             // `flatten` and `view` keep the order, and a system has names for axes and not a shape
@@ -603,10 +619,12 @@ impl<'a> Run<'a> {
                 // and two formulas can be the same, above all if one of them has an infinite number
                 let equal = all.iter().any(|p| p.of != *id && look_equal(self.program, p.of, *id) != Some(false));
                 let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
-                if equal && !same && !returned {
-                    self.open.extend(open);
+                if returned {
+                    self.unclear = true;
+                } else if same || equal {
+                    open(self);
                 }
-                self.say(!same && !returned && !equal, r, place, text);
+                self.say_of_value(!same && !returned && !equal, r, place, text);
             }
         }
         Ok(())
@@ -685,7 +703,7 @@ impl<'a> Run<'a> {
         }
         let before = std::mem::take(&mut self.found);
         for (r, sure, text) in all {
-            self.say(sure, r, "", text);
+            self.say_of_value(sure, r, "", text);
         }
         self.found.extend(before);
     }
@@ -865,6 +883,7 @@ program
         match follow(&moonlet::System::parse("f", system).unwrap(), logs, &moonlet::ops::known()) {
             Ok(Answer::Matches(notes)) => format!("matches{}", notes.join(" ")),
             Ok(Answer::Different(f)) => format!("different: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
+            Ok(Answer::LooksEqual(f)) => format!("looks equal: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Ok(Answer::Unclear(f)) => format!("unclear: {}", f.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("; ")),
             Err(e) => format!("error: {e}"),
         }
@@ -931,6 +950,7 @@ program
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
     }

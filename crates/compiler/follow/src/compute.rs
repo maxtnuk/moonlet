@@ -1198,18 +1198,21 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches".into(),
             crate::Answer::Different(f) => format!("different: {}", f[0].text),
+            crate::Answer::LooksEqual(f) => format!("looks equal: {}", f[0].text),
             crate::Answer::Unclear(f) => format!("unclear: {}", f[0].text),
         }
     }
 
     /// A run can count the rows of a table from the end, and has the same rows.
     #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the system does not compute (f.py:1)"; "a number")]
-    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "unclear: the result is not y: scale by=2.0 of ids, which the system does not compute (f.py:1)"; "numbers of the run")]
+    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "other rows"; "numbers of the run")]
     #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
         => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the system (f.py:1)"; "another number than in the system")]
     fn numbers_of_rows(line: &str, op: &str) -> String {
-        rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
-aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
+        let said = rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"));
+        // which cell it is depends on the inputs
+        if said.starts_with("different: cell [") { "other rows".into() } else { said }
     }
 
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
@@ -1255,7 +1258,7 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
 
     #[test_case("i32", "int64", "int32" => "matches"; "long numbers for short ones")]
     #[test_case("i64", "int32", "int64" => "matches"; "short numbers for long ones")]
-    #[test_case("i64", "int64", "int32" => "unclear: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
+    #[test_case("i64", "int64", "int32" => "looks equal: the result is not y: _to_copy to smaller numbers, which is not understood here (f.py:1)"; "numbers that may not fit")]
     #[test_case("i32", "float32", "int64" => "different: the input ids is f32, and i32 in the system"; "numbers that are not whole")]
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\

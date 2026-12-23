@@ -24,6 +24,26 @@ fn answers(system: &str, logs: &str, code: i32, first: &str, says: &str) {
     assert!(c == code && out.starts_with(first) && (out.clone() + &err).contains(says), "{c} {out} {err}");
 }
 
+/// The right run, whose result goes through operations that no rule knows: `relu(y) - relu(-y)` is `y`.
+#[test_case("follow-equal", "sub", true, "looks equal, for a few random inputs, which is no proof: a very small eps would not show\n", ""; "the same numbers")]
+#[test_case("follow-equal-unsaid", "sub", false, "looks equal, for a few random inputs", "  note: the run does not say which cells of W each rank has"; "the same numbers, if it has the cells of the system")]
+#[test_case("follow-other", "add", true, "different\n", ""; "other numbers")]
+fn a_result_that_is_not_understood(name: &str, last: &str, said: bool, first: &str, note: &str) {
+    let to = folder(name);
+    for rank in 0..2 {
+        let log = std::fs::read_to_string(example(&format!("examples/followed/right/rank{rank}.log"))).unwrap();
+        let line = |l: &str| if !said && l.starts_with("input W ") { l.split(" at ").next().unwrap().to_string() } else { l.to_string() };
+        let log = log.lines().map(line).collect::<Vec<_>>().join("\n") + "\n";
+        let (before, result) = log.split_once("\nresult ").unwrap();
+        let (y, rest) = result.split_once(' ').unwrap();
+        let ty = before.split_once(&format!("{y}:")).unwrap().1.split_once('&').unwrap().0;
+        let ops = format!("aten::neg(self={y}) -> %91:{ty}&91 @ f.py:1\naten::relu(self=%91) -> %92:{ty}&92 @ f.py:1\naten::relu(self={y}) -> %93:{ty}&93 @ f.py:1\naten::{last}(self=%93, other=%92, alpha=1) -> %94:{ty}&94 @ f.py:1");
+        std::fs::write(to.join(format!("rank{rank}.log")), format!("{before}\n{ops}\nresult %94 {rest}")).unwrap();
+    }
+    let (code, out, err) = moonlet(&["follow", &example(SYSTEM), &to.display().to_string()]);
+    assert!(code == 1 && out.starts_with(first) && out.contains(note) && said != out.contains("note: "), "{code} {out} {err}");
+}
+
 /// The logs of the right run, with the cells of every rank from the whole inputs, of which one is changed.
 fn with_cells(name: &str, change: Option<(&str, usize)>) -> String {
     with_logs(name, change, |log| log)

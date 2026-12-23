@@ -112,7 +112,8 @@ with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_
 What the run reads is an input, and what `forward` returns is the result. `names` is only for what the IR calls something else; `{layer}` is any number. For a function, `y = log.call(f, x, W)` does the same. Names that have no partner are listed, those of the run and those of the IR.
 
 - **`different`** comes with the ranks and the line of the Python file. It means that a rank does something that the IR does not say: another value, piece, group or reduction, a result used before `wait()`, or ranks that wait for each other. The numbers can be right by chance.
-- **`unclear`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know. The exit code is 0 only for `matches`.
+- **`looks equal`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know, and the results still have the same cells for a few random inputs. That is no proof: a very small eps would not show.
+- **`unclear`** means that nothing can be said, with the reason. The exit code is 0 only for `matches`.
 - **`start` can be left out.** Then the piece is taken for the one that the IR gives this device, and the answer says that this is a condition. `--inputs` compares the cells.
 - **It does not see** a kernel that computes something wrong, because the log has names, shapes, the numbers in the program and the order of what happened, and no cells of inputs and weights. With `Log(…, cells=True)` and `--inputs <folder>`, the cells of the inputs are compared too, which finds weights that were cut or rounded in another way.
 

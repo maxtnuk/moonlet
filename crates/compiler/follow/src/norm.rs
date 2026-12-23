@@ -176,6 +176,7 @@ aten::rsqrt(self=%3) -> %4:float32[6,1]&4 @ f.py:4
         match follow(&System::parse("s", &system).unwrap(), &[("rank0.log".into(), log)], &Instructions::standard()).unwrap() {
             Answer::Matches(_) => "matches".into(),
             Answer::Different(f) => format!("different: {}", f[0]),
+            Answer::LooksEqual(f) => format!("looks equal: {}", f[0]),
             Answer::Unclear(f) => format!("unclear: {}", f[0]),
         }
     }

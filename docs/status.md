@@ -32,7 +32,7 @@ This is an early version. What does not work is listed here, by part.
 
 [`moonlet follow`](comparing.md#did-a-pytorch-program-do-what-the-ir-says) compares the logs of a run with an IR file.
 
-- **It knows few operations** ([list](../crates/compiler/follow/README.md)). If it meets another one, the answer is `unclear`.
+- **It knows few operations** ([list](../crates/compiler/follow/README.md)). If it meets another one, it computes small tensors with random inputs, and says `different` or `looks equal`. Otherwise the answer is `unclear`.
 - **It refuses systems** with padding, with sizes that are known only later, with several programs, or with other communication than `all_reduce`, `switch_reduce` and `all_gather`.
 - **It sees no wrong kernel,** because the log does not have the values that were computed.
 - **PyTorch 2.14 to 2.16 only,** because the log uses parts of PyTorch that are not public. Backward passes and NCCL have not been tried. One real model has: SmolLM2-135M on three processes of a CPU.

@@ -27,10 +27,14 @@ pub(crate) enum Size {
     Small,
     /// And such large ones a bound.
     Large,
+    /// Every second input is large and the others are small, so that `maximum x, w` is not always x.
+    Even,
+    /// The other way round.
+    Odd,
 }
 
 impl Size {
-    pub(crate) const ALL: [Size; 4] = [Size::Normal, Size::Positive, Size::Small, Size::Large];
+    pub(crate) const ALL: [Size; 6] = [Size::Normal, Size::Positive, Size::Small, Size::Large, Size::Even, Size::Odd];
 
     pub(crate) fn text(self) -> &'static str {
         match self {
@@ -38,13 +42,14 @@ impl Size {
             Size::Positive => "random inputs between 0 and 1",
             Size::Small => "random inputs near 0.001",
             Size::Large => "random inputs near 1000",
+            Size::Even | Size::Odd => "random inputs of which some are large and others small",
         }
     }
 }
 
-/// Numbers that look random, and are the same each time.
-fn random(id: Id, k: usize) -> u64 {
-    let mut x = ((id as u64) << 32) + k as u64 + 1;
+/// Numbers that look random, and are the same each time. A set has no more than 2²⁰ cells of an input.
+fn random(id: Id, set: usize, k: usize) -> u64 {
+    let mut x = ((id as u64) << 32) + ((set as u64) << 20) + k as u64 + 1;
     for _ in 0..3 {
         x = (x ^ (x >> 31)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
@@ -54,6 +59,8 @@ fn random(id: Id, k: usize) -> u64 {
 pub(crate) struct Filled<'a> {
     program: &'a Program,
     size: Size,
+    /// How often there were numbers of this size before. These are others.
+    round: usize,
     /// What the inputs without axes are, and not a random number.
     number: Option<f64>,
     budget: &'a Budget,
@@ -73,8 +80,8 @@ pub(crate) fn needed(from: usize, reads: impl Fn(usize) -> Vec<usize>) -> BTreeS
 }
 
 impl<'a> Filled<'a> {
-    pub(crate) fn new(program: &'a Program, size: Size, number: Option<f64>, budget: &'a Budget) -> Filled<'a> {
-        Filled { program, size, number, budget, values: RefCell::new(HashMap::new()) }
+    pub(crate) fn new(program: &'a Program, (size, round): (Size, usize), number: Option<f64>, budget: &'a Budget) -> Filled<'a> {
+        Filled { program, size, round, number, budget, values: RefCell::new(HashMap::new()) }
     }
 
     /// The cells of a piece of a value.
@@ -101,22 +108,41 @@ impl<'a> Filled<'a> {
         lookups.filter_map(size).min().unwrap_or(4)
     }
 
+    fn random(&self, id: Id, k: usize) -> u64 {
+        random(id, self.round * Size::ALL.len() + self.size as usize, k)
+    }
+
+    /// Numbers of rows. Twice without the last ones, so that a row that is one off is there too, and then all of them from the last one on, if
+    /// there are enough cells: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
+    fn whole(&self, id: Id, n: usize) -> Vec<usize> {
+        let rows = self.rows(id);
+        let before = 4 * n * self.round + match self.size {
+            Size::Normal | Size::Small => return (0..n).map(|k| self.random(id, k) as usize % (rows - rows / 4)).collect(),
+            Size::Positive => 0,
+            Size::Large => n,
+            Size::Even => 2 * n,
+            Size::Odd => 3 * n,
+        };
+        // in another order for each input
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by_key(|k| self.random(id, *k));
+        order.into_iter().map(|k| rows - 1 - (before + k) % rows).collect()
+    }
+
     fn input(&self, id: Id, e: &Expr, shape: &[usize]) -> Option<Cells> {
         self.budget.take(shape.iter().product())?;
         let mut k = 0;
         let mut next = || {
             k += 1;
-            random(id, k)
+            self.random(id, k)
         };
         if is_whole(&e.elem) {
-            // not the last ones, so that a row that is one off is there too
-            let rows = self.rows(id);
-            let rows = (rows - rows / 4) as u64;
-            return Cells::new(shape, |_| ((next() % rows) as f64, 0.0));
+            return Some(Cells::of(shape.to_vec(), self.whole(id, shape.iter().product()).into_iter().map(|n| (n as f64, 0.0)).collect()));
         }
-        if !matches!(e.elem.as_str(), "f64" | "f32" | "bf16" | "f16") || e.elem == "f16" && matches!(self.size, Size::Small | Size::Large) {
+        if !matches!(e.elem.as_str(), "f64" | "f32" | "bf16" | "f16") || e.elem == "f16" && !matches!(self.size, Size::Normal | Size::Positive) {
             return None;
         }
+        let second = self.program.whole.all()[..id].iter().filter(|e| e.op == "input").count() % 2 == 1;
         // mostly a scale or a temperature, and max(x ⊙ n) is max(x) ⊙ n only if n is not negative
         let alone = shape.is_empty();
         if let Some(n) = self.number.filter(|_| alone) {
@@ -130,6 +156,7 @@ impl<'a> Filled<'a> {
                 Size::Small => v / 1024.0,
                 Size::Large => v * 1024.0,
                 Size::Positive => v / 8.0,
+                Size::Even | Size::Odd => if second == (self.size == Size::Odd) { v * 32.0 } else { v / 32.0 },
                 Size::Normal => v,
             }, 0.0)
         })
@@ -262,7 +289,7 @@ mod tests {
         let system = moonlet::System::parse("s", &text).unwrap();
         let program = Program::of(&system, &moonlet::ops::known()).ok().unwrap();
         let budget = Budget::new(budget);
-        let filled = Filled::new(&program, Size::Normal, None, &budget);
+        let filled = Filled::new(&program, (Size::Normal, 0), None, &budget);
         let whole = |id: Id| Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| full(a, n)).collect(), fixed: Default::default(), sums: vec![] };
         let input = |name: &str| filled.piece(&whole(program.loads[name][0].0));
         Some([input("x")?, input("w")?, filled.piece(&whole(program.returns[0].0))?])
@@ -291,6 +318,25 @@ mod tests {
         for row in y.cells.chunks(3) {
             assert!(w.cells.chunks(3).any(|r| r == row));
         }
+    }
+
+    /// Two sets without the last quarter, and two that have every row between them, if there are enough cells.
+    #[test_case(Size::Normal => 0..6; "without the last ones")]
+    #[test_case(Size::Positive => 4..8; "from the last one on")]
+    #[test_case(Size::Large => 0..4; "the others")]
+    fn rows_that_are_looked_up(size: Size) -> std::ops::Range<usize> {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load t ← ext → t : {v:8, h:2} f32\n  chip:ld2: load ids ← ext → ids : {q:4} i64
+  chip:e1: lookup t[v, h], ids[q] axis=v → y : {q:4, h:2} f32  after(chip:ld1, chip:ld2)\n  return y\n";
+        let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(1000);
+        let rows = Filled::new(&program, (size, 0), None, &budget).whole(program.loads["ids"][0].0, 4);
+        let all: BTreeSet<usize> = rows.iter().copied().collect();
+        if size == Size::Normal {
+            assert!(rows.iter().all(|r| *r < 6), "{rows:?}");
+            return 0..6;
+        }
+        assert_eq!(all.len(), 4);
+        *all.first().unwrap()..*all.last().unwrap() + 1
     }
 
     #[test]

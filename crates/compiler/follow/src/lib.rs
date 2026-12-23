@@ -46,6 +46,8 @@ pub enum Answer {
     Matches(Vec<String>),
     /// A rank does something that the system does not say. The values can be the same by chance.
     Different(Vec<Finding>),
+    /// Something is not understood, which is said here, but every result has the cells of the system for a few random inputs. That is no proof.
+    LooksEqual(Vec<Finding>),
     /// It cannot be told, and why.
     Unclear(Vec<Finding>),
 }

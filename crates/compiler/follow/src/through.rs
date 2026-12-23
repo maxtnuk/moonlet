@@ -142,6 +142,7 @@ mod tests {
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[("0".into(), log)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
     }
@@ -205,11 +206,11 @@ mod tests {
     #[test]
     fn a_sum_of_an_offset() {
         let run = ["add(self=%0, other=1, alpha=1) -> %3:T[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %4:T[]&4", "sub(self=%4, other=6, alpha=1) -> %9:T[]&9"];
-        assert_eq!(said("f32", &["sum x[t] over=t → y : {}"], &run), "unclear");
+        assert_eq!(said("f32", &["sum x[t] over=t → y : {}"], &run), "looks equal");
     }
 
     /// The system has the same bound twice, and the run once. That is the same, and no rule here knows it.
-    #[test_case("-0.5" => "unclear"; "the same bound")]
+    #[test_case("-0.5" => "looks equal"; "the same bound")]
     #[test_case("0.5" => "different"; "a larger bound")]
     fn the_bound_before(by: &str) -> &'static str {
         let sum = said("f32", &["clamp_min x[t] by=-0.5 → a : {t:6}", &format!("clamp_min a[t] by={by} → b : {{t:6}}"), "sum a[t] over=t → c : {}", "sum b[t] over=t → y : {}"], &["clamp_min(self=%0, min=-0.5) -> %3:T[6]&3", "sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:T[]&9"]);
@@ -225,6 +226,7 @@ mod tests {
         match follow(&moonlet::System::parse("f", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
     }
@@ -242,7 +244,7 @@ mod tests {
     }
 
     /// The system gathers what has the same bound twice, and the run what has it once.
-    #[test_case("-0.5" => "unclear"; "the same bound")]
+    #[test_case("-0.5" => "looks equal"; "the same bound")]
     #[test_case("0.5" => "different"; "a larger bound")]
     fn a_bound_before_an_exchange(by: &str) -> &'static str {
         let system = format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f32\n  chip:e1: clamp_min x[t/chip] by=-0.5 → a : {{t:4/chip}} f32  after(chip:ld1)
