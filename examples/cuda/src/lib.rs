@@ -132,6 +132,13 @@ fn first(c: &Compute, of: Of, key: &str) -> Result<usize, Reason> {
     Ok(starts(c, of)?[at])
 }
 
+/// How many cells the whole axis in an attribute has, on all devices and without padding.
+fn count(c: &Compute, of: Of, key: &str) -> Result<usize, Reason> {
+    let axis = c.op.axis(key)?;
+    let (ty, at) = along(c, of, axis)?;
+    Ok(ty.axes[at].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?)
+}
+
 /// What the numbers in an operand have to be: rows of the value that [`Rows`] names. Those of the result are written, so they have to be
 /// different.
 struct Numbers {
@@ -146,13 +153,11 @@ struct Numbers {
 
 impl Numbers {
     fn new(c: &Compute, rows: &Rows) -> Result<Numbers, Reason> {
-        let axis = c.op.axis(&rows.axis)?;
-        let (table, at) = along(c, rows.of, axis)?;
-        let count = table.axes[at].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
+        let (table, _) = along(c, rows.of, c.op.axis(&rows.axis)?)?;
         let value = c.inputs[rows.operand];
         let both = |a: &moonlet::Axis| table.axes.iter().any(|b| b.name == a.name);
         let once = (rows.of == Of::Y).then(|| value.ty.axes.iter().enumerate().filter(|(_, a)| both(a)).map(|(i, _)| i).collect());
-        Ok(Numbers { value: value.name.to_string(), starts: starts(c, Of::X(rows.operand))?, count, once })
+        Ok(Numbers { value: value.name.to_string(), starts: starts(c, Of::X(rows.operand))?, count: count(c, rows.of, &rows.axis)?, once })
     }
 
     fn check(&self, ids: &Tensor) -> Result<(), RowError> {
@@ -220,6 +225,7 @@ impl Device for Cuda {
                 match &a.value {
                     Value::Attr(key) => drop(number(c, key)?),
                     Value::First(of, key) => drop(first(c, *of, key)?),
+                    Value::Count(of, key) => drop(count(c, *of, key)?),
                     _ => {}
                 }
             }
@@ -349,6 +355,8 @@ impl Memory<'_> {
                 (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
                 (Value::Step(of, at), Type::I64) => Arg::I64(step(*of, *at) as i64),
                 (Value::Step(of, at), _) => Arg::I32(small(&a.value, step(*of, *at))?),
+                (Value::Count(of, key), Type::I64) => Arg::I64(count(c, *of, key)? as i64),
+                (Value::Count(of, key), _) => Arg::I32(small(&a.value, count(c, *of, key)?)?),
                 (Value::First(of, key), Type::I64) => Arg::I64(first(c, *of, key)? as i64),
                 (Value::First(of, key), _) => Arg::I32(small(&a.value, first(c, *of, key)?)?),
                 (Value::Attr(key), Type::I32) => Arg::I32(small(&a.value, c.op.number(key)? as usize)?),

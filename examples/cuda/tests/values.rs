@@ -117,6 +117,9 @@ const VALUES: &str = "matmul a[tok, heads, past], b[past, heads, d] contract=pas
 #[test_case("offset a[tok, hidden] by=0.7", &["{tok:37, hidden:304}"], "{tok:37, hidden:304}"; "offset of a multiple of 16")]
 #[test_case("softmax a[tok, past, heads] over=past", &["{tok:5, past:700, heads:3}"], "{tok:5, past:700, heads:3}"; "softmax in the middle")]
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:37, hidden:1300}"], "{tok:37, hidden:1300}"; "rmsnorm")]
+#[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:37, hidden:1300}"], "{tok:37}"; "sumsq")]
+#[test_case("sumsq a[tok, hidden, heads] over=hidden", &["{tok:5, hidden:48, heads:3}"], "{tok:5, heads:3}"; "sumsq in the middle")]
+#[test_case("sumsq a[hidden] over=hidden", &["{hidden:1312}"], "{}"; "sumsq of one line")]
 #[test_case("rotate_half a[tok, heads, d] axis=d", &["{tok:37, heads:3, d:22}"], "{tok:37, heads:3, d:22}"; "rotate_half")]
 // these fit the kernels for multiples of 16
 #[test_case("matmul a[tok, hidden], b[ffn, hidden] contract=hidden", &["{tok:37, hidden:64}", "{ffn:48, hidden:64}"], "{tok:37, ffn:48}"; "lines of both operands")]
@@ -185,6 +188,54 @@ fn cells_that_are_left_out(s: &str, pos: &str, t: &str) {
             same(&seen(&gpu), &seen(&cpu), digits);
         }
     }
+}
+
+/// The sums of squares are given, and positive. `count` is the size of the axis.
+#[test_case("rmsnorm_apply a[tok, h], b[tok] over=h eps=1e-5", &["{tok:37, h:300}", "{tok:37}"]; "any size")]
+#[test_case("rmsnorm_apply a[tok, h], b[tok] over=h eps=1e-5", &["{tok:37, h:1040}", "{tok:37}"]; "a multiple of 16")]
+#[test_case("rmsnorm_apply a[h, tok], b[tok] over=h eps=0.5", &["{h:30, tok:37}", "{tok:37}"]; "the first axis")]
+#[test_case("rmsnorm_apply a[h], b[] over=h eps=1e-5", &["{h:30}", "{}"]; "one line")]
+fn the_second_half_of_rmsnorm(op: &str, types: &[&str]) {
+    let Some(device) = device() else { return };
+    for (dtype, digits) in [("bf16", 8), ("f16", 11), ("f32", 24)] {
+        let types = [format!("{} {dtype}", types[0]), format!("{} {dtype}", types[1])];
+        let line = format!("  chip:e1: {op} → y : {} ^  after(chip:la)\n", types[0]);
+        let run = |d: &dyn Device, name: &str| with(d, &format!("apply {dtype} {name} {}", types[0]), &types.each_ref().map(|t| &**t), &line, &[("b", whole_numbers(&shape(&types[1]), |k| k + 1))]).unwrap();
+        same(&run(&device, "gpu"), &run(&moonlet_cpu::kernels(), "cpu"), digits);
+    }
+}
+
+/// Every cell is rounded once, to the nearest, and to the even one of two. So nothing may differ, also at the ends of a type.
+#[test_case("f32", "bf16"; "to bf16")]
+#[test_case("bf16", "f32"; "from bf16")]
+#[test_case("f32", "f16"; "to f16")]
+#[test_case("f16", "f32"; "from f16")]
+#[test_case("i32", "f32"; "from i32")]
+fn converted_to_the_last_bit(from: &str, to: &str) {
+    let Some(device) = device() else { return };
+    for n in [300, 304] {
+        let some = [0.0, 1.0 + 1.0 / 256.0, 1.0 + 3.0 / 256.0, 1.0 + 1.0 / 2048.0, 1.0 + 3.0 / 2048.0, 65504.0, 65519.0, 65520.0, 3e38, 3.4e38, 1e-7, 16777217.0, 16777219.0, 2147483647.0];
+        let cell = |k: usize| {
+            let v = some.get(k % 19).copied().unwrap_or(k as f64 * 1.2345) * if k.is_multiple_of(2) { 1.0 } else { -1.0 };
+            if from == "i32" { v.round().clamp(-2147483648.0, 2147483647.0) } else { v }
+        };
+        let x = Tensor::new(vec![3, n], (0..3 * n).map(cell).collect());
+        // the numbers as the first type has them
+        let x = Format::standard(from).round(x).unwrap();
+        let line = format!("  chip:e1: convert a[t, n] → y : {{t:3, n:{n}}} {to} ^  after(chip:la)\n");
+        let run = |d: &dyn Device, name: &str| with(d, &format!("convert {from} {to} {n} {name}"), &[&format!("{{t:3, n:{n}}} {from}")], &line, &[("a", x.clone())]).unwrap();
+        assert_eq!(run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"), "{n}");
+    }
+}
+
+#[test]
+fn whole_numbers_that_are_left_out() {
+    let Some(device) = device() else { return };
+    let types = ["{tok:5, t:40} i32", "{tok:5} i32", "{t:40} i32"];
+    let own = [("a", whole_numbers(&[5, 40], |k| k + 16777217)), ("b", whole_numbers(&[5], |k| k * 9)), ("c", whole_numbers(&[40], |k| k))];
+    let line = format!("  chip:e1: causal_zero a[tok, t], b[tok], c[t] → y : {} ^  after(chip:la)\n", types[0]);
+    let run = |d: &dyn Device, name: &str| with(d, &format!("causal i32 {name}"), &types, &line, &own).unwrap();
+    assert_eq!(run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
 }
 
 /// Angles as a model writes them: the numbers of the cells, as `f32`, times a frequency.
@@ -400,6 +451,7 @@ fn a_size_that_was_a_constant() {
 #[test_case("softmax a[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2}"]; "softmax")]
 #[test_case("rmsnorm a[tok, hidden] over=hidden eps=1e-5", &["{tok:4, hidden:6}"]; "rmsnorm")]
 #[test_case("rotate_half a[tok, hidden] axis=hidden", &["{tok:4, hidden:6}"]; "rotate_half")]
+#[test_case("sumsq a[tok, hidden] over=hidden", &["{tok:4, hidden:6}"]; "sumsq")]
 fn every_split(op: &str, types: &[&str]) {
     let Some(device) = device() else { return };
     let op: Op = op.parse().unwrap();
@@ -409,6 +461,18 @@ fn every_split(op: &str, types: &[&str]) {
         assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
     }
     assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// The sums of squares are positive. Each device has a piece of the lines, and has to divide by the size of all of them.
+#[test]
+fn every_split_of_the_second_half_of_rmsnorm() {
+    let Some(device) = device() else { return };
+    let op: Op = "rmsnorm_apply a[tok, h], b[tok] over=h eps=1e-5".parse().unwrap();
+    for dtype in ["bf16", "f32"] {
+        let x = [(format!("{{tok:4, h:6}} {dtype}").parse().unwrap(), random(&[4, 6], 1)), (format!("{{tok:4}} {dtype}").parse().unwrap(), whole_numbers(&[4], |k| k + 1))];
+        let tried = check_rules(&op, &x, &device).unwrap();
+        assert!(tried.iter().any(|t| t.outcome == Outcome::Same && t.padded.is_some()), "{tried:?}");
+    }
 }
 
 /// The operands with whole numbers: positions and rows, which count in the whole value also where a device has a piece of it.
@@ -512,6 +576,6 @@ fn a_description_that_is_not_that_of_the_file() {
 #[test]
 fn an_instruction_without_a_kernel() {
     let Some(device) = device() else { return };
-    let e = both(&device, "refused", &["{t:4} f32"], "  chip:e1: convert a[t] → y : {t:4} bf16 ^  after(chip:la)\n").unwrap_err().to_string();
-    assert!(e.contains("no kernel for 'convert' of f32, bf16; there are: matmul bf16"), "{e}");
+    let e = both(&device, "refused", &["{t:4} f32"], "  chip:e1: convert a[t] → y : {t:4} i32 ^  after(chip:la)\n").unwrap_err().to_string();
+    assert!(e.contains("no kernel for 'convert' of f32, i32; there are: matmul bf16"), "{e}");
 }

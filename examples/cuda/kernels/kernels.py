@@ -193,13 +193,13 @@ def causal_kernel(
     m = gl.program_id(1)
     g = gl.program_id(2)
     n = gl.program_id(0) * BN + gl.arange(0, BN, l)
-    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0)
     at = gl.load(p + g * sbg + m * sbm + n * sbn, mask=n < N, other=0)
     seen = gl.load(t + g * sdg + m * sdm + n * sdn, mask=n < N, other=0) <= at
     if FILL == "inf":
         z = gl.where(seen, x, float("-inf"))
     else:
-        z = gl.where(seen, x, 0.0)
+        z = gl.where(seen, x, 0)
     gl.store(c + g * scg + m * scm + n, z.to(c.dtype.element_ty), mask=n < N)
 
 
@@ -268,6 +268,32 @@ def rmsnorm_kernel(a, c, N, sag, sam, scg, scm, eps, BN: gl.constexpr, num_warps
         n = n0 + gl.arange(0, BN, l)
         x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
         gl.store(y0 + n, (x * by).to(c.dtype.element_ty), mask=n < N)
+
+
+@gluon.jit
+def sumsq_kernel(a, c, N, sag, sam, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m] = sum over n of a[g, m, n]²"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    x0 = a + gl.program_id(1) * sag + gl.program_id(0) * sam
+    total = 0.0
+    for n0 in range(0, N, BN):
+        n = n0 + gl.arange(0, BN, l)
+        x = gl.load(x0 + n, mask=n < N, other=0.0).to(gl.float32)
+        total += gl.sum(x * x, axis=0)
+    gl.store(c + gl.program_id(1) * scg + gl.program_id(0) * scm, total.to(c.dtype.element_ty))
+
+
+@gluon.jit
+def rmsnorm_apply_kernel(a, b, c, count, eps, N, sag, sam, san, sbg, sbm, sbn, scg, scm, BN: gl.constexpr, num_warps: gl.constexpr):
+    """c[g, m, n] = a[g, m, n] / sqrt(b[g, m, n] / count + eps), where b has the sums of squares of whole lines of `count` cells"""
+    l: gl.constexpr = gl.BlockedLayout([4], [32], [num_warps], [0])
+    m = gl.program_id(1)
+    g = gl.program_id(2)
+    n = gl.program_id(0) * BN + gl.arange(0, BN, l)
+    x = gl.load(a + g * sag + m * sam + n * san, mask=n < N, other=0.0).to(gl.float32)
+    # other=1, so that nothing is divided by 0
+    squares = gl.load(b + g * sbg + m * sbm + n * sbn, mask=n < N, other=1.0).to(gl.float32)
+    gl.store(c + g * scg + m * scm + n, (x * gl.rsqrt(squares / count + eps)).to(c.dtype.element_ty), mask=n < N)
 
 
 @gluon.jit
