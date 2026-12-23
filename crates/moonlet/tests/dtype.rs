@@ -202,7 +202,7 @@ fn a_scale_of_the_whole_value_needs_the_whole_value() {
     assert_eq!(broken("", &convert("h:8/chip} f32", "h/chip", "h:8/chip} four(h)")), [""; 0]);
     assert_eq!(broken("", &convert("h:8/chip} both(h)", "h/chip", "h:8/chip} bf16")), [""; 0]);
     // its state is that of the input, and a partial sum is not rounded
-    assert!(broken("", &convert("h:8/chip} f32", "h/chip", "h:8} bf16 ^"))[0].starts_with("CV1"));
+    assert!(broken("", &convert("h:8/chip} f32", "h/chip", "h:8} bf16 ^"))[0].starts_with("OP2"));
 }
 
 /// A definition in a file says the format of a result, or the rule of all that is computed holds.

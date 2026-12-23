@@ -1,0 +1,12 @@
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, whole h, whole w, whole a, whole b, oh ≤ h, ow ≤ w
+
+program
+  chip:ld1: load x ← ext → x : {batch:4, ch:4/chip, row:8, col:8} f32
+  chip:ld2: load f ← ext → f : {ch:4/chip, kind:6, up:3, left:3} f32
+  chip:c1: conv x[batch, ch/chip, row, col], f[ch/chip, kind, up, left] in=ch h=row w=col out=kind a=up b=left oh=y:6 ow=z:6 → r.p : {batch:4, y:6, z:6, kind:6} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce r.p group=chip op=sum → r : {batch:4, y:6, z:6, kind:6} f32 ^  after(chip:c1)
+  return r

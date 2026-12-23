@@ -22,13 +22,12 @@ const SAMPLES: [&str; 14] = [
 ];
 
 /// Rules without a sample, and why.
-const WITHOUT: [(&[&str], &str); 3] = [
-    (&["NM2", "PM2", "RA2", "RN2"], "the output must equal the input, in all of them: verify.rs"),
-    (&["OP1", "OP2"], "need an instruction that a file defines: ops.rs"),
-    (&["CV1", "DT1", "DT2", "DT3", "DT4", "DT6"], "need element types that the test adds: dtype.rs"),
+const WITHOUT: [(&[&str], &str); 2] = [
+    (&["RA2", "RN2"], "the output must equal the input, in both: verify.rs"),
+    (&["DT1", "DT2", "DT3", "DT4", "DT6"], "need element types that the test adds: dtype.rs"),
 ];
 
-/// `F1`, `MM2`: one or two capital letters and a number.
+/// `F1`, `OP2`: one or two capital letters and a number.
 fn is_rule(word: &str) -> bool {
     let number = word.trim_start_matches(|c: char| c.is_ascii_uppercase());
     (1..=2).contains(&(word.len() - number.len())) && number.parse::<u8>().is_ok()

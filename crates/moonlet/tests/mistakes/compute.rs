@@ -5,31 +5,31 @@ use test_case::test_case;
 
 #[test_case("hidden-chip", "LD1", &[change("chip:ld1", "load x ←", "load W ←")]; "load reads an input with another name")]
 #[test_case("hidden-chip", "LD2", &[change("chip:ld1", "hidden:4/chip} f64", "hidden:4} f64 +chip")]; "load gives a partial sum")]
-#[test_case("hidden-chip", "MM1", &[change("chip:m1", "contract=hidden", "contract=tok")]; "matmul contracts an axis that one input does not have")]
-#[test_case("hidden-ffn-rack3", "MM1", &[
+#[test_case("hidden-chip", "OP1", &[change("chip:m1", "contract=hidden", "contract=tok")]; "matmul contracts an axis that one input does not have")]
+#[test_case("hidden-ffn-rack3", "OP1", &[
     delete("chip:pd1"),
     change("chip:m1", "x.pd[", "x["),
     change("chip:m1", "chip:pd1", "chip:ld1"),
 ]; "matmul contracts an axis that is padded on one side only")]
-#[test_case("hidden-chip", "MM2", &[change("chip:m1", "+chip", "^")]; "a partial sum is marked as whole")]
-#[test_case("hidden-chip", "MM2", &[
+#[test_case("hidden-chip", "OP2", &[change("chip:m1", "+chip", "^")]; "a partial sum is marked as whole")]
+#[test_case("hidden-chip", "OP2", &[
     line("chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y : {tok:8, ffn:16} f64 ^  after(chip:ld1, chip:ld2)"),
     delete("nvswitch:ar1"),
 ]; "a partial sum is marked as whole and the all_reduce is missing")]
-#[test_case("ffn-chip-3", "MM2", &[change("chip:m1", "{0}/chip} f64", "{0}} f64 ^")]; "matmul loses the split of an axis")]
-#[test_case("ops-kv-g", "EW1", &[
+#[test_case("ffn-chip-3", "OP2", &[change("chip:m1", "{0}/chip} f64", "{0}} f64 ^")]; "matmul loses the split of an axis")]
+#[test_case("ops-kv-g", "OP1", &[
     change("chip:e7", "k0[tok, kv/(node·chip⟨4⟩), hd]", "k0[tok, kv, hd]"),
 ]; "add reads two values that are split differently")]
-#[test_case("ops-kv-g", "EW2", &[change("chip:e2", "n : {tok:4, hidden:4}", "n : {hidden:4}")]; "mul loses an axis")]
-#[test_case("ops-kv-g", "AP1", &[change("chip:e10", "b : {tok:4,", "b : {tok:4, t:4,")]; "silu gains an axis")]
+#[test_case("ops-kv-g", "OP2", &[change("chip:e2", "n : {tok:4, hidden:4}", "n : {hidden:4}")]; "mul loses an axis")]
+#[test_case("ops-kv-g", "OP2", &[change("chip:e10", "b : {tok:4,", "b : {tok:4, t:4,")]; "silu gains an axis")]
 // it would normalise within each piece only
-#[test_case("ops-kv-g", "NM1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split axis")]
-#[test_case("ops-pad-kv", "NM1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split and padded axis")]
-#[test_case("ops-kv-g", "PM1", &[change("chip:e3", "axis=hd", "axis=kv")]; "rotate_half of a split axis")]
+#[test_case("ops-kv-g", "OP1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split axis")]
+#[test_case("ops-pad-kv", "OP1", &[change("chip:e9", "over=t", "over=kv")]; "softmax over a split and padded axis")]
+#[test_case("ops-kv-g", "OP1", &[change("chip:e3", "axis=hd", "axis=kv")]; "rotate_half of a split axis")]
 #[test_case("ops-kv-g", "PM3", &[everywhere("hd:2", "hd:3")]; "rotate_half of an axis with an odd size")]
 #[test_case("ops-kv-g", "RN1", &[change("chip:e8", "tok→t", "tok→hd")]; "rename to an axis that exists")]
 #[test_case("every-second", "SL1", &[change("chip:e2", "index=0", "index=2")]; "select an entry that does not exist")]
-#[test_case("every-second", "SL2", &[change("chip:e2", "z.s : {j:4/chip, hidden:4}", "z.s : {j:4/chip, r:2, hidden:4}")]; "select keeps the axis")]
+#[test_case("every-second", "OP2", &[change("chip:e2", "z.s : {j:4/chip, hidden:4}", "z.s : {j:4/chip, r:2, hidden:4}")]; "select keeps the axis")]
 #[test_case("vocab-digits-n2c2", "LK1", &[change("chip:e1", "axis=vocab", "axis=tok")]; "lookup along an axis that the table does not have")]
 #[test_case("vocab-digits-n2c2", "LK2", &[change("chip:e1", "+node +chip", "^node +chip")]; "lookup in a split table gives no partial sum")]
 #[test_case("vocab-digits-n2c2", "LK3", &[change("chip:ld1", "i32", "f64")]; "ids that are not whole numbers")]

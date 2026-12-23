@@ -39,9 +39,9 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
 }
 
 /// Rules without a case in `mistakes`: the output must equal the input.
-#[test_case("NM2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} f64 ^  after(chip:ld1)"; "rmsnorm loses an axis")]
-#[test_case("NM2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"; "softmax splits an axis")]
-#[test_case("PM2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"; "rotate_half changes the order of axes")]
+#[test_case("OP2", "e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → y : {tok:4} f64 ^  after(chip:ld1)"; "rmsnorm loses an axis")]
+#[test_case("OP2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"; "softmax splits an axis")]
+#[test_case("OP2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"; "rotate_half changes the order of axes")]
 #[test_case("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4} f64  after(chip:ld1)"; "rename splits an axis")]
 #[test_case("RA2", "ld2: load s ← ext → s : {tok:4} f64 ^\ne1: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=4 eps=1e-5 → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)"; "rmsnorm_apply joins an axis")]
 fn output_must_equal_input(rule: &str, lines: &str) {
@@ -61,7 +61,7 @@ fn halves_need_an_even_size(ty: &str, axis: &str, rules: &[&str]) {
 #[test]
 fn padding_to_an_even_size_does_not_help() {
     let (v, _) = hits("ld1: load x ← ext → x : {tok:4, h:5} f64 ^\npd1: pad x axis=h 5→6 value=0 → x.pd : {tok:4, h:5▹6{0}} f64 ^  after(chip:ld1)\ne1: rotate_half x.pd[tok, h] axis=h → y : {tok:4, h:5▹6{0}} f64 ^  after(chip:pd1)\n");
-    assert_eq!(v, ["PM1"]);
+    assert_eq!(v, ["OP1"]);
 }
 
 /// SPEC 6.4: multiplying a partial sum, or adding two equal kinds, is not called a violation. What is arithmetically wrong is O3.
@@ -69,11 +69,11 @@ fn padding_to_an_even_size_does_not_help() {
 #[test_case("mul x[tok], w[tok]", "+chip", &[], Some("O3"); "a partial sum times a whole value")]
 #[test_case("add x[tok], p[tok]", "+chip", &[], Some("O3"); "two partial sums added")]
 // under neither reading does it become whole
-#[test_case("mul x[tok], w[tok]", "^", &["EW2"], None; "a product that becomes whole")]
+#[test_case("mul x[tok], w[tok]", "^", &["OP2"], None; "a product that becomes whole")]
 #[test_case("add x[tok], w[tok]", "+chip", &["O3"], None; "a whole value added to a partial sum")]
 #[test_case("mul x[tok], p[tok]", "+chip", &["O3"], None; "two partial sums multiplied")]
-#[test_case("mul x[tok], s[tok/chip]", "+chip", &["EW1", "O3"], None; "a partial sum times a piece")]
-#[test_case("silu x[tok]", "+chip", &["O3", "AP1"], None; "a function that is not linear")]
+#[test_case("mul x[tok], s[tok/chip]", "+chip", &["OP1", "O3"], None; "a partial sum times a piece")]
+#[test_case("silu x[tok]", "+chip", &["O3", "OP2"], None; "a function that is not linear")]
 fn partial_through_linear_ops_is_open(op: &str, tail: &str, violations: &[&str], only_note: Option<&str>) {
     let head = "ld1: load x ← ext → x : {tok:4} f64 +chip\nld2: load w ← ext → w : {tok:4} f64 ^\nld3: load p ← ext → p : {tok:4} f64 +chip\nld4: load s ← ext → s : {tok:4/chip} f64\n";
     let (v, n) = hits(&format!("{head}e1: {op} → y : {{tok:4}} f64 {tail}  after(chip:ld1, chip:ld2, chip:ld3, chip:ld4)\n"));
@@ -99,7 +99,7 @@ fn pad_value_matters_only_when_summed() {
 #[test]
 fn cutting_twice_by_one_digit() {
     let (v, n) = hits("ld1: load x ← ext → x : {tok:4, h:4/chip} f64\ne1: silu x[tok/chip, h/chip] → y : {tok:4, h:4/chip} f64  after(chip:ld1)\n");
-    assert_eq!((v, n), (vec!["N1".to_string(), "AP1".to_string()], vec!["LD3".to_string()]));
+    assert_eq!((v, n), (vec!["N1".to_string(), "OP2".to_string()], vec!["LD3".to_string()]));
 }
 
 /// Outside the core form the state is only noted, not checked, but the rules on names and the topology still apply.

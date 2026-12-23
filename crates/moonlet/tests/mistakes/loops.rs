@@ -54,7 +54,7 @@ fn breaks_a_rule_of_loops(base: &str, rule: &str, edits: &[(&str, &str)]) {
 #[test_case("nested", "F8", &[("f64 ^  after(chip:lp1)", "f64 ^")]; "what reads a result does not wait for the loop")]
 #[test_case("nested", "F8", &[("yield b, u", "yield b, q")]; "a loop yields its own result")]
 #[test_case("nested", "N2", &[("load w ← ext → w : {hidden:4}", "load w ← ext → w : {hidden:5}")]; "an axis has another size inside than outside")]
-#[test_case("layers", "MM2", &[("d@l.p : {tok:8, hidden:4} f64 ^node +chip", "d@l.p : {tok:8, hidden:4} f64 ^")]; "a rule of an instruction inside")]
+#[test_case("layers", "OP2", &[("d@l.p : {tok:8, hidden:4} f64 ^node +chip", "d@l.p : {tok:8, hidden:4} f64 ^")]; "a rule of an instruction inside")]
 #[test_case("layers", "L5", &[("nvswitch:ar1@l", "ib:ar1@l"), ("nvswitch:ar1@l", "ib:ar1@l")]; "a rule about the topology inside")]
 #[test_case("layers", "L5", &[("chip:lp1", "ib:lp1"), ("chip:lp1", "ib:lp1")]; "a link does a loop")]
 fn breaks_another_rule(base: &str, rule: &str, edits: &[(&str, &str)]) {

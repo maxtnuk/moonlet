@@ -1,0 +1,9 @@
+op matmul a{*, contract...}, b{*, contract...} → {*} sum contract
+op mul a{*}, b{*} → {*}
+op add a{*}, b{*} → {*}
+op silu x{*} → {*}
+op softmax x{*, over} → {*, over} whole over
+op rmsnorm x{*, over} eps=decimal → {*, over} whole over
+op rotate_half x{*, axis} → {*, axis} whole axis
+op convert x{*} → {*}
+op select x{*, axis} index=number → {*} whole axis

@@ -8,9 +8,30 @@ use crate::parse::Signs;
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Stored, Transfer};
 
-/// `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
+/// Those that the axis rules describe, one `op` line each. SPEC 3.3 shows the same lines.
+const BY_AXIS_RULES: &str = include_str!("standard.ops");
+
+fn read(text: &str) -> OpDef {
+    OpDef::of_text(text, &DTypes::standard(), Signs::One).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// What a line of `standard.ops` cannot say. Nothing here is about how an axis can be split.
+fn with_the_rest(d: OpDef) -> OpDef {
+    match d.name() {
+        "matmul" => OpDef { partial: PartialInputs::Multiplied, muls: Muls::PerCombination, ..d },
+        "mul" => OpDef { partial: PartialInputs::Multiplied, muls: Muls::PerCellWritten, ..d },
+        "add" => OpDef { partial: PartialInputs::Added, muls: Muls::None, ..d },
+        "rmsnorm" => d.with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
+        "rotate_half" => OpDef { also: Some(even), muls: Muls::None, ..d }.with_exact(),
+        "convert" => OpDef { elems: Elems::Written, muls: Muls::None, ..d }.with_cells_of(0),
+        "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, muls: Muls::None, ..d }.with_exact().with_cells_of(0),
+        _ => d,
+    }
+}
+
+/// One with a rule in code. `broken`: the rules of SPEC 3.3 to report, for the inputs and for the results.
 fn def(text: &str, broken: (Rule, Rule), muls: Muls) -> OpDef {
-    OpDef { broken, muls, ..OpDef::of_text(text, &DTypes::standard(), Signs::One).unwrap_or_else(|e| panic!("{e}")) }
+    OpDef { broken, muls, ..read(text) }
 }
 
 /// Adds an attribute that the text of a definition cannot say.
@@ -20,39 +41,28 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 }
 
 pub(super) fn all() -> Vec<OpDef> {
-    use Rule::{
-        AP1, CV1, EW1, EW2, FL1, FL2, LK1, LK2, ME2, MM1, MM2, NM1, NM2, PD1, PD2, PM1, PM2, RA1, RA2, RN1, RN2, SL1, SL2, SS1, SS2, TR1, TR2,
-        UF1, UF2,
-    };
-    let two = |d: OpDef, partial| OpDef { partial, ..d };
+    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, SS1, SS2, TR1, TR2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     // no number changes, only its place
     let moved = |d: OpDef| d.with_exact().with_cells_of(0);
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
-    vec![
-        two(def("matmul a{*, contract...}, b{*, contract...} → {*} sum contract", (MM1, MM2), Muls::PerCombination), PartialInputs::Multiplied),
-        two(def("mul a{*}, b{*} → {*}", (EW1, EW2), Muls::PerCellWritten), PartialInputs::Multiplied),
-        two(def("add a{*}, b{*} → {*}", (EW1, EW2), Muls::None), PartialInputs::Added),
-        def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
-        def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
-        def("rmsnorm x{*, over} eps=decimal → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
-        OpDef { also: Some(even), ..def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None) }.with_exact(),
+    let coded = vec![
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
-        elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written).with_cells_of(0),
         moved(elems(def("copy x{*} → {*}", (ME2, ME2), Muls::None).with_code(copy), Elems::Kept)),
         moved(elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept)),
         moved(elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped)),
         moved(elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped)),
-        moved(elems(OpDef { also: Some(has_entry), ..def("select x{*, axis} index=number → {*} whole axis", (SL1, SL2), Muls::None) }, Elems::Kept)),
         elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)).with_exact(),
         moved(elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept)),
         moved(elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept)),
-    ]
+    ];
+    let by_axis_rules = BY_AXIS_RULES.lines().map(|l| with_the_rest(read(l.strip_prefix("op ").expect("a line of standard.ops begins with op"))));
+    by_axis_rules.chain(coded).collect()
 }
 
-/// An axis that is split or padded breaks PM1, so its size does not matter here.
+/// An axis that is split or padded breaks OP1, so its size does not matter here.
 fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
     let Ok(axis) = c.axis("axis") else { return };
     match made[0].axes.iter().find(|a| a.name == *axis && a.is_whole()).map(|a| a.size) {
@@ -62,7 +72,7 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
     }
 }
 
-/// An axis that is split or padded breaks SL1 anyway.
+/// An axis that is split or padded breaks OP1.
 fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
     let (Ok(axis), Ok(index)) = (c.axis("axis"), c.number("index")) else { return };
     match made[0].axes.iter().find(|a| a.name == *axis).map(|a| a.size) {

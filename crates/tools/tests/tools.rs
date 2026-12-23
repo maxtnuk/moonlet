@@ -90,7 +90,7 @@ fn exit_codes_tell_mistakes_from_misuse() {
     let (code, out) = run(&["check", &good]);
     assert!(code == 0 && out.contains(" 0 violations"), "{out}");
     let (code, out) = run(&["check", &bad]);
-    assert!(code == 1 && out.contains("violation MM2  chip:m1 (line 8): "), "{out}");
+    assert!(code == 1 && out.contains("violation OP2  chip:m1 (line 8): "), "{out}");
     // one unreadable file does not stop the others
     let (code, out) = run(&["check", &unreadable, &good]);
     assert!(code == 1 && out.contains("violation F1 ") && out.contains("{\"files\": 2,") && out.contains("\"parse_errors\": 1"), "{out}");

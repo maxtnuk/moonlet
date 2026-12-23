@@ -2,7 +2,7 @@
 
 This document defines the text of Moonlet IR, what a value means on each device, and the rules a program must follow. The rules can be checked without running the program. Points that are not decided are collected in section 6.
 
-- Every rule has a name (`F1`, `MM2`, …). The verifier reports these names, and the sample corpus (section 7) uses them.
+- Every rule has a name (`F1`, `OP2`, …). The verifier reports these names, and the sample corpus (section 7) uses them.
 - The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4), `op` lines (1.5) and loops (1.7) and memory (3.10) in particular are provisional.
 
 ## 1. Grammar
@@ -212,12 +212,13 @@ program
 
 - **Axes.** A name in braces is an attribute of the instruction, and its value is the axis: `over=expert`. With `...` it is a list of axes, `contract=a,b`. `*` stands for all other axes. An axis in several operands must have the same size and split in all of them.
 - **What happens to an axis that is split.** `keep`: the pieces are computed alone, and the results are split the same way. `sum`: the axis is not in the results, and a digit d that splits it becomes `+d`. `whole`: the axis must be neither split nor padded. `*` is kept if nothing else is said. **A named axis without a clause is whole**, which can cost communication but never gives wrong values.
-- **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. The size is not larger than that of `over`, which must be whole.
+- **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. No operand has an axis of that name. The size is not larger than that of `over`, which must be whole.
 - **Numbers.** `low=number` is an attribute that is a whole number, and `eps=decimal` one that need not be whole (1.1). They have no effect on types.
 - **Element types.** A result can have one, as the numbers of `top_k` above: `{*, k} i32`. It is one whose values can be added. A result without one follows the rule for all instructions that compute (3.8). If all results have one, the operands need not have the same.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
 - **Inputs** must not be partial sums (O3).
 - **Padding of an axis that is kept** stays in the type with its fill. Every backend must leave that value in the padded cells, for these instructions and for core ones such as `softmax` (3.3). `moonlet check` cannot see whether it does; `check_rules` below can.
+- **The order of the axes** of a result is not that of the definition, but that of OP2 (3.3); a new axis is in the place of the old one.
 - **What cannot be written like this:** an instruction whose result depends on a split in another way, such as `lookup`, `rename`, `unflatten`, `flatten`, `pad` or a slice. A program in Rust can register those with code for their rule (`moonlet::ops`).
 - **Communication** cannot be written like this either. A program in Rust can add an instruction of its own, with the same three things that the ones of 3.4 have: what the result must be, which devices take part, and which binaries can execute it. `load`, `send`, `move` and `loop` are the structure of a program, and there are no others like them.
 - **Errors (F2).** An instruction that nobody defines, two definitions of one name in a file, and a definition of a core instruction, or of one registered in the program that reads the file, that differs from it. The error gives the line and the name, and for an unknown instruction what to do.
@@ -340,32 +341,61 @@ Classes: **T** can be judged from the program section alone. **L** needs the top
 
 ### 3.3 Compute instructions: input state → output state
 
-The input state is the split written in the brackets, i.e. after cutting. If one digit splits different axes in the two inputs, the pieces do not match and cannot be used together (MM1, EW1, LK1).
+The input state is the split written in the brackets, i.e. after cutting. If one digit splits different axes in the two inputs, the pieces do not match and cannot be used together (OP1, LK1).
+
+**Three rules for axes.** Most instructions need nothing else. A rule says what happens to an axis that is split over devices:
+
+| Rule of the axis | If a digit d splits it | Example |
+|---|---|---|
+| `keep` | every piece is computed alone, and the result has the same `/d` | all axes of `add` |
+| `sum` | the axis is not in the result, and `/d` becomes `+d` | the contract axes of `matmul` |
+| `whole` | not allowed, and neither is padding | the axis `over` of `softmax` |
+
+**The standard instructions** that follow from these rules, written as a file would define them (1.5). Axes without a rule (`*`) are kept:
+
+```
+op matmul a{*, contract...}, b{*, contract...} → {*} sum contract
+op mul a{*}, b{*} → {*}
+op add a{*}, b{*} → {*}
+op silu x{*} → {*}
+op softmax x{*, over} → {*, over} whole over
+op rmsnorm x{*, over} eps=decimal → {*, over} whole over
+op rotate_half x{*, axis} → {*, axis} whole axis
+op convert x{*} → {*}
+op select x{*, axis} index=number → {*} whole axis
+```
+
+They are checked like the ones that a file defines, and with the same rules. A violation says which instruction it is.
+
+| Rule | Content | Class |
+|---|---|---|
+| OP1 | The axes that the attributes name are in the inputs that the definition gives them. A `whole` axis is neither split nor padded. Axes in several inputs have the same size and split. A new axis has a name that no input has, and is not longer than the one it replaces | T |
+| OP2 | Every result has the axes of the first input, then the new ones of the next, without those that the definition leaves out. Splits and partial sums are those that `keep` and `sum` give. All results have the same owners (O4) | T |
+| PM3 | The axis of `rotate_half` has an even size | T |
+| SL1 | The `index` of `select`, counted from 0, is smaller than the size of the axis | T |
+
+The definition cannot say four things: PM3 and SL1; that `matmul`, `mul` and `add` can read some partial sums (6.4); that the line says the element type of a `convert`, and that `select` keeps any element type (3.8).
+
+**Instructions with rules of their own.** An `op` line cannot say everything about these:
 
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
 | load | — | named like the input; no `+`, padding or `after`; the device's own piece is given by `/d` in the output type | LD1 LD2 | T |
-| matmul | contract axes are in both inputs; axes in both have the same size and split | axes = remaining axes of A, then new axes of B. **A digit d that splits a contract axis becomes `+d`**; `/d` of other axes is kept | MM1 MM2 | T |
-| mul, add | axes in both inputs have the same size and split | axes = A, then new axes of B; splits kept | EW1 EW2 | T |
-| silu | — | same as the input | AP1 | T |
-| rmsnorm over=a eps=, softmax over=a | a is neither split nor padded | same as the input | NM1 NM2 | T |
-| rotate_half axis=a | a is neither split nor padded, and has an even size | same as the input | PM1 PM2 PM3 | T |
 | rename a→b | a exists, b does not | only the name changes | RN1 RN2 | T |
 | unflatten a→b:m,c:n,… | a exists, b, c, … (at least two) do not; the size of a is m·n·…. With padding, a is `k▹p` and p is a multiple of the cells that belong to one b, where b is the first new axis with more than one cell | b, c, … take the place of a. b gets the padding. The digits of a are shared out in their order: first to b, then to c, …; the line says which has which (L11) | UF1 UF2 | T |
 | flatten a,b,…→c | a, b, … (at least two) exist, c does not. Only the first of them that has more than one cell may be padded | c takes the place of a. Its size is the product, with the padding at the end, and its digits are those of a, then those of b, … (L11) | FL1 FL2 | T |
-| select axis=a index=k | a is neither split nor padded, and k, counted from 0, is smaller than its size | a disappears | SL1 SL2 | T |
 | lookup axis=a | a is an axis of the table; the element type of the ids is one of whole numbers | axes = axes of ids, then the remaining axes of the table. **A digit d that splits a becomes `+d`** (a device contributes 0 for rows it does not hold); other splits are kept; the padding of a disappears | LK1 LK2 LK3 | T |
 | sumsq over=a | a is split | a disappears. **A digit d that splits a becomes `+d`** | SS1 SS2 | T |
 | rmsnorm_apply x, ss over=a n= eps= | type of ss = x without a; ss has no `+` (O3); n = the **actual** size of a | same as x | RA1 RA2 RA3 | T |
 | pad axis=a n→m, or ..n→×k (1.6) | a has size n, or the bound n, and is neither split nor padded; no `+` | a becomes `n▹m{v}`, or `..n▹×k{v}`. The padded axis may become split on this line; whole axes that are not padded stay whole | PD1 PD2 PD5 | T |
 | pad value | value = the `{v}` in the type = 0, the identity of the sum | — | PD3 PD4 | T |
-| convert | no `+` (O3) | same as the input, except for the element type, which the line says | CV1 DT6 | T |
 | trim axis=a | a is padded and not split | the `▹` of a disappears | TR1 TR2 | T |
-| defined in the file (1.5) | what its `whole` clauses say; axes in several inputs have the same size and split; a new axis is not longer than the one it replaces | what its `keep` and `sum` clauses say, for every result; all results have the same owners (O4) | OP1 OP2 | T |
 
 A split axis is normalised with `sumsq`, then `all_reduce`, then `rmsnorm_apply`.
 
-**What they compute.** Axes are matched by name. An operand that does not have an axis has the same value everywhere along it.
+#### What a backend must compute
+
+The rules above do not need to know this. Axes are matched by name. An operand that does not have an axis has the same value everywhere along it.
 
 | Instruction | A cell of the result |
 |---|---|
@@ -636,8 +666,9 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `corpus/loops/` | 2 files with loops (1.7), without mistakes |
 | `mistakes/memory.rs` | 21 more, made from the files of `corpus/memory/`: at least one for each rule of 3.10 |
 | `corpus/memory/` | 2 files with values in several memories (3.10), without mistakes |
+| `twins.rs` | Compares the standard instructions of 3.3 that need only the axis rules with `op` lines that say the same under other names, in all these files and in programs made at random. They are judged the same, except for the four things that 3.3 names |
 
-These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
+These rules have no sample and are covered by unit tests instead: RN2 and RA2 (the output equals the input), and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
 
 The tools:
 

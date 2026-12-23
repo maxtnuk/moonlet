@@ -70,9 +70,9 @@ fn sizes_that_cannot_be(given: &[(&str, usize)], want: &str) {
 
 /// Layers in a loop, with an axis that has a bound. The body is checked with it once for all rounds and sizes.
 #[test_case("{t:..8▹×4{0}/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => ""; "the same bound")]
-#[test_case("{t:..9▹×4{0}/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 AP1 LP4"; "another bound inside")]
-#[test_case("{t:8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 AP1 LP4"; "a size inside")]
-#[test_case("{t:..8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "AP1 L2 LP4"; "no padding inside")]
+#[test_case("{t:..9▹×4{0}/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 OP2 LP4"; "another bound inside")]
+#[test_case("{t:8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 OP2 LP4"; "a size inside")]
+#[test_case("{t:..8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "OP2 L2 LP4"; "no padding inside")]
 fn in_a_loop(inside: &str, result: &str) -> String {
     let s = read(&format!(
         "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 value=0 → x.pd : {{t:..8▹×4{{0}}/chip, h:4}} f64  after(chip:ld1)\n  \

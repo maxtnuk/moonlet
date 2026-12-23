@@ -181,8 +181,8 @@ fn return_must_be_made() {
 fn findings_point_into_the_file() {
     let t = HIDDEN_CHIP.replace("+chip  after", "^  after");
     let r = verify_system(&System::parse("x", &t).unwrap()).unwrap();
-    let f = r.violations.iter().find(|f| f.rule == Rule::MM2).unwrap();
-    assert_eq!(f.to_string(), "MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^");
+    let f = r.violations.iter().find(|f| f.rule == Rule::OP2).unwrap();
+    assert_eq!(f.to_string(), "OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^");
     assert!(t.lines().nth(7).unwrap().starts_with("  chip:m1: "));
 }
 

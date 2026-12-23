@@ -227,6 +227,7 @@ fn broken(base: &str, edits: &[Edit]) -> Broken {
     let system = System::parse(base, &text);
     if let Ok(s) = &system {
         assert_eq!(s.to_string(), text, "text that can be read prints back unchanged");
+        common::twins::same_judgement(&text, &moonlet::ops::known());
     }
     Broken { base: base.into(), system }
 }
@@ -311,6 +312,7 @@ fn found(file: &str, rule: &str, edits: &[(&str, &str)]) -> Vec<SystemFinding> {
     let text = changed(file, edits);
     let s = System::parse(file, &text).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(s.to_string(), text);
+    common::twins::same_judgement(&text, &moonlet::ops::known());
     let found = verify_system(&s).unwrap().violations;
     assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
     // each one says the line that it is about
