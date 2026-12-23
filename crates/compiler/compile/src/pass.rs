@@ -332,7 +332,38 @@ impl Pipeline {
         Pipeline::default()
     }
 
-    /// From the logical IR to the system IR.
+    /// From the logical IR to the system IR:
+    ///
+    /// | Pass | Reads | Makes | What it does |
+    /// |---|---|---|---|
+    /// | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
+    /// | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
+    /// | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
+    /// | `lower` | divided IR | system IR | Writes the instructions, with their names, links and order. |
+    ///
+    /// A small program after every pass. The chips divide the inner axis of an mlp:
+    ///
+    /// ```
+    /// use moonlet_compile::{Context, Pipeline};
+    ///
+    /// let model = "mlp(x : {tok:8, hidden:6}, up : {hidden, ffn:16}, down : {ffn, hidden}):\n  h = x *[hidden] up\n  return h *[ffn] down\n";
+    /// let topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
+    /// let flat = moonlet_logical::flatten(&model.parse().unwrap(), Default::default()).unwrap().0;
+    /// let cx = Context::new("place mlp on G:\n  chip: ffn\n".parse().unwrap(), moonlet::Topology::parse("g", topology).unwrap());
+    ///
+    /// assert!(flat.to_string().contains("mlp = h ·[ffn] down"));
+    /// let mut after = vec![];
+    /// Pipeline::standard().watch(&cx, flat, None, &mut |pass, ir| after.push((pass.to_string(), ir.to_string()))).unwrap();
+    /// let [(_, divided), (_, located), (_, loops), (last, system)] = &after[..] else { panic!("four passes") };
+    ///
+    /// // what each chip has of the result, and why
+    /// assert!(divided.contains("ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip"));
+    /// // there are no layers
+    /// assert!(divided == located && located == loops);
+    /// assert_eq!(last, "lower");
+    /// assert!(system.contains("contract=ffn → mlp.p : {tok:8, hidden:6} f32 +chip"));
+    /// assert!(system.contains("nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:6} f32 ^"));
+    /// ```
     pub fn standard() -> Pipeline {
         let mut p = Pipeline::new();
         p.push(from_fn("divide", divide::run)).expect("it is the first");

@@ -1,10 +1,52 @@
-//! The pass `locate`: which devices have a value, if the placement gives every group of them its own layers; and what is sent between
-//! groups.
+//! The pass `locate`, divided IR → divided IR: from what a device has of each value to which devices have it, and what they send.
+//!
+//! # Example
+//!
+//! `node: layer` gives every node its own layers of the program `stack` (see [`crate::passes`]). Before:
+//!
+//! ```text
+//! # stack after divide
+//!   x : {tok:8} f32 ^
+//!       input: the placement divides none of its axes
+//! …
+//!   stack : {tok:8} f32 ^
+//!       block, 3 times over layer, from x; every layer gives what it gets
+//!       layers 0 to 1: on node:0
+//!       layer 2: on node:1
+//! ```
+//!
+//! After:
+//!
+//! ```text
+//! # stack after locate
+//!   x : {tok:8} f32 ^ @node:0
+//!       input: the placement divides none of its axes
+//!       on node:0: only these read it
+//! …
+//!   stack : {tok:8} f32 ^ @node:1
+//!       block, 3 times over layer, from x; every layer gives what it gets
+//!       layers 0 to 1: on node:0
+//!       layer 2: on node:1
+//!       layer 2 reads the result of layer 1: send from node:0 to node:1
+//!       on node:1: where layer 2 is
+//! ```
+//!
+//! If no layers are divided, it changes nothing.
+//!
+//! # What is decided here
 //!
 //! The placement speaks only of layers. The rest follows from who reads what:
+//!
 //! - what belongs to a layer is where the layer is;
 //! - what is computed from such values is where they are;
-//! - what comes before them is where it is read, or on all devices if several groups read it.
+//! - what comes before them is where it is read, or on all devices if several groups read it;
+//! - what a group reads and does not have is sent to it, once.
+//!
+//! # What is not decided here
+//!
+//! - Which layers a group has: the placement says it, and [`crate::bind`] makes the blocks.
+//! - What a device has of the axes of a value: `divide`.
+//! - The `send` instructions, with their links: `lower`.
 
 use crate::mistake::Mistake;
 use crate::pass::{Context, Outcome};

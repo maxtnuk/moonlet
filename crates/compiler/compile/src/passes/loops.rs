@@ -1,4 +1,39 @@
-//! The pass `loops`: which layers are written as a loop, if the context asks for loops.
+//! The pass `loops`, divided IR → divided IR: from the layers of a repeat to the loops that they are written as.
+//!
+//! # Example
+//!
+//! The program `stack` (see [`crate::passes`]) has three layers on two nodes. Before:
+//!
+//! ```text
+//! # stack after locate
+//!       layers 0 to 1: on node:0
+//!       layer 2: on node:1
+//!       layer 2 reads the result of layer 1: send from node:0 to node:1
+//! ```
+//!
+//! After:
+//!
+//! ```text
+//! # stack after loops
+//!       layers 0 to 1: on node:0
+//!       layer 2: on node:1
+//!       layer 2 reads the result of layer 1: send from node:0 to node:1
+//!       layers 0 to 1: written as loop 1
+//!       layer 2: written as loop 2
+//! ```
+//!
+//! If [`Context::loops`] is not set, it changes nothing.
+//!
+//! # What is decided here
+//!
+//! - Which layers are one loop: those that follow each other on the same devices.
+//! - Whether the layers of a repeat can be loops at all. If not, they are written one by one, and a warning says why.
+//!
+//! # What is not decided here
+//!
+//! - Which devices compute a layer: `locate`, which has to run before.
+//! - The lines of a loop: `lower`. This pass comes before it because the system IR no longer says which lines are a layer, and because
+//!   400 layers would be written only to be put together again.
 
 use crate::pass::{Context, Outcome};
 use crate::passes::divided::{Argument, Divided, Run, Step, TOP};
