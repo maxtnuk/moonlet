@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -129,6 +129,11 @@ impl Store for Memory<'_> {
                 (0..y.cells()).map(|k| x[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x * x)).collect()
             }
             "position" => c.block(c.out)?[0].clone().take(y.cells()).map(|k| k as f64).collect(),
+            "causal_inf" | "causal_zero" => {
+                let outside = if c.op.mnemonic() == "causal_inf" { f64::NEG_INFINITY } else { 0.0 };
+                let cells = over(0, &y.axes)?.into_iter().zip(over(1, &y.axes)?).zip(over(2, &y.axes)?);
+                cells.map(|((s, pos), t)| if t <= pos { s } else { outside }).collect()
+            }
             "mul" => zip(|a, b| a * b)?,
             "add" => zip(|a, b| a + b)?,
             "sub" => zip(|a, b| a - b)?,

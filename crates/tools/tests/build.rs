@@ -120,6 +120,12 @@ const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   return e * b - a / (c + 2) * 0.3 + cos(a) * sin(d) * exp(c)
 ";
 
+/// Each `t` sees the `u` up to itself, with -∞ before a softmax and 0 before a sum.
+const CAUSAL: &str = "f(x : {t:5, h:4}):
+  s = x *[h] rename(x, t -> u where u <= t)
+  return softmax(s, over=u) *[u] rename(x, t -> u) + (s + 1) *[u] rename(x, t -> u)
+";
+
 /// The numbers of an axis that is padded, of which a device can have only padding, and of one that nothing divides.
 const POSITIONS: &str = "f(x : {t:5, h:4}):
   p = convert(position(t), to=f32)
@@ -274,6 +280,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
+        compiled("causal", CAUSAL, "  node,chip: t\n"),
         compiled("positions", POSITIONS, "  node,chip: t\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
     ];
@@ -287,7 +294,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

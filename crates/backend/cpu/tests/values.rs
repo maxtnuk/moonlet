@@ -117,6 +117,15 @@ fn differences_and_quotients() {
     assert_eq!(alone("div x[t, h], w[h]", &[x, w], "{t:2, h:2} f64").unwrap(), [0.25, f64::INFINITY, 0.75, f64::INFINITY]);
 }
 
+/// The entry itself is seen.
+#[test_case("causal_inf", f64::NEG_INFINITY; "with -∞")]
+#[test_case("causal_zero", 0.0; "with 0")]
+fn causal(name: &str, outside: f64) {
+    let inputs: [(&str, &str, &[f64]); 3] = [("s", "{a:2, b:3} f64", &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]), ("pos", "{a:2} i32", &[1.0, 0.0]), ("n", "{b:3} i32", &[0.0, 1.0, 2.0])];
+    let got = alone(&format!("{name} s[a, b], pos[a], n[b]"), &inputs, "{a:2, b:3} f64").unwrap();
+    assert_eq!(got, [1.0, 2.0, outside, 4.0, outside, outside]);
+}
+
 /// Counted in the whole value. The last device has only padding, which is 0 and not 5 and 6.
 #[test]
 fn position() {

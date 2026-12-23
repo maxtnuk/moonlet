@@ -11,10 +11,10 @@ pub(super) fn elem(which: Elems, op: &Op, made: &[&Type], t: &mut Transfer) -> S
         Elems::Written => return Stored::Any,
         Elems::Kept => return Stored::As(made[0].elem.clone()),
         Elems::Regrouped => return super::regroup::elem(op, made[0], t),
-        Elems::Computed => None,
-        Elems::AllBut(k) => Some(k),
+        Elems::Computed => &[][..],
+        Elems::AllBut(numbers) => numbers,
     };
-    let computes = op.operands().iter().zip(made).enumerate().filter(|(k, _)| Some(*k) != numbers).map(|(_, x)| x);
+    let computes = op.operands().iter().zip(made).enumerate().filter(|(k, _)| !numbers.contains(k)).map(|(_, x)| x);
     let mut adds = computes.filter(|(_, m)| m.elem.dtype.adds());
     let Some((x, first)) = adds.next() else { return Stored::Adds };
     if let Some((y, other)) = adds.find(|(_, m)| m.elem != first.elem) {

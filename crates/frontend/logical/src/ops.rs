@@ -16,7 +16,11 @@ const CALLED: [&str; 7] = ["cos", "exp", "rmsnorm", "rotate_half", "silu", "sin"
 /// Those that it writes with a sign, and that are an [`Op`](crate::flat::Compute::Op) in the flat form.
 const WRITTEN: [&str; 4] = ["sub", "div", "scale", "offset"];
 
+/// Those that [`Flat::without_conditions`](crate::Flat::without_conditions) writes.
+const FILLS: [&str; 2] = ["causal_inf", "causal_zero"];
+
 static STANDARD: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(CALLED));
+static CAUSAL: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(FILLS));
 static SIGNS: LazyLock<BTreeMap<&str, Arc<OpDef>>> = LazyLock::new(|| definitions(WRITTEN));
 
 fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static str, Arc<OpDef>> {
@@ -28,6 +32,11 @@ fn definitions<const N: usize>(names: [&'static str; N]) -> BTreeMap<&'static st
 /// The definitions of the standard instructions that a file writes with a sign, by name.
 pub(crate) fn signs() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
     &SIGNS
+}
+
+/// The definitions of the standard instructions that fill the cells which a condition leaves out, by name.
+pub(crate) fn causal() -> &'static BTreeMap<&'static str, Arc<OpDef>> {
+    &CAUSAL
 }
 
 /// The definitions of operations that are often needed and are not standard, for help: a file that calls one has to have its line.

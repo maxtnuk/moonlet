@@ -11,7 +11,7 @@ use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
 /// What the operands are called. In the arrays of a plan the result comes after them.
-const OPERANDS: [&str; 2] = ["a", "b"];
+const OPERANDS: [&str; 3] = ["a", "b", "c"];
 
 /// One loop in the source.
 struct Written<const N: usize> {

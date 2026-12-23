@@ -35,7 +35,7 @@ fn for_tools(name: &str) -> ForTools {
         "sumsq" => computed(Muls::PerCellRead),
         "add" | "sub" | "offset" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
-        "rotate_half" | "lookup" | "update" => ForTools { exact: true, ..computed(Muls::None) },
+        "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
         "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
         _ => ForTools::default(),
@@ -57,6 +57,7 @@ pub(super) fn all() -> Vec<OpDef> {
     use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UD1, UD2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
+    let filling = |text, also| OpDef { also: Some(also), ..elems(read(text), Elems::AllBut(&[1, 2])) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     let coded = vec![
         def("rmsnorm_apply x{*, over}, sum{*} eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
@@ -64,8 +65,15 @@ pub(super) fn all() -> Vec<OpDef> {
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
-        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::AllBut(1)),
-        elems(def("update table{*, axis}, ids{*}, value{*} → {*, axis} keep axis", (UD1, UD2)).with_code(update), Elems::AllBut(1)),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::AllBut(&[1])),
+        elems(def("update table{*, axis}, ids{*}, value{*} → {*, axis} keep axis", (UD1, UD2)).with_code(update), Elems::AllBut(&[1])),
+        filling("causal_inf s{*}, pos{*}, t{*} → {*}", |_, made, t| {
+            numbers_of_entries(made, t);
+            if made[0].elem.dtype.precision() == Precision::Whole {
+                t.bad(Rule::DT5, format!("causal_inf writes −∞, which {} does not have", made[0].elem));
+            }
+        }),
+        filling("causal_zero s{*}, pos{*}, t{*} → {*} linear s", |_, made, t| numbers_of_entries(made, t)),
         elems(bare(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize)).with_code(pad), Elems::Kept),
         elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim), Elems::Kept),
     ];
@@ -90,6 +98,13 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
         Some(Size::Exact(n)) if index >= n as u64 => t.bad(Rule::SL1, format!("{axis} has the entries 0 to {}, so there is no {index}", n.saturating_sub(1))),
         Some(size) if size.bound().is_some() => t.bad(Rule::SL1, format!("the size of {axis} is known only when the program starts, so it may have no entry {index}")),
         _ => {}
+    }
+}
+
+/// The two that `causal_inf` and `causal_zero` compare.
+fn numbers_of_entries(made: &[&Type], t: &mut Transfer) {
+    for (name, ty) in ["pos", "t"].iter().zip(&made[1..]).filter(|(_, ty)| ty.elem.dtype.precision() != Precision::Whole) {
+        t.bad(Rule::DT5, format!("{name} has numbers of entries, so its element type must be one of whole numbers, such as i32, and not {}", ty.elem));
     }
 }
 

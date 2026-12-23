@@ -496,19 +496,19 @@ fn passes_have_to_fit() {
     let mut p = Pipeline::standard();
     let names = |p: &Pipeline| p.passes().into_iter().map(|p| p.name).collect::<Vec<_>>();
     assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but lower before it makes the system IR");
-    assert_eq!(p.insert_before("divide", Break(false)).unwrap_err().to_string(), "the pass break makes the system IR, but divide after it reads the logical IR");
-    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is divide, locate, loops, lower");
-    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["divide", "locate", "loops", "lower"]));
+    assert_eq!(p.insert_before("conditions", Break(false)).unwrap_err().to_string(), "the pass break makes the system IR, but conditions after it reads the logical IR");
+    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is conditions, divide, locate, loops, lower");
+    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["conditions", "divide", "locate", "loops", "lower"]));
     p.push(Break(false)).unwrap();
     assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass break already");
-    p.insert_before("divide", Rename("y")).unwrap();
-    assert_eq!(names(&p), ["rename", "divide", "locate", "loops", "lower", "break"]);
+    p.insert_before("conditions", Rename("y")).unwrap();
+    assert_eq!(names(&p), ["rename", "conditions", "divide", "locate", "loops", "lower", "break"]);
 
     let (cx, model) = four_chips("f(x : {t:8}):\n  y = silu(x)\n  return y\n", "  chip: t\n");
     let mut seen = vec![];
     let done = p.watch(&cx, model.clone(), Some("lower"), &mut |name, ir| seen.push((name.to_string(), ir.kind().to_string()))).unwrap();
-    assert_eq!(seen.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>(), [("rename", "logical IR"), ("divide", "divided IR"), ("locate", "divided IR"), ("loops", "divided IR"), ("lower", "system IR")]);
-    assert_eq!(done.times.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["rename", "divide", "locate", "loops", "lower"]);
+    assert_eq!(seen.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>(), [("rename", "logical IR"), ("conditions", "logical IR"), ("divide", "divided IR"), ("locate", "divided IR"), ("loops", "divided IR"), ("lower", "system IR")]);
+    assert_eq!(done.times.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["rename", "conditions", "divide", "locate", "loops", "lower"]);
     // the wrong kind at the start
     let system = system((cx.clone(), model.clone()));
     assert_eq!(p.run(&cx, system, None).unwrap_err().to_string(), "the pass rename reads the logical IR, but it is given the system IR");

@@ -14,7 +14,7 @@ type Instruction<'a> = (&'a str, Vec<&'a str>, Vec<Attr>);
 /// A computation that no instruction does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 enum NoInstruction {
-    #[error("a rename with a condition. The IR has no rule for what a device needs of it")]
+    #[error("a rename with a condition, which the pass conditions writes as instructions")]
     Condition,
     #[error("the name of an axis")]
     Name,

@@ -2,6 +2,7 @@
 //!
 //! | Pass | Reads | Makes | What it does |
 //! |---|---|---|---|
+//! | `conditions` | logical IR | logical IR | Writes the condition of a rename, such as `t <= tok`, as instructions that fill the cells which are left out. |
 //! | `divide` | logical IR | divided IR | Says what every device has of each value: the placement divides the inputs, and the rules of the instructions say the rest. |
 //! | `locate` | divided IR | divided IR | Says which devices have a value, and what they send, if every group of devices has its own layers. |
 //! | `loops` | divided IR | divided IR | Says which layers are written as a loop, if the context asks for loops. |
@@ -91,6 +92,25 @@
 //!   node: layer
 //! ```
 //!
+//! # A program with a condition
+//!
+//! ```text
+//! # causal: model
+//! causal(q : {tok:4, hd:8}, k : {tok, hd}):
+//!   s = q *[hd] rename(k, tok -> t where t <= tok)
+//!   return softmax(s, over=t)
+//! ```
+//! ```text
+//! # causal: topology
+//! level chip device
+//! level node = chip × 2  nvswitch bw=900
+//! ```
+//! ```text
+//! # causal: placement
+//! place causal on G:
+//!   chip: hd
+//! ```
+//!
 //! # What the passes share
 //!
 //! `divided` is the IR between them. `links` says what joins the devices, `groups` which devices compute a layer, `blame` which lines of
@@ -98,6 +118,7 @@
 //! comments: a block that begins with `# <program> after <pass>` is in what the pass gives, and `…` stands for lines that are left out.
 
 mod blame;
+pub(crate) mod conditions;
 pub(crate) mod divide;
 pub(crate) mod divided;
 #[cfg(test)]

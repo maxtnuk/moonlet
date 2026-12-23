@@ -38,6 +38,7 @@
 //! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). So are the operations: [`ops`] says which a file can
 //! call, and an `op` line defines another one.
 
+mod conditions;
 pub mod flat;
 mod flatten;
 pub mod ops;
