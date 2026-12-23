@@ -24,11 +24,11 @@ use moonlet_cost::{models::slowest, *};
 
 struct Mine;
 impl CostModel for Mine {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, String> {
+    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         Ok(f.muls.ok_or("no multiplication count")? as f64 / 1e14)
     }
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, String> {
-        slowest(&f.links, f.bytes_in as f64) // 가장 늦게 끝나는 연결: 바이트 × 함께 쓰는 수 ÷ bw
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+        Ok(slowest(&f.links, f.bytes_in as f64)?) // 가장 늦게 끝나는 연결: 바이트 × 함께 쓰는 수 ÷ bw
     }
 }
 // table::instrs(이름, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)

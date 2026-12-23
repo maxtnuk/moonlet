@@ -34,7 +34,7 @@ impl Pass for Divide {
         let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
         computed_axes(&mut plan, &ir)?;
         limits(&plan, cx)?;
-        let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e)])?;
+        let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
         let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![] };
         d.function(FunctionId::FIRST, None);
         if !d.problems.is_empty() {
@@ -296,7 +296,7 @@ impl<'a> Divider<'a> {
         }
         w.body.gathered = match self.links.gathering(self.plan, &axes) {
             Ok(all) => all,
-            Err(why) => return self.fail(w.site, why, ""),
+            Err(why) => return self.fail(w.site, why.to_string(), ""),
         };
         let mut padded: Vec<AxisId> = shape.axes.iter().filter(|x| x.padded.is_some()).map(|x| x.axis).collect();
         // any order gives the same values
@@ -469,7 +469,7 @@ impl<'a> Divider<'a> {
             };
             let partial = std::mem::take(&mut shape.partial);
             if let Err(why) = self.links.reduction(self.plan, &partial) {
-                return self.fail(w.site, at(why), "");
+                return self.fail(w.site, at(why.to_string()), "");
             }
             shape.axes.iter_mut().flat_map(|x| &mut x.padded).for_each(|p| p.zero = false);
             let made = w.body.values.add(Value { name: base, suffix: Name::new(parts.suffix), shape, place: Place::default() });
@@ -490,7 +490,7 @@ impl<'a> Divider<'a> {
             // a partial sum is added up where it is made
             let partial = std::mem::take(&mut shape.partial);
             if let Err(why) = self.links.reduction(self.plan, &partial) {
-                return self.fail(w.site, at(why), "");
+                return self.fail(w.site, at(why.to_string()), "");
             }
             makes.push((self.add(w, &o.name, shape)?, partial));
         }

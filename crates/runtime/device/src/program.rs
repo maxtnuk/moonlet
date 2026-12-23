@@ -97,7 +97,7 @@ fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Opt
 /// The outer error is wrong usage.
 fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, String>, o: Options, expected: Option<String>) -> Result<Result<(), String>, String> {
     let (device, from) = o.device.ok_or("an executable is one device: --device is missing")?;
-    let source: Fingerprint = program.source.parse()?;
+    let source: Fingerprint = program.source.parse().map_err(|e: moonlet_split::Error| e.to_string())?;
     let checked = || {
         if let Some(e) = expected.filter(|e| e != program.source) {
             return Err(format!("this executable was built from another system: its fingerprint is {source}, expected is {e}"));

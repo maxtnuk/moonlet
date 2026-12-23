@@ -95,7 +95,7 @@ program
     assert_eq!((group(send, 3).unwrap(), group(send, 10).unwrap()), (vec![3, 10], vec![3, 10]));
     assert!(group(send, 2).is_err());
 
-    let error = |op: &str| group(op, 13).unwrap_err();
+    let error = |op: &str| group(op, 13).unwrap_err().to_string();
     assert!(error("all_reduce q group=chip[{0 1}] op=sum").contains("part of chip"));
     assert!(error("all_reduce p group=chip[{0 5}{5 6}] op=sum").contains("twice"));
     assert!(error("broadcast p group=chip root=0").contains("not supported"));

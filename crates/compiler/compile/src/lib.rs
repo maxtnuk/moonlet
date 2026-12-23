@@ -31,6 +31,7 @@
 //! - Inputs are not changed, there is no global state, and all public types are `Send` and `Sync`.
 //! - Mistakes look like those of `moonlet_logical`, whose [`Problem`] is used here too. A [`Mistake`] says in which file it is.
 
+mod error;
 mod mistake;
 pub mod pass;
 mod passes;
@@ -39,8 +40,9 @@ mod sizes;
 mod table;
 
 pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
+pub use error::{Failure, IrError, PipelineError};
 pub use mistake::{Mistake, Within};
-pub use pass::{Context, Failure, Ir, Pass, Pipeline};
+pub use pass::{Context, Ir, Pass, Pipeline};
 pub use passes::divided::Divided;
 pub use placement::bind::bind;
 pub use placement::plan::{Blocks, Plan};

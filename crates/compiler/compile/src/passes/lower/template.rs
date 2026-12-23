@@ -1,5 +1,6 @@
 //! One function as instructions, with names that are good for one layer.
 
+use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::Context;
 use crate::passes::divided::*;
@@ -92,7 +93,7 @@ impl Maker<'_> {
         };
         let mut group = None;
         for (s, site) in b.steps.iter().zip(&b.sites) {
-            let stop = |e: String| Box::new(Mistake::at(site, e));
+            let stop = |e: LowerError| Box::new(Mistake::at(site, e.to_string()));
             let made = match s {
                 Step::Compute { makes, .. } => makes[0].0,
                 Step::Pad { makes, .. } | Step::Repeat { makes, .. } => *makes,
@@ -134,7 +135,7 @@ impl Maker<'_> {
                 from.insert(*v, Source::Line(line, k));
                 let value = &b.values[*v];
                 let mut shape = Shape { partial: partial.clone(), ..value.shape.clone() };
-                let order = self.ir.links.reduction(plan, partial).map_err(stop)?;
+                let order = self.ir.links.reduction(plan, partial).map_err(|e| stop(e.into()))?;
                 let mut between = 0;
                 for (i, (l, stages)) in order.iter().enumerate() {
                     let level = plan.levels[*l].name.clone();
@@ -169,7 +170,7 @@ impl Maker<'_> {
         // whoever reads the returned value too does not wait until it is whole
         t.from = from.clone();
         // the value that is returned has to be whole
-        let stop = |e: String| Box::new(Mistake::at(&b.end, e));
+        let stop = |e: LowerError| Box::new(Mistake::at(&b.end, e.to_string()));
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
         // the linker gives the name of what is not made here
@@ -204,27 +205,27 @@ impl Maker<'_> {
     }
 
     /// A line that every device does alone, and that names its operand without axes.
-    fn alone(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, String> {
+    fn alone(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, LowerError> {
         let op = bare(&self.cx.instructions, name, x, attrs)?;
         Ok(Line { binary: self.levels.leaf.clone(), id, op, reads: vec![from], makes: vec![makes] })
     }
 
     /// A line for communication. The instruction says which links can execute it; `link` is one of them, if there is a choice.
     #[allow(clippy::too_many_arguments)]
-    fn exchange(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, link: Option<&Name>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, String> {
+    fn exchange(&self, name: &str, x: ValueName, from: Source, attrs: Vec<Attr>, link: Option<&Name>, id: (Series, usize), makes: (ValueName, Type)) -> Result<Line, LowerError> {
         let op = bare(&self.cx.instructions, name, x, attrs)?;
         let binary = match op.kind() {
             Kind::Collective(c) => c.binaries(&op, self.levels).into_iter().find(|b| link.is_none_or(|l| l.as_str() == b.as_str())).cloned(),
             _ => None,
         };
-        let binary = binary.ok_or_else(|| format!("no link of the topology can execute {op}"))?;
+        let binary = binary.ok_or_else(|| LowerError::NoLink { line: op.to_string() })?;
         Ok(Line { binary, id, op, reads: vec![from], makes: vec![makes] })
     }
 }
 
-pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, String> {
-    let def = known.find(name).ok_or_else(|| format!("there is no instruction {name}"))?;
-    Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs).map_err(|e| e.to_string())
+pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
+    let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
+    Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)
 }
 
 /// One axis that gets padding.

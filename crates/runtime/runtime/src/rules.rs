@@ -58,7 +58,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
         return Err(format!("{} inputs for {op}", inputs.len()));
     }
     let level = Name::new("part").expect("a name");
-    let alone = Machine::new(vec![(level.clone(), 1)], vec![])?;
+    let alone = Machine::new(vec![(level.clone(), 1)], vec![]).map_err(|e| e.to_string())?;
     let types: Vec<Type> = inputs.iter().map(|i| i.0.clone()).collect();
     let undivided = results(op, &types, 1)?.map_err(|why| format!("the rules do not allow the undivided inputs: {why}"))?;
     let want = compute(op, inputs, &types, &undivided, &alone, 0, backend)?;
@@ -94,7 +94,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Backend) ->
                 Ok(outs) => {
                     let to = padded.map(|to| format!("padded to {to} and ")).unwrap_or_default();
                     let wrong = |e: String| format!("{axis} {to}split over {devices} devices, {op}: {e}");
-                    let machine = Machine::new(vec![(level.clone(), devices)], vec![])?;
+                    let machine = Machine::new(vec![(level.clone(), devices)], vec![]).map_err(|e| e.to_string())?;
                     let made = (0..devices).map(|d| compute(&op, &inputs, &types, &outs, &machine, d, backend)).collect::<Result<Vec<_>, _>>().map_err(wrong)?;
                     for (k, out) in outs.iter().enumerate() {
                         let pieces: Vec<_> = made.iter().map(|m| &m[k]).collect();
@@ -159,7 +159,7 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], ma
         return Err(format!("the backend made {} results instead of {}", made.len(), outs.len()));
     }
     for (k, (x, ty)) in made.iter().zip(outs).enumerate() {
-        let shape = machine.local_shape(ty)?;
+        let shape = machine.local_shape(ty).map_err(|e| e.to_string())?;
         if x.shape() != shape {
             return Err(format!("a result has the shape {:?} instead of {shape:?}, which is {ty}", x.shape()));
         }

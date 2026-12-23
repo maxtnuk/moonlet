@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use moonlet::System;
 use moonlet::ops::{InParts, Instructions};
-use moonlet_compile::{Context, Failure, Flat, Ir, Pass, Pipeline, Mistake, Placement, Problem};
+use moonlet_compile::{Context, Failure, Flat, Ir, IrError, Pass, Pipeline, PipelineError, Mistake, Placement, Problem};
 use std::path::Path;
 use std::sync::Arc;
 use test_case::test_case;
@@ -439,11 +439,12 @@ impl Pass for Break {
 fn passes_have_to_fit() {
     let mut p = Pipeline::standard();
     let names = |p: &Pipeline| p.passes().into_iter().map(|p| p.name).collect::<Vec<_>>();
-    assert_eq!(p.push(Rename("y")).unwrap_err(), "the pass rename reads the logical IR, but lower before it makes the system IR");
-    assert_eq!(p.insert_before("divide", Break(false)).unwrap_err(), "the pass break makes the system IR, but divide after it reads the logical IR");
-    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err(), "there is no pass nothing. There is divide, lower");
+    assert_eq!(p.push(Rename("y")).unwrap_err().to_string(), "the pass rename reads the logical IR, but lower before it makes the system IR");
+    assert_eq!(p.insert_before("divide", Break(false)).unwrap_err().to_string(), "the pass break makes the system IR, but divide after it reads the logical IR");
+    assert_eq!(p.insert_after("nothing", Break(false)).unwrap_err().to_string(), "there is no pass nothing. There is divide, lower");
+    assert!(matches!(p.insert_after("nothing", Break(false)), Err(PipelineError::NoPass { known, .. }) if known == ["divide", "lower"]));
     p.push(Break(false)).unwrap();
-    assert_eq!(p.push(Break(false)).unwrap_err(), "there is a pass break already");
+    assert_eq!(p.push(Break(false)).unwrap_err().to_string(), "there is a pass break already");
     p.insert_before("divide", Rename("y")).unwrap();
     assert_eq!(names(&p), ["rename", "divide", "lower", "break"]);
 
@@ -468,7 +469,7 @@ fn wrong_passes_are_named() {
     let mut p = Pipeline::standard();
     p.push(Break(true)).unwrap();
     let e = p.run(&cx, model, None).unwrap_err();
-    assert!(matches!(&e, Failure::Wrong { pass, .. } if pass == "break"), "{e}");
+    assert!(matches!(&e, Failure::Wrong { pass, what: IrError::Violation { .. } } if pass == "break"), "{e}");
 }
 
 /// `f` with an input `x`, whose layers are `step`.

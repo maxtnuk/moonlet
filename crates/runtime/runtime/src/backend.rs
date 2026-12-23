@@ -80,7 +80,7 @@ impl<'a> Compute<'a> {
         let made = |v: &ValueName| outputs.clone().find(|o| o.name == *v).ok_or_else(|| format!("no instruction of this program makes {v}"));
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?;
         let more = i.more.iter().map(|o| &o.ty).collect();
-        Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device)? })
+        Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device).map_err(|e| e.to_string())? })
     }
 
     /// The block of the whole value that this device holds, padding included.
@@ -96,7 +96,7 @@ impl<'a> Compute<'a> {
     /// Writes into the padded cells of all results what their types say, normally 0.
     pub fn fill_padding(&self, mut made: Vec<Tensor>) -> Result<Vec<Tensor>, String> {
         for (x, ty) in made.iter_mut().zip([self.out].into_iter().chain(self.more.iter().copied())) {
-            let (shape, cells) = (self.machine.local_shape(ty)?, self.actual(ty)?);
+            let (shape, cells) = (self.machine.local_shape(ty).map_err(|e| e.to_string())?, self.actual(ty)?);
             if x.shape() != shape {
                 return Err(format!("a result has the shape {:?} instead of {shape:?}, which is {ty}", x.shape()));
             }
@@ -113,7 +113,7 @@ impl<'a> Compute<'a> {
     /// this device's part of an axis that is whole on the device.
     pub fn reads(&self, x: &Operand) -> Result<Vec<Range<usize>>, String> {
         let ty = &self.inputs.iter().find(|v| v.name == x.value).ok_or_else(|| format!("{} is not an input", x.value))?.ty;
-        let local = self.machine.local_shape(ty)?;
+        let local = self.machine.local_shape(ty).map_err(|e| e.to_string())?;
         let axes = ty.axes.iter().zip(&x.axes).zip(local).map(|((held, read), n)| match held.split == read.split {
             true => Ok(0..n),
             false if held.split.is_empty() => cells(self.machine, n, &read.split, self.device),

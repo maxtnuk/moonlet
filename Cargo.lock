@@ -84,6 +84,7 @@ dependencies = [
  "moonlet-logical",
  "rayon",
  "test-case",
+ "thiserror",
  "winnow",
 ]
 
@@ -93,6 +94,7 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "test-case",
+ "thiserror",
 ]
 
 [[package]]
@@ -149,6 +151,7 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "test-case",
+ "thiserror",
 ]
 
 [[package]]

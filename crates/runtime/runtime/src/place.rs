@@ -51,7 +51,7 @@ pub fn fill_value(ty: &Type) -> Result<f64, String> {
 
 /// The part of an axis with `size` cells that `device` has if the axis is split over `split`.
 pub(crate) fn cells(machine: &Machine, size: usize, split: &[Digit], device: usize) -> Result<Range<usize>, String> {
-    let (pieces, k) = (machine.pieces(split)?, machine.piece(split, device)?);
+    let (pieces, k) = (machine.pieces(split).map_err(|e| e.to_string())?, machine.piece(split, device).map_err(|e| e.to_string())?);
     if !size.is_multiple_of(pieces) {
         return Err(format!("{size} cells do not divide into {pieces} pieces"));
     }

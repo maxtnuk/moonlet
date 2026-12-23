@@ -10,25 +10,25 @@ use moonlet::*;
 /// Bytes are those of the element type that each value has in the text ([`DType::bytes`]).
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
-pub fn facts(s: &System) -> Result<Vec<Fact>, String> {
-    if let Some(f) = verify_system(s).map_err(|e| e.to_string())?.violations.first() {
-        return Err(format!("the verifier reports a violation: {f}"));
+pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
+    if let Some(f) = verify_system(s)?.violations.first() {
+        return Err(Error::Violation(f.clone().into()));
     }
-    let graph = s.topology.graph().map_err(|e| e.to_string())?;
+    let graph = s.topology.graph()?;
     let device = s.topology.device.as_str();
     let c = Ctx {
         devices: graph.elements.iter().filter(|(e, _)| e.base.as_str() == device).count(),
-        levels: s.levels().map_err(|e| e.to_string())?,
+        levels: s.levels()?,
         net: Net::new(&graph),
         made: s.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect(),
         shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
     };
     if c.levels.levels.iter().map(|l| l.count).product::<usize>() != c.devices {
-        return Err("topologies whose groups differ in size are not supported".to_string());
+        return Err(Error::UnevenTopology);
     }
     let one = |p: &Placed| {
         let at = InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }.to_string();
-        let work = c.work(&p.instr).map_err(|e| format!("{at}: {e}"))?;
+        let work = c.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
         Ok(Fact { at, binary: p.binary.to_string(), work })
     };
     s.program.instrs.iter().map(one).collect()
@@ -51,7 +51,7 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    fn work(&self, i: &Instr) -> Result<Work, String> {
+    fn work(&self, i: &Instr) -> Result<Work, Error> {
         let read = |o: &Operand| self.read(o);
         let cells = |o: &Operand| if o.axes.is_empty() { self.elements(self.made[&o.value]) } else { read(o) };
         let (bytes_read, muls) = match i.op.kind() {
@@ -62,11 +62,11 @@ impl Ctx<'_> {
                 return self.comm(i, &inputs, self.groups(inputs[0], party, i.op.level(), c.root(&i.op)), shape);
             }
             Kind::Send { x, hops } => return self.comm(i, &[self.made[x]], self.sends(self.made[x], hops), None),
-            Kind::Move { .. } => return Err("files with named programs are not supported".to_string()),
+            Kind::Move { .. } => return Err(Error::NamedPrograms),
             Kind::Load { .. } => (0, Some(0)),
             Kind::Compute(c) => {
                 // a line can read values of different element types
-                let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, String>>()?;
+                let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
                 let muls = match c.muls() {
                     Muls::Unknown => None,
                     Muls::None => Some(0),
@@ -90,18 +90,18 @@ impl Ctx<'_> {
         whole.then(|| self.shapes.get(level).copied()).flatten()
     }
 
-    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, String>, shape: Option<moonlet::topology::Shape>) -> Result<Work, String> {
+    fn comm(&self, i: &Instr, inputs: &[&Type], groups: Result<Vec<Group>, Error>, shape: Option<moonlet::topology::Shape>) -> Result<Work, Error> {
         let groups = groups?;
-        let size = groups.first().ok_or("no device executes this instruction")?.size;
+        let size = groups.first().ok_or(Error::NoDevice)?.size;
         if groups.iter().any(|g| g.size != size) {
-            return Err("groups differ in size".to_string());
+            return Err(Error::UnevenGroups);
         }
         // a group that crosses the same link several times counts as one flow
         let mut sharing: BTreeMap<Hop, usize> = BTreeMap::new();
         for g in &groups {
             let mut used = BTreeSet::new();
             for &(a, b) in &g.pairs {
-                used.extend(self.net.path(a, b).map_err(|e| e.to_string())?);
+                used.extend(self.net.path(a, b)?);
             }
             used.into_iter().for_each(|h| *sharing.entry(h).or_default() += 1);
         }
@@ -122,50 +122,50 @@ impl Ctx<'_> {
     }
 
     /// Number of cells one device holds along an axis.
-    fn local(&self, size: Size, split: &[Digit]) -> Result<u64, String> {
+    fn local(&self, size: Size, split: &[Digit]) -> Result<u64, Error> {
         let n = match size {
-            Size::Unknown => return Err("an axis has no size".to_string()),
+            Size::Unknown => return Err(Error::NoSize),
             Size::Exact(n) | Size::Padded { to: n, .. } => n,
         };
-        let parts = split.iter().try_fold(1, |a, d| Ok::<_, String>(a * self.place(d)?.1))?;
+        let parts = split.iter().try_fold(1, |a, d| Ok::<_, Error>(a * self.place(d)?.1))?;
         if n % parts != 0 {
-            return Err(format!("size {n} does not divide into {parts}"));
+            return Err(Error::Pieces { size: n, parts });
         }
         Ok((n / parts) as u64)
     }
 
-    fn elements(&self, t: &Type) -> Result<u64, String> {
+    fn elements(&self, t: &Type) -> Result<u64, Error> {
         t.axes.iter().try_fold(1, |a, x| Ok(a * self.local(x.size, &x.split)?))
     }
 
     /// What one device holds of a value. The verifier has seen that these are whole groups of the cells that share a scale (DT3).
-    fn bytes(&self, t: &Type) -> Result<u64, String> {
+    fn bytes(&self, t: &Type) -> Result<u64, Error> {
         Ok(t.elem.dtype.bytes(self.elements(t)?))
     }
 
     /// For each axis of an operand: (name, number of cells this device reads).
-    fn operand<'o>(&self, o: &'o Operand) -> Result<Vec<(&'o Name, u64)>, String> {
+    fn operand<'o>(&self, o: &'o Operand) -> Result<Vec<(&'o Name, u64)>, Error> {
         let made = self.made[&o.value];
         let each = o.axes.iter().map(|x| {
-            let of = made.axes.iter().find(|m| m.name == x.name).ok_or_else(|| format!("{} has no axis {}", o.value, x.name))?;
+            let of = made.axes.iter().find(|m| m.name == x.name).ok_or_else(|| Error::NoAxis { value: o.value.clone(), axis: x.name.clone() })?;
             Ok((&x.name, self.local(of.size, &x.split)?))
         });
         each.collect()
     }
 
-    fn read(&self, o: &Operand) -> Result<u64, String> {
+    fn read(&self, o: &Operand) -> Result<u64, Error> {
         Ok(self.operand(o)?.iter().map(|(_, n)| n).product())
     }
 
     /// The number of cells of an array with the axes of all operands.
-    fn combinations(&self, all: &[Operand]) -> Result<u64, String> {
+    fn combinations(&self, all: &[Operand]) -> Result<u64, Error> {
         let axes = all.iter().map(|o| self.operand(o)).collect::<Result<Vec<_>, _>>()?;
         Ok(axes.into_iter().flatten().collect::<BTreeMap<_, _>>().values().product())
     }
 
     /// (Stride within the device number, count) of a digit.
-    fn place(&self, d: &Digit) -> Result<(usize, usize), String> {
-        let unknown = || format!("digit {d} is not in the topology");
+    fn place(&self, d: &Digit) -> Result<(usize, usize), Error> {
+        let unknown = || Error::NoDigit { digit: d.clone() };
         let at = self.levels.levels.iter().position(|l| l.name == d.level).ok_or_else(unknown)?;
         let stride: usize = self.levels.levels[at + 1..].iter().map(|l| l.count).product();
         let l = &self.levels.levels[at];
@@ -175,7 +175,7 @@ impl Ctx<'_> {
     }
 
     /// The devices that hold a value. Owners on `level` are ignored.
-    fn owners(&self, t: &Type, level: Option<&Name>) -> Result<Vec<usize>, String> {
+    fn owners(&self, t: &Type, level: Option<&Name>) -> Result<Vec<usize>, Error> {
         let mut all: Vec<usize> = (0..self.devices).collect();
         for c in t.owner.iter().filter(|c| Some(&c.digit.level) != level) {
             let (stride, count) = self.place(&c.digit)?;
@@ -185,7 +185,7 @@ impl Ctx<'_> {
     }
 
     /// The groups that do a line. With `root`, data only leaves the device with that number.
-    fn groups(&self, x: &Type, party: Party, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, String> {
+    fn groups(&self, x: &Type, party: Party, named: Option<&Name>, root: Option<usize>) -> Result<Vec<Group>, Error> {
         let digits = match party {
             Party::Digits(digits) | Party::Pieces(digits) => digits,
             Party::Stage { level, sets, .. } => {
@@ -207,7 +207,7 @@ impl Ctx<'_> {
                 let pairs = match root {
                     None => all_pairs(&g),
                     Some(r) => {
-                        let r = *g.get(r).ok_or_else(|| format!("root {r} is outside the group"))?;
+                        let r = *g.get(r).ok_or(Error::NoRoot { root: r })?;
                         g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect()
                     }
                 };
@@ -216,12 +216,12 @@ impl Ctx<'_> {
             .collect()
     }
 
-    fn sends(&self, x: &Type, hops: &[moonlet::Hop]) -> Result<Vec<Group>, String> {
+    fn sends(&self, x: &Type, hops: &[moonlet::Hop]) -> Result<Vec<Group>, Error> {
         let from = self.owners(x, None)?;
         let each = from.into_iter().map(|d| {
             let to = hops.iter().try_fold(d, |d, h| {
                 let (stride, _) = self.place(&h.digit)?;
-                Ok::<_, String>(d + h.to * stride - h.from * stride)
+                Ok::<_, Error>(d + h.to * stride - h.from * stride)
             })?;
             Ok(Group { size: 2, pairs: vec![(d, to)] })
         });

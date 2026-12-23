@@ -1,5 +1,6 @@
 //! The devices as numbers: which coordinates a device has, which piece it holds, and who is in its group.
 
+use crate::MachineError;
 use moonlet::*;
 use std::fmt;
 
@@ -16,36 +17,36 @@ pub struct Machine {
 
 impl Machine {
     /// `levels` are name and count, outermost first.
-    pub fn new(levels: Vec<(Name, usize)>, splits: Vec<Split>) -> Result<Machine, String> {
+    pub fn new(levels: Vec<(Name, usize)>, splits: Vec<Split>) -> Result<Machine, MachineError> {
         if let Some((name, _)) = levels.iter().find(|(_, n)| *n == 0) {
-            return Err(format!("level {name} is empty"));
+            return Err(MachineError::Empty { level: name.clone() });
         }
         let product = |ns: &[usize]| ns.iter().try_fold(1usize, |a, n| a.checked_mul(*n));
         if product(&levels.iter().map(|l| l.1).collect::<Vec<_>>()).is_none() {
-            return Err("too many devices".to_string());
+            return Err(MachineError::TooManyDevices);
         }
         for (i, (name, _)) in levels.iter().enumerate() {
             if levels[..i].iter().any(|l| l.0 == *name) {
-                return Err(format!("level {name} appears twice"));
+                return Err(MachineError::LevelTwice { level: name.clone() });
             }
         }
         for (i, s) in splits.iter().enumerate() {
             let count = levels.iter().find(|l| l.0 == s.level).map(|l| l.1);
             let twice = splits[..i].iter().any(|t| t.level == s.level) || s.parts.iter().enumerate().any(|(k, n)| s.parts[..k].contains(n));
             if count.is_none() || product(&s.parts) != count || twice {
-                return Err(format!("does not fit the levels: {s}"));
+                return Err(MachineError::Split { split: s.clone() });
             }
         }
         Ok(Machine { levels, splits })
     }
 
     /// The machine of a system. An error if the groups of a level differ in size.
-    pub fn of(system: &System) -> Result<Machine, String> {
+    pub fn of(system: &System) -> Result<Machine, MachineError> {
         let t = &system.topology;
         if let Some(o) = t.overrides.iter().find(|o| t.levels.iter().any(|l| l.name == o.name && l.count != o.count)) {
-            return Err(format!("groups of different sizes are not supported yet: level {o}"));
+            return Err(MachineError::Sizes { line: o.to_string() });
         }
-        let levels = system.levels().map_err(|e| e.to_string())?.levels.into_iter().map(|l| (l.name, l.count)).collect();
+        let levels = system.levels()?.levels.into_iter().map(|l| (l.name, l.count)).collect();
         Machine::new(levels, system.program.splits.clone())
     }
 
@@ -78,8 +79,8 @@ impl Machine {
     }
 
     /// How far apart neighbours along a digit are in device numbers, and the count of the digit.
-    fn place(&self, d: &Digit) -> Result<(usize, usize), String> {
-        let unknown = || format!("{d} is not a level of this machine");
+    fn place(&self, d: &Digit) -> Result<(usize, usize), MachineError> {
+        let unknown = || MachineError::NoDigit { digit: d.clone() };
         let at = self.levels.iter().position(|l| l.0 == d.level).ok_or_else(unknown)?;
         let inner: usize = self.levels[at + 1..].iter().map(|l| l.1).product();
         let Some(n) = d.part else { return Ok((inner, self.levels[at].1)) };
@@ -89,22 +90,22 @@ impl Machine {
     }
 
     /// The number of a device along one digit.
-    pub fn index(&self, device: usize, d: &Digit) -> Result<usize, String> {
+    pub fn index(&self, device: usize, d: &Digit) -> Result<usize, MachineError> {
         let (step, n) = self.place(d)?;
         Ok(device / step % n)
     }
 
     /// The device whose number along `d` is `k`, and which otherwise has the same coordinates.
-    fn moved(&self, device: usize, d: &Digit, k: usize) -> Result<usize, String> {
+    fn moved(&self, device: usize, d: &Digit, k: usize) -> Result<usize, MachineError> {
         let (step, n) = self.place(d)?;
         if k >= n {
-            return Err(format!("{d}:{k} does not exist; there are {n}"));
+            return Err(MachineError::NoIndex { digit: d.clone(), index: k, count: n });
         }
         Ok(device - device / step % n * step + k * step)
     }
 
     /// Whether a device is at the coordinates `owner`. Without coordinates, every device is.
-    pub fn holds(&self, owner: &[Coord], device: usize) -> Result<bool, String> {
+    pub fn holds(&self, owner: &[Coord], device: usize) -> Result<bool, MachineError> {
         for c in owner {
             if self.index(device, &c.digit)? != c.index {
                 return Ok(false);
@@ -115,25 +116,25 @@ impl Machine {
 
     /// The number of the piece that a device holds of an axis split over `split` (SPEC 2). 0 if it is not split.
     /// Also for the splits written in an operand, `x[hidden/chip]`.
-    pub fn piece(&self, split: &[Digit], device: usize) -> Result<usize, String> {
+    pub fn piece(&self, split: &[Digit], device: usize) -> Result<usize, MachineError> {
         split.iter().try_fold(0, |k, d| Ok(k * self.place(d)?.1 + self.index(device, d)?))
     }
 
     /// Into how many pieces an axis split over `split` is cut. 1 if it is not split.
-    pub fn pieces(&self, split: &[Digit]) -> Result<usize, String> {
-        split.iter().try_fold(1usize, |n, d| n.checked_mul(self.place(d)?.1).ok_or_else(|| "too many pieces".to_string()))
+    pub fn pieces(&self, split: &[Digit]) -> Result<usize, MachineError> {
+        split.iter().try_fold(1usize, |n, d| n.checked_mul(self.place(d)?.1).ok_or(MachineError::TooManyPieces))
     }
 
     /// The size of the local piece along every axis, padding included. It is the same on every device that holds the value.
-    pub fn local_shape(&self, ty: &Type) -> Result<Vec<usize>, String> {
+    pub fn local_shape(&self, ty: &Type) -> Result<Vec<usize>, MachineError> {
         let each = ty.axes.iter().map(|a| {
             let size = match a.size {
-                Size::Unknown => return Err(format!("axis {} has no size", a.name)),
+                Size::Unknown => return Err(MachineError::NoSize { axis: a.name.clone() }),
                 Size::Exact(n) | Size::Padded { to: n, .. } => n,
             };
-            let pieces = self.pieces(&a.split).map_err(|e| format!("{a}: {e}"))?;
+            let pieces = self.pieces(&a.split).map_err(|e| MachineError::Axis { axis: a.to_string(), reason: e.into() })?;
             if size % pieces != 0 {
-                return Err(format!("{a} does not divide into {pieces} pieces"));
+                return Err(MachineError::Pieces { axis: a.to_string(), pieces });
             }
             Ok(size / pieces)
         });
@@ -141,7 +142,7 @@ impl Machine {
     }
 
     /// The devices that differ from `device` only along `digits`, itself included, in the order of their numbers.
-    pub fn group(&self, digits: &[Digit], device: usize) -> Result<Vec<usize>, String> {
+    pub fn group(&self, digits: &[Digit], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut all = vec![device];
         for d in digits {
             let mut next = vec![];
@@ -158,7 +159,7 @@ impl Machine {
     }
 
     /// The two ends (sender, receiver) of the message of a `send` that concerns `device`, or `None` if it is at neither `from` nor `to`.
-    pub fn ends(&self, hops: &[Hop], device: usize) -> Result<Option<(usize, usize)>, String> {
+    pub fn ends(&self, hops: &[Hop], device: usize) -> Result<Option<(usize, usize)>, MachineError> {
         let (mut sends, mut receives, mut sender, mut receiver) = (true, true, device, device);
         for h in hops {
             let k = self.index(device, &h.digit)?;
@@ -171,11 +172,11 @@ impl Machine {
     }
 
     /// The devices of the group of `device` in one stage `level[{…}{…}]`. A device that is not listed keeps its value: it is alone.
-    pub(crate) fn stage(&self, level: &Name, sets: &[Vec<usize>], device: usize) -> Result<Vec<usize>, String> {
+    pub(crate) fn stage(&self, level: &Name, sets: &[Vec<usize>], device: usize) -> Result<Vec<usize>, MachineError> {
         let mut listed: Vec<_> = sets.iter().flatten().collect();
         listed.sort_unstable();
         if listed.windows(2).any(|w| w[0] == w[1]) {
-            return Err(format!("a stage lists the same {level} twice, so its group is not clear"));
+            return Err(MachineError::StageTwice { level: level.clone() });
         }
         let d = Digit { level: level.clone(), part: None };
         let k = self.index(device, &d)?;

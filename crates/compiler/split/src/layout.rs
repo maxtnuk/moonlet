@@ -1,6 +1,6 @@
 //! The devices of all programs of a system together.
 
-use crate::Machine;
+use crate::{Error, Machine};
 use moonlet::*;
 
 /// The devices of one named program. **Provisional**, as named programs are (`SPEC.md` 1.4).
@@ -29,19 +29,19 @@ pub(crate) struct Layout {
 
 impl Layout {
     /// The run numbers the devices that some program uses: first the first kind, then the others, each in the order of the topology.
-    pub(crate) fn of(system: &SystemFile) -> Result<Layout, String> {
+    pub(crate) fn of(system: &SystemFile) -> Result<Layout, Error> {
         if let [Section { head: None, program, returns: Some(returns) }] = &system.sections[..] {
             let machine = Machine::of(&System { topology: system.topology.clone(), ops: vec![], program: program.clone(), returns: returns.clone() })?;
             let all = 0..machine.devices();
             return Ok(Layout { crews: vec![], coords: all.clone().map(|d| machine.coords(d)).collect(), home: all.map(|d| (0, d)).collect(), machines: vec![machine] });
         }
-        let graph = system.topology.graph().map_err(|e| e.to_string())?;
+        let graph = system.topology.graph()?;
         let (mut crews, mut used) = (vec![], vec![]);
         for (k, s) in system.sections.iter().enumerate() {
-            let head = s.head.as_ref().ok_or("a program without a name")?;
-            let d = head.on.devices(&system.topology).map_err(|e| e.to_string())?;
+            let head = s.head.as_ref().expect("a program without a name is alone in its file, and returns a value");
+            let d = head.on.devices(&system.topology)?;
             for (local, (e, coords)) in d.elements.iter().zip(d.coords).enumerate() {
-                let at = graph.elements.iter().position(|(x, _)| x == e).ok_or_else(|| format!("no element {e}"))?;
+                let at = graph.elements.iter().position(|(x, _)| x == e).expect("devices are elements of the graph");
                 used.push((at, (k, local), coords));
             }
             let machine = Machine::new(d.levels.levels.into_iter().map(|l| (l.name, l.count)).collect(), vec![])?;

@@ -7,12 +7,14 @@
 mod linker;
 mod template;
 
+use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::{Context, Pass};
 use crate::passes::divided::*;
 use crate::passes::jobs::in_order;
 use crate::table::*;
 use linker::Linker;
+use moonlet::error::DefinitionError;
 use moonlet::ops::Instructions;
 use moonlet::{OpDef, Program, System};
 use moonlet_logical::{Pos, Problem};
@@ -31,8 +33,8 @@ impl Pass for Lower {
     }
 
     fn run(&self, cx: &Context, ir: Divided) -> Result<(System, Vec<Problem>), Vec<Mistake>> {
-        let wrong = |e: String| vec![Problem::error(Pos::NONE, e).into()];
-        let levels = cx.topology.levels().map_err(|e| wrong(e.to_string()))?;
+        let wrong = |e: LowerError| vec![Problem::error(Pos::NONE, e.to_string()).into()];
+        let levels = cx.topology.levels().map_err(|e| wrong(e.into()))?;
         let maker = Maker { cx, ir: &ir, levels: &levels };
         let ids: Vec<FunctionId> = ir.bodies.ids().collect();
         let mut templates = Table::new();
@@ -52,7 +54,7 @@ impl Pass for Lower {
         let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
         let returns = l.outer(l.templates[TOP].returned).0;
         let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
-        system.ops = definitions(&system, &cx.instructions).map_err(wrong)?;
+        system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;
         Ok((system, vec![]))
     }
 }
@@ -61,7 +63,7 @@ impl Pass for Lower {
 const TOP: FunctionId = FunctionId::FIRST;
 
 /// Those that a file has to bring, because not every program knows them.
-fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, String> {
+fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, DefinitionError> {
     let standard = Instructions::standard();
     let mut all: Vec<Arc<OpDef>> = vec![];
     for p in &s.program.instrs {
@@ -70,7 +72,7 @@ fn definitions(s: &System, known: &Instructions) -> Result<Vec<Arc<OpDef>>, Stri
             continue;
         }
         if let Some(d) = def.definition() {
-            known.declare(&mut all, d.clone()).map_err(|e| e.to_string())?;
+            known.declare(&mut all, d.clone())?;
         }
     }
     all.sort_by_key(|d| d.name());

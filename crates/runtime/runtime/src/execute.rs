@@ -43,9 +43,9 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Backend
     let refused = |s: &Step| {
         let i = &s.placed.instr;
         let why = match i.op.kind() {
-            Kind::Load { .. } => whole_shape(&i.out.ty).and_then(|_| program.machine.local_shape(&i.out.ty)).map(|_| ()),
-            Kind::Send { .. } | Kind::Move { .. } => program.members(s, device).map(|_| ()),
-            Kind::Collective(_) => backend.exchange(&i.op).and_then(|_| program.members(s, device)).map(|_| ()),
+            Kind::Load { .. } => whole_shape(&i.out.ty).and_then(|_| program.machine.local_shape(&i.out.ty).map_err(|e| e.to_string())).map(|_| ()),
+            Kind::Send { .. } | Kind::Move { .. } => program.members(s, device).map_err(|e| e.to_string()).map(|_| ()),
+            Kind::Collective(_) => backend.exchange(&i.op).and_then(|_| program.members(s, device).map_err(|e| e.to_string())).map(|_| ()),
             Kind::Compute(_) => Compute::new(program, s, device).and_then(|c| backend.supports(&c)),
         };
         i.outs().try_for_each(|v| storable(v, backend)).and(why).err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
@@ -77,8 +77,8 @@ pub fn input_name(program: &DeviceProgram, source: &ValueName) -> String {
 /// What `device` gives away in a `move` that it sends: the number of every receiver, and the block of the whole value for it.
 /// The sender is the only device of its program, so it has the whole value.
 pub fn moved(program: &DeviceProgram, s: &Step, device: usize) -> Result<Vec<(usize, Block)>, String> {
-    let group = program.members(s, device)?.ok_or("not communication")?;
-    let to = program.crew(s.section.as_ref().ok_or("a move needs named programs")?)?;
+    let group = program.members(s, device).map_err(|e| e.to_string())?.ok_or("not communication")?;
+    let to = program.crew(s.section.as_ref().ok_or("a move needs named programs")?).map_err(|e| e.to_string())?;
     let receivers = to.devices.iter().enumerate().filter(|(_, d)| group[1..].contains(d));
     receivers.map(|(k, d)| Ok((*d, block(&to.machine, &s.placed.instr.out.ty, k)?))).collect()
 }
@@ -109,7 +109,7 @@ impl<'a> Ready<'a> {
             let made = self.step(s, &values, transport).map_err(|e| format!("{}: {e}", s.id()))?;
             watch.after(k, &made)?;
             for (out, x) in s.placed.instr.outs().zip(made) {
-                let want = self.program.machine.local_shape(&out.ty)?;
+                let want = self.program.machine.local_shape(&out.ty).map_err(|e| e.to_string())?;
                 if x.shape() != want {
                     return Err(format!("{}: the result has the shape {:?} instead of {want:?}", s.id(), x.shape()));
                 }
@@ -134,12 +134,12 @@ impl<'a> Ready<'a> {
             // the only place where computed numbers are rounded
             s.placed.instr.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect()
         };
-        let group = self.program.members(s, self.device)?.unwrap_or_default();
+        let group = self.program.members(s, self.device).map_err(|e| e.to_string())?.unwrap_or_default();
         let id = s.id();
         let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
         match op.kind() {
             Kind::Load { source, .. } => {
-                let block = block(machine, &out.ty, self.program.local(self.device)?)?;
+                let block = block(machine, &out.ty, self.program.local(self.device).map_err(|e| e.to_string())?)?;
                 npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)
             }
             Kind::Compute(_) => {
@@ -152,11 +152,11 @@ impl<'a> Ready<'a> {
                 let inputs = op.inputs().into_iter().map(value).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs, transport)?);
             }
-            Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty)?),
+            Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty).map_err(|e| e.to_string())?),
             Kind::Send { x, .. } => return transport.send(&call, value(x)?).map(|_| vec![]),
             Kind::Move { .. } if s.receives => {
                 let call = Call { group: &[group[0], self.device], ..call };
-                transport.recv(&call, &machine.local_shape(&out.ty)?)
+                transport.recv(&call, &machine.local_shape(&out.ty).map_err(|e| e.to_string())?)
             }
             Kind::Move { x, .. } => {
                 let x = value(x)?;

@@ -31,7 +31,7 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
                     Cpu.run(&c, &c.inputs.iter().map(|v| &values[&v.name.to_string()]).collect::<Vec<_>>())?
                 }
             };
-            assert_eq!(made.shape(), p.machine.local_shape(&out.ty)?);
+            assert_eq!(made.shape(), p.machine.local_shape(&out.ty).map_err(|e| e.to_string())?);
             values.insert(out.name.to_string(), made);
         }
         Ok(values.remove(&p.returns.as_ref().unwrap().to_string()).unwrap())

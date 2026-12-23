@@ -1,0 +1,39 @@
+//! Why there are no facts.
+
+use moonlet::error::TopologyError;
+use moonlet::verify::SystemFinding;
+use moonlet::{Digit, Name, ValueName};
+use thiserror::Error;
+
+/// Why there are no facts about a system.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum Error {
+    #[error(transparent)]
+    Topology(#[from] TopologyError),
+    #[error("the verifier reports a violation: {0}")]
+    Violation(Box<SystemFinding>),
+    /// Not supported.
+    #[error("topologies whose groups differ in size are not supported")]
+    UnevenTopology,
+    /// It is about one instruction. The text has the reason, so that is not given as the source.
+    #[error("{at}: {reason}")]
+    Instruction { at: String, reason: Box<Error> },
+    /// Not supported.
+    #[error("files with named programs are not supported")]
+    NamedPrograms,
+    #[error("no device executes this instruction")]
+    NoDevice,
+    #[error("groups differ in size")]
+    UnevenGroups,
+    #[error("an axis has no size")]
+    NoSize,
+    #[error("size {size} does not divide into {parts}")]
+    Pieces { size: usize, parts: usize },
+    #[error("{value} has no axis {axis}")]
+    NoAxis { value: ValueName, axis: Name },
+    #[error("digit {digit} is not in the topology")]
+    NoDigit { digit: Digit },
+    #[error("root {root} is outside the group")]
+    NoRoot { root: usize },
+}

@@ -387,12 +387,12 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         let Some((s, out)) = made.find(|(_, o)| o.name == *name).filter(|_| file.exists()) else { continue };
         let ty = &out.ty;
         // between the stages of a reduction, the devices of a group already have the same sum, and adding them would count it twice
-        if !partial(ty).is_empty() && p.members(s, device)?.is_some() {
+        if !partial(ty).is_empty() && p.members(s, device).map_err(|e| e.to_string())?.is_some() {
             return Ok(None);
         }
-        let local = p.local(device)?;
-        let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>()?;
-        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty)?, &format(ty)?)?));
+        let local = p.local(device).map_err(|e| e.to_string())?;
+        let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty).map_err(|e| e.to_string())?, &format(ty)?)?));
         found.get_or_insert((p, ty, s.id()));
     }
     let Some((p, ty, by)) = found else { return Ok(None) };

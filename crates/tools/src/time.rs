@@ -275,7 +275,7 @@ struct Row<'a> {
 fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, String> {
     let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
     let line = |(k, s): (usize, &moonlet_split::Step)| {
-        let group = p.members(s, device)?.unwrap_or_default();
+        let group = p.members(s, device).map_err(|e| e.to_string())?.unwrap_or_default();
         let made = t.watched.iter().all(|w| w.2[k].made);
         let does = match (group.is_empty(), files.contains(&k)) {
             (true, true) => Does::ReadsFile,
@@ -331,10 +331,10 @@ fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), String> {
     let mut most = (0, String::new());
     for (k, s) in p.steps.iter().enumerate() {
         for out in s.placed.instr.outs() {
-            if s.section != p.section || !p.machine.holds(&out.ty.owner, p.local(device)?)? {
+            if s.section != p.section || !p.machine.holds(&out.ty.owner, p.local(device).map_err(|e| e.to_string())?).map_err(|e| e.to_string())? {
                 continue;
             }
-            now.insert(&out.name, p.machine.local_shape(&out.ty)?.iter().product::<usize>() * 8);
+            now.insert(&out.name, p.machine.local_shape(&out.ty).map_err(|e| e.to_string())?.iter().product::<usize>() * 8);
         }
         let bytes = now.values().sum();
         if bytes > most.0 {
