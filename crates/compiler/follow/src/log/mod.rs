@@ -103,6 +103,15 @@ impl Arg {
         }
     }
 
+    /// A number, or `True` and `False`, which a tensor reads as 1 and 0.
+    pub(crate) fn number(&self) -> Option<f64> {
+        match self {
+            Arg::Number(n) => Some(*n),
+            Arg::Bool(b) => Some(f64::from(*b)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn whole(&self) -> Option<i64> {
         if let Arg::Number(n) = self { Some(*n as i64).filter(|k| *k as f64 == *n) } else { None }
     }

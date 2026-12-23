@@ -36,7 +36,7 @@ impl Computer<'_> {
 
     /// What this operation makes, if no input is in it.
     pub(crate) fn made(&self, out: &Tensor) -> Option<Cells> {
-        let number = |a: &str| if let Arg::Number(n) = self.call.arg(a) { Some(*n) } else { None };
+        let number = |a: &str| self.call.arg(a).number();
         let whole = |a: &str| self.call.arg(a).whole();
         let elem = elem(&out.dtype);
         let digit = rounding(elem)?;
@@ -44,8 +44,7 @@ impl Computer<'_> {
         let shape = &out.shape[..];
         let operand = |a: &str| match self.call.arg(a) {
             Arg::Tensor { tensor, .. } => self.cells(tensor),
-            Arg::Number(n) => Some(Cells::text(*n, digit)),
-            _ => None,
+            a => Some(Cells::text(a.number()?, digit)),
         };
         let made = match op {
             "arange" => {
@@ -103,7 +102,7 @@ impl Computer<'_> {
                         })
                     }
                     "to_copy" | "_to_copy" => match (elem, self.call.arg("self").tensor()?.dtype.as_str()) {
-                        ("bool", _) => Cells::new(shape, |i| (f64::from(x.at(&i).0 != 0.0), 0.0)),
+                        ("bool", _) => Some(x.truths(true)),
                         // to whole numbers it cuts
                         (e, from) if is_whole(e) && !matches!(from, "int64" | "int32" | "bool") => None,
                         _ => x.mapped("convert", digit, 0.0),
@@ -135,7 +134,7 @@ impl Computer<'_> {
                     // of whole numbers `&` takes the bits
                     "bitwise_and" | "bitwise_or" if elem != "bool" => None,
                     "bitwise_and" | "bitwise_or" | "logical_and" | "logical_or" => x.joined(op.ends_with("and"), shape, &operand("other")?),
-                    "logical_not" => Cells::new(shape, |i| (f64::from(x.at(&i).0 == 0.0), 0.0)),
+                    "logical_not" => Some(x.truths(false)),
                     "bitwise_not" if elem == "bool" => Cells::new(shape, |i| (1.0 - x.at(&i).0, 0.0)),
                     "masked_fill" => {
                         let (mask, value) = (operand("mask")?, self.number("value")?);
@@ -348,6 +347,16 @@ program
         said(&[&ONES[..], run, &["_to_copy(self=%7, dtype=?dtype) -> %9:float32[2,3]"]].concat())
     }
 
+    /// `a · (1 / q) - a / q` is 0 for all cells in f64, and not in f32 if q is 13. If it is 5, that is the other way round.
+    #[test_case(13, "logical_not(self=%4) -> %5:bool[2,3]" => "unclear"; "not of 13")]
+    #[test_case(5, "logical_not(self=%4) -> %5:bool[2,3]" => "unclear"; "not of 5")]
+    #[test_case(13, "_to_copy(self=%4, dtype=?dtype) -> %5:bool[2,3]" => "unclear"; "a mask of 13")]
+    fn what_rounding_decides(q: usize, truth: &str) -> &'static str {
+        let own = [FLOATS.to_string(), "view(self=%1, size=[2, 3]) -> %8:float32[2,3]".into(), format!("mul(self=%8, other={}) -> %2:float32[2,3]", 1.0 / q as f64), format!("div(self=%8, other={q}, rounding_mode=none) -> %3:float32[2,3]"), "sub(self=%2, other=%3, alpha=1) -> %4:float32[2,3]".into()];
+        let not = if truth.starts_with("log") { "mul(self=%8, other=%5) -> %9:float32[2,3]" } else { "masked_fill(self=%8, mask=%5, value=0.0) -> %9:float32[2,3]" };
+        said(&own.iter().map(|l| l.as_str()).chain([truth, not]).collect::<Vec<_>>())
+    }
+
     #[test_case(&[0.0, f64::NEG_INFINITY] => Some(vec![0.0, 1.0]); "a mask")]
     #[test_case(&[0.0, -1e9] => None; "a large number is no mask")]
     #[test_case(&[1.0, f64::NEG_INFINITY] => None; "a mask that also adds")]
@@ -395,6 +404,8 @@ program
     const TABLE: [&str; 3] = ["mul(self=%4, other=2) -> %6:int64[«N»,1]&6", "add(self=%6, other=%5, alpha=1) -> %7:int64[«N»,5]&7", "_to_copy(self=%7, dtype=?dtype) -> %8:float32[«N»,5]&8"];
     const MUL: &str = "mul(self=%1, other=%8) -> %9:float32[«N»,5]&9";
     const GT: &str = "gt(self=%5, other=%4) -> %6:bool[«N»,5]&6";
+    const SEES: &str = "le(self=%5, other=%4) -> %6:bool[«N»,5]&6";
+    const HIDE: &str = "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9";
     const NOT: &str = "bitwise_not(self=%6) -> %7:bool[«N»,5]&7";
     const LOW: [&str; 2] = ["zeros(size=[«N», 5], dtype=?dtype) -> %7:float32[«N»,5]&7", "masked_fill(self=%7, mask=%6, value=-inf) -> %8:float32[«N»,5]&8"];
 
@@ -418,6 +429,14 @@ program
     #[test_case(&[&OWN[..], &[GT, "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is hidden")]
     #[test_case(&[&OWN[..], &[GT], &LOW, &["add(self=%1, other=%8, alpha=1) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "minus infinity")]
     #[test_case(&[&OWN[..], &[GT, NOT, "lift_fresh(self=%8:float32[]&8, value=-inf) -> %8", "where(condition=%7, self=%1, other=%8) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "what is seen")]
+    #[test_case(&[&OWN[..], &[SEES, "eq(self=%6, other=false) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "seen is False")]
+    #[test_case(&[&OWN[..], &[SEES, "ne(self=%6, other=true) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "seen is not True")]
+    #[test_case(&[&OWN[..], &[SEES, "eq(self=%6, other=true) -> %7:bool[«N»,5]&7", HIDE]] => ["different"; 2]; "seen is True")]
+    #[test_case(&[&OWN[..], &[GT, "bitwise_and(self=%6, other=true) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "later and True")]
+    #[test_case(&[&OWN[..], &[GT, "bitwise_or(self=%6, other=false) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "later or False")]
+    #[test_case(&[&OWN[..], &[SEES, "ones(size=[«N», 5], dtype=?dtype) -> %8:bool[«N»,5]&8", "masked_fill(self=%8, mask=%6, value=false) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "False where it is seen")]
+    #[test_case(&[&["full(size=[5, 5], fill_value=true, dtype=none) -> %2:bool[5,5]&2", "triu(self=%2, diagonal=1) -> %3:bool[5,5]&3", "slice(self=%3, dim=0, start=«A», end=«B», step=1) -> %7:bool[«N»,5]&3", HIDE]] => ["matches"; 2]; "rows of True")]
+    #[test_case(&[&OWN[..], &[SEES, "scalar_tensor(s=true, dtype=?dtype) -> %8:bool[]&8", "scalar_tensor(s=false, dtype=?dtype) -> %10:bool[]&10", "where(condition=%6, self=%10, other=%8) -> %7:bool[«N»,5]&7", HIDE]] => ["matches"; 2]; "one of True and False")]
     #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=5) -> %7:bool[5]&7", "bitwise_or(self=%6, other=%7) -> %8:bool[«N»,5]&8", "masked_fill(self=%1, mask=%8, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "later or padding")]
     #[test_case(&[&OWN[..], &["le(self=%5, other=%4) -> %6:bool[«N»,5]&6", "lt(self=%5, other=4) -> %8:bool[5]&8", "bitwise_and(self=%6, other=%8) -> %10:bool[«N»,5]&10", "bitwise_not(self=%10) -> %7:bool[«N»,5]&7", "masked_fill(self=%1, mask=%7, value=-inf) -> %9:float32[«N»,5]&9"]] => ["different"; 2]; "the last token is not seen")]
     #[test_case(&[&OWN[..], &[GT, "ge(self=%5, other=5) -> %7:bool[5]&7", "bitwise_or_(self=!%6, other=%7) -> %6", "masked_fill(self=%1, mask=%6, value=-inf) -> %9:float32[«N»,5]&9"]] => ["matches"; 2]; "later or padding in place")]

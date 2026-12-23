@@ -32,7 +32,17 @@ pub(crate) fn most(cells: &[Cell]) -> f64 {
     cells.iter().map(|c| c.0.abs()).filter(|n| n.is_finite()).fold(0.0, f64::max)
 }
 
+/// Whether a number is another one than 0. What was rounded can be 0 in a run and not here, or the other way round.
+fn truth((v, e): Cell) -> Option<bool> {
+    if v != 0.0 && v.abs() > e { Some(true) } else { ((v, e) == (0.0, 0.0)).then_some(false) }
+}
+
 impl Cells {
+    /// Which cells are true, or if `of` is false, which ones are false. A cell is no number if that is not known.
+    pub(crate) fn truths(&self, of: bool) -> Cells {
+        Cells::of(self.shape.clone(), self.cells.iter().map(|c| (truth(*c).map_or(f64::NAN, |t| f64::from(t == of)), 0.0)).collect())
+    }
+
     /// Cell by cell, where a dimension of one cell goes with all of the other operand.
     pub(crate) fn both(&self, op: &str, digit: f64, shape: &[usize], y: &Cells) -> Option<Cells> {
         cell(op, digit, (1.0, 0.0), (1.0, 0.0))?;
@@ -42,9 +52,8 @@ impl Cells {
         (!lost).then_some(made)
     }
 
-    /// `x & y` and `x | y`, where every number but 0 is true. A cell is no number if it is not known: what was rounded can be 0 or not.
+    /// `x & y` and `x | y`, where every number but 0 is true. A cell is no number if it is not known.
     pub(crate) fn joined(&self, and: bool, shape: &[usize], y: &Cells) -> Option<Cells> {
-        let truth = |c: Cell| if c.0 != 0.0 && c.0.abs() > c.1 { Some(true) } else { (c == (0.0, 0.0)).then_some(false) };
         Cells::new(shape, |i| {
             let made = match (truth(self.at(&i)), truth(y.at(&i))) {
                 // one of them says it all
@@ -234,6 +243,19 @@ mod tests {
         let (x, y) = (Cells::of(vec![7], vec![(0., 0.), (0., 0.), (0., 0.), (3., 1.), (3., 1.), (f64::NAN, 0.), (0., 0.1)]), Cells::of(vec![7], vec![(0., 0.), (2., 0.), open, (-1., 0.), open, (1., 0.), (1., 0.)]));
         let made: Vec<Option<f64>> = x.joined(and, &[7], &y).unwrap().cells.iter().map(|c| (!c.0.is_nan()).then_some(c.0)).collect();
         made.try_into().unwrap()
+    }
+
+    #[test_case((0., 0.) => Some(false); "nothing")]
+    #[test_case((0., 0.1) => None; "0 here and maybe not in a run")]
+    #[test_case((0.1, 0.1) => None; "maybe 0 in a run")]
+    #[test_case((-0.2, 0.1) => Some(true); "surely not 0")]
+    #[test_case((f64::NEG_INFINITY, 0.) => Some(true); "infinity")]
+    #[test_case((f64::NAN, 0.) => None; "no number")]
+    fn a_truth(c: Cell) -> Option<bool> {
+        let of = |not| Cells::of(vec![1], vec![c]).truths(not).cells[0].0;
+        assert!(of(true).is_nan() && of(false).is_nan() || of(true) + of(false) == 1.0);
+        assert_eq!(truth(c), (!of(true).is_nan()).then_some(of(true) == 1.0));
+        truth(c)
     }
 
     #[test]
