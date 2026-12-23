@@ -23,7 +23,8 @@ pub(super) fn too_long(plan: &Plan, now: &Shape, to: &Shape) -> Option<(Extent, 
     now.paddings(to).iter().find_map(|(a, _)| {
         let x = to.axis(*a)?;
         let pieces: usize = plan.pieces(&x.digits);
-        let least = plan.axes[*a].size?.next_multiple_of(pieces);
+        // with an upper bound, the padding is not a size but what that is a multiple of
+        let least = if plan.axes[*a].bounded { pieces } else { plan.axes[*a].size?.next_multiple_of(pieces) };
         (x.padded? != least).then(|| (x.clone(), least))
     })
 }
@@ -80,6 +81,14 @@ mod tests {
         assert_eq!(too_long(&p, &now, &to).map(|(_, least)| least), want);
         // what is padded already is not padded again
         assert_eq!(too_long(&p, &to, &to), None);
+    }
+
+    /// `padded` is the number of pieces, whatever the size will be.
+    #[test]
+    fn an_upper_bound_is_padded_for_every_size() {
+        let p = plan(&context(1, 4, "  chip: x.h"), "dim h: ..10\nf(x : {h}, w : {h}):\n  return x + w\n");
+        let (now, to) = (shape(vec![extent(&p, "h", &[], None)]), shape(vec![extent(&p, "h", &[0], Some(4))]));
+        assert_eq!(too_long(&p, &now, &to), None);
     }
 
     #[test]
