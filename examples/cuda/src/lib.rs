@@ -1,0 +1,489 @@
+//! A device that computes on an NVIDIA GPU. No crate of Moonlet is changed for it.
+//!
+//! Every value is in the memory of the GPU, in the format that its type says. The kernels are compiled files: `kernels/build.py` makes
+//! them once from Python (Gluon), and this program only starts them. `kernels/README.md` says how it knows what they expect.
+//!
+//! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order.
+
+pub mod driver;
+pub mod kernels;
+pub mod loops;
+
+use driver::{Arg, Block, DriverError, Gpu};
+use kernels::{Kernel, KernelError, Of, Type, Value};
+use loops::{At, Loops, Shape};
+use moonlet::{DType, Elem};
+use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, Store, Tensor, View};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+/// Why the device cannot do something.
+#[derive(Debug, Error)]
+pub enum CudaError {
+    #[error(transparent)]
+    Driver(#[from] DriverError),
+    #[error(transparent)]
+    Kernel(#[from] KernelError),
+    #[error("{}: {error}", .file.display())]
+    File { file: PathBuf, error: std::io::Error },
+    #[error("no kernel for '{instruction}' of {types}; there are: {known}")]
+    NoKernel { instruction: String, types: String, known: String },
+    #[error("the kernel '{kernel}' is compiled for sm_{arch}, but this GPU has the compute capability {major}.x: run build.py with another --arch")]
+    Arch { kernel: String, arch: u32, major: u32 },
+    #[error("a value needs {size} bytes, but {used} of the {limit} bytes that this device may use are taken: split the value over more devices, or allow more")]
+    Limit { size: usize, used: usize, limit: usize },
+    #[error("a value needs {size} bytes and the GPU has no more; this device uses {used}: split the value over more devices, or stop other programs that use the GPU")]
+    Full { size: usize, used: usize },
+    #[error("'{what}' is {value}, and the kernel '{kernel}' cannot take a number like that")]
+    Large { kernel: String, what: String, value: usize },
+    #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
+    NothingFits(String),
+}
+
+/// The kind of device.
+pub struct Cuda {
+    gpu: Gpu,
+    folder: PathBuf,
+    kernels: Vec<Kernel>,
+    /// Those that were needed so far, by their place in `kernels`.
+    loaded: RefCell<BTreeMap<usize, driver::Kernel>>,
+    limit: usize,
+}
+
+impl Cuda {
+    /// The first GPU, with the kernels of a folder. It never uses more than `limit` bytes for values.
+    pub fn new(folder: &Path, limit: usize) -> Result<Cuda, CudaError> {
+        let kernels = Kernel::read(folder)?;
+        Ok(Cuda { gpu: Gpu::new()?, folder: folder.to_path_buf(), kernels, loaded: RefCell::default(), limit })
+    }
+
+    /// How many bytes of the GPU hold values, or are kept for the next ones.
+    pub fn allocated(&self) -> usize {
+        self.gpu.allocated()
+    }
+
+    /// The places of the kernels for an instruction.
+    fn fitting(&self, c: &Compute) -> Vec<usize> {
+        let inputs: Vec<&str> = c.inputs.iter().map(|v| v.ty.elem.dtype.name()).collect();
+        let fits = |k: &Kernel| c.more.is_empty() && k.computes(c.op.mnemonic(), &inputs, c.out.elem.dtype.name());
+        (0..self.kernels.len()).filter(|k| fits(&self.kernels[*k])).collect()
+    }
+
+    fn load(&self, k: usize) -> Result<(), CudaError> {
+        let mut loaded = self.loaded.borrow_mut();
+        if loaded.contains_key(&k) {
+            return Ok(());
+        }
+        let kernel = &self.kernels[k];
+        let major = self.gpu.major()?;
+        if kernel.arch / 10 != major {
+            return Err(CudaError::Arch { kernel: kernel.name.clone(), arch: kernel.arch, major });
+        }
+        let file = self.folder.join(&kernel.file);
+        let image = std::fs::read(&file).map_err(|error| CudaError::File { file, error })?;
+        let sizes: Vec<usize> = kernel.args.iter().map(|a| a.ty.bytes()).collect();
+        loaded.insert(k, self.gpu.load(&image, &kernel.entry, kernel.shared, &sizes)?);
+        Ok(())
+    }
+}
+
+impl Drop for Cuda {
+    fn drop(&mut self) {
+        std::mem::take(&mut *self.loaded.borrow_mut()).into_values().for_each(|k| self.gpu.unload(k));
+    }
+}
+
+/// The value of an attribute that is a number, whole or not.
+fn number(c: &Compute, key: &str) -> Result<f64, Reason> {
+    Ok(c.op.decimal(key).or_else(|_| c.op.number(key).map(|n| n as f64))?)
+}
+
+/// The cells that an instruction reads and writes, as if every value was in a place of its own. For questions before the run.
+fn views(c: &Compute) -> Result<(Vec<View>, View), Reason> {
+    let whole = |ty: &moonlet::Type, sizes: Vec<usize>| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes));
+    let y = whole(c.out, c.actual(c.out)?.iter().map(|r| r.len()).collect());
+    let mut x = vec![];
+    for (v, o) in c.inputs.iter().zip(c.op.operands()) {
+        let cells = c.reads(o)?.into_iter().zip(c.actual(&v.ty)?).zip(&v.ty.axes).map(|((read, actual), a)| {
+            let same = y.axes.iter().find(|b| b.name == a.name);
+            same.map_or_else(|| read.end.min(actual.end).saturating_sub(read.start), |b| b.size)
+        });
+        x.push(whole(&v.ty, cells.collect()));
+    }
+    Ok((x, y))
+}
+
+/// Whether a kernel takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.
+fn takes(kernel: &Kernel, shape: &Shape, x: &[View], y: &View) -> Option<bool> {
+    let near = |k: usize, of: Of| shape.near(x, y, k, kernel.inner(of), kernel.multiple(of)).0;
+    let copies: Vec<View> = (0..x.len()).map(|k| near(k, Of::X(k))).collect();
+    let loops = || shape.loops(&copies, &near(x.len(), Of::Y)).ok();
+    if kernel.sizes_fit(&loops()?) {
+        return Some(false);
+    }
+    kernel.with_zeros(loops()?).filter(|l| kernel.sizes_fit(l)).map(|_| true)
+}
+
+impl Device for Cuda {
+    fn name(&self) -> &str {
+        "cuda"
+    }
+
+    /// Also loads the kernels, so that a file that is missing or does not fit is found before the run starts.
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        let fitting = self.fitting(c);
+        if fitting.is_empty() {
+            let types = c.inputs.iter().map(|v| &v.ty).chain([c.out]).map(|t| t.elem.dtype.name()).collect::<Vec<_>>().join(", ");
+            let known = self.kernels.iter().map(|k| &*k.name).collect::<Vec<_>>().join(", ");
+            return Err(CudaError::NoKernel { instruction: c.op.mnemonic().to_string(), types, known }.into());
+        }
+        let (x, y) = views(c)?;
+        let mut taken = y.cells() == 0;
+        for k in fitting {
+            taken |= takes(&self.kernels[k], &self.kernels[k].shape(c.op)?, &x, &y).is_some();
+            for a in &self.kernels[k].args {
+                if let Value::Attr(key) = &a.value {
+                    number(c, key)?;
+                }
+            }
+            self.load(k)?;
+        }
+        if !taken {
+            return Err(CudaError::NothingFits(c.op.to_string()).into());
+        }
+        Ok(())
+    }
+
+    fn codec(&self, dtype: &dyn DType) -> Result<&dyn Codec, CodecError> {
+        match dtype.name() {
+            "f32" | "f16" | "bf16" | "i32" => standard_codec(dtype),
+            other => Err(CodecError::Other(format!("this device holds only f32, f16, bf16 and i32, not {other}"))),
+        }
+    }
+
+    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+        Ok(Box::new(Memory { cuda: self, places: vec![], free: vec![] }))
+    }
+}
+
+/// The GPU starts at most 65535 blocks along the second and the third direction. This is a multiple of 16, so that pieces of values
+/// are where the kernels need them.
+const GRID: usize = 65520;
+
+/// The memory for one run.
+struct Memory<'a> {
+    cuda: &'a Cuda,
+    /// Where every buffer is; `None` if nobody needs it any more.
+    places: Vec<Option<Place>>,
+    /// Memory that nobody needs now. Everything goes through one stream, so the next owner cannot come too early.
+    free: Vec<Block>,
+}
+
+struct Place {
+    block: Block,
+    elem: Elem,
+    /// Bytes per cell.
+    cell: usize,
+}
+
+/// Room is given out in steps, so that values of nearly the same size can take the same.
+fn rounded(bytes: usize) -> usize {
+    bytes.max(1).next_multiple_of(if bytes < 1 << 20 { 4 << 10 } else { 1 << 20 })
+}
+
+impl Memory<'_> {
+    fn place(&self, buffer: Buffer) -> Result<&Place, Reason> {
+        Ok(self.places.get(buffer.0 as usize).and_then(Option::as_ref).ok_or_else(|| format!("nothing is in the buffer {}", buffer.0))?)
+    }
+
+    fn block(&mut self, bytes: usize) -> Result<Block, CudaError> {
+        let size = rounded(bytes);
+        // the smallest that is large enough, but not one that would be wasted
+        let near = self.free.iter().enumerate().filter(|(_, b)| (size..=size * 2).contains(&b.size())).min_by_key(|(_, b)| b.size());
+        if let Some((k, _)) = near {
+            return Ok(self.free.swap_remove(k));
+        }
+        let gpu = &self.cuda.gpu;
+        for again in [true, false] {
+            let used = gpu.allocated();
+            let found = if used + size > self.cuda.limit { Err(DriverError::Full(size)) } else { gpu.alloc(size) };
+            match found {
+                Err(DriverError::Full(_)) if again && !self.free.is_empty() => self.free.drain(..).try_for_each(|b| gpu.free(b))?,
+                Err(DriverError::Full(_)) if used + size > self.cuda.limit => return Err(CudaError::Limit { size, used, limit: self.cuda.limit }),
+                Err(DriverError::Full(_)) => return Err(CudaError::Full { size, used }),
+                other => return Ok(other?),
+            }
+        }
+        unreachable!("the second round returns")
+    }
+
+    fn put(&mut self, cells: usize, elem: &Elem) -> Result<Buffer, Reason> {
+        let cell = elem.dtype.bytes(1) as usize;
+        let block = self.block(cells * cell)?;
+        self.places.push(Some(Place { block, elem: elem.clone(), cell }));
+        Ok(Buffer(self.places.len() as u32 - 1))
+    }
+
+    /// The axis along which cells share a scale; the types of this device have none.
+    fn codec(&self, elem: &Elem) -> Result<&dyn Codec, Reason> {
+        Ok(self.cuda.codec(&*elem.dtype)?)
+    }
+
+    /// Starts a kernel whose loops these are.
+    fn launch(&self, c: &Compute, k: usize, x: &[View], y: &View, loops: &Loops) -> Result<(), Reason> {
+        let kernel = &self.cuda.kernels[k];
+        let long = kernel.grid.iter().skip(1).find(|g| loops.of.get(&g.at).is_some_and(|l| l.size.div_ceil(g.by) > GRID));
+        if let Some(g) = long {
+            for (first, piece) in loops.pieces(g.at, GRID * g.by) {
+                let steps = &loops.of[&g.at].steps;
+                let moved = |(v, step): (&View, &usize)| View { start: v.start + first * step, ..v.clone() };
+                let x: Vec<View> = x.iter().zip(steps).map(moved).collect();
+                self.launch(c, k, &x, &moved((y, &steps[x.len()])), &piece)?;
+            }
+            return Ok(());
+        }
+        let size = |at: At| loops.of.get(&at).map_or(1, |l| l.size);
+        let index = |of: Of| of.index(x.len());
+        let step = |of: Of, at: At| loops.of.get(&at).map_or(0, |l| l.steps[index(of)]);
+        let small = |what: &dyn std::fmt::Debug, value: usize| i32::try_from(value).map_err(|_| CudaError::Large { kernel: kernel.name.clone(), what: format!("{what:?}"), value });
+        // kernels add up steps in 32 bits
+        for i in 0..=x.len() {
+            small(&"last cell", loops.of.values().map(|l| l.size.saturating_sub(1) * l.steps[i]).sum())?;
+        }
+        let view = |of: Of| x.get(index(of)).unwrap_or(y);
+        let mut args = vec![];
+        for a in &kernel.args {
+            args.push(match (&a.value, a.ty) {
+                (Value::Null, Type::Ptr) => Arg::Null,
+                (Value::Null, _) => Arg::I64(0),
+                (Value::Cells(of), _) => {
+                    let place = self.place(view(*of).buffer)?;
+                    Arg::At(&place.block, view(*of).start * place.cell)
+                }
+                (Value::Size(at), Type::I64) => Arg::I64(size(*at) as i64),
+                (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
+                (Value::Step(of, at), Type::I64) => Arg::I64(step(*of, *at) as i64),
+                (Value::Step(of, at), _) => Arg::I32(small(&a.value, step(*of, *at))?),
+                (Value::Attr(key), Type::I32) => Arg::I32(small(&a.value, c.op.number(key)? as usize)?),
+                (Value::Attr(key), Type::I64) => Arg::I64(c.op.number(key)? as i64),
+                (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),
+            });
+        }
+        let mut grid = [1; 3];
+        for (n, g) in grid.iter_mut().zip(&kernel.grid) {
+            *n = small(&g.at, size(g.at).div_ceil(g.by))? as u32;
+        }
+        let loaded = self.cuda.loaded.borrow();
+        let function = loaded.get(&k).ok_or_else(|| CudaError::NothingFits(kernel.name.clone()))?;
+        // one start for every cell of the loops that the kernel does not have
+        let starts = loops.more.iter().fold(vec![vec![0; x.len() + 1]], |all, l| {
+            let next = |from: &Vec<usize>, i: usize| from.iter().zip(&l.steps).map(|(a, s)| a + i * s).collect::<Vec<_>>();
+            all.iter().flat_map(|from| (0..l.size).map(move |i| next(from, i))).collect()
+        });
+        for from in starts {
+            let mut args = args.clone();
+            for (arg, a) in args.iter_mut().zip(&kernel.args) {
+                if let (Arg::At(_, at), Value::Cells(of)) = (arg, &a.value) {
+                    *at += from[index(*of)] * self.place(view(*of).buffer)?.cell;
+                }
+            }
+            self.cuda.gpu.launch(function, grid, kernel.block, &args)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the cells of an operand, or of the result, are where the kernel can use them.
+    fn fits(&self, kernel: &Kernel, of: Of, x: &[View], y: &View, loops: &Loops) -> Result<bool, Reason> {
+        let v = x.get(of.index(x.len())).unwrap_or(y);
+        let place = self.place(v.buffer)?;
+        Ok(kernel.place_fits(of, loops, x.len(), |more| (v.start + more.iter().sum::<usize>()) * place.cell))
+    }
+
+    /// A copy of the cells of operand `k` in an order that the kernel can use, or room for the result if there is no such operand.
+    fn moved(&mut self, kernel: &Kernel, shape: &Shape, x: &[View], y: &View, of: Of) -> Result<View, Reason> {
+        let from = x.get(of.index(x.len())).unwrap_or(y);
+        let (near, cells) = shape.near(x, y, of.index(x.len()), kernel.inner(of), kernel.multiple(of));
+        let elem = self.place(from.buffer)?.elem.clone();
+        Ok(View { buffer: self.put(cells, &elem)?, ..near })
+    }
+
+    fn compute(&mut self, c: &Compute, x: &[View], y: &View, lent: &mut Vec<Buffer>) -> Result<(), Reason> {
+        let cuda = self.cuda;
+        let fitting = cuda.fitting(c);
+        // the kernel for which the fewest cells have to be copied
+        let mut best: Option<(usize, Shape, usize)> = None;
+        for &k in &fitting {
+            let kernel = &cuda.kernels[k];
+            let shape = kernel.shape(c.op)?;
+            let Some(loops) = shape.loops(x, y).ok().filter(|l| kernel.sizes_fit(l)) else { continue };
+            let mut cells = 0;
+            for of in kernel.all() {
+                if !self.fits(kernel, of, x, y, &loops)? {
+                    cells += x.get(of.index(x.len())).unwrap_or(y).cells();
+                }
+            }
+            if cells == 0 {
+                return self.launch(c, k, x, y, &loops);
+            }
+            if best.as_ref().is_none_or(|(_, _, b)| cells < *b) {
+                best = Some((k, shape, cells));
+            }
+        }
+        if let Some((k, shape, _)) = best && self.with_copies(c, (k, &shape), x, y, None, lent)? {
+            return Ok(());
+        }
+        // any kernel, with copies of all operands
+        for k in fitting {
+            let shape = cuda.kernels[k].shape(c.op)?;
+            if let Some(zeros) = takes(&cuda.kernels[k], &shape, x, y) && self.with_copies(c, (k, &shape), x, y, Some(zeros), lent)? {
+                return Ok(());
+            }
+        }
+        Err(CudaError::NothingFits(c.op.to_string()).into())
+    }
+
+    /// Copies what does not fit a kernel, and runs it. With `all`, that is every operand, and it says whether zeros follow the cells.
+    /// Returns whether it was possible.
+    fn with_copies(&mut self, c: &Compute, (k, shape): (usize, &Shape), x: &[View], y: &View, all: Option<bool>, lent: &mut Vec<Buffer>) -> Result<bool, Reason> {
+        let kernel = &self.cuda.kernels[k];
+        let zeros = all == Some(true);
+        let (mut near, mut to) = (x.to_vec(), y.clone());
+        let mut moved: Vec<Of> = vec![];
+        loop {
+            let loops = shape.loops(&near, &to).ok();
+            let loops = if zeros { loops.and_then(|l| kernel.with_zeros(l)) } else { loops };
+            let Some(loops) = loops.filter(|l| kernel.sizes_fit(l)).or_else(|| (moved.is_empty() && all.is_some()).then(Loops::default)) else { return Ok(false) };
+            // a copy can turn two loops into one, or one into two, so what fitted before is asked again
+            let mut wrong = vec![];
+            for of in kernel.all() {
+                let first = moved.is_empty() && all.is_some() && of != Of::Y;
+                if first || !self.fits(kernel, of, &near, &to, &loops)? {
+                    wrong.push(of);
+                }
+            }
+            if wrong.is_empty() {
+                self.launch(c, k, &near, &to, &loops)?;
+                if to != *y {
+                    self.copy(&to, y)?;
+                }
+                return Ok(true);
+            }
+            if wrong.iter().any(|of| moved.contains(of)) {
+                return Ok(false);
+            }
+            for of in wrong {
+                let v = self.moved(kernel, shape, x, y, of)?;
+                lent.push(v.buffer);
+                moved.push(of);
+                let Of::X(i) = of else {
+                    to = v;
+                    continue;
+                };
+                if zeros {
+                    self.cuda.gpu.clear(&self.place(v.buffer)?.block)?;
+                }
+                self.copy(&x[i], &v)?;
+                near[i] = v;
+            }
+        }
+    }
+}
+
+/// Loops over the cells of two views of the same shape, the longest rows inside: how many cells, and the steps in both.
+fn rows(from: &View, to: &View) -> Vec<(usize, usize, usize)> {
+    let mut all: Vec<(usize, usize, usize)> = vec![];
+    let mut axes: Vec<(&Along, &Along)> = from.axes.iter().zip(&to.axes).filter(|(a, _)| a.size != 1).collect();
+    axes.sort_by_key(|(a, b)| std::cmp::Reverse((b.step, a.step)));
+    for (a, b) in axes {
+        match all.last_mut() {
+            Some((n, x, y)) if *x == a.step * a.size && *y == b.step * b.size => (*n, *x, *y) = (*n * a.size, a.step, b.step),
+            _ => all.push((a.size, a.step, b.step)),
+        }
+    }
+    all
+}
+
+impl Store for Memory<'_> {
+    fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+        self.put(room.cells, &room.ty.elem)
+    }
+
+    fn free(&mut self, buffer: Buffer) {
+        if let Some(p) = self.places[buffer.0 as usize].take() {
+            self.free.push(p.block);
+        }
+    }
+
+    fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
+        let elem = self.place(to.buffer)?.elem.clone();
+        let bytes = self.codec(&elem)?.encode(x, None)?;
+        if to.is_dense() {
+            let place = self.place(to.buffer)?;
+            return Ok(self.cuda.gpu.write(&place.block, to.start * place.cell, bytes)?);
+        }
+        let near = View { buffer: self.put(to.cells(), &elem)?, ..View::whole(to.buffer, to.axes.iter().map(|a| (a.name.clone(), a.size))) };
+        self.write(&near, x)?;
+        self.copy(&near, to)?;
+        self.free(near.buffer);
+        Ok(())
+    }
+
+    fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+        let elem = self.place(from.buffer)?.elem.clone();
+        if !from.is_dense() {
+            let near = View { buffer: self.put(from.cells(), &elem)?, ..View::whole(from.buffer, from.axes.iter().map(|a| (a.name.clone(), a.size))) };
+            self.copy(from, &near)?;
+            let x = self.read(&near);
+            self.free(near.buffer);
+            return x;
+        }
+        let place = self.place(from.buffer)?;
+        let bytes = self.cuda.gpu.read(&place.block, from.start * place.cell, from.cells() * place.cell)?;
+        Ok(self.codec(&elem)?.decode(&bytes, &from.shape(), None)?)
+    }
+
+    fn copy(&mut self, from: &View, to: &View) -> Result<(), Reason> {
+        let (a, b) = (self.place(from.buffer)?, self.place(to.buffer)?);
+        let cell = a.cell;
+        let mut all = rows(from, to);
+        // a row of neighbours is one piece, and the longest loop of the others is done by the driver
+        let width = if let Some((n, 1, 1)) = all.last().copied() { all.pop(); n } else { 1 };
+        let longest = (0..all.len()).max_by_key(|k| all[*k].0);
+        let (n, x, y) = longest.map_or((1, 0, 0), |k| all.remove(k));
+        let starts = all.iter().fold(vec![(from.start, to.start)], |s, (n, x, y)| s.iter().flat_map(|(a, b)| (0..*n).map(move |i| (a + i * x, b + i * y))).collect());
+        for (p, q) in starts {
+            self.cuda.gpu.copy((&a.block, p * cell, x * cell), (&b.block, q * cell, y * cell), width * cell, n)?;
+        }
+        Ok(())
+    }
+
+    /// Nothing that a kernel here writes is read again: each has the cells of a line in registers, or did not write them yet.
+    fn over(&self, c: &Compute) -> Vec<usize> {
+        let all: Vec<&Kernel> = self.cuda.fitting(c).into_iter().map(|k| &self.cuda.kernels[k]).collect();
+        (0..c.inputs.len()).filter(|k| all.iter().all(|kernel| kernel.over.contains(k))).collect()
+    }
+
+    /// `run` looks at the steps itself and copies only what the kernel cannot use.
+    fn strided(&self, _: &Compute) -> bool {
+        true
+    }
+
+    fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
+        let mut lent = vec![];
+        let done = self.compute(c, x, &y[0], &mut lent);
+        lent.into_iter().for_each(|b| self.free(b));
+        done
+    }
+}
+
+impl Drop for Memory<'_> {
+    fn drop(&mut self) {
+        let left = self.places.drain(..).flatten().map(|p| p.block);
+        for block in left.chain(self.free.drain(..)) {
+            // if this fails, the memory comes back when the program ends
+            let _ = self.cuda.gpu.free(block);
+        }
+    }
+}
