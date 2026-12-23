@@ -1,6 +1,7 @@
 //! What an instruction answers about itself. All other code knows instructions only through these traits.
 
 use super::{keep, Op, OpDef};
+use crate::error::DefinitionError;
 use crate::rule::Rule;
 use crate::types::*;
 use crate::verify::{Expected, Levels, Line, Transfer};
@@ -256,20 +257,20 @@ impl Syntax {
     }
 
     /// Why this cannot be a new instruction, if so.
-    pub(crate) fn refused(&self) -> Option<String> {
+    pub(crate) fn refused(&self) -> Option<DefinitionError> {
         let name = self.name;
         if Name::new(name).is_none() || name == "recv" {
-            return Some(format!("'{name}' cannot be the name of an instruction"));
+            return Some(DefinitionError::Name { name });
         }
         if self.results == 0 || self.operands == 0 {
-            return Some(format!("{name} must have operands and results"));
+            return Some(DefinitionError::Empty { name });
         }
         if self.attrs.iter().enumerate().any(|(i, a)| self.attrs[..i].iter().any(|b| b.key == a.key)) {
-            return Some(format!("two attributes of {name} have the same name"));
+            return Some(DefinitionError::SameAttributes { name });
         }
         let only = |k| matches!(k, AttrKind::Coords | AttrKind::Hops | AttrKind::Program);
         let a = self.attrs.iter().find(|a| only(a.kind))?;
-        Some(format!("{name} cannot have an attribute of the kind {:?}, which only load, send and move have", a.kind))
+        Some(DefinitionError::Reserved { name, kind: a.kind })
     }
 }
 

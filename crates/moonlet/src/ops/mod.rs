@@ -50,6 +50,7 @@ pub(crate) use instruction::AttrDef;
 
 use crate::decimal::Decimal;
 use crate::dtype::DTypes;
+use crate::error::{DefinitionError, OpError};
 use crate::types::*;
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -109,16 +110,16 @@ pub enum Attr {
 impl Op {
     /// A line of the instruction `name`. An error if the default table does not have it, or if operands or attributes do not fit it.
     /// Attributes are in the order of the text.
-    pub fn new(name: &str, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, String> {
-        Op::of(find(name).ok_or_else(|| unknown(name))?, operands, attrs)
+    pub fn new(name: &str, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
+        Op::of(find(name).ok_or_else(|| OpError::Unknown { name: name.to_string() })?, operands, attrs)
     }
 
     /// Like [`Op::new`], for an instruction that a file defines.
-    pub fn of(def: Arc<dyn Instruction>, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, String> {
+    pub fn of(def: Arc<dyn Instruction>, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
         let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a));
         if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
-            return Err(format!("operands or attributes do not fit the definition: {def}"));
+            return Err(OpError::Misfit { definition: def.to_string() });
         }
         Ok(Op { def, operands, attrs })
     }
@@ -181,57 +182,57 @@ impl Op {
     }
 
     /// The attribute `key`. An error if the definition has none.
-    pub fn attr(&self, key: &str) -> Result<&Attr, String> {
-        self.named_attrs().find(|(k, _)| *k == key).map(|(_, a)| a).ok_or_else(|| format!("{} has no attribute '{key}'", self.mnemonic()))
+    pub fn attr(&self, key: &str) -> Result<&Attr, OpError> {
+        self.named_attrs().find(|(k, _)| *k == key).map(|(_, a)| a).ok_or_else(|| OpError::NoAttribute { op: self.mnemonic(), key: key.to_string() })
     }
 
     /// Changes an attribute. An error if the definition has none like that.
-    pub fn set(&mut self, key: &str, to: Attr) -> Result<(), String> {
+    pub fn set(&mut self, key: &str, to: Attr) -> Result<(), OpError> {
         let Some(k) = self.def.syntax().attrs.iter().position(|d| d.key == key && d.kind.fits(&to)) else {
-            return Err(format!("{} has no attribute '{key}' that can be {to}", self.mnemonic()));
+            return Err(OpError::CannotBe { op: self.mnemonic(), key: key.to_string(), value: to.into() });
         };
         self.attrs[k] = to;
         Ok(())
     }
 
     /// The axis that an attribute names: `over=hidden`.
-    pub fn axis(&self, key: &str) -> Result<&Name, String> {
+    pub fn axis(&self, key: &str) -> Result<&Name, OpError> {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(n),
-            a => Err(format!("{key}={a} is not one axis")),
+            a => Err(not(key, a, AttrKind::Axis)),
         }
     }
 
     /// The axes that an attribute names: `contract=kv,g,hd`, also if the definition allows only one.
-    pub fn axes(&self, key: &str) -> Result<&[Name], String> {
+    pub fn axes(&self, key: &str) -> Result<&[Name], OpError> {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(std::slice::from_ref(n)),
             Attr::Axes(ns) => Ok(ns),
-            a => Err(format!("{key}={a} is not a list of axes")),
+            a => Err(not(key, a, AttrKind::Axes)),
         }
     }
 
     /// A number: `n=16`.
-    pub fn number(&self, key: &str) -> Result<u64, String> {
+    pub fn number(&self, key: &str) -> Result<u64, OpError> {
         match self.attr(key)? {
             Attr::Number(n) => Ok(*n),
-            a => Err(format!("{key}={a} is not a number")),
+            a => Err(not(key, a, AttrKind::Number)),
         }
     }
 
     /// A number that need not be whole: `eps=1e-5`.
-    pub fn decimal(&self, key: &str) -> Result<f64, String> {
+    pub fn decimal(&self, key: &str) -> Result<f64, OpError> {
         match self.attr(key)? {
             Attr::Decimal(n) => Ok(n.get()),
-            a => Err(format!("{key}={a} is not a decimal number")),
+            a => Err(not(key, a, AttrKind::Decimal)),
         }
     }
 
     /// A new axis and its size: `k=best:2`.
-    pub fn new_axis(&self, key: &str) -> Result<(&Name, usize), String> {
+    pub fn new_axis(&self, key: &str) -> Result<(&Name, usize), OpError> {
         match self.attr(key)? {
             Attr::NewAxis { name, size } => Ok((name, *size)),
-            a => Err(format!("{key}={a} is not a new axis")),
+            a => Err(not(key, a, AttrKind::NewAxis)),
         }
     }
 
@@ -255,9 +256,9 @@ impl Op {
     }
 
     /// How values are combined: `op=sum`.
-    pub fn reduce_op(&self) -> Result<ReduceOp, String> {
+    pub fn reduce_op(&self) -> Result<ReduceOp, OpError> {
         let found = self.attrs.iter().find_map(|a| if let Attr::ReduceOp(r) = a { Some(*r) } else { None });
-        found.ok_or_else(|| format!("{} has no op=", self.mnemonic()))
+        found.ok_or(OpError::NoReduceOp { op: self.mnemonic() })
     }
 
     /// `order=[0 1]`.
@@ -274,6 +275,10 @@ impl Op {
         };
         self.named_attrs().find(|(_, a)| named(a)).map_or(REST, |(k, _)| k)
     }
+}
+
+fn not(key: &str, value: &Attr, want: AttrKind) -> OpError {
+    OpError::Not { key: key.to_string(), value: value.clone().into(), want }
 }
 
 /// What stands for all axes without a name in a definition.
@@ -344,7 +349,7 @@ impl Instructions {
     /// one again changes nothing.
     ///
     /// A file that uses it can be read only with a table that has it, unless it is a definition and the file brings it as an `op` line.
-    pub fn add<T: Instruction + 'static>(&mut self, def: T) -> Result<(), String> {
+    pub fn add<T: Instruction + 'static>(&mut self, def: T) -> Result<(), DefinitionError> {
         if let Some(why) = def.syntax().refused() {
             return Err(why);
         }
@@ -356,10 +361,10 @@ impl Instructions {
     }
 
     /// Adds the definition of an `op` line to those of a file. An error if the name is taken or has another definition here.
-    pub fn declare(&self, file: &mut Vec<Arc<OpDef>>, def: OpDef) -> Result<(), String> {
+    pub fn declare(&self, file: &mut Vec<Arc<OpDef>>, def: OpDef) -> Result<(), DefinitionError> {
         let name = def.name();
         if file.iter().any(|d| d.name() == name) {
-            return Err(format!("{name} is defined twice"));
+            return Err(DefinitionError::Twice { name });
         }
         let known = self.find(name);
         match known.as_ref().map(|k| (k, k.definition())) {
@@ -367,7 +372,7 @@ impl Instructions {
             // the one that is here can say more, such as the number of multiplications
             Some((_, Some(k))) if *k == def => file.push(Arc::new(k.clone())),
             Some((k, Some(_))) => return Err(other_definition(&**k)),
-            _ => return Err(format!("{name} is not a compute instruction with a definition, so no file can define it")),
+            _ => return Err(DefinitionError::NotDefinable { name }),
         }
         Ok(())
     }
@@ -387,7 +392,7 @@ pub fn find(name: &str) -> Option<Arc<dyn Instruction>> {
 }
 
 /// [`Instructions::add`] to the default table, for everything that is read afterwards without another table.
-pub fn register<T: Instruction + 'static>(def: T) -> Result<(), String> {
+pub fn register<T: Instruction + 'static>(def: T) -> Result<(), DefinitionError> {
     change_default(|all| all.add(def))
 }
 
@@ -395,14 +400,9 @@ pub(crate) fn change_default<T>(change: impl FnOnce(&mut Instructions) -> T) -> 
     change(Arc::make_mut(&mut DEFAULT.write().expect("nothing panics while it is locked")))
 }
 
-fn other_definition(known: &dyn Instruction) -> String {
+fn other_definition(known: &dyn Instruction) -> DefinitionError {
     let code = known.definition().is_none_or(|d| d.code.is_some());
-    format!("{} already has another definition here: {known}{}", known.name(), if code { ", with code" } else { "" })
-}
-
-/// Why a line cannot be read, and what to do about it.
-pub(crate) fn unknown(name: &str) -> String {
-    format!("unknown instruction '{name}'; define it with an 'op' line in the file, or register it in the program that reads the file (moonlet::ops::register)")
+    DefinitionError::Other { name: known.name(), known: known.to_string(), code }
 }
 
 /// Texts live as long as the process, once each: there are only as many as there are different names in definitions.

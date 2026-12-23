@@ -191,7 +191,7 @@ fn decimals_of_the_model_are_those_of_the_ir() {
     let some = (0..2000).map(|k| format!("{}{}e-{}", if k % 2 == 0 { "0." } else { "" }, r.below(1 << 40), r.below(330)));
     for text in some.chain(["0", "1e-5", "0.00001", "1E-05", "1e400", "1e-400", "-1", "-0", "nan", "inf", "", ".5", "5.", "1e", "+1"].map(String::from)) {
         let (a, b) = (text.parse::<moonlet_logical::Decimal>(), text.parse::<moonlet::Decimal>());
-        assert_eq!(a.as_ref().map(|a| (a.get(), a.to_string())), b.as_ref().map(|b| (b.get(), b.to_string())), "{text}");
+        assert_eq!(a.as_ref().map(|a| (a.get(), a.to_string())).map_err(|e| e.to_string()), b.as_ref().map(|b| (b.get(), b.to_string())).map_err(|e| e.to_string()), "{text}");
         if let Ok(b) = b {
             assert_eq!(b.to_string().parse(), Ok(b), "{text}");
         }

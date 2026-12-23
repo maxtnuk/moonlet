@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::dtype::Elem;
+use crate::error::ParseReason;
 use crate::parse::{op_def, read};
 use crate::rule::Rule;
 use crate::verify::{Expected, Stored, Transfer};
@@ -131,12 +132,12 @@ impl Pattern {
 
 impl OpDef {
     /// Reads the text after `op ` with the element types of this table.
-    pub fn read_with(text: &str, known: &Instructions) -> Result<OpDef, String> {
+    pub fn read_with(text: &str, known: &Instructions) -> Result<OpDef, ParseReason> {
         OpDef::of_text(text, known.dtypes())
     }
 
-    pub(crate) fn of_text(text: &str, known: &DTypes) -> Result<OpDef, String> {
-        read(text, op_def(known)).map_err(|e| format!("'{text}' is not a definition: {} (column {})", e.reason, e.column))
+    pub(crate) fn of_text(text: &str, known: &DTypes) -> Result<OpDef, ParseReason> {
+        read(text, op_def(known)).map_err(|e| ParseReason::NotDefinition { text: text.to_string(), column: e.column, reason: e.reason.into() })
     }
 
     /// The instruction name.
@@ -184,17 +185,17 @@ impl OpDef {
     }
 
     /// `numbers` are the attributes that are no axes, with their kinds. Puts the parts of a definition together. An error if they contradict each other.
-    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<(Pattern, Option<Elem>)>, clauses: Vec<Clause>) -> Result<OpDef, String> {
+    pub(crate) fn build(name: &'static str, operands: Vec<Slot>, numbers: Vec<(&'static str, AttrKind)>, results: Vec<(Pattern, Option<Elem>)>, clauses: Vec<Clause>) -> Result<OpDef, DefinitionError> {
         let (results, stored): (Vec<_>, Vec<_>) = results.into_iter().unzip();
         let mut vars: Vec<Var> = vec![];
         let mut new: Vec<Var> = vec![];
         for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
             for (i, v) in p.axes.iter().enumerate() {
                 if p.axes[..i].iter().any(|w| w.key == v.key) {
-                    return Err(format!("{} appears twice in one value", v.key));
+                    return Err(contradiction(v.key, format!("{} appears twice in one value", v.key)));
                 }
                 match vars.iter().chain(&new).find(|w| w.key == v.key) {
-                    Some(w) if w.many != v.many => return Err(format!("{} must be written with ... everywhere or nowhere", v.key)),
+                    Some(w) if w.many != v.many => return Err(contradiction(v.key, format!("{} must be written with ... everywhere or nowhere", v.key))),
                     Some(_) => {}
                     None if input => vars.push(*v),
                     None => new.push(*v),
@@ -203,10 +204,10 @@ impl OpDef {
         }
         let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().map(|n| n.0)).collect();
         if let Some(k) = keys.iter().enumerate().find(|(i, k)| keys[..*i].contains(k)).map(|(_, k)| k) {
-            return Err(format!("{k} is the name of two attributes"));
+            return Err(contradiction(k, format!("{k} is the name of two attributes")));
         }
         if let Some((_, o)) = operands.iter().enumerate().find(|(i, o)| operands[..*i].iter().any(|p| p.name == o.name)) {
-            return Err(format!("{} is the name of two operands", o.name));
+            return Err(contradiction(o.name.as_str(), format!("{} is the name of two operands", o.name)));
         }
         let kind = |v: &Var| if v.many { AttrKind::Axes } else { AttrKind::Axis };
         let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().copied());
@@ -230,7 +231,7 @@ impl OpDef {
         Ok(def)
     }
 
-    fn consistent(&self, vars: &[Var], new: &[Var]) -> Result<(), String> {
+    fn consistent(&self, vars: &[Var], new: &[Var]) -> Result<(), DefinitionError> {
         let rest = self.operands.iter().any(|o| o.pattern.rest);
         for (i, c) in self.clauses.iter().enumerate() {
             let of = |c: &Clause| match c {
@@ -238,42 +239,46 @@ impl OpDef {
                 Clause::Replaces { new, .. } => *new,
             };
             if self.clauses[..i].iter().any(|d| of(d) == of(c)) {
-                return Err(format!("{} has two rules", of(c)));
+                return Err(contradiction(of(c), format!("{} has two rules", of(c))));
             }
             match c {
                 Clause::Rule(_, key) if *key == REST && rest || vars.iter().any(|v| v.key == *key) => {}
-                Clause::Rule(_, key) => return Err(format!("no operand has the axis {key}")),
+                Clause::Rule(_, key) => return Err(contradiction(key, format!("no operand has the axis {key}"))),
                 Clause::Replaces { new: k, old } => {
                     if new.iter().all(|v| v.key != *k) {
-                        return Err(format!("{k} must be an axis that only results have"));
+                        return Err(contradiction(k, format!("{k} must be an axis that only results have")));
                     }
                     if !vars.iter().any(|v| v.key == *old && !v.many) || self.rule_of(old) != AxisRule::Whole {
-                        return Err(format!("{old}, whose place {k} takes, must be one axis of an operand, and whole"));
+                        return Err(contradiction(old, format!("{old}, whose place {k} takes, must be one axis of an operand, and whole")));
                     }
                     if self.replaced(old) != Some(*k) || self.results.iter().any(|r| r.has(k) && r.has(old)) {
-                        return Err(format!("only one axis can take the place of {old}"));
+                        return Err(contradiction(old, format!("only one axis can take the place of {old}")));
                     }
                 }
             }
         }
         if let Some(v) = new.iter().find(|v| v.many || !self.clauses.iter().any(|c| matches!(c, Clause::Replaces { new, .. } if *new == v.key))) {
-            return Err(format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key));
+            return Err(contradiction(v.key, format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key)));
         }
         for key in vars.iter().map(|v| v.key).chain([REST]) {
             let has = |r: &Pattern| r.has(key);
             match self.rule_of(key) {
                 _ if key == REST && !rest => {
                     if self.results.iter().any(has) {
-                        return Err("a result has *, but no operand has".to_string());
+                        return Err(contradiction(REST, "a result has *, but no operand has".to_string()));
                     }
                 }
-                AxisRule::Keep if !self.results.iter().all(has) => return Err(format!("{key} is kept, so every result must have it")),
-                AxisRule::Sum if self.results.iter().any(has) => return Err(format!("{key} is summed away, so no result can have it")),
+                AxisRule::Keep if !self.results.iter().all(has) => return Err(contradiction(key, format!("{key} is kept, so every result must have it"))),
+                AxisRule::Sum if self.results.iter().any(has) => return Err(contradiction(key, format!("{key} is summed away, so no result can have it"))),
                 _ => {}
             }
         }
         Ok(())
     }
+}
+
+fn contradiction(key: &str, reason: String) -> DefinitionError {
+    DefinitionError::Contradiction { key: key.to_string(), reason }
 }
 
 /// Compares what the text says, and whether there is code, but not what the code does. A further condition is not compared: a file
@@ -347,9 +352,9 @@ impl From<OpDef> for Arc<dyn Instruction> {
 }
 
 impl std::str::FromStr for OpDef {
-    type Err = String;
+    type Err = ParseReason;
     /// Reads the text after `op `. Reading is strict, so the text prints back unchanged. Knows the default table, [`known`].
-    fn from_str(s: &str) -> Result<OpDef, String> {
+    fn from_str(s: &str) -> Result<OpDef, ParseReason> {
         OpDef::read_with(s, &known())
     }
 }

@@ -9,7 +9,7 @@ fn unreadable(line: &str, why: &str) {
     let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld9: load z ← ext → z : {{tok:8}} f64 ^\n  chip:{line}\n  return z\n");
     let e = System::parse("out/system.moonlet", &text).unwrap_err();
     assert_eq!((e.file.as_str(), e.line), ("out/system.moonlet", 7));
-    assert!(e.reason.contains(why), "\n  reason: {}\n  expected: {why}", e.reason);
+    assert!(e.reason.to_string().contains(why), "\n  reason: {}\n  expected: {why}", e.reason);
 }
 
 #[test_case("u1: update Kc[slot] → Kc2 : {tok:8} f64 ^", "unknown instruction 'update'"; "update")]

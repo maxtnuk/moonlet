@@ -150,7 +150,7 @@ impl Collective for ReduceScatter {
 
 impl Exchange for ReduceScatter {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
-        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis")?)?);
+        let (x, axis) = (inputs[0], m.axis(m.op.axis("axis").map_err(|e| e.to_string())?)?);
         let mut shape = x.shape().to_vec();
         shape[axis] /= m.call.group.len();
         let mut pieces = vec![];

@@ -11,14 +11,14 @@ use moonlet::*;
 ///
 /// `Err` if the verifier finds a violation, an axis has no size, or groups of the topology differ in size.
 pub fn facts(s: &System) -> Result<Vec<Fact>, String> {
-    if let Some(f) = verify_system(s)?.violations.first() {
+    if let Some(f) = verify_system(s).map_err(|e| e.to_string())?.violations.first() {
         return Err(format!("the verifier reports a violation: {f}"));
     }
-    let graph = s.topology.graph()?;
+    let graph = s.topology.graph().map_err(|e| e.to_string())?;
     let device = s.topology.device.as_str();
     let c = Ctx {
         devices: graph.elements.iter().filter(|(e, _)| e.base.as_str() == device).count(),
-        levels: s.levels()?,
+        levels: s.levels().map_err(|e| e.to_string())?,
         net: Net::new(&graph),
         made: s.program.instrs.iter().flat_map(|p| p.instr.outs()).map(|o| (&o.name, &o.ty)).collect(),
         shapes: graph.levels.iter().map(|l| (l.sub.clone(), l.shape)).collect(),
@@ -101,7 +101,7 @@ impl Ctx<'_> {
         for g in &groups {
             let mut used = BTreeSet::new();
             for &(a, b) in &g.pairs {
-                used.extend(self.net.path(a, b)?);
+                used.extend(self.net.path(a, b).map_err(|e| e.to_string())?);
             }
             used.into_iter().for_each(|h| *sharing.entry(h).or_default() += 1);
         }

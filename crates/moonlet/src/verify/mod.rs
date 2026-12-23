@@ -15,6 +15,7 @@ pub use line::Line;
 pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
+use crate::error::TopologyError;
 use crate::ops::{runs, Attr, Fate, Kind};
 use crate::sections::SystemFile;
 use crate::system::{order, Part, Placed, System};
@@ -56,19 +57,19 @@ pub struct SystemReport {
 
 /// Checks a system file.
 /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
-pub fn verify_system(s: &System) -> Result<SystemReport, String> {
+pub fn verify_system(s: &System) -> Result<SystemReport, TopologyError> {
     verify_parts(&s.topology, s.ops.len(), &[s.part()], Some(s.levels()?))
 }
 
 /// Checks a system file that can have several programs. The rules are applied to each program with its own devices, and then
 /// those about the programs together (SPEC 3.7). `Err` as for [`verify_system`].
-pub fn verify_file(s: &SystemFile) -> Result<SystemReport, String> {
+pub fn verify_file(s: &SystemFile) -> Result<SystemReport, TopologyError> {
     let unnamed = s.sections.iter().find(|s| s.head.is_none());
     verify_parts(&s.topology, s.ops.len(), &s.parts(), unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
 }
 
 /// `ops` is the number of `op` lines, and `levels` are those of an unnamed program.
-fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>) -> Result<SystemReport, String> {
+fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>) -> Result<SystemReport, TopologyError> {
     let mut report = SystemReport::default();
     // the title, the topology and the op lines come before the first program, and a blank line before every program
     let mut titles = vec![first_program(t, ops)];
@@ -82,7 +83,7 @@ fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>
     let order = order(&t.device, parts);
     let mut all = vec![];
     for k in 0..parts.len() {
-        let l = devices[k].as_ref().map(|d| &d.levels).or(levels.as_ref()).ok_or("a program without levels")?;
+        let l = devices[k].as_ref().map(|d| &d.levels).or(levels.as_ref()).expect("only a named program comes without levels, and it has devices");
         let order = order.iter().filter(|o| o.0 == k).map(|o| o.1).collect();
         all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
     }

@@ -159,7 +159,7 @@ impl Computation for Reverse {
 
 #[test]
 fn what_cannot_be_registered() {
-    let refused = |s: Syntax| register(Reverse(s)).unwrap_err();
+    let refused = |s: Syntax| register(Reverse(s)).unwrap_err().to_string();
     assert!(refused(Syntax::values("all_reduce", 1)).contains("already has another definition here: all_reduce <value> group="));
     assert!(refused(Syntax::values("silu", 1)).contains("already has another definition here: silu x{*} → {*}"));
     assert!(refused(Syntax::values("recv", 1)).contains("cannot be the name"));
@@ -172,7 +172,7 @@ fn what_cannot_be_registered() {
     assert!(register(product("test_reverse")).is_err());
     // a file cannot define what this process has code for
     let mut file = vec![];
-    assert!(known().declare(&mut file, "test_reverse x{*} → {*}".parse().unwrap()).unwrap_err().contains("is not a compute instruction with a definition"));
+    assert!(known().declare(&mut file, "test_reverse x{*} → {*}".parse().unwrap()).unwrap_err().to_string().contains("is not a compute instruction with a definition"));
 }
 
 /// An instruction written in Rust can have such a number too.

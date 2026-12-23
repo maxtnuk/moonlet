@@ -19,7 +19,7 @@ pub(super) fn heads(t: &Topology, parts: &[Part], titles: &[usize], report: &mut
         if parts[..k].iter().any(|q| q.name() == Some(&h.name)) {
             bad(k, Rule::GR1, format!("names of programs must be unique, but there is another {}", h.name));
         }
-        let devices = h.on.devices(t).map_err(|e| bad(k, Rule::GR2, e)).ok();
+        let devices = h.on.devices(t).map_err(|e| bad(k, Rule::GR2, e.to_string())).ok();
         let twice = devices.iter().flat_map(|d| &d.elements).find_map(|e| {
             let other = out.iter().position(|o| o.as_ref().is_some_and(|o| o.elements.contains(e)))?;
             Some((e, parts[other].name()?))
@@ -33,7 +33,7 @@ pub(super) fn heads(t: &Topology, parts: &[Part], titles: &[usize], report: &mut
 }
 
 /// GR5 · GR6 · F5 and F8 across programs · MV1 – MV4, as (program, finding).
-pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker]) -> Result<Vec<(usize, SystemFinding)>, String> {
+pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker]) -> Result<Vec<(usize, SystemFinding)>, TopologyError> {
     let mut out = vec![];
     if all.iter().flat_map(|c| &c.all).all(|p| !matches!(p.instr.op.kind(), Kind::Move { .. }) && p.instr.after.iter().all(|r| r.section.is_none())) {
         return Ok(out);
@@ -86,7 +86,7 @@ pub(super) fn across(t: &Topology, devices: &[Option<Devices>], all: &[Checker])
             let mut kinds: Vec<&str> = vec![];
             for to in &gets.elements {
                 match net.path(number(one), number(to)) {
-                    Err(e) => bad(Rule::MV4, e),
+                    Err(e) => bad(Rule::MV4, e.to_string()),
                     Ok(path) => kinds.extend(path.iter().map(|(link, _)| net.edges[*link].0.as_str())),
                 }
             }

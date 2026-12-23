@@ -27,7 +27,7 @@ fn def(text: &str) -> OpDef {
 pub fn backend() -> Kernels {
     let mut all = moonlet_cpu::kernels();
     all.add_fn(def(SORT), |c, x| c.fill_padding(vec![sort(&read(c, x)?, over(c)?)])).expect("a new name");
-    all.add_fn(def(TOP_K), |c, x| c.fill_padding(top_k(&read(c, x)?, over(c)?, c.op.new_axis("k")?.1))).expect("a new name");
+    all.add_fn(def(TOP_K), |c, x| c.fill_padding(top_k(&read(c, x)?, over(c)?, c.op.new_axis("k").map_err(|e| e.to_string())?.1))).expect("a new name");
     all
 }
 
@@ -38,7 +38,7 @@ fn read(c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String> {
 
 /// The position of the axis `over`.
 fn over(c: &Compute) -> Result<usize, String> {
-    let over = c.op.axis("over")?;
+    let over = c.op.axis("over").map_err(|e| e.to_string())?;
     c.op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}"))
 }
 
@@ -89,7 +89,7 @@ pub fn emitters() -> Emitters {
 
 /// The lines along an axis: how many are outside of it, its length, and the distance of two cells.
 fn lines(s: &Site) -> Result<[usize; 3], String> {
-    let over = s.op.axis("over")?;
+    let over = s.op.axis("over").map_err(|e| e.to_string())?;
     let axis = s.op.operands()[0].axes.iter().position(|a| a.name == *over).ok_or_else(|| format!("no axis {over}"))?;
     let x = &s.inputs[0];
     Ok([x[..axis].iter().product(), x[axis], x[axis + 1..].iter().product()])
@@ -113,7 +113,7 @@ Tensor::new(vec!{shape:?}, y)"
 }
 
 fn write_top_k(s: &Site) -> Result<String, String> {
-    let ([outer, n, step], shape, k) = (lines(s)?, &s.outputs[0], s.op.new_axis("k")?.1);
+    let ([outer, n, step], shape, k) = (lines(s)?, &s.outputs[0], s.op.new_axis("k").map_err(|e| e.to_string())?.1);
     let cells = outer * k * step;
     Ok(format!(
         "let x = in0.data();

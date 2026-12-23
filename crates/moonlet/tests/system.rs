@@ -117,7 +117,7 @@ fn reading_is_strict(from: &str, to: &str, line: usize, why: &str) {
     assert_ne!(t, HIDDEN_CHIP);
     let e = System::parse("x", &t).unwrap_err();
     assert_eq!((e.file.as_str(), e.line), ("x", line), "{e}");
-    assert!(e.reason.contains(why), "{e}");
+    assert!(e.reason.to_string().contains(why), "{e}");
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn reading_wants_the_canonical_order() {
     let mut l: Vec<_> = HIDDEN_CHIP.lines().collect();
     l.swap(7, 8);
     let e = System::parse("x", &(l.join("\n") + "\n")).unwrap_err();
-    assert_eq!((e.line, e.reason.as_str()), (8, "canonical order has chip:m1 here (SPEC 1.2)"));
+    assert_eq!((e.line, e.reason.to_string().as_str()), (8, "canonical order has chip:m1 here (SPEC 1.2)"));
 }
 
 // ---------------- split · return ----------------
@@ -157,7 +157,7 @@ fn split_lines_that_break_sp1(line: &str, why: &str) {
 #[test_case("split chip = chip⟨4⟩ × chip⟨2⟩ ", "expected end of line"; "a space at the end")]
 fn split_lines_that_cannot_be_read(line: &str, why: &str) {
     let e = with_split(line).unwrap_err();
-    assert!(e.reason.contains(why), "{e}");
+    assert!(e.reason.to_string().contains(why), "{e}");
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn graph_joins_members_without_a_switch() {
 fn shapes_that_are_refused(more: &str, why: &str) {
     let text = format!("level chip device\nlevel x = chip × 4  l bw=1  ring\nlevel y = x × 2  m\n{more}");
     let e = Topology::parse("x", &text).unwrap_err();
-    assert!(e.reason.contains(why), "{e}");
+    assert!(e.reason.to_string().contains(why), "{e}");
 }
 
 // the whole topology
@@ -298,7 +298,7 @@ fn shapes_that_are_refused(more: &str, why: &str) {
 #[test_case(&after_two("level node[1] = chip × 2  nvswitch"), 0, "no node[1]"; "another size for a group that is not there")]
 fn broken_topology_says_why(text: &str, line: usize, why: &str) {
     let e = Topology::parse("x", text).unwrap_err();
-    assert!(e.line == line && e.reason.contains(why), "{e}");
+    assert!(e.line == line && e.reason.to_string().contains(why), "{e}");
 }
 
 fn after_two(lines: &str) -> String {

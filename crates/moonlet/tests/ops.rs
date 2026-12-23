@@ -71,7 +71,7 @@ fn definitions_print_back_unchanged(def: &str) {
 #[test_case("sort x{*} n=text → {*}", "expected number or decimal"; "an unknown kind of attribute")]
 fn definitions_that_make_no_sense_are_errors(def: &str, why: &str) {
     let e = def.parse::<OpDef>().unwrap_err();
-    assert!(e.contains(why), "{e}");
+    assert!(e.to_string().contains(why), "{e}");
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn a_definition_can_be_registered() {
     register(def.clone()).unwrap();
     assert_eq!(find("twice").unwrap().definition(), Some(&def));
     assert!(broken(&[], "{tok:8} f64 ^", "twice x[tok] → y : {tok:8} f64 ^").is_empty());
-    assert!(register("twice x{*, a} → {*, a}".parse::<OpDef>().unwrap()).unwrap_err().contains("already has another definition"));
+    assert!(register("twice x{*, a} → {*, a}".parse::<OpDef>().unwrap()).unwrap_err().to_string().contains("already has another definition"));
     assert!(register("silu x{*, a} → {*, a}".parse::<OpDef>().unwrap()).is_err());
 }
 

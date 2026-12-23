@@ -35,11 +35,11 @@ impl Layout {
             let all = 0..machine.devices();
             return Ok(Layout { crews: vec![], coords: all.clone().map(|d| machine.coords(d)).collect(), home: all.map(|d| (0, d)).collect(), machines: vec![machine] });
         }
-        let graph = system.topology.graph()?;
+        let graph = system.topology.graph().map_err(|e| e.to_string())?;
         let (mut crews, mut used) = (vec![], vec![]);
         for (k, s) in system.sections.iter().enumerate() {
             let head = s.head.as_ref().ok_or("a program without a name")?;
-            let d = head.on.devices(&system.topology)?;
+            let d = head.on.devices(&system.topology).map_err(|e| e.to_string())?;
             for (local, (e, coords)) in d.elements.iter().zip(d.coords).enumerate() {
                 let at = graph.elements.iter().position(|(x, _)| x == e).ok_or_else(|| format!("no element {e}"))?;
                 used.push((at, (k, local), coords));

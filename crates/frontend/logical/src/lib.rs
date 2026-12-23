@@ -49,7 +49,7 @@ mod problem;
 pub mod reading;
 pub mod syntax;
 
-pub use decimal::Decimal;
+pub use decimal::{Decimal, DecimalError};
 pub use flat::Flat;
 pub use flatten::{flatten, Options};
 pub use problem::{near, Place, Problem, MAX_PROBLEMS};

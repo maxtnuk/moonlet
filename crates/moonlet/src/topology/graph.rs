@@ -124,7 +124,7 @@ fn first_seen<'a, T: Clone + Ord + 'a>(items: impl Iterator<Item = &'a T>) -> Ve
 
 impl Topology {
     /// `Err` if the lines do not fit together (they name a level or element that does not exist).
-    pub fn graph(&self) -> Result<Graph, String> {
+    pub fn graph(&self) -> Result<Graph, TopologyError> {
         let levels = self.with_inserts()?;
         let tree = Tree::new(&levels, &self.overrides)?;
         let mut g = Graph { levels: levels.clone(), elements: vec![], edges: vec![], replaced: vec![] };
@@ -132,13 +132,13 @@ impl Topology {
         self.lines(&tree, &mut g)?;
         g.edges.retain(|e| !e.level.as_ref().is_some_and(|l| g.replaced.contains(l)));
         if let Some(k) = g.link_kinds().iter().map(binary).find(|k| g.elements.iter().any(|(e, _)| e.base == *k)) {
-            return Err(format!("link kind {k} is also the name of an element"));
+            return Err(TopologyError::LinkIsElement { kind: k.to_string() });
         }
         Ok(g)
     }
 
     /// Outermost first.
-    fn with_inserts(&self) -> Result<Vec<GraphLevel>, String> {
+    fn with_inserts(&self) -> Result<Vec<GraphLevel>, TopologyError> {
         let mut levels: Vec<_> = self
             .levels
             .iter()
@@ -148,26 +148,26 @@ impl Topology {
         for (i, l) in levels.iter().enumerate() {
             let inner = levels.get(i + 1).map_or(&self.device, |x| &x.name);
             if l.sub != *inner || l.name == self.device || levels[..i].iter().any(|x| x.name == l.name) {
-                return Err(format!("level {} does not join the others in a single chain", l.name));
+                return Err(TopologyError::NotChain { level: l.name.clone() });
             }
         }
         if levels.is_empty() {
-            return Err("no level groups the devices".to_string());
+            return Err(TopologyError::NoLevels);
         }
         for x in &self.inserts {
             if x.name == self.device || levels.iter().any(|l| l.name == x.name) {
-                return Err(format!("level name already used: {x}"));
+                return Err(TopologyError::Line { reason: "level name already used".to_string(), line: x.to_string() });
             }
-            let at = levels.iter().position(|l| l.name == x.within).ok_or_else(|| format!("no level {}: {x}", x.within))?;
+            let at = levels.iter().position(|l| l.name == x.within).ok_or_else(|| TopologyError::NoLevel { level: x.within.clone(), line: x.to_string() })?;
             let up = &mut levels[at];
             if up.shape != Shape::Switch {
-                return Err(format!("{} is joined without a switch ({}), and a level cannot be inserted into it yet: {x}", x.within, up.shape.word().unwrap_or_default()));
+                return Err(TopologyError::Line { reason: format!("{} is joined without a switch ({}), and a level cannot be inserted into it yet", x.within, up.shape.word().unwrap_or_default()), line: x.to_string() });
             }
             if up.sub != x.sub {
-                return Err(format!("directly below {} is {}: {x}", x.within, up.sub));
+                return Err(TopologyError::Line { reason: format!("directly below {} is {}", x.within, up.sub), line: x.to_string() });
             }
             if x.count == 0 || up.count % x.count != 0 {
-                return Err(format!("does not divide the count of {}, {}: {x}", x.within, up.count));
+                return Err(TopologyError::Line { reason: format!("does not divide the count of {}, {}", x.within, up.count), line: x.to_string() });
             }
             up.count /= x.count;
             up.sub = x.name.clone();
@@ -176,19 +176,19 @@ impl Topology {
             levels.insert(at + 1, new);
         }
         for (i, o) in self.overrides.iter().enumerate() {
-            let l = levels.iter().find(|l| l.name == o.name).ok_or_else(|| format!("no level {}: {o}", o.name))?;
+            let l = levels.iter().find(|l| l.name == o.name).ok_or_else(|| TopologyError::NoLevel { level: o.name.clone(), line: o.to_string() })?;
             // if an inserted level and an overridden group overlap, it is not defined which count wins
             if self.inserts.iter().any(|x| x.within == o.name || x.name == o.name) {
-                return Err(format!("an inserted level cannot be overridden: {o}"));
+                return Err(TopologyError::Line { reason: "an inserted level cannot be overridden".to_string(), line: o.to_string() });
             }
             if l.shape != Shape::Switch {
-                return Err(format!("{} is joined without a switch, and a group of it cannot be different yet: {o}", o.name));
+                return Err(TopologyError::Line { reason: format!("{} is joined without a switch, and a group of it cannot be different yet", o.name), line: o.to_string() });
             }
             if l.sub != o.sub {
-                return Err(format!("directly below {} is {}: {o}", o.name, l.sub));
+                return Err(TopologyError::Line { reason: format!("directly below {} is {}", o.name, l.sub), line: o.to_string() });
             }
             if self.overrides[..i].iter().any(|p| (&p.name, p.index) == (&o.name, o.index)) {
-                return Err(format!("the same group is overridden twice: {o}"));
+                return Err(TopologyError::Line { reason: "the same group is overridden twice".to_string(), line: o.to_string() });
             }
         }
         Ok(levels)
@@ -234,7 +234,7 @@ impl Topology {
     }
 
     /// The `element` and `edge` lines.
-    fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), String> {
+    fn lines(&self, tree: &Tree, g: &mut Graph) -> Result<(), TopologyError> {
         // n = number of the group just above the device, c = device number within it
         let devices: Vec<Addr> = g.elements.iter().map(|(e, _)| e.index.clone()).take(tree.addrs[tree.levels.len()].len()).collect();
         let mut range: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
@@ -251,8 +251,8 @@ impl Topology {
                 each.push(match i {
                     ElementIndex::One(n) => vec![*n],
                     ElementIndex::Range(a, b) if a <= b => (*a..=*b).collect(),
-                    ElementIndex::Range(..) => return Err(format!("the range ends before it starts: {l}")),
-                    ElementIndex::Var(v) => range.get(v.as_str()).cloned().ok_or_else(|| format!("variable {v} has no range: {l}"))?,
+                    ElementIndex::Range(..) => return Err(TopologyError::Line { reason: "the range ends before it starts".to_string(), line: l.to_string() }),
+                    ElementIndex::Var(v) => range.get(v.as_str()).cloned().ok_or_else(|| TopologyError::Line { reason: format!("variable {v} has no range"), line: l.to_string() })?,
                 });
             }
             for index in product(&each) {
@@ -260,13 +260,13 @@ impl Topology {
             }
             let sets = own.entry(&l.base).or_insert_with(|| vec![BTreeSet::new(); each.len()]);
             if sets.len() != each.len() {
-                return Err(format!("the same element has different numbers of indices: {l}"));
+                return Err(TopologyError::Line { reason: "the same element has different numbers of indices".to_string(), line: l.to_string() });
             }
             sets.iter_mut().zip(each).for_each(|(s, e)| s.extend(e));
         }
         let mut have = BTreeSet::new();
         if let Some((e, _)) = g.elements.iter().find(|(e, _)| !have.insert(e)) {
-            return Err(format!("element {e} appears twice"));
+            return Err(TopologyError::ElementTwice { element: e.clone() });
         }
         let mut new = vec![];
         for l in &self.edges {
@@ -278,7 +278,7 @@ impl Topology {
                         continue;
                     }
                     let here = || own.get(&end.base)?.get(at).map(|s| s.iter().copied().collect());
-                    let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| format!("variable {v} has no range: {l}"))?;
+                    let r = range.get(v.as_str()).cloned().or_else(here).ok_or_else(|| TopologyError::Line { reason: format!("variable {v} has no range"), line: l.to_string() })?;
                     vars.insert(v, r);
                 }
             }
@@ -294,11 +294,11 @@ impl Topology {
                 }
             }
             if new.len() == before {
-                return Err(format!("connects no elements: {l}"));
+                return Err(TopologyError::Line { reason: "connects no elements".to_string(), line: l.to_string() });
             }
             if let Some(r) = &l.replace {
                 if !tree.levels.iter().any(|x| x.name == *r) {
-                    return Err(format!("no level {r}: {l}"));
+                    return Err(TopologyError::NoLevel { level: r.clone(), line: l.to_string() });
                 }
                 if !g.replaced.contains(r) {
                     g.replaced.push(r.clone());
@@ -311,16 +311,12 @@ impl Topology {
 
     /// Links between devices that take the place of the links of a level and have the same kind: the IR could not tell them from
     /// links that join the level evenly, so a ring would be read as a switch.
-    fn not_even(&self, tree: &Tree, g: &Graph) -> Result<(), String> {
+    fn not_even(&self, tree: &Tree, g: &Graph) -> Result<(), TopologyError> {
         let device = binary(&self.device);
         for e in self.edges.iter().filter(|e| e.a.base == device && e.b.base == device) {
             let Some(l) = tree.levels.iter().find(|l| l.link.kind == e.link.kind && g.replaced.contains(&l.name)) else { continue };
             let line = LevelLine { name: l.name.clone(), sub: l.sub.clone(), count: l.count, link: l.link.clone(), shape: Shape::Ring };
-            return Err(format!(
-                "{e} joins devices with {}, the links of level {} that are replaced, so it could not be told from links that join all of them evenly. \
-                 If the devices of a {} are joined in a ring, a line or all with all, write ring, line or full at the end of the level line, as in '{line}', and leave out these edge lines",
-                e.link.kind, l.name, l.name
-            ));
+            return Err(TopologyError::Uneven { edge: e.to_string(), line: line.into() });
         }
         Ok(())
     }
@@ -359,7 +355,7 @@ struct Tree<'a> {
 }
 
 impl<'a> Tree<'a> {
-    fn new(levels: &'a [GraphLevel], overrides: &'a [OverrideLine]) -> Result<Tree<'a>, String> {
+    fn new(levels: &'a [GraphLevel], overrides: &'a [OverrideLine]) -> Result<Tree<'a>, TopologyError> {
         let mut t = Tree { levels, overrides, addrs: vec![vec![vec![]]] };
         for i in 0..levels.len() {
             let next = t.addrs[i].iter().flat_map(|a| t.members(i, a)).collect();
@@ -368,7 +364,7 @@ impl<'a> Tree<'a> {
         for o in overrides {
             let i = levels.iter().position(|l| l.name == o.name);
             if !i.is_some_and(|i| t.addrs[i].iter().any(|a| a.last() == Some(&o.index))) {
-                return Err(format!("no {}[{}]: {o}", o.name, o.index));
+                return Err(TopologyError::Line { reason: format!("no {}[{}]", o.name, o.index), line: o.to_string() });
             }
         }
         Ok(t)

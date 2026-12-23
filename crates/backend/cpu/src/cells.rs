@@ -6,7 +6,7 @@ use moonlet_runtime::Compute;
 
 /// The loops of `matmul`. Products are added in the order of the axes in `contract`, the last one fastest.
 pub fn contracted(c: &Compute) -> Result<Plan<3>, String> {
-    Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], c.op.axes("contract")?)
+    Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], c.op.axes("contract").map_err(|e| e.to_string())?)
 }
 
 pub(crate) fn matmul(p: &Plan<3>, x: &[&[f64]], y: &mut [f64]) {
@@ -37,7 +37,7 @@ pub(crate) fn silu(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
 
 /// The loops of `rename`: the axis of the operand gets the name that it has in the result.
 pub fn renamed(c: &Compute) -> Result<Plan<2>, String> {
-    let Attr::Renaming { from, to, range } = c.op.attr("")? else { return Err("rename needs <old axis>→<new axis>".to_string()) };
+    let Attr::Renaming { from, to, range } = c.op.attr("").map_err(|e| e.to_string())? else { return Err("rename needs <old axis>→<new axis>".to_string()) };
     if range.is_some() {
         return Err("a range condition on the new axis is not implemented".to_string());
     }

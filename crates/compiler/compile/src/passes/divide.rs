@@ -396,7 +396,7 @@ impl<'a> Divider<'a> {
         let parts = def.in_parts();
         let op = match Op::of(def, operands, attrs.clone()) {
             Ok(op) => op,
-            Err(e) => return self.fail(w.site, at(e), ""),
+            Err(e) => return self.fail(w.site, at(e.to_string()), ""),
         };
         let types: Vec<Type> = made.iter().map(|s| self.plan.shape_type(s)).collect();
         let mut done = transfer(&op, &types.iter().collect::<Vec<_>>());

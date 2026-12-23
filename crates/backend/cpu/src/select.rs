@@ -11,7 +11,7 @@ pub struct Selected {
 }
 
 pub fn selected(c: &Compute) -> Result<Selected, String> {
-    let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
+    let (axis, index) = (c.op.axis("axis").map_err(|e| e.to_string())?, c.op.number("index").map_err(|e| e.to_string())? as usize);
     let mut cells = Plan::new([reads(c, 0)?, axes(c, c.out)?], std::slice::from_ref(axis))?;
     let along = cells.take(axis)?;
     if index >= along.count {

@@ -22,9 +22,10 @@
 //! let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  \
 //!             chip:ld1: load W ← ext → W : {hidden:32/chip, ffn:8} grouped4(hidden)\n  return W\n";
 //! assert_eq!(System::parse_with("a.system.moonlet", text, &known).unwrap().to_string(), text);
-//! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.starts_with("unknown element type 'grouped4'"));
+//! assert!(System::parse("a.system.moonlet", text).unwrap_err().reason.to_string().starts_with("unknown element type 'grouped4'"));
 //! ```
 
+use crate::error::DTypeError;
 use crate::parse::RULES;
 use crate::types::Name;
 use std::any::TypeId;
@@ -197,36 +198,31 @@ impl DTypes {
 
     /// Adds an element type. An error if the name is that of another one, or if its answers do not fit together. To add the same one
     /// again changes nothing.
-    pub fn add<T: DType + 'static>(&mut self, new: T) -> Result<(), String> {
+    pub fn add<T: DType + 'static>(&mut self, new: T) -> Result<(), DTypeError> {
         if let Some(why) = refused(&new) {
             return Err(why);
         }
         let new: Known = (TypeId::of::<T>(), Arc::new(new));
         let old = self.0.entry(new.1.name().to_string()).or_insert_with(|| new.clone());
         let same = old.0 == new.0 && *old.1 == *new.1;
-        if same { Ok(()) } else { Err(format!("there is already another element type {}", new.1.name())) }
+        if same { Ok(()) } else { Err(DTypeError::Other { name: new.1.name().to_string() }) }
     }
 }
 
 /// Why this cannot be an element type, if so.
-fn refused(d: &dyn DType) -> Option<String> {
-    let name = d.name();
-    if Name::new(name).is_none() || RULES.contains(&name) {
-        return Some(format!("'{name}' cannot be the name of an element type"));
+fn refused(d: &dyn DType) -> Option<DTypeError> {
+    let name = d.name().to_string();
+    if Name::new(&name).is_none() || RULES.contains(&&name[..]) {
+        return Some(DTypeError::Name { name });
     }
     if d.block() == 0 {
-        return Some(format!("the groups of {name} have no cells"));
+        return Some(DTypeError::Empty { name });
     }
     let shares = d.block() > 1 || d.whole_scale();
-    (d.adds() && shares).then(|| format!("cells of {name} share a scale, so two values cannot be added cell by cell"))
+    (d.adds() && shares).then_some(DTypeError::Adds { name })
 }
 
 /// [`DTypes::add`] to the default table, for everything that is read afterwards without another table.
-pub fn register<T: DType + 'static>(new: T) -> Result<(), String> {
+pub fn register<T: DType + 'static>(new: T) -> Result<(), DTypeError> {
     crate::ops::change_default(|all| all.dtypes_mut().add(new))
-}
-
-/// Why a type cannot be read, and what to do about it.
-pub(crate) fn unknown(name: &str, known: &DTypes) -> String {
-    format!("unknown element type '{name}'; there are {}. Another one has to be registered in the program that reads the file (moonlet::dtype::register)", known.names().join(", "))
 }
