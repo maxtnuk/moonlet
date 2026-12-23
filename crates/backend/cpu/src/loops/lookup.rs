@@ -1,26 +1,23 @@
 //! `lookup` and `update`: numbers in a value name the rows of a table that are read or written.
 
-use super::plan::{axes, reads, size, Axis, Loop, Plan};
+use super::plan::size;
+use super::{Loop, Plan};
 use crate::PlanError;
 use moonlet::ValueName;
 use moonlet_runtime::{row, Compute, RowError, RowsOnce};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {
-    /// `ids`, the table and the value with the rows that are read or to be written, without the rows of the table. Those over `ids` are the first `outer`.
+    /// `ids`, the table and the value with the rows that are read or to be written, without the rows of the table. Those over `ids` come first.
     pub cells: Plan<3>,
-    pub outer: usize,
+    /// The piece of `ids` that is read.
+    pub ids: Plan<1>,
     /// The rows of the table that this device has.
     pub row: Loop<3>,
-    /// The number of the first one in the whole table.
-    pub first: usize,
     /// The number of rows of the whole table, without padding.
     pub rows: usize,
-    /// The value with the ids, and where the piece that is read starts in it.
+    /// The value with the ids.
     pub name: ValueName,
-    pub starts: Vec<usize>,
-    each_id: Plan<1>,
-    ids: Vec<Axis>,
 }
 
 /// The loops of `update`.
@@ -34,85 +31,73 @@ pub struct Update {
     pub beside: Vec<usize>,
 }
 
-/// The loops of `lookup`.
-pub fn rows(c: &Compute) -> Result<Lookup, PlanError> {
-    by_number(c, reads(c, 0)?, axes(c, c.out)?)
-}
-
-/// The loops of `update`.
-pub fn written(c: &Compute) -> Result<Update, PlanError> {
-    let (table, made, ids) = (reads(c, 0)?, axes(c, c.out)?, reads(c, 1)?);
-    let beside = ids.iter().enumerate().filter(|(_, a)| table.iter().any(|b| b.name == a.name)).map(|(k, _)| k).collect();
-    Ok(Update { kept: Plan::new([table, made.clone()], &[])?, written: by_number(c, made, reads(c, 2)?)?, beside })
-}
-
-/// `others` has the axes of the numbers instead of the one that they are along.
-fn by_number(c: &Compute, table: Vec<Axis>, others: Vec<Axis>) -> Result<Lookup, PlanError> {
-    let (axis, ids) = (c.op.axis("axis")?, reads(c, 1)?);
-    let held = table.iter().find(|a| a.name == *axis).ok_or_else(|| PlanError::NoTableAxis { axis: axis.clone() })?;
-    if ids.iter().any(|a| a.name == *axis) {
-        return Err(PlanError::TableAxisInIds { axis: axis.clone() });
+impl Lookup {
+    /// The loops of `lookup`.
+    pub fn of(c: &Compute) -> Result<Lookup, PlanError> {
+        Lookup::by_number(c, Plan::read(c, 0)?, Plan::held(c, c.out)?)
     }
-    let rows = size(c, 0, axis)?;
-    let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
-    let mut cells = Plan::new([ids.clone(), table, others], std::slice::from_ref(axis))?;
-    let row = cells.take(axis)?;
-    let starts = ids.iter().map(|a| a.cells.start).collect();
-    Ok(Lookup { cells, outer: ids.len(), row, first, rows, name: c.op.operands()[1].value.clone(), starts, each_id, ids })
-}
 
-/// Rows that other devices have stay 0, so the results of all devices add up to the whole one.
-pub(crate) fn lookup(p: &Lookup, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
-    let mut wrong = None;
-    p.each_id.each(|[i]| {
-        if let (None, Err(e)) = (&wrong, row(x[1][i], p.rows, || format!("the cell {:?} of {}", place(&p.ids, i), p.name))) {
-            wrong = Some(e);
+    /// `others` has the axes of the numbers instead of the one that they are along.
+    fn by_number(c: &Compute, table: Plan<1>, others: Plan<1>) -> Result<Lookup, PlanError> {
+        let (axis, ids) = (c.op.axis("axis")?, Plan::read(c, 1)?);
+        if table.along(axis).is_none() {
+            return Err(PlanError::NoTableAxis { axis: axis.clone() });
         }
-    });
-    if let Some(e) = wrong {
-        return Err(e);
-    }
-    p.cells.each(|[i, t, k]| {
-        let here = (x[1][i] as usize).checked_sub(p.first).filter(|r| *r < p.row.count);
-        y[k] = here.map_or(0.0, |r| x[0][t + r * p.row.step[1]]);
-    });
-    Ok(())
-}
-
-/// All numbers are checked, also those of rows that only other devices have, so all devices find the same mistake.
-pub(crate) fn update(p: &Update, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
-    p.kept.each(|[i, k]| y[k] = x[0][i]);
-    put(p, x[1], x[2], y)
-}
-
-/// Only the rows with these numbers. `y` has all others already.
-pub(crate) fn put(p: &Update, ids: &[f64], value: &[f64], y: &mut [f64]) -> Result<(), RowError> {
-    let (w, mut once, mut wrong) = (&p.written, RowsOnce::default(), None);
-    w.each_id.each(|[i]| {
-        let cell = place(&w.ids, i);
-        let beside: Vec<usize> = p.beside.iter().map(|k| cell[*k]).collect();
-        if let (None, Err(e)) = (&wrong, once.row(ids[i], w.rows, &beside, || format!("the cell {cell:?} of {}", w.name))) {
-            wrong = Some(e);
+        if ids.along(axis).is_some() {
+            return Err(PlanError::TableAxisInIds { axis: axis.clone() });
         }
-    });
-    if let Some(e) = wrong {
-        return Err(e);
+        let rows = size(c, 0, axis)?;
+        let mut cells = Plan::new([ids.clone(), table, others], std::slice::from_ref(axis))?;
+        let row = cells.take(axis)?;
+        Ok(Lookup { cells, ids, row, rows, name: c.op.operands()[1].value.clone() })
     }
-    w.cells.each(|[i, t, k]| {
-        if let Some(r) = (ids[i] as usize).checked_sub(w.first).filter(|r| *r < w.row.count) {
+
+    /// The place among the rows of this device of the one with the number `id`.
+    fn here(&self, id: f64) -> Option<usize> {
+        (id as usize).checked_sub(self.row.cells.start).filter(|r| *r < self.row.count)
+    }
+
+    /// Lets `check` see the places of all numbers, and gives the first error.
+    fn checked(&self, mut check: impl FnMut(usize) -> Result<usize, RowError>) -> Result<(), RowError> {
+        let mut all = Ok(());
+        self.ids.each(|[i]| if all.is_ok() {
+            all = check(i).map(drop);
+        });
+        all
+    }
+
+    /// Rows that other devices have stay 0, so the results of all devices add up to the whole one.
+    pub(crate) fn lookup(&self, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
+        self.checked(|i| row(x[1][i], self.rows, || format!("the cell {:?} of {}", self.ids.place(i), self.name)))?;
+        self.cells.each(|[i, t, k]| y[k] = self.here(x[1][i]).map_or(0.0, |r| x[0][t + r * self.row.step[1]]));
+        Ok(())
+    }
+}
+
+impl Update {
+    pub fn of(c: &Compute) -> Result<Update, PlanError> {
+        let (table, made, ids) = (Plan::read(c, 0)?, Plan::held(c, c.out)?, Plan::read(c, 1)?);
+        let beside = ids.0.iter().enumerate().filter(|(_, a)| table.along(&a.name).is_some()).map(|(k, _)| k).collect();
+        Ok(Update { kept: Plan::new([table, made.clone()], &[])?, written: Lookup::by_number(c, made, Plan::read(c, 2)?)?, beside })
+    }
+
+    /// All numbers are checked, also those of rows that only other devices have, so all devices find the same mistake.
+    pub(crate) fn update(&self, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
+        self.kept.map(x, y, |v| v);
+        self.put(x[1], x[2], y)
+    }
+
+    /// Only the rows with these numbers. `y` has all others already.
+    pub(crate) fn put(&self, ids: &[f64], value: &[f64], y: &mut [f64]) -> Result<(), RowError> {
+        let (w, mut once) = (&self.written, RowsOnce::default());
+        w.checked(|i| {
+            let cell = w.ids.place(i);
+            let beside: Vec<usize> = self.beside.iter().map(|k| cell[*k]).collect();
+            once.row(ids[i], w.rows, &beside, || format!("the cell {cell:?} of {}", w.name))
+        })?;
+        w.cells.each(|[i, t, k]| if let Some(r) = w.here(ids[i]) {
             y[t + r * w.row.step[1]] = value[k];
-        }
-    });
-    Ok(())
-}
-
-/// The cell of the whole value that is at `at` in the piece of this device.
-fn place(axes: &[Axis], mut at: usize) -> Vec<usize> {
-    let mut cell: Vec<usize> = axes.iter().rev().map(|a| {
-        let i = a.cells.start + at % a.cells.len();
-        at /= a.cells.len();
-        i
-    }).collect();
-    cell.reverse();
-    cell
+        });
+        Ok(())
+    }
 }

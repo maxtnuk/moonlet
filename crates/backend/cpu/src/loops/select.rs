@@ -1,6 +1,6 @@
 //! `select`: one entry of an axis. `cut`: some neighbouring cells. `join`: the same in the other direction, for every operand.
 
-use super::plan::{axes, reads, step, Axis, Plan};
+use super::{Loop, Plan};
 use crate::PlanError;
 use moonlet::ops::Attr;
 use moonlet::Name;
@@ -14,66 +14,67 @@ pub struct Selected {
     pub cells: Plan<2>,
 }
 
-pub fn selected(c: &Compute) -> Result<Selected, PlanError> {
-    let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
-    let mut cells = Plan::new([reads(c, 0)?, axes(c, c.out)?], std::slice::from_ref(axis))?;
-    let along = cells.take(axis)?;
-    if index >= along.count {
-        return Err(PlanError::NoEntry { axis: axis.clone(), entries: along.count, index });
+impl Selected {
+    /// The loops of `select`.
+    pub fn entry(c: &Compute) -> Result<Selected, PlanError> {
+        let (axis, index) = (c.op.axis("axis")?, c.op.number("index")? as usize);
+        let mut cells = Plan::new([Plan::read(c, 0)?, Plan::held(c, c.out)?], std::slice::from_ref(axis))?;
+        let along = cells.take(axis)?;
+        if index >= along.count {
+            return Err(PlanError::NoEntry { axis: axis.clone(), entries: along.count, index });
+        }
+        Ok(Selected { first: index * along.step[0], cells })
     }
-    Ok(Selected { first: index * along.step[0], cells })
-}
 
-/// The cells of `mix` from the first one on that `mix→post:4 from=2` takes.
-pub fn cut(c: &Compute) -> Result<Selected, PlanError> {
-    let Attr::Cut { from, to, .. } = c.op.attr("")? else { return Err(PlanError::NoRegrouping { attribute: c.op.attr("")?.to_string() }) };
-    part((reads(c, 0)?, from), c.op.number("from")? as usize, (&axes(c, c.out)?, to))
-}
-
-/// For every operand where its cells are in the result: one after the other.
-pub fn joined(c: &Compute) -> Result<Vec<Selected>, PlanError> {
-    let Attr::Join { from, to } = c.op.attr("")? else { return Err(PlanError::NoRegrouping { attribute: c.op.attr("")?.to_string() }) };
-    let (whole, mut first) = (axes(c, c.out)?, 0);
-    let all = from.iter().enumerate().map(|(k, axis)| {
-        let x = reads(c, k)?;
-        let one = part((whole.clone(), to), first, (&x, axis))?;
-        first += along(&x, axis)?.cells.len();
-        Ok(one)
-    });
-    let all = all.collect::<Result<_, PlanError>>()?;
-    let made = along(&whole, to)?.cells.len();
-    // or some cells of the result would silently stay 0
-    if first == made { Ok(all) } else { Err(PlanError::Together { axis: to.clone(), cells: made, together: first }) }
-}
-
-fn along<'a>(axes: &'a [Axis], name: &Name) -> Result<&'a Axis, PlanError> {
-    axes.iter().find(|a| a.name == *name).ok_or_else(|| PlanError::NoSuchAxis { axis: name.clone() })
-}
-
-/// The cells of `some` along one axis are those of `whole` along another one, from `first` on. All other axes are the same.
-fn part((whole, axis): (Vec<Axis>, &Name), first: usize, (some, name): (&[Axis], &Name)) -> Result<Selected, PlanError> {
-    let (all, taken) = (along(&whole, axis)?.clone(), along(some, name)?.cells.len());
-    if first.checked_add(taken).is_none_or(|end| end > all.cells.len()) {
-        return Err(PlanError::NoEntry { axis: axis.clone(), entries: all.cells.len(), index: first.saturating_add(taken).saturating_sub(1) });
+    /// The cells of `mix` from the first one on that `mix→post:4 from=2` takes.
+    pub fn cut(c: &Compute) -> Result<Selected, PlanError> {
+        let Attr::Cut { from, to, .. } = c.op.attr("")? else { return Err(PlanError::NoRegrouping { attribute: c.op.attr("")?.to_string() }) };
+        Selected::part((Plan::read(c, 0)?, from), c.op.number("from")? as usize, (&Plan::held(c, c.out)?, to))
     }
-    let as_whole = some.iter().map(|a| if a.name == *name { all.clone() } else { a.clone() }).collect();
-    let mut cells = Plan::new([whole, as_whole], &[])?;
-    for l in &mut cells.0 {
-        l.step[1] = step(some, if l.name == *axis { name } else { &l.name });
-        if l.name == *axis {
+
+    /// For every operand of a `join` where its cells are in the result: one after the other.
+    pub fn joined(c: &Compute) -> Result<Vec<Selected>, PlanError> {
+        let Attr::Join { from, to } = c.op.attr("")? else { return Err(PlanError::NoRegrouping { attribute: c.op.attr("")?.to_string() }) };
+        let (whole, mut first) = (Plan::held(c, c.out)?, 0);
+        let all = from.iter().enumerate().map(|(k, axis)| {
+            let x = Plan::read(c, k)?;
+            let one = Selected::part((whole.clone(), to), first, (&x, axis))?;
+            first += x.having(axis)?.cells.len();
+            Ok(one)
+        });
+        let all = all.collect::<Result<_, PlanError>>()?;
+        let made = whole.having(to)?.cells.len();
+        // or some cells of the result would silently stay 0
+        if first == made { Ok(all) } else { Err(PlanError::Together { axis: to.clone(), cells: made, together: first }) }
+    }
+
+    /// The cells of `some` along one axis are those of `whole` along another one, from `first` on. All other axes are the same.
+    fn part((whole, axis): (Plan<1>, &Name), first: usize, (some, name): (&Plan<1>, &Name)) -> Result<Selected, PlanError> {
+        let (all, taken) = (whole.having(axis)?.clone(), some.having(name)?);
+        let (step, taken) = (taken.step[0], taken.cells.len());
+        if first.checked_add(taken).is_none_or(|end| end > all.cells.len()) {
+            return Err(PlanError::NoEntry { axis: axis.clone(), entries: all.cells.len(), index: first.saturating_add(taken).saturating_sub(1) });
+        }
+        // as if it had all cells of the axis, but as far apart as they are
+        let mut as_whole = some.clone();
+        for l in as_whole.0.iter_mut().filter(|l| l.name == *name) {
+            *l = Loop { step: [step], ..all.clone() };
+        }
+        let mut cells = Plan::new([whole, as_whole], &[])?;
+        let mut begins = 0;
+        for l in cells.0.iter_mut().filter(|l| l.name == *axis) {
+            begins = first * l.step[0];
             (l.cells, l.count) = (0..taken, taken);
         }
+        Ok(Selected { first: begins, cells })
     }
-    let begins = cells.0.iter().find(|l| l.name == *axis).map_or(0, |l| first * l.step[0]);
-    Ok(Selected { first: begins, cells })
-}
 
-pub(crate) fn join(parts: &[Selected], x: &[&[f64]], y: &mut [f64]) {
-    for (s, x) in parts.iter().zip(x) {
-        s.cells.each(|[i, k]| y[s.first + i] = x[k]);
+    pub(crate) fn select(&self, x: &[&[f64]], y: &mut [f64]) {
+        self.cells.each(|[i, k]| y[k] = x[0][self.first + i]);
     }
-}
 
-pub(crate) fn select(s: &Selected, x: &[&[f64]], y: &mut [f64]) {
-    s.cells.each(|[i, k]| y[k] = x[0][s.first + i]);
+    /// Puts the cells of one operand of a `join` where they belong.
+    pub(crate) fn join(&self, x: &[f64], y: &mut [f64]) {
+        self.cells.each(|[i, k]| y[self.first + i] = x[k]);
+    }
 }

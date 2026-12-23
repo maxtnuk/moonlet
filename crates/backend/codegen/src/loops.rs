@@ -5,7 +5,7 @@
 use crate::bounds::{nums, span, Num};
 use crate::emit::{line, plain, product, Cases, Emit};
 use crate::Error;
-use moonlet_cpu::loops::{applied, best, extreme, halves, joined, one, over, rows, written, Best, Lines, Loop, Lookup, Plan, Selected, Update};
+use moonlet_cpu::loops::{Applied, Best, Lines, Loop, Lookup, Plan, Selected, Update};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
@@ -94,7 +94,7 @@ impl<'a> Emit<'a> {
 
     /// The cells of every operand, one after the other.
     pub(crate) fn join(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, joined, false, |e, plans| {
+        self.computed(s, Selected::joined, false, |e, plans| {
             for k in 0..plans[0].1[0].len() {
                 let first = e.regroup(plans, |all| Num(all.iter().map(|p| p[k].first).collect()));
                 e.choose(1, "first", &e.texts(first, |f, n| f.num(n))?);
@@ -116,11 +116,11 @@ impl<'a> Emit<'a> {
             f64::NEG_INFINITY => "f64::NEG_INFINITY".to_string(),
             by => format!("{by:?}"),
         };
-        self.cells(s, one, &format!("{{y}} = {};", of("{a}", &by)))
+        self.cells(s, Plan::one, &format!("{{y}} = {};", of("{a}", &by)))
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, applied, false, |e, plans| {
+        self.computed(s, Applied::of, false, |e, plans| {
             // the same on all devices
             let first = &plans[0].1;
             let (n, eps) = (e.formulas.num(&Num(first.iter().map(|p| p.count).collect()))?, first[0].eps);
@@ -133,7 +133,7 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), Error> {
-        self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
+        self.lines_along(s, Lines::over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let largest = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| m.max({a}));"));
             e.line(depth, &format!("let sum = (0..{n}).fold(0.0, |s, {i}| s + ({a} - largest).exp());"));
             e.line(depth, &format!("for {i} in 0..{n} {{"));
@@ -143,14 +143,14 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn amax(&mut self, s: &Step) -> Result<(), Error> {
-        self.lines_along(s, extreme, |e, depth, [i, n], [a, y]| {
+        self.lines_along(s, Lines::extreme, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("{y} = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| maximum(m, {a}));"));
         })
     }
 
     pub(crate) fn topk(&mut self, s: &Step) -> Result<(), Error> {
         let (id, shape) = self.site(s)?;
-        let plans: Cases<Versions<Best>> = self.cases(|d| self.versions(|p, s| Ok(best(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+        let plans: Cases<Versions<Best>> = self.cases(|d| self.versions(|p, s| Ok(Best::of(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
         let (_, cuts) = self.reads(s)?;
         let call = self.function(s, "(Tensor, Tensor)", |e| {
             e.bring(cuts)?;
@@ -178,7 +178,7 @@ impl<'a> Emit<'a> {
 
     pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), Error> {
         let eps = s.placed.instr.op.decimal("eps")?;
-        self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
+        self.lines_along(s, Lines::over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is the same on all devices
             e.line(depth, &format!("let size = (squares / {} + {eps:?}).sqrt();", float(n)));
@@ -189,7 +189,7 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, halves, false, |e, plans| {
+        self.computed(s, Lines::halves, false, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             // an axis with an upper bound is not cut into halves
             let half = e.formulas.num(&Num(plans[0].1.iter().map(|p| p.line.count / 2).collect()))?;
@@ -206,13 +206,13 @@ impl<'a> Emit<'a> {
     }
 
     pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), Error> {
-        self.computed(s, rows, true, |e, plans| e.by_number(s, plans, None, ["a", "y"], |table, y| format!("{y} = {table};")))
+        self.computed(s, Lookup::of, true, |e, plans| e.by_number(s, plans, None, ["a", "y"], |table, y| format!("{y} = {table};")))
     }
 
     /// The rows are written into the table itself, as in the interpreter, or into a copy if the table has other cells than the result.
     pub(crate) fn update(&mut self, s: &Step) -> Result<(), Error> {
         let (id, shape) = self.site(s)?;
-        let plans = self.cases(|d| self.versions(|p, s| Ok(written(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
+        let plans = self.cases(|d| self.versions(|p, s| Ok(Update::of(&p.compute(s, d)?)?))).map_err(|e| line(id, e))?;
         let (inputs, mut cuts) = self.reads(s)?;
         let cells = product(&shape);
         let stays = |all: &Versions<Update>| all.iter().zip(&cells.0).all(|(p, n)| p.kept.keeps_places(*n));
@@ -227,7 +227,7 @@ impl<'a> Emit<'a> {
             self.put(s, &format!("{call}?"));
             return Ok(());
         }
-        self.computed(s, written, true, |e, plans: &Cases<Versions<Update>>| {
+        self.computed(s, Update::of, true, |e, plans: &Cases<Versions<Update>>| {
             let kept = e.write_loops(plans, |p| &p.kept.0)?;
             let depth = e.open(1, &kept);
             e.line(depth, &format!("{} = {};", cell("y", &kept, 1), cell("a", &kept, 0)));
@@ -254,16 +254,16 @@ impl<'a> Emit<'a> {
             _ => Ok(format!("{0}..{0} + {1}", f.num(&cells[0])?, f.count(&one.row.name, cells, count)?)),
         })?;
         self.choose(1, "here", &here);
-        let starts = self.regroup(plans, |all| nums(&all.iter().map(|p| p.starts.clone()).collect::<Vec<_>>()));
+        let starts = self.regroup(plans, |all| nums(&all.iter().map(|p| p.ids.0.iter().map(|l| l.cells.start).collect()).collect::<Vec<_>>()));
         // only for the message
         let from: Vec<String> = match &starts[..] {
             [(_, all)] => all.iter().map(|n| self.formulas.num(n)).collect::<Result<_, _>>()?,
             _ => {
                 self.choose(1, "from", &self.texts(starts, |f, all| f.list(all))?);
-                (0..one.outer).map(|k| format!("from[{k}]")).collect()
+                (0..one.ids.0.len()).map(|k| format!("from[{k}]")).collect()
             }
         };
-        let (ids, rest) = loops.split_at(one.outer);
+        let (ids, rest) = loops.split_at(one.ids.0.len());
         let find = match beside {
             None => format!("row({}, {rows}", cell("b", ids, 0)),
             Some(axes) => {
@@ -279,7 +279,7 @@ impl<'a> Emit<'a> {
         self.line(depth, &format!("let row = {find}, || {message}).map_err(at(\"{id}\"))?;"));
         self.line(depth, "if here.contains(&row) {");
         let inner = self.open(depth + 1, rest);
-        let first = if plans.iter().all(|p| p.1.iter().all(|p| p.first == 0)) { "row" } else { "(row - here.start)" };
+        let first = if plans.iter().all(|p| p.1.iter().all(|p| p.row.cells.start == 0)) { "row" } else { "(row - here.start)" };
         let row = self.distance(Num(plans[0].1.iter().map(|p| p.row.step[1]).collect()))?;
         let table = cell_of(arrays[0], loops.iter().map(|l| (l.variable.clone(), l.step[1].clone())).chain([(first.to_string(), row)]));
         self.line(inner, &each(&table, &cell(arrays[1], &loops, 2)));

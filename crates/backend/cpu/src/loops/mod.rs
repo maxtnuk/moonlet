@@ -1,16 +1,17 @@
-//! The loops of every instruction on one device, or why it is not possible. `moonlet-codegen` writes its source from them, so that both add in
-//! the same order.
+//! The loops of every instruction on one device, or why it is not possible, and what the interpreter computes in them. `moonlet-codegen` writes
+//! its source from the same loops, so that both add in the same order.
+//!
+//! [`Plan`] goes through the cells of several arrays at once. The others are what an instruction needs besides: [`Lines`] and [`Best`] all cells
+//! along an axis, [`Applied`] a number, [`Selected`] a place to begin, and [`Lookup`] and [`Update`] the rows of a table.
 
-pub(crate) mod cells;
-pub(crate) mod lines;
-pub(crate) mod lookup;
+mod cells;
+mod lines;
+mod lookup;
 mod plan;
-pub(crate) mod regroup;
-pub(crate) mod select;
+mod regroup;
+mod select;
 
-pub use cells::{contracted, one, renamed, three, two};
-pub use lines::{applied, best, extreme, halves, over, summed, Applied, Best, Lines};
-pub use lookup::{rows, written, Lookup, Update};
+pub use lines::{Applied, Best, Lines};
+pub use lookup::{Lookup, Update};
 pub use plan::{Loop, Plan};
-pub use regroup::regrouped;
-pub use select::{cut, joined, selected, Selected};
+pub use select::Selected;

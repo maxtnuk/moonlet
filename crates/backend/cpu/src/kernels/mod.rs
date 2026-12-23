@@ -1,59 +1,58 @@
-//! The table of the backend: which loops and which computation belong to an instruction.
+//! The table of the backend: which loops belong to an instruction, and what is computed in them.
 
-mod padding;
-mod position;
+mod blocks;
 
-use crate::loops::{cells, lines, lookup, regroup, select, Plan};
+use crate::loops::{Applied, Best, Lines, Lookup, Plan, Selected, Update};
 use crate::PlanError;
 use moonlet::ops;
-use moonlet_runtime::{Compute, Kernel, Kernels, Reason, RowError, Tensor};
+use moonlet_runtime::{maximum, minimum, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 
 /// The functions of this backend, one for every instruction. Add more, and the table is a backend that knows them too.
 pub fn kernels() -> Kernels {
     let mut all = Kernels::new("cpu");
     let def = |name| ops::find(name).expect("a standard instruction");
     let added = [
-        all.add(def("matmul"), Loops(cells::contracted, cells::matmul)),
-        all.add(def("mul"), Loops(cells::two, cells::mul)),
-        all.add(def("add"), Loops(cells::two, cells::add)),
-        all.add(def("sub"), Loops(cells::two, cells::sub)),
-        all.add(def("div"), Loops(cells::two, cells::div)),
-        all.add(def("scale"), Loops(cells::by, cells::scale)),
-        all.add(def("offset"), Loops(cells::by, cells::offset)),
-        all.add(def("maximum"), Loops(cells::two, cells::maximum)),
-        all.add(def("minimum"), Loops(cells::two, cells::minimum)),
-        all.add(def("clamp_min"), Loops(cells::by, cells::clamp_min)),
-        all.add(def("clamp_max"), Loops(cells::by, cells::clamp_max)),
-        all.add(def("sqrt"), Loops(cells::one, cells::sqrt)),
-        all.add(def("exp"), Loops(cells::one, cells::exp)),
-        all.add(def("log"), Loops(cells::one, cells::log)),
-        all.add(def("cos"), Loops(cells::one, cells::cos)),
-        all.add(def("sin"), Loops(cells::one, cells::sin)),
-        all.add(def("causal_inf"), Loops(cells::three, cells::causal_inf)),
-        all.add(def("causal_zero"), Loops(cells::three, cells::causal_zero)),
-        all.add(def("silu"), Loops(cells::one, cells::silu)),
-        all.add(def("softmax"), Loops(lines::over, lines::softmax)),
-        all.add(def("rmsnorm"), Loops(lines::normed, lines::rmsnorm)),
-        all.add(def("rotate_half"), Loops(lines::halves, lines::rotate_half)),
-        all.add(def("amax"), Loops(lines::extreme, lines::amax)),
+        all.add(def("matmul"), Loops(Plan::contracted, Plan::matmul)),
+        all.add(def("mul"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a * b))),
+        all.add(def("add"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a + b))),
+        all.add(def("sub"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a - b))),
+        all.add(def("div"), Loops(Plan::two, |p, x, y| p.zip(x, y, |a, b| a / b))),
+        all.add(def("scale"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| v * by))),
+        all.add(def("offset"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| v + by))),
+        all.add(def("maximum"), Loops(Plan::two, |p, x, y| p.zip(x, y, maximum))),
+        all.add(def("minimum"), Loops(Plan::two, |p, x, y| p.zip(x, y, minimum))),
+        all.add(def("clamp_min"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| maximum(v, *by)))),
+        all.add(def("clamp_max"), Loops(Plan::by, |(p, by), x, y| p.map(x, y, |v| minimum(v, *by)))),
+        all.add(def("sqrt"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::sqrt))),
+        all.add(def("exp"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::exp))),
+        all.add(def("log"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::ln))),
+        all.add(def("cos"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::cos))),
+        all.add(def("sin"), Loops(Plan::one, |p, x, y| p.map(x, y, f64::sin))),
+        all.add(def("causal_inf"), Loops(Plan::three, |p, x, y| p.causal(x, y, f64::NEG_INFINITY))),
+        all.add(def("causal_zero"), Loops(Plan::three, |p, x, y| p.causal(x, y, 0.0))),
+        all.add(def("silu"), Loops(Plan::one, |p, x, y| p.map(x, y, |v| v / (1.0 + (-v).exp())))),
+        all.add(def("softmax"), Loops(Lines::over, Lines::softmax)),
+        all.add(def("rmsnorm"), Loops(Lines::normed, |(p, eps), x, y| p.rmsnorm(*eps, x, y))),
+        all.add(def("rotate_half"), Loops(Lines::halves, Lines::rotate_half)),
+        all.add(def("amax"), Loops(Lines::extreme, Lines::amax)),
         all.add(def("topk"), Largest),
-        all.add(def("sum"), Loops(lines::summed, lines::sum)),
-        all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
-        all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
+        all.add(def("sum"), Loops(Plan::summed, |p, x, y| p.sum(x, y, |v| v))),
+        all.add(def("sumsq"), Loops(Plan::summed, |p, x, y| p.sum(x, y, |v| v * v))),
+        all.add(def("rmsnorm_apply"), Loops(Applied::of, Applied::rmsnorm_apply)),
         // the executor rounds to the element type of the result
-        all.add(def("convert"), Same(cells::one)),
-        all.add(def("copy"), Same(cells::one)),
-        all.add(def("rename"), Same(cells::renamed)),
-        all.add(def("unflatten"), Same(regroup::regrouped)),
-        all.add(def("flatten"), Same(regroup::regrouped)),
-        all.add(def("select"), Loops(select::selected, select::select)),
-        all.add(def("cut"), Loops(select::cut, select::select)),
-        all.add(def("join"), Loops(select::joined, |parts: &Vec<_>, x, y| select::join(parts, x, y))),
-        all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
+        all.add(def("convert"), Same(Plan::one)),
+        all.add(def("copy"), Same(Plan::one)),
+        all.add(def("rename"), Same(Plan::renamed)),
+        all.add(def("unflatten"), Same(Plan::regrouped)),
+        all.add(def("flatten"), Same(Plan::regrouped)),
+        all.add(def("select"), Loops(Selected::entry, Selected::select)),
+        all.add(def("cut"), Loops(Selected::cut, Selected::select)),
+        all.add(def("join"), Loops(Selected::joined, |parts, x, y| parts.iter().zip(x).for_each(|(p, x)| p.join(x, y)))),
+        all.add(def("lookup"), Loops(Lookup::of, Lookup::lookup)),
         all.add(def("update"), Rows),
-        all.add_fn(def("position"), position::position),
-        all.add_fn(def("pad"), padding::pad),
-        all.add_fn(def("trim"), padding::trim),
+        all.add_fn(def("position"), blocks::position),
+        all.add_fn(def("pad"), blocks::pad),
+        all.add_fn(def("trim"), blocks::trim),
     ];
     added.into_iter().collect::<Result<(), _>>().expect("different names");
     all.imitate_memories();
@@ -64,7 +63,7 @@ pub fn kernels() -> Kernels {
 /// The second function gets the cells that every operand reads, and those of the result, which are 0.
 struct Loops<P, R>(fn(&Compute) -> Result<P, PlanError>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
-impl<P, R: Outcome> Kernel for Loops<P, R> {
+impl<P, R: Finished> Kernel for Loops<P, R> {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         self.0(c)?;
         Ok(())
@@ -73,7 +72,7 @@ impl<P, R: Outcome> Kernel for Loops<P, R> {
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         let plan = self.0(c)?;
         let read = (0..c.op.operands().len()).map(|k| c.read(k, inputs)).collect::<Result<Vec<_>, Reason>>()?;
-        let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), 0.0);
+        let mut y = Tensor::full(blocks::shape(c)?, 0.0);
         self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
         Ok(vec![y])
     }
@@ -82,15 +81,21 @@ impl<P, R: Outcome> Kernel for Loops<P, R> {
 /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
 struct Same(fn(&Compute) -> Result<Plan<2>, PlanError>);
 
+impl Same {
+    fn copy(&self) -> Loops<Plan<2>, ()> {
+        Loops(self.0, |p, x, y| p.map(x, y, |v| v))
+    }
+}
+
 impl Kernel for Same {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        Loops(self.0, cells::copy).supports(c)
+        self.copy().supports(c)
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        let shape = blocks::shape(c)?;
         if !self.0(c)?.keeps_places(shape.iter().product()) {
-            return Loops(self.0, cells::copy).run(c, inputs);
+            return self.copy().run(c, inputs);
         }
         Ok(vec![c.read(0, inputs)?.reshaped(shape)])
     }
@@ -101,15 +106,15 @@ struct Largest;
 
 impl Kernel for Largest {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        lines::best(c)?;
+        Best::of(c)?;
         Ok(())
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
-        let (plan, x) = (lines::best(c)?, c.read(0, inputs)?);
-        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        let (plan, x) = (Best::of(c)?, c.read(0, inputs)?);
+        let shape = blocks::shape(c)?;
         let [mut y, mut at] = [Tensor::full(shape.clone(), 0.0), Tensor::full(shape, 0.0)];
-        lines::topk(&plan, x.data(), [y.data_mut(), at.data_mut()]);
+        plan.topk(x.data(), [y.data_mut(), at.data_mut()]);
         Ok(vec![y, at])
     }
 }
@@ -119,7 +124,7 @@ struct Rows;
 
 impl Kernel for Rows {
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        Loops(lookup::written, lookup::update).supports(c)
+        Loops(Update::of, Update::update).supports(c)
     }
 
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
@@ -127,31 +132,31 @@ impl Kernel for Rows {
     }
 
     fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
-        let plan = lookup::written(c)?;
+        let plan = Update::of(c)?;
         let refs: Vec<&Tensor> = inputs.iter().collect();
-        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        let shape = blocks::shape(c)?;
         if inputs[0].shape() != shape || !plan.kept.keeps_places(shape.iter().product()) {
-            return Loops(lookup::written, lookup::update).run(c, &refs);
+            return Loops(Update::of, Update::update).run(c, &refs);
         }
         let [ids, value] = [c.read(1, &refs)?.into_owned(), c.read(2, &refs)?.into_owned()];
         let mut table = inputs.into_iter().next().expect("the table was just read");
-        lookup::put(&plan, ids.data(), value.data(), table.data_mut()).result()?;
+        plan.put(ids.data(), value.data(), table.data_mut())?;
         Ok(vec![table])
     }
 }
 
 /// What a computation returns: nothing, or an error if it depends on the values whether it is possible.
-trait Outcome {
+trait Finished {
     fn result(self) -> Result<(), RowError>;
 }
 
-impl Outcome for () {
+impl Finished for () {
     fn result(self) -> Result<(), RowError> {
         Ok(())
     }
 }
 
-impl Outcome for Result<(), RowError> {
+impl Finished for Result<(), RowError> {
     fn result(self) -> Result<(), RowError> {
         self
     }

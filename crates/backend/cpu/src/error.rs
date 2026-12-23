@@ -18,7 +18,6 @@ pub enum PlanError {
     Runtime(#[from] moonlet_runtime::Error),
 
     /// Not implemented.
-    /// Not implemented.
     #[error("a range condition on the new axis is not implemented")]
     Range,
     #[error("rename needs <old axis>→<new axis>")]
