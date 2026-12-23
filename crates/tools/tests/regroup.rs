@@ -12,8 +12,8 @@ use test_case::test_case;
 const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
 const THREE: &str = "level chip device\nlevel node = chip × 3  nvswitch bw=900\n";
 
-/// Weights with the axis of all heads, so the heads have to be taken apart.
-const ATTENTION: &str = "f(x : {t:3, h:8}, wq : {h, q:8}, wk : {h, k:8}, wv : {h, v:8}, wo : {o:8, y:5}):
+/// These say f64, so that the results can be compared to the last digits. Weights with the axis of all heads, so the heads have to be taken apart.
+const ATTENTION: &str = "f(x : {t:3, h:8} f64, wq : {h, q:8} f64, wk : {h, k:8} f64, wv : {h, v:8} f64, wo : {o:8, y:5} f64):
   q = unflatten(x *[h] wq, q -> head:4, hd)
   k = rename(unflatten(x *[h] wk, k -> head, hd), t -> s)
   v = rename(unflatten(x *[h] wv, v -> head, hd), t -> s)
@@ -21,16 +21,16 @@ const ATTENTION: &str = "f(x : {t:3, h:8}, wq : {h, q:8}, wk : {h, k:8}, wv : {h
   return flatten(a *[s] v, head, hd -> o) *[o] wo
 ";
 /// Cell (t, a, b, c) moves to (t, b, a·c), with axes that are not neighbours.
-const MOVES: &str = "f(x : {t:3, h:12}):
+const MOVES: &str = "f(x : {t:3, h:12} f64):
   y = unflatten(x, h -> a:2, b:3, c)
   return flatten(y, a, c -> d)
 ";
-const PADDED: &str = "f(x : {t:3, head:4, hd:2}):
+const PADDED: &str = "f(x : {t:3, head:4, hd:2} f64):
   return flatten(silu(x), head, hd -> h)
 ";
 
 /// x[1::2] of t, and one entry of an axis in the middle.
-const EVERY_SECOND: &str = "f(x : {t:8, a:3, h:4}):
+const EVERY_SECOND: &str = "f(x : {t:8, a:3, h:4} f64):
   return unflatten(x, t -> j, r:2)[r=1][a=2]
 ";
 

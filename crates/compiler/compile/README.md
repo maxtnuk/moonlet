@@ -28,14 +28,14 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f64 ^
-  chip:ld2: load p_up ← ext → p_up : {hidden:6, ffn:16/chip} f64
-  chip:ld3: load p_down ← ext → p_down : {ffn:16/chip, hidden:6} f64
-  chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip} f64  after(chip:ld1, chip:ld2)
-  chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip} f64  after(chip:m1)
-  chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} f64 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce down.p group=chip op=sum → down : {tok:8, hidden:6} f64 ^  after(chip:m2)
-  chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} f64 ^  after(chip:ld1, nvswitch:ar1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
+  chip:ld2: load p_up ← ext → p_up : {hidden:6, ffn:16/chip} f32
+  chip:ld3: load p_down ← ext → p_down : {ffn:16/chip, hidden:6} f32
+  chip:m1: matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden → up : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
+  chip:e1: silu up[tok, ffn/chip] → silu : {tok:8, ffn:16/chip} f32  after(chip:m1)
+  chip:m2: matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn → down.p : {tok:8, hidden:6} f32 +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce down.p group=chip op=sum → down : {tok:8, hidden:6} f32 ^  after(chip:m2)
+  chip:e2: add x[tok, hidden], down[tok, hidden] → mlp : {tok:8, hidden:6} f32 ^  after(chip:ld1, nvswitch:ar1)
   return mlp
 ```
 
@@ -47,22 +47,22 @@ levels: chip 2
 divided: ffn:16/chip
 
 mlp
-  x : {tok:8, hidden:6} f64 ^
+  x : {tok:8, hidden:6} f32 ^
       input: the placement divides none of its axes
-  p_up : {hidden:6, ffn:16/chip} f64
+  p_up : {hidden:6, ffn:16/chip} f32
       input: the placement divides ffn over chip
-  p_down : {ffn:16/chip, hidden:6} f64
+  p_down : {ffn:16/chip, hidden:6} f32
       input: the placement divides ffn over chip
-  up : {tok:8, ffn:16/chip} f64
+  up : {tok:8, ffn:16/chip} f32
       matmul x[tok, hidden], p_up[hidden, ffn/chip] contract=hidden
       ffn stays divided over chip, as in p_up
-  silu : {tok:8, ffn:16/chip} f64
+  silu : {tok:8, ffn:16/chip} f32
       silu up[tok, ffn/chip]
       ffn stays divided over chip, as in up
-  down : {tok:8, hidden:6} f64 ^
+  down : {tok:8, hidden:6} f32 ^
       matmul silu[tok, ffn/chip], p_down[ffn/chip, hidden] contract=ffn
       ffn is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
-  mlp : {tok:8, hidden:6} f64 ^
+  mlp : {tok:8, hidden:6} f32 ^
       add x[tok, hidden], down[tok, hidden]
       nothing that it reads is divided
   return mlp
@@ -151,14 +151,14 @@ divided: ffn:16/chip⟨4⟩
 layers: layer over node, 3·2 each
 
 model
-  x : {tok:8, hidden:6/chip⟨2⟩} f64 ^node ^chip⟨4⟩
-  layers_up : {layer:5, hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f64 ^node
-  layers_down : {layer:5, ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f64 ^node
+  x : {tok:8, hidden:6/chip⟨2⟩} f32 ^node ^chip⟨4⟩
+  layers_up : {layer:5, hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f32 ^node
+  layers_down : {layer:5, ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f32 ^node
 
 mlp
-  x : {tok:8, hidden:6/chip⟨2⟩} f64 ^node ^chip⟨4⟩
-  p_up : {hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f64 ^node
-  p_down : {ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f64 ^node
+  x : {tok:8, hidden:6/chip⟨2⟩} f32 ^node ^chip⟨4⟩
+  p_up : {hidden:6/chip⟨2⟩, ffn:16/chip⟨4⟩} f32 ^node
+  p_down : {ffn:16/chip⟨4⟩, hidden:6/chip⟨2⟩} f32 ^node
 ```
 
 ### Lines
@@ -213,7 +213,7 @@ If a computation of the model is the reason, the error is in the logical file, w
 
 ```console
 $ moonlet compile examples/scores.place.moonlet
-examples/scores.logical.moonlet:4:10: scores: the placement does not fit softmax: axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip} f64, in 'norm = softmax over hidden (x)'
+examples/scores.logical.moonlet:4:10: scores: the placement does not fit softmax: axis hidden must exist and be neither split nor padded: {tok:8, hidden:6/chip} f32, in 'norm = softmax over hidden (x)'
   | return softmax(x, over=hidden)
   |        ^
   help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it

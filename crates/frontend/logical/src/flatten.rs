@@ -51,7 +51,7 @@ pub fn flatten(file: &File, options: Options) -> Result<(Flat, Vec<Problem>), Ve
 
 /// The element type of an input or weight that does not say one.
 pub fn usual() -> Stored {
-    dtype::f64()
+    dtype::f32()
 }
 
 /// [`flatten`] with these element types.

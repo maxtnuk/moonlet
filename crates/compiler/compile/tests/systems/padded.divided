@@ -3,14 +3,14 @@ divided: hidden:4▹6{0}/(node·chip)
 divided: ffn:16▹18{0}/pod
 
 product
-  x : {tok:8, hidden:4▹6{0}/(node·chip)} f64 ^pod
+  x : {tok:8, hidden:4▹6{0}/(node·chip)} f32 ^pod
       input: the placement divides hidden over node·chip
       4 entries of hidden do not make 6 equal pieces: every device loads all of them, adds zeros up to 6, and keeps its piece
-  W : {hidden:4▹6{0}/(node·chip), ffn:16▹18{0}/pod} f64
+  W : {hidden:4▹6{0}/(node·chip), ffn:16▹18{0}/pod} f32
       input: the placement divides ffn over pod, hidden over node·chip
       4 entries of hidden do not make 6 equal pieces: every device loads all of them, adds zeros up to 6, and keeps its piece
       16 entries of ffn do not make 3 equal pieces: every device loads all of them, adds zeros up to 18, and keeps its piece
-  product : {tok:8, ffn:16▹18{0}/pod} f64 ^node ^chip
+  product : {tok:8, ffn:16▹18{0}/pod} f32 ^node ^chip
       matmul x[tok, hidden/(node·chip)], W[hidden/(node·chip), ffn/pod] contract=hidden
       ffn stays divided over pod, as in W
       hidden is summed away but divided, so each device has a part of the sum (+node·chip): all_reduce over chip, then node (the inner level first)

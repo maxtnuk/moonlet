@@ -423,7 +423,7 @@ So a `matmul` of a `bf16` and an `nvfp4` gives `bf16`, and one of two `nvfp4` gi
 
 **Rounding.** An instruction that is divided can round once more than the undivided one: every partial sum has an element type, so it is rounded, and `all_reduce` adds the rounded sums in `f64` and rounds the whole. The two results can differ in their last digits, with `f64` as with `bf16`.
 
-**What is executed today.** `moonlet compile` writes the element types of the model; an input that has none there is `f64`. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`).
+**What is executed today.** `moonlet compile` writes the element types of the model; an input that has none there is `f32`. `moonlet run` and executables compute all types of the table above; a device program can add others (`moonlet_runtime::Codec`).
 
 ## 4. What can be judged, and by what
 

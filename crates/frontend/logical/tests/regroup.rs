@@ -8,12 +8,12 @@ fn flat(text: &str) -> String {
     flatten(&file, Options::default()).unwrap_or_else(|p| panic!("{p:?}\n{text}")).0.to_string()
 }
 
-#[test_case("unflatten(x, hidden -> head:4, hd)" => "f : {t:4, head:4, hd:2} f64 = unflatten x {hidden → head:4, hd:2}"; "the last size is computed")]
-#[test_case("unflatten(x, hidden -> head, hd:2)" => "f : {t:4, head:4, hd:2} f64 = unflatten x {hidden → head:4, hd:2}"; "the first size is computed")]
-#[test_case("unflatten(x, hidden -> a:2, b:2, c:2)" => "f : {t:4, a:2, b:2, c:2} f64 = unflatten x {hidden → a:2, b:2, c:2}"; "all sizes")]
-#[test_case("flatten(x, t, hidden -> all)" => "f : {all:32} f64 = flatten x {t, hidden → all}"; "in order")]
-#[test_case("flatten(x, hidden, t -> all)" => "f : {all:32} f64 = flatten x {hidden, t → all}"; "the other way round")]
-#[test_case("unflatten(y, wide -> head:4, hd)" => "f : {t:4, head:4, hd} f64 = unflatten y {wide → head:4, hd}"; "a size that nobody knows")]
+#[test_case("unflatten(x, hidden -> head:4, hd)" => "f : {t:4, head:4, hd:2} f32 = unflatten x {hidden → head:4, hd:2}"; "the last size is computed")]
+#[test_case("unflatten(x, hidden -> head, hd:2)" => "f : {t:4, head:4, hd:2} f32 = unflatten x {hidden → head:4, hd:2}"; "the first size is computed")]
+#[test_case("unflatten(x, hidden -> a:2, b:2, c:2)" => "f : {t:4, a:2, b:2, c:2} f32 = unflatten x {hidden → a:2, b:2, c:2}"; "all sizes")]
+#[test_case("flatten(x, t, hidden -> all)" => "f : {all:32} f32 = flatten x {t, hidden → all}"; "in order")]
+#[test_case("flatten(x, hidden, t -> all)" => "f : {all:32} f32 = flatten x {hidden, t → all}"; "the other way round")]
+#[test_case("unflatten(y, wide -> head:4, hd)" => "f : {t:4, head:4, hd} f32 = unflatten y {wide → head:4, hd}"; "a size that nobody knows")]
 fn one_step(formula: &str) -> String {
     let text = format!("f(x : {{t:4, hidden:8}}, y : {{t, wide}}):\n  return {formula}\n");
     let file = File::parse(&text).unwrap();
@@ -33,8 +33,8 @@ fn the_place_of_the_new_axis() {
         let text = format!("f(x : {{head:4, tok:3, hd:2}}):\n  return {formula}\n");
         flatten(&File::parse(&text).unwrap(), Options::default()).unwrap().0.functions[0].steps[0].outputs[0].to_string()
     };
-    assert_eq!(of("flatten(x, head, hd -> hidden)"), "f : {hidden:8, tok:3} f64");
-    assert_eq!(of("flatten(x, hd, head -> hidden)"), "f : {tok:3, hidden:8} f64");
+    assert_eq!(of("flatten(x, head, hd -> hidden)"), "f : {hidden:8, tok:3} f32");
+    assert_eq!(of("flatten(x, hd, head -> hidden)"), "f : {tok:3, hidden:8} f32");
 }
 
 /// An axis of a function has another name in a call.

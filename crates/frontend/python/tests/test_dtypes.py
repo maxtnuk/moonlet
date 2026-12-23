@@ -180,7 +180,7 @@ def another_input[tok, hidden](x: {tok, hidden} @ bf16):
 
 def not_whole[tok, hidden](ids: {tok}, w: {hidden, tok}):
     return take(w, ids, over=tok)
-#          ^^^^^^^^^^^^^^^^^^^^^^ these are numbers of entries of tok, so they have to be whole numbers, but are f64
+#          ^^^^^^^^^^^^^^^^^^^^^^ these are numbers of entries of tok, so they have to be whole numbers, but are f32
 #          help: write the element type where they come in, as in ids: {tok} @ i32
 
 

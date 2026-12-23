@@ -71,7 +71,7 @@ f(x : {t, h}, y_2 : {t, f}, p : Two):
   return y + silu(same_as)
 ";
     let want = "\
-f(x : {t:8, h:4} f64, y_2 : {t:8, f:16} f64, p_a : {h:4, f:16} f64, p_b : {h:4, f:16} f64):
+f(x : {t:8, h:4} f32, y_2 : {t:8, f:16} f32, p_a : {h:4, f:16} f32, p_b : {h:4, f:16} f32):
   inner_y_a = x ·[h] p_a
   inner_y = silu(inner_y_a)
   inner = inner_y ⊙ inner_y
@@ -123,8 +123,8 @@ net(x : {t:4, h:2}, v : {m:3, h}, u : {n:2, m, h}, g : {n, m}):
     let f = flat(text, false);
     for (f, n) in f.functions.iter().zip(["", "n:2, "]) {
         let inputs: Vec<String> = f.inputs.iter().map(|i| i.value.to_string()).collect();
-        let entry = |v: &str, n: &str| format!("{v} : {{{n}h:2}} f64");
-        let of_u = [format!("u : {{{n}m:3, h:2}} f64"), entry("u_l1", n), entry("u_l2", n), format!("g : {{{n}m:3}} f64")];
+        let entry = |v: &str, n: &str| format!("{v} : {{{n}h:2}} f32");
+        let of_u = [format!("u : {{{n}m:3, h:2}} f32"), entry("u_l1", n), entry("u_l2", n), format!("g : {{{n}m:3}} f32")];
         assert_eq!(inputs[1..], [&[entry("v_l0", ""), entry("v_l1", ""), entry("v_l2", "")][..], &of_u].concat());
     }
     let once = f.to_string();
@@ -263,10 +263,10 @@ params Mlp:
 
 const MLP: &str = "mlp(x, p):\n  return x *[h] p.up\n";
 
-#[test_case("f(x : {t, h}):\n  return silu(x)", &["x f64", "f f64"]; "nothing is written")]
+#[test_case("f(x : {t, h}):\n  return silu(x)", &["x f32", "f f32"]; "nothing is written")]
 #[test_case("f(x : {t, h} bf16):\n  return silu(x)", &["x bf16", "f bf16"]; "an input")]
 #[test_case("f(x : {t, h} bf16, p : Mlp bf16):\n  return mlp(x, p)", &["x bf16", "p_up bf16", "p_down f16", "f bf16"]; "a group, and a function that takes what it is given")]
-#[test_case("f(x : {t, h} f64, p : Mlp):\n  return mlp(x, p)", &["x f64", "p_up f64", "p_down f16", "f f64"]; "a weight that says its own")]
+#[test_case("f(x : {t, h} f32, p : Mlp):\n  return mlp(x, p)", &["x f32", "p_up f32", "p_down f16", "f f32"]; "a weight that says its own")]
 #[test_case("f(x : {t, h} bf16, p : Mlp bf16 over layer):\n  y = mlp(x, p[layer=1])\n  return y", &["x bf16", "p_up_l1 bf16", "p_down_l1 f16", "y bf16"]; "one entry of a group")]
 #[test_case("f(x : {t, h} bf16):\n  y = silu(convert(x, to=f32))\n  return convert(y, to=bf16)", &["x bf16", "y_f32 f32", "y f32", "f bf16"]; "convert")]
 #[test_case("f(i : {t} i32, e : {v, h} f16):\n  return e[v=i]", &["i i32", "e f16", "f f16"]; "a lookup has the type of the table")]
@@ -324,7 +324,7 @@ fn grouped(function: &str) -> Result<Flat, String> {
 /// An element type from outside needs no change here.
 #[test_case("f(x : {t, h} bf16, w : {h, f} grouped4(f)):\n  return x *[h] w", &["x bf16", "w grouped4(f)", "f bf16"]; "the sum has the type that can be added")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return rename(w, f -> g)", &["w grouped4(f)", "f grouped4(g)"]; "the axis gets another name")]
-#[test_case("f(w : {h, f}):\n  return convert(w, to=grouped4(f))", &["w f64", "f grouped4(f)"]; "convert to it")]
+#[test_case("f(w : {h, f}):\n  return convert(w, to=grouped4(f))", &["w f32", "f grouped4(f)"]; "convert to it")]
 #[test_case("g(w : {h, k} grouped4(k)):\n  return convert(w, to=f32)\nf(w : {h, f} grouped4(f)):\n  return g(w, k=f)", &["w grouped4(f)", "f f32"]; "a function with another axis")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, h, f -> all)", &["w grouped4(f)", "f grouped4(all)"]; "whole groups in a longer axis")]
 #[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, f -> a, b:16)", &["w grouped4(f)", "f grouped4(b)"]; "whole groups in the last axis")]

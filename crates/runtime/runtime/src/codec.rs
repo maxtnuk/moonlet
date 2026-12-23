@@ -77,6 +77,17 @@ impl NumPy {
         }
     }
 
+    /// The name in Python: `np.float32`.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            NumPy::F2 => "float16",
+            NumPy::F4 => "float32",
+            NumPy::F8 => "float64",
+            NumPy::I4 => "int32",
+            NumPy::I8 => "int64",
+        }
+    }
+
     /// The element type with the same numbers.
     pub(crate) fn format(self) -> Format<'static> {
         Format::standard(match self {
@@ -142,6 +153,11 @@ impl<'a> Format<'a> {
 
     pub fn numpy(&self) -> NumPy {
         self.codec.numpy()
+    }
+
+    /// The name of the element type.
+    pub(crate) fn name(&self) -> &str {
+        self.dtype.name()
     }
 
     pub(crate) fn whole_scale(&self) -> bool {

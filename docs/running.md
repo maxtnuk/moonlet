@@ -55,7 +55,7 @@ $ python3 -c "
 (8, 16) True
 ```
 
-- **Inputs and results are NumPy files** (`.npy`, little-endian, C order). The input folder has one file per loaded value, with the whole value. Its numbers must be ones that the [element type](../SPEC.md#38-element-types) of the value has: for `bf16`, they are rounded before they are saved. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit.
+- **Inputs and results are NumPy files** (`.npy`, little-endian, C order). The input folder has one file per loaded value, with the whole value. Its numbers must be ones that the [element type](../SPEC.md#38-element-types) of the value has: for `bf16`, they are rounded before they are saved. NumPy itself computes in `f64`, so for an `f32` value save `x.astype(np.float32)`. `y.device1.npy` is what device 1 returned. `y.npy` is put together from all pieces, and copies that should be equal are compared bit by bit.
 - **Mistakes are found before anything starts** if possible: files that do not belong together, a missing or wrongly shaped input, an instruction that the backend cannot execute. If a device fails later, the others stop with an error that names it, and no process is left behind.
 - **Each device can be started by itself.** `moonlet run` calls the same command that a cluster manager would call, `moonlet run parts --device 1 --join 127.0.0.1:4000 …`. Device 0 listens at that address. `--timeout <seconds>` (30 if not given) says how long to wait until all devices are there.
 - **Only this computer.** The connections are neither authenticated nor encrypted, so only loopback addresses are accepted. The [tools reference](tools-reference.md#running-device-programs) has the details.

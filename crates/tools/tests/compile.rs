@@ -79,7 +79,7 @@ const GRID: &str = "level core device\nlevel row = core × 4  wire bw=100  ring\
 /// Levels joined without a switch, alone and with others: a 4×4 grid is a ring in every row and a line through every column.
 #[test_case("ring", RING, "  core: h\n", &["wire:ar1: all_reduce u.p group=core op=sum"]; "ring")]
 #[test_case("ring-2", "level core device\nlevel pair = core × 2  wire  ring\n", "  core: k\n", &["wire:ag1: all_gather"]; "ring of 2")]
-#[test_case("line-1", "level core device\nlevel one = core × 1  wire  line\n", "  core: h\n", &["matmul x[t, h], w[h, o] contract=h → u : {t:7, o:6} f64 ^"]; "line of 1")]
+#[test_case("line-1", "level core device\nlevel one = core × 1  wire  line\n", "  core: h\n", &["matmul x[t, h], w[h, o] contract=h → u : {t:7, o:6} f32 ^"]; "line of 1")]
 #[test_case("full", "level core device\nlevel board = core × 3  wire bw=100  full\n", "  core: h\n", &["h:5▹6{0}/core", "wire:ar1"]; "full")]
 #[test_case("grid", GRID, "  core: h\n  row: o\n", &["wire:ar1: all_reduce u.p group=core", "o:6▹8{0}/row"]; "grid")]
 #[test_case("grid-both", GRID, "  row,core: t\n", &["group=core axis=t", "group=row axis=t"]; "both directions of a grid")]

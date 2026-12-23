@@ -37,8 +37,8 @@ The second file is the *topology*: which devices there are, and what joins them.
 ```console
 $ moonlet compile split-ffn.place.moonlet -o mlp.system.moonlet
 $ grep -E ':m2:|:ar1:' mlp.system.moonlet
-  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f64 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f64 ^  after(chip:m2)
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f32 +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 ```
 
 - `ffn/chip`: each chip has its own piece of `ffn`.
@@ -52,7 +52,7 @@ $ moonlet split mlp.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
-mlp : {tok:8, hidden:4} f64 ^ → out/mlp.npy
+mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
 $ python3 -c "
 > import numpy as np
 > x, up, down = (np.load(f'inputs/{n}.npy') for n in ['x', 'up', 'down'])

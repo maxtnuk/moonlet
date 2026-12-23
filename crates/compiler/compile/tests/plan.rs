@@ -29,9 +29,9 @@ fn divisions() {
     // the outer level counts most, unless a line says otherwise
     let p = plan("model", "  node,chip: ffn\n");
     assert_eq!(axes(&p), ["ffn:32▹48{0}/(node·chip)"]);
-    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32▹48{0}/(node·chip)} f64 ^pod");
-    assert_eq!(input(&p, "block", "p_up"), "{hidden:16, ffn:32▹48{0}/(node·chip)} f64 ^pod");
-    assert_eq!(input(&p, "block", "p_q"), "{hidden:16, kv:8, g:4, hd:4} f64 ^");
+    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32▹48{0}/(node·chip)} f32 ^pod");
+    assert_eq!(input(&p, "block", "p_up"), "{hidden:16, ffn:32▹48{0}/(node·chip)} f32 ^pod");
+    assert_eq!(input(&p, "block", "p_q"), "{hidden:16, kv:8, g:4, hd:4} f32 ^");
     assert_eq!(axes(&plan("model", "  node,chip: ffn\n  ffn → (chip·node)\n")), ["ffn:32▹48{0}/(chip·node)"]);
     // the parts of a level stay together
     let p = plan("model", "  chip: (kv:4 · g)\n  node,chip: ffn\n  ffn → (chip·node)\n");
@@ -40,7 +40,7 @@ fn divisions() {
     let p = plan("model", "  chip: (kv:4 · g)\n  chip: ffn\n");
     assert_eq!(axes(&p), ["kv:8/chip⟨4⟩", "g:4/chip⟨2⟩", "ffn:32/(chip⟨4⟩·chip⟨2⟩)"]);
     assert_eq!(p.splits().iter().map(|s| s.to_string()).collect::<Vec<_>>(), ["split chip = chip⟨4⟩ × chip⟨2⟩"]);
-    assert_eq!(input(&p, "block", "p_k"), "{hidden:16, kv:8/chip⟨4⟩, hd:4} f64 ^pod ^node ^chip⟨2⟩");
+    assert_eq!(input(&p, "block", "p_k"), "{hidden:16, kv:8/chip⟨4⟩, hd:4} f32 ^pod ^node ^chip⟨2⟩");
     // one piece is not a division
     assert_eq!(axes(&plan("model", "  chip: (kv:8 · g:1)\n")), ["kv:8/chip", "g:4"]);
 }
@@ -49,10 +49,10 @@ fn divisions() {
 fn single_inputs() {
     let p = plan("model", "  chip: layers.up.ffn, head.vocab\n");
     assert_eq!(p.axes(), []);
-    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32/chip} f64 ^pod ^node");
-    assert_eq!(input(&p, "model", "layers_down"), "{layer:6, ffn:32, hidden:16} f64 ^");
-    assert_eq!(input(&p, "model", "embed"), "{vocab:32, hidden:16} f64 ^");
-    assert_eq!(input(&p, "model", "head"), "{hidden:16, vocab:32/chip} f64 ^pod ^node");
+    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32/chip} f32 ^pod ^node");
+    assert_eq!(input(&p, "model", "layers_down"), "{layer:6, ffn:32, hidden:16} f32 ^");
+    assert_eq!(input(&p, "model", "embed"), "{vocab:32, hidden:16} f32 ^");
+    assert_eq!(input(&p, "model", "head"), "{hidden:16, vocab:32/chip} f32 ^pod ^node");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn layers() {
     assert_eq!((0..6).map(|l| p.group_of_layer(l).unwrap()[0]).collect::<Vec<_>>(), [0, 1, 1, 2, 2, 2]);
     // layers are not in types
     assert_eq!(p.axes(), []);
-    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32} f64 ^");
+    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32} f32 ^");
 }
 
 /// The value of every digit on every device, by its name.

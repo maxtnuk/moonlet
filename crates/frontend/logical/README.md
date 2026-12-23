@@ -25,10 +25,10 @@ mlp(x : {tok, hidden}, p : Mlp):
 
 ```console
 $ moonlet logical examples/mlp.logical.moonlet
-mlp(x : {tok:8, hidden:4} f64,
-    p_gate : {hidden:4, ffn:16} f64,
-    p_up : {hidden:4, ffn:16} f64,
-    p_down : {ffn:16, hidden:4} f64):
+mlp(x : {tok:8, hidden:4} f32,
+    p_gate : {hidden:4, ffn:16} f32,
+    p_up : {hidden:4, ffn:16} f32,
+    p_down : {ffn:16, hidden:4} f32):
   gate_gate = x ·[hidden] p_gate
   gate = silu(gate_gate)
   up = x ·[hidden] p_up
@@ -76,7 +76,7 @@ net(ids : {tok} i32, p : Net bf16):
 
 - There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`.
 - `Net bf16` is for all weights in the group that do not say their own. With layers, write `Mlp bf16 over layer`.
-- An input or weight that says nothing is `f64`.
+- An input or weight that says nothing is `f32`.
 - A function that is called takes what it is given, as `mlp` does here. If it says an element type, it must be given that one.
 - **Nothing is converted by itself.** `a * b` needs the same type on both sides, and the result has it too. Only a type whose values cannot be added, such as `nvfp4`, can meet another one: the result has the other one.
 - The numbers in `table[vocab=ids]` have to be whole numbers, such as `i32`.
@@ -163,7 +163,7 @@ let file = File::parse(text).unwrap();
 let (flat, _warnings) = flatten(&file, Options::default()).unwrap();
 let f = &flat.functions[0];
 assert_eq!(f.steps.len(), 2);
-assert_eq!(f.steps[0].outputs[0].to_string(), "silu : {t:8, h:4} f64");
+assert_eq!(f.steps[0].outputs[0].to_string(), "silu : {t:8, h:4} f32");
 ```
 
 With `Options { unroll: true }` all layers are written out one by one.

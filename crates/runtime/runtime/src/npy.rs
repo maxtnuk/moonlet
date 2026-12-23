@@ -35,7 +35,12 @@ pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: 
         if kind == NumPy::I8 {
             stored.check(&x)?;
         }
-        format.check(&x).map_err(NpyReason::NotRounded)?;
+        format.check(&x).map_err(|cell| NpyReason::NotRounded {
+            cell,
+            stored: kind,
+            // the type in files can have more numbers than the element type
+            numpy: Some(format.numpy()).filter(|k| k.format().name() == format.name()),
+        })?;
         Ok(x)
     };
     let read = || match format.whole_scale() {
