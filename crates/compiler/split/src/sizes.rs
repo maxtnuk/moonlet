@@ -4,9 +4,9 @@ use crate::{DeviceProgram, Step};
 use moonlet::{Instr, Placed, Sizes, SizesError};
 
 impl DeviceProgram {
-    /// Its lines without where they run, for [`Sizes::find`].
+    /// Its lines without where they run, also those inside of others, for [`Sizes::find`].
     pub fn instrs(&self) -> impl Iterator<Item = &Instr> {
-        self.steps.iter().map(|s| &s.placed.instr)
+        self.steps.iter().flat_map(|s| s.placed.every()).map(|p| &p.instr)
     }
 
     /// The program that runs if the axes with an upper bound have these sizes. It is not one that can be written to a file: an axis

@@ -2,7 +2,7 @@
 
 use crate::layout::Layout;
 use crate::split::{load, sends};
-use crate::{DeviceProgram, Error, Files, Fingerprint, RunPlan, PLAN, PROGRAM, SYSTEM};
+use crate::{carried, DeviceProgram, Error, Files, Fingerprint, RunPlan, Values, PLAN, PROGRAM, SYSTEM};
 use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};
 use std::collections::{HashMap, HashSet};
@@ -160,22 +160,43 @@ fn values(system: &SystemFile, layout: &Layout, p: &DeviceProgram, device: usize
 /// Whoever takes part in communication finds the others there, with the same idea of the group. That each end of a `send`
 /// is the right one follows from [`values`].
 fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
-    let mut all: Vec<HashMap<InstrRef, Vec<usize>>> = vec![];
+    let mut all: Vec<HashMap<Vec<InstrRef>, Vec<usize>>> = vec![];
     for (device, p) in on.iter().enumerate() {
         let values = p.values();
         let mut mine = HashMap::new();
         for s in &p.steps {
+            if !s.placed.instr.bodies.is_empty() {
+                rounds(p, &s.placed, &values, device, &mut vec![s.id()], &mut mine)?;
+                continue;
+            }
             let Some(group) = p.members_with(s, device, &values)? else { continue };
-            mine.insert(s.id(), group);
+            mine.insert(vec![s.id()], group);
         }
         all.push(mine);
     }
     for (device, mine) in all.iter().enumerate() {
         for (id, group) in mine {
             if let Some(other) = group.iter().find(|d| all[**d].get(id) != Some(group)) {
-                return Err(Error::NoPartner { line: id.clone(), device, other: *other });
+                return Err(Error::NoPartner { line: id[id.len() - 1].clone(), device, other: *other });
             }
         }
+    }
+    Ok(())
+}
+
+/// Adds the groups of the lines inside of a loop. They have the names of the loops that they are in before their own, because two loops can
+/// use the same names.
+fn rounds(p: &DeviceProgram, of: &Placed, around: &Values, device: usize, path: &mut Vec<InstrRef>, found: &mut HashMap<Vec<InstrRef>, Vec<usize>>) -> Result<(), Error> {
+    let carried = carried(&of.instr);
+    let values = around.inside(&of.instr, &carried);
+    for i in of.instr.bodies.iter().flat_map(|b| &b.lines) {
+        path.push(InstrRef { section: p.section.clone(), binary: i.binary.clone(), id: i.instr.id.clone() });
+        if !i.instr.bodies.is_empty() {
+            rounds(p, i, &values, device, path, found)?;
+        } else if let Some(group) = p.group_with(&i.instr, device, &values)? {
+            found.insert(path.clone(), group);
+        }
+        path.pop();
     }
     Ok(())
 }
