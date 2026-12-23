@@ -124,13 +124,16 @@ fn programs_made_at_random_are_judged_the_same() {
             let attrs = match name {
                 "matmul" => format!(" contract={}", r.one(&["a", "b", "c", "a,b"])),
                 "softmax" | "amax" | "sum" | "sumsq" => format!(" over={axis}"),
+                "topk" => format!(" over={axis} k={}:{}", r.one(&["d", "d", "a"]), r.below(4) + 1),
                 "rmsnorm" => format!(" over={axis} eps=1e-5"),
                 "scale" | "offset" | "clamp_min" | "clamp_max" => " by=-0.5".to_string(),
                 "rotate_half" => format!(" axis={axis}"),
                 "select" => format!(" axis={axis} index={}", r.below(5)),
                 _ => String::new(),
             };
-            let line = |ty: &str| format!("  chip:e{k}: {name} {operands}{attrs} → y{k} : {ty}  after(chip:ld0, chip:ld1, chip:ld2)\n");
+            // the second result is like the first one, with whole numbers
+            let more = |ty: &str| if name == "topk" { format!(", n{k} : {}", ["f64", "f32", "odd"].iter().fold(ty.to_string(), |t, e| t.replace(&format!("}} {e}"), "} i32"))) } else { String::new() };
+            let line = |ty: &str| format!("  chip:e{k}: {name} {operands}{attrs} → y{k} : {ty}{}  after(chip:ld0, chip:ld1, chip:ld2)\n", more(ty));
             // OP2 says what the result must be
             let mut ty = r.value().0;
             if r.below(4) != 0 {

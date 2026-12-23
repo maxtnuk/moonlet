@@ -1,10 +1,10 @@
-//! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, `amax`, and the two halves of a `rmsnorm`
+//! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, `amax`, `topk`, and the two halves of a `rmsnorm`
 //! whose axis is split.
 
 use crate::plan::{axes, reads, size, Loop, Plan};
 use crate::PlanError;
 use moonlet::Name;
-use moonlet_runtime::{maximum, Compute};
+use moonlet_runtime::{largest, maximum, Compute};
 
 /// The loops over the other axes, and the one along the line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +80,33 @@ pub fn extreme(c: &Compute) -> Result<Lines, PlanError> {
 pub(crate) fn amax(p: &Lines, x: &[&[f64]], y: &mut [f64]) {
     let (n, from) = (p.line.count, p.line.step[0]);
     p.others.each(|[i, k]| y[k] = (0..n).fold(f64::NEG_INFINITY, |m, j| maximum(m, x[0][i + j * from])));
+}
+
+/// `topk`. Both results have the same cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Best {
+    pub others: Plan<2>,
+    /// Along the axis of the operand.
+    pub line: Loop<1>,
+    /// Along the new axis of the results.
+    pub places: Loop<1>,
+}
+
+/// The loops of `topk`.
+pub fn best(c: &Compute) -> Result<Best, PlanError> {
+    let (over, (new, _)) = (c.op.axis("over")?, c.op.new_axis("k")?);
+    let (others, line, places) = Plan::exchanged(reads(c, 0)?, over, axes(c, c.out)?, new)?;
+    Ok(Best { others, line, places })
+}
+
+pub(crate) fn topk(p: &Best, x: &[f64], [y, at]: [&mut [f64]; 2]) {
+    let ([from], [to]) = (p.line.step, p.places.step);
+    p.others.each(|[i, k]| {
+        for (n, j) in largest(p.line.count, p.places.count, |j| x[i + j * from]).into_iter().enumerate() {
+            y[k + n * to] = x[i + j * from];
+            at[k + n * to] = j as f64;
+        }
+    });
 }
 
 /// The loops of `sum` and `sumsq`.

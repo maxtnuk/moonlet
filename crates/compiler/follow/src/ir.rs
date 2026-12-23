@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 /// Operations of which it is known here what PyTorch calls them. If a system has another one, a run can write it out in a way that
 /// is not in the system, and still be right.
-const UNDERSTOOD: [&str; 31] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "cos", "sin", "softmax", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
+///
+/// `top_k` is the name that files gave to `topk` before it was a standard instruction.
+const UNDERSTOOD: [&str; 32] = ["input", "matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "sum", "amax", "silu", "exp", "cos", "sin", "softmax", "topk", "top_k", "rmsnorm", "rotate_half", "causal_inf", "position", "lookup", "select", "convert", "rename", "flatten", "unflatten"];
 
 /// More ways than these to name the axes of one tensor are not looked at.
 const VIEWS: usize = 256;

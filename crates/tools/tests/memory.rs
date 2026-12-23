@@ -41,7 +41,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "amax", "join", "topk", "sum", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -99,7 +99,8 @@ impl Store for Memory<'_> {
         let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
         let said = c.shapes()?;
         assert_eq!((said.inputs, said.results), (shapes(x), shapes(y)), "{}", c.op);
-        let y = &y[0];
+        let (y, second) = (&y[0], y.get(1));
+        let mut numbers = vec![];
         // a cell of another type has another size
         assert_eq!(self.2[y.buffer.0 as usize].0, c.out.elem, "{}", c.op);
         // every value is really in the memory that its type says
@@ -132,6 +133,24 @@ impl Store for Memory<'_> {
             "amax" => {
                 let axes = with(std::slice::from_ref(c.op.axis("over")?));
                 over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| x.iter().copied().fold(f64::NEG_INFINITY, f64::max)).collect()
+            }
+            "topk" => {
+                let (axes, (new, k)) = (with(std::slice::from_ref(c.op.axis("over")?)), c.op.new_axis("k")?);
+                // with(over) also has the new axis, which the operand does not have
+                let axes: Vec<Along> = axes.into_iter().filter(|a| a.name != *new).collect();
+                let last = y.axes.iter().filter(|a| a.name == *new);
+                let made: Vec<_> = y.axes.iter().filter(|a| a.name != *new).chain(last).map(|a| (a.name.clone(), a.size)).collect();
+                let lines: Vec<Vec<(usize, f64)>> = over(0, &axes)?.chunks(axes.last().unwrap().size).map(|x| {
+                    let mut x: Vec<_> = x.iter().copied().enumerate().collect();
+                    x.sort_by(|a, b| b.1.total_cmp(&a.1));
+                    x.truncate(k);
+                    x
+                }).collect();
+                let cells: Vec<(usize, f64)> = lines.concat();
+                // back to the order of the result
+                let places = View::whole(Buffer(0), made).over(&y.axes)?.places();
+                numbers = places.iter().map(|p| cells[*p].0 as f64).collect();
+                places.iter().map(|p| cells[*p].1).collect()
             }
             "sum" => {
                 let axes = with(std::slice::from_ref(c.op.axis("over")?));
@@ -242,7 +261,8 @@ impl Store for Memory<'_> {
             other => unreachable!("{other}"),
         };
         let made = Format::new(c.out, standard_codec(&*c.out.elem.dtype)?).round(Tensor::new(y.shape(), made))?;
-        self.write(y, &made)
+        self.write(y, &made)?;
+        second.map_or(Ok(()), |y| self.write(y, &Tensor::new(y.shape(), numbers)))
     }
 }
 

@@ -2,8 +2,6 @@
 
 dim tok:8, hidden:4, ffn:16, layer:4
 
-op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
-
 --- an operation that is not there
 net(x : {tok, hidden}):
   return sofmax(x, over=tok)
@@ -14,7 +12,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are amax, cos, exp, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, top_k. An op line defines another one
+#        help: the operations are amax, cos, exp, maximum, minimum, outer, position, rmsnorm, rotate_half, silu, sin, softmax, sqrt, sum, topk. An op line defines another one
 
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):
@@ -23,8 +21,8 @@ net(x : {tok, hidden}, w : {hidden, ffn}):
 
 --- an operation without its new axis
 net(x : {tok, hidden}):
-  f, g = top_k(x, over=tok)
-#        ^ top_k needs more: top_k(x, over=<axis>, k=<new axis>:<size>). The value is {tok, hidden}
+  f, g = topk(x, over=tok)
+#        ^ topk needs more: topk(x, over=<axis>, k=<new axis>:<size>). The value is {tok, hidden}
   return f
 
 --- an axis for an operation that takes none
@@ -83,15 +81,15 @@ net(x : {tok, hidden}):
 
 --- more names than results
 net(x : {tok, hidden}):
-  c, d, e = top_k(x, over=tok, k=best:2)
+  c, d, e = topk(x, over=tok, k=best:2)
 # ^ the number of values on the right is 2, but the number of names on the left is 3
   return c
 
 --- a new axis with the name of another one
 net(x : {tok, hidden}):
-  j, k = top_k(x, over=tok, k=hidden:2)
-#                             ^ the axis hidden has two sizes: 4 and 2
-#                             help: write the size once, in a dim line
+  j, k = topk(x, over=tok, k=hidden:2)
+#                            ^ the axis hidden has two sizes: 4 and 2
+#                            help: write the size once, in a dim line
   return j
 
 --- rename: an axis that is not there

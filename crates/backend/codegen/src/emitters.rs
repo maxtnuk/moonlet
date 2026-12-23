@@ -4,7 +4,7 @@ use crate::emit::Emit;
 use crate::Error;
 use moonlet::ops::{self, Def};
 use moonlet::{DType, Op, Type};
-use moonlet_cpu::loops::{applied, contracted, cut, extreme, halves, joined, one, over, regrouped, renamed, rows, selected, summed, three, two, written};
+use moonlet_cpu::loops::{applied, best, contracted, cut, extreme, halves, joined, one, over, regrouped, renamed, rows, selected, summed, three, two, written};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
 use moonlet_split::Step;
@@ -94,6 +94,7 @@ impl Emitters {
         add(&mut computed, "cut", Writer::Own(|c| cut(c).map(drop), |e, s| e.select(s, cut)));
         add(&mut computed, "join", Writer::Own(|c| joined(c).map(drop), |e, s| e.join(s)));
         add(&mut computed, "amax", Writer::Own(|c| extreme(c).map(drop), |e, s| e.amax(s)));
+        add(&mut computed, "topk", Writer::Own(|c| best(c).map(drop), |e, s| e.topk(s)));
         add(&mut computed, "sum", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a};")));
         add(&mut computed, "sumsq", Writer::Own(|c| summed(c).map(drop), |e, s| e.cells(s, summed, "{y} += {a} * {a};")));
         add(&mut computed, "rmsnorm_apply", Writer::Own(|c| applied(c).map(drop), |e, s| e.rmsnorm_apply(s)));

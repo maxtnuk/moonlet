@@ -17,6 +17,7 @@ op sin x{*} → {*}
 op softmax x{*, over} → {*, over} whole over
 op rmsnorm x{*, over} eps=decimal → {*, over} whole over
 op amax x{*, over} → {*} whole over
+op topk x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over
 op sum x{*, over} → {*} sum over, linear x
 op sumsq x{*, over} → {*} sum over
 op rotate_half x{*, axis} → {*, axis} whole axis

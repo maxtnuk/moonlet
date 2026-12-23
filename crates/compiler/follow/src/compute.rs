@@ -259,7 +259,7 @@ impl Computer<'_> {
             "max" if outs.len() == 2 => vec![self.largest(outs[0]), Err(self.unknown(", of which this is not the first result"))],
             "silu" | "sqrt" | "exp" | "cos" | "sin" => vec![self.unary(plain, outs[0], None)],
             "softmax" | "_softmax" | "_safe_softmax" => vec![self.unary("softmax", outs[0], Some(whole("dim").ok_or_else(|| self.unknown(""))?))],
-            "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.top_k(outs),
+            "topk" if *self.call.arg("largest") == Arg::Bool(true) && *self.call.arg("sorted") == Arg::Bool(true) => return self.topk(outs),
             "embedding" => vec![self.lookup("weight", self.call.arg("indices"), 0, outs[0])],
             "index_select" => vec![self.lookup("self", self.call.arg("index"), whole("dim").ok_or_else(|| self.unknown(""))?, outs[0])],
             "index" => {
@@ -789,21 +789,21 @@ impl Computer<'_> {
         axes.iter().find(|(a, n)| *n > 1 && *d == full(a, *n)).map(|(a, _)| a.to_string())
     }
 
-    fn top_k(&self, outs: &[&Tensor]) -> Result<Vec<Known>, Lost> {
+    fn topk(&self, outs: &[&Tensor]) -> Result<Vec<Known>, Lost> {
         let all = self.read("self")?;
-        self.whole_sums("top_k", &all)?;
+        self.whole_sums("topk", &all)?;
         let (k, dim) = (self.call.arg("k").whole(), self.call.arg("dim").whole().unwrap_or(-1));
         let mut found: Vec<Vec<Piece>> = vec![vec![]; outs.len()];
         for p in &all {
             let Some(axis) = self.axis(p, dim) else { continue };
             // the system has a name for the new axis, which PyTorch does not
-            let names = self.program.whole.all().iter().filter(|e| e.op == "top_k" && e.reads == [p.of]).filter_map(|e| e.attrs.get(1)?.strip_prefix("k="));
-            for (name, size) in names.filter_map(|n| n.split_once(':')) {
+            let names = self.program.whole.all().iter().filter(|e| matches!(e.op.as_str(), "topk" | "top_k") && e.reads == [p.of]).filter_map(|e| Some((&e.op, e.attrs.get(1)?.strip_prefix("k=")?.split_once(':')?)));
+            for (op, (name, size)) in names {
                 let Some(n) = size.parse::<usize>().ok().filter(|n| Some(*n as i64) == k) else { continue };
                 for (result, o) in outs.iter().enumerate() {
                     // the numbers of the cells are i64 in PyTorch, whatever the system has
                     let elem = if result == 1 { "i32" } else { elem(&o.dtype) };
-                    let e = Expr { op: "top_k".into(), attrs: vec![format!("over={axis}"), format!("k={name}:{size}")], reads: vec![p.of], result, elem: elem.into() };
+                    let e = Expr { op: op.clone(), attrs: vec![format!("over={axis}"), format!("k={name}:{size}")], reads: vec![p.of], result, elem: elem.into() };
                     let mut dims = p.dims.clone();
                     let at = dim.rem_euclid(dims.len() as i64) as usize;
                     dims[at] = full(name, n);
@@ -816,10 +816,10 @@ impl Computer<'_> {
             }
         }
         if all.iter().all(|p| self.axis(p, dim).is_none()) {
-            return Err(self.not_whole("top_k", &all[0]));
+            return Err(self.not_whole("topk", &all[0]));
         }
         let each = found.into_iter().zip(outs).enumerate();
-        Ok(each.map(|(k, (f, o))| if f.is_empty() { Err(self.not_there("top_k", &[&all[0]], o, k)) } else { Ok(f) }).collect())
+        Ok(each.map(|(k, (f, o))| if f.is_empty() { Err(self.not_there("topk", &[&all[0]], o, k)) } else { Ok(f) }).collect())
     }
 
     /// Dimensions are counted from the last one.
@@ -878,9 +878,9 @@ impl Computer<'_> {
         };
         // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
         // a softmax can be written with exp, a rotation in many ways, √(x ⊙ w) as √x ⊙ √w, and the
-        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x, and so the largest
+        // sum of x ⊙ w as x @ w, or that of x · 2 as twice that of x. So can the largest, which topk, amax and a sort all give
         let sums = name == "matmul" && self.program.whole.all().iter().any(|e| e.op == "sum");
-        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum" | "amax") || norm::can_begin(self, name, reads);
+        let part = sums || matches!(name, "exp" | "cos" | "sin" | "sqrt" | "sum" | "amax" | "topk") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
         // a number can come later, x ⊙ w · 2 and (x · 2) ⊙ w, but not after softmax, or whatever reads just this value with a number

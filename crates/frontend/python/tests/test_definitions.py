@@ -197,7 +197,7 @@ def calls[tok, hidden, best](x: {tok, hidden}, w: {hidden}):
 #       help: at is {tok, hidden}
     j = pick(x, w, over=tok, n=1)
 #                       ^^^ there is no axis tok in at {hidden}
-    k, _ = ops.top_k(x, over=hidden, k=2, to=best)
+    k, _ = ops.topk(x, over=hidden, k=2, to=best)
     return x
 
 

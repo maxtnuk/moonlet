@@ -393,6 +393,28 @@ fn amax_of_nothing_and_of_whole_numbers() {
     assert_eq!(alone("amax x[t, h] over=h", &[("x", "{t:2, h:2} i32", &[-3.0, -2.0, 7.0, 5.0])], "{t:2} i32").unwrap(), [-2.0, 7.0]);
 }
 
+/// Both results of `topk` on the device that has a value alone.
+fn topk(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
+    let axes = |t: &str| t[1..t.find('}').unwrap()].split(", ").map(|a| a.split(':').next().unwrap().to_string()).collect::<Vec<_>>().join(", ");
+    let ints = format!("{}i32", &out[..out.find('}').unwrap() + 2]);
+    let lines = format!("  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: topk x[{}] over={over} k=best:2 → v : {out}, i : {ints}  after(chip:ld1)\n  return v, i\n", axes(ty));
+    let p = DeviceProgram::parse("p0.prog", &program(1, &lines)).unwrap();
+    let c = Compute::new(&p, &p.steps[1], 0).unwrap();
+    let shape = p.machine.local_shape(&c.inputs[0].ty).unwrap();
+    let made: [Tensor; 2] = Cpu.run_all(&c, &[&Tensor::new(shape, cells.to_vec())]).unwrap().try_into().unwrap();
+    made.map(|x| {
+        assert_eq!(x.shape(), p.machine.local_shape(c.out).unwrap());
+        x.data().to_vec()
+    })
+}
+
+/// Of equal cells the first ones.
+#[test_case("{t:2, h:3} f64", "{t:2, best:2} f64", "h", &[1.0, 5.0, 3.0, 7.0, 7.0, 7.0] => [vec![5.0, 3.0, 7.0, 7.0], vec![1.0, 2.0, 0.0, 1.0]]; "the last axis")]
+#[test_case("{h:3, t:2} f64", "{best:2, t:2} f64", "h", &[1.0, 7.0, 5.0, 7.0, 3.0, 8.0] => [vec![5.0, 8.0, 3.0, 7.0], vec![1.0, 2.0, 2.0, 0.0]]; "the first axis")]
+fn the_largest_two(ty: &str, out: &str, over: &str, cells: &[f64]) -> [Vec<f64>; 2] {
+    topk(ty, out, over, cells)
+}
+
 /// The squares of the pieces add up to those of the whole.
 #[test]
 fn sumsq() {

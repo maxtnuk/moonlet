@@ -357,6 +357,7 @@ mod tests {
 
     #[test_case("  return s\n", "the result of f still has the cells that t <= tok leaves out"; "the result")]
     #[test_case("  return sort(s, over=t)\n", "t <= tok leaves out cells here, and no number can stand for them"; "another operation")]
+    #[test_case("  v, i = topk(s, over=t, k=best:2)\n  return v\n", "t <= tok leaves out cells here, and no number can stand for them"; "the numbers of the largest would be those of cells that are not there")]
     #[test_case("  return s[t=1]\n", "no number can stand for them"; "an entry")]
     #[test_case("  return x * rename(k, t -> tok)\n", "compares an axis with itself"; "the name of the axis that sees")]
     #[test_case("  return softmax(k, over=t)\n", "no operand has both t and tok"; "before the axes meet")]

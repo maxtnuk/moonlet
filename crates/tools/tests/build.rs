@@ -168,6 +168,13 @@ const CAUSAL: &str = "f(x : {t:5, h:4}):
   return softmax(s, over=u) *[u] rename(x, t -> u) + (s + 1) *[u] rename(x, t -> u) + amax(exp(s) * -1, over=u)
 ";
 
+/// The largest along the last axis and along one in the middle, many of which are equal, and their numbers.
+const LARGEST: &str = "f(x : {t:5, h:4, e:7}):
+  v, i = topk(maximum(x, 0), over=e, k=a:5)
+  w, j = topk(x, over=h, k=b:2)
+  return outer(v * convert(i, to=f32), rename(w, e -> g)) - outer(v, rename(convert(j, to=f32), e -> g))
+";
+
 /// Products of two values that both have an axis of their own.
 const PAIRS: &str = "f(a : {t:5, h:3}, b : {t, k:4}):
   return outer(cos(a), b) - outer(a, silu(b))
@@ -333,6 +340,8 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),
         compiled("causal", CAUSAL, "  node,chip: t\n"),
+        compiled("largest", LARGEST, "  node,chip: t\n"),
+        compiled("largest-h", LARGEST, "  node: t\n  chip: h\n"),
         compiled("positions", POSITIONS, "  node,chip: t\n"),
         compiled("pairs", PAIRS, "  node: t\n  chip: k\n"),
         compiled("sums", SUMS, "  node,chip: h\n"),
@@ -353,7 +362,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         assert!(joint == interpreted, "{}", c.name);
         all += &std::fs::read_to_string(c.parts.join("p0.prog")).unwrap();
     }
-    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "amax", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "cut", "join", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
+    for name in ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "softmax", "rmsnorm", "amax", "topk", "sum", "sumsq", "rmsnorm_apply", "rotate_half", "rename", "unflatten", "flatten", "select", "cut", "join", "lookup", "update", "position", "causal_inf", "causal_zero", "pad", "trim"] {
         assert!(all.contains(&format!(": {name} ")), "{name} is in no case");
     }
 

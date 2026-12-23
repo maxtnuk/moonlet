@@ -1239,6 +1239,46 @@ for how in ["right", "max", "kept", "a piece each", "only its piece", "no mask",
     case(f"largest/{how}", "largest", largest, how=how)
 
 
+# the largest cells along an axis and where they are, and what is read with these numbers. The system returns all three
+
+
+def chosen(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    ss, w = rand(1, 6, 4), rand(2, 4, 3)
+    vs, at = ss.topk(2)
+    right = torch.cat([(vs.softmax(-1).unsqueeze(-1) * w[at]).sum(-2), vs, at], -1)
+    s, place = piece(ss, 0, k, 2)
+    log.input("s", s, place)
+    log.input("w", w, [0, 0])
+    match how:
+        case "sorted":
+            v, i = s.sort(-1, descending=True)
+            v, i = v[:, :2], i[:, :2]
+        case "one by one":
+            first, a = s.max(-1)
+            second, b = s.scatter(-1, a.unsqueeze(-1), -math.inf).max(-1)
+            v, i = torch.stack([first, second], -1), torch.stack([a, b], -1)
+        case "scaled":
+            v, i = (s * 2).topk(2)
+            v = v / 2
+        case "the smallest":
+            v, i = s.topk(2, largest=False)
+        case _:
+            v, i = s.topk(2)
+    share = v.softmax(-1)
+    rows = w[i.flip(-1) if how == "the other expert" else i]
+    y = (share.unsqueeze(1) @ rows).squeeze(1)
+    all_of = [gather(x.contiguous(), 0) for x in (y, v, i)]
+    if how == "swapped":
+        all_of = [all_of[0], all_of[2], all_of[1]]
+    for x in all_of:
+        log.result(x)
+    return unseen(torch.cat)(all_of, -1), right
+
+
+for how in ["right", "sorted", "one by one", "scaled", "the smallest", "the other expert", "swapped"]:
+    case(f"chosen/{how}", "chosen", chosen, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

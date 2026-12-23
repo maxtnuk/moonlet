@@ -126,6 +126,24 @@ fn nest<const N: usize>(loops: &[Loop<N>], mut at: [usize; N], f: &mut impl FnMu
 }
 
 impl Plan<2> {
+    /// The loops over all axes but `old` of the operand `x`, in the place of which the result `y` has `new`, and those over these two.
+    pub(crate) fn exchanged(x: Vec<Axis>, old: &Name, y: Vec<Axis>, new: &Name) -> Result<(Plan<2>, Loop<1>, Loop<1>), PlanError> {
+        let (mut read, mut made) = (Plan::new([x], &[])?, Plan::new([y], &[])?);
+        let ends = (read.take(old)?, made.take(new)?);
+        let mut both = vec![];
+        for a in read.0 {
+            let b = made.take(&a.name).map_err(|_| PlanError::Result { axis: a.name.clone(), made: false })?;
+            if (&a.cells, a.count) != (&b.cells, b.count) {
+                return Err(PlanError::Cells { axis: a.name, cells: [a.cells, b.cells].into() });
+            }
+            both.push(Loop { step: [a.step[0], b.step[0]], name: a.name, cells: a.cells, count: a.count });
+        }
+        if let Some(b) = made.0.pop() {
+            return Err(PlanError::Result { axis: b.name, made: true });
+        }
+        Ok((Plan(both), ends.0, ends.1))
+    }
+
     /// Whether the loops go over all `cells` of the result, and each one is at the same place in the operand. Not if there is padding.
     pub fn keeps_places(&self, cells: usize) -> bool {
         self.0.iter().map(|l| l.count).product::<usize>() == cells && self.0.iter().all(|l| l.count < 2 || l.step[0] == l.step[1])
@@ -152,6 +170,29 @@ mod tests {
         let p = DeviceProgram::parse("t", &text).unwrap();
         // chip 1 has cells 2 and 3, and only the first is no padding
         assert_eq!(axes(&Compute::new(&p, &p.steps[1], 1).unwrap(), &ty.parse().unwrap()).unwrap()[0].actual, 1);
+    }
+
+    /// Axes as their names, the cells here, and how many of them are not padding.
+    fn array(axes: &[(&str, usize, usize)]) -> Vec<Axis> {
+        axes.iter().map(|(name, cells, actual)| Axis { name: Name::new(name).unwrap(), cells: 0..*cells, actual: *actual }).collect()
+    }
+
+    /// The new axis is shorter, so the steps differ.
+    #[test]
+    fn an_axis_in_the_place_of_another() {
+        let [h, k] = ["h", "k"].map(|n| Name::new(n).unwrap());
+        let (others, line, places) = Plan::exchanged(array(&[("a", 4, 3), ("h", 5, 5), ("b", 2, 2)]), &h, array(&[("b", 2, 2), ("k", 3, 3), ("a", 4, 3)]), &k).unwrap();
+        assert_eq!(others.0.iter().map(|l| (l.name.as_str(), l.count, l.step)).collect::<Vec<_>>(), [("a", 3, [10, 1]), ("b", 2, [1, 12])]);
+        assert_eq!(((line.count, line.step), (places.count, places.step)), ((5, [2]), (3, [4])));
+    }
+
+    #[test_case(&[("a", 4, 4), ("k", 2, 2)] => "the axis b must be in the result"; "one is missing")]
+    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 2, 2), ("c", 1, 1)] => "the axis c must not be in the result"; "one too many")]
+    #[test_case(&[("a", 4, 4), ("k", 2, 2), ("b", 3, 3)] => "the pieces do not fit together: the cells 0..2 and 0..3 of b"; "other cells")]
+    #[test_case(&[("a", 4, 4), ("b", 2, 2)] => "no operand has the axis k"; "not the new one")]
+    fn results_that_do_not_fit(y: &[(&str, usize, usize)]) -> String {
+        let [h, k] = ["h", "k"].map(|n| Name::new(n).unwrap());
+        Plan::exchanged(array(&[("a", 4, 4), ("h", 5, 5), ("b", 2, 2)]), &h, array(y), &k).unwrap_err().to_string()
     }
 
     /// Each loop as its count and its steps in the operand and in the result.

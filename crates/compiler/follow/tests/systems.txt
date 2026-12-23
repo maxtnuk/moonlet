@@ -395,3 +395,19 @@ program
   chip:e7: add y_amax[h/chip, tok], y_amax_2[tok] → f.s : {h:2/chip, tok:6} f32  after(chip:e5, chip:e6)
   nvswitch:ag2: all_gather f.s group=chip axis=h order=[0 1] → f : {h:2, tok:6} f32 ^  after(chip:e7)
   return f
+=== chosen
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load s ← ext → s : {tok:6/chip, e:4} f32
+  chip:ld2: load w ← ext → w : {e:4, hd:3} f32 ^
+  chip:e1: topk s[tok/chip, e] over=e k=best:2 → v.s : {tok:6/chip, best:2} f32, i.s : {tok:6/chip, best:2} i32  after(chip:ld1)
+  chip:e2: softmax v.s[tok/chip, best] over=best → y_softmax : {tok:6/chip, best:2} f32  after(chip:e1)
+  chip:e3: lookup w[e, hd], i.s[tok/chip, best] axis=e → y_lookup : {tok:6/chip, best:2, hd:3} f32  after(chip:ld2, chip:e1)
+  chip:m1: matmul y_softmax[tok/chip, best], y_lookup[tok/chip, best, hd] contract=best → y.s : {tok:6/chip, hd:3} f32  after(chip:e2, chip:e3)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1] → y : {tok:6, hd:3} f32 ^  after(chip:m1)
+  nvswitch:ag2: all_gather v.s group=chip axis=tok order=[0 1] → v : {tok:6, best:2} f32 ^  after(chip:e1)
+  nvswitch:ag3: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:6, best:2} i32 ^  after(chip:e1)
+  return y, v, i

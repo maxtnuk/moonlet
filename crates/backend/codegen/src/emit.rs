@@ -245,6 +245,7 @@ impl<'a> Emit<'a> {
             .chain(has(".set(round(").then_some("round"))
             .chain((has("= maximum(") || has("| maximum(")).then_some("maximum"))
             .chain(has("= minimum(").then_some("minimum"))
+            .chain(has("in largest(").then_some("largest"))
             .chain(has("= row(").then_some("row"))
             .chain(has("RowsOnce::").then_some("RowsOnce"))
             .collect();
@@ -345,6 +346,12 @@ fn lines({d}: &mut Device) -> Result<Vec<Tensor>, Error> {{
             true => self.keep(&o.name, made),
             false => self.keep(&o.name, &format!("round({made}, \"{}\").map_err(at(\"{}\"))?", o.ty.elem, s.id())),
         }
+    }
+
+    /// Keeps what a line computed that has two results.
+    pub(crate) fn put_both(&mut self, s: &Step, made: &str) {
+        self.line(1, &format!("let (made0, made1) = {made};"));
+        s.placed.instr.outs().zip(["made0", "made1"]).for_each(|(o, name)| self.rounded(s, o, name));
     }
 
     /// Keeps what a line computed that has one result.

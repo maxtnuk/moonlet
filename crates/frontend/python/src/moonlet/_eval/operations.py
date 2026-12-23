@@ -123,7 +123,7 @@ class Operations(Part):
         axis = [concat("(", self.b.expressions.has(f, a, t, "the value"), ")") for a in along]
         return Expr(t, concat("convert(", x.text, ", to=", Mark(f.d.file, to, concat(v.value.name, *axis)), ")"))
 
-    def op_top_k(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+    def op_topk(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
         over = self.b.expressions.has(f, args["over"], t, "the value")
         k = self.b.expressions.setting(f, args["k"], "k")
@@ -132,7 +132,7 @@ class Operations(Part):
         to = self.b.names.new_axis(f, args["to"], k)
         v = Tensor(tuple(to if a is over else a for a in t.axes))
         new = Mark(f.d.file, args["to"], concat(to, f":{k}"))
-        return Expr(Several((v, v)), concat("top_k(", x.text, ", over=", over, ", k=", new, ")"))
+        return Expr(Several((v, v)), concat("topk(", x.text, ", over=", over, ", k=", new, ")"))
 
     def op_rename(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])

@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (247, 88));
+    assert_eq!((RUNS.len(), matching(true).count()), (254, 89));
 }
 
 /// The system is the one of the run, or the one given.
@@ -137,6 +137,10 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("largest/the smallest", "amin, which is not understood here"; "the smallest")]
 #[test_case("largest/over tok", "amax of s_causal, but the system does this along other axes"; "the largest along another axis")]
 #[test_case("largest/no mask", "amax of s, which the system does not compute"; "no mask")]
+#[test_case("chosen/sorted", "sort, which is not understood here"; "the first ones of a sort")]
+#[test_case("chosen/one by one", "amax of s, which the system does not compute"; "the largest one, and then the largest of the others")]
+#[test_case("chosen/the smallest", "topk, which is not understood here"; "the smallest ones")]
+#[test_case("chosen/swapped", "the result is i.s, and v in the system"; "the numbers in the place of the cells")]
 #[test_case("sums/each alone", "all_reduce of c.p, which the system does not do"; "each sum reduced by itself")]
 #[test_case("sums/no reduce", "the result is f.p, before the ranks added up their parts"; "sums that nobody added up")]
 #[test_case("sums/reduced twice", "all_reduce of d.p, which the system does not do"; "one of two sums reduced twice")]
@@ -145,7 +149,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
-#[test_case("token-from-a-piece/wrong", "top_k of logits.s, over cells that are not all of an axis"; "the largest of a piece")]
+#[test_case("token-from-a-piece/wrong", "topk of logits.s, over cells that are not all of an axis"; "the largest of a piece")]
 #[test_case("mean-of-means/wrong", "div of sum.p and n.p, before the ranks added up their parts"; "a mean of means")]
 #[test_case("pieces-in-another-layout/wrong", ": the result is y with its cells in another order"; "axes in another order")]
 #[test_case("gathers-without-order/two orders, groups 1", "puts different values together: rank 0 gives a at "; "two values in one gather")]

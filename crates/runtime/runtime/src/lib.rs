@@ -52,7 +52,7 @@ pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
 pub use error::{AssembleError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
 pub use exchange::{standard_exchange, Exchange, Meeting};
 pub use execute::{check_inputs, input, input_name, last_uses, last_uses_inside, loads, moved, prepare, unsupported, Ready};
-pub use extremes::{maximum, minimum};
+pub use extremes::{largest, maximum, minimum};
 pub use kernels::{Kernel, Kernels, OpTable};
 pub use moves::{pad_cells, trim_cells};
 pub use place::{block, row, whole_shape, Block, RowsOnce};
