@@ -107,7 +107,8 @@ impl Display for Ir {
 }
 
 mod sealed {
-    use super::*;
+    use super::{Context, Ir, Kind};
+    use crate::error::IrError;
 
     /// Only the three kinds implement it, and it is not visible outside.
     pub trait Sealed: Sized {

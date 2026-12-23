@@ -1,8 +1,8 @@
 //! Fits a placement to a program and a topology.
 
-use crate::placement::*;
-use crate::placement::plan::*;
-use crate::table::*;
+use crate::placement::plan::{AxisInfo, DigitInfo, Division, FunctionInfo, Layers, LevelInfo, Plan, ValueInfo};
+use crate::placement::{InputAxis, LevelRef, LineKind, Placement, What};
+use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{Name, Topology};
 use moonlet_logical::flat::{Compute, FlatFunction};
 use moonlet_logical::{near, Flat, Ident, Pos, Problem, MAX_PROBLEMS};

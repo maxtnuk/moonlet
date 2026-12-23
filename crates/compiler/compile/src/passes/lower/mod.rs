@@ -5,14 +5,16 @@
 //! they give is put together in the order of the text, so the result does not depend on the number of threads.
 
 mod linker;
+mod names;
+mod padding;
 mod template;
 
 use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::{Context, Pass};
-use crate::passes::divided::*;
+use crate::passes::divided::Divided;
 use crate::passes::jobs::in_order;
-use crate::table::*;
+use crate::table::{FunctionId, Table};
 use linker::Linker;
 use moonlet::error::DefinitionError;
 use moonlet::ops::Instructions;

@@ -1,14 +1,15 @@
 //! One function as instructions, with names that are good for one layer.
 
+use super::names::{named, named_as, Series};
+use super::padding::paddings;
 use crate::error::LowerError;
 use crate::mistake::Mistake;
 use crate::pass::Context;
-use crate::passes::divided::*;
-use crate::placement::plan::Plan;
-use crate::table::*;
+use crate::passes::divided::{local, Divided, Shape, Step};
+use crate::table::{DigitId, FunctionId, ValueId};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
-use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, Size, Type, ValueName};
+use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, Type, ValueName};
 use std::collections::HashMap;
 
 /// Where a value of a function comes from.
@@ -19,37 +20,6 @@ pub(super) enum Source {
     Line(usize, usize),
     /// The last layer of a repeated function.
     Last(FunctionId),
-}
-
-/// What an instruction is called: `m1` is the first product.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Series {
-    Load,
-    Product,
-    Other,
-    Reduce,
-    Gather,
-    Pad,
-    Trim,
-    Send,
-    Loop,
-}
-
-impl Series {
-    pub(super) fn id(self, number: usize) -> Name {
-        let s = match self {
-            Series::Load => "ld",
-            Series::Product => "m",
-            Series::Other => "e",
-            Series::Reduce => "ar",
-            Series::Gather => "ag",
-            Series::Pad => "pd",
-            Series::Trim => "tr",
-            Series::Send => "sd",
-            Series::Loop => "lp",
-        };
-        Name::new(&format!("{s}{number}")).expect("letters and digits")
-    }
 }
 
 /// An instruction with names that are good for one layer.
@@ -228,46 +198,4 @@ impl Maker<'_> {
 pub(super) fn bare(known: &Instructions, name: &str, x: ValueName, attrs: Vec<Attr>) -> Result<Op, LowerError> {
     let def = known.find(name).ok_or_else(|| LowerError::NoInstruction { name: name.to_string() })?;
     Ok(Op::of(def, vec![Operand { value: x, axes: vec![] }], attrs)?)
-}
-
-/// One axis that gets padding.
-pub(super) struct Padding {
-    pub(super) attrs: Vec<Attr>,
-    /// Of the name of the result.
-    pub(super) suffix: String,
-    pub(super) ty: Type,
-}
-
-/// What leads from a value to its padded copy, which has the name `<value>.<suffix>`: one instruction for each axis.
-pub(super) fn paddings(plan: &Plan, from: &Shape, to: &Shape, suffix: &str) -> Vec<Padding> {
-    let steps = from.paddings(to);
-    let last = steps.len();
-    let one = |(k, (a, shape)): (usize, (AxisId, Shape))| {
-        let ty = plan.shape_type(&shape);
-        let sizes = ty.axes.iter().find(|x| x.name == plan.axes[a].name).map(|x| x.size);
-        let (resize, value) = match sizes {
-            Some(Size::Padded { actual, to, value }) => (Attr::Resize { from: actual, to }, value),
-            Some(Size::PaddedUpTo { max, parts, value }) => (Attr::ResizeUpTo { max, parts }, value),
-            _ => unreachable!("the axis is padded now"),
-        };
-        let attrs = vec![Attr::Axis(plan.axes[a].name.clone()), resize, Attr::Number(value)];
-        let between = if suffix == PADDED { format!("{suffix}{}", k + 1) } else { format!("{suffix}_{}", k + 1) };
-        Padding { attrs, suffix: if k + 1 == last { suffix.to_string() } else { between }, ty }
-    };
-    steps.into_iter().enumerate().map(one).collect()
-}
-
-/// `W.pd` is the input W with the padding that the placement needs.
-pub(super) const PADDED: &str = "pd";
-
-pub(super) fn named(name: &Name, suffix: Option<&str>) -> ValueName {
-    let suffix = suffix.map(|s| Name::new(s).expect("letters and digits"));
-    ValueName { suffix: suffix.into_iter().collect(), ..local(name) }
-}
-
-/// A value on its way: `y.p` is a partial sum, `y.s` is gathered later, and `y.ss.p` is a partial sum of what `y` is computed from.
-fn named_as(value: &crate::passes::divided::Value, suffix: Option<&str>) -> ValueName {
-    let mut name = named(&value.name, suffix);
-    name.suffix.splice(0..0, value.suffix.clone());
-    name
 }
