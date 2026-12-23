@@ -2,11 +2,11 @@
 
 use crate::expr::{text, Expr, Exprs, Id};
 use crate::model::{input, select, Model, Origin};
-use crate::{Answer, Difference, Unclear};
+use crate::{trust, Answer, Difference, Trusted, Unclear};
 use moonlet::ops::{InParts, Instructions, Kind};
-use moonlet::{Attr, Instr, InstrRef, Layer, Op, Placed, System, Type, ValueName};
+use moonlet::{Attr, Instr, InstrRef, Layer, Name, Op, Placed, System, Type, ValueName};
 use moonlet_logical::flat::Value;
-use moonlet_logical::{Pos, Problem};
+use moonlet_logical::{Ident, Pos, Problem};
 use std::collections::{HashMap, HashSet};
 
 /// What only moves pieces, or adds them up: the whole value stays the same.
@@ -20,13 +20,31 @@ struct Reader<'a> {
     values: HashMap<ValueName, Id>,
     /// Instructions of which it is known what they compute: the standard ones, and those of the model.
     known: HashSet<String>,
+    /// Instructions that somebody says compute the value of the model that has the name of their result.
+    trust: &'a [&'a str],
+    /// What they must compute for that, or why it cannot be so; by the first result.
+    trusted: HashMap<ValueName, Result<String, Failed>>,
+    system: &'a System,
 }
 
-pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: &Instructions) -> Result<Answer, Unclear> {
+enum Failed {
+    Different(Problem),
+    Unclear(Unclear),
+}
+
+pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: &Instructions, trust: &[&str]) -> Result<Answer, Unclear> {
     let parts = known.names().into_iter().filter_map(|n| known.find(n)?.in_parts().map(|p| (p.apply, (n, p)))).collect();
     let standard = Instructions::standard().names().into_iter().map(String::from);
-    let known = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
-    let mut r = Reader { exprs, model, parts, values: HashMap::new(), known };
+    let known: HashSet<String> = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
+    for name in trust {
+        if known.contains(*name) {
+            return Err(Unclear::Compared { op: name.to_string() });
+        }
+        if !system.program.instrs.iter().any(|p| p.instr.op.mnemonic() == *name) {
+            return Err(Unclear::NoLine { op: name.to_string() });
+        }
+    }
+    let mut r = Reader { exprs, model, parts, values: HashMap::new(), known, trust, trusted: HashMap::new(), system };
     for p in &system.program.instrs {
         if let Some(d) = r.line(p)? {
             return Ok(Answer::Different(d));
@@ -37,7 +55,10 @@ pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: 
         return r.first(system, returned).map(Answer::Different);
     }
     let ty = system.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| v.name == system.returns).map(|v| &v.ty);
-    Ok(ty.and_then(|ty| r.not_whole(ty)).map_or(Answer::Same, Answer::Different))
+    match ty.and_then(|ty| r.not_whole(ty)) {
+        Some(d) => Ok(Answer::Different(d)),
+        None => r.all_trusted(system).map(Answer::Same),
+    }
 }
 
 fn at(p: &Placed) -> InstrRef {
@@ -64,6 +85,17 @@ impl Reader<'_> {
                 let id = self.read(at(p), &i.op.operands()[0].value)?;
                 self.values.insert(i.out.name.clone(), id);
             }
+            Kind::Compute(_) if self.trust.contains(&i.op.mnemonic()) => {
+                let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
+                let done = self.take(p, &reads);
+                let ids = match &done {
+                    Ok((ids, _)) => ids.clone(),
+                    // something that the model does not have, so that whatever needs it is different
+                    Err(_) => i.outs().map(|o| self.exprs.add(Expr { op: i.op.mnemonic().into(), attrs: vec![at(p).to_string()], reads: vec![], result: 0, elem: o.name.to_string() })).collect(),
+                };
+                self.values.extend(i.outs().map(|o| o.name.clone()).zip(ids));
+                self.trusted.insert(i.out.name.clone(), done.map(|d| d.1));
+            }
             Kind::Compute(_) => {
                 let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
                 let attrs = attrs(&i.op).ok_or_else(|| unknown("a rename with a condition".into()))?;
@@ -77,6 +109,77 @@ impl Reader<'_> {
             _ => return Err(unknown(format!("what {} does to a whole value", i.op.mnemonic()))),
         }
         Ok(None)
+    }
+
+    /// The values of the model that the results of a line are taken for, and what the line must compute for that.
+    fn take(&self, p: &Placed, reads: &[Id]) -> Result<(Vec<Id>, String), Failed> {
+        let i = &p.instr;
+        let mut made = vec![];
+        for o in i.outs() {
+            let Some((id, origin)) = self.of_name(&o.name) else {
+                let op = i.op.mnemonic().to_string();
+                return Err(Failed::Unclear(Unclear::NoValue { at: at(p).to_string(), op, value: whole_name(&o.name) }));
+            };
+            let v = &origin.value;
+            let axes = |all: &mut Vec<&str>| all.sort_unstable();
+            let (mut have, mut want): (Vec<_>, Vec<_>) = (o.ty.axes.iter().map(|a| a.name.as_str()).collect(), v.axes.iter().map(|a| a.0.as_str()).collect());
+            axes(&mut have);
+            axes(&mut want);
+            if have != want || o.ty.elem != v.elem {
+                return Err(Failed::Different(self.at_origin(origin, format!("{}: {} makes {} : {}, but {} of the model is {v}", at(p), i.op.mnemonic(), o.name, o.ty, origin.name))));
+            }
+            made.push(id);
+        }
+        let names = self.operand_names(i);
+        trust::function(i.op.mnemonic(), &names, reads, &made, self.model, self.exprs).map_err(|(of, needs)| {
+            let o = &self.model.origins[&of];
+            let what = if of == needs { "reads nothing that this is computed from".into() } else { format!("does not read {}, from which this is computed", self.name(needs)) };
+            Failed::Different(self.at_origin(o, format!("{}: {} is taken for {} of the model, but {what}", at(p), i.op, o.name)))
+        }).map(|f| (made, f))
+    }
+
+    /// The value of the model with this name. What is returned, or its pieces, can have another name there.
+    fn of_name(&self, name: &ValueName) -> Option<(Id, &Origin<'_>)> {
+        let id = if whole_name(name) == whole_name(&self.system.returns) { self.model.returned } else { *self.model.named.get(&whole_name(name))? };
+        Some((id, self.model.origins.get(&id)?))
+    }
+
+    /// Those of the `op` line, or, if the file has none, those of the values. Every one is a name in the language of the model.
+    fn operand_names(&self, i: &Instr) -> Vec<String> {
+        let def = self.system.ops.iter().find(|d| d.name() == i.op.mnemonic());
+        let given: Vec<String> = match def {
+            Some(d) => text(&d.operands().collect::<Vec<_>>()),
+            None => i.op.operands().iter().map(|o| o.value.base.to_string()).collect(),
+        };
+        let mut names: Vec<String> = vec![];
+        for (k, n) in given.into_iter().enumerate() {
+            names.push(if Ident::new(&n).is_some() && !names.contains(&n) { n } else { format!("operand_{k}") });
+        }
+        names
+    }
+
+    fn at_origin(&self, o: &Origin, message: String) -> Problem {
+        Problem { calls: o.site.calls.to_vec(), ..Problem::error(o.site.pos, message) }
+    }
+
+    /// The instructions that the answer rests on: those that the result needs. An error if one kernel would have to compute two things.
+    fn all_trusted(&self, s: &System) -> Result<Vec<Trusted>, Unclear> {
+        let needed = needed(s);
+        let mut all: Vec<Trusted> = vec![];
+        let mut calls: HashMap<String, (&Placed, &String)> = HashMap::new();
+        for p in s.program.instrs.iter().filter(|p| p.instr.outs().any(|o| needed.contains(&o.name))) {
+            let Some(Ok(function)) = self.trusted.get(&p.instr.out.name) else { continue };
+            let (first, one) = *calls.entry(without_names(&p.instr.op)).or_insert((p, function));
+            if one != function {
+                let op = p.instr.op.mnemonic().to_string();
+                return Err(Unclear::TwoMeanings { op, first: at(first).to_string(), one: one.clone(), second: at(p).to_string(), other: function.clone() });
+            }
+            match all.iter_mut().find(|t| t.function == *function) {
+                Some(t) => t.lines += 1,
+                None => all.push(Trusted { op: p.instr.op.mnemonic().into(), first: at(p), lines: 1, function: function.clone() }),
+            }
+        }
+        Ok(all)
     }
 
     /// `W@2` is entry 2 of the only axis that the input `W` of the model has and the line does not.
@@ -118,12 +221,7 @@ impl Reader<'_> {
     /// The first line that the result needs and that makes something else than the model: an expression that the model does not have, or
     /// that of another name. All that it reads is in the model. An error if nothing says what the line computes.
     fn first(&self, s: &System, returned: Id) -> Result<Difference, Unclear> {
-        let mut needed: HashSet<&ValueName> = HashSet::from([&s.returns]);
-        for p in s.program.instrs.iter().rev() {
-            if p.instr.outs().any(|o| needed.contains(&o.name)) {
-                needed.extend(p.instr.reads());
-            }
-        }
+        let needed = needed(s);
         let sums: HashSet<&str> = self.parts.values().map(|(_, p)| p.sum).collect();
         let other = |o: &moonlet::Value, id: &Id| o.name != s.returns && self.model.named.get(&o.name.to_string()).is_some_and(|m| m != id);
         let new = |p: &&Placed| p.instr.outs().filter(|o| needed.contains(&o.name)).any(|o| {
@@ -134,9 +232,13 @@ impl Reader<'_> {
         // the sum of an instruction in parts is not in the model, and its last part says whether it is right
         let line = lines.clone().find(|p| !sums.contains(p.instr.op.mnemonic())).or_else(|| lines.next());
         Ok(match line {
+            Some(p) if self.trusted.contains_key(&p.instr.out.name) => match &self.trusted[&p.instr.out.name] {
+                Err(Failed::Unclear(why)) => return Err(why.clone()),
+                Err(Failed::Different(problem)) => Difference { at: Some(at(p)), problem: problem.clone() },
+                Ok(_) => unreachable!("it is a value of the model"),
+            },
             Some(p) if !self.known.contains(p.instr.op.mnemonic()) => {
-                let what = format!("what {} computes: the model does not have it, and its definition says only what becomes of the axes. It", p.instr.op.mnemonic());
-                return Err(Unclear::Unknown { at: at(p).to_string(), what });
+                return Err(Unclear::Op { at: at(p).to_string(), op: p.instr.op.mnemonic().into() });
             }
             Some(p) => Difference { at: Some(at(p)), problem: self.explain(p, returned) },
             None => {
@@ -179,14 +281,12 @@ impl Reader<'_> {
                 why.push(format!("the result is {} here and {} in the model", a.elem, b.elem));
             }
         }
-        let calls = o.site.calls.to_vec();
-        Problem { calls, ..Problem::error(o.site.pos, format!("{line} is not {} of the model: {}", o.name, why.join("; "))) }
+        self.at_origin(o, format!("{line} is not {} of the model: {}", o.name, why.join("; ")))
     }
 
     /// The line of the model that has the name of the result; or the only one that reads the same or does the same with a part of it.
-    fn meant(&self, i: &Instr, id: Id, returned: Id) -> Option<(Id, &Origin)> {
-        let name = ValueName { suffix: vec![], ..i.out.name.clone() }.to_string();
-        let named = if id == returned { Some(self.model.returned) } else { self.model.named.get(&name).copied() };
+    fn meant(&self, i: &Instr, id: Id, returned: Id) -> Option<(Id, &Origin<'_>)> {
+        let named = if id == returned { Some(self.model.returned) } else { self.model.named.get(&whole_name(&i.out.name)).copied() };
         let e = self.exprs.get(id);
         let near = || {
             let common = |x: &Id| self.exprs.get(*x).reads.iter().filter(|r| e.reads.contains(r)).count();
@@ -205,6 +305,30 @@ impl Reader<'_> {
         let why = if !whole { "which is not whole" } else if !ordered { "which has its axes in another order" } else { return None };
         Some(Difference { at: None, problem: Problem::error(self.model.function.site.pos, format!("the system returns {name} as {ty}, {why}")) })
     }
+}
+
+/// The values that the result is computed from, and itself.
+fn needed(s: &System) -> HashSet<&ValueName> {
+    let mut needed = HashSet::from([&s.returns]);
+    for p in s.program.instrs.iter().rev() {
+        if p.instr.outs().any(|o| needed.contains(&o.name)) {
+            needed.extend(p.instr.reads());
+        }
+    }
+    needed
+}
+
+/// What a kernel gets besides the values: the axes and the attributes.
+fn without_names(op: &Op) -> String {
+    let mut op = op.clone();
+    let x = ValueName { base: Name::new("x").expect("a name"), layer: None, suffix: vec![] };
+    op.operands_mut().iter_mut().for_each(|o| o.value = x.clone());
+    op.to_string()
+}
+
+/// Without what is added for its pieces: `y@2` for `y.p@2`.
+fn whole_name(v: &ValueName) -> String {
+    ValueName { suffix: vec![], ..v.clone() }.to_string()
 }
 
 fn some(names: &str) -> &str {
@@ -250,8 +374,8 @@ program
   return y
 ");
         let model = moonlet_logical::flatten(&MODEL.parse().unwrap(), Default::default()).unwrap().0;
-        match same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard()).unwrap() {
-            Answer::Same => String::new(),
+        match same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard(), &[]).unwrap() {
+            Answer::Same(_) => String::new(),
             Answer::Different(d) => d.problem.message,
         }
     }

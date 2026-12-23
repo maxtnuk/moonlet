@@ -7,7 +7,7 @@
 //! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
-//! moonlet same <placement> <system file>
+//! moonlet same <placement> <system file> [--assume <instruction>] …
 //! moonlet split <system file> -o <new folder>
 //! moonlet join <folder>
 //! moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -24,7 +24,8 @@
 //! With `--check`, it only prints how every axis is divided. `--print-after` shows the program on the way, on standard error;
 //! `--stop-after` gives it as the result.
 //! same: says without running anything whether a system file computes what the model of a placement says: `same`, `different` or
-//! `unclear`, with the reason. Exit code 0 only if it is the same.
+//! `unclear`, with the reason. Exit code 0 only if it is the same. `--assume` takes the result of an instruction that the model does not
+//! have for the value of the model with the same name, and prints what the instruction must compute for that.
 //! split: writes one program per device, equal ones once, with a copy of the system file and a plan of who runs what.
 //! join: checks such a folder and prints the system text put together from the programs.
 //! build: turns each program of such a folder into Rust source and builds an executable from it. Needs cargo and the source of Moonlet.
@@ -67,7 +68,7 @@ const USAGE: &str = "usage:
   moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
   moonlet compile --check <placement>
   moonlet compile --list-passes
-  moonlet same <placement> <system file>
+  moonlet same <placement> <system file> [--assume <instruction>] …
   moonlet split <system file> -o <new folder>
   moonlet join <folder>
   moonlet build <folder> -o <new folder> [--moonlet <folder>]
@@ -77,16 +78,19 @@ const USAGE: &str = "usage:
   moonlet compare <reference system file> <changed system file> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
   moonlet time <folder or system file> (--inputs <folder> | --random <seed>) [--repeat <number>]";
 
+/// A command has at most one of these.
+const REPEATED: [&str; 2] = ["--device-program", "--assume"];
+
 /// Named arguments, and the rest.
 struct Args {
     named: BTreeMap<String, String>,
-    /// The values of `--device-program`, which can be given several times.
-    programs: Vec<String>,
+    /// The values of an option that can be given several times.
+    repeated: Vec<String>,
     rest: Vec<String>,
 }
 
 fn args(allowed: &[&str]) -> Result<Args, Error> {
-    let mut a = Args { named: BTreeMap::new(), programs: vec![], rest: vec![] };
+    let mut a = Args { named: BTreeMap::new(), repeated: vec![], rest: vec![] };
     let mut it = std::env::args().skip(2);
     while let Some(x) = it.next() {
         if !x.starts_with('-') {
@@ -95,8 +99,8 @@ fn args(allowed: &[&str]) -> Result<Args, Error> {
             return Err(Error::Usage);
         } else {
             let v = it.next().ok_or(Error::Usage)?;
-            if x == "--device-program" {
-                a.programs.push(v);
+            if REPEATED.contains(&x.as_str()) {
+                a.repeated.push(v);
             } else {
                 a.named.insert(x, v);
             }
@@ -146,7 +150,7 @@ fn run() -> Result<bool, Error> {
     let [dir] = &a.rest[..] else { return Err(Error::Usage) };
     let watched = [compare::VALUES, time::TIMES, time::REPEAT].iter().any(|o| a.named.contains_key(*o));
     let mut others = run::DevicePrograms::new();
-    for p in &a.programs {
+    for p in &a.repeated {
         let (kind, file) = p.split_once('=').and_then(|(k, f)| Some((Name::new(k)?, f))).ok_or_else(|| Error::DeviceProgram { given: p.clone() })?;
         if others.insert(kind, file.into()).is_some() {
             return Err(Error::KindTwice { given: p.clone() });

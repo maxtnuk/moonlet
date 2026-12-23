@@ -4,7 +4,7 @@ use moonlet::ops::Instructions;
 use moonlet::System;
 use moonlet_compile::{Context, Ir, Pipeline, Placement};
 use moonlet_logical::Flat;
-use moonlet_same::{same, Answer, Unclear};
+use moonlet_same::{same, Answer, Trusted, Unclear};
 use std::path::{Path, PathBuf};
 use test_case::test_case;
 
@@ -33,10 +33,14 @@ fn compiled(place: &str, change: impl Fn(String) -> String, loops: bool) -> (Fla
 }
 
 fn answer(model: &Flat, function: &str, system: &str) -> Result<Answer, Unclear> {
+    trusting(model, function, system, &[])
+}
+
+fn trusting(model: &Flat, function: &str, system: &str, trust: &[&str]) -> Result<Answer, Unclear> {
     let system = System::parse("changed", system).unwrap_or_else(|e| panic!("{e}\n{system}"));
     let broken = moonlet::verify::verify_system(&system).unwrap().violations;
     assert!(broken.is_empty(), "this is for what check does not find: {broken:?}");
-    same(model, function, &system, &Instructions::standard())
+    same(model, function, &system, &Instructions::standard(), trust)
 }
 
 #[test_case("digits"; "a sum over two levels")]
@@ -50,7 +54,7 @@ fn answer(model: &Flat, function: &str, system: &str) -> Result<Answer, Unclear>
 fn what_the_compiler_makes(place: &str) {
     for loops in [false, true] {
         let (model, f, s) = compiled(place, |m| m, loops);
-        assert_eq!(same(&model, &f, &s, &Instructions::standard()), Ok(Answer::Same), "{s}");
+        assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(vec![])), "{s}");
     }
 }
 
@@ -85,7 +89,7 @@ const LOADS: &str = "program\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f3
 #[test_case("  chip:e1: silu a[tok, o/chip] → b : {tok:8, o:4/chip} f32  after(chip:m1)\n  nvswitch:ag1: all_gather b group=chip axis=o order=[0 1] → y : {tok:8, o:4} f32 ^  after(chip:e1)\n"; "after silu")]
 #[test_case("  nvswitch:ag1: all_gather a group=chip axis=o order=[0 1] → b : {tok:8, o:4} f32 ^  after(chip:m1)\n  chip:e1: silu b[tok, o] → y : {tok:8, o:4} f32 ^  after(nvswitch:ag1)\n"; "before silu")]
 fn communication_in_another_place(lines: &str) {
-    assert_eq!(answer(&flat(PRODUCT), "f", &over_o(&format!("{LOADS}{lines}"))), Ok(Answer::Same));
+    assert_eq!(answer(&flat(PRODUCT), "f", &over_o(&format!("{LOADS}{lines}"))), Ok(Answer::Same(vec![])));
 }
 
 #[test]
@@ -100,12 +104,80 @@ fn a_result_in_pieces() {
 fn an_instruction_that_the_model_does_not_have() {
     let lines = "op both x{*, over}, w{*, over} → {*} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {tok:8, h:4} f32 ^\n  chip:ld2: load w ← ext → w : {h:4, o:4} f32 ^\n  chip:b1: both x[tok, h], w[h, o] over=h → y : {tok:8, o:4} f32 ^  after(chip:ld1, chip:ld2)\n";
     let e = answer(&flat(PRODUCT), "f", &over_o(lines)).unwrap_err();
-    assert!(matches!(&e, Unclear::Unknown { at, what } if at == "chip:b1" && what.contains("what both computes")), "{e}");
+    assert_eq!(e, Unclear::Op { at: "chip:b1".into(), op: "both".into() });
 }
 
 #[test]
 fn many_layers() {
     let (model, f, s) = compiled("layers-ffn", |m| m.replace("layer:3", "layer:32"), false);
     assert!(s.program.instrs.len() > 1000);
-    assert_eq!(same(&model, &f, &s, &Instructions::standard()), Ok(Answer::Same));
+    assert_eq!(same(&model, &f, &s, &Instructions::standard(), &[]), Ok(Answer::Same(vec![])));
+}
+
+/// Whoever changes a file does the attention of every layer with one instruction. `in_one`: what it reads in layer 1 besides the queries.
+fn with_attention(in_one: [&str; 2]) -> Result<Answer, Unclear> {
+    let (model, f, s) = compiled("layers-ffn", |m| m, false);
+    let mut text = String::new();
+    for l in s.to_string().lines() {
+        match (0..3).find(|n| l.contains(&format!("chip:m5@{n}: "))) {
+            Some(n) => {
+                let [a, b] = if n == 1 { in_one } else { ["k", "v"] };
+                let after = if a == b { format!("chip:e11@{n}") } else { format!("chip:e11@{n}, chip:e12@{n}") };
+                text += &format!("  chip:m5@{n}: attention q_rope@{n}[tok, kv, g, hd], {a}@{n}[t, kv, hd], {b}@{n}[t, kv, hd] d=hd past=t → attn@{n} : {{tok:4, kv:8, g:4, hd:4}} f32 ^  after(chip:e6@{n}, {after})\n");
+            }
+            // its first two lines
+            None if ["scores@", "probs@"].iter().any(|v| l.contains(&format!("→ {v}"))) => {}
+            None if l == "program" => text += "op attention q{*, d}, k{*, past, d}, v{*, past, d} → {*, d} whole d, whole past\n\nprogram\n",
+            None => text += &format!("{l}\n"),
+        }
+    }
+    trusting(&model, &f, &text, &["attention"])
+}
+
+const ATTENTION: &str = "attention(q, k, v):\n  return softmax(q *[hd] k, over=t) *[t] v\n";
+
+#[test]
+fn an_instruction_on_trust() {
+    let Answer::Same(all) = with_attention(["k", "v"]).unwrap() else { panic!("different") };
+    let [Trusted { op, first, lines, function }] = &all[..] else { panic!("{all:?}") };
+    assert_eq!((op.as_str(), first.to_string().as_str(), *lines, function.as_str()), ("attention", "chip:m5@0", 3, ATTENTION));
+}
+
+/// Its result has the right name, but the model needs something else for that.
+#[test]
+fn an_instruction_on_trust_that_reads_too_little() {
+    let Ok(Answer::Different(d)) = with_attention(["k", "k"]) else { panic!("not found") };
+    assert_eq!(d.at.unwrap().to_string(), "chip:m5@1");
+    assert!(d.problem.message.ends_with("is taken for attn@1 of the model, but does not read v@1, from which this is computed"), "{}", d.problem.message);
+}
+
+/// `k` and `v` have the same type, and one kernel cannot do both.
+#[test]
+fn an_instruction_on_trust_with_two_meanings() {
+    let e = with_attention(["v", "k"]).unwrap_err();
+    let Unclear::TwoMeanings { first, one, second, other, .. } = e else { panic!("{e}") };
+    assert_eq!((first.as_str(), one.as_str(), second.as_str()), ("chip:m5@0", ATTENTION, "chip:m5@1"));
+    assert_eq!(other, "attention(q, k, v):\n  return softmax(q *[hd] v, over=t) *[t] k\n");
+}
+
+/// Only what the comparison knows nothing of can be taken on trust, and a wrong name is not passed over.
+#[test_case("matmul" => Unclear::Compared { op: "matmul".into() }; "a core instruction")]
+#[test_case("silu" => Unclear::Compared { op: "silu".into() }; "one of the model")]
+#[test_case("attn" => Unclear::NoLine { op: "attn".into() }; "one that is not there")]
+fn what_cannot_be_on_trust(name: &str) -> Unclear {
+    let (model, f, s) = compiled("layers-ffn", |m| m, false);
+    same(&model, &f, &s, &Instructions::standard(), &[name]).unwrap_err()
+}
+
+/// The name of its result says which value it is taken for.
+#[test_case("a", ""; "that of the model")]
+#[test_case("c", "chip:b1: both makes c, but the model has no value with this name that it could be taken for"; "another")]
+fn the_name_of_a_result_on_trust(name: &str, want: &str) {
+    let model = flat("f(x : {tok:8, h:4}, w : {h, o:4}):\n  a = x *[h] w\n  return silu(a)\n");
+    let lines = format!("op both x{{*, over}}, w{{*, over}} → {{*}} whole over\n\nprogram\n  chip:ld1: load x ← ext → x : {{tok:8, h:4}} f32 ^\n  chip:ld2: load w ← ext → w : {{h:4, o:4}} f32 ^\n  chip:b1: both x[tok, h], w[h, o] over=h → {name} : {{tok:8, o:4}} f32 ^  after(chip:ld1, chip:ld2)\n  chip:e1: silu {name}[tok, o] → y : {{tok:8, o:4}} f32 ^  after(chip:b1)\n");
+    match trusting(&model, "f", &over_o(&lines), &["both"]) {
+        Ok(Answer::Same(all)) => assert_eq!((all[0].function.as_str(), want), ("both(x, w):\n  return x *[h] w\n", "")),
+        Ok(Answer::Different(d)) => panic!("{}", d.problem.message),
+        Err(e) => assert_eq!(e.to_string(), want),
+    }
 }

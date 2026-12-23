@@ -266,6 +266,11 @@ pub enum NamedValue {
 }
 
 impl Named {
+    /// `None` if `key` is not a valid name. In contrast to an [`Ident`], it can be a word of the language: `over=t`.
+    pub fn new(key: &str, value: NamedValue) -> Option<Named> {
+        let name = if RESERVED.contains(&key) { Ident { name: key.to_string(), pos: Pos::NONE } } else { Ident::new(key)? };
+        Some(Named { name, value })
+    }
     /// The axis in the value, if there is one.
     pub fn axis(&self) -> Option<&Ident> {
         match &self.value {
@@ -311,5 +316,12 @@ mod tests {
             assert!(Ident::new(bad).is_none() && Name::new(bad).is_some(), "{bad}");
         }
         assert!(Ident::new("").is_none() && Ident::new("a.b").is_none());
+    }
+
+    #[test]
+    fn a_key_can_be_a_word_of_the_language() {
+        let key = |key| Named::new(key, NamedValue::Axis(Ident::new("t").unwrap()));
+        assert_eq!(key("over").unwrap().name.as_str(), "over");
+        assert!(key("axis").is_some() && key("0a").is_none());
     }
 }

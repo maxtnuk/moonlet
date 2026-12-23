@@ -11,6 +11,7 @@
 mod expr;
 mod model;
 mod system;
+mod trust;
 
 use expr::Exprs;
 use moonlet::ops::Instructions;
@@ -21,8 +22,21 @@ use thiserror::Error;
 /// What [`same`] finds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Same,
+    /// If the instructions that are named here compute what stands there. Empty if none was taken on trust.
+    Same(Vec<Trusted>),
     Different(Difference),
+}
+
+/// An instruction that was taken on trust, and what it must compute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trusted {
+    pub op: String,
+    /// The first line that must compute this.
+    pub first: InstrRef,
+    /// How many lines must.
+    pub lines: usize,
+    /// A function in the language of the model, with the names that the definition gives the operands.
+    pub function: String,
 }
 
 /// The first line that computes something that the model does not.
@@ -42,6 +56,18 @@ pub enum Unclear {
     NoFunction { name: String },
     #[error("{at}: {what} is not known to this comparison")]
     Unknown { at: String, what: String },
+    /// Its definition says what becomes of the axes, and nothing about the values.
+    #[error("{at}: nothing says what {op} computes. The model does not have it")]
+    Op { at: String, op: String },
+    #[error("{op} cannot be taken on trust, because it is compared")]
+    Compared { op: String },
+    #[error("no line has the instruction {op}, which is to be taken on trust")]
+    NoLine { op: String },
+    #[error("{at}: {op} makes {value}, but the model has no value with this name that it could be taken for")]
+    NoValue { at: String, op: String, value: String },
+    /// The same instruction with the same axes and attributes, so one kernel.
+    #[error("{op} cannot be taken on trust, because it must compute two things. At {first}:{}\nAt {second}:{}", indented(.one), indented(.other))]
+    TwoMeanings { op: String, first: String, one: String, second: String, other: String },
     /// `moonlet check` finds this too.
     #[error("{at} reads {value}, which is not there")]
     Unread { at: String, value: String },
@@ -49,11 +75,18 @@ pub enum Unclear {
     Unroll(#[from] moonlet::error::UnrollError),
 }
 
+fn indented(text: &str) -> String {
+    text.lines().map(|l| format!("\n  {l}")).collect()
+}
+
 /// Compares the function `function` of a model with a system, which must have no violations. `known` are the instructions with parts.
-pub fn same(model: &Flat, function: &str, system: &System, known: &Instructions) -> Result<Answer, Unclear> {
+///
+/// Nothing says what an instruction computes that does the work of several, such as `attention`. If it is named in `trust`, its result is
+/// taken for the value of the model that has the same name, and the answer says what the model computes there.
+pub fn same(model: &Flat, function: &str, system: &System, known: &Instructions, trust: &[&str]) -> Result<Answer, Unclear> {
     let mut exprs = Exprs::default();
     let model = model::read(&mut exprs, model, function)?;
-    system::compare(&mut exprs, &model, &system.clone().unroll()?, known)
+    system::compare(&mut exprs, &model, &system.clone().unroll()?, known, trust)
 }
 
 /// Runs the Rust example of the README.
