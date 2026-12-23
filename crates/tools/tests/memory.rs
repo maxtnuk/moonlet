@@ -10,7 +10,7 @@ use moonlet::ops::Kind;
 use moonlet::{Name, Size, SystemFile};
 use moonlet_cpu::Cpu;
 use moonlet_device::Parts;
-use moonlet_runtime::{npy, standard_codec, Along, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
+use moonlet_runtime::{npy, standard_codec, Along, Backend, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -358,6 +358,69 @@ fn the_place_of_a_table(returned: &str, more: &str, places: usize) {
     let device = Strict::new(false);
     same(&folder(&this_test()), &text, &device, 5).unwrap_or_else(|e| panic!("{text}\n{e}"));
     assert_eq!(device.made.load(Ordering::Relaxed), places, "{text}");
+}
+
+/// The CPU backend. Counts the results of `update` that are where the table was, or never lets them be there.
+struct Places {
+    over: bool,
+    same: AtomicUsize,
+}
+
+impl Backend for Places {
+    fn name(&self) -> &str {
+        "places"
+    }
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        Backend::supports(&Cpu, c)
+    }
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
+        Cpu.run(c, inputs)
+    }
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        if !self.over {
+            return self.run_all(c, &inputs.iter().collect::<Vec<_>>());
+        }
+        let place = inputs[0].data().as_ptr();
+        let made = Cpu.run_over(c, inputs)?;
+        self.same.fetch_add((c.op.mnemonic() == "update" && made[0].data().as_ptr() == place) as usize, Ordering::Relaxed);
+        Ok(made)
+    }
+}
+
+/// The CPU backend does the same with a table that nobody reads later. Everything else gets a copy, and the results do not change.
+#[test_case("chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)", "y", 1; "nobody reads the old one")]
+#[test_case("chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: sub y[t, h], x[t, h] → z : T ^  after(chip:e1, chip:ld1)", "z", 0; "the old one is read later")]
+#[test_case("chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)", "x", 0; "the old one is returned")]
+#[test_case("chip:e0: rename x[t, h] t→s → r : {s:3, h:4} f32 ^  after(chip:ld1)
+  chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : T ^  after(chip:e0, chip:ld1, chip:ld2, chip:ld3)
+  chip:m1: matmul y[t, h], r[s, h] contract=h → z : {t:3, s:3} f32 ^  after(chip:e0, chip:e1)", "z", 0; "the same cells under another name are read later")]
+#[test_case("chip:e1: update x[t, h], i[n], k[n, h] axis=t → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: update y[t, h], i[n], k[n, h] axis=t → z : T ^  after(chip:e1, chip:ld2, chip:ld3)", "z", 2; "one after the other")]
+#[test_case("chip:lp1: loop j:3 carry a=x → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)
+    chip:e1@j: silu a[t, h] → b@j : T ^
+    chip:e2@j: update b@j[t, h], i[n], k[n, h] axis=t → c@j : T ^  after(chip:e1@j)
+    yield c@j
+  chip:e3: sub y[t, h], x[t, h] → z : T ^  after(chip:lp1, chip:ld1)", "z", 3; "made in every round")]
+#[test_case("chip:lp1: loop j:3 carry a=x → y : T ^  after(chip:ld1, chip:ld2, chip:ld3)
+    chip:e2@j: update a[t, h], i[n], k[n, h] axis=t → c@j : T ^
+    yield c@j
+  chip:e3: sub y[t, h], x[t, h] → z : T ^  after(chip:lp1, chip:ld1)", "z", 2; "carried, and the first one is read later")]
+fn a_table_of_the_cpu(lines: &str, returned: &str, places: usize) {
+    let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load x ← ext → x : {{t:3, h:4}} f32 ^\n  chip:ld2: load i ← ext → i : {{n:1}} i32 ^\n  chip:ld3: load k ← ext → k : {{n:1, h:4}} f32 ^
+  {}\n  return {returned}\n", lines.replace(" T ", " {t:3, h:4} f32 "));
+    let inputs = given(&folder(&this_test()), &text, 5);
+    let programs: Vec<_> = Parts::read("test", &moonlet_split::split(&text).unwrap()).unwrap().devices.into_iter().map(|d| d.program).collect();
+    // what looks at the values would share their cells
+    let run = |over| {
+        let backend = Places { over, same: AtomicUsize::new(0) };
+        let made = run_watched(&programs, &backend, &inputs, |_, net| net, |_| ()).remove(0).unwrap_or_else(|e| panic!("{text}\n{e}")).unwrap();
+        (made, backend.same.into_inner())
+    };
+    let ((want, _), (found, same)) = (run(false), run(true));
+    assert!(want.same_bits(&found), "{text}\n{want:?}\nis not\n{found:?}");
+    assert_eq!(same, places, "{text}");
 }
 
 /// The size is found when the run starts: 1 entry, which leaves most chips with nothing but padding, some that do not divide, and some that do.

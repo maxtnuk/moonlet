@@ -53,6 +53,11 @@ pub trait Kernel: Send + Sync {
     /// Like [`Backend::run_all`]: the local pieces of all results. Their padded cells must be the 0 that the types say; see
     /// [`Backend`].
     fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason>;
+
+    /// Like [`Backend::run_over`]: the same results, and one can take the place of an input.
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        self.run(c, &inputs.iter().collect::<Vec<_>>())
+    }
 }
 
 /// A closure as a [`Kernel`].
@@ -128,6 +133,10 @@ impl Backend for Kernels {
 
     fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         self.table.get(c.op)?.run(c, inputs)
+    }
+
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        self.table.get(c.op)?.run_over(c, inputs)
     }
 
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {

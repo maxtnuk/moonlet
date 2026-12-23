@@ -82,11 +82,16 @@ pub(crate) fn lookup(p: &Lookup, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowE
 /// All numbers are checked, also those of rows that only other devices have, so all devices find the same mistake.
 pub(crate) fn update(p: &Update, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
     p.kept.each(|[i, k]| y[k] = x[0][i]);
+    put(p, x[1], x[2], y)
+}
+
+/// Only the rows with these numbers. `y` has all others already.
+pub(crate) fn put(p: &Update, ids: &[f64], value: &[f64], y: &mut [f64]) -> Result<(), RowError> {
     let (w, mut once, mut wrong) = (&p.written, RowsOnce::default(), None);
     w.each_id.each(|[i]| {
         let cell = place(&w.ids, i);
         let beside: Vec<usize> = p.beside.iter().map(|k| cell[*k]).collect();
-        if let (None, Err(e)) = (&wrong, once.row(x[1][i], w.rows, &beside, || format!("the cell {cell:?} of {}", w.name))) {
+        if let (None, Err(e)) = (&wrong, once.row(ids[i], w.rows, &beside, || format!("the cell {cell:?} of {}", w.name))) {
             wrong = Some(e);
         }
     });
@@ -94,8 +99,8 @@ pub(crate) fn update(p: &Update, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowE
         return Err(e);
     }
     w.cells.each(|[i, t, k]| {
-        if let Some(r) = (x[1][i] as usize).checked_sub(w.first).filter(|r| *r < w.row.count) {
-            y[t + r * w.row.step[1]] = x[2][k];
+        if let Some(r) = (ids[i] as usize).checked_sub(w.first).filter(|r| *r < w.row.count) {
+            y[t + r * w.row.step[1]] = value[k];
         }
     });
     Ok(())
