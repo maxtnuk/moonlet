@@ -132,7 +132,7 @@ def test_mistakes(mistakes):
 
 
 def small_eps[tok, hidden, kv, g, hd, ffn](x: {tok, hidden}, p: Block[hidden, kv, g, hd, ffn], cos: {tok, hd}, sin: {tok, hd}):
-    return layers.block(x, p, cos, sin, causal=True, eps=1e-6)
+    return layers.block(x, p, cos, sin, causal=True, scale=0.5, eps=1e-6)
 
 
 def test_they_are_not_called_like_operations():

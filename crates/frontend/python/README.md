@@ -169,7 +169,7 @@ A weight of the type `… | None` is only in the model if the model reads it. In
 
 ### Layers that are ready
 
-`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. `norm` and `block` have a setting `eps`, which is 1e-5 if you do not give it. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
+`moonlet.layers` has `norm`, `rope`, `attention`, `mlp` and `block`, and the weights `Attention`, `Mlp` and `Block`. `norm` and `block` have a setting `eps`, which is 1e-5 if you do not give it. `attention` and `block` need two more: `causal`, whether a token sees only those before it, and `scale`, the factor of the scores, which is `hd**-0.5` in most models. [`examples/llama.py`](examples/llama.py) is all of Llama 3 in two dozen lines.
 
 ### Compiling for several devices
 

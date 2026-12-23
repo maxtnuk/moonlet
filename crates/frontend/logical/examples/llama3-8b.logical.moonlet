@@ -1,4 +1,4 @@
-# Llama 3 8B, with small sizes instead of the real ones. The factor 1/sqrt(hd) and the causal condition are missing.
+# Llama 3 8B, with small sizes instead of the real ones.
 dim tok:4, hidden:16, kv:8, g:4, hd:4, ffn:32, vocab:32, layer:32
 
 params Attn:
@@ -31,9 +31,9 @@ attn(x, p, cos, sin):
   q = rope(x *[hidden] p.q, cos, sin)
   k = rope(x *[hidden] p.k, cos, sin)
   v = x *[hidden] p.v
-  scores = q *[hd] rename(k, tok -> t)
+  scores = (q *[hd] rename(k, tok -> t where t <= tok)) / sqrt(size(hd))
   probs = softmax(scores, over=t)
-  return probs *[t] rename(v, tok -> t) *[kv, g, hd] p.o
+  return probs *[t] rename(v, tok -> t where t <= tok) *[kv, g, hd] p.o
 
 mlp(x, p):
   return (silu(x *[hidden] p.gate) * (x *[hidden] p.up)) *[ffn] p.down
@@ -42,7 +42,11 @@ block(x : {tok, hidden}, p : Block, cos : {tok, hd}, sin : {tok, hd}):
   x = x + attn(norm(x, p.norm1), p.attn, cos, sin)
   return x + mlp(norm(x, p.norm2), p.mlp)
 
-model(ids : {tok} i32, p : Llama, cos : {tok, hd}, sin : {tok, hd}):
+model(ids : {tok} i32, p : Llama):
+  # hd has two halves r, and entry j of each turns by the angle tok * 500000^(-j / size(j)); 13.12… is ln(500000)
+  n = convert(unflatten(position(hd), hd -> r:2, j), to=f32) - convert(position(r), to=f32) * size(j)
+  freq = flatten(exp(n * (-13.122363377404328 / size(j))), r, j -> hd)
+  angle = outer(convert(position(tok), to=f32), freq)
   x = p.embed[vocab=ids]
-  x = repeat block over layer (x, p.layers, cos, sin)
+  x = repeat block over layer (x, p.layers, cos(angle), sin(angle))
   return norm(x, p.norm) *[hidden] p.lm_head
