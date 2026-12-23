@@ -25,29 +25,17 @@
 //! - Code that [`Emitters`] got from somebody else needs numbers, so it cannot have an axis with an upper bound.
 //! - A `match` has one entry per different piece or group, so the source grows with the number of devices.
 
-mod bounds;
-mod build;
 mod emit;
-mod emitters;
 mod error;
-mod loops;
+mod numbers;
+mod package;
+mod source;
 
-pub use build::{build, compile, write, Library};
-pub use emit::{sources, sources_from, sources_with};
-pub use emitters::{Emitter, Emitters, Site};
 pub use error::{BuildError, Error, Refused};
+pub use package::{build, compile, write, Library};
+pub use source::{sources, sources_from, sources_with, Emitter, Emitters, Site, Sources};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
-
-use std::collections::BTreeMap;
-
-/// The Rust source of every program, by the name of the program.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sources {
-    /// The system that the programs were made from.
-    pub system: moonlet_split::Fingerprint,
-    pub programs: BTreeMap<String, String>,
-}
