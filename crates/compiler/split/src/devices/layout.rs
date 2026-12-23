@@ -15,8 +15,9 @@ pub struct Crew {
     pub machine: Machine,
 }
 
-/// Which devices a system runs on.
+/// A system with the devices that it runs on.
 pub(crate) struct Layout {
+    pub(crate) system: SystemFile,
     /// One per program of the system.
     pub(crate) machines: Vec<Machine>,
     /// The same with names. Empty for a system with one unnamed program.
@@ -29,11 +30,12 @@ pub(crate) struct Layout {
 
 impl Layout {
     /// The run numbers the devices that some program uses: first the first kind, then the others, each in the order of the topology.
-    pub(crate) fn of(system: &SystemFile) -> Result<Layout, Error> {
+    pub(crate) fn of(system: SystemFile) -> Result<Layout, Error> {
         if let [Section { head: None, program, returns }] = &system.sections[..] {
             let machine = Machine::of(&System { topology: system.topology.clone(), ops: vec![], program: program.clone(), returns: returns.clone() })?;
             let all = 0..machine.devices();
-            return Ok(Layout { crews: vec![], coords: all.clone().map(|d| machine.coords(d)).collect(), home: all.map(|d| (0, d)).collect(), machines: vec![machine] });
+            let (coords, home) = all.map(|d| (machine.coords(d), (0, d))).unzip();
+            return Ok(Layout { crews: vec![], coords, home, machines: vec![machine], system });
         }
         let graph = system.topology.graph()?;
         let (mut crews, mut used) = (vec![], vec![]);
@@ -53,7 +55,7 @@ impl Layout {
         }
         let machines = crews.iter().map(|c| c.machine.clone()).collect();
         let (home, coords) = used.into_iter().map(|(_, home, coords)| (home, coords)).unzip();
-        Ok(Layout { machines, crews, coords, home })
+        Ok(Layout { system, machines, crews, coords, home })
     }
 
     pub(crate) fn devices(&self) -> usize {

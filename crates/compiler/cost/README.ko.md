@@ -20,7 +20,7 @@ $T --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py    
 `CostModel` 의 두 함수를 채운다. 이 crate 는 고치지 않는다. 다 짠 예는 `examples/tree.rs` 다 (`cargo run --example tree -- <파일> …`).
 
 ```rust
-use moonlet_cost::{models::slowest, *};
+use moonlet_cost::*;
 
 struct Mine;
 impl CostModel for Mine {
@@ -28,7 +28,7 @@ impl CostModel for Mine {
         Ok(f.muls.ok_or("no multiplication count")? as f64 / 1e14)
     }
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        Ok(slowest(&f.links, f.bytes_in as f64)?) // 가장 늦게 끝나는 연결: 바이트 × 함께 쓰는 수 ÷ bw
+        Ok(f.slowest(f.bytes_in as f64)?) // 가장 늦게 끝나는 연결: 바이트 × 함께 쓰는 수 ÷ bw
     }
 }
 // table::instrs(이름, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)

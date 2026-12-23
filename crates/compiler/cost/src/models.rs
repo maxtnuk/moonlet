@@ -1,13 +1,20 @@
 //! Two example models. The README says how `Basic` compares with measured times.
 
-use crate::{CommFacts, ComputeFacts, CostModel, LinkUse, NoTime, Seconds, Shape};
+use crate::{CommFacts, ComputeFacts, CostModel, NoTime, Seconds, Shape};
 use moonlet::ops;
 use std::collections::BTreeMap;
 use thiserror::Error;
 
-/// Hardware constants. The file has one `<name> <number>` per line; `#` starts a comment (see `example.constants`).
+/// Latency + bytes × sharing ÷ bandwidth.
+///
+/// - Communication: bytes are those of [`Ring`]. For instructions without a formula there, the input is taken to cross
+///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
+/// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
+///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
+///
+/// The constants are those of the hardware. Their file has one `<name> <number>` per line; `#` starts a comment (see `example.constants`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Constants {
+pub struct Basic {
     /// Multiplications per second of one device.
     pub muls_per_s: f64,
     /// Bytes per second one device reads and writes in its own memory.
@@ -56,9 +63,9 @@ pub enum ModelError {
     NoFormula { instruction: &'static str },
 }
 
-impl Constants {
+impl Basic {
     /// Reads the text of a constants file.
-    pub fn parse(text: &str) -> Result<Constants, ConstantsError> {
+    pub fn parse(text: &str) -> Result<Basic, ConstantsError> {
         let mut all = BTreeMap::new();
         for (n, line) in text.lines().enumerate() {
             let words: Vec<_> = line.split('#').next().unwrap_or("").split_whitespace().collect();
@@ -92,47 +99,37 @@ impl Constants {
                 return Err(ConstantsError::Unknown { name });
             }
         }
-        Ok(Constants { muls_per_s, memory_bytes_per_s, latency, bytes_per_s })
+        Ok(Basic { muls_per_s, memory_bytes_per_s, latency, bytes_per_s })
     }
-}
-
-/// Latency + bytes × sharing ÷ bandwidth.
-///
-/// - Communication: bytes are those of [`Ring`]. For instructions without a formula there, the input is taken to cross
-///   each link once. Latency is counted once per instruction, the largest among the link kinds crossed.
-/// - Compute: bytes ÷ the speed of this instruction, if the constants give one. Otherwise the longer of multiplication time and memory
-///   time; an instruction without a multiplication count then uses memory time only, which is too short if it computes much.
-pub struct Basic {
-    pub constants: Constants,
 }
 
 impl CostModel for Basic {
     fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         let bytes = (f.bytes_read + f.bytes_written) as f64;
-        if let Some(speed) = self.constants.bytes_per_s.get(f.kind) {
+        if let Some(speed) = self.bytes_per_s.get(f.kind) {
             return Ok(bytes / speed);
         }
         if f.kind == "load" {
             return Err(ModelError::Outside.into());
         }
-        let memory = bytes / self.constants.memory_bytes_per_s;
-        Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.constants.muls_per_s))
+        let memory = bytes / self.memory_bytes_per_s;
+        Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.muls_per_s))
     }
 
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        if self.constants.bytes_per_s.contains_key(f.kind) {
+        if self.bytes_per_s.contains_key(f.kind) {
             return Err(ModelError::Speed { instruction: f.kind }.into());
         }
         let (k, once) = (f.group_size as f64, f.bytes_in as f64);
-        let bytes = link_bytes(f).unwrap_or(match f.kind {
+        let bytes = f.link_bytes().unwrap_or(match f.kind {
             "scatter" => (k - 1.0) / k * once,
             _ => once,
         });
         let mut latency: Seconds = 0.0;
         for l in &f.links {
-            latency = latency.max(*self.constants.latency.get(&l.kind).ok_or_else(|| ModelError::NoLatency { link: l.kind.clone() })?);
+            latency = latency.max(*self.latency.get(&l.kind).ok_or_else(|| ModelError::NoLatency { link: l.kind.clone() })?);
         }
-        Ok(latency + slowest(&f.links, bytes)?)
+        Ok(latency + f.slowest(bytes)?)
     }
 }
 
@@ -146,51 +143,74 @@ impl CostModel for Ring {
     }
 
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        Ok(slowest(&f.links, link_bytes(f).ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
+        Ok(f.slowest(f.link_bytes().ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
     }
 }
 
-/// Bytes that one direction of the busiest link carries. `None` for an instruction without a formula.
-fn link_bytes(f: &CommFacts) -> Option<f64> {
-    // of two devices, both formulas say the same
-    let promised = f.order.as_ref().is_some_and(|o| o.list().is_some());
-    if f.kind == "all_reduce" && promised { Some(first_bytes(f)) } else { ring_bytes(f) }
-}
+impl CommFacts {
+    /// Bytes that one direction of the busiest link carries. `None` for an instruction without a formula.
+    fn link_bytes(&self) -> Option<f64> {
+        // of two devices, both formulas say the same
+        let promised = self.order.as_ref().is_some_and(|o| o.list().is_some());
+        if self.kind == "all_reduce" && promised { Some(self.first_bytes()) } else { self.ring_bytes() }
+    }
 
-/// The first device of the group receives all values, adds them, and sends the sum to each other device. The busiest link is one at
-/// that device. Around a `ring` the values come from two sides, and with `full` each has a link of its own.
-fn first_bytes(f: &CommFacts) -> f64 {
-    let values = match f.shape {
-        Some(Shape::Ring) => f.group_size / 2,
-        Some(Shape::Full) => 1,
-        _ => f.group_size - 1,
-    };
-    values as f64 * f.bytes_in as f64
-}
+    /// The first device of the group receives all values, adds them, and sends the sum to each other device. The busiest link is one at
+    /// that device. Around a `ring` the values come from two sides, and with `full` each has a link of its own.
+    fn first_bytes(&self) -> f64 {
+        let values = match self.shape {
+            Some(Shape::Ring) => self.group_size / 2,
+            Some(Shape::Full) => 1,
+            _ => self.group_size - 1,
+        };
+        values as f64 * self.bytes_in as f64
+    }
 
-/// Bytes that one direction of a link carries in a ring. `None` for other instructions.
-///
-/// Through a switch, and on a `line`, the data goes round one ring; on a line, the way back from the last device to the first
-/// takes the other direction of the same links. On a `ring` of three or more, two rings go round in opposite directions with
-/// half of the data each. With `full`, every device sends its share for each other one over the link between them.
-fn ring_bytes(f: &CommFacts) -> Option<f64> {
-    let k = f.group_size as f64;
-    let each = match (f.shape, f.group_size) {
-        (Some(Shape::Ring), 3..) => (k - 1.0) / k / 2.0,
-        (Some(Shape::Full), _) => 1.0 / k,
-        _ => (k - 1.0) / k,
-    };
-    match f.kind {
-        "all_reduce" => Some(2.0 * each * f.bytes_in as f64),
-        "all_gather" => Some(each * f.bytes_out as f64), // bytes_out is the size after gathering
-        _ => None,
+    /// Bytes that one direction of a link carries in a ring. `None` for other instructions.
+    ///
+    /// Through a switch, and on a `line`, the data goes round one ring; on a line, the way back from the last device to the first
+    /// takes the other direction of the same links. On a `ring` of three or more, two rings go round in opposite directions with
+    /// half of the data each. With `full`, every device sends its share for each other one over the link between them.
+    fn ring_bytes(&self) -> Option<f64> {
+        let k = self.group_size as f64;
+        let each = match (self.shape, self.group_size) {
+            (Some(Shape::Ring), 3..) => (k - 1.0) / k / 2.0,
+            (Some(Shape::Full), _) => 1.0 / k,
+            _ => (k - 1.0) / k,
+        };
+        match self.kind {
+            "all_reduce" => Some(2.0 * each * self.bytes_in as f64),
+            "all_gather" => Some(each * self.bytes_out as f64), // bytes_out is the size after gathering
+            _ => None,
+        }
+    }
+
+    /// Time of the link that finishes last if each link carries `bytes`. `Err` if the bandwidth of a link is unknown.
+    pub fn slowest(&self, bytes: f64) -> Result<Seconds, ModelError> {
+        self.links.iter().try_fold(0.0, |t: f64, l| {
+            let bw = l.bw.ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;
+            Ok(t.max(bytes * l.sharing as f64 / bw.bytes_per_s()))
+        })
     }
 }
 
-/// Time of the link that finishes last if each link carries `bytes`. `Err` if the bandwidth of a link is unknown.
-pub fn slowest(links: &[LinkUse], bytes: f64) -> Result<Seconds, ModelError> {
-    links.iter().try_fold(0.0, |t: f64, l| {
-        let bw = l.bw.ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;
-        Ok(t.max(bytes * l.sharing as f64 / bw.bytes_per_s()))
-    })
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LinkUse;
+    use test_case::test_case;
+
+    /// 100 bytes over links with a bandwidth in GB/s, which a number of groups share.
+    #[test_case(&[] => Ok(0.0); "no link")]
+    #[test_case(&[(Some("50"), 1), (Some("100"), 1)] => Ok(2.0); "the one with less bandwidth")]
+    #[test_case(&[(Some("50"), 1), (Some("100"), 4)] => Ok(4.0); "the one that more groups share")]
+    #[test_case(&[(Some("50"), 1), (None, 1)] => Err("ib".to_string()); "one is not known")]
+    fn the_slowest_link(links: &[(Option<&str>, usize)]) -> Result<f64, String> {
+        let links = links.iter().map(|(bw, sharing)| LinkUse { kind: "ib".to_string(), bw: bw.map(|b| b.parse().unwrap()), sharing: *sharing, count: 1 }).collect();
+        let f = CommFacts { kind: "send", bytes_in: 100, bytes_out: 100, group_size: 2, groups: 1, links, shape: None, order: None };
+        f.slowest(100.0).map(|s| (s * 1e9).round()).map_err(|e| match e {
+            ModelError::NoBandwidth { link } => link,
+            e => panic!("{e}"),
+        })
+    }
 }

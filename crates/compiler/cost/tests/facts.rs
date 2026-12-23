@@ -1,6 +1,6 @@
 //! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
 
-use moonlet_cost::models::{Basic, Constants, ModelError, Ring};
+use moonlet_cost::models::{Basic, ModelError, Ring};
 use moonlet_cost::{facts, json, table, CommFacts, ComputeFacts, CostModel, Error, Fact, LinkUse, NoTime, Seconds, Shape, Work};
 use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
@@ -101,7 +101,7 @@ fn s44_example() {
 
 #[test]
 fn basic_is_s44_plus_latency() {
-    let m = Basic { constants: Constants::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap() };
+    let m = Basic::parse("muls_per_s 1e12\nmemory_bytes_per_s 1e9 # comment\nlatency.nvswitch 1e-6\nlatency.ib 5e-6\n").unwrap();
     // 1/2 · 256 bytes, two groups sharing 50 GB/s; latency is the larger of the two
     near(m.comm(&comm(NODE_CHIP, "ib:ag2")), 5e-6 + 128.0 * 2.0 / 50e9);
     // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
@@ -113,7 +113,7 @@ fn basic_is_s44_plus_latency() {
 /// Only the instructions named have a speed of their own. In place of the 128 multiplications and 160 bytes, or of no time.
 #[test]
 fn an_instruction_with_its_own_speed() {
-    let m = |more: &str| Basic { constants: Constants::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap() };
+    let m = |more: &str| Basic::parse(&format!("muls_per_s 1e12\nmemory_bytes_per_s 1e9\nlatency.ib 5e-6\nlatency.nvswitch 1e-6\n{more}")).unwrap();
     let (matmul, load, gather) = (compute(NODE_CHIP, "chip:m1"), compute(NODE_CHIP, "chip:ld2"), comm(NODE_CHIP, "ib:ag2"));
     near(m("bytes_per_s.matmul 4e9").compute(&matmul), 40e-9); // faster than the memory
     near(m("bytes_per_s.load 1e8").compute(&matmul), 160e-9);
@@ -236,7 +236,7 @@ fn compare_two_placements() {
 
 #[test]
 fn constants_file() {
-    let example = Constants::parse(include_str!("../example.constants")).unwrap();
+    let example = Basic::parse(include_str!("../example.constants")).unwrap();
     assert_eq!(example.latency["ib"], 5e-6);
 }
 
@@ -247,7 +247,7 @@ fn constants_file() {
 #[test_case("muls_per_s 1\nmemory_bytes_per_s 1\nbytes_per_s.softmax 0"; "a speed of zero")]
 #[test_case("muls_per_s x"; "not a number")]
 fn constants_that_cannot_be_used(text: &str) {
-    assert!(Constants::parse(text).is_err());
+    assert!(Basic::parse(text).is_err());
 }
 
 /// In a 4×4 grid of rings, the groups of a row use only the links of their row, and no link is shared.
@@ -315,7 +315,7 @@ fn the_order_of_a_sum(chips: usize, op: &str, order: &str) -> f64 {
     let f = try_facts(&t).unwrap().pop().unwrap();
     assert!(json::facts(&[("a".to_string(), vec![f.clone()])]).contains(&format!("\"order\": \"{order}\"")));
     let Work::Comm(c) = f.work else { panic!("{f:?}") };
-    let basic = Basic { constants: Constants::parse("muls_per_s 1\nmemory_bytes_per_s 1\nlatency.nvswitch 0").unwrap() };
+    let basic = Basic::parse("muls_per_s 1\nmemory_bytes_per_s 1\nlatency.nvswitch 0").unwrap();
     (basic.comm(&c).unwrap() * 1e9).round()
 }
 

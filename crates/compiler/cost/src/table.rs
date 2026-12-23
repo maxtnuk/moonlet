@@ -6,17 +6,19 @@ use std::collections::BTreeMap;
 /// Models to show side by side, each with a name for the table header.
 pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
 
-fn time(m: &dyn CostModel, w: &Work) -> Result<Seconds, NoTime> {
-    match w {
-        Work::Compute(c) => m.compute(c),
-        Work::Comm(c) => m.comm(c),
+impl Work {
+    fn time(&self, m: &dyn CostModel) -> Result<Seconds, NoTime> {
+        match self {
+            Work::Compute(c) => m.compute(c),
+            Work::Comm(c) => m.comm(c),
+        }
     }
-}
 
-fn kind(w: &Work) -> &'static str {
-    match w {
-        Work::Compute(c) => c.kind,
-        Work::Comm(c) => c.kind,
+    fn kind(&self) -> &'static str {
+        match self {
+            Work::Compute(c) => c.kind,
+            Work::Comm(c) => c.kind,
+        }
     }
 }
 
@@ -67,7 +69,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     let mut sums = vec![Sum::default(); models.len()];
     let mut why: BTreeMap<(usize, String), usize> = BTreeMap::new();
     for f in facts {
-        let mut cells = vec![f.at.clone(), kind(&f.work).to_string()];
+        let mut cells = vec![f.at.clone(), f.work.kind().to_string()];
         cells.extend(match &f.work {
             Work::Compute(c) => {
                 let muls = c.muls.map_or("—".to_string(), |n| n.to_string());
@@ -80,7 +82,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
             }
         });
         for (i, (_, m)) in models.iter().enumerate() {
-            let t = time(*m, &f.work);
+            let t = f.work.time(*m);
             sums[i].add(&t);
             cells.push(match t {
                 Ok(s) => format!("{s:.3e}"),
@@ -103,20 +105,18 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
     out
 }
 
-/// One row of the comparison: per file, (number of instructions, sum per model).
-type Side = Vec<(usize, Vec<Sum>)>;
-
 /// Files side by side: count and sum of estimates per binary and kind of instruction.
 pub fn compare(files: &[(String, Vec<Fact>)], models: &Models) -> String {
-    let mut rows: BTreeMap<(String, &str), Side> = BTreeMap::new();
+    // per file, the number of instructions and the sum of each model
+    let mut rows = BTreeMap::new();
     let empty = vec![(0, vec![Sum::default(); models.len()]); files.len()];
     let mut total = empty.clone();
     for (k, (_, facts)) in files.iter().enumerate() {
         for f in facts {
-            let r = rows.entry((f.binary.clone(), kind(&f.work))).or_insert_with(|| empty.clone());
+            let r = rows.entry((f.binary.clone(), f.work.kind())).or_insert_with(|| empty.clone());
             for (n, sums) in [&mut r[k], &mut total[k]] {
                 *n += 1;
-                sums.iter_mut().zip(models).for_each(|(s, (_, m))| s.add(&time(*m, &f.work)));
+                sums.iter_mut().zip(models).for_each(|(s, (_, m))| s.add(&f.work.time(*m)));
             }
         }
     }

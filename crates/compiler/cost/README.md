@@ -20,7 +20,7 @@ $T --facts tests/ir/ffn-node-chip.system.moonlet | python3 examples/model.py    
 Implement the two functions of `CostModel`. This crate needs no changes. `examples/tree.rs` is a complete example (`cargo run --example tree -- <file> …`).
 
 ```rust
-use moonlet_cost::{models::slowest, *};
+use moonlet_cost::*;
 
 struct Mine;
 impl CostModel for Mine {
@@ -28,7 +28,7 @@ impl CostModel for Mine {
         Ok(f.muls.ok_or("no multiplication count")? as f64 / 1e14)
     }
     fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
-        Ok(slowest(&f.links, f.bytes_in as f64)?) // the link that finishes last: bytes × sharing ÷ bandwidth
+        Ok(f.slowest(f.bytes_in as f64)?) // the link that finishes last: bytes × sharing ÷ bandwidth
     }
 }
 // table::instrs(name, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)

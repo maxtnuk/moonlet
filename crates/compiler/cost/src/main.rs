@@ -1,6 +1,6 @@
 //! Prints a table of estimated times per instruction for each system IR file, and a comparison if there are several.
 
-use moonlet_cost::models::{Basic, Constants, ConstantsError, Ring};
+use moonlet_cost::models::{Basic, ConstantsError, Ring};
 use moonlet_cost::{facts, json, table, Fact};
 use moonlet::{ParseError, System};
 use std::io::{self, ErrorKind, Write};
@@ -55,7 +55,7 @@ fn run() -> Result<String, Failure> {
         return Ok(json::facts(&files));
     }
     let path = constants.ok_or(Failure::Usage)?;
-    let basic = Basic { constants: Constants::parse(&read(&path)?).map_err(|error| Failure::Constants { file: path.clone(), error })? };
+    let basic = Basic::parse(&read(&path)?).map_err(|error| Failure::Constants { file: path.clone(), error })?;
     let models: &table::Models = &[("basic", &basic), ("ring", &Ring)];
     let mut out: Vec<_> = files.iter().map(|(name, f)| table::instrs(name, f, models)).collect();
     if files.len() > 1 {

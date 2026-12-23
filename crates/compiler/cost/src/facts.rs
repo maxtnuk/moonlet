@@ -46,6 +46,14 @@ struct Group {
     pairs: Vec<(usize, usize)>,
 }
 
+impl Group {
+    /// Data moves between all of these devices.
+    fn of(g: &[usize]) -> Group {
+        let pairs = g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect();
+        Group { size: g.len(), pairs }
+    }
+}
+
 struct Ctx<'a> {
     /// A device number is the numbers of its levels combined, outermost most significant.
     devices: usize,
@@ -192,7 +200,7 @@ impl Ctx<'_> {
                 let (stride, count) = self.place(&Digit { level: level.clone(), part: None })?;
                 let firsts = self.owners(x, Some(level))?.into_iter().filter(|d| d / stride % count == 0);
                 let each = firsts.flat_map(|f| sets.iter().map(move |s| s.iter().map(|n| f + n * stride).collect::<Vec<_>>()));
-                return Ok(each.map(|g| Group { size: g.len(), pairs: all_pairs(&g) }).collect());
+                return Ok(each.map(|g| Group::of(&g)).collect());
             }
         };
         let places = digits.iter().map(|d| self.place(d)).collect::<Result<Vec<_>, _>>()?;
@@ -204,14 +212,9 @@ impl Ctx<'_> {
         by_first
             .into_values()
             .map(|g| {
-                let pairs = match root {
-                    None => all_pairs(&g),
-                    Some(r) => {
-                        let r = *g.get(r).ok_or(Error::NoRoot { root: r })?;
-                        g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect()
-                    }
-                };
-                Ok(Group { size: g.len(), pairs })
+                let Some(root) = root else { return Ok(Group::of(&g)) };
+                let r = *g.get(root).ok_or(Error::NoRoot { root })?;
+                Ok(Group { size: g.len(), pairs: g.iter().filter(|d| **d != r).map(|d| (r, *d)).collect() })
             })
             .collect()
     }
@@ -227,10 +230,6 @@ impl Ctx<'_> {
         });
         each.collect()
     }
-}
-
-fn all_pairs(g: &[usize]) -> Vec<(usize, usize)> {
-    g.iter().flat_map(|a| g.iter().filter(move |b| *b != a).map(move |b| (*a, *b))).collect()
 }
 
 #[cfg(test)]
