@@ -5,6 +5,9 @@
 //! - A line of the body also waits for what it reads from outside, because the loop no longer does that for it. That one round
 //!   starts after another is not kept, only what it reads from the other; there is nothing else to tell them apart.
 //!
+//! A loop that goes through pieces ([`crate::Digit`]) has no such form, because no instruction cuts and joins them.
+//! [`SystemFile::unroll_layers`] leaves it as it is, with everything inside of it, and writes out the loops around it.
+//!
 //! ```
 //! let text = "\
 //! topology
@@ -27,7 +30,7 @@
 //! ```
 
 use crate::error::UnrollError;
-use crate::ops::Kind;
+use crate::ops::{Attr, Kind};
 use crate::sections::{Section, SystemFile};
 use crate::system::{in_block, Placed, Program, System};
 use crate::types::{Carry, Instr, InstrId, InstrRef, Layer, Name, Rounds, ValueName};
@@ -40,7 +43,7 @@ impl System {
     /// The same program without loops. It must have no violations.
     pub fn unroll(self) -> Result<System, UnrollError> {
         let device = self.topology.device.clone();
-        let (program, top) = whole(device.as_str(), self.program)?;
+        let (program, top) = whole(device.as_str(), self.program, false)?;
         Ok(System { ops: self.ops, ..System::new(self.topology, program, top.read(&self.returns)) })
     }
 }
@@ -51,12 +54,27 @@ impl SystemFile {
         self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }))
     }
 
+    /// Whether there are loops that [`SystemFile::unroll_layers`] writes out.
+    pub fn has_layers(&self) -> bool {
+        self.sections.iter().flat_map(|s| &s.program.instrs).any(|p| matches!(p.instr.op.kind(), Kind::Loop { .. }) && !pieces(&p.instr))
+    }
+
     /// The same programs without loops. They must have no violations.
     pub fn unroll(self) -> Result<SystemFile, UnrollError> {
+        self.written(false)
+    }
+
+    /// The same programs, in which only those loops are left whose rounds make pieces of a value or parts of a sum, and what is inside of
+    /// them. They must have no violations.
+    pub fn unroll_layers(self) -> Result<SystemFile, UnrollError> {
+        self.written(true)
+    }
+
+    fn written(self, keep: bool) -> Result<SystemFile, UnrollError> {
         let (mut sections, mut tops) = (vec![], vec![]);
         for s in self.sections {
             let device = s.head.as_ref().map_or(&self.topology.device, |h| &h.on.kind).clone();
-            let (program, top) = whole(device.as_str(), s.program)?;
+            let (program, top) = whole(device.as_str(), s.program, keep)?;
             sections.push(Section { returns: s.returns.map(|v| top.read(&v)), program, head: s.head });
             tops.push(top);
         }
@@ -87,9 +105,14 @@ fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
     }
 }
 
-/// A program without its loops, and what became of the values and loops outside of any loop.
-fn whole(leaf: &str, p: Program) -> Result<(Program, Lines), UnrollError> {
-    let mut top = Lines::default();
+/// Whether the rounds of a loop make pieces of a value or parts of a sum.
+fn pieces(i: &Instr) -> bool {
+    matches!(i.op.kind(), Kind::Loop { rounds, .. } if i.bodies.iter().any(|b| crate::pieces::makes(&rounds.name, b)))
+}
+
+/// A program without its loops, and what became of the values and loops outside of any loop. See [`Lines::keep`].
+fn whole(leaf: &str, p: Program, keep: bool) -> Result<(Program, Lines), UnrollError> {
+    let mut top = Lines { keep, ..Lines::default() };
     if p.instrs.iter().all(|p| p.instr.bodies.is_empty()) {
         return Ok((p, top));
     }
@@ -141,6 +164,8 @@ struct Lines {
     loops: HashMap<InstrRef, Vec<ValueName>>,
     /// Whether they are inside of a loop.
     inside: bool,
+    /// Whether loops that make pieces stay.
+    keep: bool,
 }
 
 impl Lines {
@@ -188,18 +213,14 @@ impl Lines {
         for p in in_block(leaf, lines).into_iter().map(|i| &lines[i]) {
             let here = at;
             at += p.instr.height();
-            if let Kind::Loop { rounds, carry } = p.instr.op.kind() {
+            if let Kind::Loop { rounds, carry } = p.instr.op.kind() && !(self.keep && pieces(&p.instr)) {
                 self.rounds_of(p, rounds, carry, here + 1, out)?;
                 continue;
             }
             let mut new = p.clone();
-            new.instr.id = self.id(&p.instr.id);
+            self.rename(&mut new.instr);
             new.instr.after = self.after(&p.instr, &own);
-            for x in new.instr.op.operands_mut() {
-                x.value = self.read(&x.value);
-            }
-            for o in std::iter::once(&mut new.instr.out).chain(&mut new.instr.more) {
-                o.name = self.made(&o.name);
+            for o in new.instr.outs() {
                 self.makers.insert(o.name.clone(), InstrRef { section: None, binary: p.binary.clone(), id: new.instr.id.clone() });
             }
             if out.len() >= MOST {
@@ -210,8 +231,27 @@ impl Lines {
         Ok(())
     }
 
+    /// The names in a line that is written out, and in the lines inside of it.
+    fn rename(&self, i: &mut Instr) {
+        i.id = self.id(&i.id);
+        i.op.operands_mut().iter_mut().for_each(|x| x.value = self.read(&x.value));
+        for a in i.op.attrs_mut() {
+            if let Attr::Carry(all) = a {
+                *all = all.iter().map(|c| Carry { name: self.made(&c.name), first: self.read(&c.first) }).collect();
+            }
+        }
+        std::iter::once(&mut i.out).chain(&mut i.more).for_each(|o| o.name = self.made(&o.name));
+        for b in &mut i.bodies {
+            for p in &mut b.lines {
+                self.rename(&mut p.instr);
+                p.instr.after.iter_mut().for_each(|r| r.id = self.id(&r.id));
+            }
+            b.yields.iter_mut().for_each(|v| *v = self.read(v));
+        }
+    }
+
     fn after(&self, i: &Instr, own: &HashSet<&ValueName>) -> Vec<InstrRef> {
-        let reads = i.op.inputs();
+        let reads = i.reads();
         let now: Vec<ValueName> = reads.iter().map(|v| self.read(v)).collect();
         let waits_for_loop = |r: &InstrRef| self.loops.contains_key(r);
         let mut all = vec![];
@@ -244,7 +284,7 @@ impl Lines {
     /// All rounds of the loop `p`, whose body starts at line `first`.
     fn rounds_of(&mut self, p: &Placed, rounds: &Rounds, carry: &[Carry], first: usize, out: &mut Vec<(Origin, Placed)>) -> Result<(), UnrollError> {
         let [body] = &p.instr.bodies[..] else { return Err(UnrollError::Body { line: Box::new(line(p)) }) };
-        if crate::pieces::makes(&rounds.name, body) {
+        if pieces(&p.instr) {
             return Err(UnrollError::Pieces { line: Box::new(line(p)) });
         }
         // to load a value under another name would read another input
@@ -302,6 +342,56 @@ program
     fn has_loops_until_they_are_written_out() {
         let file = SystemFile::parse("x", LOOP).unwrap();
         assert!(file.has_loops());
-        assert!(!file.unroll().unwrap().has_loops());
+        assert!(file.has_layers() && !file.unroll().unwrap().has_loops());
+    }
+
+    /// `loop l:2` does the work of two layers, and the loop i inside of it goes through the pieces of its value.
+    const PIECES: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:4} f64 ^
+  chip:lp1: loop l:2 carry a=x → y : {h:4} f64 ^  after(chip:ld1)
+    chip:ld2@l: load w@l ← ext → w@l : {h:4} f64 ^
+    chip:lp2@l: loop i:2 carry s=a → t@l : {h:4} f64 ^, b@l : {h:4} f64 ^  after(chip:ld2@l)
+      chip:e1@l: mul a[h/i], w@l[h/i] → p@l : {h:4/i} f64 ^chip
+      chip:e2@l: silu s[h] → r : {h:4} f64 ^
+      chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@l)
+      yield q, p@l
+    yield b@l
+  return y
+";
+
+    /// The second round reads what the first one makes, and waits for it, also where only the inner loop reads it.
+    #[test]
+    fn a_loop_over_pieces_stays() {
+        let file = SystemFile::parse("x", PIECES).unwrap();
+        assert!(file.has_layers());
+        let out = file.clone().unroll_layers().unwrap();
+        let text = out.to_string();
+        assert!(text.ends_with("\
+  chip:ld1: load x ← ext → x : {h:4} f64 ^
+  chip:ld2@0: load w@0 ← ext → w@0 : {h:4} f64 ^
+  chip:lp2@0: loop i:2 carry s=x → t@0 : {h:4} f64 ^, b@0 : {h:4} f64 ^  after(chip:ld1, chip:ld2@0)
+    chip:e1@0: mul x[h/i], w@0[h/i] → p@0 : {h:4/i} f64 ^chip
+    chip:e2@0: silu s[h] → r : {h:4} f64 ^
+    chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@0)
+    yield q, p@0
+  chip:ld2@1: load w@1 ← ext → w@1 : {h:4} f64 ^
+  chip:lp2@1: loop i:2 carry s=b@0 → t@1 : {h:4} f64 ^, y : {h:4} f64 ^  after(chip:lp2@0, chip:ld2@1)
+    chip:e1@1: mul b@0[h/i], w@1[h/i] → p@1 : {h:4/i} f64 ^chip
+    chip:e2@1: silu s[h] → r : {h:4} f64 ^
+    chip:e3: silu r[h] → q : {h:4} f64 ^  after(chip:e2@1)
+    yield q, p@1
+  return y
+"), "{text}");
+        assert!(out.has_loops() && !out.has_layers());
+        // it can be read again, has no violations, and nothing is left to do
+        let again = SystemFile::parse("x", &text).unwrap();
+        assert_eq!(crate::verify::verify_file(&again).unwrap().violations, []);
+        assert_eq!(again.clone().unroll_layers().unwrap(), again);
+        assert!(matches!(file.unroll(), Err(UnrollError::Pieces { .. })));
     }
 }
