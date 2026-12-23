@@ -1,10 +1,12 @@
 //! What writes the source of each instruction.
 
 use crate::emit::Emit;
+use crate::Error;
 use moonlet::ops::{self, Instruction};
 use moonlet::{DType, Op, Type};
 use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two};
-use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, Exchange, Meeting, OpTable, Tensor, Transport};
+use moonlet_cpu::PlanError;
+use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
 use moonlet_split::Step;
 use std::sync::Arc;
 
@@ -27,30 +29,30 @@ pub struct Site<'a> {
 /// matter: the 0 that the type says is written there afterwards.
 ///
 /// For a collective instruction there are also `net`, a `&mut dyn Transport`, and `call`, a `&Call` with the group. `?` passes on
-/// an error of `net`, which is a `String`.
+/// an error of `net`, or any other one.
 pub trait Emitter: Send + Sync {
     /// Like [`Backend::supports`]. Not asked about collectives.
-    fn supports(&self, _: &Compute) -> Result<(), String> {
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
 
-    fn write(&self, site: &Site) -> Result<String, String>;
+    fn write(&self, site: &Site) -> Result<String, Reason>;
 }
 
 /// A closure as an [`Emitter`].
 struct Function<F>(F);
 
-impl<F: Fn(&Site) -> Result<String, String> + Send + Sync> Emitter for Function<F> {
-    fn write(&self, site: &Site) -> Result<String, String> {
+impl<F: Fn(&Site) -> Result<String, Reason> + Send + Sync> Emitter for Function<F> {
+    fn write(&self, site: &Site) -> Result<String, Reason> {
         self.0(site)
     }
 }
 
-type Supports = fn(&Compute) -> Result<(), String>;
+type Supports = fn(&Compute) -> Result<(), PlanError>;
 
 pub(crate) enum Writer {
     /// Writes to the source itself, and knows about the devices.
-    Own(Supports, for<'a> fn(&mut Emit<'a>, &Step) -> Result<(), String>),
+    Own(Supports, for<'a> fn(&mut Emit<'a>, &Step) -> Result<(), Error>),
     Given(Box<dyn Emitter>),
 }
 
@@ -89,25 +91,25 @@ impl Emitters {
     }
 
     /// Adds a compute instruction. An error if there is one with the same name.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, emitter: impl Emitter + 'static) -> Result<(), String> {
+    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, emitter: impl Emitter + 'static) -> Result<(), EntryError> {
         self.computed.add(def, Writer::Given(Box::new(emitter)))
     }
 
     /// Like [`Emitters::add`], for a function that supports every line of the instruction.
-    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, String> + Send + Sync + 'static) -> Result<(), String> {
+    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, Function(write))
     }
 
     /// Adds a collective instruction. An error if there is one with the same name.
-    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, String> + Send + Sync + 'static) -> Result<(), String> {
+    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.collective.add(def, Writer::Given(Box::new(Function(write))))
     }
 
-    pub(crate) fn computed(&self, op: &Op) -> Result<&Writer, String> {
+    pub(crate) fn computed(&self, op: &Op) -> Result<&Writer, EntryError> {
         self.computed.get(op)
     }
 
-    pub(crate) fn collective(&self, op: &Op) -> Result<&Writer, String> {
+    pub(crate) fn collective(&self, op: &Op) -> Result<&Writer, EntryError> {
         self.collective.get(op)
     }
 }
@@ -116,8 +118,8 @@ impl Emitters {
 struct Source;
 
 impl Exchange for Source {
-    fn run(&self, _: &Meeting, _: &[&Tensor], _: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
-        Err("this only writes source".to_string())
+    fn run(&self, _: &Meeting, _: &[&Tensor], _: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+        Err("this only writes source".into())
     }
 }
 
@@ -127,18 +129,18 @@ impl Backend for Emitters {
         "build"
     }
 
-    fn supports(&self, c: &Compute) -> Result<(), String> {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
         match self.computed.get(c.op)? {
-            Writer::Own(supports, _) => supports(c),
+            Writer::Own(supports, _) => Ok(supports(c)?),
             Writer::Given(e) => e.supports(c),
         }
     }
 
-    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, String> {
+    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
         match self.collective.get(op) {
             Ok(_) => Ok(&Source),
-            Err(e) if self.collective.has(op.mnemonic()) => Err(e),
-            Err(_) => Err("the runtime has no such communication; whoever builds can add it (moonlet_codegen::Emitters::add_exchange)".to_string()),
+            Err(e) if self.collective.has(op.mnemonic()) => Err(e.into()),
+            Err(_) => Err(Error::NoExchange.into()),
         }
     }
 
@@ -147,7 +149,7 @@ impl Backend for Emitters {
         standard_codec(dtype).map(|c| c as &dyn Codec).map_err(|_| CodecError::NotBuilt { dtype: dtype.name().to_string() })
     }
 
-    fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, String> {
-        Err("this only writes source".to_string())
+    fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, Reason> {
+        Err("this only writes source".into())
     }
 }

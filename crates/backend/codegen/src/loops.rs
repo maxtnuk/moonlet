@@ -2,8 +2,10 @@
 //!
 //! The axis `tok` has the variable `i_tok`. The operands are `a` and `b`, and the result is `y`.
 
-use crate::emit::{plain, strings, Cases, Emit};
+use crate::emit::{line, plain, strings, Cases, Emit};
+use crate::Error;
 use moonlet_cpu::loops::{applied, halves, over, rows, selected, Lines, Loop, Lookup, Plan};
+use moonlet_cpu::PlanError;
 use moonlet_runtime::Compute;
 use moonlet_split::Step;
 
@@ -20,7 +22,7 @@ struct Written<const N: usize> {
 
 impl<'a> Emit<'a> {
     /// Computes every cell by itself. In `each`, `{a}`, `{b}` and `{y}` stand for the cells.
-    pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, String>, each: &str) -> Result<(), String> {
+    pub(crate) fn cells<const N: usize>(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<N>, PlanError>, each: &str) -> Result<(), Error> {
         self.computed(s, plan, |e, plans| {
             let loops = e.write_loops(plans, |p| &p.0);
             let depth = e.open(2, &loops);
@@ -34,7 +36,7 @@ impl<'a> Emit<'a> {
         })
     }
 
-    pub(crate) fn select(&mut self, s: &Step) -> Result<(), String> {
+    pub(crate) fn select(&mut self, s: &Step) -> Result<(), Error> {
         self.computed(s, selected, |e, plans| {
             let first = e.regroup(plans, |p| p.first);
             if first.iter().any(|(_, n)| *n > 0) {
@@ -49,13 +51,13 @@ impl<'a> Emit<'a> {
         })
     }
 
-    pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), String> {
+    pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {
         let op = &s.placed.instr.op;
-        let (n, eps) = (op.number("n").map_err(|e| e.to_string())? as f64, op.decimal("eps").map_err(|e| e.to_string())?);
+        let (n, eps) = (op.number("n")? as f64, op.decimal("eps")?);
         self.cells(s, |c| applied(c).map(|p| p.0), &format!("{{y}} = {{a}} / ({{b}} / {n:?} + {eps:?}).sqrt();"))
     }
 
-    pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), String> {
+    pub(crate) fn softmax(&mut self, s: &Step) -> Result<(), Error> {
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let largest = (0..{n}).fold(f64::NEG_INFINITY, |m, {i}| m.max({a}));"));
             e.line(depth, &format!("let sum = (0..{n}).fold(0.0, |s, {i}| s + ({a} - largest).exp());"));
@@ -65,8 +67,8 @@ impl<'a> Emit<'a> {
         })
     }
 
-    pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), String> {
-        let eps = s.placed.instr.op.decimal("eps").map_err(|e| e.to_string())?;
+    pub(crate) fn rmsnorm(&mut self, s: &Step) -> Result<(), Error> {
+        let eps = s.placed.instr.op.decimal("eps")?;
         self.lines_along(s, over, |e, depth, [i, n], [a, y]| {
             e.line(depth, &format!("let squares = (0..{n}).fold(0.0, |s, {i}| s + {a} * {a});"));
             // the line is not padded, so its end is a number on all devices
@@ -77,7 +79,7 @@ impl<'a> Emit<'a> {
         })
     }
 
-    pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), String> {
+    pub(crate) fn rotate_half(&mut self, s: &Step) -> Result<(), Error> {
         self.computed(s, halves, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             let half = plans[0].1.line.count / 2;
@@ -93,7 +95,7 @@ impl<'a> Emit<'a> {
         })
     }
 
-    pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), String> {
+    pub(crate) fn lookup(&mut self, s: &Step) -> Result<(), Error> {
         let id = s.id();
         self.computed(s, rows, |e, plans: &Cases<Lookup>| {
             let one = &plans[0].1;
@@ -129,7 +131,7 @@ impl<'a> Emit<'a> {
 
     /// Lets `body` write what happens to every line along an axis. It gets the depth, the variable along the line and its end,
     /// and the cells of `a` and `y`.
-    fn lines_along(&mut self, s: &Step, plan: fn(&Compute) -> Result<Lines, String>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), String> {
+    fn lines_along(&mut self, s: &Step, plan: fn(&Compute) -> Result<Lines, PlanError>, body: impl Fn(&mut Self, usize, [&str; 2], [&str; 2])) -> Result<(), Error> {
         self.computed(s, plan, |e, plans| {
             let (others, line) = e.write_lines(plans)?;
             let depth = e.open(2, &others);
@@ -141,10 +143,10 @@ impl<'a> Emit<'a> {
     }
 
     /// Writes an instruction with one result: the operands, the result with 0 in every cell, and what `body` makes of it.
-    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, String>, body: impl FnOnce(&mut Self, &Cases<P>) -> Result<(), String>) -> Result<(), String> {
+    fn computed<P: PartialEq>(&mut self, s: &Step, plan: fn(&Compute) -> Result<P, PlanError>, body: impl FnOnce(&mut Self, &Cases<P>) -> Result<(), Error>) -> Result<(), Error> {
         let (id, y, shape) = self.site(s)?;
         let program = self.program;
-        let plans = self.cases(|d| plan(&Compute::new(program, s, d)?)).map_err(|e| format!("{id}: {e}"))?;
+        let plans = self.cases(|d| Ok(plan(&Compute::new(program, s, d)?)?)).map_err(|e| line(id.clone(), e))?;
         let (inputs, cuts) = self.reads(s)?;
         self.line(1, &format!("let {y} = {{"));
         self.bring(s, cuts);
@@ -183,10 +185,10 @@ impl<'a> Emit<'a> {
     }
 
     /// The loops over the other axes, and the one along the line.
-    fn write_lines(&mut self, plans: &Cases<Lines>) -> Result<(Vec<Written<2>>, Written<2>), String> {
+    fn write_lines(&mut self, plans: &Cases<Lines>) -> Result<(Vec<Written<2>>, Written<2>), Error> {
         let joined: Cases<Vec<Loop<2>>> = plans.iter().map(|(d, p)| (d.clone(), p.others.0.iter().chain([&p.line]).cloned().collect())).collect();
         let mut all = self.write_loops(&joined, |p| p);
-        let line = all.pop().ok_or("no line")?;
+        let line = all.pop().expect("the line is the last of them");
         Ok((all, line))
     }
 

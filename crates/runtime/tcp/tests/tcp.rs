@@ -72,7 +72,7 @@ fn a_sum_is_rounded_once_and_sent_in_its_type() {
     let failed = all(2, |device, mut net| {
         let call = Call { id: &sd, group: &[0, 1], device, format: Format::standard("bf16") };
         let done = if device == 0 { net.send(&call, &Tensor::full(vec![2], 257.0)) } else { net.recv(&call, &[2]).map(drop) };
-        done.inspect_err(|e| net.stop(e)).unwrap_err()
+        done.inspect_err(|e| net.stop(&e.to_string())).unwrap_err().to_string()
     });
     assert_eq!(failed[0], "the cell [0] is 257.0, which bf16 cannot hold");
 }
@@ -96,7 +96,7 @@ fn two_devices_that_both_send_get_an_error() {
     let start = Instant::now();
     let errors = all(2, |device, mut net| {
         let (id, group) = if device == 0 { (&a, [0, 1]) } else { (&b, [1, 0]) };
-        let e = net.send(&Call { id, group: &group, device, format: Format::f64() }, &Tensor::full(vec![2 << 20], 1.0)).unwrap_err();
+        let e = net.send(&Call { id, group: &group, device, format: Format::f64() }, &Tensor::full(vec![2 << 20], 1.0)).unwrap_err().to_string();
         net.stop(&e);
         e
     });
@@ -112,7 +112,7 @@ fn a_message_of_the_wrong_size_is_an_error() {
         let call = Call { id: &sd, group: &[0, 1], device, format: Format::f64() };
         if device == 0 { net.send(&call, &Tensor::full(vec![3], 1.0)).map(|_| None) } else { net.recv(&call, &[2]).map(Some) }
     });
-    assert_eq!(r[1], Err("device 0 sent 24 bytes instead of 16".to_string()));
+    assert_eq!(r[1].as_ref().unwrap_err().to_string(), "device 0 sent 24 bytes instead of 16");
 }
 
 /// Device 2 is dropped without a word, like a process that dies. Device 0 waits for it and names it, also to device 1.
@@ -123,7 +123,7 @@ fn a_device_that_is_gone_is_named() {
         if device == 2 {
             return String::new();
         }
-        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1, 2], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![1 << 20], 1.0)).unwrap_err();
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1, 2], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![1 << 20], 1.0)).unwrap_err().to_string();
         net.stop(&e);
         e
     });
@@ -143,7 +143,7 @@ fn the_reason_arrives_even_if_something_was_not_read(cells: usize) {
             net.stop("out of memory");
             return String::new();
         }
-        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err();
+        let e = net.all_reduce(&Call { id: &ar, group: &[0, 1], device, format: Format::f64() }, ReduceOp::Sum, &Tensor::full(vec![cells], 1.0)).unwrap_err().to_string();
         net.stop(&e);
         e
     });
@@ -159,7 +159,7 @@ fn strangers_are_ignored() {
         let one = s.spawn(|| join(at, run(2), 1, LIMIT).map(|_| ()));
         (h.meet(run(2), LIMIT).map(|_| ()), one.join().unwrap())
     });
-    assert_eq!(r, (Ok(()), Ok(())));
+    assert!(matches!(r, (Ok(()), Ok(()))), "{r:?}");
 }
 
 #[test_case("0.0.0.0:0"; "all addresses")]
@@ -167,8 +167,8 @@ fn strangers_are_ignored() {
 #[test_case("[::]:0"; "all addresses of version 6")]
 fn addresses_that_others_can_reach_are_refused(at: &str) {
     let at = at.parse().unwrap();
-    assert!(Host::bind(at).err().unwrap().contains("not a loopback address"));
-    assert!(join(at, run(2), 1, LIMIT).err().unwrap().contains("not a loopback address"));
+    assert!(Host::bind(at).err().unwrap().to_string().contains("not a loopback address"));
+    assert!(join(at, run(2), 1, LIMIT).err().unwrap().to_string().contains("not a loopback address"));
 }
 
 #[test]
@@ -178,6 +178,6 @@ fn devices_must_agree_on_their_number() {
         let one = s.spawn(|| join(at, run(3), 1, LIMIT).err().unwrap());
         (h.meet(run(2), LIMIT).err().unwrap(), one.join().unwrap())
     });
-    assert_eq!(a, "device 1 expects 3 devices, here there are 2");
-    assert_eq!(b, format!("the run was stopped by device 0: {a}"));
+    assert_eq!(a.to_string(), "device 1 expects 3 devices, here there are 2");
+    assert_eq!(b.to_string(), format!("the run was stopped by device 0: {a}"));
 }

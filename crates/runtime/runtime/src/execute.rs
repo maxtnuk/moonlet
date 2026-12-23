@@ -1,7 +1,7 @@
 //! Executes a device program, one line after the other.
 
 use crate::backend::format;
-use crate::{block, fill_value, npy, whole_shape, Backend, Block, Call, Compute, Format, Meeting, Tensor, Transport, Watch};
+use crate::{block, fill_value, npy, whole_shape, Backend, Block, Call, Compute, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
 use moonlet::ops::Kind;
 use moonlet::{InstrRef, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Step};
@@ -18,12 +18,12 @@ pub struct Ready<'a> {
 
 /// Checks a program before anything starts: that every instruction is supported (see [`unsupported`]), and that `inputs` has a
 /// file of the right shape for every `load` (see [`input_name`]). The error lists everything that is wrong.
-pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Backend, inputs: &'a Path) -> Result<Ready<'a>, String> {
+pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Backend, inputs: &'a Path) -> Result<Ready<'a>, Error> {
     let refused = unsupported(program, device, backend);
     if !refused.is_empty() {
-        return Err(format!("{} instructions cannot run on the backend '{}':\n  {}", refused.len(), backend.name(), refused.join("\n  ")));
+        return Err(Error::Unsupported { backend: backend.name().to_string(), lines: refused });
     }
-    let loads: Vec<_> = loads(program).into_iter().map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, String>>()?;
+    let loads: Vec<_> = loads(program).into_iter().map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
     check_inputs(inputs, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
     Ok(Ready { program, device, backend, inputs })
 }
@@ -39,33 +39,43 @@ pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
 
 /// The instructions that `device` cannot execute, each with the reason. The backend decides about those that are computed and
 /// about collectives.
-pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Backend) -> Vec<String> {
+pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Backend) -> Vec<Unsupported> {
     let refused = |s: &Step| {
         let i = &s.placed.instr;
-        let why = match i.op.kind() {
-            Kind::Load { .. } => whole_shape(&i.out.ty).and_then(|_| program.machine.local_shape(&i.out.ty).map_err(|e| e.to_string())).map(|_| ()),
-            Kind::Send { .. } | Kind::Move { .. } => program.members(s, device).map_err(|e| e.to_string()).map(|_| ()),
-            Kind::Collective(_) => backend.exchange(&i.op).and_then(|_| program.members(s, device).map_err(|e| e.to_string())).map(|_| ()),
-            Kind::Compute(_) => Compute::new(program, s, device).and_then(|c| backend.supports(&c)),
+        let supported = || -> Result<(), Reason> {
+            i.outs().try_for_each(|v| storable(v, backend))?;
+            match i.op.kind() {
+                Kind::Load { .. } => {
+                    whole_shape(&i.out.ty)?;
+                    program.machine.local_shape(&i.out.ty)?;
+                }
+                Kind::Send { .. } | Kind::Move { .. } => drop(program.members(s, device)?),
+                Kind::Collective(_) => {
+                    backend.exchange(&i.op)?;
+                    program.members(s, device)?;
+                }
+                Kind::Compute(_) => backend.supports(&Compute::new(program, s, device)?)?,
+            }
+            Ok(())
         };
-        i.outs().try_for_each(|v| storable(v, backend)).and(why).err().map(|e| format!("{}: {}: {e}", s.id(), i.op.mnemonic()))
+        supported().err().map(|reason| Unsupported { line: s.id(), instruction: i.op.mnemonic().to_string(), reason })
     };
     program.steps.iter().filter_map(refused).collect()
 }
 
 /// Whether the backend knows the element type of a value, and that has the number in the padded cells.
-fn storable(v: &Value, backend: &dyn Backend) -> Result<(), String> {
+fn storable(v: &Value, backend: &dyn Backend) -> Result<(), Error> {
     let format = format(backend, &v.ty)?;
     if let Some(fill) = fill_value(&v.ty).ok().filter(|f| *f != 0.0) {
-        format.check(&Tensor::full(vec![1; v.ty.axes.len()], fill)).map_err(|_| format!("{} is padded with {fill}, which {} cannot hold", v.name, v.ty.elem))?;
+        format.check(&Tensor::full(vec![1; v.ty.axes.len()], fill)).map_err(|_| Error::Fill { value: v.name.clone(), fill, dtype: v.ty.elem.to_string() })?;
     }
     Ok(())
 }
 
 /// Checks that a folder has a file `<value>.npy` of the given shape for every value. The error lists all that are wrong.
-pub fn check_inputs<'a>(folder: &Path, loads: impl Iterator<Item = (&'a str, &'a [usize])>) -> Result<(), String> {
+pub fn check_inputs<'a>(folder: &Path, loads: impl Iterator<Item = (&'a str, &'a [usize])>) -> Result<(), Error> {
     let wrong: Vec<_> = loads.filter_map(|(value, shape)| npy::check(&input(folder, value), shape).err()).collect();
-    if wrong.is_empty() { Ok(()) } else { Err(format!("{} inputs cannot be used:\n  {}", wrong.len(), wrong.join("\n  "))) }
+    if wrong.is_empty() { Ok(()) } else { Err(Error::Inputs { wrong }) }
 }
 
 /// The name of an input as a file without its ending: `W`, or `train/W` in a program with the name `train`. So the inputs of a
@@ -76,9 +86,9 @@ pub fn input_name(program: &DeviceProgram, source: &ValueName) -> String {
 
 /// What `device` gives away in a `move` that it sends: the number of every receiver, and the block of the whole value for it.
 /// The sender is the only device of its program, so it has the whole value.
-pub fn moved(program: &DeviceProgram, s: &Step, device: usize) -> Result<Vec<(usize, Block)>, String> {
-    let group = program.members(s, device).map_err(|e| e.to_string())?.ok_or("not communication")?;
-    let to = program.crew(s.section.as_ref().ok_or("a move needs named programs")?).map_err(|e| e.to_string())?;
+pub fn moved(program: &DeviceProgram, s: &Step, device: usize) -> Result<Vec<(usize, Block)>, Error> {
+    let group = program.members(s, device)?.ok_or(Error::NotCommunication)?;
+    let to = program.crew(s.section.as_ref().ok_or(moonlet_split::Error::Unnamed)?)?;
     let receivers = to.devices.iter().enumerate().filter(|(_, d)| group[1..].contains(d));
     receivers.map(|(k, d)| Ok((*d, block(&to.machine, &s.placed.instr.out.ty, k)?))).collect()
 }
@@ -91,27 +101,27 @@ pub fn input(folder: &Path, value: &str) -> PathBuf {
 impl<'a> Ready<'a> {
     /// Runs the program and returns this device's piece of the result, or `None` if the program returns nothing.
     /// If this device fails, it tells the others through the transport.
-    pub fn run(&self, transport: &mut dyn Transport) -> Result<Option<Tensor>, String> {
+    pub fn run(&self, transport: &mut dyn Transport) -> Result<Option<Tensor>, Error> {
         self.watched(transport, &mut ())
     }
 
     /// Like [`Ready::run`], and tells `watch` about every line.
-    pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, String> {
+    pub fn watched<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, Error> {
         let r = self.lines(transport, watch);
-        r.inspect_err(|why| transport.stop(why))
+        r.inspect_err(|why| transport.stop(&why.to_string()))
     }
 
-    fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, String> {
+    fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, Error> {
         let last = last_uses(self.program);
         let mut values: HashMap<&ValueName, Tensor> = HashMap::new();
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
-            let made = self.step(s, &values, transport).map_err(|e| format!("{}: {e}", s.id()))?;
-            watch.after(k, &made)?;
+            let made = self.step(s, &values, transport).map_err(|reason| Error::Line { line: s.id(), reason })?;
+            watch.after(k, &made).map_err(Error::Watch)?;
             for (out, x) in s.placed.instr.outs().zip(made) {
-                let want = self.program.machine.local_shape(&out.ty).map_err(|e| e.to_string())?;
+                let want = self.program.machine.local_shape(&out.ty)?;
                 if x.shape() != want {
-                    return Err(format!("{}: the result has the shape {:?} instead of {want:?}", s.id(), x.shape()));
+                    return Err(Error::Line { line: s.id(), reason: Error::Shape { found: x.shape().to_vec(), expected: want }.into() });
                 }
                 values.insert(&out.name, x);
             }
@@ -121,26 +131,25 @@ impl<'a> Ready<'a> {
     }
 
     /// The values that a line makes on this device. None for the sending side of a `send`.
-    fn step(&self, s: &'a Step, values: &HashMap<&ValueName, Tensor>, transport: &mut dyn Transport) -> Result<Vec<Tensor>, String> {
+    fn step(&self, s: &'a Step, values: &HashMap<&ValueName, Tensor>, transport: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         let (op, out) = (&s.placed.instr.op, &s.placed.instr.out);
-        let value = |v: &ValueName| values.get(v).ok_or_else(|| format!("{v} is not on this device"));
+        let value = |v: &ValueName| values.get(v).ok_or_else(|| Error::NotHere { value: v.clone() });
         let machine = &self.program.machine;
-        let form = |ty: &'a Type| -> Result<Format<'a>, String> { Ok(format(self.backend, ty)?) };
-        let results = |made: Vec<Tensor>| -> Result<Vec<Tensor>, String> {
-            let want = op.results();
-            if made.len() != want {
-                return Err(format!("the backend made {} results instead of {want}", made.len()));
+        let form = |ty: &'a Type| -> Result<Format<'a>, Error> { Ok(format(self.backend, ty)?) };
+        let results = |made: Vec<Tensor>| -> Result<Vec<Tensor>, Reason> {
+            if made.len() != op.results() {
+                return Err(Error::Results { found: made.len(), expected: op.results() }.into());
             }
             // the only place where computed numbers are rounded
             s.placed.instr.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect()
         };
-        let group = self.program.members(s, self.device).map_err(|e| e.to_string())?.unwrap_or_default();
+        let group = self.program.members(s, self.device)?.unwrap_or_default();
         let id = s.id();
         let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
         match op.kind() {
             Kind::Load { source, .. } => {
-                let block = block(machine, &out.ty, self.program.local(self.device).map_err(|e| e.to_string())?)?;
-                npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)
+                let block = block(machine, &out.ty, self.program.local(self.device)?)?;
+                Ok(npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
             Kind::Compute(_) => {
                 let c = Compute::new(self.program, s, self.device)?;
@@ -152,11 +161,11 @@ impl<'a> Ready<'a> {
                 let inputs = op.inputs().into_iter().map(value).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs, transport)?);
             }
-            Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty).map_err(|e| e.to_string())?),
+            Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty)?),
             Kind::Send { x, .. } => return transport.send(&call, value(x)?).map(|_| vec![]),
             Kind::Move { .. } if s.receives => {
                 let call = Call { group: &[group[0], self.device], ..call };
-                transport.recv(&call, &machine.local_shape(&out.ty).map_err(|e| e.to_string())?)
+                transport.recv(&call, &machine.local_shape(&out.ty)?)
             }
             Kind::Move { x, .. } => {
                 let x = value(x)?;

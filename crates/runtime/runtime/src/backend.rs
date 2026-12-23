@@ -1,7 +1,7 @@
 //! The interface for kinds of devices.
 
 use crate::place::{actual, block, cells, fill_value, Block};
-use crate::{standard_codec, standard_exchange, Codec, CodecError, Exchange, Format, Tensor};
+use crate::{standard_codec, standard_exchange, Codec, CodecError, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step};
@@ -28,20 +28,20 @@ pub trait Backend {
     fn name(&self) -> &str;
 
     /// Whether [`run`](Backend::run) can execute this instruction; if not, why. Asked about every instruction before a run starts.
-    fn supports(&self, c: &Compute) -> Result<(), String>;
+    fn supports(&self, c: &Compute) -> Result<(), Reason>;
 
     /// Executes one instruction. `inputs` are the local pieces, in the order of `c.inputs`; the result is the local piece of `c.out`.
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String>;
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason>;
 
     /// Executes one instruction and returns all its results. Only a backend that supports instructions with several results
     /// has to implement this; [`Kernels`](crate::Kernels) does.
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         Ok(vec![self.run(c, inputs)?])
     }
 
     /// How a collective instruction is executed, or why it cannot be. Without an implementation: `all_reduce` and `all_gather`.
-    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, String> {
-        standard_exchange(op)
+    fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
+        Ok(standard_exchange(op)?)
     }
 
     /// How values of an element type are stored, or why they cannot be. Without an implementation: the standard element types.
@@ -73,32 +73,33 @@ pub struct Compute<'a> {
 impl<'a> Compute<'a> {
     /// A line of `program` as `device` sees it; the number is that of the run. An error if it is not a compute instruction, or if
     /// the program does not make a value that it reads.
-    pub fn new(program: &'a DeviceProgram, step: &'a Step, device: usize) -> Result<Compute<'a>, String> {
+    pub fn new(program: &'a DeviceProgram, step: &'a Step, device: usize) -> Result<Compute<'a>, Error> {
         let i = &step.placed.instr;
-        let (op, Kind::Compute(_)) = (&i.op, i.op.kind()) else { return Err(format!("not a compute instruction: {}", i.op)) };
+        let (op, Kind::Compute(_)) = (&i.op, i.op.kind()) else { return Err(Error::NotCompute { op: i.op.to_string() }) };
         let outputs = program.steps.iter().filter(|s| s.section == program.section).flat_map(|s| s.placed.instr.outs());
-        let made = |v: &ValueName| outputs.clone().find(|o| o.name == *v).ok_or_else(|| format!("no instruction of this program makes {v}"));
+        let made = |v: &ValueName| outputs.clone().find(|o| o.name == *v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?;
         let more = i.more.iter().map(|o| &o.ty).collect();
-        Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device).map_err(|e| e.to_string())? })
+        Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device)? })
     }
 
     /// The block of the whole value that this device holds, padding included.
-    pub fn block(&self, ty: &Type) -> Result<Vec<Range<usize>>, String> {
+    pub fn block(&self, ty: &Type) -> Result<Vec<Range<usize>>, PlaceError> {
         block(self.machine, ty, self.device)
     }
 
     /// The cells of the local piece of a value that are not padding, one range per axis: everything if the type has no padding.
-    pub fn actual(&self, ty: &Type) -> Result<Block, String> {
+    pub fn actual(&self, ty: &Type) -> Result<Block, PlaceError> {
         Ok(actual(ty, &self.block(ty)?))
     }
 
-    /// Writes into the padded cells of all results what their types say, normally 0.
-    pub fn fill_padding(&self, mut made: Vec<Tensor>) -> Result<Vec<Tensor>, String> {
+    /// Writes into the padded cells of all results what their types say, normally 0. Most kernels end with this, so it gives the
+    /// same kind of error as they do.
+    pub fn fill_padding(&self, mut made: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
         for (x, ty) in made.iter_mut().zip([self.out].into_iter().chain(self.more.iter().copied())) {
-            let (shape, cells) = (self.machine.local_shape(ty).map_err(|e| e.to_string())?, self.actual(ty)?);
+            let (shape, cells) = (self.machine.local_shape(ty)?, self.actual(ty)?);
             if x.shape() != shape {
-                return Err(format!("a result has the shape {:?} instead of {shape:?}, which is {ty}", x.shape()));
+                return Err(Error::ResultShape { found: x.shape().to_vec(), expected: shape, ty: ty.clone().into() }.into());
             }
             if cells.iter().zip(&shape).any(|(r, n)| r.len() < *n) {
                 let mut filled = Tensor::full(shape.clone(), fill_value(ty)?);
@@ -111,13 +112,13 @@ impl<'a> Compute<'a> {
 
     /// The part of the local piece that an operand reads: `x[hidden/chip]` reads all of a piece that is split like that, and
     /// this device's part of an axis that is whole on the device.
-    pub fn reads(&self, x: &Operand) -> Result<Vec<Range<usize>>, String> {
-        let ty = &self.inputs.iter().find(|v| v.name == x.value).ok_or_else(|| format!("{} is not an input", x.value))?.ty;
-        let local = self.machine.local_shape(ty).map_err(|e| e.to_string())?;
+    pub fn reads(&self, x: &Operand) -> Result<Vec<Range<usize>>, Error> {
+        let ty = &self.inputs.iter().find(|v| v.name == x.value).ok_or_else(|| Error::NotInput { value: x.value.clone() })?.ty;
+        let local = self.machine.local_shape(ty)?;
         let axes = ty.axes.iter().zip(&x.axes).zip(local).map(|((held, read), n)| match held.split == read.split {
             true => Ok(0..n),
-            false if held.split.is_empty() => cells(self.machine, n, &read.split, self.device),
-            false => Err(format!("{} is already split and cannot be cut again", held.name)),
+            false if held.split.is_empty() => Ok(cells(self.machine, n, &read.split, self.device)?),
+            false => Err(Error::AlreadySplit { axis: held.name.clone() }),
         });
         axes.collect()
     }

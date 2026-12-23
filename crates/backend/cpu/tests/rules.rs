@@ -2,7 +2,7 @@
 
 use moonlet::{Op, OpDef};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{check_rules, random, Backend, Compute, Kernels, Outcome, Tensor};
+use moonlet_runtime::{check_rules, random, Backend, Compute, Kernels, Outcome, Reason, Tensor};
 use test_case::test_case;
 
 /// What was tried: the axis, the number of devices, and whether the rules refused it.
@@ -18,7 +18,7 @@ fn tried(op: &str, inputs: &[&str], backend: &dyn Backend) -> Result<Vec<(String
             (ty, x)
         })
         .collect();
-    Ok(check_rules(&op, &inputs, backend)?.into_iter().map(|t| (t.axis.to_string(), t.devices, matches!(t.outcome, Outcome::Refused(_)))).collect())
+    Ok(check_rules(&op, &inputs, backend).map_err(|e| e.to_string())?.into_iter().map(|t| (t.axis.to_string(), t.devices, matches!(t.outcome, Outcome::Refused(_)))).collect())
 }
 
 /// Every split that the rules allow must give the undivided result. `whole` are the axes that must not be split.
@@ -73,20 +73,20 @@ fn pad() {
 }
 
 /// Adds up the lines along the last axis.
-fn total(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+fn total(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
     let (n, outer) = x[0].shape().split_last().unwrap();
     Ok(vec![Tensor::new(outer.to_vec(), x[0].data().chunks(*n).map(|l| l.iter().sum()).collect())])
 }
 
 /// Subtracts from every cell the first one of its line.
-fn from_first(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+fn from_first(_: &Compute, x: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
     let n = *x[0].shape().last().unwrap();
     Ok(vec![Tensor::new(x[0].shape().to_vec(), x[0].data().chunks(n).flat_map(|l| l.iter().map(|v| v - l[0])).collect())])
 }
 
 #[test]
 fn wrong_rules_are_found() {
-    let with = |def: &str, run: fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, String>| {
+    let with = |def: &str, run: fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason>| {
         let def: OpDef = def.parse().unwrap();
         moonlet::ops::register(def.clone()).unwrap();
         let mut backend = Kernels::new("test");
@@ -109,11 +109,11 @@ impl Backend for ThroughPadding {
         "through padding"
     }
 
-    fn supports(&self, _: &Compute) -> Result<(), String> {
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
 
-    fn run(&self, c: &Compute, x: &[&Tensor]) -> Result<Tensor, String> {
+    fn run(&self, c: &Compute, x: &[&Tensor]) -> Result<Tensor, Reason> {
         let (outer, n) = (x[0].shape()[0], x[0].shape()[1]);
         let cells = (0..outer * n).map(|k| {
             let (row, column) = (k / n, k % n);
@@ -148,7 +148,7 @@ fn padded_inputs() {
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.iter().all(|t| t.axis.as_str() == "t" && matches!(t.outcome, Outcome::Refused(_))), "{all:?}");
     let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();
-    assert_eq!(e, "on device 0 cell 3 of the result 0 is padding, which must be 0, but it is 0.5");
+    assert_eq!(e.to_string(), "on device 0 cell 3 of the result 0 is padding, which must be 0, but it is 0.5");
 }
 
 /// A sum along a padded axis must not count the padded cells, which matters if the 0 in them does not stay 0.
@@ -189,7 +189,7 @@ program
 ";
     let files = moonlet_split::split(text).unwrap();
     let program = moonlet_split::DeviceProgram::parse("p0.prog", &files["p0.prog"]).unwrap();
-    let missing = |backend: &dyn Backend| moonlet_runtime::unsupported(&program, 0, backend).join("\n");
+    let missing = |backend: &dyn Backend| moonlet_runtime::unsupported(&program, 0, backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n");
     let all = missing(&Cpu);
     assert!(all.contains("chip:f1: flip") && all.contains("chip:h1: hop") && all.contains("not implemented; there are matmul, mul, add,"), "{all}");
 

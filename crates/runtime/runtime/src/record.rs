@@ -4,7 +4,7 @@
 //! (`nvswitch.ar1.npy`; `nvswitch.ar1#2.npy` for the second value of the same one), and `recording.txt`, which is written last and therefore only there if the run finished.
 
 use crate::execute::file_name;
-use crate::{npy, Call, Tensor, Transport};
+use crate::{npy, Call, Error, NpyError, Reason, Tensor, Transport};
 use moonlet::{InstrRef, ReduceOp};
 use moonlet_split::Fingerprint;
 use std::path::{Path, PathBuf};
@@ -46,40 +46,40 @@ pub struct Record<T> {
 
 impl<T: Transport> Record<T> {
     /// Creates the folder of the device inside `recording`. An error if it exists.
-    pub fn new(inner: T, recording: &Path, source: Fingerprint, device: usize) -> Result<Record<T>, String> {
+    pub fn new(inner: T, recording: &Path, source: Fingerprint, device: usize) -> Result<Record<T>, Error> {
         let folder = folder(recording, device);
-        std::fs::create_dir_all(recording).and_then(|_| std::fs::create_dir(&folder)).map_err(|e| format!("{}: {e}", folder.display()))?;
+        std::fs::create_dir_all(recording).and_then(|_| std::fs::create_dir(&folder)).map_err(|error| Error::Io { path: folder.clone(), error })?;
         Ok(Record { inner, folder, head: head(source, device), received: Received::default() })
     }
 
     /// Marks the recording as complete.
-    pub fn finish(self) -> Result<(), String> {
+    pub fn finish(self) -> Result<(), Error> {
         let file = self.folder.join(HEAD);
-        std::fs::write(&file, self.head).map_err(|e| format!("{}: {e}", file.display()))
+        std::fs::write(&file, self.head).map_err(|error| Error::Io { path: file, error })
     }
 
-    fn keep(&mut self, call: &Call, x: Tensor) -> Result<Tensor, String> {
+    fn keep(&mut self, call: &Call, x: Tensor) -> Result<Tensor, Reason> {
         npy::write(&self.received.file(&self.folder, call), &x, &call.format)?;
         Ok(x)
     }
 }
 
 impl<T: Transport> Transport for Record<T> {
-    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, String> {
+    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         let y = self.inner.all_reduce(call, op, x)?;
         self.keep(call, y)
     }
 
-    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, String> {
+    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         let y = self.inner.all_gather(call, axis, order, x)?;
         self.keep(call, y)
     }
 
-    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String> {
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
         self.inner.send(call, x)
     }
 
-    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
         let y = self.inner.recv(call, shape)?;
         self.keep(call, y)
     }
@@ -99,38 +99,38 @@ pub struct Replay {
 
 impl Replay {
     /// An error if the recording is of another system, or incomplete.
-    pub fn open(recording: &Path, source: Fingerprint, device: usize) -> Result<Replay, String> {
+    pub fn open(recording: &Path, source: Fingerprint, device: usize) -> Result<Replay, Error> {
         let folder = folder(recording, device);
         let file = folder.join(HEAD);
-        let found = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}; there is no complete recording of device {device}", file.display()))?;
+        let found = std::fs::read_to_string(&file).map_err(|error| Error::NoRecording { file: file.clone(), device, error })?;
         if found != head(source, device) {
-            return Err(format!("{} is not a recording of device {device} of the system {source}", file.display()));
+            return Err(Error::OtherRecording { file, device, system: source });
         }
         Ok(Replay { folder, received: Received::default() })
     }
 
-    fn next(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
+    fn next(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, NpyError> {
         npy::read(&self.received.file(&self.folder, call), shape, &call.format)
     }
 }
 
 impl Transport for Replay {
-    fn all_reduce(&mut self, call: &Call, _: ReduceOp, x: &Tensor) -> Result<Tensor, String> {
-        self.next(call, x.shape())
+    fn all_reduce(&mut self, call: &Call, _: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        Ok(self.next(call, x.shape())?)
     }
 
-    fn all_gather(&mut self, call: &Call, axis: usize, _: &[usize], x: &Tensor) -> Result<Tensor, String> {
+    fn all_gather(&mut self, call: &Call, axis: usize, _: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         let mut shape = x.shape().to_vec();
         shape[axis] *= call.group.len();
-        self.next(call, &shape)
+        Ok(self.next(call, &shape)?)
     }
 
-    fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), String> {
+    fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
         Ok(())
     }
 
-    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
-        self.next(call, shape)
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+        Ok(self.next(call, shape)?)
     }
 
     fn stop(&mut self, _: &str) {}

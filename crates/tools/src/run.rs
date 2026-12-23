@@ -4,7 +4,7 @@ use crate::given::format;
 use moonlet::*;
 use moonlet_cpu::Cpu;
 use moonlet_device::{piece, Folders, Parts, Planned, Tensor, LISTENS, SOURCE, STOP_ON_EOF};
-use moonlet_runtime::{assemble, npy, prepare, Backend, Compute};
+use moonlet_runtime::{assemble, npy, prepare, Backend, Compute, Reason};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -49,11 +49,11 @@ impl Backend for Built {
     fn name(&self) -> &str {
         "built"
     }
-    fn supports(&self, _: &Compute) -> Result<(), String> {
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
-    fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, String> {
-        Err("executables compute by themselves".to_string())
+    fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, Reason> {
+        Err("executables compute by themselves".into())
     }
 }
 
@@ -76,7 +76,7 @@ pub fn all(dir: &str, parts: &Parts, folders: &Folders, built: Option<&Path>, ot
     let whole = processes(dir, parts, folders, &starts, &[], true).and_then(|_| {
         let whole = result(parts, &folders.results)?;
         let file = folders.results.join(format!("{}.npy", parts.returns.name));
-        npy::write(&file, &whole, &format(&parts.returns.ty)?)?;
+        npy::write(&file, &whole, &format(&parts.returns.ty)?).map_err(|e| e.to_string())?;
         println!("{} : {} → {}", parts.returns.name, parts.returns.ty, file.display());
         Ok(())
     });
@@ -103,10 +103,10 @@ fn result(parts: &Parts, results: &Path) -> Result<Tensor, String> {
     let mut pieces: Vec<(usize, Tensor)> = vec![];
     for (device, Planned { program: p, .. }) in returning() {
         let shape = p.machine.local_shape(&parts.returns.ty).map_err(|e| e.to_string())?;
-        pieces.push((p.local(device).map_err(|e| e.to_string())?, npy::read(&piece(results, &parts.returns.name, device), &shape, &format(&parts.returns.ty)?)?));
+        pieces.push((p.local(device).map_err(|e| e.to_string())?, npy::read(&piece(results, &parts.returns.name, device), &shape, &format(&parts.returns.ty)?).map_err(|e| e.to_string())?));
     }
     let whole = assemble(&first.machine, &parts.returns.ty, &pieces);
-    whole.map_err(|e| first.section.as_ref().map_or(e.clone(), |name| format!("{e} (devices counted within {name})")))
+    whole.map_err(|e| first.section.as_ref().map_or(e.to_string(), |name| format!("{e} (devices counted within {name})")))
 }
 
 /// The processes that were started. Dropping this ends them.

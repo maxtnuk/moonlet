@@ -8,6 +8,7 @@
 //! - **Padded cells** are not computed with, and in every result they are 0, as its type says.
 
 mod cells;
+mod error;
 mod lines;
 mod lookup;
 mod padding;
@@ -15,6 +16,7 @@ mod plan;
 mod regroup;
 mod select;
 
+pub use error::PlanError;
 pub use padding::{pad_cells, trim_cells};
 
 /// Runs the Rust example of the README.
@@ -34,7 +36,7 @@ pub mod loops {
 }
 
 use moonlet::ops;
-use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Tensor};
+use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 use std::sync::LazyLock;
 
 /// The backend. It has no state.
@@ -47,15 +49,15 @@ impl Backend for Cpu {
         KERNELS.name()
     }
 
-    fn supports(&self, c: &Compute) -> Result<(), String> {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
         KERNELS.supports(c)
     }
 
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String> {
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
         KERNELS.run(c, inputs)
     }
 
-    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+    fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         KERNELS.run_all(c, inputs)
     }
 }
@@ -90,16 +92,17 @@ pub fn kernels() -> Kernels {
 
 /// An instruction with one result: what to go through, which also finds out whether that is possible, and what to compute.
 /// The second function gets the cells that every operand reads, and those of the result, which are 0.
-struct Loops<P, R>(fn(&Compute) -> Result<P, String>, fn(&P, &[&[f64]], &mut [f64]) -> R);
+struct Loops<P, R>(fn(&Compute) -> Result<P, PlanError>, fn(&P, &[&[f64]], &mut [f64]) -> R);
 
 impl<P, R: Outcome> Kernel for Loops<P, R> {
-    fn supports(&self, c: &Compute) -> Result<(), String> {
-        self.0(c).map(|_| ())
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        self.0(c)?;
+        Ok(())
     }
 
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, String> {
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         let plan = self.0(c)?;
-        let read = c.op.operands().iter().zip(inputs).map(|(o, x)| Ok(x.block(&c.reads(o)?))).collect::<Result<Vec<_>, String>>()?;
+        let read = c.op.operands().iter().zip(inputs).map(|(o, x)| Ok(x.block(&c.reads(o)?))).collect::<Result<Vec<_>, PlanError>>()?;
         let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), 0.0);
         self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
         Ok(vec![y])
@@ -108,17 +111,17 @@ impl<P, R: Outcome> Kernel for Loops<P, R> {
 
 /// What a computation returns: nothing, or an error if it depends on the values whether it is possible.
 trait Outcome {
-    fn result(self) -> Result<(), String>;
+    fn result(self) -> Result<(), RowError>;
 }
 
 impl Outcome for () {
-    fn result(self) -> Result<(), String> {
+    fn result(self) -> Result<(), RowError> {
         Ok(())
     }
 }
 
-impl Outcome for Result<(), String> {
-    fn result(self) -> Result<(), String> {
+impl Outcome for Result<(), RowError> {
+    fn result(self) -> Result<(), RowError> {
         self
     }
 }

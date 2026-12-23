@@ -33,7 +33,7 @@ pub enum Fault {
     /// The other side is gone.
     Closed,
     /// The other side sent something that does not belong here.
-    Wrong(String),
+    Wrong(&'static str),
 }
 
 /// A header and its label. The body has to be read next.
@@ -60,16 +60,16 @@ pub fn frame(kind: Kind, label: &str, body: impl Iterator<Item = u8>) -> Vec<u8>
 pub fn head(stream: &TcpStream, deadline: Option<Instant>) -> Result<Head, Fault> {
     let h = bytes(stream, 20, deadline)?;
     if h[..3] != MAGIC {
-        return Err(Fault::Wrong("it does not speak this protocol".to_string()));
+        return Err(Fault::Wrong("it does not speak this protocol"));
     }
     if h[3] != VERSION {
-        return Err(Fault::Wrong("it speaks another version of the protocol".to_string()));
+        return Err(Fault::Wrong("it speaks another version of the protocol"));
     }
     let number = |at: usize| u32::from_le_bytes(h[at..at + 4].try_into().expect("4 bytes"));
     let kind = [Kind::Hello, Kind::Table, Kind::Data, Kind::Stop].into_iter().find(|k| *k as u32 == number(4));
-    let (Some(kind), label) = (kind, number(8) as usize) else { return Err(Fault::Wrong("unknown kind of message".to_string())) };
+    let (Some(kind), label) = (kind, number(8) as usize) else { return Err(Fault::Wrong("unknown kind of message")) };
     if label > TEXT {
-        return Err(Fault::Wrong("the label is too long".to_string()));
+        return Err(Fault::Wrong("the label is too long"));
     }
     let label = String::from_utf8_lossy(&bytes(stream, label, deadline)?).into_owned();
     let body = u64::from_le_bytes(h[12..20].try_into().expect("8 bytes"));
@@ -79,7 +79,7 @@ pub fn head(stream: &TcpStream, deadline: Option<Instant>) -> Result<Head, Fault
 /// Reads the body of a message that is a text.
 pub fn text(stream: &TcpStream, head: &Head, deadline: Option<Instant>) -> Result<String, Fault> {
     if head.body > TEXT {
-        return Err(Fault::Wrong("the text is too long".to_string()));
+        return Err(Fault::Wrong("the text is too long"));
     }
     Ok(String::from_utf8_lossy(&bytes(stream, head.body, deadline)?).into_owned())
 }

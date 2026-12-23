@@ -2,7 +2,7 @@
 //! a result.
 
 use moonlet::ops::Kind;
-use moonlet_cpu::Cpu;
+use moonlet_cpu::{Cpu, PlanError};
 use moonlet_runtime::{block, random, unsupported, Backend, Compute, Tensor};
 use moonlet_split::DeviceProgram;
 use std::collections::HashMap;
@@ -23,12 +23,12 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
             let made = match op.kind() {
                 Kind::Load { source, .. } => {
                     let whole = inputs.iter().find(|(n, _)| *n == source.to_string()).unwrap().1;
-                    whole.block(&block(&p.machine, &out.ty, d)?)
+                    whole.block(&block(&p.machine, &out.ty, d).map_err(|e| e.to_string())?)
                 }
                 _ => {
-                    let c = Compute::new(&p, s, d)?;
-                    Cpu.supports(&c)?;
-                    Cpu.run(&c, &c.inputs.iter().map(|v| &values[&v.name.to_string()]).collect::<Vec<_>>())?
+                    let c = Compute::new(&p, s, d).map_err(|e| e.to_string())?;
+                    Cpu.supports(&c).map_err(|e| e.to_string())?;
+                    Cpu.run(&c, &c.inputs.iter().map(|v| &values[&v.name.to_string()]).collect::<Vec<_>>()).map_err(|e| e.to_string())?
                 }
             };
             assert_eq!(made.shape(), p.machine.local_shape(&out.ty).map_err(|e| e.to_string())?);
@@ -37,6 +37,11 @@ fn run(devices: usize, lines: &str, inputs: &[(&str, &Tensor)]) -> Result<Vec<Te
         Ok(values.remove(&p.returns.as_ref().unwrap().to_string()).unwrap())
     };
     (0..devices).map(one).collect()
+}
+
+/// What this backend says about the lines that it cannot compute.
+fn refused(p: &DeviceProgram) -> Vec<String> {
+    unsupported(p, 0, &Cpu).iter().map(|line| line.to_string()).collect()
 }
 
 /// One instruction on one device. `inputs` are names, types and cells.
@@ -146,7 +151,9 @@ fn rotate_half() {
     // PM3 forbids an odd size, so it is put into the program by hand
     let text = program(1, "  chip:ld1: load x ← ext → x : {t:4} f64 ^\n  chip:m1: rotate_half x[t] axis=t → y : {t:4} f64 ^  after(chip:ld1)\n  return y\n");
     let p = DeviceProgram::parse("p0.prog", &text.replace("t:4", "t:3")).unwrap();
-    assert_eq!(unsupported(&p, 0, &Cpu), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
+    assert_eq!(refused(&p), ["chip:m1: rotate_half: t has 3 cells, which cannot be cut into two halves"]);
+    let why = &unsupported(&p, 0, &Cpu)[0].reason;
+    assert!(matches!(why.downcast_ref(), Some(PlanError::Halves { cells: 3, .. })), "{why:?}");
 }
 
 #[test]
@@ -157,7 +164,7 @@ fn rename() {
     let ranged = text.replace("rename x[t] t→k", "rename x[t] {t → k:t ≤ t}");
     assert_ne!(text, ranged);
     let p = DeviceProgram::parse("p0.prog", &ranged).unwrap();
-    assert_eq!(unsupported(&p, 0, &Cpu), ["chip:m1: rename: a range condition on the new axis is not implemented"]);
+    assert_eq!(refused(&p), ["chip:m1: rename: a range condition on the new axis is not implemented"]);
 }
 
 fn look(ids: &[f64]) -> Result<Vec<f64>, String> {

@@ -33,9 +33,11 @@
 //! - Programs of different systems are found when the devices meet. A program in another order than its system is only found
 //!   if a message shows it, and could make devices wait for each other; `moonlet_split::join` finds it before a run.
 
+mod error;
 mod frame;
 mod meet;
 
+pub use error::TcpError;
 pub use meet::{join, Host, Run};
 
 /// Runs the Rust example of the README.
@@ -45,7 +47,7 @@ struct Readme;
 
 use frame::{Fault, Head, Kind};
 use moonlet::InstrRef;
-use moonlet_runtime::{Call, Format, Tensor, Transport};
+use moonlet_runtime::{Call, Format, Reason, Tensor, Transport};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::net::{Shutdown, TcpStream};
@@ -67,11 +69,11 @@ impl Tcp {
         Tcp { device, peers: BTreeMap::new(), heard: None }
     }
 
-    fn peer(&self, device: usize) -> Result<&TcpStream, String> {
-        self.peers.get(&device).ok_or_else(|| format!("there is no connection to device {device}"))
+    fn peer(&self, device: usize) -> Result<&TcpStream, TcpError> {
+        self.peers.get(&device).ok_or(TcpError::NotConnected { device })
     }
 
-    fn give(&mut self, to: usize, id: &InstrRef, x: &Tensor, format: &Format) -> Result<(), String> {
+    fn give(&mut self, to: usize, id: &InstrRef, x: &Tensor, format: &Format) -> Result<(), TcpError> {
         let message = frame::frame(Kind::Data, &id.to_string(), format.encode(x)?.into_iter());
         let stream = self.peer(to)?;
         // While this device writes here, the other one has nothing to say to it, unless it stops or is somewhere else
@@ -84,40 +86,39 @@ impl Tcp {
         Err(out_of_order(to, &h, id))
     }
 
-    fn take(&mut self, from: usize, id: &InstrRef, shape: &[usize], format: &Format) -> Result<Tensor, String> {
+    fn take(&mut self, from: usize, id: &InstrRef, shape: &[usize], format: &Format) -> Result<Tensor, TcpError> {
         let h = self.next(from, None)?;
         if h.kind != Kind::Data || h.label != id.to_string() {
             return Err(out_of_order(from, &h, id));
         }
         let size = format.size(shape);
         if h.body != size {
-            return Err(format!("device {from} sent {} bytes instead of {size}", h.body));
+            return Err(TcpError::Length { device: from, found: h.body, expected: size });
         }
         let body = frame::bytes(self.peer(from)?, size, None).map_err(|f| gone(from, &f))?;
         Ok(format.decode(&body, shape)?)
     }
 
     /// The next message of a device. If the device has stopped, that is an error with its reason.
-    fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, String> {
+    fn next(&mut self, from: usize, deadline: Option<Instant>) -> Result<Head, TcpError> {
         let stream = self.peer(from)?;
         let h = frame::head(stream, deadline).map_err(|f| gone(from, &f))?;
         if h.kind == Kind::Stop {
-            let why = frame::text(stream, &h, deadline).map_err(|f| gone(from, &f))?;
-            let e = format!("the run was stopped by {why}");
-            self.heard = Some(why);
-            return Err(e);
+            let reason = frame::text(stream, &h, deadline).map_err(|f| gone(from, &f))?;
+            self.heard = Some(reason.clone());
+            return Err(TcpError::Stopped { reason });
         }
         Ok(h)
     }
 }
 
 impl Transport for Tcp {
-    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String> {
-        self.give(call.group[1], call.id, x, &call.format)
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
+        Ok(self.give(call.group[1], call.id, x, &call.format)?)
     }
 
-    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
-        self.take(call.group[0], call.id, shape, &call.format)
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+        Ok(self.take(call.group[0], call.id, shape, &call.format)?)
     }
 
     fn stop(&mut self, why: &str) {
@@ -154,14 +155,14 @@ fn incoming(stream: &TcpStream) -> bool {
     stream.set_read_timeout(Some(Duration::from_millis(1))).is_ok() && stream.peek(&mut [0]).is_ok()
 }
 
-fn gone(device: usize, f: &Fault) -> String {
+fn gone(device: usize, f: &Fault) -> TcpError {
     match f {
-        Fault::Closed => format!("device {device} closed its connection"),
-        Fault::Late => format!("device {device} does not answer"),
-        Fault::Wrong(e) => format!("device {device} sent something unexpected: {e}"),
+        Fault::Closed => TcpError::Closed { device },
+        Fault::Late => TcpError::Late { device },
+        Fault::Wrong(what) => TcpError::Unexpected { device, what },
     }
 }
 
-fn out_of_order(device: usize, h: &Head, here: &InstrRef) -> String {
-    format!("device {device} sent its message for {} while this device is at {here}: the devices do not communicate in the same order", h.label)
+fn out_of_order(device: usize, h: &Head, here: &InstrRef) -> TcpError {
+    TcpError::Order { device, theirs: h.label.clone(), here: here.clone() }
 }

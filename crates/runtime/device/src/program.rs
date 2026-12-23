@@ -1,9 +1,9 @@
 //! What generated source needs.
 
 use crate::options::named;
-use crate::{options, run, Options, Part, DEVICE, SOURCE};
+use crate::{options, run, Error, Options, OptionsError, Part, DEVICE, SOURCE};
 use moonlet::{BinaryName, InstrId, InstrRef, Name};
-use moonlet_runtime::{check_inputs, input, npy, Format, Tensor, Transport};
+use moonlet_runtime::{check_inputs, input, npy, CodecError, Format, NpyError, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
 use std::ops::Range;
 use std::path::Path;
@@ -34,19 +34,19 @@ pub struct Device<'a> {
 
 impl Device<'_> {
     /// Reads one block of an input that has the given shape and element type.
-    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, String> {
+    pub fn load(&self, value: &str, shape: &[usize], block: &[Range<usize>], dtype: &str) -> Result<Tensor, NpyError> {
         npy::read_block(&input(self.inputs, value), shape, block, &Format::standard(dtype))
     }
 }
 
 /// A result, rounded to its element type.
-pub fn round(x: Tensor, dtype: &str) -> Result<Tensor, String> {
-    Ok(Format::standard(dtype).round(x)?)
+pub fn round(x: Tensor, dtype: &str) -> Result<Tensor, CodecError> {
+    Format::standard(dtype).round(x)
 }
 
 /// Puts the name of an instruction in front of an error.
-pub fn at(instruction: &'static str) -> impl Fn(String) -> String {
-    move |e| format!("{instruction}: {e}")
+pub fn at<E: Into<Reason>>(line: &'static str) -> impl Fn(E) -> Error {
+    move |e| Error::Line { line, reason: e.into() }
 }
 
 /// The name of an instruction, such as `nvswitch:ar1`, `ib:sd1@15` or `train/pcie:mv1`. Panics if it is not one.
@@ -68,11 +68,11 @@ pub fn id(text: &str) -> InstrRef {
 
 /// The `main` function of a generated executable: reads the options, checks what can be checked, and runs `lines` as one device.
 /// The exit code is 1 if the run fails and 2 for wrong usage.
-pub fn main(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, String>) -> ExitCode {
+pub fn main(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Error>) -> ExitCode {
     let mut args = std::env::args();
     let me = args.next().unwrap_or_default();
     let (n, fault) = match read(args, &usage(&me)).and_then(|(o, source)| start(program, lines, o, source)) {
-        Err(wrong_usage) => (2, wrong_usage),
+        Err(wrong_usage) => (2, wrong_usage.to_string()),
         Ok(Err(e)) => (1, e),
         Ok(Ok(())) => return ExitCode::SUCCESS,
     };
@@ -88,32 +88,31 @@ fn usage(me: &str) -> String {
     )
 }
 
-fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Option<String>), String> {
+fn read(args: impl Iterator<Item = String>, usage: &str) -> Result<(Options, Option<String>), OptionsError> {
     let mut named = named(args, &[&DEVICE[..], &[SOURCE]].concat(), usage)?;
     let source = named.remove(SOURCE);
     Ok((options(&named, usage)?, source))
 }
 
 /// The outer error is wrong usage.
-fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, String>, o: Options, expected: Option<String>) -> Result<Result<(), String>, String> {
-    let (device, from) = o.device.ok_or("an executable is one device: --device is missing")?;
-    let source: Fingerprint = program.source.parse().map_err(|e: moonlet_split::Error| e.to_string())?;
-    let checked = || {
+fn start(program: &Program, lines: fn(&mut Device) -> Result<Option<Tensor>, Error>, o: Options, expected: Option<String>) -> Result<Result<(), String>, OptionsError> {
+    let (device, from) = o.device.ok_or(OptionsError::NoDevice)?;
+    let source: Fingerprint = program.source.parse()?;
+    let checked = || -> Result<(), Error> {
         if let Some(e) = expected.filter(|e| e != program.source) {
-            return Err(format!("this executable was built from another system: its fingerprint is {source}, expected is {e}"));
+            return Err(Error::OtherSystem { found: source, expected: e });
         }
         if device >= program.devices {
-            return Err(format!("there is no such device; there are {}", program.devices));
+            return Err(Error::NoDevice { devices: program.devices });
         }
         if !program.runs.contains(&device) {
-            let runs: Vec<_> = program.runs.iter().map(|d| d.to_string()).collect();
-            return Err(format!("this executable is the program of other devices: {}", runs.join(", ")));
+            return Err(Error::OtherDevices { runs: program.runs.to_vec() });
         }
         check_inputs(&o.folders.inputs, program.loads.iter().copied())?;
         let part = Part { source, devices: program.devices, device, returns: program.returns, format: Format::standard(program.stored) };
         run(&part, &from, &o.folders, |net| {
             let mut d = Device { number: device, net, inputs: &o.folders.inputs };
-            lines(&mut d).inspect_err(|why| d.net.stop(why))
+            Ok(lines(&mut d).inspect_err(|why| d.net.stop(&why.to_string()))?)
         })
     };
     Ok(checked().map_err(|e| format!("device {device}: {e}")))
@@ -136,8 +135,8 @@ mod tests {
         assert_eq!(read("--inputs i --results r --device 1 --join 127.0.0.1:1 --source f"), Ok((Some(1), Some("f".to_string()))));
         assert_eq!(read("--inputs i --results r --device 1 --replay x"), Ok((Some(1), None)));
         for wrong in ["--inputs i", "--inputs i --results r --device 1", "--inputs i --results r --join 127.0.0.1:1", "--inputs", "x", "--inputs i --results r --device 1 --replay x --record y"] {
-            assert_eq!(read(wrong), Err("usage".to_string()), "{wrong}");
+            assert_eq!(read(wrong), Err(OptionsError::Usage("usage".to_string())), "{wrong}");
         }
-        assert!(read("--inputs i --results r --device 1 --join here").unwrap_err().contains("not an address"));
+        assert!(read("--inputs i --results r --device 1 --join here").unwrap_err().to_string().contains("not an address"));
     }
 }

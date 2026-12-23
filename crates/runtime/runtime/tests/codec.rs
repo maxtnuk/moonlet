@@ -3,7 +3,7 @@
 use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::{ops, DType, InstrRef, ReduceOp};
-use moonlet_runtime::{npy, prepare, Backend, Call, Codec, CodecError, Format, Kernels, Tensor, Transport};
+use moonlet_runtime::{npy, prepare, Backend, Call, Codec, CodecError, Format, Kernels, Reason, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use std::path::Path;
 
@@ -59,10 +59,10 @@ program
 struct Nobody;
 
 impl Transport for Nobody {
-    fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), String> {
+    fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
         unreachable!()
     }
-    fn recv(&mut self, _: &Call, _: &[usize]) -> Result<Tensor, String> {
+    fn recv(&mut self, _: &Call, _: &[usize]) -> Result<Tensor, Reason> {
         unreachable!()
     }
     fn stop(&mut self, _: &str) {}
@@ -82,7 +82,7 @@ fn a_type_with_shared_scales_can_be_added() {
     let mut backend = Kernels::new("test");
     backend.add_fn(ops::find("convert").unwrap(), |_, x| Ok(vec![x[0].clone()])).unwrap();
     let e = prepare(&p, 0, &backend, &inputs).err().unwrap();
-    assert!(e.contains("chip:e1: convert: there is no codec for the element type pairs4; a device program can add it"), "{e}");
+    assert!(e.to_string().contains("chip:e1: convert: there is no codec for the element type pairs4; a device program can add it"), "{e}");
     backend.add_codec(Pairs, Pairs).unwrap();
     assert_eq!(backend.add_codec(Pairs, Pairs), Err(CodecError::Twice { dtype: "pairs4".to_string() }));
     let y = prepare(&p, 0, &backend, &inputs).unwrap().run(&mut Nobody).unwrap().unwrap();
@@ -98,7 +98,7 @@ fn a_type_with_shared_scales_can_be_added() {
     npy::write(&inputs.join("y.npy"), &y, &format).unwrap();
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &Format::f64()).unwrap().same_bits(&y));
     assert!(npy::read(&inputs.join("y.npy"), &[2, 4], &format).unwrap().same_bits(&y));
-    assert!(npy::read(&inputs.join("x.npy"), &[2, 4], &format).unwrap_err().contains("the cell [0, 2] is 0.3, which pairs4 cannot hold"));
+    assert!(npy::read(&inputs.join("x.npy"), &[2, 4], &format).unwrap_err().to_string().contains("the cell [0, 2] is 0.3, which pairs4 cannot hold"));
 }
 
 /// A transport of which only `send` and `recv` are written must round the sum itself.
@@ -106,11 +106,11 @@ fn a_type_with_shared_scales_can_be_added() {
 fn the_sum_of_a_group_is_rounded() {
     struct Other(Vec<f64>);
     impl Transport for Other {
-        fn send(&mut self, _: &Call, x: &Tensor) -> Result<(), String> {
+        fn send(&mut self, _: &Call, x: &Tensor) -> Result<(), Reason> {
             self.0.extend(x.data());
             Ok(())
         }
-        fn recv(&mut self, _: &Call, shape: &[usize]) -> Result<Tensor, String> {
+        fn recv(&mut self, _: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
             Ok(Tensor::full(shape.to_vec(), 2f64.powi(-24)))
         }
         fn stop(&mut self, _: &str) {}

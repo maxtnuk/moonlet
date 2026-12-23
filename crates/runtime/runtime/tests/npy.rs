@@ -24,7 +24,7 @@ fn writes_what_numpy_writes_and_reads_blocks() {
     let (a, b) = (file("a.npy"), file("b.npy"));
     write(&a, &Tensor::new(vec![1, 2], vec![1.0, 2.5]), &Format::f64()).unwrap();
     assert_eq!(std::fs::read(&a).unwrap(), by_numpy());
-    assert!(write(&a, &Tensor::full(vec![1], 0.0), &Format::f64()).unwrap_err().contains("exists"));
+    assert!(write(&a, &Tensor::full(vec![1], 0.0), &Format::f64()).unwrap_err().to_string().contains("exists"));
     let x = Tensor::new(vec![4, 6], (0..24).map(|x| x as f64).collect());
     write(&b, &x, &Format::f64()).unwrap();
     let block = [1..3, 2..4];
@@ -42,7 +42,7 @@ fn other_files_are_errors() {
     let f = file("c.npy");
     let refused = |bytes: Vec<u8>, why: &str| {
         std::fs::write(&f, bytes).unwrap();
-        let e = check(&f, &[1, 2]).unwrap_err();
+        let e = check(&f, &[1, 2]).unwrap_err().to_string();
         assert!(e.contains("c.npy") && e.contains(why), "{e}");
     };
     let changed = |from: &str, to: &str| {

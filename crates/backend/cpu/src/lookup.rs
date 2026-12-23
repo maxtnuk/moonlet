@@ -1,8 +1,9 @@
 //! `lookup`: the rows of a table that numbers in another value name.
 
 use crate::plan::{axes, reads, Axis, Loop, Plan};
+use crate::PlanError;
 use moonlet::{Size, ValueName};
-use moonlet_runtime::{row, Compute};
+use moonlet_runtime::{row, Compute, RowError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Lookup {
@@ -23,18 +24,18 @@ pub struct Lookup {
 }
 
 /// The loops of `lookup`.
-pub fn rows(c: &Compute) -> Result<Lookup, String> {
-    let axis = c.op.axis("axis").map_err(|e| e.to_string())?;
+pub fn rows(c: &Compute) -> Result<Lookup, PlanError> {
+    let axis = c.op.axis("axis")?;
     let (table, ids) = (reads(c, 0)?, reads(c, 1)?);
     let (Some(held), Some(size)) = (table.iter().find(|a| a.name == *axis), c.inputs[0].ty.axes.iter().find(|a| a.name == *axis).map(|a| a.size)) else {
-        return Err(format!("the table has no axis {axis}"));
+        return Err(PlanError::NoTableAxis { axis: axis.clone() });
     };
     if ids.iter().any(|a| a.name == *axis) {
-        return Err(format!("the axis {axis} of the table is also one of the ids, so its name does not say which one is meant"));
+        return Err(PlanError::TableAxisInIds { axis: axis.clone() });
     }
     let rows = match size {
         Size::Exact(n) | Size::Padded { actual: n, .. } => n,
-        Size::Unknown => return Err(format!("the axis {axis} has no size")),
+        Size::Unknown => return Err(PlanError::NoSize { axis: axis.clone() }),
     };
     let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
     let mut cells = Plan::new([ids.clone(), table, axes(c, c.out)?], std::slice::from_ref(axis))?;
@@ -44,7 +45,7 @@ pub fn rows(c: &Compute) -> Result<Lookup, String> {
 }
 
 /// Rows that other devices have stay 0, so the results of all devices add up to the whole one.
-pub(crate) fn lookup(p: &Lookup, x: &[&[f64]], y: &mut [f64]) -> Result<(), String> {
+pub(crate) fn lookup(p: &Lookup, x: &[&[f64]], y: &mut [f64]) -> Result<(), RowError> {
     let mut wrong = None;
     p.each_id.each(|[i]| {
         if let (None, Err(e)) = (&wrong, row(x[1][i], p.rows, || format!("the cell {:?} of {}", place(&p.ids, i), p.name))) {

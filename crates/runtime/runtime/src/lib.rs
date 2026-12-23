@@ -27,6 +27,7 @@
 
 mod backend;
 mod codec;
+mod error;
 mod exchange;
 mod execute;
 mod kernels;
@@ -41,6 +42,7 @@ mod watch;
 
 pub use backend::{Backend, Compute};
 pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
+pub use error::{AssembleError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
 pub use exchange::{standard_exchange, Exchange, Meeting};
 pub use execute::{check_inputs, input, input_name, last_uses, loads, moved, prepare, unsupported, Ready};
 pub use kernels::{Kernel, Kernels, OpTable};

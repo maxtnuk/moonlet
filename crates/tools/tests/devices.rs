@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use moonlet::ReduceOp;
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{assemble, prepare, Backend, Call, Compute, Tensor, Transport};
+use moonlet_runtime::{assemble, prepare, Backend, Call, Compute, Reason, Tensor, Transport};
 use moonlet_split::{DeviceProgram, Fingerprint, RunPlan};
 use moonlet_tcp::{join, Host, Run, Tcp};
 use std::path::Path;
@@ -20,7 +20,7 @@ fn programs(text: &str) -> Vec<DeviceProgram> {
 }
 
 /// Runs every program on a thread. `wrap` can change the transport of a device.
-fn run<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Backend + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Option<Tensor>, String>> {
+fn run<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Backend + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
     let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(5));
     let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let at = host.address().unwrap();
@@ -38,7 +38,7 @@ fn run<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Backend + Sync),
                         Some(h) => h.meet(run, limit)?,
                         None => join(at, run, device, limit)?,
                     };
-                    ready.run(&mut wrap(device, net))
+                    Ok(ready.run(&mut wrap(device, net))?)
                 })
             })
             .collect();
@@ -47,7 +47,7 @@ fn run<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Backend + Sync),
 }
 
 /// The whole result.
-fn result(programs: &[DeviceProgram], pieces: Vec<Result<Option<Tensor>, String>>) -> Tensor {
+fn result(programs: &[DeviceProgram], pieces: Vec<Result<Option<Tensor>, Reason>>) -> Tensor {
     let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x?))).collect();
     let p = &programs[held[0].0];
     assemble(&p.machine, p.type_of(p.returns.as_ref().unwrap()).unwrap(), &held).unwrap()
@@ -67,29 +67,29 @@ impl<B: Backend> Backend for Slow<B> {
     fn name(&self) -> &str {
         "slow"
     }
-    fn supports(&self, c: &Compute) -> Result<(), String> {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
         self.0.supports(c)
     }
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String> {
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
         self.pause();
         self.0.run(c, inputs)
     }
 }
 
 impl<T: Transport> Transport for Slow<T> {
-    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, String> {
+    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
         self.0.all_reduce(call, op, x)
     }
-    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, String> {
+    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
         self.0.all_gather(call, axis, order, x)
     }
-    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String> {
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
         self.pause();
         self.0.send(call, x)
     }
-    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
         self.pause();
         self.0.recv(call, shape)
     }
@@ -130,16 +130,16 @@ fn large_messages_and_random_delays_do_not_deadlock() {
 struct DoesNotAdd(Tcp);
 
 impl Transport for DoesNotAdd {
-    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, String> {
+    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         self.0.all_reduce(call, op, x).map(|_| x.clone())
     }
-    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, String> {
+    fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.0.all_gather(call, axis, order, x)
     }
-    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), String> {
+    fn send(&mut self, call: &Call, x: &Tensor) -> Result<(), Reason> {
         self.0.send(call, x)
     }
-    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, String> {
+    fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
         self.0.recv(call, shape)
     }
     fn stop(&mut self, why: &str) {
@@ -161,7 +161,7 @@ fn a_reduction_that_does_not_add_is_noticed() {
     }
     let p = &programs[0];
     let e = assemble(&p.machine, p.type_of(p.returns.as_ref().unwrap()).unwrap(), &wrong).unwrap_err();
-    assert!(e.contains("devices 0 and 1 should have the same copy"), "{e}");
+    assert!(e.to_string().contains("devices 0 and 1 should have the same copy"), "{e}");
 }
 
 /// `moonlet run` rejects such programs before it starts (see `run.rs`). Here nobody checks them first, and the messages show it.
@@ -178,7 +178,7 @@ fn a_wrong_order_is_an_error_and_not_a_wrong_value(wide: &str, seed: u64) {
     let start = Instant::now();
     let r = run(&programs, &Cpu, &inputs, |_, net| net);
     assert!(start.elapsed() < Duration::from_secs(5));
-    let errors: Vec<_> = r.into_iter().map(|r| r.unwrap_err()).collect();
+    let errors: Vec<_> = r.into_iter().map(|r| r.unwrap_err().to_string()).collect();
     let why = "device 1 sent its message for nvswitch:ar2 while this device is at nvswitch:ar1";
     assert!(errors[0].contains(why), "{errors:?}");
     assert!(errors[1].contains("the run was stopped by device 0") && errors[1].contains(why), "{errors:?}");
@@ -192,13 +192,13 @@ impl Backend for Broken {
     fn name(&self) -> &str {
         "broken"
     }
-    fn supports(&self, _: &Compute) -> Result<(), String> {
+    fn supports(&self, _: &Compute) -> Result<(), Reason> {
         Ok(())
     }
-    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, String> {
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Tensor, Reason> {
         // device 2 holds rows 4 … 5 of the padded matrix
         match c.block(c.out)?[0].start {
-            4 => Err("out of memory".to_string()),
+            4 => Err("out of memory".into()),
             _ => Cpu.run(c, inputs),
         }
     }
@@ -211,7 +211,7 @@ fn the_reason_of_a_failure_reaches_all_devices() {
     let (inputs, _) = inputs(&dir, &text, 1);
     let programs = programs(&text);
     assert_eq!(programs[0].source, Fingerprint::of(&text));
-    let errors: Vec<_> = run(&programs, &Broken, &inputs, |_, net| net).into_iter().map(|r| r.unwrap_err()).collect();
+    let errors: Vec<_> = run(&programs, &Broken, &inputs, |_, net| net).into_iter().map(|r| r.unwrap_err().to_string()).collect();
     assert_eq!(errors[2], "chip:pd2: out of memory");
     for e in &errors[..2] {
         assert_eq!(e, "nvswitch:ar1: the run was stopped by device 2: chip:pd2: out of memory");

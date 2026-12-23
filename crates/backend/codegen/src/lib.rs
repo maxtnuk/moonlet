@@ -23,11 +23,13 @@
 mod build;
 mod emit;
 mod emitters;
+mod error;
 mod loops;
 
 pub use build::{build, compile, write, Library};
 pub use emit::{sources, sources_from, sources_with};
 pub use emitters::{Emitter, Emitters, Site};
+pub use error::{BuildError, Error, Refused};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

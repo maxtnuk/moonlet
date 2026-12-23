@@ -1,5 +1,6 @@
 //! Which cells a device computes with: loops over axes that are found by their names, not by their places.
 
+use crate::PlanError;
 use moonlet::{Name, Size, Type};
 use moonlet_runtime::Compute;
 use std::ops::Range;
@@ -15,16 +16,16 @@ pub(crate) struct Axis {
 }
 
 /// The axes of the piece that this device has of a value with the type `ty`.
-pub(crate) fn axes(c: &Compute, ty: &Type) -> Result<Vec<Axis>, String> {
+pub(crate) fn axes(c: &Compute, ty: &Type) -> Result<Vec<Axis>, PlanError> {
     let mut all: Vec<Axis> = vec![];
     for (a, cells) in ty.axes.iter().zip(c.block(ty)?) {
         let actual = match a.size {
-            Size::Padded { value: 1.., .. } => return Err(format!("padding with another value than 0 is not implemented: {a}")),
+            Size::Padded { value: 1.., .. } => return Err(PlanError::Padding { axis: a.to_string() }),
             Size::Padded { actual, .. } => actual.clamp(cells.start, cells.end) - cells.start,
             _ => cells.len(),
         };
         if all.iter().any(|b| b.name == a.name) {
-            return Err(format!("the axis {} is there twice, so its name does not say which one is meant: {ty}", a.name));
+            return Err(PlanError::AxisTwice { axis: a.name.clone(), ty: ty.clone().into() });
         }
         all.push(Axis { name: a.name.clone(), cells, actual });
     }
@@ -32,11 +33,11 @@ pub(crate) fn axes(c: &Compute, ty: &Type) -> Result<Vec<Axis>, String> {
 }
 
 /// The axes of the part that operand `k` reads.
-pub(crate) fn reads(c: &Compute, k: usize) -> Result<Vec<Axis>, String> {
-    let (Some(x), Some(held)) = (c.op.operands().get(k), c.inputs.get(k)) else { return Err(format!("there is no operand {k}")) };
+pub(crate) fn reads(c: &Compute, k: usize) -> Result<Vec<Axis>, PlanError> {
+    let (Some(x), Some(held)) = (c.op.operands().get(k), c.inputs.get(k)) else { return Err(PlanError::NoOperand { number: k }) };
     let mut ty = held.ty.clone();
     if !x.axes.iter().map(|a| &a.name).eq(ty.axes.iter().map(|a| &a.name)) {
-        return Err(format!("{} is read with other axes than it has: {ty}", x.value));
+        return Err(PlanError::OtherAxes { value: x.value.clone(), ty: ty.into() });
     }
     c.reads(x)?; // whether the cut is possible
     ty.axes.iter_mut().zip(&x.axes).for_each(|(a, read)| a.split = read.split.clone());
@@ -63,8 +64,8 @@ pub struct Plan<const N: usize>(pub Vec<Loop<N>>);
 impl<const N: usize> Plan<N> {
     /// First the axes of the first array, then those of `summed`, then the others. An error if the arrays do not have the same
     /// cells of an axis, or if the result has other axes than the operands without `summed`.
-    pub(crate) fn new(arrays: [Vec<Axis>; N], summed: &[Name]) -> Result<Plan<N>, String> {
-        let result = arrays.last().ok_or("no arrays")?;
+    pub(crate) fn new(arrays: [Vec<Axis>; N], summed: &[Name]) -> Result<Plan<N>, PlanError> {
+        let result = arrays.last().expect("an instruction has a result");
         let mut order: Vec<&Name> = vec![];
         let first = arrays[0].iter().map(|a| &a.name).filter(|n| !summed.contains(n));
         for name in first.chain(summed).chain(arrays.iter().flatten().map(|a| &a.name)) {
@@ -74,13 +75,13 @@ impl<const N: usize> Plan<N> {
         }
         let one = |name: &Name| {
             let having: Vec<&Axis> = arrays.iter().flatten().filter(|a| a.name == *name).collect();
-            let first = having.first().ok_or_else(|| format!("no operand has the axis {name}"))?;
+            let first = having.first().ok_or_else(|| PlanError::NoAxis { axis: name.clone() })?;
             if let Some(other) = having.iter().find(|a| **a != *first) {
-                return Err(format!("the pieces do not fit together: the cells {:?} and {:?} of {name}", first.cells, other.cells));
+                return Err(PlanError::Cells { axis: name.clone(), cells: [first.cells.clone(), other.cells.clone()].into() });
             }
             let (made, read) = (result.iter().any(|a| a.name == *name), arrays[..N - 1].iter().flatten().any(|a| a.name == *name));
             if made == summed.contains(name) || !read && N > 1 {
-                return Err(format!("the axis {name} must {}be in the result", if made { "not " } else { "" }));
+                return Err(PlanError::Result { axis: name.clone(), made });
             }
             Ok(Loop { name: name.clone(), count: first.actual, step: std::array::from_fn(|k| step(&arrays[k], name)) })
         };
@@ -88,8 +89,8 @@ impl<const N: usize> Plan<N> {
     }
 
     /// Takes the loop over an axis out, for an instruction that needs all cells along it at once.
-    pub(crate) fn take(&mut self, name: &Name) -> Result<Loop<N>, String> {
-        let at = self.0.iter().position(|l| l.name == *name).ok_or_else(|| format!("no operand has the axis {name}"))?;
+    pub(crate) fn take(&mut self, name: &Name) -> Result<Loop<N>, PlanError> {
+        let at = self.0.iter().position(|l| l.name == *name).ok_or_else(|| PlanError::NoAxis { axis: name.clone() })?;
         Ok(self.0.remove(at))
     }
 
