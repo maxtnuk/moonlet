@@ -1,7 +1,7 @@
 //! Device programs → system IR. Assumes nothing about who wrote the files.
 
-use crate::layout::Layout;
-use crate::split::{load, sends};
+use super::split::{load, sends};
+use crate::devices::Layout;
 use crate::{carried, DeviceProgram, Error, Files, Fingerprint, RunPlan, Values, PLAN, PROGRAM, SYSTEM};
 use moonlet::{ops, InstrRef, Placed, Program, Section, SystemFile, ValueName};
 use moonlet::ops::{Instructions, Kind};

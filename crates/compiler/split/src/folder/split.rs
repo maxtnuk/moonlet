@@ -1,7 +1,7 @@
 //! System IR → device programs.
 
-use crate::join::joined;
-use crate::layout::Layout;
+use super::join::joined;
+use crate::devices::Layout;
 use crate::{DeviceProgram, Error, Files, Fingerprint, Machine, PlanLine, RunPlan, Step, PLAN, PROGRAM, SYSTEM};
 use moonlet::{ops, Name, Placed, SystemFile};
 use moonlet::ops::{Instructions, Kind};

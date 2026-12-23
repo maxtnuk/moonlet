@@ -39,61 +39,17 @@
 //! `after` is kept, so a later runtime may overlap work instead of following the lines one by one. It must then keep
 //! the order of communication in some other way.
 
+mod devices;
 mod error;
-mod join;
-mod layout;
-mod machine;
+mod folder;
 mod program;
-mod sizes;
-mod split;
 
+pub use devices::{Crew, Machine};
 pub use error::{Error, MachineError};
-pub use join::{join, join_with};
-pub use layout::Crew;
-pub use machine::Machine;
+pub use folder::{join, join_with, split, split_with, Files, Fingerprint, PLAN, PROGRAM, SYSTEM};
 pub use program::{carried, DeviceProgram, PlanLine, RunPlan, Step, Values};
-pub use split::{split, split_with};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
-
-use std::collections::BTreeMap;
-use std::fmt;
-
-/// File name → text.
-pub type Files = BTreeMap<String, String>;
-
-/// Name of the copy of the original.
-pub const SYSTEM: &str = "system.moonlet";
-/// Name of the file that says which device runs which program.
-pub const PLAN: &str = "run.plan";
-/// Ending of the names of device programs.
-pub const PROGRAM: &str = ".prog";
-
-/// Fingerprint of the text of a system IR (64-bit FNV-1a), to notice files of different systems mixed by accident.
-/// **It gives no security:** other texts with the same fingerprint are easy to make.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Fingerprint(u64);
-
-impl Fingerprint {
-    /// The fingerprint of a text.
-    pub fn of(text: &str) -> Fingerprint {
-        Fingerprint(text.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)))
-    }
-}
-
-impl fmt::Display for Fingerprint {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "fnv1a64:{:016x}", self.0)
-    }
-}
-
-impl std::str::FromStr for Fingerprint {
-    type Err = Error;
-    fn from_str(s: &str) -> Result<Fingerprint, Error> {
-        let hex = s.strip_prefix("fnv1a64:").and_then(|x| u64::from_str_radix(x, 16).ok());
-        hex.map(Fingerprint).ok_or_else(|| Error::Fingerprint { text: s.to_string() })
-    }
-}
