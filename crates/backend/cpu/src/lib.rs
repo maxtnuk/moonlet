@@ -35,6 +35,7 @@ pub mod loops {
     pub use crate::select::{selected, Selected};
 }
 
+use crate::plan::Plan;
 use moonlet::ops;
 use moonlet_runtime::{Backend, Compute, Kernel, Kernels, Reason, RowError, Tensor};
 use std::sync::LazyLock;
@@ -77,10 +78,10 @@ pub fn kernels() -> Kernels {
         all.add(def("sumsq"), Loops(lines::summed, lines::sumsq)),
         all.add(def("rmsnorm_apply"), Loops(lines::applied, lines::rmsnorm_apply)),
         // the executor rounds to the element type of the result
-        all.add(def("convert"), Loops(cells::one, cells::copy)),
-        all.add(def("rename"), Loops(cells::renamed, cells::copy)),
-        all.add(def("unflatten"), Loops(regroup::regrouped, cells::copy)),
-        all.add(def("flatten"), Loops(regroup::regrouped, cells::copy)),
+        all.add(def("convert"), Same(cells::one)),
+        all.add(def("rename"), Same(cells::renamed)),
+        all.add(def("unflatten"), Same(regroup::regrouped)),
+        all.add(def("flatten"), Same(regroup::regrouped)),
         all.add(def("select"), Loops(select::selected, select::select)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
         all.add_fn(def("pad"), padding::pad),
@@ -106,6 +107,23 @@ impl<P, R: Outcome> Kernel for Loops<P, R> {
         let mut y = Tensor::full(c.block(c.out)?.iter().map(|r| r.len()).collect(), 0.0);
         self.1(&plan, &read.iter().map(|x| x.data()).collect::<Vec<_>>(), y.data_mut()).result()?;
         Ok(vec![y])
+    }
+}
+
+/// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
+struct Same(fn(&Compute) -> Result<Plan<2>, PlanError>);
+
+impl Kernel for Same {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        Loops(self.0, cells::copy).supports(c)
+    }
+
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        if !self.0(c)?.keeps_places(shape.iter().product()) {
+            return Loops(self.0, cells::copy).run(c, inputs);
+        }
+        Ok(vec![inputs[0].part(&c.reads(&c.op.operands()[0])?).reshaped(shape)])
     }
 }
 

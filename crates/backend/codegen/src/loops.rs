@@ -36,6 +36,21 @@ impl<'a> Emit<'a> {
         })
     }
 
+    /// An instruction that changes no number. If all cells also stay in their places, the result shares them with the operand.
+    pub(crate) fn same(&mut self, s: &Step, plan: fn(&Compute) -> Result<Plan<2>, PlanError>) -> Result<(), Error> {
+        let ((id, y, shape), program) = (self.site(s)?, self.program);
+        let plans = self.cases(|d| Ok(plan(&Compute::new(program, s, d)?)?)).map_err(|e| line(id, e))?;
+        if !plans.iter().all(|p| p.1.keeps_places(shape.iter().product())) {
+            return self.cells(s, plan, "{y} = {a};");
+        }
+        let (_, cuts) = self.reads(s)?;
+        self.line(1, &format!("let {y} = {{"));
+        self.bring(s, cuts);
+        self.line(2, &format!("in0.reshaped(vec!{shape:?})"));
+        self.line(1, "};");
+        Ok(())
+    }
+
     pub(crate) fn select(&mut self, s: &Step) -> Result<(), Error> {
         self.computed(s, selected, |e, plans| {
             let first = e.regroup(plans, |p| p.first);

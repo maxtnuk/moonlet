@@ -2,25 +2,29 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// A dense array of `f64` in row-major order (C order).
+///
+/// A clone and [`reshaped`](Tensor::reshaped) share the cells and copy nothing. Nobody can notice that: whoever changes
+/// shared cells gets a copy of their own first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tensor {
     shape: Vec<usize>,
-    data: Vec<f64>,
+    data: Arc<Vec<f64>>,
 }
 
 impl Tensor {
     /// Panics if the number of cells is not the product of `shape`.
     pub fn new(shape: Vec<usize>, data: Vec<f64>) -> Tensor {
         assert_eq!(shape.iter().product::<usize>(), data.len(), "shape {shape:?} does not fit the data");
-        Tensor { shape, data }
+        Tensor { shape, data: Arc::new(data) }
     }
 
     /// Every cell has the same value.
     pub fn full(shape: Vec<usize>, value: f64) -> Tensor {
         let n = shape.iter().product();
-        Tensor { shape, data: vec![value; n] }
+        Tensor { shape, data: Arc::new(vec![value; n]) }
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -31,8 +35,15 @@ impl Tensor {
         &self.data
     }
 
+    /// The cells, to change them. If another tensor shares them, they are copied first; so call it once, not for every cell.
     pub fn data_mut(&mut self) -> &mut [f64] {
-        &mut self.data
+        Arc::make_mut(&mut self.data).as_mut_slice()
+    }
+
+    /// The same cells in another shape. Panics if the number of cells is not the product of `shape`.
+    pub fn reshaped(&self, shape: Vec<usize>) -> Tensor {
+        assert_eq!(shape.iter().product::<usize>(), self.data.len(), "shape {shape:?} does not fit the data");
+        Tensor { shape, data: self.data.clone() }
     }
 
     /// A copy of the cells in a block, given as one range per axis. Panics if the block is not inside the tensor.
@@ -54,13 +65,14 @@ impl Tensor {
         let block: Vec<_> = at.iter().zip(&piece.shape).map(|(a, n)| *a..a + n).collect();
         let (len, starts) = runs(&self.shape, &block);
         if len > 0 {
-            starts.iter().zip(piece.data.chunks_exact(len)).for_each(|(s, run)| self.data[*s..s + len].copy_from_slice(run));
+            let data = self.data_mut();
+            starts.iter().zip(piece.data.chunks_exact(len)).for_each(|(s, run)| data[*s..s + len].copy_from_slice(run));
         }
     }
 
     /// Whether both have the same shape and the same bits. Unlike `==`, this tells 0 from −0 and accepts equal NaNs.
     pub fn same_bits(&self, other: &Tensor) -> bool {
-        self.shape == other.shape && self.data.iter().zip(&other.data).all(|(a, b)| a.to_bits() == b.to_bits())
+        self.shape == other.shape && self.data.iter().zip(other.data()).all(|(a, b)| a.to_bits() == b.to_bits())
     }
 }
 
@@ -109,6 +121,21 @@ mod tests {
         assert!(matches!(whole.part(&[0..2, 0..3]), Cow::Borrowed(x) if std::ptr::eq(x, &whole)));
         assert!(matches!(whole.part(&[1..2, 0..3]), Cow::Owned(x) if x.data() == [3.0, 4.0, 5.0]));
         assert!(matches!(Tensor::full(vec![], 3.0).part(&[]), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn shared_cells_are_copied_before_one_is_changed() {
+        let x = Tensor::new(vec![2, 3], (0..6).map(|x| x as f64).collect());
+        let (mut clone, mut flat) = (x.clone(), x.reshaped(vec![6]));
+        assert!([&clone, &flat].iter().all(|y| std::ptr::eq(y.data(), x.data())));
+        clone.data_mut()[0] = 7.0;
+        flat.put(&[1], &Tensor::full(vec![2], 8.0));
+        assert_eq!(x.data(), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!((clone.data(), flat.data()), (&[7.0, 1.0, 2.0, 3.0, 4.0, 5.0][..], &[0.0, 8.0, 8.0, 3.0, 4.0, 5.0][..]));
+        // now nobody shares them any more
+        let place = clone.data().as_ptr();
+        clone.data_mut()[1] = 9.0;
+        assert_eq!(clone.data().as_ptr(), place);
     }
 
     #[test]
