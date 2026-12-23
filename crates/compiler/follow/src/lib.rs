@@ -8,6 +8,7 @@
 //! An answer that something matches rests on the log: that it has all operations, and that the inputs have the cells that the program says.
 
 mod compute;
+mod count;
 mod inputs;
 mod ir;
 mod log;

@@ -1,0 +1,136 @@
+//! How often a rank communicates, where it is not known what.
+//!
+//! If one operation before each `all_reduce` is not understood, no value that they add up is known, and one that is missing would not be
+//! noticed. Their number still is:
+//!
+//! ```text
+//! all_reduce of 384 cells over the ranks [0, 1] is done 11 times, and 12 times in the system (nvswitch:ar1, nvswitch:ar2, and 10 more)
+//! ```
+//!
+//! A program can send several values at once, or one in parts, and be right with another number. Then it sends as much as the system. So the
+//! difference is sure only if it sends fewer cells and fewer bytes in all, and nothing that the log does not show can have sent the rest.
+
+use crate::ir::{Moves, Program};
+use crate::log::{Event, Log, Tensor};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// What one rank sends in one call.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Sent {
+    pub(crate) moves: Moves,
+    pub(crate) ranks: BTreeSet<usize>,
+    pub(crate) cells: usize,
+}
+
+/// The bytes of a cell, of the types whose cells stand alone.
+fn width(dtype: &str) -> Option<usize> {
+    Some(match dtype {
+        "complex128" => 16,
+        "float64" | "int64" | "complex64" => 8,
+        "float32" | "int32" => 4,
+        "float16" | "bfloat16" | "int16" => 2,
+        "int8" | "uint8" | "bool" => 1,
+        _ => return None,
+    })
+}
+
+/// Whether the log shows all that a rank sends: no library that it does not show has its cells, and no operation comes from elsewhere.
+pub(crate) fn all_is_shown(log: &Log) -> bool {
+    log.events.iter().all(|e| match e {
+        Event::Op { call, .. } => matches!(call.op.split_once("::"), Some(("aten" | "c10d" | "_c10d_functional", _))),
+        _ => true,
+    })
+}
+
+/// The numbers that are not those of the system, and whether that is a difference. `run`: what this rank sends, and the tensor.
+/// `complete`: whether these are all of its calls.
+pub(crate) fn counted(program: &Program, rank: usize, run: &[(Sent, &Tensor)], complete: bool) -> Vec<(bool, String)> {
+    let mut system: BTreeMap<Sent, Vec<String>> = BTreeMap::new();
+    let (mut cells, mut bytes) = (0, 0);
+    for x in program.exchanges.iter().filter(|x| x.groups[rank].len() > 1) {
+        let sent = Sent { moves: x.moves, ranks: x.groups[rank].iter().copied().collect(), cells: x.cells };
+        (cells, bytes) = (cells + x.cells, bytes + x.bytes);
+        system.entry(sent).or_default().push(x.line.to_string());
+    }
+    let in_run: usize = run.iter().map(|(s, _)| s.cells).sum();
+    let bytes_in_run: Option<usize> = run.iter().map(|(s, t)| Some(s.cells * width(&t.dtype)?)).sum();
+    let less = complete && in_run < cells && bytes_in_run.is_some_and(|n| n < bytes);
+    let times = |n: usize| match n {
+        0 => "never".to_string(),
+        1 => "once".into(),
+        n => format!("{n} times"),
+    };
+    let each = system.iter().filter_map(|(s, lines)| {
+        let n = run.iter().filter(|(r, _)| r == s).count();
+        let more = if lines.len() > 3 { format!(", and {} more", lines.len() - 2) } else { String::new() };
+        let some = lines[..if lines.len() > 3 { 2 } else { lines.len() }].join(", ");
+        let text = || format!("{} of {} over the ranks {:?} is done {}, and {} in the system ({some}{more})", s.moves.name(), if s.cells == 1 { "1 cell".into() } else { format!("{} cells", s.cells) }, Vec::from_iter(&s.ranks), times(n), times(lines.len()));
+        (n != lines.len()).then(|| (less && n < lines.len(), text()))
+    });
+    each.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{follow, Answer};
+    use moonlet::System;
+    use test_case::test_case;
+
+    /// Two values of 6 cells are added up.
+    const SYSTEM: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load a ← ext → a : {t:6, k:4/chip} f32
+  chip:ld2: load b ← ext → b : {k:4/chip} f32
+  chip:m1: matmul a[t, k/chip], b[k/chip] contract=k → c.p : {t:6} f32 +chip  after(chip:ld1, chip:ld2)
+  nvswitch:ar1: all_reduce c.p group=chip op=sum order=[0 1] → c : {t:6} f32 ^  after(chip:m1)
+  chip:m2: mul c[t], a[t, k/chip] → d : {t:6, k:4/chip} f32  after(nvswitch:ar1)
+  chip:m3: matmul d[t, k/chip], b[k/chip] contract=k → e.p : {t:6} f32 +chip  after(chip:m2)
+  nvswitch:ar2: all_reduce e.p group=chip op=sum order=[0 1] → e : {t:6} f32 ^  after(chip:m3)
+  return e
+";
+
+    fn unknown(id: usize, of: &str) -> String {
+        format!("aten::cosh(self=%0:float32[6,2]&0) -> %{id}:{of}&{id} @ f.py:{id}\n")
+    }
+
+    fn reduce(work: usize, id: usize) -> String {
+        format!("begin {work} c10d::allreduce_(tensors=[%{id}]) group 0 [0,1] reduce sum @ f.py:9\nwaited {work}\n")
+    }
+
+    fn once(of: &str) -> String {
+        unknown(5, of) + &reduce(0, 5)
+    }
+
+    const ONCE: &str = "all_reduce of 6 cells over the ranks [0, 1] is done once, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
+    const NEVER: &str = "all_reduce of 6 cells over the ranks [0, 1] is done never, and 2 times in the system (nvswitch:ar1, nvswitch:ar2)";
+
+    /// Nothing that is added up is known in any of them.
+    #[test_case(once("float32[6]") => ("different", Some(ONCE.into())); "one is missing")]
+    #[test_case(once("float32[1,6]") => ("different", Some(ONCE.into())); "another shape")]
+    #[test_case(once("float32[6]") + &unknown(6, "float32[6]") + &reduce(1, 6) => ("unclear", None); "as many")]
+    #[test_case(once("float32[12]") => ("unclear", Some(NEVER.into())); "both in one call")]
+    #[test_case(once("float64[6]") => ("unclear", Some(ONCE.into())); "two numbers in the bytes of one")]
+    #[test_case(once("float16[12]") => ("unclear", Some(NEVER.into())); "both in one call and a smaller type")]
+    #[test_case(once("float8_e4m3fn[6]") => ("unclear", Some(ONCE.into())); "a type whose bytes are not known")]
+    #[test_case(once("float32[6]") + "torch::numpy(self=%5) -> none @ f.py:3\n" => ("unclear", Some(ONCE.into())); "another library has the cells")]
+    #[test_case(once("float32[6]") + "mine::send(self=%5) -> none @ f.py:3\n" => ("unclear", Some(ONCE.into())); "an operation from elsewhere")]
+    #[test_case(once("float32[6]") + "begin 1 c10d::allreduce_coalesced_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:9\nwaited 1\n" => ("unclear", None); "a collective that is not known")]
+    #[test_case([5, 6, 7].map(|k| unknown(k, "float32[6]") + &reduce(k, k)).concat() => ("unclear", Some(ONCE.replace("once", "3 times"))); "one more")]
+    fn what_a_number_says(run: String) -> (&'static str, Option<String>) {
+        let log = |r: usize| {
+            let inputs = format!("input a %0:float32[6,2]&0 at [0,{0}]\ninput b %1:float32[2]&1 at [{0}]\n", 2 * r);
+            (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\n{inputs}{run}result %5 @ f.py:20\nfinished\n"))
+        };
+        let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => ("matches", vec![]),
+            Answer::Different(f) => ("different", f),
+            Answer::Unclear(f) => ("unclear", f),
+        };
+        // it is the first thing that is said
+        (answer, found.into_iter().next().map(|f| f.text).filter(|t| t.contains(" is done ")))
+    }
+}

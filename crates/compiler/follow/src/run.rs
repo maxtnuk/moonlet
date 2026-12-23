@@ -1,6 +1,7 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
 use crate::compute::{elem, joined, only_views, Computer, Known, Lost, Made};
+use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
@@ -126,6 +127,7 @@ impl<'a> Run<'a> {
             }
         }
         self.end();
+        self.count();
         let mut notes = self.orders();
         notes.extend(self.sums());
         self.found.iter_mut().for_each(|f| f.ranks.sort_unstable());
@@ -499,8 +501,7 @@ impl<'a> Run<'a> {
             if rank.at < rank.log.events.len() {
                 continue; // it waits for others, which is said already
             }
-            // one that went wrong could have been meant for any line
-            let wrong = rank.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| m.is_err())));
+            let wrong = rank.went_wrong();
             let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
                 (!wrong, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
@@ -519,6 +520,37 @@ impl<'a> Run<'a> {
                 self.say(false, r, "", format!("the log does not say which tensor is the input {loads}"));
             }
         }
+    }
+
+    /// The calls of the ranks of which it is not known which lines they are, by their number. This is said first.
+    fn count(&mut self) {
+        // what is known to be wrong already says more than a number
+        if self.found.iter().any(|f| f.sure) {
+            return;
+        }
+        let mut all = vec![];
+        for (r, rank) in self.ranks.iter().enumerate() {
+            if rank.at < rank.log.events.len() || rank.log.events.last() != Some(&Event::Finished) || !rank.went_wrong() {
+                continue;
+            }
+            // another one could be several of these at once, and that it is not understood is said already
+            if rank.started.iter().any(|s| s.moves.is_none() && s.call.op != "c10d::barrier") {
+                continue;
+            }
+            let mut run = vec![];
+            for s in &rank.started {
+                if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
+                    run.push((Sent { moves, ranks: s.group.ranks.iter().copied().collect(), cells: sent.shape.iter().product() }, &**sent));
+                }
+            }
+            let complete = rank.shared.is_empty() && all_is_shown(&rank.log);
+            all.extend(counted(self.program, r, &run, complete).into_iter().map(|(sure, text)| (r, sure, text)));
+        }
+        let before = std::mem::take(&mut self.found);
+        for (r, sure, text) in all {
+            self.say(sure, r, "", text);
+        }
+        self.found.extend(before);
     }
 
     /// A rank that waits for others which do not come.
@@ -596,6 +628,11 @@ impl Started {
 }
 
 impl Rank {
+    /// Whether it is not known which line of the system one of its calls is. It could be any then.
+    fn went_wrong(&self) -> bool {
+        self.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| m.is_err())))
+    }
+
     fn read(&self, t: &Tensor, place: &str, program: &Program) -> Known {
         if let Some(e) = self.shared.get(&t.memory) {
             return Err(e.clone());
