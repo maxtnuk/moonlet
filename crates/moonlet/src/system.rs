@@ -10,7 +10,8 @@ pub use split::Split;
 
 use crate::error::{ParseError, ParseReason, TopologyError};
 use crate::ops::{self, Instructions, OpDef};
-use crate::parse::{head, op_def, placed, read, value_name, Fail};
+use crate::ops::Kind;
+use crate::parse::{alone, head, list, op_def, placed, read, value_name, Fail};
 use crate::rule::Rule;
 use crate::sections::{Head, Section, SystemFile};
 use crate::topology::Topology;
@@ -53,7 +54,7 @@ impl System {
     /// Puts the instructions in canonical order. There are no `op` lines; set [`System::ops`] to write some.
     pub fn new(topology: Topology, mut program: Program, returns: ValueName) -> System {
         let order = program.order(&topology.device);
-        program.instrs = order.into_iter().map(|i| program.instrs[i].clone()).collect();
+        program.instrs = order.into_iter().map(|i| program.instrs[i].clone().arranged()).collect();
         System { topology, ops: vec![], program, returns }
     }
 
@@ -116,22 +117,36 @@ impl Program {
     /// Keeps the current order within each binary and looks only at the first remaining instruction of each. Among those whose
     /// dependencies are all written, takes a binary other than the leaf first, then the smallest binary name.
     pub fn order(&self, leaf: &Name) -> Vec<usize> {
-        order(leaf, &[Part { head: None, program: self, returns: None }]).into_iter().map(|(_, i)| i).collect()
+        in_block(leaf.as_str(), &self.instrs)
     }
+
+    /// All instructions, also those inside of others, which come directly after the one that they are in.
+    pub fn every(&self) -> Vec<&Placed> {
+        let mut all = vec![];
+        self.instrs.iter().for_each(|p| p.every(&mut all));
+        all
+    }
+
+    /// How many lines of text the instructions have.
+    pub(crate) fn height(&self) -> usize {
+        self.instrs.iter().map(|p| p.instr.height()).sum()
+    }
+}
+
+/// The canonical order of lines that belong together: a program, or the lines inside of an instruction.
+pub(crate) fn in_block(leaf: &str, lines: &[Placed]) -> Vec<usize> {
+    Lines { items: lines.iter().map(|p| (0, p)).collect(), leaves: vec![leaf], names: vec![None] }.order()
 }
 
 /// The canonical order of all programs of a file together, as (program, instruction). `device` is the kind of device of an unnamed program.
 pub(crate) fn order(device: &Name, parts: &[Part]) -> Vec<(usize, usize)> {
     let all = Lines {
         items: parts.iter().enumerate().flat_map(|(k, p)| p.program.instrs.iter().map(move |i| (k, i))).collect(),
-        leaves: parts.iter().map(|p| p.head.map_or(device, |h| &h.on.kind)).collect(),
+        leaves: parts.iter().map(|p| p.head.map_or(device, |h| &h.on.kind).as_str()).collect(),
         names: parts.iter().map(|p| p.name()).collect(),
     };
-    // If the order within a binary contradicts after, one pass corrects it, but only a second pass from the corrected
-    // order gives an order that stays fixed when repeated. If nothing contradicts, the first pass changes nothing.
-    let once = all.merge(&(0..all.items.len()).collect::<Vec<_>>());
     let starts: Vec<usize> = parts.iter().scan(0, |at, p| Some(std::mem::replace(at, *at + p.program.instrs.len()))).collect();
-    all.merge(&once).into_iter().map(|i| (all.items[i].0, i - starts[all.items[i].0])).collect()
+    all.order().into_iter().map(|i| (all.items[i].0, i - starts[all.items[i].0])).collect()
 }
 
 /// The instructions of all programs of a file, one program after the other.
@@ -139,11 +154,18 @@ struct Lines<'a> {
     /// (program, instruction)
     items: Vec<(usize, &'a Placed)>,
     /// The binary that computes, per program.
-    leaves: Vec<&'a Name>,
+    leaves: Vec<&'a str>,
     names: Vec<Option<&'a Name>>,
 }
 
 impl Lines<'_> {
+    fn order(&self) -> Vec<usize> {
+        // If the order within a binary contradicts after, one pass corrects it, but only a second pass from the corrected
+        // order gives an order that stays fixed when repeated. If nothing contradicts, the first pass changes nothing.
+        let once = self.merge(&(0..self.items.len()).collect::<Vec<_>>());
+        self.merge(&once)
+    }
+
     fn merge(&self, seq: &[usize]) -> Vec<usize> {
         let n = self.items.len();
         let mut by_id: HashMap<(usize, &BinaryName, &InstrId), Vec<usize>> = HashMap::new();
@@ -152,7 +174,7 @@ impl Lines<'_> {
         for &i in seq {
             let (k, p) = self.items[i];
             by_id.entry((k, &p.binary, &p.instr.id)).or_default().push(i);
-            queues.entry((p.binary.as_str() == self.leaves[k].as_str(), k, &p.binary)).or_default().push(i);
+            queues.entry((p.binary.as_str() == self.leaves[k], k, &p.binary)).or_default().push(i);
         }
         // number of dependencies not written yet; an after naming a missing instruction (F5) is not waited for
         let mut waits = vec![0usize; n];
@@ -218,7 +240,9 @@ pub(crate) fn write_file(f: &mut fmt::Formatter, topology: &Topology, ops: &[Arc
             writeln!(f, "  {s}")?;
         }
         for (_, i) in order.iter().filter(|o| o.0 == k) {
-            writeln!(f, "  {}", p.program.instrs[*i])?;
+            f.write_str("  ")?;
+            p.program.instrs[*i].write(f, 1)?;
+            f.write_str("\n")?;
         }
         p.returns.iter().try_for_each(|v| writeln!(f, "  return {v}"))?;
     }
@@ -227,11 +251,41 @@ pub(crate) fn write_file(f: &mut fmt::Formatter, topology: &Topology, ops: &[Arc
 
 impl fmt::Display for Placed {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}:{}", self.binary, self.instr)
+        self.write(f, 0)
     }
 }
 
 impl Placed {
+    /// The lines inside of it stand on lines of their own, two spaces further in than this one, which is at `depth`.
+    fn write(&self, f: &mut fmt::Formatter, depth: usize) -> fmt::Result {
+        write!(f, "{}:{}", self.binary, self.instr)?;
+        let start = |f: &mut fmt::Formatter| write!(f, "\n{:1$}", "", 2 * depth + 2);
+        for b in &self.instr.bodies {
+            for i in in_block(self.binary.as_str(), &b.lines) {
+                start(f)?;
+                b.lines[i].write(f, depth + 1)?;
+            }
+            start(f)?;
+            f.write_str("yield ")?;
+            crate::print::list(f, &b.yields, ", ")?;
+        }
+        Ok(())
+    }
+
+    /// With the lines inside of it in canonical order.
+    pub(crate) fn arranged(mut self) -> Placed {
+        for b in &mut self.instr.bodies {
+            let order = in_block(self.binary.as_str(), &b.lines);
+            b.lines = order.into_iter().map(|i| b.lines[i].clone().arranged()).collect();
+        }
+        self
+    }
+
+    fn every<'a>(&'a self, all: &mut Vec<&'a Placed>) {
+        all.push(self);
+        self.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|p| p.every(all));
+    }
+
     /// Reads one instruction line, without the indentation, that can also use the definitions of its file.
     pub fn read(line: &str, ops: &[Arc<OpDef>]) -> Result<Placed, ParseReason> {
         Placed::read_with(line, ops, &ops::known())
@@ -239,7 +293,8 @@ impl Placed {
 
     /// Like [`Placed::read`], with another table than the default one.
     pub fn read_with(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseReason> {
-        read(line, placed(known, ops)).map_err(|e| e.reason)
+        let p = read(line, placed(known, ops)).map_err(|e| e.reason)?;
+        Ok(Placed { instr: alone(p.instr)?, ..p })
     }
 }
 
@@ -333,13 +388,16 @@ impl<'a> Reader<'a> {
         let order = file.order();
         for (s, first) in firsts.iter().enumerate() {
             let order: Vec<_> = order.iter().filter(|o| o.0 == s).map(|o| o.1).collect();
-            if let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) {
-                self.at = first + k;
-                let want = &file.sections[s].program.instrs[order[k]];
-                return Err(self.refuse(0, ParseReason::Order { want: want.clone().into() }));
-            }
+            self.in_order(*first, &file.sections[s].program.instrs, &order)?;
         }
         Ok(file)
+    }
+
+    /// Whether these lines, of which the first is line `first`, are in the canonical order.
+    fn in_order(&mut self, first: usize, lines: &[Placed], order: &[usize]) -> Result<(), ParseError> {
+        let Some(k) = order.iter().enumerate().position(|(k, &i)| k != i) else { return Ok(()) };
+        self.at = first + lines[..k].iter().map(|p| p.instr.height()).sum::<usize>();
+        Err(self.refuse(0, ParseReason::Order { want: lines[order[k]].clone().into() }))
     }
 
     /// The `op` lines and the blank line after them, if there are any.
@@ -383,9 +441,36 @@ impl<'a> Reader<'a> {
             if let Some(v) = l.strip_prefix("return ") {
                 break Some(self.line(v, value_name)?);
             }
-            program.instrs.push(self.line(l, placed(self.known, &ops))?);
+            program.instrs.push(self.instruction(l, &ops, 1)?);
         };
         Ok((first, Section { head, program, returns }))
+    }
+
+    /// An instruction with the lines inside of it. `line` is the next line without its indentation, which is `depth` times two spaces.
+    fn instruction(&mut self, line: &'a str, ops: &[Arc<OpDef>], depth: usize) -> Result<Placed, ParseError> {
+        let mut p = self.line(line, placed(self.known, ops))?;
+        if !matches!(p.instr.op.kind(), Kind::Loop { .. }) {
+            return Ok(p);
+        }
+        let (first, indent) = (self.at, "  ".repeat(depth + 1));
+        let mut lines = vec![];
+        loop {
+            let Some(l) = self.lines.get(self.at).and_then(|l| l.strip_prefix(&indent[..])) else {
+                return Err(self.fail(1, format!("expected an instruction or 'yield <value>' inside of {}:{}, indented by {} spaces", p.binary, p.instr.id, indent.len())));
+            };
+            if let Some(v) = l.strip_prefix("yield ") {
+                if lines.is_empty() {
+                    return Err(self.fail(0, format!("there must be an instruction inside of {}:{}", p.binary, p.instr.id)));
+                }
+                let yields = self.line(v, list(", ", value_name))?;
+                let end = self.at;
+                self.in_order(first, &lines, &in_block(p.binary.as_str(), &lines))?;
+                self.at = end;
+                p.instr.bodies.push(Body { lines, yields });
+                return Ok(p);
+            }
+            lines.push(self.instruction(l, ops, depth + 1)?);
+        }
     }
 
     fn topology(&mut self) -> Result<Topology, ParseError> {

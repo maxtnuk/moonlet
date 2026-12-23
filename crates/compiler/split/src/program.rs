@@ -156,7 +156,7 @@ impl DeviceProgram {
         let (m, op) = (&self.machine, &i.op);
         let c = match op.kind() {
             Kind::Load { .. } | Kind::Compute(_) => return Ok(None),
-            Kind::Move { .. } => return Err(unsupported("not supported yet", op)),
+            Kind::Move { .. } | Kind::Loop { .. } => return Err(unsupported("not supported yet", op)),
             Kind::Send { hops, .. } => {
                 let (from, to) = m.ends(hops, device)?.ok_or_else(|| Error::NotAnEnd { device, line: op.to_string() })?;
                 return Ok(Some(vec![from, to]));

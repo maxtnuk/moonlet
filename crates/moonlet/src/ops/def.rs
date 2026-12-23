@@ -110,6 +110,8 @@ impl AttrKind {
             Attr::Number(_) => AttrKind::Number,
             Attr::Decimal(_) => AttrKind::Decimal,
             Attr::Resize { .. } | Attr::ResizeUpTo { .. } => AttrKind::Resize,
+            Attr::Rounds(_) => AttrKind::Rounds,
+            Attr::Carry(_) => AttrKind::Carry,
             Attr::Renaming { .. } => AttrKind::Renaming,
             Attr::Unflatten { .. } => AttrKind::Unflatten,
             Attr::Flatten { .. } => AttrKind::Flatten,

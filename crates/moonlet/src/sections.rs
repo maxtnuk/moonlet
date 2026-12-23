@@ -76,7 +76,7 @@ impl SystemFile {
         let mut file = SystemFile { topology, ops: vec![], sections };
         let order = file.order();
         for (k, s) in file.sections.iter_mut().enumerate() {
-            s.program.instrs = order.iter().filter(|o| o.0 == k).map(|o| s.program.instrs[o.1].clone()).collect();
+            s.program.instrs = order.iter().filter(|o| o.0 == k).map(|o| s.program.instrs[o.1].clone().arranged()).collect();
         }
         file
     }

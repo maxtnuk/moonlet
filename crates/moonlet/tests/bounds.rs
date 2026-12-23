@@ -67,3 +67,16 @@ fn sizes_that_cannot_be(given: &[(&str, usize)], want: &str) {
     let given: Vec<Given> = given.iter().map(|(name, n)| Given { name: name.to_string(), ty: &line.out.ty, shape: vec![*n] }).collect();
     assert_eq!(Sizes::find(&given, &[line]).unwrap_err().to_string(), want);
 }
+
+/// Layers in a loop, with an axis that has a bound. The body is checked with it once for all rounds and sizes.
+#[test_case("{t:..8▹×4{0}/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => ""; "the same bound")]
+#[test_case("{t:..9▹×4{0}/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 AP1 LP4"; "another bound inside")]
+#[test_case("{t:8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "N2 AP1 LP4"; "a size inside")]
+#[test_case("{t:..8/chip, h:4} f64", "{t:..8▹×4{0}/chip, h:4} f64" => "AP1 L2 LP4"; "no padding inside")]
+fn in_a_loop(inside: &str, result: &str) -> String {
+    let s = read(&format!(
+        "  chip:ld1: load x ← ext → x : {{t:..8, h:4}} f64 ^\n  chip:pd1: pad x axis=t ..8→×4 value=0 → x.pd : {{t:..8▹×4{{0}}/chip, h:4}} f64  after(chip:ld1)\n  \
+         chip:lp1: loop l:3 carry a=x.pd → y : {result}  after(chip:pd1)\n    chip:e1@l: silu a[t/chip, h] → b@l : {inside}\n    yield b@l\n"
+    ));
+    verify_system(&s).unwrap().violations.iter().map(|v| v.rule.to_string()).collect::<Vec<_>>().join(" ")
+}

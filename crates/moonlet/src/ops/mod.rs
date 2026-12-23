@@ -107,6 +107,10 @@ pub enum Attr {
     Hops(Vec<Hop>),
     /// `from=prep`. Only in `move`.
     Program(Name),
+    /// `l:3`. Only in `loop`.
+    Rounds(Rounds),
+    /// `carry h=embed`, at least one. Only in `loop`.
+    Carry(Vec<Carry>),
 }
 
 impl Op {
@@ -120,7 +124,8 @@ impl Op {
     pub fn of(def: Arc<dyn Instruction>, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
         let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a));
-        if !fits || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
+        let empty = attrs.iter().any(|a| matches!(a, Attr::Carry(all) if all.is_empty()));
+        if !fits || empty || s.bare && operands.iter().any(|o| !o.axes.is_empty()) {
             return Err(OpError::Misfit { definition: def.to_string() });
         }
         Ok(Op { def, operands, attrs })
@@ -153,13 +158,15 @@ impl Op {
 
     /// The number of results.
     pub fn results(&self) -> usize {
-        self.def.syntax().results
+        if let Kind::Loop { carry, .. } = self.kind() { carry.len() } else { self.def.syntax().results }
     }
 
     /// The values of the same program that are read. Empty for `load`, which reads from outside, and `move`, which reads from another program.
+    /// Those that lines inside of a `loop` read are only in [`Instr::reads`].
     pub fn inputs(&self) -> Vec<&ValueName> {
         match self.kind() {
             Kind::Load { .. } | Kind::Move { .. } => vec![],
+            Kind::Loop { carry, .. } => carry.iter().map(|c| &c.first).collect(),
             Kind::Compute(_) | Kind::Collective(_) | Kind::Send { .. } => self.operands.iter().map(|o| &o.value).collect(),
         }
     }

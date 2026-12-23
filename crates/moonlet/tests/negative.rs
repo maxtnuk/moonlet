@@ -91,14 +91,14 @@ fn types_and_tails(line: &str, why: &str) {
 #[test_case("tr1: trim y.g axis=ffn → y : {tok:8} f64 ^  after()", "expected a binary name"; "after without a name")]
 #[test_case("tr1: trim y.g axis=ffn → y : {tok:8} f64 ^  after(m1)", "expected ':'"; "after without a binary")]
 #[test_case("tr1: trim y.g axis=ffn → y : {tok:8} f64 ^  after(chip:m1", "expected ')'"; "after without the last parenthesis")]
-#[test_case("tr1: trim y.g axis=ffn → y : {tok:8} f64 ^  after(chip:m1@all)", "expected a number"; "after with a layer that is not a number")]
+#[test_case("tr1: trim y.g axis=ffn → y : {tok:8} f64 ^  after(chip:m1@)", "expected a number or the name of a loop"; "after with an empty layer")]
 fn after(line: &str, why: &str) {
     unreadable(line, why);
 }
 
 #[test_case("load x ← ext → x : {tok:8} f64 ^", "expected ': '"; "no name")]
 #[test_case("ld1@: load x ← ext → x : {tok:8} f64 ^", "expected a number"; "a name with an empty layer")]
-#[test_case("ld1: load x@sw ← ext → x : {tok:8} f64 ^", "expected a number"; "an unknown layer in an operand")]
+#[test_case("ld1: load x@01 ← ext → x : {tok:8} f64 ^", "expected a number"; "a layer with a zero before it")]
 #[test_case(" ld1: load x ← ext → x : {tok:8} f64 ^", "expected instruction name"; "a space before the name")]
 #[test_case("ld1: load x ← ext → x : {tok:8} f64 ^\r", "'\\r'"; "a carriage return")]
 #[test_case("", "expected instruction name"; "an empty line")]

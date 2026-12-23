@@ -37,7 +37,7 @@ impl<'a> Checker<'a> {
                 }
             }
             Kind::Collective(c) => self.ask(i, |line, t| c.check_topology(line, t)),
-            Kind::Load { .. } | Kind::Compute(_) | Kind::Move { .. } => {}
+            Kind::Load { .. } | Kind::Compute(_) | Kind::Move { .. } | Kind::Loop { .. } => {}
         }
     }
 
@@ -152,7 +152,7 @@ impl<'a> Checker<'a> {
         }
         let mut rule = Rule::L5;
         let want: Vec<&BinaryName> = match op.kind() {
-            Kind::Load { .. } | Kind::Compute(_) => {
+            Kind::Load { .. } | Kind::Compute(_) | Kind::Loop { .. } => {
                 if self.part.head.is_some() {
                     rule = Rule::GR4;
                 }

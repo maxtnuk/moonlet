@@ -200,7 +200,7 @@ pub(crate) fn supports(device: &dyn Device, c: &Compute) -> Result<(), Reason> {
 /// What one instruction makes from the local pieces of its inputs, in the memory of a device that has its own.
 pub(crate) fn once(device: &dyn Device, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
     let types: Vec<&Type> = std::iter::once(c.out).chain(c.more.iter().copied()).collect();
-    let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k), suffix: vec![] }, ty: (*ty).clone() }).collect();
+    let outs: Vec<Value> = types.iter().enumerate().map(|(k, ty)| Value { name: ValueName { base: Name::new("result").expect("a name"), layer: Some(k.into()), suffix: vec![] }, ty: (*ty).clone() }).collect();
     let mut stored = Stored { store: device.open()?, machine: c.machine, views: HashMap::new() };
     for (v, x) in c.inputs.iter().zip(inputs) {
         let y = stored.make(&v.ty)?;

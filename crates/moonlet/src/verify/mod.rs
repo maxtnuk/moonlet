@@ -5,6 +5,7 @@
 
 mod levels;
 mod line;
+mod loops;
 mod sections;
 mod state;
 mod topology;
@@ -23,6 +24,7 @@ use crate::topology::Topology;
 use crate::types::*;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
 
 /// One statement about one line of a system file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +32,7 @@ pub struct SystemFinding {
     pub rule: Rule,
     /// Line number in the canonical text (from 1).
     pub line: usize,
-    /// `None` for `program`, `split` and `return` lines.
+    /// `None` for `program`, `split`, `return` and `yield` lines.
     pub at: Option<InstrRef>,
     /// What should be different, and how.
     pub detail: String,
@@ -74,7 +76,7 @@ fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>
     // the title, the topology and the op lines come before the first program, and a blank line before every program
     let mut titles = vec![first_program(t, ops)];
     for p in parts {
-        titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.instrs.len() + p.returns.iter().len() + 2);
+        titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + p.returns.iter().len() + 2);
     }
     let devices = sections::heads(t, parts, &titles, &mut report);
     if !report.violations.is_empty() {
@@ -88,14 +90,7 @@ fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>
         all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
     }
     for c in &mut all {
-        c.names();
-        c.order();
-        c.marks();
-        for i in 0..c.all.len() {
-            c.op(i);
-            c.topology(i);
-        }
-        c.unread();
+        c.check(&mut Marks::of(c.part.program));
         c.splits();
         c.returned();
     }
@@ -116,6 +111,15 @@ fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>
     Ok(report)
 }
 
+/// What [`Checker::marks`] compares between all values of a program.
+struct Marks<'a> {
+    /// The digits that some type names.
+    every: Vec<&'a Digit>,
+    /// The actual size of every axis, and the first instruction that says so.
+    sizes: HashMap<&'a Name, (Size, String)>,
+}
+
+/// Checks the lines of a program, or those inside of a loop, which have a checker of their own ([`loops`]).
 /// Instructions are referred to by their position in `all`.
 struct Checker<'a> {
     part: Part<'a>,
@@ -130,13 +134,15 @@ struct Checker<'a> {
     lines: Vec<usize>,
     /// Line number of the first `split` line, or of what stands in its place.
     first: usize,
+    /// The loop that the lines are in.
+    inside: Option<loops::Inside<'a>>,
     /// Several if names repeat.
     by_id: HashMap<(&'a BinaryName, &'a InstrId), Vec<usize>>,
     /// The instructions that make a value. If there are several (F4), checking continues with the type of the first.
     makers: HashMap<&'a ValueName, Vec<usize>>,
     readers: HashMap<&'a ValueName, Vec<usize>>,
     /// The links between elements, for L10. `None` in a named program.
-    joins: Option<topology::Joins>,
+    joins: Option<Rc<topology::Joins>>,
     report: SystemReport,
 }
 
@@ -145,28 +151,56 @@ impl<'a> Checker<'a> {
     fn new(t: &Topology, parts: &[Part<'a>], k: usize, levels: &'a Levels, order: Vec<usize>, first: usize) -> Checker<'a> {
         let part = parts[k];
         let program = part.program;
-        let at = first + program.splits.len();
-        let mut all: Vec<_> = order.into_iter().enumerate().map(|(k, i)| (&program.instrs[i], at + k)).collect();
-        all.sort_by_key(|(p, _)| &p.binary);
-        let (all, lines): (Vec<_>, Vec<_>) = all.into_iter().unzip();
-        let (mut by_id, mut makers, mut readers) = (HashMap::<_, Vec<_>>::new(), HashMap::<_, Vec<_>>::new(), HashMap::<_, Vec<_>>::new());
-        for (n, p) in all.iter().enumerate() {
-            by_id.entry((&p.binary, &p.instr.id)).or_default().push(n);
-            for o in p.instr.outs() {
-                makers.entry(&o.name).or_default().push(n);
-            }
-            for v in p.instr.op.inputs() {
-                readers.entry(v).or_default().push(n);
-            }
-        }
         let others = parts.iter().flat_map(|p| &p.program.instrs);
         let sent = others.filter_map(|p| match p.instr.op.kind() {
             Kind::Move { x, from } if part.name() == Some(from) => Some(x),
             _ => None,
         });
         let added = part.head.is_some_and(|h| h.on.kind != t.device);
-        let joins = part.head.is_none().then(|| topology::Joins::of(t)).flatten();
-        Checker { part, levels, added, sent: sent.collect(), all, lines, first, by_id, makers, readers, joins, report: SystemReport::default() }
+        let joins = part.head.is_none().then(|| topology::Joins::of(t)).flatten().map(Rc::new);
+        let empty = Checker {
+            part, levels, added, sent: sent.collect(), all: vec![], lines: vec![], first, inside: None,
+            by_id: HashMap::new(), makers: HashMap::new(), readers: HashMap::new(), joins, report: SystemReport::default(),
+        };
+        empty.with(&program.instrs, order, first + program.splits.len())
+    }
+
+    /// With these instructions, written in this order from line `at`.
+    fn with(mut self, instrs: &'a [Placed], order: Vec<usize>, mut at: usize) -> Checker<'a> {
+        let place = |i: usize| {
+            let line = at;
+            at += instrs[i].instr.height();
+            (&instrs[i], line)
+        };
+        let mut all: Vec<_> = order.into_iter().map(place).collect();
+        all.sort_by_key(|(p, _)| &p.binary);
+        (self.all, self.lines) = all.into_iter().unzip();
+        for (n, p) in self.all.iter().enumerate() {
+            self.by_id.entry((&p.binary, &p.instr.id)).or_default().push(n);
+            for o in p.instr.outs() {
+                self.makers.entry(&o.name).or_default().push(n);
+            }
+            for v in p.instr.reads() {
+                self.readers.entry(v).or_default().push(n);
+            }
+        }
+        self
+    }
+
+    /// All rules but those about whole programs.
+    fn check(&mut self, marks: &mut Marks<'a>) {
+        self.names();
+        self.scopes();
+        self.order();
+        self.marks(marks);
+        for i in 0..self.all.len() {
+            self.op(i);
+            self.topology(i);
+        }
+        self.unread();
+        for i in 0..self.all.len() {
+            self.bodies(i, marks);
+        }
     }
 
     fn at(&self, i: usize) -> InstrRef {
@@ -194,7 +228,18 @@ impl<'a> Checker<'a> {
 
     /// The type of a value, as written on the line that makes it.
     fn made(&self, v: &ValueName) -> Option<&'a Type> {
-        self.all[*self.makers.get(v)?.first()?].instr.outs().find(|o| o.name == *v).map(|o| &o.ty)
+        match self.makers.get(v).and_then(|m| m.first()) {
+            Some(m) => self.all[*m].instr.outs().find(|o| o.name == *v).map(|o| &o.ty),
+            None => self.around(v).map(|g| g.ty),
+        }
+    }
+
+    /// The instruction that makes a value, here or around the loop.
+    fn maker(&self, v: &ValueName) -> Option<&'a Instr> {
+        match self.makers.get(v).and_then(|m| m.first()) {
+            Some(m) => Some(&self.all[*m].instr),
+            None => self.around(v)?.maker,
+        }
     }
 
     fn after(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
@@ -209,6 +254,8 @@ impl<'a> Checker<'a> {
             if first != i {
                 let line = self.lines[first];
                 self.bad(i, Rule::F3, format!("instruction names must be unique, but line {line} has the same one"));
+            } else if self.inside.as_ref().is_some_and(|n| n.ids.contains(&(&self.all[i].binary, &ins.id))) {
+                self.bad(i, Rule::F3, "instruction names must be unique, but an instruction outside of the loop has the same one".to_string());
             }
             for (k, o) in ins.outs().enumerate() {
                 let first = self.makers[&o.name][0];
@@ -217,15 +264,19 @@ impl<'a> Checker<'a> {
                     self.bad(i, Rule::F4, format!("value {} must be made by one instruction only, but {other} makes it too", o.name));
                 } else if ins.outs().take(k).any(|p| p.name == o.name) {
                     self.bad(i, Rule::F4, format!("the results of an instruction must have different names: {}", o.name));
+                } else if self.around(&o.name).is_some() {
+                    self.bad(i, Rule::F4, format!("value {} must be made by one instruction only, but there is one with this name outside of the loop, or carried by it", o.name));
                 }
             }
             for r in &ins.after {
-                if r.section.is_none() && !self.by_id.contains_key(&(&r.binary, &r.id)) {
+                if let Some(why) = self.crosses(r) {
+                    self.bad(i, Rule::LP6, why);
+                } else if r.section.is_none() && !self.by_id.contains_key(&(&r.binary, &r.id)) {
                     self.bad(i, Rule::F5, format!("{r}, named in after, must exist"));
                 }
             }
             for v in ins.op.inputs() {
-                if !self.makers.contains_key(v) {
+                if self.made(v).is_none() && !self.hidden(i, v) {
                     self.bad(i, Rule::F7, format!("some instruction must make {v}, which is read here"));
                 }
             }
@@ -262,7 +313,7 @@ impl<'a> Checker<'a> {
             }
         }
         for i in 0..self.all.len() {
-            for v in self.all[i].instr.op.inputs() {
+            for v in self.all[i].instr.reads() {
                 let Some(m) = self.makers.get(v).cloned() else { continue };
                 if !self.reaches(i, &m) {
                     let at = self.at(m[0]);
@@ -320,21 +371,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Marks on each value: N1 – N5.
-    fn marks(&mut self) {
-        let mut every: Vec<&Digit> = vec![];
-        for t in self.all.iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty) {
-            let marks = match &t.placement {
-                Placement::Full => &[][..],
-                Placement::Marks(m) => m,
-            };
-            let ds = t.axes.iter().flat_map(|a| &a.split).chain(marks.iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
-            for d in ds {
-                if !every.contains(&d) {
-                    every.push(d);
-                }
-            }
-        }
-        let mut sizes: HashMap<&Name, (Size, usize)> = HashMap::new();
+    fn marks(&mut self, Marks { every, sizes }: &mut Marks<'a>) {
         for (i, out) in self.all.clone().into_iter().enumerate().flat_map(|(i, p)| p.instr.outs().map(move |o| (i, o))) {
             let s = State::of(&out.ty);
             self.stored(i, &out.ty, &s);
@@ -365,10 +402,10 @@ impl<'a> Checker<'a> {
                         Size::Exact(actual)
                     }
                 };
-                let &mut (want, first) = sizes.entry(&a.name).or_insert((n, i));
-                if want != n {
-                    let (at, show) = (self.at(first), |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() });
-                    self.bad(i, Rule::N2, format!("the actual size of axis {} must be as in {at}, {}, found {}", a.name, show(want), show(n)));
+                let (want, at) = sizes.entry(&a.name).or_insert_with(|| (n, self.at(i).to_string()));
+                if *want != n {
+                    let show = |s: Size| if let Some(max) = s.bound() { format!("..{max}") } else { s.most().unwrap_or_default().to_string() };
+                    self.bad(i, Rule::N2, format!("the actual size of axis {} must be as in {at}, {}, found {}", a.name, show(*want), show(n)));
                 }
             }
             let used: Vec<_> = s.split().chain(&s.partial).collect();
@@ -512,7 +549,7 @@ impl<'a> Checker<'a> {
     /// Cutting a value that was loaded whole (SPEC 6.3).
     fn cut_loads(&mut self, i: usize) {
         for x in self.all[i].instr.op.written_axes() {
-            let Some(m) = self.makers.get(&x.value).map(|m| &self.all[m[0]].instr) else { continue };
+            let Some(m) = self.maker(&x.value) else { continue };
             if !matches!(m.op.kind(), Kind::Load { .. }) {
                 continue;
             }
@@ -570,6 +607,9 @@ impl<'a> Checker<'a> {
             if outs.clone().any(|v| self.sent.contains(v)) {
                 return Some("goes to another program, where it may be summed");
             }
+            if outs.clone().any(|v| self.yields().contains(v)) {
+                return Some("is yielded by a loop, after which it may be summed");
+            }
             for (v, &r) in outs.flat_map(|v| self.readers.get(v).into_iter().flatten().map(move |r| (v, r))) {
                 let mut next = vec![];
                 let op = &self.all[r].instr.op;
@@ -583,6 +623,7 @@ impl<'a> Checker<'a> {
                             }
                         }
                     }
+                    Kind::Loop { .. } => return Some("goes into a loop, where it may be summed"),
                     _ => next.push(axis.clone()),
                 }
                 for next in next {
@@ -642,7 +683,7 @@ impl<'a> Checker<'a> {
     fn returned(&mut self) {
         let Some(r) = self.part.returns else { return };
         if !self.makers.contains_key(r) {
-            let line = self.first + self.part.program.splits.len() + self.all.len();
+            let line = self.first + self.part.program.splits.len() + self.part.program.height();
             self.bad_line(line, Rule::RT3, format!("some instruction must make the returned value {r}"));
         }
     }
@@ -652,7 +693,7 @@ impl<'a> Checker<'a> {
         let r = self.part.returns;
         for i in 0..self.all.len() {
             for name in self.all[i].instr.outs().map(|o| &o.name) {
-                if Some(name) != r && !self.readers.contains_key(name) && !self.sent.contains(name) {
+                if Some(name) != r && !self.readers.contains_key(name) && !self.sent.contains(name) && !self.yields().contains(name) {
                     self.note(i, Rule::RT1, format!("{name} is neither read nor returned (SPEC 6.2)"));
                 }
             }
@@ -664,6 +705,25 @@ impl<'a> Checker<'a> {
         if s.split().next().is_some() || !s.partial.is_empty() || padded {
             self.note(i, Rule::RT2, format!("the returned value {} is not whole: {} (SPEC 6.2)", out.name, out.ty));
         }
+    }
+}
+
+impl<'a> Marks<'a> {
+    fn of(p: &'a crate::system::Program) -> Marks<'a> {
+        let mut every: Vec<&Digit> = vec![];
+        for t in p.every().into_iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty) {
+            let marks = match &t.placement {
+                Placement::Full => &[][..],
+                Placement::Marks(m) => m,
+            };
+            let ds = t.axes.iter().flat_map(|a| &a.split).chain(marks.iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
+            for d in ds {
+                if !every.contains(&d) {
+                    every.push(d);
+                }
+            }
+        }
+        Marks { every, sizes: HashMap::new() }
     }
 }
 

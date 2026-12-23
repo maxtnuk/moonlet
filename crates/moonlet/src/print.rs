@@ -28,10 +28,20 @@ fn split(f: &mut Formatter, digits: &[Digit]) -> Result {
     }
 }
 
-fn layer(f: &mut Formatter, l: Option<usize>) -> Result {
-    l.map_or(Ok(()), |l| write!(f, "@{l}"))
+fn layer(f: &mut Formatter, l: &Option<Layer>) -> Result {
+    l.iter().try_for_each(|l| write!(f, "@{l}"))
 }
 
+impl Display for Layer {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self {
+            Layer::Number(n) => write!(f, "{n}"),
+            Layer::Loop(l) => write!(f, "{l}"),
+        }
+    }
+}
+
+/// The first line only, if it has a [`Body`]: [`crate::Placed`] knows the binary, on which the order of the lines depends.
 impl Display for Instr {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}: {} → {}", self.id, self.op, self.out)?;
@@ -54,7 +64,7 @@ impl Display for Value {
 impl Display for InstrId {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}", self.name)?;
-        layer(f, self.layer)
+        layer(f, &self.layer)
     }
 }
 
@@ -68,7 +78,7 @@ impl Display for InstrRef {
 impl Display for ValueName {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}", self.base)?;
-        layer(f, self.layer)?;
+        layer(f, &self.layer)?;
         self.suffix.iter().try_for_each(|s| write!(f, ".{s}"))
     }
 }
@@ -170,6 +180,14 @@ impl Display for Attr {
             Attr::ReduceOp(op) => write!(f, "{op}"),
             Attr::Coords(at) => list(f, at, ","),
             Attr::Program(name) => write!(f, "{name}"),
+            Attr::Rounds(r) => r.fmt(f),
+            Attr::Carry(all) => {
+                for (i, c) in all.iter().enumerate() {
+                    f.write_str(if i > 0 { ", " } else { "" })?;
+                    write!(f, "{}={}", c.name, c.first)?;
+                }
+                Ok(())
+            }
             Attr::Hops(hops) => {
                 f.write_str(" group=")?;
                 list(f, &hops.iter().map(|h| &h.digit).collect::<Vec<_>>(), "·")?;
@@ -202,6 +220,15 @@ impl Display for Attr {
                 }
                 f.write_str("}")
             }
+        }
+    }
+}
+
+impl Display for Rounds {
+    fn fmt(&self, f: &mut Formatter) -> Result {
+        match self.first {
+            0 => write!(f, "{}:{}", self.name, self.count),
+            n => write!(f, "{}:{n}..{}", self.name, (n + self.count).saturating_sub(1)),
         }
     }
 }

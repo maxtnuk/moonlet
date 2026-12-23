@@ -3,7 +3,7 @@
 use crate::decimal::Decimal;
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DTypeError, OpError, ParseReason};
-use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Op, OpDef, Pattern, Slot, Var, REST};
+use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Kind, Op, OpDef, Pattern, Slot, Var, REST};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::system::Placed;
@@ -21,7 +21,7 @@ impl std::str::FromStr for Instr {
     type Err = ParseReason;
     /// Reads an instruction without its binary. [`Placed`] reads a whole line. Knows the default table, [`ops::known`].
     fn from_str(line: &str) -> Result<Instr, ParseReason> {
-        read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)
+        alone(read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)?)
     }
 }
 
@@ -44,6 +44,14 @@ impl std::str::FromStr for ValueName {
     type Err = ParseReason;
     fn from_str(s: &str) -> Result<ValueName, ParseReason> {
         read(s, value_name).map_err(|e| e.reason)
+    }
+}
+
+/// A line that is read without those that follow it.
+pub(crate) fn alone(i: Instr) -> Result<Instr, ParseReason> {
+    match i.op.kind() {
+        Kind::Loop { .. } => Err(ParseReason::Form("a loop consists of several lines, so it can be read only as a part of a file".to_string())),
+        _ => Ok(i),
     }
 }
 
@@ -210,8 +218,15 @@ fn reduce_op(i: &mut &str) -> Res<ReduceOp> {
     }
 }
 
-fn layer(i: &mut &str) -> Res<Option<usize>> {
-    after("@", num).parse_next(i)
+fn layer(i: &mut &str) -> Res<Option<Layer>> {
+    let one = |i: &mut &str| {
+        let word = &i[..i.find(|c| !Name::allows(c)).unwrap_or(i.len())];
+        match !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
+            true => num.map(Layer::Number).parse_next(i),
+            false => name("a number or the name of a loop").map(Layer::Loop).parse_next(i),
+        }
+    };
+    after("@", one).parse_next(i)
 }
 
 fn instr_id(i: &mut &str) -> Res<InstrId> {
@@ -326,7 +341,7 @@ fn instr<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, 
         let out = value(i)?;
         let more = (1..op.results()).map(|_| preceded(text(", "), value).parse_next(i)).collect::<Res<_>>()?;
         let after = after("  after(", terminated(list(", ", instr_ref), text(")"))).parse_next(i)?.unwrap_or_default();
-        Ok(Instr { id, op, out, more, after })
+        Ok(Instr { id, op, out, more, after, bodies: vec![] })
     }
 }
 
@@ -388,6 +403,11 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),
         AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
         AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
+        AttrKind::Rounds => rounds(i).map(Attr::Rounds),
+        AttrKind::Carry => {
+            let one = |i: &mut _| seq!(Carry { name: value_name, _: text("="), first: value_name }).parse_next(i);
+            list(", ", one).map(Attr::Carry).parse_next(i)
+        }
         AttrKind::Coords | AttrKind::Hops => unreachable!("read above"),
     }
 }
@@ -486,6 +506,20 @@ fn hops(i: &mut &str) -> Res<Vec<Hop>> {
         return not(at, Rule::F1, format!("group, from and to of send have different lengths ({}, {}, {})", digits.len(), from.len(), to.len()));
     }
     Ok(digits.into_iter().zip(from).zip(to).map(|((digit, from), to)| Hop { digit, from, to }).collect())
+}
+
+/// `l:3` or `l:16..31`.
+fn rounds(i: &mut &str) -> Res<Rounds> {
+    let (name, _) = (name("the name of a loop"), text(":")).parse_next(i)?;
+    let at = *i;
+    let n: usize = num(i)?;
+    let Some(last) = after("..", num).parse_next(i)? else { return Ok(Rounds { name, first: 0, count: n }) };
+    let count = usize::checked_sub(last, n).and_then(|d| d.checked_add(1));
+    match count {
+        Some(count) if n > 0 => Ok(Rounds { name, first: n, count }),
+        Some(count) => not(at, Rule::F1, format!("a loop that begins at 0 is written with the number of rounds: {name}:{count}")),
+        None => not(at, Rule::F1, format!("the last number of a loop must not be below the first: {n}..{last}")),
+    }
 }
 
 fn renaming(i: &mut &str) -> Res<Attr> {

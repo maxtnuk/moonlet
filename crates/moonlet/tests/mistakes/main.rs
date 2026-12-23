@@ -7,6 +7,7 @@
 //! | `grammar`, `marks`, `operands`, `compute`, `padding`, `communication`, `stages` | can be seen in the program section alone |
 //! | `topology` | needs the topology too |
 //! | `programs` | is between the programs of one file |
+//! | `loops` | is inside of a loop, or between it and what is around it |
 //! | `values` | only computed values show it |
 //! | `undecided` | not decided whether it is a mistake |
 //!
@@ -16,6 +17,7 @@ mod communication;
 mod compute;
 mod coverage;
 mod grammar;
+mod loops;
 mod marks;
 mod operands;
 mod padding;

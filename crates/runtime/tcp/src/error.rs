@@ -24,7 +24,7 @@ pub enum TcpError {
     Unexpected { device: usize, what: &'static str },
     /// The devices are at different instructions.
     #[error("device {device} sent its message for {theirs} while this device is at {here}: the devices do not communicate in the same order")]
-    Order { device: usize, theirs: String, here: InstrRef },
+    Order { device: usize, theirs: String, here: Box<InstrRef> },
     #[error("device {device} sent {found} bytes instead of {expected}")]
     Length { device: usize, found: usize, expected: usize },
     #[error("there is no connection to device {device}")]
