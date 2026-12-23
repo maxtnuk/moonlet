@@ -15,6 +15,8 @@ use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+mod messages;
+
 /// What is known of a tensor of one rank.
 #[derive(Debug, Clone)]
 enum State {
@@ -184,7 +186,7 @@ impl<'a> Run<'a> {
     /// Computes the results of which nothing is known for sure, and says which cells are others than in the system. Whether all are equal.
     fn compute(&mut self) -> bool {
         // an input that is missing can be a number in the text of the program
-        let given = self.ranks.iter().all(|r| self.program.loads.keys().all(|n| r.given.contains_key(n)));
+        let given = self.ranks.iter().enumerate().all(|(k, r)| self.program.names_of(k).all(|n| r.given.contains_key(n)));
         if self.read_numbers || !given || self.found.iter().any(|f| f.sure) {
             return false;
         }
@@ -261,7 +263,13 @@ impl<'a> Run<'a> {
         }
         // a name that the system does not have is said at the end, with all others
         let (mut pieces, mut sure) = (vec![], p.loads.contains_key(name));
-        for (id, ty) in p.loads.get(name).into_iter().flatten() {
+        let mut loads = p.loaded(name, r);
+        if loads.is_empty() && sure {
+            // it is the same value there, but the system does not say what this rank does with it
+            self.say(false, r, "", format!("the run reads {name}, which only other devices load in the system"));
+            loads = p.loads[name].iter().collect();
+        }
+        for (id, ty) in loads {
             let mut piece = p.piece(*id, ty, r)?;
             let order = match order(ty, &piece.shape(), Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() }) {
                 Ok(order) => order,
@@ -359,9 +367,7 @@ impl<'a> Run<'a> {
     fn begin(&mut self, r: usize, work: usize, call: Call, group: Group, reduce: Option<String>) {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
-        // these are between two ranks, and the others of the group do not count them
-        let two = |s: &Call| matches!(s.op.as_str(), "c10d::send" | "c10d::recv_" | "c10d::recv_any_source_");
-        let number = rank.started.iter().filter(|s| s.group == group && !two(&s.call)).count();
+        let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
         let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = understood(&s.call) {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
@@ -371,12 +377,25 @@ impl<'a> Run<'a> {
             // it could write to any of them
             s.targets = s.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|(t, _)| t.clone()).collect();
         }
+        let message = s.message();
+        if let (Some((sends, ..)), [t]) = (message, &tensors(&s.call, "tensors")[..]) {
+            (s.moves, s.sent) = (Some(Moves::Send), Some(t.clone()));
+            if sends {
+                s.given = rank.read(t, &s.call.place, self.program, Reader::Other);
+                s.node = rank.nodes.get(&t.id).copied().filter(|_| !rank.shared.contains_key(&t.memory));
+                // whether it has to wait for the other one depends on the library
+                s.made = Some(vec![]);
+            }
+        }
         for t in &s.targets {
             rank.write(t, State::Waiting(k), &s.call.place);
         }
-        let (alone, place) = (two(&s.call), s.call.place.clone());
-        let text = format!("{} is not understood here", s.name());
+        let (alone, place) = (s.is_message(), s.call.place.clone());
+        let (known, text) = (s.moves.is_some(), format!("{} is not understood here", s.name()));
         rank.started.push(s);
+        if alone && known {
+            return self.message(r, k);
+        }
         if alone {
             self.say(false, r, &place, text);
             return self.finish(&[(r, k)], |place, _| Err(Lost { told: true, ..lost(false, "a message", place) }));
@@ -424,7 +443,7 @@ impl<'a> Run<'a> {
         let given: Vec<Vec<Piece>> = calls.iter().map(|c| of(c).given.clone().expect("no error")).collect();
         let result = match moves {
             Moves::Reduce => self.reduce(first.reduce.as_deref(), &given),
-            Moves::Gather => Ok(given[0].iter().filter(|p| given.iter().all(|g| like(g, p, false).is_some())).cloned().collect()),
+            Moves::Gather | Moves::Send => Ok(given[0].iter().filter(|p| given.iter().all(|g| like(g, p, false).is_some())).cloned().collect()),
         };
         let result = result.and_then(|all: Vec<Piece>| if all.is_empty() { Err(None) } else { Ok(all) });
         let all = match result {
@@ -448,7 +467,7 @@ impl<'a> Run<'a> {
         self.compare(calls, &places, moves, &all, &given);
         match moves {
             Moves::Reduce => self.finish(calls, |_, _| Ok(all.clone())),
-            Moves::Gather => {
+            Moves::Gather | Moves::Send => {
                 let program = self.program;
                 self.finish(calls, |place, (k, t, n)| {
                     // one tensor for each rank, or one for all
@@ -498,7 +517,7 @@ impl<'a> Run<'a> {
     fn compare(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, all: &[Piece], given: &[Vec<Piece>]) {
         let sorted = |v: &[usize]| v.iter().copied().collect::<BTreeSet<_>>();
         let (p, ranks) = (self.program, calls.iter().map(|c| c.0).collect::<Vec<_>>());
-        let lines = || p.exchanges.iter().enumerate().filter(|(_, x)| x.moves == moves && all.iter().any(|a| a.of == x.of));
+        let lines = || p.exchanges.iter().enumerate().filter(|(_, x)| x.moves == moves && !x.groups[ranks[0]].is_empty() && all.iter().any(|a| a.of == x.of));
         let open: Vec<(usize, &Exchange)> = lines().filter(|(k, _)| !self.ranks[ranks[0]].done.contains(k)).collect();
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
@@ -572,7 +591,7 @@ impl<'a> Run<'a> {
     }
 
     fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
-        let (all, k) = (&self.program.returns, self.ranks[r].results);
+        let (all, k) = (self.program.returned(r), self.ranks[r].results);
         self.ranks[r].results += 1;
         // a program can say its only result several times
         let Some((id, name, ty)) = all.get(if all.len() == 1 { 0 } else { k }) else {
@@ -654,9 +673,10 @@ impl<'a> Run<'a> {
             let wrong = rank.went_wrong();
             let missing: Vec<(bool, String)> = (0..self.program.exchanges.len()).filter(|k| !rank.done.contains(k) && self.program.exchanges[*k].groups[r].len() > 1).map(|k| {
                 let x = &self.program.exchanges[k];
-                (!wrong, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
+                // a program can do the same with messages that the system does not have
+                (!wrong && !rank.has_other_messages(), format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
             }).collect();
-            let (results, unpaired) = (rank.results, unpaired(self.program.loads.keys(), rank.given.keys()));
+            let (results, unpaired) = (rank.results, unpaired(self.program.names_of(r), rank.given.keys().filter(|n| !self.program.loads.contains_key(*n) || !self.program.loaded(n, r).is_empty())));
             // it says why the rest is not understood
             if let Some(text) = unpaired {
                 self.say(false, r, "", text);
@@ -666,7 +686,7 @@ impl<'a> Run<'a> {
                     self.say(sure, r, "", text);
                 }
             }
-            match &self.program.returns[..] {
+            match &self.program.returned(r)[..] {
                 [_] if results > 0 => {}
                 [_] => self.say(false, r, "", "the log does not say which tensor is the result"),
                 all => {
@@ -697,7 +717,8 @@ impl<'a> Run<'a> {
             let mut run = vec![];
             for s in &rank.started {
                 if let (Some(moves), Some(sent)) = (s.moves, &s.sent) {
-                    run.push((Sent { moves, ranks: s.group.ranks.iter().copied().collect(), cells: sent.shape.iter().product() }, &**sent));
+                    let ranks = s.message().map_or_else(|| s.group.ranks.iter().copied().collect(), |(_, other, _)| [r, other].into());
+                    run.push((Sent { moves, ranks, cells: sent.shape.iter().product() }, &**sent));
                 }
             }
             let complete = rank.shared.is_empty() && all_is_shown(&rank.log);
@@ -714,6 +735,10 @@ impl<'a> Run<'a> {
     fn alone(&mut self, r: usize) {
         for k in 0..self.ranks[r].started.len() {
             let s = &self.ranks[r].started[k];
+            if s.message().is_some() && s.moves.is_some() {
+                self.unmet(r, k);
+                continue;
+            }
             if s.made.is_some() {
                 continue;
             }
@@ -754,7 +779,7 @@ impl<'a> Run<'a> {
                 let (first, second): (Vec<_>, Vec<_>) = both.partition(|(_, first)| *first);
                 let ranks = |v: &[(usize, bool)]| v.iter().map(|x| x.0.to_string()).collect::<Vec<_>>().join(" ");
                 let meet = second.iter().any(|(r, _)| first.iter().any(|(o, _)| x.groups[*r].contains(o) && y.groups[*r].contains(o)));
-                if meet {
+                if meet && (x.moves != Moves::Send && y.moves != Moves::Send || self.waits_for_ever([a, b], &at)) {
                     let text = format!("begins {} before {}, and rank {} begins them in the other order. Libraries such as NCCL can wait for ever then", y.line, x.line, ranks(&first));
                     second.iter().for_each(|(r, _)| self.say(true, *r, "", text.clone()));
                 } else if first.is_empty() && !second.is_empty() && p.is_before(&x.line, &y.line) {
@@ -780,6 +805,9 @@ fn like<'p>(all: &'p [Piece], p: &Piece, cells: bool) -> Option<&'p Piece> {
 
 impl Started {
     fn name(&self) -> &str {
+        if self.message().is_some_and(|m| !m.0) {
+            return "recv";
+        }
         self.moves.map_or(self.call.op.split_once("::").map_or(&self.call.op, |x| x.1), |m| m.name())
     }
 }

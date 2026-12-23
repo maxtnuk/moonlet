@@ -425,3 +425,21 @@ program
   nvswitch:ag2: all_gather v.s group=chip axis=tok order=[0 1] → v : {tok:6, best:2} f32 ^  after(chip:e1)
   nvswitch:ag3: all_gather i.s group=chip axis=tok order=[0 1] → i : {tok:6, best:2} i32 ^  after(chip:e1)
   return y, v, i
+=== stages
+topology
+  level core device
+  level board = core × 2  bus bw=100
+  level rack = board × 2  cable bw=10
+
+program
+  core:ld1: load x ← ext → x : {tok:8, hidden:8} f32 ^core @board:0
+  core:ld2: load up ← ext → up : {hidden:8, ffn:16/core} f32 @board:0
+  core:ld3: load down ← ext → down : {ffn:16/core, hidden:8} f32 @board:1
+  core:m1: matmul x[tok, hidden], up[hidden, ffn/core] contract=hidden → wide_dot : {tok:8, ffn:16/core} f32 @board:0  after(core:ld1, core:ld2)
+  core:e1: silu wide_dot[tok, ffn/core] → wide : {tok:8, ffn:16/core} f32 @board:0  after(core:m1)
+  cable:sd1: send wide group=board from=0 to=1 → wide.1 : {tok:8, ffn:16/core} f32 @board:1  after(core:e1)
+  cable:sd2: send x group=board from=0 to=1 → x.1 : {tok:8, hidden:8} f32 ^core @board:1  after(core:ld1)
+  core:m2: matmul wide.1[tok, ffn/core], down[ffn/core, hidden] contract=ffn → mlp.p : {tok:8, hidden:8} f32 +core @board:1  after(cable:sd1, core:ld3)
+  bus:ar1: all_reduce mlp.p group=core op=sum order=[0 1] → mlp : {tok:8, hidden:8} f32 ^core @board:1  after(core:m2)
+  core:e2: add mlp[tok, hidden], x.1[tok, hidden] → y : {tok:8, hidden:8} f32 ^core @board:1  after(bus:ar1, cable:sd2)
+  return y

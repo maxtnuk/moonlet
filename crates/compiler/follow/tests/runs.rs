@@ -67,12 +67,15 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (278, 99));
+    assert_eq!((RUNS.len(), matching(true).count()), (294, 104));
 }
 
 /// The system is the one of the run, or the one given.
 #[test_case("product/right", None => "matches"; "a product")]
 #[test_case("product/async and wait", None => "matches"; "waited for")]
+#[test_case("stages/right", None => "matches"; "two stages")]
+#[test_case("stages/batch", None => "matches"; "two stages, messages in one batch")]
+#[test_case("stages/x later", None => "matches"; "two stages, messages in another order on both sides")]
 #[test_case("product/no start", None => "matches"; "the piece of the system")]
 #[test_case("product/same piece", None => "different: rank 1: its piece of w begins at [0, 0], and at [2, 0] in the system"; "the wrong piece")]
 #[test_case("softmax/right", None => "matches"; "softmax")]
@@ -94,7 +97,17 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("product/async, asked in a loop", ": the result is not y"; "waited in another way")]
 #[test_case("product/written by NumPy", "unclear: rank 0 1, torch_runs.py:"; "cells that others can change")]
 #[test_case("product/other cells", "a tensor f32[2, 8] that the log does not explain"; "a tensor with other cells")]
-#[test_case("product/send and receive", ": recv_ is not understood here"; "messages")]
+#[test_case("product/send and receive", "looks equal: rank 0, torch_runs.py:120: send of y.p to rank 1, which the system does not do, or not so often"; "messages in the place of a reduction")]
+#[test_case("stages/received in the other order", "different: rank 2 3, torch_runs.py:"; "messages in another order")]
+#[test_case("stages/received in the other order", "matmul of x and down, which the system does not compute"; "which value came instead")]
+#[test_case("stages/to the other one", "different: "; "messages to another rank")]
+#[test_case("stages/sent too early", "matmul of wide_dot and down, which the system does not compute"; "a value from before a step")]
+#[test_case("stages/nothing sent", "different: rank 0 1: never does cable:sd1: send of wide"; "no messages")]
+#[test_case("stages/only one received", ", which does not receive it"; "a message that nobody receives")]
+#[test_case("stages/one more", "unclear: rank 0, torch_runs.py:"; "a message too many")]
+#[test_case("stages/in two parts", "unclear: rank 0, torch_runs.py:"; "a value in two messages")]
+#[test_case("stages/in one message", "looks equal: "; "two values in one message")]
+#[test_case("stages/by a factor", "looks equal: "; "a factor that is taken off by the receiver")]
 #[test_case("product/one rank skips", "waits in all_reduce of y.p f32[6, 8], and rank 1 finished without it"; "a rank that does not come")]
 #[test_case("product/no reduce", ": the result is y.p, before the ranks added up their parts"; "no sum")]
 #[test_case("product/max", ": all_reduce computes max, and y is a sum"; "another reduction")]
@@ -206,7 +219,7 @@ fn numbers_without_an_input() {
 /// A run that has the right numbers in another way is never called wrong.
 #[test]
 fn numbers_in_another_way() {
-    let ours = |n: &str| ["chains/", "products/", "angles/"].iter().any(|p| n.starts_with(p));
+    let ours = |n: &str| ["chains/", "products/", "angles/", "stages/"].iter().any(|p| n.starts_with(p));
     for (name, _) in RUNS.iter().filter(|(n, r)| ours(n) && r.right) {
         assert!(!said(name, None).starts_with("different"), "{name}");
     }
