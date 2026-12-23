@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use crate::cells::number::elem;
-use crate::compute::{Known, Lost};
+use crate::compute::{Known, Lost, Step};
 use crate::log::{Arg, Call, Group, Tensor};
 use crate::piece::{Piece, Unreduced};
 use crate::replay::Node;
@@ -41,9 +41,10 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let k = rank.started.len();
         let number = rank.started.iter().filter(|s| s.group == group && !s.is_message()).count();
-        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
+        let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(Lost::new(false, "", &call.place)), step: None, node: None, targets: vec![], made: None, nodes: vec![], waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = s.call.collective() {
             s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
+            s.step = rank.step(&sent);
             s.node = self.node_of(r, &sent);
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
         } else if s.call.op != "c10d::send" {
@@ -110,6 +111,11 @@ impl<'a> Run<'a> {
             }
             return self.finish(calls, |place, _| Err(Lost { sure: false, ..told(place) }));
         };
+        if moves == Moves::Gather && calls.iter().any(|c| matches!(of(c).step, Some(Step::Uneven(_)))) && self.gather_rows(calls, &places) {
+            return;
+        }
+        let of = |(r, k): &(usize, usize)| &self.ranks[*r].started[*k];
+        let first = of(&calls[0]);
         if calls.iter().any(|c| of(c).given.is_err()) {
             let all: Vec<_> = calls.iter().filter_map(|c| Some((c.0, of(c).call.place.clone(), of(c).given.clone().err()?))).collect();
             let sure = all.iter().all(|x| x.2.sure);
@@ -138,7 +144,9 @@ impl<'a> Run<'a> {
                     let each: Vec<String> = calls.iter().zip(&names).map(|(c, n)| format!("rank {} gives {n} at {}", c.0, of(c).call.place)).collect();
                     format!("number {} of group {} puts different values together: {}. The shapes are equal, so nothing fails", first.number, first.group.name, each.join(", "))
                 });
-                let sure = one || !given.iter().flatten().any(|g| self.program.parted[g.of]);
+                // ranks with nothing but padding can give any of the last parts
+                let padded = given.iter().flatten().flat_map(|p| p.sums.iter().flat_map(|s| s.keys())).any(|d| self.program.uneven.iter().any(|(u, _)| u.axis == d.axis));
+                let sure = !padded && (one || !given.iter().flatten().any(|g| self.program.parted[g.of]));
                 ranks.iter().zip(&places).for_each(|(r, place)| self.say_of_value(sure, *r, if one { place } else { "" }, text.clone()));
                 return self.finish(calls, |place, _| Err(Lost { sure, ..told(place) }));
             }
@@ -193,7 +201,7 @@ impl<'a> Run<'a> {
     }
 
     /// Whether the system has this exchange.
-    fn compare(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, all: &[Piece], given: &[Vec<Piece>]) {
+    pub(super) fn compare(&mut self, calls: &[(usize, usize)], places: &[String], moves: Moves, all: &[Piece], given: &[Vec<Piece>]) {
         let sorted = |v: &[usize]| v.iter().copied().collect::<BTreeSet<_>>();
         let (p, ranks) = (self.program, calls.iter().map(|c| c.0).collect::<Vec<_>>());
         let lines = || p.exchanges.iter().enumerate().filter(|(_, x)| x.moves == moves && !x.groups[ranks[0]].is_empty() && all.iter().any(|a| a.of == x.of));
@@ -240,6 +248,10 @@ impl<'a> Run<'a> {
 
     /// `made` gets the place of the call, and the number of the target, the target and how many there are.
     fn finish(&mut self, calls: &[(usize, usize)], made: impl Fn(&str, (usize, &Tensor, usize)) -> Known) {
+        self.finish_as(calls, |place, target| made(place, target).into());
+    }
+
+    pub(super) fn finish_as(&mut self, calls: &[(usize, usize)], made: impl Fn(&str, (usize, &Tensor, usize)) -> State) {
         let sent: Vec<&Started> = calls.iter().map(|(r, k)| &self.ranks[*r].started[*k]).collect();
         let kind = |s: &Started| (s.moves, s.reduce.clone(), s.sent.as_ref().map(|t| (t.shape.clone(), t.dtype.clone())));
         let one = calls.len() == sent[0].group.ranks.len() && sent.iter().all(|s| kind(s) == kind(sent[0]));
@@ -249,7 +261,7 @@ impl<'a> Run<'a> {
             let n = s.targets.len();
             s.made = Some(if n == 0 {
                 // it is only known later which tensor this makes, and then there is one
-                vec![s.sent.as_ref().map_or_else(|| Err(Lost::new(false, "a collective", &s.call.place)), |t| {
+                vec![s.sent.as_ref().map_or_else(|| State::Lost(Lost::new(false, "a collective", &s.call.place)), |t| {
                     let ranks = if s.moves == Some(Moves::Gather) { s.group.ranks.len() } else { 1 };
                     let mut shape = if t.shape.is_empty() { vec![1] } else { t.shape.clone() };
                     shape[0] *= ranks;
@@ -286,8 +298,11 @@ impl<'a> Run<'a> {
 
 impl Piece {
     /// The piece of the same expression in the same form; for a sum, also the same cells.
-    fn like<'p>(&self, all: &'p [Piece], cells: bool) -> Option<&'p Piece> {
-        all.iter().find(|q| q.of == self.of && q.dims == self.dims && q.sums.is_empty() == self.sums.is_empty() && (!cells || q.fixed == self.fixed))
+    pub(super) fn like<'p>(&self, all: &'p [Piece], cells: bool) -> Option<&'p Piece> {
+        let like = |q: &&Piece| q.of == self.of && q.dims == self.dims && q.sums.is_empty() == self.sums.is_empty() && (!cells || q.fixed == self.fixed);
+        // a part of a sum can be counted in several ways
+        let same = |q: &&Piece| like(q) && q.sums.len() == self.sums.len() && q.sums.iter().zip(&self.sums).all(|(a, b)| a.keys().eq(b.keys()));
+        all.iter().find(same).or_else(|| all.iter().find(like))
     }
 }
 

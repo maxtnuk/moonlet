@@ -1,0 +1,708 @@
+//! Pieces that are no equal part of an axis: 5 tokens on two ranks are 3 and 2, or 3 and 3 with a row of zeros.
+//!
+//! Such a tensor is written down as some rows of another one, which has the whole axis:
+//!
+//! ```text
+//! a = x[3:5]                rows 3 .. 5 of x
+//! b = F.pad(a, (0,0,0,1))   rows 3 .. 6 of x, where row 5 is 0
+//! c = F.silu(b)             rows 3 .. 6 of silu(x), where row 5 is 0
+//! c.sum(0)                  the second part of the sum of silu(x) over its rows
+//! ```
+//!
+//! An operation that does the same to every row can come before the cut or after it. So what it makes is asked for the whole tensor, as for any
+//! other, and the rows stay. An operation that is not known to be of this kind makes nothing known.
+//!
+//! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later.
+
+use crate::cells::indices;
+use crate::compute::{Computer, Known, Lost, Made, Step};
+use crate::log::{Arg, Call, Tensor};
+use crate::piece::Piece;
+use crate::piece::digit::{Digit, Fixed};
+use crate::system::Program;
+use crate::system::chains::Reader;
+use std::rc::Rc;
+
+/// The rows `start .. start + len` of an axis with `size` cells. Those after its end are padding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Span {
+    /// `size`, if there is nothing but padding.
+    pub(crate) start: usize,
+    pub(crate) len: usize,
+    pub(crate) size: usize,
+    /// Whether all cells of the padding are 0. True without padding.
+    pub(crate) zero: bool,
+}
+
+impl Span {
+    pub(crate) fn new(start: usize, len: usize, size: usize, zero: bool) -> Span {
+        let start = if len == 0 { size } else { start.min(size) };
+        Span { start, len, size, zero: zero || start + len <= size }
+    }
+
+    /// The end of the rows that are no padding.
+    pub(crate) fn end(&self) -> usize {
+        (self.start + self.len).min(self.size)
+    }
+
+    fn is_padded(&self) -> bool {
+        self.start + self.len > self.size
+    }
+
+    /// Both, if the other one goes on where this one ends.
+    fn and(&self, next: &Span) -> Option<Span> {
+        let fits = self.size == next.size && next.start == self.end();
+        match (self.len, next.len) {
+            (_, 0) => Some(*self),
+            (0, _) => Some(*next),
+            _ => fits.then(|| Span::new(self.start, self.len + next.len, self.size, self.zero && next.zero)),
+        }
+    }
+}
+
+/// Some rows of a tensor. `dim` is the dimension of the rows.
+#[derive(Debug, Clone)]
+pub(crate) struct Uneven {
+    /// The tensor with all rows and no padding.
+    pub(crate) whole: Result<Vec<Piece>, Box<Step>>,
+    pub(crate) dim: usize,
+    pub(crate) span: Span,
+    /// What is said if something reads it that makes nothing known.
+    pub(crate) why: Lost,
+}
+
+impl Uneven {
+    /// An even piece as rows of the whole axis.
+    pub(crate) fn of(p: &Piece, dim: usize, axis: &str, size: usize, why: &Lost) -> Option<Uneven> {
+        if size < 2 || p.dims.iter().enumerate().any(|(k, d)| k != dim && d.iter().any(|d| d.axis == axis)) {
+            return None;
+        }
+        let mut whole = p.clone();
+        whole.fixed.retain(|d, _| d.axis != axis);
+        whole.dims[dim] = Digit::all(axis, size);
+        let own: Vec<(&Digit, &usize)> = p.fixed.iter().filter(|(d, _)| d.axis == axis).collect();
+        let (start, len) = match own[..] {
+            [] if p.dims[dim] == whole.dims[dim] => (0, size),
+            [(d, k)] if d.inner * d.count == size && p.dims[dim] == Digit::all(axis, d.inner) => (k * d.inner, d.inner),
+            _ => return None,
+        };
+        Some(Uneven { whole: Ok(vec![whole]), dim, span: Span::new(start, len, size, true), why: why.clone() })
+    }
+
+    /// The same, or the value that it is if it has all rows, or an equal part of them.
+    pub(crate) fn plain(self) -> Made {
+        let Span { start, len, size, .. } = self.span;
+        if (start, len) == (0, size) {
+            return self.whole.map_or_else(|s| Made::Step(*s), |all| Made::Value(Ok(all)));
+        }
+        if let Ok(all) = &self.whole {
+            let even: Vec<Piece> = all.iter().filter_map(|p| p.taken(self.dim, start, len, true)).collect();
+            if !even.is_empty() {
+                return Made::Value(Ok(even));
+            }
+        }
+        Made::Step(Step::Uneven(Box::new(self)))
+    }
+
+    /// The axis of the rows, as each piece calls it.
+    pub(crate) fn axis<'p>(&self, p: &'p Piece) -> Option<&'p str> {
+        match &p.dims[self.dim][..] {
+            [d] if d.inner == 1 && d.count == self.span.size && !d.is_copy() => Some(&d.axis),
+            _ => None,
+        }
+    }
+
+    /// One after the other along the dimension of the rows.
+    pub(crate) fn joined(parts: Vec<Uneven>) -> Option<Uneven> {
+        let mut parts = parts.into_iter();
+        let mut all = parts.next()?;
+        for p in parts {
+            let (Ok(own), Ok(next)) = (&mut all.whole, &p.whole) else { return None };
+            own.retain(|a| next.contains(a));
+            if own.is_empty() || all.dim != p.dim {
+                return None;
+            }
+            all.span = all.span.and(&p.span)?;
+        }
+        Some(all)
+    }
+
+    /// With this number of rows after it, of zeros or of something else.
+    fn padded(mut self, n: usize, zeros: bool) -> Option<Uneven> {
+        let Span { start, len, size, zero } = self.span;
+        (n == 0 || self.span.end() == size).then(|| {
+            self.span = Span::new(start, len + n, size, zero && zeros);
+            self
+        })
+    }
+
+    /// The rows `from .. from + n` of these.
+    fn part(mut self, from: usize, n: usize) -> Uneven {
+        let Span { start, size, zero, .. } = self.span;
+        self.span = Span::new(start + from, n, size, zero);
+        self
+    }
+}
+
+impl Program {
+    /// Which piece of the axis these rows are, for each way in which the system divides it. Ranks that have only padding can be any of the last
+    /// ones, and then it is the one that the system gives this rank.
+    pub(crate) fn numbers(&self, axis: &str, span: &Span, rank: usize) -> Vec<(Digit, usize)> {
+        self.uneven.iter().filter(|(d, size)| d.axis == axis && *size == span.size).flat_map(|(d, size)| {
+            let all: Vec<usize> = (0..d.count).filter(|k| ((k * d.inner).min(*size), ((k + 1) * d.inner).min(*size)) == (span.start, span.end())).collect();
+            let own = self.own[rank].get(d).copied().filter(|k| all.contains(k));
+            own.map_or(all, |k| vec![k]).into_iter().map(|k| (d.clone(), k))
+        }).collect()
+    }
+
+    /// The same part of a sum over an axis, as the system counts the parts. Of 7 rows, the last one is also the last of three pieces of 3.
+    pub(crate) fn counted_with_padding(&self, p: &Piece, rank: usize) -> Vec<Piece> {
+        let digits = p.sums.iter().flatten().filter(|(d, _)| self.uneven.iter().any(|(u, size)| u.axis == d.axis && *size == d.inner * d.count));
+        digits.flat_map(|(d, k)| self.numbers(&d.axis, &Span::new(k * d.inner, d.inner, d.inner * d.count, true), rank).into_iter().map(move |n| (d, n))).map(|(d, n)| {
+            let sums = p.sums.iter().map(|s| s.iter().map(|(x, k)| if x == d { n.clone() } else { (x.clone(), *k) }).collect::<Fixed>());
+            Piece { sums: sums.collect(), ..p.clone() }
+        }).collect()
+    }
+}
+
+/// Operations that do the same to each cell, or to two cells in the same place.
+const CELLWISE: [&str; 29] = [
+    "silu", "relu", "exp", "log", "cos", "sin", "sqrt", "abs", "neg", "square", "pow", "rsqrt", "reciprocal", "mul", "div", "add", "sub", "rsub", "maximum", "minimum", "clamp", "clamp_min", "clamp_max",
+    "_to_copy", "clone", "contiguous", "detach", "alias", "lift_fresh",
+];
+
+impl Computer<'_> {
+    fn uneven_of(&self, t: &Tensor) -> Option<Uneven> {
+        if let Some(Step::Uneven(u)) = (self.step)(t) { Some(*u) } else { None }
+    }
+
+    /// What a tensor is, if that is known.
+    fn same(&self, t: &Tensor) -> Option<Made> {
+        (self.step)(t).map(Made::Step).or_else(|| Some(Made::Value(Ok(self.known(t).ok()?))))
+    }
+
+    fn dimension(&self, name: &str, n: usize) -> Option<usize> {
+        self.call.arg(name).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize)
+    }
+
+    /// What an operation makes that reads uneven pieces, or makes them. `None` if nothing is known of it.
+    pub(super) fn uneven(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
+        let op = self.op().strip_suffix('_').unwrap_or(self.op());
+        match op {
+            "slice" | "narrow" | "split" | "split_with_sizes" => self.rows_taken(outs).or_else(|| self.each_row(op, outs)),
+            "cat" => self.rows_joined(outs[0]).or_else(|| self.each_row(op, outs)),
+            "constant_pad_nd" => self.rows_padded(outs[0]),
+            "masked_fill" => self.rows_hidden(outs[0]),
+            "sum" => self.rows_added(outs).or_else(|| self.each_row(op, outs)),
+            _ => self.each_row(op, outs),
+        }
+    }
+
+    /// `x[3:5]`, of all rows or of some.
+    fn rows_taken(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
+        let x = self.call.arg("self").tensor()?;
+        let ranges = self.ranges(self.op(), outs).ok()?;
+        let made = outs.iter().zip(&ranges.each).map(|(o, (from, n))| {
+            let u = match self.uneven_of(x) {
+                Some(u) if u.dim == ranges.dim => u.part(*from, *n),
+                Some(_) => return None,
+                None => {
+                    let size = x.shape[ranges.dim];
+                    let whole = match (self.step)(x) {
+                        Some(step) => Err(Box::new(step)),
+                        None => {
+                            let mut all = self.known(x).ok()?;
+                            all.retain(|p| self.axis(p, ranges.dim as i64).is_some());
+                            (!all.is_empty()).then_some(Ok(all))?
+                        }
+                    };
+                    let name = whole.as_ref().map_or_else(|s| s.lost(self.program, Reader::Other, &self.call.place).why, |all: &Vec<Piece>| self.program.name(&all[0]));
+                    let why = self.lost(false, format!("cells {from} to {} of {name}, which are no equal part of an axis", from + n));
+                    Uneven { whole, dim: ranges.dim, span: Span::new(*from, *n, size, true), why }
+                }
+            };
+            (o.dtype == x.dtype).then(|| u.plain())
+        });
+        made.collect()
+    }
+
+    /// A tensor as rows of an axis. An even piece does not say of itself how many rows there are after it.
+    fn as_rows(&self, t: &Tensor, dim: usize, like: Option<(&str, usize)>) -> Option<Uneven> {
+        if let Some(u) = self.uneven_of(t) {
+            return (u.dim == dim).then_some(u);
+        }
+        let all = self.known(t).ok()?;
+        let why = self.lost(false, format!("some cells of {}", self.program.name(&all[0])));
+        let each = all.iter().filter_map(|p| {
+            let (axis, size) = like.or_else(|| {
+                // a single row does not say of which axis it is
+                let one = || p.fixed.keys().filter(|d| d.inner == 1 && self.program.uneven.iter().any(|(u, size)| (&u.axis, *size) == (&d.axis, d.count))).collect::<Vec<_>>();
+                let axis = match (&p.dims[dim][..], &one()[..]) {
+                    ([d, ..], _) => &d.axis,
+                    ([], [d]) => &d.axis,
+                    _ => return None,
+                };
+                self.program.axes(p.of).into_iter().find(|a| a.0 == axis)
+            })?;
+            Uneven::of(p, dim, axis, size, &why)
+        });
+        each.reduce(|mut a, b| {
+            if let (true, Ok(all), Ok(more)) = (a.span == b.span, &mut a.whole, b.whole) {
+                all.extend(more);
+            }
+            a
+        })
+    }
+
+    /// `F.pad` at the end of one dimension.
+    fn rows_padded(&self, out: &Tensor) -> Option<Vec<Made>> {
+        let (x, Arg::List(pads)) = (self.call.arg("self").tensor()?, self.call.arg("pad")) else { return None };
+        let pads: Vec<usize> = pads.iter().map(|n| usize::try_from(n.whole()?).ok()).collect::<Option<_>>()?;
+        // before and after, the last dimension first
+        let more: Vec<usize> = (0..pads.len()).filter(|k| pads[*k] > 0).collect();
+        if x.dtype != out.dtype {
+            return None;
+        }
+        match more[..] {
+            [] => self.same(x).map(|m| vec![m]),
+            [k] if k % 2 == 1 => Some(vec![self.as_rows(x, x.shape.len().checked_sub(k / 2 + 1)?, None)?.padded(pads[k], self.number("value") == Some(0.0))?.plain()]),
+            _ => None,
+        }
+    }
+
+    /// Rows one after the other, and rows of zeros after the last one.
+    fn rows_joined(&self, out: &Tensor) -> Option<Vec<Made>> {
+        let Arg::List(all) = self.call.arg("tensors") else { return None };
+        let all: Vec<&Rc<Tensor>> = all.iter().map(|a| a.tensor()).collect::<Option<_>>()?;
+        let dim = self.dimension("dim", out.shape.len())?;
+        if all.iter().any(|t| t.dtype != out.dtype || t.shape.len() != out.shape.len()) {
+            return None;
+        }
+        let first = all.iter().find_map(|t| self.uneven_of(t).filter(|u| u.dim == dim));
+        let like = first.as_ref().and_then(|u| Some((u.axis(u.whole.as_ref().ok()?.first()?)?, u.span.size)));
+        let zeros = |t: &Tensor| match (self.step)(t) {
+            Some(Step::Constant(n)) => n == 0.0,
+            Some(Step::Made(c)) => c.cells.iter().all(|c| *c == (0.0, 0.0)),
+            _ => false,
+        };
+        let last = all.iter().rposition(|t| !zeros(t))?;
+        let after = all[last + 1..].iter().map(|t| t.shape[dim]).sum();
+        let rows = all[..=last].iter().map(|t| self.as_rows(t, dim, like)).collect::<Option<Vec<_>>>()?;
+        Some(vec![Uneven::joined(rows)?.padded(after, true)?.plain()])
+    }
+
+    /// `masked_fill` with 0 of all cells of the padding, and of no other.
+    fn rows_hidden(&self, out: &Tensor) -> Option<Vec<Made>> {
+        let x = self.call.arg("self").tensor()?;
+        let mask = self.cells(self.call.arg("mask").tensor()?)?;
+        if self.number("value") != Some(0.0) || x.shape != out.shape || x.dtype != out.dtype || mask.shape.len() > x.shape.len() {
+            return None;
+        }
+        let Some(mut u) = self.uneven_of(x) else {
+            return mask.cells.iter().all(|c| *c == (0.0, 0.0)).then(|| self.same(x)).flatten().map(|m| vec![m]);
+        };
+        // a mask with one cell along the rows hides all of them, or none
+        let hides = |i: &[usize]| mask.at(i) != (0.0, 0.0);
+        let shape: Vec<usize> = x.shape.iter().enumerate().map(|(d, n)| if d == u.dim || (d + mask.shape.len()).checked_sub(x.shape.len()).is_some_and(|k| mask.shape[k] > 1) { *n } else { 1 }).collect();
+        let right = indices(&shape).all(|i| hides(&i) == (u.span.start + i[u.dim] >= u.span.size));
+        right.then(|| {
+            u.span.zero = true;
+            vec![u.plain()]
+        })
+    }
+
+    /// The sum of the rows is a part of the sum over the axis, if what comes after its end is 0.
+    fn rows_added(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
+        let u = self.uneven_of(self.call.arg("self").tensor()?)?;
+        let (dim, _) = self.removed(outs[0]).ok()?;
+        let all = u.whole.as_ref().ok().filter(|_| dim == u.dim)?;
+        if !u.span.zero {
+            return Some(vec![Made::Value(Err(self.lost(false, format!("a sum of {}, with cells after its end that are not known to be 0", self.program.name(&all[0])))))]);
+        }
+        let mut found: Vec<Piece> = vec![];
+        for p in all {
+            let axis = u.axis(p)?;
+            let one = Uneven { whole: Ok(vec![p.clone()]), ..u.clone() };
+            let Some(Made::Value(Ok(sums))) = self.of_the_whole(outs, None, &|_| Some(one.clone())).pop() else { continue };
+            for s in sums {
+                if u.span.start == 0 && u.span.end() == u.span.size {
+                    found.push(s);
+                    continue;
+                }
+                for number in self.program.numbers(axis, &u.span, self.rank) {
+                    let mut part = s.clone();
+                    if part.sums.is_empty() {
+                        part.sums.push(Fixed::new());
+                    }
+                    part.sums.iter_mut().for_each(|s| s.extend([number.clone()]));
+                    found.push(part);
+                }
+            }
+        }
+        (!found.is_empty()).then(|| vec![Made::Value(Ok(found))])
+    }
+
+    /// What this operation makes of the tensors that have all rows. `at`: the dimension of the results that has the rows.
+    fn of_the_whole(&self, outs: &[&Tensor], at: Option<usize>, uneven: &dyn Fn(&Tensor) -> Option<Uneven>) -> Vec<Made> {
+        let rows = self.call.args.iter().flat_map(|(_, a)| a.tensors()).find_map(|(t, _)| uneven(t)).map_or(0, |u| u.span.size);
+        let long = |t: &Tensor, dim: Option<usize>| {
+            let mut t = t.clone();
+            dim.into_iter().for_each(|d| t.shape[d] = rows);
+            t
+        };
+        let call = Call { args: self.call.args.iter().map(|(n, a)| (n.clone(), a.mapped(&|t| long(t, uneven(t).map(|u| u.dim))))).collect(), ..self.call.clone() };
+        let get = |t: &Tensor| -> Known {
+            match uneven(t).map(|u| u.whole) {
+                Some(Ok(all)) => Ok(all),
+                Some(Err(step)) => Err(step.lost(self.program, Reader::Other, &self.call.place)),
+                None => (self.get)(t),
+            }
+        };
+        let step = |t: &Tensor| match uneven(t).map(|u| u.whole) {
+            Some(Ok(_)) => None,
+            Some(Err(step)) => Some(*step),
+            None => (self.step)(t),
+        };
+        let outs: Vec<Tensor> = outs.iter().map(|o| long(o, at)).collect();
+        Computer { call: &call, get: &get, step: &step, ..*self }.results(&outs.iter().collect::<Vec<_>>())
+    }
+
+    /// An operation that does the same to every row.
+    fn each_row(&self, op: &str, outs: &[&Tensor]) -> Option<Vec<Made>> {
+        let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
+        let uneven: Vec<(&Rc<Tensor>, Uneven)> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
+        let (_, first) = uneven.first()?;
+        let same = |a: &Span, b: &Span| (a.start, a.len, a.size) == (b.start, b.len, b.size);
+        if uneven.iter().any(|(_, u)| !same(&u.span, &first.span) || matches!(&u.whole, Err(s) if matches!(**s, Step::Uneven(_)))) {
+            return None;
+        }
+        let at = self.rows_of_the_result(op, &tensors, &uneven, outs[0])?;
+        if outs.iter().any(|o| o.shape.get(at) != Some(&first.span.len)) {
+            return None;
+        }
+        let zero = uneven.iter().all(|(_, u)| u.span.zero) && (!first.span.is_padded() || self.keeps_zeros(op, tensors.len() == uneven.len()));
+        let made = self.of_the_whole(outs, Some(at), &|t| self.uneven_of(t)).into_iter().map(|m| {
+            let whole = match m {
+                Made::Value(Ok(all)) => Ok(all),
+                Made::Step(Step::Uneven(_)) => return Made::Value(Err(first.why.clone())),
+                Made::Step(s) => Err(Box::new(s)),
+                Made::Value(Err(e)) => return Made::Value(Err(Lost { sure: false, ..e })),
+            };
+            Uneven { whole, dim: at, span: Span { zero, ..first.span }, why: first.why.clone() }.plain()
+        });
+        Some(made.collect())
+    }
+
+    /// The dimension of the result that has the rows, if the operation does the same to each of them.
+    fn rows_of_the_result(&self, op: &str, tensors: &[&Rc<Tensor>], uneven: &[(&Rc<Tensor>, Uneven)], out: &Tensor) -> Option<usize> {
+        let (x, u) = &uneven[0];
+        let (n, dim) = (x.shape.len(), u.dim);
+        let is = |name: &str| self.call.arg(name).tensor().is_some_and(|t| t.id == x.id);
+        // dimensions are paired from the last one on
+        let after = |t: &Tensor, dim: usize| t.shape.len() - 1 - dim;
+        let alone = uneven.len() == 1 && tensors.iter().filter(|t| t.id == x.id).count() == 1;
+        match op {
+            _ if CELLWISE.contains(&op) => {
+                let far = after(x, dim);
+                let fits = tensors.iter().all(|t| match uneven.iter().find(|(o, _)| o.id == t.id) {
+                    Some((_, o)) => after(t, o.dim) == far,
+                    None => t.shape.len().checked_sub(far + 1).is_none_or(|k| t.shape[k] == 1),
+                });
+                out.shape.len().checked_sub(far + 1).filter(|_| fits)
+            }
+            "softmax" | "_softmax" | "_safe_softmax" => (self.dimension("dim", n)? != dim).then_some(dim),
+            "sum" | "amax" => {
+                let (gone, keep) = self.removed(out).ok()?;
+                (gone != dim).then_some(if !keep && gone < dim { dim - 1 } else { dim })
+            }
+            "slice" | "narrow" | "split" | "split_with_sizes" => (self.dimension("dim", n)? != dim).then_some(dim),
+            "select" | "unbind" => {
+                let gone = self.dimension("dim", n)?;
+                (gone != dim).then_some(if gone < dim { dim - 1 } else { dim })
+            }
+            "cat" => (uneven.len() == tensors.len() && uneven.iter().all(|(_, o)| o.dim == dim) && self.dimension("dim", n)? != dim).then_some(dim),
+            "t" => Some(n - 1 - dim),
+            "transpose" => {
+                let (a, b) = (self.dimension("dim0", n)?, self.dimension("dim1", n)?);
+                Some(if dim == a { b } else if dim == b { a } else { dim })
+            }
+            "permute" => {
+                let Arg::List(order) = self.call.arg("dims") else { return None };
+                order.iter().position(|d| d.whole().map(|d| d.rem_euclid(n as i64) as usize) == Some(dim))
+            }
+            "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "flatten" | "_reshape_alias" => {
+                // it stays if as many cells are before it and after it
+                let around = |shape: &[usize], d: usize| (shape[..d].iter().product::<usize>(), shape[d + 1..].iter().product::<usize>());
+                (0..out.shape.len()).find(|d| out.shape[*d] == u.span.len && around(&out.shape, *d) == around(&x.shape, dim))
+            }
+            "expand" if alone => out.shape.len().checked_sub(after(x, dim) + 1),
+            "mm" if alone => (is("self") && dim == 0 || is("mat2") && dim == 1).then_some(dim),
+            "mv" if alone => (is("self") && dim == 0).then_some(0),
+            "bmm" if alone => (is("self") && dim == 1 || is("mat2") && dim == 2).then_some(dim),
+            "embedding" if alone => is("indices").then_some(dim),
+            _ => None,
+        }
+    }
+
+    /// Whether rows of zeros are still zeros after this. `all`: every operand has such rows.
+    fn keeps_zeros(&self, op: &str, all: bool) -> bool {
+        let number = |a: &str| self.number(a).filter(|n| n.is_finite());
+        match op {
+            "relu" | "silu" | "neg" | "abs" | "sqrt" | "square" | "_to_copy" | "clone" | "contiguous" | "detach" | "alias" | "lift_fresh" | "sum" | "amax" | "cat" | "expand" | "mm" | "mv" | "bmm" => true,
+            "slice" | "narrow" | "split" | "split_with_sizes" | "select" | "unbind" | "t" | "transpose" | "permute" => true,
+            "view" | "_unsafe_view" | "reshape" | "unsqueeze" | "squeeze" | "flatten" | "_reshape_alias" => true,
+            // 0 times infinity is no number
+            "mul" => ["self", "other"].iter().all(|a| match self.call.arg(a) {
+                Arg::Tensor { tensor, .. } => self.cells(tensor).is_none_or(|c| c.cells.iter().all(|c| c.0.is_finite())),
+                _ => number(a).is_some(),
+            }),
+            "div" => number("other").is_some_and(|n| n != 0.0) && *self.call.arg("rounding_mode") == Arg::None,
+            "add" | "sub" => all && self.call.arg("other").tensor().is_some() && number("alpha").is_some(),
+            "maximum" | "minimum" => all,
+            "pow" => number("exponent").is_some_and(|n| n > 0.0),
+            "clamp" | "clamp_min" | "clamp_max" => self.bounds().is_ok_and(|b| b.iter().all(|(name, n)| if *name == "clamp_min" { *n <= 0.0 } else { *n >= 0.0 })),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Answer, follow};
+    use test_case::test_case;
+
+    /// Two ranks divide the 5 rows of `x`. The system computes `line` with its piece, and returns all rows, or their sum.
+    fn system(line: &str, sum: bool) -> moonlet::System {
+        let axis = if line.contains("matmul") { "k" } else { "h" };
+        let end = if sum {
+            "  chip:e2: sum a[t/chip, AXIS] over=t → y.p : {AXIS:4} f32 +chip  after(chip:e1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {AXIS:4} f32 ^  after(chip:e2)\n"
+        } else {
+            "  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → y.g : {t:5▹6, AXIS:4} f32 ^  after(chip:e1)\n  chip:tr1: trim y.g axis=t → y : {t:5, AXIS:4} f32 ^  after(nvswitch:ag1)\n"
+        };
+        let (mut loads, mut after) = (String::new(), "chip:pd1".to_string());
+        for (k, name, shape) in [(2, "w", "h:4"), (3, "v", "h:4, k:4")].into_iter().filter(|(_, n, _)| line.contains(&format!("{n}["))) {
+            loads += &format!("  chip:ld{k}: load {name} ← ext → {name} : {{{shape}}} f32 ^\n");
+            after += &format!(", chip:ld{k}");
+        }
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:5, h:4}} f32 ^\n{loads}  \
+            chip:pd1: pad x axis=t 5→6 → x.s : {{t:5▹6/chip, h:4}} f32  after(chip:ld1)\n  chip:e1: {line} → a : {{t:5▹6/chip, AXIS:4}} f32  after({after})\n{end}  return y\n");
+        moonlet::System::parse("s", &text.replace("AXIS", axis)).unwrap()
+    }
+
+    /// What is said of a run. `N`: the rows that the rank has, from `A` on and before `B`. `M`: how many are missing to 3.
+    fn said(line: &str, sum: bool, run: &[&str]) -> String {
+        let system = system(line, sum);
+        let inputs: String = [("x", "input x %0:float32[5,4]&0 at [0,0]\n"), ("w", "input w %1:float32[4]&1 at [0]\n"), ("v", "input v %2:float32[4,4]&2 at [0,0]\n")].iter().filter(|(n, _)| *n == "x" || line.contains(&format!("{n}["))).map(|i| i.1).collect();
+        let log = |r: usize| {
+            let lines: String = run.iter().map(|l| if ["begin", "waited", "result"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
+            let lines = lines.replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string());
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of 2\n{inputs}{lines}finished\n"))
+        };
+        let text = |f: Vec<crate::Finding>| f[0].text.clone();
+        match follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches".into(),
+            Answer::Different(f) => format!("different: {}", text(f)),
+            Answer::LooksEqual(f) => format!("looks equal: {}", text(f)),
+            Answer::Unclear(f) => format!("unclear: {}", text(f)),
+        }
+    }
+
+    fn word(said: String) -> String {
+        said.split(':').next().unwrap().to_string()
+    }
+
+    const OWN: &str = "slice(self=%0, dim=0, start=«A», end=«B», step=1) -> %3:float32[«N»,4]&0";
+    const PAD: &str = "constant_pad_nd(self=%3, pad=[0, 0, 0, «M»], value=0.0) -> %4:float32[3,4]&4";
+    /// Of `%5`, which has three rows.
+    const GATHER: [&str; 4] = ["begin 0 c10d::allgather_(output_tensors=[[%6:float32[3,4]&6, %7:float32[3,4]&7]], input_tensors=[%5]) group 0 [0,1] @ f.py:2", "waited 0", "cat(tensors=[%6, %7], dim=0) -> %8:float32[6,4]&8", "slice(self=%8, dim=0, start=0, end=5, step=1) -> %9:float32[5,4]&8"];
+    const SUM: [&str; 3] = ["sum(self=%5, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9", "begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:2", "waited 0"];
+    const END: &str = "result %9 @ f.py:3";
+    const EXP: &str = "exp x.s[t/chip, h]";
+
+    /// The padding is cut off after a gather, whatever is in it. A sum needs zeros there.
+    #[test_case("silu x.s[t/chip, h]", &["silu(self=%4) -> %5:float32[3,4]&5"], "matches"; "silu")]
+    #[test_case(EXP, &["exp(self=%4) -> %5:float32[3,4]&5"], "different"; "exp of 0 is 1")]
+    #[test_case("scale x.s[t/chip, h] by=2", &["mul(self=%4, other=2) -> %5:float32[3,4]&5"], "matches"; "a factor")]
+    #[test_case("offset x.s[t/chip, h] by=2", &["add(self=%4, other=2, alpha=1) -> %5:float32[3,4]&5"], "different"; "a number that is added")]
+    #[test_case("clamp_min x.s[t/chip, h] by=-1", &["clamp(self=%4, min=-1, max=none) -> %5:float32[3,4]&5"], "matches"; "a bound below 0")]
+    #[test_case("clamp_min x.s[t/chip, h] by=1", &["clamp(self=%4, min=1, max=none) -> %5:float32[3,4]&5"], "different"; "a bound above 0")]
+    #[test_case("clamp_max x.s[t/chip, h] by=1", &["clamp(self=%4, min=none, max=1) -> %5:float32[3,4]&5"], "matches"; "an upper bound above 0")]
+    #[test_case("clamp_max x.s[t/chip, h] by=-1", &["clamp(self=%4, min=none, max=-1) -> %5:float32[3,4]&5"], "different"; "an upper bound below 0")]
+    #[test_case("mul x.s[t/chip, h], w[h]", &["mul(self=%4, other=%1) -> %5:float32[3,4]&5"], "matches"; "times another value")]
+    #[test_case("add x.s[t/chip, h], w[h]", &["add(self=%4, other=%1, alpha=1) -> %5:float32[3,4]&5"], "different"; "plus another value")]
+    #[test_case("mul x.s[t/chip, h], x.s[t/chip, h]", &["mul(self=%4, other=%4) -> %5:float32[3,4]&5"], "matches"; "times itself")]
+    #[test_case("add x.s[t/chip, h], x.s[t/chip, h]", &["add(self=%4, other=%4, alpha=1) -> %5:float32[3,4]&5"], "matches"; "plus itself")]
+    #[test_case("softmax x.s[t/chip, h] over=h", &["_softmax(self=%4, dim=-1, half_to_float=false) -> %5:float32[3,4]&5"], "different"; "softmax")]
+    #[test_case("matmul x.s[t/chip, h], v[h, k] contract=h", &["mm(self=%4, mat2=%2) -> %5:float32[3,4]&5"], "matches"; "a product")]
+    #[test_case("silu x.s[t/chip, h]", &["t(self=%4) -> %10:float32[4,3]&4", "silu(self=%10) -> %11:float32[4,3]&11", "t(self=%11) -> %5:float32[3,4]&11"], "matches"; "turned")]
+    #[test_case("silu x.s[t/chip, h]", &["view(self=%4, size=[3, 2, 2]) -> %10:float32[3,2,2]&4", "silu(self=%10) -> %11:float32[3,2,2]&11", "view(self=%11, size=[3, 4]) -> %5:float32[3,4]&11"], "matches"; "in another shape")]
+    #[test_case("silu x.s[t/chip, h]", &["split(self=%4, split_size=2, dim=1) -> [%10:float32[3,2]&4, %11:float32[3,2]&4]", "silu(self=%10) -> %12:float32[3,2]&12", "silu(self=%11) -> %13:float32[3,2]&13", "cat(tensors=[%12, %13], dim=1) -> %5:float32[3,4]&5"], "matches"; "in columns")]
+    fn an_operation_on_padded_rows(line: &str, run: &[&str], of_the_sum: &str) {
+        assert_eq!(said(line, false, &[&[OWN, PAD], run, &GATHER, &[END]].concat()), "matches");
+        assert_eq!(word(said(line, true, &[&[OWN, PAD], run, &SUM, &[END]].concat())), of_the_sum);
+    }
+
+    /// The rows after the end are 1 until they are hidden.
+    #[test_case("lt(self=%10, other=«N»)", "value=0.0" => "matches"; "all of them")]
+    #[test_case("lt(self=%10, other=3)", "value=0.0" => "different"; "none of them")]
+    #[test_case("lt(self=%10, other=2)", "value=0.0" => "different"; "one more")]
+    #[test_case("lt(self=%10, other=«N»)", "value=1.0" => "different"; "with another number")]
+    fn hidden_rows(seen: &str, value: &str) -> String {
+        let mask = ["arange(end=3) -> %10:int64[3]&10", &format!("{seen} -> %11:bool[3]&11"), "unsqueeze(self=%11, dim=1) -> %12:bool[3,1]&11", "bitwise_not(self=%12) -> %13:bool[3,1]&13", &format!("masked_fill(self=%14, mask=%13, {value}) -> %5:float32[3,4]&5")];
+        word(said(EXP, true, &[&[OWN, PAD, "exp(self=%4) -> %14:float32[3,4]&14"], &mask[..], &SUM, &[END]].concat()))
+    }
+
+    #[test]
+    fn a_mask_that_is_forgotten() {
+        // too large to compute: nothing but the reason is left
+        let big = |s: &str| s.replace(",4]", ",4000000]").replace("h:4", "h:4000000");
+        let system = moonlet::System::parse("s", &big(&system(EXP, true).to_string())).unwrap();
+        let log = |r: usize| (format!("{r}"), big(&format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[5,4]&0 at [0,0]\naten::{OWN} @ f.py:1\naten::{PAD} @ f.py:1\naten::exp(self=%4) -> %5:float32[3,4]&5 @ f.py:2\naten::sum(self=%5, dim=[0], keepdim=true, dtype=none) -> %9:float32[1,4]&9 @ f.py:3\n\
+            begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:4\nwaited 0\nresult %9 @ f.py:5\nfinished\n")
+            .replace("«A»", &(3 * r).to_string()).replace("«B»", &(3 + 2 * r).to_string()).replace("«N»", &(3 - r).to_string()).replace("«M»", &r.to_string())));
+        let Answer::Unclear(found) = follow(&system, &[log(0), log(1)], &moonlet::ops::known()).unwrap() else { panic!() };
+        assert!(found[0].to_string().ends_with("a sum of a, with cells after its end that are not known to be 0 (f.py:3)"), "{}", found[0]);
+    }
+
+    /// Without any padding, the sum is the same.
+    #[test_case(&["sum(self=%3, dim=[0], keepdim=false, dtype=none) -> %9:float32[4]&9"] => "matches"; "own rows")]
+    #[test_case(&["constant_pad_nd(self=%3, pad=[0, 0, «M», 0], value=0.0) -> %5:float32[3,4]&5", SUM[0]] => "looks equal"; "zeros in front")]
+    #[test_case(&["constant_pad_nd(self=%3, pad=[0, 0, 0, «M»], value=1.0) -> %5:float32[3,4]&5", SUM[0]] => "different"; "padded with something else")]
+    #[test_case(&["slice(self=%0, dim=0, start=0, end=«N», step=1) -> %5:float32[«N»,4]&0", SUM[0]] => "different"; "the first rows on both ranks")]
+    fn the_sum_of_some_rows(run: &[&str]) -> String {
+        let run: Vec<String> = run.iter().map(|l| l.to_string()).collect();
+        let run: Vec<&str> = run.iter().map(|l| &**l).collect();
+        word(said("scale x.s[t/chip, h] by=1", true, &[&[OWN], &run[..], &SUM[1..], &[END]].concat()))
+    }
+
+    #[test_case(&GATHER[2..] => "matches"; "in order")]
+    #[test_case(&["cat(tensors=[%7, %6], dim=0) -> %8:float32[6,4]&8", GATHER[3]] => "different"; "in another order")]
+    #[test_case(&[GATHER[2], "slice(self=%8, dim=0, start=1, end=6, step=1) -> %9:float32[5,4]&8"] => "different"; "without the first row")]
+    #[test_case(&["slice(self=%7, dim=0, start=0, end=2, step=1) -> %8:float32[2,4]&7", "cat(tensors=[%6, %8], dim=0) -> %9:float32[5,4]&9"] => "matches"; "each piece without its padding")]
+    #[test_case(&["slice(self=%6, dim=0, start=0, end=2, step=1) -> %8:float32[2,4]&6", "cat(tensors=[%8, %7], dim=0) -> %9:float32[5,4]&9"] => "different"; "the wrong piece without its last row")]
+    fn rows_that_are_gathered(run: &[&str]) -> String {
+        word(said(EXP, false, &[&[OWN, PAD, "exp(self=%4) -> %5:float32[3,4]&5"], &GATHER[..2], run, &[END]].concat()))
+    }
+
+    /// Rows in other shapes, and with other partners.
+    #[test_case("silu x.s[t/chip, h]", &["t(self=%4) -> %10:float32[4,3]&4", "silu(self=%10) -> %11:float32[4,3]&11", "begin 0 c10d::allgather_(output_tensors=[[%6:float32[4,3]&6, %7:float32[4,3]&7]], input_tensors=[%11]) group 0 [0,1] @ f.py:2", "waited 0", "cat(tensors=[%6, %7], dim=1) -> %8:float32[4,6]&8",
+        "slice(self=%8, dim=1, start=0, end=5, step=1) -> %12:float32[4,5]&8", "t(self=%12) -> %9:float32[5,4]&8"] => "matches"; "gathered as columns")]
+    #[test_case("silu x.s[t/chip, h]", &["silu(self=%4) -> %11:float32[3,4]&11", "begin 0 c10d::_allgather_base_(output_tensor=%6:float32[6,4]&6, input_tensor=%11) group 0 [0,1] @ f.py:2", "waited 0", "slice(self=%6, dim=0, start=0, end=5, step=1) -> %9:float32[5,4]&6"] => "matches"; "gathered into one tensor")]
+    #[test_case("silu x.s[t/chip, h]", &["silu(self=%4) -> %10:float32[3,4]&10", "t(self=%10) -> %11:float32[4,3]&10", "begin 0 c10d::_allgather_base_(output_tensor=%6:float32[8,3]&6, input_tensor=%11) group 0 [0,1] @ f.py:2", "waited 0", "view(self=%6, size=[6, 4]) -> %7:float32[6,4]&6", "slice(self=%7, dim=0, start=0, end=5, step=1) -> %9:float32[5,4]&6"] => "different"; "columns gathered as rows")]
+    #[test_case("softmax x.s[t/chip, h] over=h", &["_softmax(self=%4, dim=0, half_to_float=false) -> %5:float32[3,4]&5", GATHER[0], GATHER[1], GATHER[2], GATHER[3]] => "different"; "softmax over the rows of a piece")]
+    #[test_case("mul x.s[t/chip, h], x.s[t/chip, h]", &["slice(self=%0, dim=0, start=1, end=4, step=1) -> %10:float32[3,4]&0", "mul(self=%4, other=%10) -> %5:float32[3,4]&5", GATHER[0], GATHER[1], GATHER[2], GATHER[3]] => "different"; "with other rows")]
+    fn rows_in_another_way(line: &str, run: &[&str]) -> String {
+        word(said(line, false, &[&[OWN, PAD], run, &[END]].concat()))
+    }
+
+    /// `%0` is a tensor of the run whose cells are all `n`, and `%1` one of which nothing is known.
+    #[test_case("mul(self=%1, other=%0)", 2.0 => true; "times a number")]
+    #[test_case("mul(self=%1, other=%0)", f64::INFINITY => false; "times infinity in a tensor")]
+    #[test_case("mul(self=%1, other=inf)", 0.0 => false; "times infinity")]
+    #[test_case("div(self=%1, other=2)", 0.0 => true; "divided by a number")]
+    #[test_case("div(self=%1, other=0)", 0.0 => false; "divided by 0")]
+    #[test_case("div(self=%1, other=%1)", 0.0 => false; "divided by itself")]
+    #[test_case("pow(self=%1, exponent=2)", 0.0 => true; "squares")]
+    #[test_case("pow(self=%1, exponent=0)", 0.0 => false; "the power 0")]
+    #[test_case("cos(self=%1)", 0.0 => false; "an operation that is not in the list")]
+    fn zeros_that_stay(line: &str, n: f64) -> bool {
+        let line = line.replace("%0", "%0:float32[3,4]&0").replacen("%1", "%1:float32[3,4]&1", 1);
+        let log = crate::log::Log::parse("r", &format!("moonlet log 1\nrank 0 of 1\naten::{line} -> %2:float32[3,4]&2 @ f.py:1\nfinished\n")).unwrap();
+        let Some(crate::log::Event::Op { call, .. }) = log.events.first() else { panic!() };
+        let program = Program::of(&system(EXP, true), &moonlet::ops::known()).unwrap();
+        let get = |_: &Tensor| -> Known { Err(Lost::new(false, "", "")) };
+        let step = |t: &Tensor| (t.id == 0).then_some(Step::Constant(n));
+        let computer = Computer { program: &program, call, rank: 0, get: &get, step: &step, weighs: false };
+        computer.keeps_zeros(call.op.trim_start_matches("aten::"), false)
+    }
+
+    /// Two ranks divide 4097 rows with 2049 columns, which are too many cells to compute. Two pieces have as many cells along one axis as along
+    /// the other, so only the axes can tell that columns are gathered as rows.
+    #[test_case("silu x.s[t/chip, h] → a : {t:4097▹4098/chip, h:2049} f32", "", ", h:2049", &["silu(self=%4) -> %5:float32[2049,2049]&5"], ",2049" => true; "rows")]
+    #[test_case("silu x.s[t/chip, h] → a : {t:4097▹4098/chip, h:2049} f32", "", ", h:2049", &["silu(self=%4) -> %10:float32[2049,2049]&10", "t(self=%10) -> %5:float32[2049,2049]&10"], ",2049" => false; "columns")]
+    #[test_case("sum x.s[t/chip, h] over=h → a : {t:4097▹4098/chip} f32", "", "", &["sum(self=%4, dim=[1], keepdim=false, dtype=none) -> %5:float32[2049]&5"], "" => true; "a sum of each row")]
+    #[test_case("sum x.s[t/chip, h] over=h → a : {t:4097▹4098/chip} f32", "", "", &["t(self=%4) -> %10:float32[2049,2049]&4", "sum(self=%10, dim=[0], keepdim=false, dtype=none) -> %5:float32[2049]&5"], "" => true; "a sum of each row, turned")]
+    #[test_case("sum x.s[t/chip, h] over=h → a : {t:4097▹4098/chip} f32", "", "", &["sum(self=%4, dim=[0], keepdim=false, dtype=none) -> %5:float32[2049]&5"], "" => false; "a sum of each column")]
+    #[test_case("sum x.s[t/chip, h] over=h → a : {t:4097▹4098/chip} f32", "", "", &["t(self=%4) -> %10:float32[2049,2049]&4", "sum(self=%10, dim=[0], keepdim=true, dtype=none) -> %11:float32[1,2049]&11", "view(self=%11, size=[2049]) -> %5:float32[2049]&11"], "" => true; "a sum of each row, turned, that keeps the dimension")]
+    #[test_case("sum e[t/chip, h] over=h → a : {t:4097▹4098/chip} f32", "offset x.s[t/chip, h] by=1 → e : {t:4097▹4098/chip, h:2049} f32", "", &["add(self=%4, other=1, alpha=1) -> %10:float32[2049,2049]&10", "sum(self=%10, dim=[0], keepdim=false, dtype=none) -> %5:float32[2049]&5"], "" => false; "a sum of each column of something else")]
+    fn rows_that_are_as_long_as_there_are(line: &str, before: &str, axis: &str, run: &[&str], columns: &str) -> bool {
+        let first = if before.is_empty() { String::new() } else { format!("  chip:e0: {before}  after(chip:pd1)\n") };
+        let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4097, h:2049}} f32 ^\n  chip:pd1: pad x axis=t 4097→4098 → x.s : {{t:4097▹4098/chip, h:2049}} f32  after(chip:ld1)\n{first}  \
+            chip:e1: {line}  after(chip:{})\n  nvswitch:ag1: all_gather a group=chip axis=t order=[0 1] → y.g : {{t:4097▹4098{axis}}} f32 ^  after(chip:e1)\n  chip:tr1: trim y.g axis=t → y : {{t:4097{axis}}} f32 ^  after(nvswitch:ag1)\n  return y\n", if before.is_empty() { "pd1" } else { "e0" });
+        let run: String = run.iter().map(|l| format!("aten::{l} @ f.py:1\n")).collect();
+        let log = |r: usize| (format!("{r}"), format!("moonlet log 1\nrank {r} of 2\ninput x %0:float32[4097,2049]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %3:float32[{},2049]&0 @ f.py:1\naten::constant_pad_nd(self=%3, pad=[0, 0, 0, {r}], value=0.0) -> %4:float32[2049,2049]&4 @ f.py:1\n{run}\
+            begin 0 c10d::_allgather_base_(output_tensor=%6:float32[4098{columns}]&6, input_tensor=%5) group 0 [0,1] @ f.py:2\nwaited 0\naten::slice(self=%6, dim=0, start=0, end=4097, step=1) -> %9:float32[4097{columns}]&6 @ f.py:3\nresult %9 @ f.py:4\nfinished\n", 2049 * r, 2049 + 2048 * r, 2049 - r));
+        matches!(follow(&moonlet::System::parse("s", &system).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap(), Answer::Matches(_))
+    }
+
+    /// A factor does not make 0 of another number.
+    #[test]
+    fn padding_that_is_not_0_and_a_factor() {
+        let run = ["constant_pad_nd(self=%3, pad=[0, 0, 0, «M»], value=1.0) -> %4:float32[3,4]&4", "mul(self=%4, other=2) -> %5:float32[3,4]&5"];
+        assert_eq!(word(said("scale x.s[t/chip, h] by=2", true, &[&[OWN], &run[..], &SUM, &[END]].concat())), "different");
+    }
+
+    /// The sum of the rows of `x` that the ranks divide. `of`: which piece each rank takes.
+    fn divided(rows: usize, of: &[usize]) -> String {
+        let (n, all) = (of.len(), rows.div_ceil(of.len()));
+        let system = format!("topology\n  level chip device\n  level node = chip × {n}  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:{rows}, h:4}} f32 ^\n  chip:pd1: pad x axis=t {rows}→{} → x.s : {{t:{rows}▹{}/chip, h:4}} f32  after(chip:ld1)\n  \
+            chip:e1: sum x.s[t/chip, h] over=t → y.p : {{h:4}} f32 +chip  after(chip:pd1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order={:?} → y : {{h:4}} f32 ^  after(chip:e1)\n  return y\n", all * n, all * n, (0..n).collect::<Vec<_>>()).replace(", 1", " 1").replace(", 2", " 2").replace(", 3", " 3");
+        let group = (0..n).map(|r| r.to_string()).collect::<Vec<_>>().join(",");
+        let log = |(r, k): (usize, &usize)| {
+            let (a, b) = ((k * all).min(rows), ((k + 1) * all).min(rows));
+            (format!("rank{r}.log"), format!("moonlet log 1\nrank {r} of {n}\ninput x %0:float32[{rows},4]&0 at [0,0]\naten::slice(self=%0, dim=0, start={}, end={}, step=1) -> %1:float32[{},4]&0 @ f.py:1\naten::sum(self=%1, dim=[0], keepdim=false, dtype=none) -> %2:float32[4]&2 @ f.py:2\n\
+                begin 0 c10d::allreduce_(tensors=[%2]) group 0 [{group}] reduce sum @ f.py:3\nwaited 0\nresult %2 @ f.py:4\nfinished\n", k * all, (k + 1) * all, b - a))
+        };
+        let system = moonlet::System::parse("s", &system).unwrap();
+        match follow(&system, &of.iter().enumerate().map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
+            Answer::Matches(_) => "matches".into(),
+            Answer::Different(f) => format!("different: {}", f[0]),
+            Answer::LooksEqual(_) => "looks equal".into(),
+            Answer::Unclear(_) => "unclear".into(),
+        }
+    }
+
+    /// Pieces that are equal parts of what is there are also pieces of the padded axis, and a rank can have no rows.
+    #[test_case(5, &[0, 1] => "matches"; "3 and 2")]
+    #[test_case(4, &[0, 1, 2] => "matches"; "2, 2 and none")]
+    #[test_case(7, &[0, 1, 2] => "matches"; "3, 3 and a single one")]
+    #[test_case(2, &[0, 1, 2, 3] => "matches"; "two ranks without rows")]
+    #[test_case(5, &[1, 0] => "matches"; "the other way round")]
+    #[test_case(2, &[3, 2, 1, 0] => "unclear"; "ranks without rows that have the first pieces in the system")]
+    fn sums_of_pieces(rows: usize, of: &[usize]) -> String {
+        divided(rows, of)
+    }
+
+    #[test]
+    fn rows_of_a_piece() {
+        let why = Lost::new(false, "", "");
+        let piece = |axis: &str, inner, count, k| Piece { of: 0, dims: vec![Digit::all(axis, inner), Digit::all("h", 4)], fixed: [(Digit::new(axis, inner, count), k)].into(), sums: vec![] };
+        let span = |p: &Piece, dim, axis, size| Uneven::of(p, dim, axis, size, &why).map(|u| u.span);
+        assert_eq!(span(&piece("t", 2, 3, 1), 0, "t", 6), Some(Span::new(2, 2, 6, true)));
+        // another axis, another size, and an axis in the other dimension
+        assert_eq!([span(&piece("a", 2, 3, 1), 0, "t", 6), span(&piece("t", 2, 3, 1), 0, "t", 8), span(&piece("t", 2, 3, 1), 1, "t", 6)], [None, None, None]);
+        let other = |of| Uneven { whole: Ok(vec![Piece { of, ..piece("t", 5, 1, 0) }]), dim: 0, span: Span::new(3 * of, 3 - of, 5, true), why: why.clone() };
+        assert!(Uneven::joined(vec![other(0), other(1)]).is_none(), "of two values");
+        assert_eq!(Span::new(0, 3, 5, false), Span::new(0, 3, 5, true), "without padding");
+    }
+
+    #[test_case(Span::new(0, 3, 5, true), Span::new(3, 2, 5, true) => Some(Span::new(0, 5, 5, true)); "all rows")]
+    #[test_case(Span::new(0, 3, 5, true), Span::new(3, 3, 5, false) => Some(Span::new(0, 6, 5, false)); "padding that is not known")]
+    #[test_case(Span::new(3, 3, 5, true), Span::new(5, 3, 5, true) => Some(Span::new(3, 6, 5, true)); "nothing but padding after it")]
+    #[test_case(Span::new(3, 3, 5, true), Span::new(0, 3, 5, true) => None; "another order")]
+    #[test_case(Span::new(0, 2, 5, true), Span::new(3, 2, 5, true) => None; "a row is missing")]
+    #[test_case(Span::new(0, 3, 5, true), Span::new(5, 3, 5, true) => None; "padding before the end")]
+    #[test_case(Span::new(0, 3, 5, true), Span::new(2, 0, 5, true) => Some(Span::new(0, 3, 5, true)); "no rows")]
+    fn spans_after_each_other(a: Span, b: Span) -> Option<Span> {
+        a.and(&b)
+    }
+
+    /// The system divides 5 rows into 3 and 3.
+    #[test]
+    fn which_piece_some_rows_are() {
+        let program = Program::of(&system(EXP, true), &moonlet::ops::known()).unwrap();
+        let numbers = |start, len, rank| program.numbers("t", &Span::new(start, len, 5, true), rank).into_iter().map(|n| n.1).collect::<Vec<_>>();
+        assert_eq!((numbers(0, 3, 1), numbers(3, 2, 0), numbers(3, 3, 0), numbers(2, 3, 0), numbers(5, 0, 0)), (vec![0], vec![1], vec![1], vec![], vec![]));
+    }
+}

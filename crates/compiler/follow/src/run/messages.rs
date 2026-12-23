@@ -83,7 +83,7 @@ impl Run<'_> {
             _ => None,
         };
         let s = &mut self.ranks[to.0].started[to.1];
-        (s.given, s.made, s.nodes) = (known.clone(), Some(vec![known]), vec![node]);
+        (s.given, s.made, s.nodes) = (known.clone(), Some(vec![known.into()]), vec![node]);
     }
 
     /// What the receiver has then. `paired`: whether it is known that these two belong together.

@@ -75,7 +75,7 @@ const NOT_SEEN: [&str; 2] = ["module/same piece", "scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (305, 104));
+    assert_eq!((RUNS.len(), matching(true).count()), (305, 108));
 }
 
 /// The system is the one of the run, or the one given.
@@ -112,12 +112,12 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("stages/sent too early", "matmul of wide_dot and down, which the system does not compute"; "a value from before a step")]
 #[test_case("stages/nothing sent", "different: rank 0 1: never does cable:sd1: send of wide"; "no messages")]
 #[test_case("stages/only one received", ", which does not receive it"; "a message that nobody receives")]
-#[test_case("padded/right", "looks equal: "; "an axis that is padded")]
-#[test_case("padded/padded first", "looks equal: "; "an axis that is padded before the softmax")]
+#[test_case("padded/right", "matches"; "an axis that is padded")]
+#[test_case("padded/padded first", "matches"; "an axis that is padded before the softmax")]
 #[test_case("padded/not trimmed", "the result has 24 cells, and y has 20 in the system"; "padding in the result")]
 #[test_case("padded/backwards", "different: rank 0 1, torch_runs.py:"; "padded pieces in another order")]
-#[test_case("padded piece/right", "looks equal: "; "a piece without its padding")]
-#[test_case("padded piece/with zeros", "looks equal: "; "a piece with its padding")]
+#[test_case("padded piece/right", "matches"; "a piece without its padding")]
+#[test_case("padded piece/with zeros", "matches"; "a piece with its padding")]
 #[test_case("padded piece/with other cells", "of y is 0.25, and 0 in the system"; "padding that is not 0")]
 #[test_case("stages/one more", "unclear: rank 0, torch_runs.py:"; "a message too many")]
 #[test_case("stages/in two parts", "unclear: rank 0, torch_runs.py:"; "a value in two messages")]
@@ -281,7 +281,11 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
         (" maximum ", " minimum "), (" minimum ", " maximum "), (" clamp_min ", " clamp_max "), (" clamp_max ", " clamp_min "), ("by=1", "by=0.5"), (" sqrt ", " silu "), (" log ", " exp "), (" sum ", " sumsq "), (" amax ", " sum "), ("eps=0.1", "eps=0.01"), ("over=hidden", "over=tok"), ("over=t ", "over=g "), (" rmsnorm ", " softmax "), ("contract=hd", "contract=kv"), ("lookup a[", "lookup b["),
     ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
-    let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };
+    let Some((left, rest)) = line.split_once(" → ") else {
+        // a result can have its padding or not, so a value is the same result before `trim`
+        let same = |m: &&&str| all.iter().any(|l| l.contains(&format!(": trim {m} ")) && l.contains(&format!(" → {} : ", line.trim_start().trim_start_matches("return "))));
+        return made.iter().filter(|m| !same(m)).map(|m| format!("  return {m}")).collect();
+    };
     // every value that is read, as every other one
     for (at, _) in left.match_indices(' ').filter(|(k, _)| *k > 2) {
         let name = &left[at + 1..];
@@ -328,8 +332,12 @@ fn a_mistake_in_a_log() {
         for (k, line) in log.iter().enumerate().filter(|(k, l)| *k > after || l.starts_with("input ")) {
             // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
             let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
+            // nothing reads what it makes
+            let unused = line.split_once(") -> %").and_then(|(_, made)| made.split_once(':')).is_some_and(|(id, _)| {
+                !line.contains(") -> [") && log.iter().enumerate().all(|(n, l)| n == k || !l.split(|c: char| c != '%' && !c.is_ascii_digit()).any(|w| w.strip_prefix('%') == Some(id)))
+            });
             // the cells that are sent stay the same, and nothing else uses this tensor
-            if !nothing && !(line.starts_with("aten::squeeze_(") && name.ends_with("while it is sent")) {
+            if !nothing && !unused && !(line.starts_with("aten::squeeze_(") && name.ends_with("while it is sent")) {
                 one(format!("without {line}"), without(&log, k, 1));
             }
             if line.starts_with("begin ") {

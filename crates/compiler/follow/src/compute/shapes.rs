@@ -12,6 +12,12 @@ pub(crate) fn only_shapes(op: &str) -> bool {
     matches!(op, "squeeze_" | "unsqueeze_")
 }
 
+/// The cells `from .. from + n` along a dimension, for each result.
+pub(super) struct Ranges {
+    pub(super) dim: usize,
+    pub(super) each: Vec<(usize, usize)>,
+}
+
 impl Computer<'_> {
     pub(super) fn viewed(&self, x: Vec<Piece>, out: &Tensor) -> Known {
         let dim = |a: &str, n: usize| self.call.arg(a).whole().map(|d| d.rem_euclid(n.max(1) as i64) as usize);
@@ -33,32 +39,52 @@ impl Computer<'_> {
     }
 
     pub(super) fn parts(&self, op: &str, outs: &[&Tensor]) -> Result<Vec<Known>, Lost> {
-        let (x, all) = (self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?, self.read("self")?);
-        let whole = |a: &str| self.call.arg(a).whole();
-        let dim = whole("dim").ok_or_else(|| self.unknown(""))?.rem_euclid(x.shape.len().max(1) as i64) as usize;
-        let cells = x.shape[dim] as i64;
-        let at = |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize;
+        let all = self.read("self")?;
+        if op == "slice" && self.call.arg("step").whole() != Some(1) {
+            return Ok(vec![Ok(self.every(&all, outs[0])?)]);
+        }
+        let Ranges { dim, each } = self.ranges(op, outs)?;
         let keep = !matches!(op, "select" | "unbind");
+        Ok(each.into_iter().map(|(from, n)| {
+            // an equal part of an axis is known as a `cut` by its digits
+            let part: Vec<Piece> = all.iter().flat_map(|p| p.taken(dim, from, n, keep).map_or_else(|| self.cut(p, dim, from, n, keep), |p| vec![p])).collect();
+            if part.is_empty() { Err(self.lost(false, format!("cells {from} to {} of {}, which are no equal part of an axis", from + n, self.program.name(&all[0])))) } else { Ok(part) }
+        }).collect())
+    }
+
+    /// `x[start::step]`: only all of them, and not up to an end.
+    fn every(&self, all: &[Piece], out: &Tensor) -> Known {
+        let (x, dim, at) = self.sliced()?;
+        let (start, step) = (at(self.call.arg("start").whole().unwrap_or(0)), self.call.arg("step").whole().and_then(|s| usize::try_from(s).ok()).unwrap_or(0));
+        let part: Vec<Piece> = if start < step && x.shape[dim] == step * out.shape[dim] { all.iter().filter_map(|p| p.every(dim, start, step)).collect() } else { vec![] };
+        if part.is_empty() { Err(self.unknown(" with this step")) } else { Ok(part) }
+    }
+
+    /// The tensor that is taken apart, along which dimension, and where a number begins there, which can count from the end.
+    fn sliced(&self) -> Result<(&Tensor, usize, impl Fn(i64) -> usize), Lost> {
+        let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
+        let dim = self.call.arg("dim").whole().ok_or_else(|| self.unknown(""))?.rem_euclid(x.shape.len().max(1) as i64) as usize;
+        let cells = x.shape[dim] as i64;
+        Ok((&**x, dim, move |k: i64| (if k < 0 { k + cells } else { k }).clamp(0, cells) as usize))
+    }
+
+    /// Which cells each result has, for one after the other.
+    pub(super) fn ranges(&self, op: &str, outs: &[&Tensor]) -> Result<Ranges, Lost> {
+        let whole = |a: &str| self.call.arg(a).whole();
+        let (_, dim, at) = self.sliced()?;
         let mut next = match op {
-            "slice" if whole("step") != Some(1) => {
-                let (start, step) = (at(whole("start").unwrap_or(0)), whole("step").and_then(|s| usize::try_from(s).ok()).unwrap_or(0));
-                // only all of them, and not up to an end
-                let part: Vec<Piece> = if start < step && x.shape[dim] == step * outs[0].shape[dim] { all.iter().filter_map(|p| p.every(dim, start, step)).collect() } else { vec![] };
-                return if part.is_empty() { Err(self.unknown(" with this step")) } else { Ok(vec![Ok(part)]) };
-            }
+            "slice" if whole("step") != Some(1) => return Err(self.unknown(" with this step")),
             "slice" => at(whole("start").unwrap_or(0)),
             "narrow" => at(whole("start").ok_or_else(|| self.unknown(""))?),
             "select" => at(whole("index").ok_or_else(|| self.unknown(""))?),
             _ => 0,
         };
-        Ok(outs.iter().map(|o| {
-            let n = if keep { o.shape[dim] } else { 1 };
-            // an equal part of an axis is known as a `cut` by its digits
-            let part: Vec<Piece> = all.iter().flat_map(|p| p.taken(dim, next, n, keep).map_or_else(|| self.cut(p, dim, next, n, keep), |p| vec![p])).collect();
-            let from = next;
+        let each = outs.iter().map(|o| {
+            let n = if matches!(op, "select" | "unbind") { 1 } else { o.shape[dim] };
             next += n;
-            if part.is_empty() { Err(self.lost(false, format!("cells {from} to {} of {}, which are no equal part of an axis", from + n, self.program.name(&all[0])))) } else { Ok(part) }
-        }).collect())
+            (next - n, n)
+        });
+        Ok(Ranges { dim, each: each.collect() })
     }
 
     /// What a `cut` of the system makes of these cells along a dimension.
@@ -204,12 +230,14 @@ mod tests {
     #[test_case("cut x[t/chip, h] h→a:6 from=5 → w : {t:4/chip, a:6} f32  after(chip:ld1)\n  chip:e2: cut w[t/chip, a] a→b:3 from=1 → u : {t:4/chip, b:3} f32", 3, "slice(self=%0, dim=1, start=6, end=9, step=1)" => "looks equal"; "a part of a part")]
     #[test_case("cut x[t/chip, h] h→a:6 from=5 → w : {t:4/chip, a:6} f32  after(chip:ld1)\n  chip:e2: cut w[t/chip, a] a→b:3 from=1 → u : {t:4/chip, b:3} f32", 3, "slice(self=%0, dim=1, start=3, end=6, step=1)" => "different"; "another part than a part of a part")]
     #[test_case("join x[t/chip, h], x[t/chip, h] h,h→a → w : {t:4/chip, a:24} f32  after(chip:ld1)\n  chip:e2: cut w[t/chip, a] a→b:12 from=12 → u : {t:4/chip, b:12} f32", 12, "slice(self=%0, dim=1, start=0, end=12, step=1)" => "matches"; "what was joined")]
+    #[test_case("cut x[t/chip, h] h→a:5 from=7 → u : {t:4/chip, a:5} f32", 5, "split_with_sizes(self=%0, split_sizes=[7, 5], dim=1) -> [%3:float32[2,7]&0, %1:float32[2,5]&0]" => "matches"; "next to a part that the system does not have")]
     fn a_part_that_is_gathered(cut: &str, n: usize, slice: &str) -> &'static str {
         let (last, axis) = if cut.contains("e2") { ("e2", "b") } else { ("e1", "a") };
         let after = if last == "e2" { "e1" } else { "ld1" };
         let system = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:4/chip, h:12}} f32
   chip:e1: {cut}  after(chip:{after})\n  nvswitch:ag1: all_gather u group=chip axis=t order=[0 1] → y : {{t:4, {axis}:{n}}} f32 ^  after(chip:{last})\n  return y\n");
-        let log = |r: usize| format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput x %0:float32[2,12]&0 at [{},0]\naten::{slice} -> %1:float32[2,{n}]&0 @ f.py:1
+        let slice = if slice.contains("->") { slice.to_string() } else { format!("{slice} -> %1:float32[2,{n}]&0") };
+        let log = |r: usize| format!("moonlet log 1\ntorch 2.16.0\nrank {r} of 2\ninput x %0:float32[2,12]&0 at [{},0]\naten::{slice} @ f.py:1
 begin 1 c10d::_allgather_base_(output_tensor=%2:float32[4,{n}]&2, input_tensor=%1, asyncOp=false, timeout=-1) group 0 [0,1] @ f.py:2\nwaited 1\nresult %2 @ f.py:3\nfinished\n", 2 * r);
         let said = said(&system, &[("r0".into(), log(0)), ("r1".into(), log(1))]);
         ["matches", "different", "looks equal", "unclear"].into_iter().find(|w| said.starts_with(w)).expect("an answer")

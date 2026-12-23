@@ -1,7 +1,7 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 //!
 //! This file reads the events, and [`rank`] keeps what is known of the tensors. [`collectives`] and [`messages`] are the calls that need others.
-//! [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
+//! [`uneven`] has collectives of pieces that have several sizes. [`result`] compares a result, and [`end`] looks for what was never done, with [`count`] where only the number of calls is known.
 
 pub(crate) mod collectives;
 pub(crate) mod count;
@@ -9,6 +9,7 @@ pub(crate) mod end;
 pub(crate) mod messages;
 pub(crate) mod rank;
 pub(crate) mod result;
+pub(crate) mod uneven;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -62,11 +63,13 @@ struct Started {
     moves: Option<Moves>,
     sent: Option<Rc<Tensor>>,
     given: Known,
+    /// The same, if that is no value of the system.
+    step: Option<Step>,
     /// What it sends, as far as it can be computed.
     node: Option<usize>,
     targets: Vec<Rc<Tensor>>,
     /// What the targets are afterwards, once all ranks were there.
-    made: Option<Vec<Known>>,
+    made: Option<Vec<State>>,
     /// The same, to be computed.
     nodes: Vec<Option<usize>>,
     waited: bool,
