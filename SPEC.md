@@ -3,7 +3,7 @@
 This document defines the text of Moonlet IR, what a value means on each device, and the rules a program must follow. The rules can be checked without running the program. Points that are not decided are collected in section 6.
 
 - Every rule has a name (`F1`, `MM2`, …). The verifier reports these names, and the sample corpus (section 7) uses them.
-- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4), `op` lines (1.5) and loops (1.7) in particular are provisional.
+- The IR is young and its format may change. The `split` line (1.3), named programs with `move` (1.4), `op` lines (1.5) and loops (1.7) and memory (3.10) in particular are provisional.
 
 ## 1. Grammar
 
@@ -23,7 +23,7 @@ binary     = name ("." name)*                               e.g. chip, sw.node
 id         = name ["@" layer]                               e.g. m1, ld1@3
 value      = name ["@" layer] ("." name)*                   e.g. y.p, W@0, r@1.to2
 layer      = number, or the name of a loop (1.7)            e.g. 3, l
-type       = "{" [axis (", " axis)*] "}" " " element tail
+type       = "{" [axis (", " axis)*] "}" " " element tail [" in " memory]        the memory that it is in (3.10), e.g. in scratch
 element    = name ["(" name ")"]                            how a cell is stored (3.8), e.g. bf16
 axis       = name [":" size ["▹" padded "{" fill "}"]] ["/" split]
            | name ":.." bound ["▹×" parts "{" fill "}"] ["/" split]        an upper bound (1.6), e.g. tok:..4096▹×8{0}/chip
@@ -65,6 +65,8 @@ Only compute instructions write operands with brackets. `load`, `pad`, `trim` an
 
 All core instructions have one result. Only an instruction that a file defines (1.5) can have several.
 
+`copy A[…]` brings a value into another memory of the device (3.10).
+
 Every other instruction name is an error, unless the file defines it (1.5) or the program that reads the file has added it to its table (`moonlet::ops::Instructions`).
 
 ### 1.2 The system file
@@ -95,8 +97,11 @@ topology line (in this order; levels from the inside out):
   "insert " name " = " name " × " number " in " name ["  " link]   a level between two others
   "element " binary "[" range (", " range)* "] " kind
   "edge " end " — " end "  " link ["  replace " level]
+  "memory " name " of " level "  " kind " size=" number unit (" " key "=" number)* ["  from " memory [" bw=" number]]
+  "compute " instruction (", " instruction)* " in " memory (", " memory)*
 link         = kind [" bw=" number]                                bandwidth in GB/s, one direction
 shape        = "ring" | "line" | "full"                            how the members are joined, without a switch
+unit         = "KiB" | "MiB" | "GiB"                               the largest one that needs no fraction
 range        = number | number ".." number | variable
 end          = binary "[" index (", " index)* "]"                  index = (number | variable) ("/" number)*
 ```
@@ -111,11 +116,14 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
   ```
 
   the cores of a row make a ring, and so do the cores at the same place of the four rows. `group=core` is then the communication within a row and `group=row` that within a column. A level with a shape cannot have an `insert` in it or a group that is different. An `edge` line between two devices whose kind is that of a level it replaces is an error: the IR could not tell such links from links that join the level evenly, and the shape says it instead.
+- **`memory scratch of core  scratchpad size=512KiB  from dram bw=32`** says that every `core` has a memory `scratch`. `of` names the device or a level, and the devices of a group share a memory that is `of` it. `from` names the memory that this one exchanges values with, and the bandwidth between them. Exactly one memory has no `from`: the *default memory*, where every value is that does not say otherwise. The kind says who fills the memory. A `dram` and a `scratchpad` are filled by the instructions of the program, and `align=64` rounds the bytes of a piece up to a multiple of 64. A `cache` is filled by the hardware, so no value can be `in` it. A program in Rust can add kinds (`moonlet::memory`).
+- **`compute matmul, mul in scratch`**: the devices compute these instructions only with values that are in one of the memories named. An instruction without such a line can be computed in any memory. A name that is not known is only noted, because the topology can be meant for other programs too.
+- `memory` lines cannot be combined yet with a group that is different, with other devices added by `element` lines, or with named programs (1.4).
 - A separate `.topo.moonlet` file has the same lines. People write it by hand, so spacing, line order and `#` comments are free. Inside a system file the canonical text above is required, without comments.
 - Binaries without instructions are not written. The topology says which binaries exist: the element names, and the link kinds that remain after `replace`.
 - `return` names one value. There is no form for returning several.
 
-**Order of instructions.** Keep the order of lines within each binary, and compare only the first remaining instruction of every binary. Among those whose `after` instructions are all written, write one from **a binary other than the leaf first, then the smallest binary name**, and repeat. So whatever `after` names always comes earlier, and communication is written as soon as the value it reads is there. The order of lines has no meaning for execution; only `after` orders it.
+**Order of instructions.** Keep the order of lines within each binary, and compare only the first remaining instruction of every binary. Among those whose `after` instructions are all written, write one from **a binary other than the leaf first, then the smallest binary name**, and repeat. So whatever `after` names always comes earlier, and communication is written as soon as the value it reads is there. For execution, only `after` orders the lines. One rule follows the order of the text: ME4 (3.10) says what fits if the lines are executed in this order. A backend that executes them in another one must see for itself that the values fit.
 
 - If the order within a binary contradicts `after` so that every first instruction is blocked, an instruction that is not blocked is moved forward by the same rule. The canonical order is the result of running the procedure once more on that order.
 - A cycle in `after` (F6) cannot be resolved, so the first instruction of the first binary by the same rule is simply written. An `after` that names a missing instruction (F5) is not waited for. The verifier reports both mistakes.
@@ -484,9 +492,9 @@ The lines of a body are checked once, whatever the number of rounds, because no 
 
 | Rule | Content |
 |---|---|
-| LP1 | The name of a loop is not a number, and differs from those of the levels and of the loops around it. There is at least one round |
+| LP1 | The name of a loop is not a number, and differs from those of the levels, of the memories and of the loops around it. There is at least one round |
 | LP2 | `@l`, and what the body of a loop makes or the loop carries, appear only inside of that loop |
-| LP4 | For each value that a loop carries, the first value, the yielded one and the result have the same axes, sizes, padding, splits, partial sums and element type. The owners of the yielded value and the result are the same; the first value can be on more devices |
+| LP4 | For each value that a loop carries, the first value, the yielded one and the result have the same axes, sizes, padding, splits, partial sums, element type and memory. The owners of the yielded value and the result are the same; the first value can be on more devices |
 | LP5 | Everything in a body has the owner of the result of the loop. There is no `send` and no `move` in it |
 | LP6 | `after` in a body names only lines of that body, and `after` outside of it none of them |
 
@@ -495,6 +503,49 @@ The number between LP2 and LP4 is kept for loops that go through the pieces of a
 **Refused because it is not known:** padding other than 0 that goes into a loop or out of one, because the axis may be summed there (PD4), and a value between two stages of a sum that a loop carries (AR4).
 
 **What is executed today.** Nothing executes a loop as one. `moonlet split` and `moonlet-cost` first write every round out as lines of its own; `moonlet::unroll` does it. `@l` becomes the number of the round, and what the last round yields gets the name of the result. The lines after a loop may then wait for less than the whole loop. It is an error if two lines or values would have the same name, because a name in a body has no `@l`, or if there would be more than 100000 instructions. `moonlet compile --loops` writes files with loops.
+
+### 3.10 Memory (provisional)
+
+A topology can say which memories a device has (1.2). A type that ends with `in scratch` is that of a value in the memory `scratch`; every other value is in the default memory. `copy` brings a value from one memory into another, and changes nothing else:
+
+```
+  core:cp1: copy x[tok, h/core] → x.s : {tok:64, h:512/core} f32 in scratch  after(core:ld1)
+```
+
+| Rule | Content | Class |
+|---|---|---|
+| ME1 | `in` names a memory of the topology that the program fills, and not the default one | L |
+| ME2 | Only `copy`, `pad` and `trim` have values in two memories, which `from` joins directly, or an instruction whose `compute` line names several. The output of `copy` is in another memory than its input. Its axes, sizes, padding, partial sums and element type are those of the input; like any operand, the input can be cut (O2) | L |
+| ME3 | An instruction with a `compute` line reads and writes only values in the memories of that line | L |
+| ME4 | The values that are in a memory at one moment are not larger than the memory (below) | L |
+| ME5 | `load`, communication, `move` and `return` read and write only values in the default memory | L |
+
+A value that a loop carries stays in one memory (LP4).
+
+**What ME4 counts.** *A program with loops needs what the same program needs when its loops are written out.* So this says what a program without loops needs, and nothing else has to be counted. The lines are those that `moonlet split` makes from the loops (3.9), in canonical order (1.2).
+
+1. **When.** A value is there from the line that makes it to the last line that reads it, both included. If no line reads it, it is there during the line that makes it. The value of `return` is there until the last line. So the inputs and the results of a line are there together.
+2. **How much.** On one device, the cells of a piece are, for each axis, the size divided by the product of the counts of the digits in its split, rounded up. The size is the padded one if there is padding. An upper bound counts as the size, for `▹×k` rounded up to a multiple of k. The bytes are those that the element type needs for so many cells (3.8), rounded up to a multiple of `align`. A kind of memory that a program adds can say otherwise.
+3. **Cut operands.** If an operand is written with another split than its value has, the line reads only a part. This part is counted once more, during this line: as a piece with the split of the operand, in the memory of the value, on the devices that get the first result. Each such operand counts.
+4. **Which devices.** A value with owners is only on these, and any other value is on every device. If a memory is `of` a level, the bytes on all devices that share it are added. Memories with the same name are counted one by one, and each must be large enough.
+5. **Nothing is shared.** Every value counts by itself, also if a backend could keep two of them in one place, such as the input and the result of a `rename`.
+
+The bytes needed are the most at any line. The rule is broken if they are more than the size.
+
+What follows for a loop:
+
+- What a round begins with and what it yields are there together during a line that makes one from the other. The next round begins with what this one yielded, and the result is what the last one yielded, so neither takes more room.
+- A value from outside that the body reads is there until the last round has read it.
+- The first value that a loop carries is there until the first round has read it, and longer only if something else reads it too.
+- Any other value of the body is gone after the last line of its round that reads it.
+
+A loop that cannot be written out, because two lines would have one name or there would be too many (3.9), breaks ME4 if the topology has memory lines: nobody could say what it needs.
+
+**What ME4 does not say.** Only values are counted, not what an instruction needs for itself while it computes. Free places can also be too small one by one. So a program that breaks ME4 does not fit, but one that keeps it may still not. A backend decides the places before it starts, and stops if there are none. Nothing is counted for a memory that the hardware fills.
+
+`moonlet check --memory` prints for each memory the bytes needed, the first line that needs them, and what is there. A program that breaks another rule is not counted.
+
+**What is executed today.** Nothing executes a program with a value that is `in` a memory: `moonlet run`, `build` and `time` refuse it before they start, and so does `moonlet-cost`. `moonlet split` carries it. `moonlet compile` leaves all values in the default memory. It stops if a `compute` line does not allow that, or if the values do not fit.
 
 ## 4. What can be judged, and by what
 
@@ -552,6 +603,8 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 | `mistakes/loops.rs` | 36 more, made from the files of `corpus/loops/`: at least one for each rule of 3.9 |
 | `corpus/loops/` | 2 files with loops (1.7), without mistakes |
+| `mistakes/memory.rs` | 21 more, made from the files of `corpus/memory/`: at least one for each rule of 3.10 |
+| `corpus/memory/` | 2 files with values in several memories (3.10), without mistakes |
 
 These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
 
@@ -560,7 +613,7 @@ The tools:
 ```bash
 moonlet logical <logical file>                # check a model, and print it with one computation per line
 moonlet compile <placement> -o <new system file>   # model, topology and placement → system file
-moonlet check <system file> …                 # read, print back, apply all rules
+moonlet check [--memory] <system file> …      # read, print back, apply all rules
 moonlet topo <.topo.moonlet file> …                   # canonical form, levels, binaries
 moonlet split <system file> -o <new folder>   # system file → device programs
 moonlet join <folder>                         # check them, and print the system text they make

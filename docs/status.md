@@ -5,7 +5,7 @@ This is an early version. What does not work is listed here, by part.
 ## The format
 
 - **It may change** in any release.
-- **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
+- **Provisional first steps** are the line `split chip = chip⟨4⟩ × chip⟨2⟩`, which uses one level as several digits ([SPEC 1.3](../SPEC.md#13-one-level-used-as-several-digits-provisional)), several programs in one file ([1.4](../SPEC.md#14-several-programs-in-one-file-provisional)), `op` lines ([1.5](../SPEC.md#15-instructions-that-a-file-defines-provisional)), loops ([1.7](../SPEC.md#17-loops-provisional)), the memory of a device ([3.10](../SPEC.md#310-memory-provisional)), and the files of `moonlet split` ([tools reference](tools-reference.md#device-programs)).
 - **12 questions are open** ([SPEC 6](../SPEC.md#6-open-questions)).
 - **The instruction set** covers what was needed for transformer inference: 22 core instructions, `move` between programs, and `loop` for layers that do the same work. Cache updates, several return values and mixture-of-experts routing are missing.
 - **More instructions** [can be added](extending.md#an-instruction), also for communication, but the `moonlet` command reads only those that an `op` line can define.
@@ -20,6 +20,7 @@ This is an early version. What does not work is listed here, by part.
 - The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. It has not been run.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry. `rmsnorm` over it works only if it is not divided.
 - **Layers are written one by one** unless `--loops` is given, and the tools write loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
+- **It leaves every value in the default memory** and writes no `copy`. If the topology says that an instruction is computed only in another one, it stops.
 
 ## The verifier
 
@@ -33,6 +34,7 @@ This is an early version. What does not work is listed here, by part.
 - **Computed in `f64`, stored in the element type.** `bf16`, `f16`, `f32`, `f64`, `i32` and `i64` can be run and built: each result is rounded once to its [element type](../SPEC.md#38-element-types). So the last digits are not those of hardware that computes in `bf16` itself, and it is not faster. An input without an element type in the model is `f32`.
 - **Nothing is optimised.** The loops are plain, a collective goes through one device, and work does not overlap. For two devices that multiply 1024 × 1024 matrices, five runs of each took 525–799 ms interpreted and 135–222 ms built. This is a rough figure, with process start and files included, from a computer that was busy with other work.
 - **A device that hangs without ending is not noticed.** The others wait for it, as they would for a long computation.
+- **Values in another memory than the default one cannot be run yet.** Files with them can be checked and split.
 
 ## Times
 
