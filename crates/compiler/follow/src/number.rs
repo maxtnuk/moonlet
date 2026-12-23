@@ -18,7 +18,7 @@ pub(crate) fn compared(elem: &str, a: f64, b: f64) -> Compared {
     let (x, y, digit) = if short { (f64::from(a as f32), f64::from(b as f32), f64::from(f32::EPSILON)) } else { (a, b, f64::EPSILON) };
     match (x - y).abs() {
         _ if x == y => Compared::Same,
-        d if d <= 4.0 * digit * x.abs().max(y.abs()) => Compared::Near,
+        d if d.is_finite() && d <= 4.0 * digit * x.abs().max(y.abs()) => Compared::Near,
         _ => Compared::Different,
     }
 }
@@ -34,6 +34,7 @@ mod tests {
     #[test_case("f32", 1e-5, 9.999999747378752e-06 => Compared::Same; "a number of f32 in f32")]
     #[test_case("bf16", 0.5, 0.501 => Compared::Different; "one that bf16 cannot tell apart")]
     #[test_case("f32", 0.0, 1e-12 => Compared::Different; "zero")]
+    #[test_case("f32", f64::INFINITY, 1.0 => Compared::Different; "infinity")]
     #[test_case("f32", 0.5, -0.5 => Compared::Different; "the sign")]
     fn numbers(elem: &str, a: f64, b: f64) -> Compared {
         compared(elem, a, b)

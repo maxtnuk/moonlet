@@ -330,8 +330,10 @@ impl Computer<'_> {
         let all: Vec<&Tensor> = all.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>().ok_or_else(|| self.unknown(""))?;
         let (new, n) = (self.op() == "stack", out.shape.len());
         let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(n.max(1) as i64) as usize;
-        if let Some(known) = rotate::joined(self, &all, dim, new, out) {
-            return known;
+        let turned = rotate::joined(self, &all, dim, new, out);
+        if let Some(Ok(all)) = &turned {
+            let known: Vec<Piece> = all.iter().filter(|(_, l)| *l == Linear::X).map(|(p, _)| p.clone()).collect();
+            return if known.is_empty() { Err(self.unknown(" of a rotation with another factor")) } else { Ok(known) };
         }
         let mut parts = all.iter().map(|t| self.known(t)).collect::<Result<Vec<_>, _>>()?;
         if new {
@@ -340,7 +342,8 @@ impl Computer<'_> {
         if parts.len() > 1 && parts.iter().all(|p| *p == parts[0]) {
             return Ok(parts[0].iter().map(|p| p.repeated(dim, parts.len())).collect());
         }
-        joined(self.program, &parts, |p| Some(p.clone()), dim).map_err(|why| self.lost(why.0, why.1))
+        // both halves in their order are the value itself
+        joined(self.program, &parts, |p| Some(p.clone()), dim).map_err(|why| turned.and_then(|t| t.err()).unwrap_or_else(|| self.lost(why.0, why.1)))
     }
 
     /// The same cells several times: `expand` has a dimension of one cell, or a new one in front, that is now longer, and `repeat` begins
@@ -456,10 +459,21 @@ impl Computer<'_> {
         all.iter().all(|(p, l)| p.sums.is_empty() || l.plus == 0.0).then_some(all)
     }
 
+    /// The same with the values at which these start.
+    fn started(&self, all: Vec<(Piece, Linear)>) -> Vec<(Piece, Linear)> {
+        all.into_iter().flat_map(|(p, l)| self.chains(&[p]).into_iter().filter(|(_, own)| own.is_factor()).map(move |(p, own)| (p, l.times(own)))).collect()
+    }
+
     /// The result, if it is a value of the system with other numbers because of those of the operands: `(q · 0.5) @ k` for `(q @ k) · 0.5`,
     /// `x · 2 + y · 2` for `(x + y) · 2`, and `x - y · -1` for `x + y`.
     fn factors(&self, out: &Tensor) -> Option<Vec<(Piece, Linear)>> {
         let elem = elem(&out.dtype);
+        if let (true, "cat" | "stack", Arg::List(parts)) = (moves(elem), self.op(), self.call.arg("tensors")) {
+            let parts: Vec<&Tensor> = parts.iter().map(|a| a.tensor().map(|t| &**t)).collect::<Option<_>>()?;
+            let dim = self.call.arg("dim").whole().unwrap_or(0).rem_euclid(out.shape.len().max(1) as i64) as usize;
+            let all = rotate::joined(self, &parts, dim, self.op() == "stack", out)?.ok()?;
+            return Some(self.started(all));
+        }
         let last = |t: &Tensor| ('a'..='z').take(out.shape.len()).skip(out.shape.len().saturating_sub(t.shape.len())).collect::<String>();
         let plain = |a: &str, n: Arg| *self.call.arg(a) == n;
         let op = self.op().trim_end_matches('_');
@@ -482,7 +496,11 @@ impl Computer<'_> {
         // each value of the system that this is with a factor
         let all = |t: &Tensor| Some(self.chain(t)?.into_iter().filter(|(_, l)| l.is_factor()).flat_map(|(p, l)| {
             let with = self.program.chains.with(p.of).filter(|(of, own)| own.is_factor() && self.program.whole.all()[*of].elem == elem);
-            with.map(|(of, own)| (Piece { of, ..p.clone() }, l.over(own))).collect::<Vec<_>>()
+            with.flat_map(|(of, own)| {
+                let (p, left) = (Piece { of, ..p.clone() }, l.over(own));
+                let turned = rotate::turned(self, &p).into_iter().map(move |(q, sign)| (q, left.times(sign)));
+                [(p, left)].into_iter().chain(turned)
+            }).collect::<Vec<_>>()
         }).collect::<Vec<_>>());
         let (left, right) = (all(a)?, all(b)?);
         let mut found: Vec<(Piece, Linear)> = vec![];
@@ -993,10 +1011,12 @@ pub(crate) fn joined(program: &Program, parts: &[Vec<Piece>], shape: impl Fn(&Pi
     if !found.is_empty() {
         return Ok(found);
     }
+    // two halves of a table can have the same cells, and then nothing says which one this is
+    let open = parts.iter().any(|x| x.iter().enumerate().any(|(k, p)| x[..k].iter().any(|q| q.of == p.of && q.dims == p.dims)));
     let names: Vec<String> = parts.iter().map(|p| program.name(&p[0])).collect();
     Err(match why {
-        Some((p, Unjoined::Order(order))) => (true, format!("the pieces of {} are joined in the order {order:?}", program.name(p))),
-        Some((p, Unjoined::Same)) => (true, format!("the same piece of {} is joined several times", program.name(p))),
+        Some((p, Unjoined::Order(order))) => (!open, format!("the pieces of {} are joined in the order {order:?}", program.name(p))),
+        Some((p, Unjoined::Same)) => (!open, format!("the same piece of {} is joined several times", program.name(p))),
         Some((p, Unjoined::Numbers(n))) => (false, format!("the pieces {n:?} of {} are joined, which are no equal part of it", program.name(p))),
         _ => (names.windows(2).any(|n| n[0] != n[1]), format!("pieces of {} are joined", names.join(" and "))),
     })
@@ -1065,6 +1085,18 @@ mod tests {
     #[test_case("minimum" => [true, false, false, false]; "minimum")]
     fn parts_of_a_sum(name: &str) -> [bool; 4] {
         [(false, false), (true, false), (false, true), (true, true)].map(|(a, b)| takes_sums(name, a, b))
+    }
+
+    /// If a piece can be either half of a table, two of them can be the whole table.
+    #[test]
+    fn halves_with_the_same_cells() {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  return x\n";
+        let program = Program::of(&moonlet::System::parse("s", system).unwrap(), &moonlet::ops::known()).unwrap();
+        let half = |k: usize| Piece { of: 0, dims: vec![vec![Digit::new("h", 1, 2)]], fixed: [(Digit::new("h", 2, 2), k)].into(), sums: vec![] };
+        let sure = |parts: &[Vec<Piece>]| joined(&program, parts, |p| Some(p.clone()), 0).map_err(|e| e.0);
+        let either = vec![half(0), half(1)];
+        assert_eq!(sure(&[vec![half(0)], vec![half(0)]]), Err(true));
+        assert_eq!(sure(&[either.clone(), either]), Err(false));
     }
 
     #[test]
