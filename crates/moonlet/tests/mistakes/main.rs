@@ -9,9 +9,12 @@
 //! | `programs` | is between the programs of one file |
 //! | `values` | only computed values show it |
 //! | `undecided` | not decided whether it is a mistake |
+//!
+//! `coverage` checks that every rule has a sample.
 
 mod communication;
 mod compute;
+mod coverage;
 mod grammar;
 mod marks;
 mod operands;

@@ -468,7 +468,7 @@ The samples are in `crates/moonlet/tests/`. The files are system files.
 | `mistakes/programs.rs` | 25 more, made from the files of `corpus/sections/`: at least one for each rule of 3.7 |
 | `corpus/sections/` | 2 files with several programs (1.4), without mistakes |
 
-These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add.
+These rules have no sample and are covered by unit tests instead: NM2, PM2, RN2 and RA2 (the output equals the input), and OP1 and OP2 (1.5). So are CV1 and the rules of 3.8, with element types that the tests add. `mistakes/coverage.rs` checks that every other rule has a sample.
 
 The tools:
 
