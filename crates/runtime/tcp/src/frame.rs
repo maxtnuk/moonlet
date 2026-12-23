@@ -24,6 +24,8 @@ pub enum Kind {
     Data = 3,
     /// The sender cannot go on; the body says why.
     Stop = 4,
+    /// Between a device and the program that started it: the label says what is asked for or answered.
+    Say = 5,
 }
 
 /// Why reading or writing did not work.
@@ -78,7 +80,7 @@ pub fn head(stream: &TcpStream, deadline: Option<Instant>) -> Result<Head, Fault
         return Err(Fault::Wrong("it speaks another version of the protocol"));
     }
     let number = |at: usize| u32::from_le_bytes(h[at..at + 4].try_into().expect("4 bytes"));
-    let kind = [Kind::Hello, Kind::Table, Kind::Data, Kind::Stop].into_iter().find(|k| *k as u32 == number(4));
+    let kind = [Kind::Hello, Kind::Table, Kind::Data, Kind::Stop, Kind::Say].into_iter().find(|k| *k as u32 == number(4));
     let (Some(kind), label) = (kind, number(8) as usize) else { return Err(Fault::Wrong("unknown kind of message")) };
     if label > TEXT {
         return Err(Fault::Wrong("the label is too long"));

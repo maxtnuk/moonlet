@@ -2,11 +2,10 @@
 
 use crate::execute::{loads, prepare_without};
 use crate::held::Memories;
-use crate::{CarryError, Device, Error, Reason, Share, Tensor, Transport};
+use crate::{CarryError, Device, Error, Inputs, Reason, Share, Tensor, Transport};
 use moonlet::ops::Kind;
 use moonlet::{Sizes, Type, ValueName};
 use moonlet_split::DeviceProgram;
-use std::path::Path;
 
 /// A result that is an input of the next run, such as the cache `kc.new` and `kc`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +42,19 @@ impl<'a> Steps<'a> {
     /// Finds what is carried and the inputs that `stay` as they are, and opens the memory of the device. A pair of which this device has neither
     /// value is left out, and so is an input that it does not have: other devices can have them.
     pub fn new(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, carry: &[Carry], stay: &[String]) -> Result<Steps<'a>, Error> {
+        let (inputs, carry) = Steps::kept(program, carry, stay)?;
+        let memory = Memories::open(backend, &Share::all(program)).map_err(Error::Store)?;
+        Ok(Steps { program, device, backend, carry, inputs, memory, state: State::New })
+    }
+
+    /// Whether [`Steps::new`] can keep these values, without a device.
+    pub fn check(program: &DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<(), Error> {
+        Steps::kept(program, carry, stay).map(drop)
+    }
+
+    /// The inputs that are kept, and what stands for them.
+    #[allow(clippy::type_complexity)]
+    fn kept(program: &'a DeviceProgram, carry: &[Carry], stay: &[String]) -> Result<(Vec<String>, Vec<(&'a ValueName, &'a ValueName)>), Error> {
         let names: Vec<&String> = carry.iter().map(|c| &c.input).chain(stay).collect();
         if let Some(k) = (0..names.len()).find(|k| names[..*k].contains(&names[*k])) {
             return Err(Box::new(CarryError::Twice { input: names[k].clone() }).into());
@@ -54,16 +66,14 @@ impl<'a> Steps<'a> {
         for input in stay {
             found.extend(loaded(program, input)?.map(|(v, _)| (input.clone(), (v, v))));
         }
-        let (inputs, carry) = found.into_iter().unzip();
-        let memory = Memories::open(backend, &Share::all(program)).map_err(Error::Store)?;
-        Ok(Steps { program, device, backend, carry, inputs, memory, state: State::New })
+        Ok(found.into_iter().unzip())
     }
 
-    /// Runs the program once with the inputs in this folder, and returns this device's pieces of the values in [`Steps::returns`]. `sizes` are those
+    /// Runs the program once with these inputs, and returns this device's pieces of the values in [`Steps::returns`]. `sizes` are those
     /// of the axes with an upper bound, which can be others in every run.
     ///
     /// If it fails, it tells the others through the transport, and every later run is an error.
-    pub fn run(&mut self, sizes: &Sizes, inputs: &Path, transport: &mut dyn Transport) -> Result<Vec<Tensor>, Error> {
+    pub fn run(&mut self, sizes: &Sizes, inputs: Inputs, transport: &mut dyn Transport) -> Result<Vec<Tensor>, Error> {
         if self.state == State::Lost {
             return Err(Error::Lost);
         }
@@ -135,7 +145,7 @@ mod tests {
     use super::*;
     use crate::{npy, Buffer, Call, Compute, Format, Room, Store, View};
     use std::cell::RefCell;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use test_case::test_case;
 
     /// A device whose instructions all add their operands. It counts its places, and what it is asked to copy from the host.
@@ -278,7 +288,7 @@ mod tests {
         let (first, later) = (inputs(&format!("{name}-1"), &[("c", &[100.0, 200.0]), ("q", &[1.0, 2.0])]), inputs(&format!("{name}-2"), &[("q", &[10.0, 20.0])]));
         let mut found = vec![];
         for folder in [&first, &later, &later] {
-            let y = steps.run(&Sizes::default(), folder, &mut Alone::default()).unwrap();
+            let y = steps.run(&Sizes::default(), Inputs::Folder(folder), &mut Alone::default()).unwrap();
             assert_eq!(y.len(), 1, "what is carried is not copied to the host");
             found.push((y[0].data().to_vec(), steps.read("c").unwrap().unwrap().data().to_vec()));
         }
@@ -293,7 +303,7 @@ mod tests {
         let mut steps = Steps::new(&p, 0, &device, &[carry("c", "c.new")], &[]).unwrap();
         let folder = inputs("places", &[("c", &[0.0, 0.0]), ("q", &[1.0, 2.0])]);
         let counts: Vec<Counts> = (0..4).map(|_| {
-            steps.run(&Sizes::default(), &folder, &mut Alone::default()).unwrap();
+            steps.run(&Sizes::default(), Inputs::Folder(&folder), &mut Alone::default()).unwrap();
             *device.0.borrow()
         }).collect();
         std::fs::remove_dir_all(&folder).unwrap();
@@ -310,7 +320,7 @@ mod tests {
         let mut steps = Steps::new(&p, 0, device, &[], &["q".to_string()]).unwrap();
         let folders = [inputs(&format!("stay-{name}-1"), &[("c", &[1.0, 2.0]), ("q", &[10.0, 20.0])]), inputs(&format!("stay-{name}-2"), &[("c", &[5.0, 4.0])])];
         let found: Vec<Vec<Vec<f64>>> = [0, 1, 1].iter().map(|k| {
-            steps.run(&Sizes::default(), &folders[*k], &mut Alone::default()).unwrap().iter().map(|x| x.data().to_vec()).collect()
+            steps.run(&Sizes::default(), Inputs::Folder(&folders[*k]), &mut Alone::default()).unwrap().iter().map(|x| x.data().to_vec()).collect()
         }).collect();
         folders.iter().for_each(|f| std::fs::remove_dir_all(f).unwrap());
         // if the program returns it, it is returned, because nothing takes its place
@@ -336,7 +346,7 @@ mod tests {
         let mut steps = Steps::new(&p, 0, &device, &[carry("c", "c.new")], &[]).unwrap();
         let (bad, good) = (inputs("bad", &[("c", &[3.0, 0.0]), ("q", &[10.0, 0.0])]), inputs("good", &[("c", &[0.0, 0.0]), ("q", &[1.0, 0.0])]));
         let mut net = Alone::default();
-        let mut run = |folder: &Path, net: &mut Alone| steps.run(&Sizes::default(), folder, net).unwrap_err().to_string();
+        let mut run = |folder: &Path, net: &mut Alone| steps.run(&Sizes::default(), Inputs::Folder(folder), net).unwrap_err().to_string();
         let said = [run(&bad, &mut net), run(&good, &mut net)];
         let read = steps.read("c").unwrap_err().to_string();
         [bad, good].iter().for_each(|f| std::fs::remove_dir_all(f).unwrap());

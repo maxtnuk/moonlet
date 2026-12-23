@@ -2,7 +2,7 @@
 
 use crate::run::{piece, LISTENS, STOP_ON_EOF};
 use crate::{Error, Folders, Parts, Planned, SOURCE};
-use moonlet::{DType, Op, Value};
+use moonlet::{DType, Op, Type, Value};
 use moonlet_runtime::{assemble, npy, prepare, Backend, Codec, CodecError, Compute, Device, Exchange, Format, Reason, Tensor};
 use moonlet_split::Fingerprint;
 use std::io::{BufRead, BufReader};
@@ -11,7 +11,7 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 /// How long the other devices may take to stop by themselves after one has failed, so that they can say what they saw.
-const GRACE: Duration = Duration::from_secs(2);
+pub(crate) const GRACE: Duration = Duration::from_secs(2);
 
 /// What to start for a device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub enum Start {
 }
 
 /// A file to start.
-enum Process {
+pub(crate) enum Process {
     Interpreter { file: PathBuf, more: Vec<String> },
     Executable { file: PathBuf },
 }
@@ -128,15 +128,23 @@ impl Parts {
 
     /// Puts the pieces of a returned value together.
     fn whole(&self, v: &Value, results: &Path, format: &Format) -> Result<Tensor, Error> {
-        let returning = || self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.contains(&v.name));
-        let first = &returning().next().ok_or(Error::NothingReturned)?.1.program;
-        let read = |(device, d): (usize, &Planned)| {
-            let shape = d.program.machine.local_shape(&v.ty).map_err(moonlet_runtime::Error::from)?;
-            let number = d.program.local(device).map_err(moonlet_runtime::Error::from)?;
-            Ok((number, npy::read(&piece(results, &v.name, device), &shape, format)?))
-        };
-        let pieces = returning().map(read).collect::<Result<Vec<_>, Error>>()?;
-        assemble(&first.machine, &v.ty, &pieces).map_err(|error| match &first.section {
+        let returning = self.devices.iter().enumerate().filter(|(_, d)| d.program.returns.contains(&v.name)).map(|(device, _)| device);
+        self.assembled(&v.ty, returning, |device, shape| Ok(npy::read(&piece(results, &v.name, device), shape, format)?))
+    }
+
+    /// Puts the pieces of these devices together, which all run the same program. `read` gives the piece of a device, which has this shape.
+    pub(crate) fn assembled(&self, ty: &Type, devices: impl Iterator<Item = usize>, mut read: impl FnMut(usize, &[usize]) -> Result<Tensor, Error>) -> Result<Tensor, Error> {
+        let mut first = None;
+        let mut pieces = vec![];
+        for device in devices {
+            let p = &self.devices[device].program;
+            first.get_or_insert(p);
+            let shape = p.machine.local_shape(ty).map_err(moonlet_runtime::Error::from)?;
+            let number = p.local(device).map_err(moonlet_runtime::Error::from)?;
+            pieces.push((number, read(device, &shape)?));
+        }
+        let first = first.ok_or(Error::NothingReturned)?;
+        assemble(&first.machine, ty, &pieces).map_err(|error| match &first.section {
             None => error.into(),
             Some(program) => Error::Within { program: program.clone(), error: error.into() },
         })
@@ -148,7 +156,7 @@ pub(crate) fn whole_file(folders: &Folders, v: &Value) -> PathBuf {
     folders.results.join(format!("{}.npy", v.name))
 }
 
-fn process(d: &Planned, start: Start) -> Result<Process, Error> {
+pub(crate) fn process(d: &Planned, start: Start) -> Result<Process, Error> {
     Ok(match start {
         Start::Myself(more) => Process::Interpreter { file: std::env::current_exe().map_err(|error| Error::Myself { error })?, more },
         Start::Program(file) => Process::Interpreter { file, more: vec![] },
@@ -194,7 +202,7 @@ impl Backend for Built<'_> {
 }
 
 /// The processes that were started. Dropping this ends them.
-struct Started(Vec<(usize, Child)>);
+pub(crate) struct Started(pub Vec<(usize, Child)>);
 
 impl Drop for Started {
     fn drop(&mut self) {

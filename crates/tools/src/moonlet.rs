@@ -385,7 +385,11 @@ fn topo() -> Result<bool, Error> {
     Ok(ok)
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    // a program that keeps its devices gives them their inputs itself, and nothing is written
+    if std::env::args().nth(1).as_deref() == Some("run") && std::env::args().any(|a| a == moonlet_device::CALLER) {
+        return moonlet_device::interpret(&Cpu);
+    }
     let r = match std::env::args().nth(1).as_deref() {
         Some("compile") => compile::run(),
         Some("same") => same::run(),

@@ -8,6 +8,9 @@ use std::time::Duration;
 
 /// The options that `moonlet run` and generated executables share.
 pub const DEVICE: [&str; 7] = ["--inputs", "--results", "--device", "--join", "--replay", "--record", "--timeout"];
+/// Where the program listens that starts a device and gives it its inputs. Only [`Parts::start`](crate::Parts::start) uses it, with a key that goes over the
+/// standard input.
+pub const CALLER: &str = "--caller";
 /// Only for generated executables: the fingerprint of the system that the caller expects.
 pub const SOURCE: &str = "--source";
 

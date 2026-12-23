@@ -157,14 +157,14 @@ fn connect_all(net: &mut Tcp, at: SocketAddr, run: Run, limit: Duration) -> Resu
     Ok(())
 }
 
-fn local(at: SocketAddr) -> Result<SocketAddr, TcpError> {
+pub(crate) fn local(at: SocketAddr) -> Result<SocketAddr, TcpError> {
     if !at.ip().is_loopback() {
         return Err(TcpError::NotLoopback { at });
     }
     Ok(at)
 }
 
-fn listen(at: SocketAddr) -> Result<TcpListener, TcpError> {
+pub(crate) fn listen(at: SocketAddr) -> Result<TcpListener, TcpError> {
     let l = TcpListener::bind(local(at)?).and_then(|l| l.set_nonblocking(true).map(|_| l));
     l.map_err(|error| TcpError::Listen { at, error })
 }
@@ -201,7 +201,7 @@ fn introduction(text: &str) -> Option<Hello> {
 }
 
 /// Tries until somebody listens there. `None` at the deadline.
-fn connect(at: SocketAddr, deadline: Instant) -> Option<TcpStream> {
+pub(crate) fn connect(at: SocketAddr, deadline: Instant) -> Option<TcpStream> {
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {

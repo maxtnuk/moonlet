@@ -1,5 +1,6 @@
 //! Why a device cannot start, or did not finish.
 
+use crate::StepsError;
 use moonlet::{Name, ParseError};
 use moonlet_runtime::{AssembleError, CodecError, NpyError, Reason};
 use moonlet_split::{Fingerprint, SYSTEM};
@@ -76,6 +77,10 @@ pub enum Error {
     OtherSystem { found: Fingerprint, expected: String },
     #[error("this executable is the program of other devices: {}", .runs.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(", "))]
     OtherDevices { runs: Vec<usize> },
+
+    /// Of a [`Running`](crate::Running).
+    #[error(transparent)]
+    Steps(#[from] StepsError),
 
     // all devices on this computer
     #[error("device {device}: {error}")]

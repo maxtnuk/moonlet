@@ -103,7 +103,7 @@ pub fn run(part: &Part, from: &Others, folders: &Folders, program: impl FnOnce(&
 }
 
 /// Ends this process when the standard input ends. The only thread of a device.
-fn stop_on_eof(device: usize) {
+pub(crate) fn stop_on_eof(device: usize) {
     std::thread::spawn(move || {
         while std::io::stdin().read(&mut [0; 64]).is_ok_and(|n| n > 0) {}
         eprintln!("device {device}: stopped, because the process that started it is gone");

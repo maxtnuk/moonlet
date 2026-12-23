@@ -2,7 +2,7 @@
 
 use crate::backend::format;
 use crate::held::{self, Held, Memories};
-use crate::{block, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Share, Tensor, Transport, Unsupported, Watch};
+use crate::{block, npy, whole_shape, Inputs, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Share, Tensor, Transport, Unsupported, Watch};
 use moonlet::memory::Piece;
 use moonlet::ops::Kind;
 use crate::rounds::{self, source, Around, Round, Uses};
@@ -18,24 +18,26 @@ pub struct Ready<'a> {
     values: Values<'a>,
     device: usize,
     backend: &'a dyn Device,
-    inputs: &'a Path,
+    inputs: Inputs<'a>,
 }
 
 /// Checks a program before anything starts: that every instruction is supported (see [`unsupported`]), and that `inputs` has a
 /// file of the right shape for every `load` (see [`input_name`]). The error lists everything that is wrong.
 pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path) -> Result<Ready<'a>, Error> {
-    prepare_without(program, device, backend, inputs, &[])
+    prepare_without(program, device, backend, Inputs::Folder(inputs), &[])
 }
 
 /// Like [`prepare`], but the values that these lines load are there already when the program starts.
-pub(crate) fn prepare_without<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path, there: &[&ValueName]) -> Result<Ready<'a>, Error> {
+pub(crate) fn prepare_without<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: Inputs<'a>, there: &[&ValueName]) -> Result<Ready<'a>, Error> {
     let values = program.values();
     let refused = refused(program, &values, device, backend);
     if !refused.is_empty() {
         return Err(Error::Unsupported { backend: backend.name().to_string(), lines: refused });
     }
     let loads: Vec<_> = loads(program).into_iter().filter(|(k, ..)| !there.contains(&&program.steps[*k].placed.instr.out.name)).map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
-    check_inputs(inputs, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
+    if let Inputs::Folder(folder) = inputs {
+        check_inputs(folder, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
+    }
     Ok(Ready { program, values, device, backend, inputs })
 }
 
@@ -250,7 +252,7 @@ impl<'a> Ready<'a> {
             Kind::Load { source, .. } => {
                 let block = block(machine, &out.ty, self.program.local(self.device)?)?;
                 let source = rounds::source(source, around.rounds);
-                Ok(npy::read_block(&input(self.inputs, &input_name(self.program, &source)), &whole_shape(&out.ty)?, &block, &call.format)?)
+                Ok(self.inputs.read(&input_name(self.program, &source), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
             Kind::Compute => {
                 let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;
@@ -523,7 +525,7 @@ program
         let mut held = memory.held(&[]).unwrap();
         held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0]), &p.machine).unwrap();
         let mut net = Together::default();
-        let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Path::new("") };
+        let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Inputs::Folder(Path::new("")) };
         let around = Around { machine: &p.machine, values: &ready.values, rounds: &[] };
         let line = Line { id: p.steps[1].id(), instr: &p.steps[1].placed.instr, step: Some(&p.steps[1]) };
         ready.line(&line, around, &|_| false, &mut held, &mut net).unwrap();
