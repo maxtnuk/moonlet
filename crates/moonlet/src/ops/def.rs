@@ -412,3 +412,53 @@ impl fmt::Display for Clause {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn def(text: &str) -> OpDef {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn what_the_text_cannot_say_is_added() {
+        let plain = def("halve x{*, over} → {*, over} whole over");
+        assert_eq!((plain.in_parts(), plain.muls()), (None, Muls::Unknown));
+        let parts = InParts { sum: "sum", apply: "halve_apply", suffix: "s", zeros: false };
+        let more = plain.with_parts(parts).with_muls(Muls::PerCellRead);
+        assert_eq!((more.in_parts(), more.muls()), (Some(parts), Muls::PerCellRead));
+    }
+
+    #[test]
+    fn an_axis_is_summed_only_if_its_rule_says_so() {
+        let op: Op = "matmul x[tok, hidden], W[hidden, ffn] contract=hidden".parse().unwrap();
+        let name = |n| Name::new(n).unwrap();
+        let sum = def("product x{*, contract}, w{*, contract} → {*} sum contract");
+        assert_eq!(sum.fate(&op, 0, &name("hidden")), Fate::Summed);
+        assert_eq!(sum.fate(&op, 0, &name("tok")), Fate::Stays(name("tok")));
+    }
+
+    #[test]
+    fn each_new_axis_takes_the_place_of_its_own() {
+        let d = def("shrink x{*, a, b} → {*, k, j} whole a, whole b, k ≤ a, j ≤ b");
+        assert_eq!([d.replaced("a"), d.replaced("b"), d.replaced("k")], [Some("k"), Some("j"), None]);
+        assert_eq!(format!("{d:?}"), format!("OpDef({d})"));
+    }
+
+    #[test]
+    fn one_operand_with_other_axes_is_enough() {
+        let d = def("pick x{*, over}, at{over} → {*, over} whole over");
+        assert_eq!((d.operands[0].pattern.rest, d.operands[1].pattern.rest), (true, false));
+    }
+
+    #[test_case("top x{*, over...} → {*, k} whole over, k ≤ over", "must be one axis of an operand"; "several axes")]
+    #[test_case("top x{*, over} → {*, k} whole over, k ≤ other", "must be one axis of an operand"; "an axis that is not there")]
+    #[test_case("top x{*, over} → {*, k, over} whole over, k ≤ over", "only one axis can take the place"; "one that is still there")]
+    #[test_case("top x{*, over} → {*, k, j} whole over, k ≤ over, j ≤ over", "only one axis can take the place"; "one that is replaced already")]
+    fn a_new_axis_cannot_take_the_place_of(text: &str, says: &str) {
+        let e = text.parse::<OpDef>().unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    }
+}

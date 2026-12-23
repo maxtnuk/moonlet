@@ -232,3 +232,94 @@ impl fmt::Display for Span {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const TOPOLOGY: &str = "\
+level chip device
+level node = chip × 4  nvswitch bw=900
+level pod = node × 2  ib bw=50
+";
+
+    /// The devices of `on`, such as `chip[0, 1..2]`, if these lines follow the levels.
+    fn devices(lines: &str, on: &str) -> Result<Devices, GroupError> {
+        let topology = Topology::parse("t", &format!("{TOPOLOGY}{lines}")).unwrap();
+        let (kind, index) = on.strip_suffix(']').unwrap().split_once('[').unwrap();
+        let number = |n: &str| n.parse().unwrap();
+        let span = |s: &str| s.split_once("..").map_or_else(|| Span::One(number(s)), |(a, b)| Span::Range(number(a), number(b)));
+        Group { kind: Name::new(kind).unwrap(), index: index.split(", ").map(span).collect() }.devices(&topology)
+    }
+
+    fn elements(d: &Devices) -> String {
+        d.elements.iter().map(|e| e.to_string()).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Level × count, for the levels that a program on these devices has.
+    fn levels(d: &Devices) -> String {
+        d.levels.levels.iter().map(|l| format!("{} × {}", l.name, l.count)).collect::<Vec<_>>().join(", ")
+    }
+
+    #[test_case("chip[0..1, 0..3]", "node × 2, chip × 4"; "all")]
+    #[test_case("chip[1, 1..2]", "chip × 2"; "a part of one node")]
+    #[test_case("chip[0..1, 3]", "node × 2"; "one of every node")]
+    #[test_case("chip[0..0, 2..3]", "node × 1, chip × 2"; "a range with one number is a level too")]
+    #[test_case("chip[0, 0]", ""; "one device")]
+    fn a_range_is_a_level(on: &str, want: &str) {
+        assert_eq!(levels(&devices("", on).unwrap()), want);
+    }
+
+    #[test]
+    fn devices_are_counted_from_the_innermost_number() {
+        let d = devices("", "chip[0..1, 1..2]").unwrap();
+        assert_eq!(elements(&d), "chip[0,1] chip[0,2] chip[1,1] chip[1,2]");
+        // where they are in the topology, not in the group
+        assert_eq!(d.coords[2].iter().map(|c| c.to_string()).collect::<Vec<_>>(), ["node:1", "chip:1"]);
+    }
+
+    #[test]
+    fn only_the_switches_of_the_levels_are_there() {
+        let switches = |on: &str| devices("", on).unwrap().levels.switches.iter().map(|s| s.element.to_string()).collect::<Vec<_>>();
+        assert_eq!(switches("chip[0..1, 0..3]"), ["sw.node", "sw.pod"]);
+        assert_eq!(switches("chip[0, 0..3]"), ["sw.node"]);
+    }
+
+    /// `element` lines can add devices, with fewer numbers than the levels have.
+    #[test]
+    fn devices_of_another_kind() {
+        let d = devices("element cpu[0..1] device\n", "cpu[0..1]").unwrap();
+        assert_eq!((elements(&d).as_str(), levels(&d).as_str()), ("cpu[0] cpu[1]", "node × 2"));
+        let d = devices("element cpu[0..1, 0..2] device\n", "cpu[0, 0..2]").unwrap();
+        assert_eq!((elements(&d).as_str(), levels(&d).as_str()), ("cpu[0,0] cpu[0,1] cpu[0,2]", "cpu × 3"));
+    }
+
+    #[test_case("", "chip[0, 0..4]" => matches GroupError::Outside { last: 3, .. }; "a number that no chip has")]
+    #[test_case("", "chip[0, 2..1]" => matches GroupError::Outside { .. }; "a range that ends before it starts")]
+    #[test_case("", "chip[0]" => matches GroupError::Numbers { numbers: 2, found: 1, .. }; "too few numbers")]
+    #[test_case("", "gpu[0]" => matches GroupError::NotDevices { .. }; "no such element")]
+    #[test_case("element nic[0..1] nic\n", "nic[0]" => matches GroupError::NotDevices { .. }; "an element that does not compute")]
+    #[test_case("element cpu[0, 0, 0] device\n", "cpu[0, 0, 0]" => matches GroupError::Numbers { numbers: 3, most: 2, .. }; "more numbers than levels")]
+    #[test_case("element cpu[0, 0] device\nelement cpu[1, 1] device\n", "cpu[0..1, 0..1]" => matches GroupError::NoElement { .. }; "one of them is missing")]
+    #[test_case("element node[0, 0..1] device\n", "node[0, 0..1]" => matches GroupError::NameOfLevel { .. }; "a kind with the name of an outer level")]
+    #[test_case("level node[1] = chip × 3  nvswitch bw=900\n", "chip[0, 0..3]" => matches GroupError::Uneven { .. }; "a node with fewer chips")]
+    #[test_case("level node[1] = chip × 4  pcie bw=64\n", "chip[0, 0..3]" => matches GroupError::Uneven { .. }; "a node with another link")]
+    #[test_case("insert half = chip × 2 in node\n", "chip[0, 0..3]" => matches GroupError::Inherited { .. }; "a level without a switch")]
+    fn refused(lines: &str, on: &str) -> GroupError {
+        devices(lines, on).unwrap_err()
+    }
+
+    #[test]
+    fn a_node_can_differ_in_bandwidth() {
+        assert_eq!(levels(&devices("level node[1] = chip × 4  nvswitch bw=450\n", "chip[0..1, 0..3]").unwrap()), "node × 2, chip × 4");
+    }
+
+    #[test]
+    fn a_section_is_found_by_its_name() {
+        let name = |n: &str| Name::new(n).unwrap();
+        let section = |n: &str| Section { head: Some(Head { name: name(n), on: Group { kind: name("chip"), index: vec![] } }), program: Program::default(), returns: None };
+        let file = SystemFile { topology: Topology::parse("t", TOPOLOGY).unwrap(), ops: vec![], sections: ["a", "b", "c"].map(section).into() };
+        assert_eq!(["a", "b", "c", "d"].map(|n| file.section(&name(n))), [Some(0), Some(1), Some(2), None]);
+    }
+}

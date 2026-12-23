@@ -516,3 +516,32 @@ impl<'a> Reader<'a> {
         Ok(t)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// Line, column and rule of the error.
+    fn refused(text: &str) -> (usize, usize, Option<Rule>) {
+        let e = System::parse("x", text).unwrap_err();
+        (e.line, e.column, e.rule)
+    }
+
+    /// The topology has a reader of its own, which counts from its own first line and does not see the indentation.
+    #[test_case("  level chip device\n  level node = chip × 2  nvswitch bw=900\n  levle pod\n", (4, 3); "the third line")]
+    #[test_case("  level chip device\n  level node = chip × 0  nvswitch\n", (3, 23); "within a line")]
+    #[test_case("  level node = chip × 2  nvswitch\n", (1, 0); "something is missing, which is on no line")]
+    #[test_case("  level chip device\n  level node = chip × 2 nvswitch\n", (3, 25); "a space is missing")]
+    #[test_case("  level chip device # c\n", (2, 21); "a comment")]
+    fn errors_in_the_topology_are_at_their_place(lines: &str, at: (usize, usize)) {
+        let (line, column, _) = refused(&format!("topology\n{lines}\nprogram\n  return x\n"));
+        assert_eq!((line, column), at);
+    }
+
+    #[test]
+    fn a_definition_that_is_there_already_breaks_f2() {
+        let def = "op twice x{*} → {*}\n";
+        assert_eq!(refused(&format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\n{def}{def}\n")), (6, 0, Some(Rule::F2)));
+    }
+}

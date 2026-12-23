@@ -423,3 +423,81 @@ impl<'a> Tree<'a> {
         ElementId { base, index }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const LEVELS: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+
+    /// Every switch and the level that it joins, if these lines follow the levels.
+    #[test_case("" => "sw.node: chip, sw.pod: node"; "each level has its own")]
+    #[test_case("element nv[0..1] switch\nedge chip[n, c] — nv[n]  nvswitch bw=900  replace node\n" => "nv: chip"; "an element in its place, after which nothing leads from a chip to sw.node and sw.pod")]
+    #[test_case("element nv[0..1] switch\nedge nv[n] — chip[n, c]  nvswitch bw=900  replace node\n" => "nv: chip"; "written with the switch first")]
+    #[test_case("element a[0] box\nelement b[0] box\nedge a[0] — b[0]  nvswitch bw=900\n" => "sw.node: chip, sw.pod: node"; "a link between two that no device reaches")]
+    #[test_case("element nv[0..1] switch\nedge chip[n, c] — nv[n]  pcie bw=64\n" => "sw.node: chip, sw.pod: node"; "a link of another kind")]
+    fn switches(lines: &str) -> String {
+        let t = Topology::parse("t", &format!("{LEVELS}{lines}")).unwrap();
+        t.graph().unwrap().switches(&t.device).iter().map(|s| format!("{}: {}", s.element, s.level)).collect::<Vec<_>>().join(", ")
+    }
+    /// Reading a topology also makes its graph.
+    fn topology(lines: &str) -> Result<Topology, String> {
+        Topology::parse("t", &format!("{LEVELS}{lines}")).map_err(|e| e.reason.to_string())
+    }
+
+    /// The reason that the lines do not fit together, or nothing.
+    fn refused(lines: &str) -> String {
+        topology(lines).err().unwrap_or_default()
+    }
+
+    /// A file cannot say this, because its levels are put in order when it is read.
+    #[test_case(|t| t.levels[1].sub = Name::new("rack").unwrap(); "a level on top of one that is not there")]
+    #[test_case(|t| t.levels[0].name = t.device.clone(); "a level with the name of the device")]
+    #[test_case(|t| t.levels[1].name = t.levels[0].name.clone(); "two levels with one name")]
+    fn levels_must_be_a_chain(change: fn(&mut Topology)) {
+        let mut t = topology("").unwrap();
+        change(&mut t);
+        assert!(matches!(t.graph(), Err(TopologyError::NotChain { .. })));
+    }
+
+    #[test_case("insert half = chip × 1 in node\nlevel node[0] = half × 2  ib\n" => with |e: String| assert!(e.contains("an inserted level cannot be overridden"), "{e}"); "the level it is in")]
+    #[test_case("insert half = chip × 1 in node\nlevel half[0] = chip × 2  ib\n" => with |e: String| assert!(e.contains("an inserted level cannot be overridden"), "{e}"); "the inserted level")]
+    #[test_case("insert half = node × 1 in pod\nlevel node[0] = chip × 3  ib\n" => ""; "another level")]
+    #[test_case("level node[0] = chip × 3  ib\nlevel node[1] = chip × 3  ib\n" => ""; "two groups")]
+    #[test_case("level node[0] = chip × 3  ib\nlevel node[0] = chip × 1  ib\n" => with |e: String| assert!(e.contains("the same group is overridden twice"), "{e}"); "one group twice")]
+    fn overridden(lines: &str) -> String {
+        refused(lines)
+    }
+
+    #[test_case("insert node = chip × 1 in node\n"; "of a level")]
+    #[test_case("insert chip = chip × 1 in node\n"; "of the device")]
+    fn an_inserted_level_cannot_have_the_name(line: &str) {
+        assert!(refused(line).contains("level name already used"), "{}", refused(line));
+    }
+
+    #[test]
+    fn only_the_overridden_group_is_different() {
+        let g = topology("level node[1] = chip × 3  ib bw=7\n").unwrap().graph().unwrap();
+        let of = |node: usize| {
+            let links = g.edges.iter().filter(|e| e.b.to_string() == format!("sw.node[{node}]"));
+            links.map(|e| e.link.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(of(0), ["nvswitch bw=900"; 2]);
+        assert_eq!(of(1), ["ib bw=7"; 3]);
+    }
+
+    #[test]
+    fn a_range_does_not_end_before_it_starts() {
+        assert!(refused("element nv[1..0] switch\n").contains("the range ends before it starts"));
+        assert_eq!(refused("element nv[1..1] switch\n"), "");
+    }
+
+    /// Only links that take the place of others can be mistaken for them.
+    #[test_case("edge chip[0, 0] — chip[0, 1]  nvswitch  replace node\n" => true; "the same kind")]
+    #[test_case("edge chip[0, 0] — chip[0, 1]  pcie  replace node\n" => false; "another kind")]
+    #[test_case("edge chip[0, 0] — chip[0, 1]  nvswitch\n" => false; "besides those of the level")]
+    fn links_between_devices_are_uneven(line: &str) -> bool {
+        refused(line).contains("  ring")
+    }
+}

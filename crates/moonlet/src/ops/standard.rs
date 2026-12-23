@@ -200,9 +200,19 @@ fn trimmed(c: &Op, _: usize, axis: &Name) -> Fate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     #[test]
     fn all_definitions_can_be_read() {
         assert!(!all().is_empty()); // it panics if one cannot be read
+    }
+
+    /// Entries that are not looked up are not in the result, so padding along them does not matter.
+    #[test_case(0, "a" => Fate::Dropped; "the axis of the table that is looked up")]
+    #[test_case(0, "b" => Fate::Stays(Name::new("b").unwrap()); "another axis of the table")]
+    #[test_case(1, "c" => Fate::Stays(Name::new("c").unwrap()); "an axis of the numbers")]
+    #[test_case(1, "a" => Fate::Stays(Name::new("a").unwrap()); "an axis of the numbers with the name of that of the table")]
+    fn what_becomes_of_the_axes_of_lookup(operand: usize, axis: &str) -> Fate {
+        looked_up(&"lookup x[a, b], y[c] axis=a".parse().unwrap(), operand, &Name::new(axis).unwrap())
     }
 }

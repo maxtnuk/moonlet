@@ -262,3 +262,28 @@ impl Display for EndIndex {
         self.divide.iter().try_for_each(|d| write!(f, "/{d}"))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("a b", 3 => 3; "single spaces")]
+    #[test_case("a   b", 3 => 5; "the spaces between are one")]
+    #[test_case("  a", 1 => 3; "the spaces before are none")]
+    #[test_case("a ×  b", 5 => 6; "characters and not bytes")]
+    #[test_case("ab", 9 => 3; "after the end")]
+    fn columns(raw: &str, collapsed: usize) -> usize {
+        column(raw, collapsed)
+    }
+
+    #[test]
+    fn lines_print_as_they_are_read() {
+        let read = |line: &str| Topology::parse("t", &format!("level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib\n{line}\n")).unwrap();
+        let line = "level node[0] = chip × 2  ib";
+        assert_eq!(read(line).overrides[0].to_string(), line);
+        for line in ["insert half = chip × 2 in node", "insert half = chip × 2 in node  ib bw=5"] {
+            assert_eq!(read(line).inserts[0].to_string(), line);
+        }
+    }
+}
