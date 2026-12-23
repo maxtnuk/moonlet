@@ -5,7 +5,8 @@ use super::{
     MAX_DEPTH,
 };
 use crate::flat::{Compute, Until};
-use crate::problem::{near, shape, some, Problem};
+use moonlet::near;
+use crate::problem::{shape, some, Problem};
 use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
 use moonlet::Name;
 use std::rc::Rc;

@@ -50,9 +50,11 @@ mod padding;
 mod template;
 
 use crate::error::LowerError;
+use crate::mistake::Mistake;
 use crate::pass::{Context, Outcome};
 use crate::passes::divided::{Divided, TOP};
 use crate::passes::jobs::in_order;
+use crate::passes::memory::{elsewhere, HELP};
 use crate::table::{FunctionId, Table};
 use linker::Linker;
 use moonlet::error::DefinitionError;
@@ -83,6 +85,10 @@ pub(crate) fn run(cx: &Context, ir: Divided) -> Outcome<System> {
     }
     let l = Linker::new(&ir, templates, &levels.leaf, &cx.instructions);
     let instrs = in_order(cx.threads, l.jobs(), |j| l.copy(j)).concat();
+    // `divide` has looked at all others, but these are added here
+    if let Some(why) = ["pad", "trim"].iter().filter(|name| instrs.iter().any(|p| p.instr.op.computes(name).is_some())).find_map(|name| elsewhere(&cx.topology, name)) {
+        return Err(vec![Mistake::from(Problem::error(Pos::NONE, why)).help(HELP)]);
+    }
     let returns = l.outer(l.templates[TOP].returned).0;
     let mut system = System::new(cx.topology.clone(), Program { splits: ir.plan.splits(), instrs }, returns);
     system.ops = definitions(&system, &cx.instructions).map_err(|e| wrong(e.into()))?;

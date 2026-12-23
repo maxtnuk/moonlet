@@ -177,7 +177,7 @@ fn memory(known: &Instructions, i: &mut &str) -> Res<Line> {
 /// `512KiB`, in KiB.
 fn size(i: &mut &str) -> Res<u64> {
     let at = *i;
-    let n: u64 = positive("a memory has a size of 1 or more", i)?;
+    let n: u64 = positive("the size of a memory must be a whole number of 1 or more", i)?;
     let unit = alt(("KiB".value(0), "MiB".value(1), "GiB".value(2))).context(Why::Item("KiB, MiB or GiB")).parse_next(i)?;
     // its bytes must be a number too
     match n.checked_mul(1 << (10 * unit)).filter(|kib| kib.checked_mul(1024).is_some()) {

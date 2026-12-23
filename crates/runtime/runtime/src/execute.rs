@@ -4,7 +4,7 @@ use crate::backend::format;
 use crate::held::{self, Held};
 use crate::{block, fill_value, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Type, Value, ValueName};
+use moonlet::{InstrRef, Name, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Step};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -41,9 +41,14 @@ pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
 /// The instructions that `device` cannot execute, each with the reason. The backend decides about those that are computed and
 /// about collectives.
 pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
+    let outs = program.steps.iter().flat_map(|s| s.placed.instr.outs());
+    let elsewhere: HashMap<&ValueName, &Name> = outs.filter_map(|o| Some((&o.name, o.ty.memory.as_ref()?))).collect();
     let refused = |s: &Step| {
         let i = &s.placed.instr;
         let supported = || -> Result<(), Reason> {
+            if let Some((value, memory)) = i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).find_map(|v| elsewhere.get_key_value(v)) {
+                return Err(Error::Memory { value: (*value).clone(), memory: (*memory).clone() }.into());
+            }
             i.outs().try_for_each(|v| storable(v, backend))?;
             match i.op.kind() {
                 Kind::Load { .. } => {

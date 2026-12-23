@@ -22,6 +22,9 @@ pub enum Error {
     /// Not supported.
     #[error("files with named programs are not supported")]
     NamedPrograms,
+    /// Not supported.
+    #[error("{value} is in {memory}, and only values in the default memory are supported")]
+    Memory { value: Box<ValueName>, memory: Name },
     #[error(transparent)]
     Unroll(#[from] UnrollError),
     #[error("a loop does nothing by itself")]

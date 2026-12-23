@@ -1,0 +1,138 @@
+//! Rules about the memory that a value is in (SPEC 3.10).
+
+use super::{join, Checker, Rule, SystemFinding};
+use crate::memory::FilledBy;
+use crate::near;
+use crate::ops::{Instructions, Kind, OpDef};
+use crate::system::Part;
+use crate::topology::{MemoryLine, Topology};
+use crate::types::{Name, Operand, OperandAxis, Type, Value, ValueName};
+use std::sync::Arc;
+
+impl Topology {
+    /// The memory that values of this type are in. `None` if the topology has no such memory, or no `memory` lines at all.
+    pub(crate) fn holds(&self, ty: &Type) -> Option<&MemoryLine> {
+        ty.memory.as_ref().map_or(self.default_memory(), |m| self.memory(m))
+    }
+
+    /// The memory that values of this type are in, if it is not the default one.
+    pub(crate) fn elsewhere<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
+        ty.memory.as_ref().filter(|m| self.default_memory().is_none_or(|d| d.name != **m))
+    }
+}
+
+/// Whether one memory gets its values from the other.
+fn joined(a: &MemoryLine, b: &MemoryLine) -> bool {
+    let from = |m: &MemoryLine, of: &Name| m.from.as_ref().is_some_and(|f| f.memory == *of);
+    from(a, &b.name) || from(b, &a.name)
+}
+
+impl<'a> Checker<'a> {
+    /// ME1 · ME2 · ME3 · ME5.
+    pub(super) fn memory(&mut self, i: usize) {
+        let t = self.topology;
+        let ins = &self.all[i].instr;
+        let op = &ins.op;
+        for o in ins.outs() {
+            if let Some(why) = o.ty.memory.as_ref().and_then(|m| not_there(t, m)) {
+                self.bad(i, Rule::ME1, format!("{why}: {} : {}", o.name, o.ty));
+            }
+        }
+        // the value of a move is made by another program
+        let read: Vec<(&ValueName, &Type)> = op.inputs().into_iter().filter_map(|v| Some((v, self.made(v)?))).collect();
+        match op.kind() {
+            Kind::Load { .. } | Kind::Collective(_) | Kind::Send { .. } | Kind::Move { .. } => {
+                let all = read.iter().copied().chain(ins.outs().map(|o| (&o.name, &o.ty)));
+                for (v, m) in all.filter_map(|(v, ty)| Some((v, t.elsewhere(ty)?))) {
+                    self.bad(i, Rule::ME5, format!("{} reads and writes only the default memory, but {v} is in {m}; copy it before or after", op.mnemonic()));
+                }
+            }
+            // LP4 compares what it carries
+            Kind::Loop { .. } => {}
+            Kind::Compute(_) => {
+                if op.computes("copy").is_some() && t.memories.is_empty() {
+                    self.bad(i, Rule::ME2, "copy brings a value into another memory, but the topology has no memory lines".to_string());
+                }
+                // ME1 is about memories that are not there
+                let places = |ty: &'a Type| t.holds(ty);
+                let Some(from) = read.iter().map(|(v, ty)| Some((*v, *ty, places(ty)?))).collect::<Option<Vec<_>>>() else { return };
+                let Some(to) = ins.outs().map(|o| Some((o, places(&o.ty)?))).collect::<Option<Vec<_>>>() else { return };
+                self.computed(i, &from, &to);
+            }
+        }
+    }
+
+    /// ME2 · ME3: an instruction that one device computes, with the memories of what it reads and writes.
+    fn computed(&mut self, i: usize, from: &[(&ValueName, &Type, &MemoryLine)], to: &[(&Value, &MemoryLine)]) {
+        let op = &self.all[i].instr.op;
+        let name = op.mnemonic();
+        let line = self.topology.compute_line(name);
+        if let Some(line) = line {
+            for (v, ty, m) in from.iter().filter(|(_, _, m)| !line.memories.contains(&m.name)) {
+                let near = line.memories.iter().filter_map(|n| self.topology.memory(n)).find(|n| joined(n, m));
+                let help = near.map(|n| format!("; copy it first: {}", copied(self.topology, v, ty, n))).unwrap_or_default();
+                self.bad(i, Rule::ME3, format!("{name} reads {v}, which is in {}, but the topology says: {line}{help}", m.name));
+            }
+            for (o, m) in to.iter().filter(|(_, m)| !line.memories.contains(&m.name)) {
+                self.bad(i, Rule::ME3, format!("{name} writes {} to {}, but the topology says: {line}; write it there, and copy it afterwards", o.name, m.name));
+            }
+        }
+        let crosses = ["copy", "pad", "trim"].contains(&name);
+        for (v, _, a) in from {
+            for (o, b) in to {
+                if name == "copy" && a.name == b.name {
+                    self.bad(i, Rule::ME2, format!("copy brings a value into another memory, but {v} and {} are both in {}", o.name, a.name));
+                } else if crosses && a.name != b.name && !joined(a, b) {
+                    self.bad(i, Rule::ME2, format!("{name} can bring a value only into a memory that the topology joins with from, but {v} is in {} and {} in {}", a.name, o.name, b.name));
+                }
+            }
+        }
+        if !crosses && line.is_none() {
+            let mut names: Vec<&Name> = from.iter().map(|f| &f.2.name).chain(to.iter().map(|t| &t.1.name)).collect();
+            names.sort();
+            names.dedup();
+            if names.len() > 1 {
+                self.bad(i, Rule::ME2, format!("only copy, pad and trim bring a value into another memory, but what {name} reads and writes is in {}", join(names)));
+            }
+        }
+    }
+}
+
+/// Names in `compute` lines that no instruction seems to have. The topology can be for other programs too, which define them, so
+/// they are only noted.
+pub(super) fn unknown(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part]) -> Vec<SystemFinding> {
+    if t.computes.is_empty() {
+        return vec![];
+    }
+    let mut known = Instructions::standard().names();
+    known.extend(ops.iter().map(|d| d.name()));
+    // what the program that reads the file has added
+    known.extend(parts.iter().flat_map(|p| p.program.every()).map(|p| p.instr.op.mnemonic()));
+    // the title is the first line, and the compute lines are the last ones of the topology
+    let first = t.to_string().lines().count() + 2 - t.computes.len();
+    let names = t.computes.iter().enumerate().flat_map(|(k, c)| c.ops.iter().map(move |op| (first + k, op.as_str())));
+    let note = |(line, op)| {
+        let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean {n}?"));
+        SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}") }
+    };
+    names.filter(|(_, op)| !known.contains(op)).map(note).collect()
+}
+
+/// Why no value can be `in` this memory, if so.
+fn not_there(t: &Topology, name: &Name) -> Option<String> {
+    let Some(m) = t.memory(name) else {
+        let have = if t.memories.is_empty() { "no memory lines".to_string() } else { join(t.memories.iter().map(|m| &m.name)) };
+        return Some(format!("{name} must be a memory of the topology, which has {have}"));
+    };
+    if m.kind.filled_by() == FilledBy::Hardware {
+        return Some(format!("the hardware decides what is in {name}, a {}, so no line can say it", m.kind.name()));
+    }
+    m.from.is_none().then(|| format!("{name} is the default memory, so 'in {name}' must be left out"))
+}
+
+/// The instruction that brings a whole value into another memory: `copy W[h/core, o] → W.s : … in scratch`.
+fn copied(t: &Topology, v: &ValueName, ty: &Type, to: &MemoryLine) -> String {
+    let axes = ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect();
+    let memory = t.default_memory().is_none_or(|d| d.name != to.name).then(|| to.name.clone());
+    format!("copy {} → {v}.s : {}", Operand { value: v.clone(), axes }, Type { memory, ..ty.clone() })
+}

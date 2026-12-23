@@ -136,6 +136,8 @@ pub struct Type {
     pub placement: Placement,
     /// `@node:0`: only the devices at these coordinates hold the value. Empty means all devices.
     pub owner: Vec<Coord>,
+    /// `in scratch`: the memory of the device that the value is in (SPEC 3.10). `None` for the default one.
+    pub memory: Option<Name>,
 }
 
 /// One axis of a type: `kv:8/(node·chip⟨4⟩)`.

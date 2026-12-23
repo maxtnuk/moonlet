@@ -95,7 +95,8 @@ impl Display for Type {
             Placement::Full => f.write_str(" ^")?,
             Placement::Marks(ms) => ms.iter().try_for_each(|m| write!(f, " {m}"))?,
         }
-        self.owner.iter().try_for_each(|c| write!(f, " @{c}"))
+        self.owner.iter().try_for_each(|c| write!(f, " @{c}"))?;
+        self.memory.iter().try_for_each(|m| write!(f, " in {m}"))
     }
 }
 

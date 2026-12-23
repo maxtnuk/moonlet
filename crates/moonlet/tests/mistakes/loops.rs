@@ -4,23 +4,10 @@
 use super::*;
 use test_case::test_case;
 
-/// The text of a file with every `old` replaced, each of which must be there.
-fn changed(base: &str, edits: &[(&str, &str)]) -> String {
-    let text = common::text(&format!("loops/{base}.system.moonlet"));
-    edits.iter().fold(text, |text, (old, new)| {
-        assert!(text.contains(old) && old != new, "there is no '{old}' to change");
-        text.replacen(old, new, 1)
-    })
-}
-
 #[test_case("layers"; "layers on two nodes")]
 #[test_case("nested"; "a loop inside of a loop, and two values carried")]
 fn right(base: &str) {
-    let text = common::text(&format!("loops/{base}.system.moonlet"));
-    let s = System::parse(base, &text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(s.to_string(), text);
-    let r = verify_system(&s).unwrap();
-    assert_eq!((r.violations, r.notes), (vec![], vec![]));
+    nothing_found(&format!("loops/{base}"));
 }
 
 // ---------------- the rules of loops ----------------
@@ -48,7 +35,7 @@ fn right(base: &str) {
 #[test_case("nested", "LP6", &[("after(chip:lp2)", "after(chip:lp2, chip:e1)")]; "a line outside waits for one inside")]
 #[test_case("nested", "LP6", &[("after(chip:e1)", "after(chip:e1, prep/chip:e1)")]; "a line inside waits for another program")]
 fn breaks_a_rule_of_loops(base: &str, rule: &str, edits: &[(&str, &str)]) {
-    found(base, rule, edits);
+    found(&format!("loops/{base}"), rule, edits);
 }
 
 // ---------------- the other rules, inside of a loop and around it ----------------
@@ -70,22 +57,7 @@ fn breaks_a_rule_of_loops(base: &str, rule: &str, edits: &[(&str, &str)]) {
 #[test_case("layers", "L5", &[("nvswitch:ar1@l", "ib:ar1@l"), ("nvswitch:ar1@l", "ib:ar1@l")]; "a rule about the topology inside")]
 #[test_case("layers", "L5", &[("chip:lp1", "ib:lp1"), ("chip:lp1", "ib:lp1")]; "a link does a loop")]
 fn breaks_another_rule(base: &str, rule: &str, edits: &[(&str, &str)]) {
-    found(base, rule, edits);
-}
-
-fn found(base: &str, rule: &str, edits: &[(&str, &str)]) {
-    let text = changed(base, edits);
-    let s = System::parse(base, &text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(s.to_string(), text);
-    let found = verify_system(&s).unwrap().violations;
-    assert!(rules(&found).contains(rule), "{rule} is not among the violations:{}", shown(&found));
-    // each one says the line that it is about
-    let lines: Vec<_> = text.lines().map(str::trim).collect();
-    for f in &found {
-        let line = lines[f.line - 1];
-        let start = f.at.as_ref().map_or("yield ".to_string(), |at| format!("{}:{}: ", at.binary, at.id));
-        assert!(line.starts_with(&start), "{f}: {line}");
-    }
+    found(&format!("loops/{base}"), rule, edits);
 }
 
 /// Padding that a loop reads or yields could be summed there, so only 0 is sure to be right.
@@ -129,7 +101,7 @@ fn a_loop_does_not_carry_a_value_between_stages() {
 #[test_case(&[("  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n", ""), ("  return y", "  chip:ld2: load c ← ext → c : {hidden:4} f64 ^\n  return y")], 8, "canonical order has chip:ld2"; "a loop comes before a line that it waits for")]
 #[test_case(&[("W@l ← ext", "W@01 ← ext")], 10, "expected a number"; "a layer with a zero before it")]
 fn cannot_be_read(edits: &[(&str, &str)], line: usize, why: &str) {
-    let e = System::parse("x", &changed("layers", edits)).unwrap_err();
+    let e = System::parse("x", &changed("loops/layers", edits)).unwrap_err();
     assert!(e.line == line && e.to_string().contains(why), "{e}");
 }
 

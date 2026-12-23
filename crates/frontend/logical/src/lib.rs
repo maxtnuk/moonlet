@@ -52,7 +52,8 @@ pub use flat::Flat;
 pub use flatten::{flatten, flatten_with, usual, Options};
 pub use moonlet::error::DecimalError;
 pub use moonlet::Decimal;
-pub use problem::{near, Place, Problem, MAX_PROBLEMS};
+pub use moonlet::near;
+pub use problem::{Place, Problem, MAX_PROBLEMS};
 pub use syntax::{File, Ident, Pos};
 
 /// Runs the Rust example of the README.

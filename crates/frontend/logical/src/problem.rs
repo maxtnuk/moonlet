@@ -120,27 +120,3 @@ pub(crate) fn some<'a>(all: impl Iterator<Item = &'a str>) -> String {
     let s = all[..all.len().min(16)].join(", ");
     if all.len() > 16 { s + ", …" } else { s }
 }
-
-/// The name that was probably meant: one that differs in at most two places.
-pub fn near<'a>(word: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let n = word.chars().count();
-    all.filter_map(|x| distance(word, x).map(|d| (d, x))).filter(|(d, _)| *d <= 2 && *d < n).min().map(|x| x.1)
-}
-
-fn distance(a: &str, b: &str) -> Option<usize> {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().abs_diff(b.len()) > 2 {
-        return None;
-    }
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut diagonal = i;
-        row[0] = i + 1;
-        for (j, y) in b.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diagonal + (x != y) as usize).min(above + 1).min(row[j] + 1);
-            diagonal = above;
-        }
-    }
-    row.pop()
-}

@@ -6,6 +6,7 @@
 mod levels;
 mod line;
 mod loops;
+mod memory;
 mod names;
 mod results;
 mod sections;
@@ -19,7 +20,7 @@ pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
-use crate::ops::Kind;
+use crate::ops::{Kind, OpDef};
 use crate::sections::SystemFile;
 use crate::system::{order, Part, Placed, System};
 use crate::topology::Topology;
@@ -27,6 +28,7 @@ use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// One statement about one line of a system file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +36,7 @@ pub struct SystemFinding {
     pub rule: Rule,
     /// Line number in the canonical text (from 1).
     pub line: usize,
-    /// `None` for `program`, `split`, `return` and `yield` lines.
+    /// `None` for `compute`, `program`, `split`, `return` and `yield` lines.
     pub at: Option<InstrRef>,
     /// What should be different, and how.
     pub detail: String,
@@ -62,21 +64,21 @@ pub struct SystemReport {
 /// Checks a system file.
 /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
 pub fn verify_system(s: &System) -> Result<SystemReport, TopologyError> {
-    verify_parts(&s.topology, s.ops.len(), &[s.part()], Some(s.levels()?))
+    verify_parts(&s.topology, &s.ops, &[s.part()], Some(s.levels()?))
 }
 
 /// Checks a system file that can have several programs. The rules are applied to each program with its own devices, and then
 /// those about the programs together (SPEC 3.7). `Err` as for [`verify_system`].
 pub fn verify_file(s: &SystemFile) -> Result<SystemReport, TopologyError> {
     let unnamed = s.sections.iter().find(|s| s.head.is_none());
-    verify_parts(&s.topology, s.ops.len(), &s.parts(), unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
+    verify_parts(&s.topology, &s.ops, &s.parts(), unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
 }
 
-/// `ops` is the number of `op` lines, and `levels` are those of an unnamed program.
-fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>) -> Result<SystemReport, TopologyError> {
+/// `ops` are the definitions of the file, and `levels` are those of an unnamed program.
+fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option<Levels>) -> Result<SystemReport, TopologyError> {
     let mut report = SystemReport::default();
     // the title, the topology and the op lines come before the first program, and a blank line before every program
-    let mut titles = vec![first_program(t, ops)];
+    let mut titles = vec![first_program(t, ops.len())];
     for p in parts {
         titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + p.returns.iter().len() + 2);
     }
@@ -109,6 +111,7 @@ fn verify_parts(t: &Topology, ops: usize, parts: &[Part], levels: Option<Levels>
         (_, Some((k, _))) => Some((titles[k + 1] - 2, "return in several programs is not supported yet".to_string())),
         _ => None,
     };
+    report.notes.extend(memory::unknown(t, ops, parts));
     report.violations.extend(detail.map(|(line, detail)| SystemFinding { rule: Rule::RT3, line, at: None, detail }));
     Ok(report)
 }
@@ -124,6 +127,7 @@ struct Marks<'a> {
 /// Checks the lines of a program, or those inside of a loop, which have a checker of their own ([`loops`]).
 /// Instructions are referred to by their position in `all`.
 struct Checker<'a> {
+    topology: &'a Topology,
     part: Part<'a>,
     levels: &'a Levels,
     /// The devices are of a kind added by an `element` line.
@@ -150,7 +154,7 @@ struct Checker<'a> {
 
 impl<'a> Checker<'a> {
     /// The checker of program `k`. `order` is that of its lines, and `first` the number of the line after its title.
-    fn new(t: &Topology, parts: &[Part<'a>], k: usize, levels: &'a Levels, order: Vec<usize>, first: usize) -> Checker<'a> {
+    fn new(t: &'a Topology, parts: &[Part<'a>], k: usize, levels: &'a Levels, order: Vec<usize>, first: usize) -> Checker<'a> {
         let part = parts[k];
         let program = part.program;
         let others = parts.iter().flat_map(|p| &p.program.instrs);
@@ -161,7 +165,7 @@ impl<'a> Checker<'a> {
         let added = part.head.is_some_and(|h| h.on.kind != t.device);
         let joins = part.head.is_none().then(|| topology::Joins::of(t)).flatten().map(Rc::new);
         let empty = Checker {
-            part, levels, added, sent: sent.collect(), all: vec![], lines: vec![], first, inside: None,
+            topology: t, part, levels, added, sent: sent.collect(), all: vec![], lines: vec![], first, inside: None,
             by_id: HashMap::new(), makers: HashMap::new(), readers: HashMap::new(), joins, report: SystemReport::default(),
         };
         empty.with(&program.instrs, order, first + program.splits.len())
@@ -198,6 +202,7 @@ impl<'a> Checker<'a> {
         for i in 0..self.all.len() {
             self.op(i);
             self.topology(i);
+            self.memory(i);
         }
         self.unread();
         for i in 0..self.all.len() {
@@ -335,12 +340,15 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// RT3.
+    /// RT3 · ME5.
     fn returned(&mut self) {
         let Some(r) = self.part.returns else { return };
+        let line = self.first + self.part.program.splits.len() + self.part.program.height();
         if !self.makers.contains_key(r) {
-            let line = self.first + self.part.program.splits.len() + self.part.program.height();
             self.bad_line(line, Rule::RT3, format!("some instruction must make the returned value {r}"));
+        }
+        if let Some(m) = self.made(r).and_then(|ty| self.topology.elsewhere(ty)) {
+            self.bad_line(line, Rule::ME5, format!("the returned value must be in the default memory, but {r} is in {m}; copy it first"));
         }
     }
 }

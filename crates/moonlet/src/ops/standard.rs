@@ -20,7 +20,7 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 
 pub(super) fn all() -> Vec<OpDef> {
     use Rule::{
-        AP1, CV1, EW1, EW2, FL1, FL2, LK1, LK2, MM1, MM2, NM1, NM2, PD1, PD2, PM1, PM2, RA1, RA2, RN1, RN2, SL1, SL2, SS1, SS2, TR1, TR2,
+        AP1, CV1, EW1, EW2, FL1, FL2, LK1, LK2, ME2, MM1, MM2, NM1, NM2, PD1, PD2, PM1, PM2, RA1, RA2, RN1, RN2, SL1, SL2, SS1, SS2, TR1, TR2,
         UF1, UF2,
     };
     let two = |d: OpDef, partial| OpDef { partial, ..d };
@@ -38,6 +38,7 @@ pub(super) fn all() -> Vec<OpDef> {
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
         elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written),
+        elems(def("copy x{*} → {*}", (ME2, ME2), Muls::None).with_code(copy), Elems::Kept),
         elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
         elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
         elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
@@ -66,6 +67,11 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
         Some(size) if size.bound().is_some() => t.bad(Rule::SL1, format!("the size of {axis} is known only when the program starts, so it may have no entry {index}")),
         _ => {}
     }
+}
+
+/// Also of a partial sum: nothing is computed.
+fn copy(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+    t.read(&c.operands[0], made[0]).map(Expected::Exact)
 }
 
 fn sumsq(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {

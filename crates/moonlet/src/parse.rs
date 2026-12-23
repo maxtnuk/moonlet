@@ -302,7 +302,8 @@ fn ty<'a>(known: &DTypes) -> impl Parser<&'a str, Type, ErrMode<Fail>> {
         let (_, axes) = (text("{"), list0("}", axis)).parse_next(i)?;
         let elem = elem(known, i)?;
         let (placement, owner) = tail(i)?;
-        Ok(Type { axes, elem, placement, owner })
+        let memory = after(" in ", name("name of a memory")).parse_next(i)?;
+        Ok(Type { axes, elem, placement, owner, memory })
     }
 }
 
