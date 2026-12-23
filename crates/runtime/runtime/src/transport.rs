@@ -1,7 +1,8 @@
 //! The interface for communication.
 
 use crate::{Error, Format, Reason, Tensor};
-use moonlet::{InstrRef, ReduceOp};
+use moonlet::{InstrRef, ReduceOp, ReduceOrder};
+use std::borrow::Cow;
 
 /// A way for devices to communicate. The methods are those of libraries such as NCCL or MPI, so that one can stand behind each of them.
 ///
@@ -55,26 +56,50 @@ pub trait Transport {
         Ok(pieces[0].clone())
     }
 
-    /// Combines the values of all devices of the group. Every device gets the same bits.
+    /// Combines the values of all devices of the group, in any order. Every device gets the same bits.
     ///
-    /// Without another implementation the order is `((x₀ + x₁) + x₂) + …`, by the place in the group. It is added up in `f64`,
-    /// and the whole sum is rounded once to the element type of the call. The first device keeps
-    /// only the sum in memory, not all values.
+    /// Without another implementation: [`all_reduce_in`](Transport::all_reduce_in) with the order of the group.
     fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        self.all_reduce_in(call, &ReduceOrder::up(call.group.len()), op, x)
+    }
+
+    /// Combines the values of all devices of the group in this order. Every device gets the same bits. With `any` it is
+    /// [`all_reduce`](Transport::all_reduce).
+    ///
+    /// The sum is made in `f64`, and the whole sum is rounded once to the element type of the call. A transport whose library does not
+    /// promise that order and that rounding overrides only `all_reduce`. Then lines with `order=any` use the library, and all others
+    /// this implementation. It keeps as few values in memory as the order allows, only the sum if it goes from left to right.
+    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        if order.list().is_none() {
+            return self.all_reduce(call, op, x);
+        }
         let (first, rest) = call.group.split_first().ok_or(Error::EmptyGroup)?;
         if call.device != *first {
             self.send(&call.between(&[call.device, *first]), x)?;
             return self.recv(&call.between(&[*first, call.device]), x.shape());
         }
         let ReduceOp::Sum = op;
-        let mut sum: Option<Tensor> = None;
-        for d in rest {
-            // the sum goes into the memory of what was received, so nothing is copied
-            let mut y = self.recv(&call.between(&[*d, *first]), x.shape())?;
-            y.data_mut().iter_mut().zip(sum.as_ref().unwrap_or(x).data()).for_each(|(b, a)| *b += a);
-            sum = Some(y);
-        }
-        let sum = call.format.round(sum.unwrap_or_else(|| x.clone()))?;
+        let mut failed: Option<Reason> = None;
+        let mut value = |k: usize| match call.group.get(k) {
+            _ if failed.is_some() => None,
+            Some(d) if d == first => Some(Cow::Borrowed(x)),
+            Some(d) => self.recv(&call.between(&[*d, *first]), x.shape()).map_err(|e| failed = Some(e)).ok().map(Cow::Owned),
+            None => {
+                failed = Some(Error::NotInOrder { order: order.places().unwrap_or_default(), member: k }.into());
+                None
+            }
+        };
+        // the sum goes into the memory of what was received, so nothing is copied
+        let mut add = |a: Option<Cow<Tensor>>, b: Option<Cow<Tensor>>| {
+            let (mut to, from) = match (a?, b?) {
+                (a, Cow::Owned(b)) => (b, a),
+                (a, b) => (a.into_owned(), b),
+            };
+            to.data_mut().iter_mut().zip(from.data()).for_each(|(to, from)| *to += from);
+            Some(Cow::Owned(to))
+        };
+        let sum = order.fold(&mut value, &mut add).flatten();
+        let sum = call.format.round(sum.ok_or_else(|| failed.unwrap_or_else(|| Error::EmptyGroup.into()))?.into_owned())?;
         self.send_all(call, rest, &sum)?;
         Ok(sum)
     }
@@ -132,6 +157,7 @@ impl<'a> Call<'a> {
 mod tests {
     use super::*;
     use moonlet::{BinaryName, InstrId, Name};
+    use test_case::test_case;
 
     fn id() -> InstrRef {
         InstrRef { section: None, binary: BinaryName::new("nvswitch").unwrap(), id: InstrId { name: Name::new("ar1").unwrap(), layer: None } }
@@ -166,6 +192,44 @@ mod tests {
         let mut net = Plain::default();
         net.all_gather(&call, 0, &[2, 0, 1], &x).unwrap();
         assert_eq!(net.0, [(vec![2, 4], vec![5.0, 1.0, 4.0]), (vec![2, 5], vec![5.0, 1.0, 4.0])]);
+    }
+
+    /// Device 2 has 1, and the others 1e16, 1 and −1e16.
+    struct Given(Vec<usize>);
+
+    impl Transport for Given {
+        fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
+            Ok(())
+        }
+        fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
+            self.0.push(call.group[0]);
+            let x = [(3, 1e16), (5, 1.0), (8, -1e16)].into_iter().find(|x| x.0 == call.group[0]).ok_or("nobody is there")?;
+            Ok(Tensor::full(shape.to_vec(), x.1))
+        }
+        fn stop(&mut self, _: &str) {}
+    }
+
+    /// What is sent is asked for in the order in which it is added.
+    #[test_case("[0 1 2 3]" => (0.0, vec![3, 5, 8]); "from left to right")] // 1e16 has no neighbour 1e16 + 1
+    #[test_case("[1 3 0 2]" => (2.0, vec![3, 8, 5]); "the large ones first")]
+    #[test_case("[[0 2] [1 3]]" => (2.0, vec![5, 3, 8]); "in pairs")]
+    #[test_case("[[0 1] [2 3]]" => (0.0, vec![3, 5, 8]); "in other pairs")]
+    #[test_case("any" => (0.0, vec![3, 5, 8]); "not promised")]
+    fn a_sum_is_made_in_its_order(order: &str) -> (f64, Vec<usize>) {
+        let line: moonlet::Instr = format!("ar1: all_reduce y.p group=chip op=sum order={order} → y : {{t:1}} f64 ^").parse().unwrap();
+        let (id, mut net) = (id(), Given(vec![]));
+        let call = Call { id: &id, group: &[2, 3, 5, 8], device: 2, format: Format::f64() };
+        let sum = net.all_reduce_in(&call, line.op.reduce_order().unwrap(), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap();
+        (sum.data()[0], net.0)
+    }
+
+    #[test_case(&[2, 3, 4, 5], 4 => ("nobody is there".to_string(), vec![3, 4]); "nothing is asked for after an error")]
+    #[test_case(&[2, 3], 3 => ("order=[0, 1, 2] has no device 2".to_string(), vec![3]); "a place that the group does not have")]
+    fn a_sum_that_fails(group: &[usize], n: usize) -> (String, Vec<usize>) {
+        let (id, mut net) = (id(), Given(vec![]));
+        let call = Call { id: &id, group, device: 2, format: Format::f64() };
+        let e = net.all_reduce_in(&call, &ReduceOrder::up(n), ReduceOp::Sum, &Tensor::full(vec![1], 1.0)).unwrap_err();
+        (e.to_string(), net.0)
     }
 
     /// The devices after one that is gone get nothing.

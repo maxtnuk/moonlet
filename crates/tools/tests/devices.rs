@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use moonlet::ReduceOp;
+use moonlet::{ReduceOp, ReduceOrder};
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{assemble, Backend, Call, Compute, Reason, Tensor, Transport};
 use moonlet_split::Fingerprint;
@@ -36,9 +36,9 @@ impl<B: Backend> Backend for Slow<B> {
 }
 
 impl<T: Transport> Transport for Slow<T> {
-    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
-        self.0.all_reduce(call, op, x)
+        self.0.all_reduce_in(call, order, op, x)
     }
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.pause();
@@ -89,8 +89,8 @@ fn large_messages_and_random_delays_do_not_deadlock() {
 struct DoesNotAdd(Tcp);
 
 impl Transport for DoesNotAdd {
-    fn all_reduce(&mut self, call: &Call, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
-        self.0.all_reduce(call, op, x).map(|_| x.clone())
+    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        self.0.all_reduce_in(call, order, op, x).map(|_| x.clone())
     }
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         self.0.all_gather(call, axis, order, x)

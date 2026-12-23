@@ -444,25 +444,34 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     assert!(code == 2 && e.contains("already exists"), "{e}");
 }
 
-/// The devices add from left to right. Another order would silently give other digits than the text says.
+/// Interpreted and built, the devices add in the order of the text. It is computed here once more from the parts.
 #[test]
-fn an_order_that_is_not_kept_is_refused_before_anything_starts() {
+fn sums_are_made_in_the_order_of_the_text() {
     let _g = alone();
     let start = UNLISTED.split_once("  nvswitch:ar1").unwrap().0;
-    for (name, order, kept) in [("up", "[0 1 2 3]", true), ("any", "any", true), ("pairs", "[[0 1] [2 3]]", false), ("down", "[3 2 1 0]", false)] {
+    let mut different = std::collections::BTreeSet::new();
+    type Sum = fn([f64; 4]) -> f64;
+    let orders: [(&str, &str, Sum); 5] = [
+        ("up", "[0 1 2 3]", |[a, b, c, d]| ((a + b) + c) + d),
+        ("any", "any", |[a, b, c, d]| ((a + b) + c) + d),
+        ("down", "[2 3 1 0]", |[a, b, c, d]| ((d + c) + b) + a),
+        ("pairs", "[[0 1] [2 3]]", |[a, b, c, d]| (a + b) + (c + d)),
+        ("crossed", "[[0 2] [1 3]]", |[a, b, c, d]| (a + c) + (b + d)),
+    ];
+    for (name, order, sum) in orders {
         let c = case(&format!("order-{name}"), &format!("{start}  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:3, ffn:5}} f64 ^  after(chip:m1)\n  return y\n"));
-        // to find out whether it can be built, no cargo is needed
-        let (_, _, built) = output(Command::new(MOONLET).args(["build", s(&c.parts), "-o", &c.path("built")]).env("CARGO", "/nowhere/cargo"));
-        let ran = c.run("out", &[]).err();
-        if kept {
-            assert!(built.contains("cannot run /nowhere/cargo") && ran.is_none(), "{built}\n{ran:?}");
-            continue;
+        let read = |v: &str, shape: [usize; 2]| npy::read(&c.inputs.join(format!("{v}.npy")), &shape, &Format::f64()).unwrap();
+        // every chip has one column of x and one row of W
+        let (x, w) = (read("x", [3, 4]), read("W", [4, 5]));
+        let want: Vec<f64> = (0..15).map(|i| sum([0, 1, 2, 3].map(|k| x.data()[i / 5 * 4 + k] * w.data()[k * 5 + i % 5]))).collect();
+        for (results, built) in [("interpreted", None), ("executed", Some(c.build()))] {
+            c.run(results, &built.iter().flat_map(|b| ["--built", b]).collect::<Vec<_>>()).unwrap();
+            let y = npy::read(&c.dir.join(results).join("y.npy"), &[3, 5], &Format::f64()).unwrap();
+            assert!(y.same_bits(&Tensor::new(vec![3, 5], want.clone())), "{name}, {results}");
         }
-        for e in [built, ran.unwrap()] {
-            assert!(e.contains("nvswitch:ar1: ") && e.contains("the devices cannot add in the order [") && e.contains("or order=any if the last digits do not matter"), "{e}");
-        }
-        assert!(!c.dir.join("out").exists() && !c.dir.join("built").exists());
+        different.insert(want.iter().map(|y| y.to_bits()).collect::<Vec<_>>());
     }
+    assert_eq!(different.len(), 4, "the numbers do not show the order");
 }
 
 /// Interpreted, built, compared and timed on the CPU, whose memory stands for the two others. That is said once, apart from the results,

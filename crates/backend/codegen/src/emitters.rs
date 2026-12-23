@@ -125,6 +125,10 @@ impl Emitters {
 struct Source;
 
 impl Exchange for Source {
+    fn supports(&self, _: &Op) -> Result<(), Reason> {
+        Ok(())
+    }
+
     fn run(&self, _: &Meeting, _: &[&Tensor], _: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         Err("this only writes source".into())
     }

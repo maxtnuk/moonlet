@@ -4,7 +4,7 @@ use crate::bounds::{nums, spans, Bounded, Formulas, Num, Span, Used};
 use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::{Error, Refused, Sources};
 use moonlet::ops::{self, Instructions, Kind};
-use moonlet::{dtype, Axis, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
+use moonlet::{dtype, Addend, Axis, InstrRef, ReduceOp, Size, SystemFile, Type, Value, ValueName};
 use moonlet_cpu::{pad_cells, trim_cells};
 use moonlet_runtime::{block, input_name, last_uses, moved, unsupported, whole_shape, Compute, Unsupported};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, Values, PLAN, PROGRAM};
@@ -232,7 +232,7 @@ impl<'a> Emit<'a> {
             }
         }
         let has = |what: &str| code.contains(what);
-        let uses: Vec<_> = [("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("Slot", !p.steps.is_empty()), ("Tensor", true), ("Transport", has("dyn Transport"))]
+        let uses: Vec<_> = [("Addend", has("Addend::")), ("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("ReduceOrder", has("ReduceOrder::")), ("Slot", !p.steps.is_empty()), ("Tensor", true), ("Transport", has("dyn Transport"))]
             .into_iter()
             .filter(|u| u.1)
             .map(|u| u.0)
@@ -472,9 +472,12 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     pub(crate) fn all_reduce(&mut self, s: &Step) -> Result<(), Error> {
         let (op, (id, shape)) = (&s.placed.instr.op, self.site(s)?);
         let (x, ReduceOp::Sum) = (&op.operands()[0].value, op.reduce_op()?);
-        moonlet_runtime::order_is_kept(op)?;
+        let order = op.reduce_order().ok_or(moonlet_runtime::Error::NoOrder)?;
         fits(&id, &self.shape_of(x)?, &shape)?;
-        self.collective(s, x, |call, x| format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"))
+        self.collective(s, x, |call, x| match order.list() {
+            Some(all) => format!("d.net.all_reduce_in({call}, &{}, ReduceOp::Sum, &{x})", if order.is_up() { format!("ReduceOrder::up({})", all.len()) } else { format!("ReduceOrder::of({}).expect(\"not empty\")", summands(all)) }),
+            None => format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"),
+        })
     }
 
     pub(crate) fn all_gather(&mut self, s: &Step) -> Result<(), Error> {
@@ -748,6 +751,15 @@ fn names<'a>(values: impl Iterator<Item = &'a ValueName>) -> HashMap<&'a ValueNa
 
 pub(crate) fn plain(v: impl Display) -> String {
     v.to_string().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
+/// The source of a list in `order=`.
+fn summands(all: &[Addend]) -> String {
+    let one = |a: &Addend| match a {
+        Addend::Place(k) => format!("Addend::Place({k})"),
+        Addend::Sum(all) => format!("Addend::Sum({})", summands(all)),
+    };
+    format!("vec![{}]", all.iter().map(one).collect::<Vec<_>>().join(", "))
 }
 
 #[cfg(test)]
