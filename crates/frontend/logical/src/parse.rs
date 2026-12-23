@@ -12,8 +12,9 @@ use crate::syntax::{
     AxisSize, Bound, Comments, Condition, Dim, DimSize, Elem, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Layers,
     Named, NamedValue, Params, Pos, Statement, StatementKind, Type, MAX_NAME, RESERVED,
 };
-use moonlet::error::DecimalError;
-use moonlet::{Decimal, Name};
+use moonlet::error::{DecimalError, ParseReason};
+use moonlet::ops::{self, Instructions};
+use moonlet::{Decimal, Name, OpDef};
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
@@ -537,6 +538,40 @@ fn is_storage(line: &str) -> bool {
     system || layout
 }
 
+/// Where the definition begins in a line `op <name> …`. A function can be called `op` too, and its head has a bracket there.
+fn definition(line: &str) -> Option<usize> {
+    let rest = line.strip_prefix("op")?;
+    let text = rest.trim_start();
+    (text.len() < rest.len() && text.starts_with(Name::allows)).then(|| line.len() - text.len())
+}
+
+/// What follows `op ` in a line. It begins at the byte `at` of the file.
+fn op(text: &str, at: usize, known: &Instructions) -> Result<ItemKind, Problem> {
+    let def = OpDef::read_ascii(text, known).map_err(|e| {
+        let (column, reason) = if let ParseReason::NotDefinition { column, reason, .. } = e { (column, *reason) } else { (1, e) };
+        let byte = text.char_indices().nth(column.saturating_sub(1)).map_or(text.len(), |(b, _)| b);
+        Problem::error(Pos::at(at + byte), reason.to_string()).help(format!("an op line is written like op {}", crate::ops::LINES[0]))
+    })?;
+    let name = def.name();
+    let wrong = |message: String, help: &str| Err(Problem::error(Pos::at(at), message).help(help));
+    if Ident::new(name).is_none() {
+        return wrong(format!("'{name}' cannot be the name of an operation"), "choose another name");
+    }
+    if let Some((key, _)) = def.attributes().find(|(key, _)| *key != "over" && Ident::new(key).is_none()) {
+        return wrong(format!("no call could name the argument '{key}' of {name}, because it is a word of the grammar or no name"), "choose another name for it");
+    }
+    if crate::ops::standard().contains_key(name) {
+        return wrong(format!("{name} is always there, so no op line can define it"), "leave out the line, or choose another name");
+    }
+    if Instructions::standard().find(name).is_some() {
+        return wrong(format!("{name} is an instruction of the IR, so no op line can define it"), "choose another name");
+    }
+    // the same definition can say more here than its text, such as how to do it in parts
+    let mut own = vec![];
+    known.declare(&mut own, def).map_err(|e| Problem::error(Pos::at(at), e.to_string()).help("choose another name"))?;
+    Ok(ItemKind::Op(Pos::at(at), own.remove(0)))
+}
+
 /// Reads a whole line with `item`.
 fn read_line<'a, T>(text: &'a str, line: &Line, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
     let whole = &text[line.start..line.end];
@@ -569,8 +604,13 @@ fn guess(rest: &str, line: &str) -> &'static str {
 
 impl File {
     /// Reads a file. All lines with mistakes are reported, at most [`MAX_PROBLEMS`]. Whether names and axes make sense
-    /// is checked by [`crate::flatten`].
+    /// is checked by [`crate::flatten`]. The element types in `op` lines are those of [`moonlet::ops::known`].
     pub fn parse(text: &str) -> Result<File, Vec<Problem>> {
+        File::parse_with(text, &ops::known())
+    }
+
+    /// Like [`File::parse`], with another table. An `op` line that it has too gets what it says beyond the text.
+    pub fn parse_with(text: &str, known: &Instructions) -> Result<File, Vec<Problem>> {
         let mut problems = vec![];
         let (lines, end) = lines(text, &mut problems);
         let mut file = File { items: vec![], end };
@@ -588,6 +628,11 @@ impl File {
             let whole = &text[line.start..line.end];
             let mut add = |r: Result<(), Problem>| problems.extend(r.err());
             if !line.indented {
+                if let Some(at) = definition(whole) {
+                    add(op(&whole[at..], line.start + at, known).map(|kind| file.items.push(Item { comments: line.comments, kind })));
+                    below = Below::Nothing;
+                    continue;
+                }
                 if is_storage(whole) {
                     file.items.push(Item { kind: ItemKind::Storage(Pos::at(line.start), one_line(whole)), comments: line.comments });
                     below = Below::Nothing;
@@ -672,6 +717,16 @@ mod tests {
     #[test_case("use : {t} = x" => None; "a value with a type")]
     fn another_file(line: &str) -> Option<&str> {
         import(line)
+    }
+
+    #[test_case("op gelu x{*} -> {*}" => Some(3); "a definition")]
+    #[test_case("op  gelu" => Some(4); "two blanks")]
+    #[test_case("op(x):" => None; "a function")]
+    #[test_case("op (x) -> {t}:" => None; "a function with a blank")]
+    #[test_case("option(x):" => None; "a longer word")]
+    #[test_case("op" => None; "nothing after it")]
+    fn definitions(line: &str) -> Option<usize> {
+        definition(line)
     }
 
     #[test_case("system ckpt = f(x)" => false; "not a name")]

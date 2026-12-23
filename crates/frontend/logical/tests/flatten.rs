@@ -272,7 +272,7 @@ const MLP: &str = "mlp(x, p):\n  return x *[h] p.up\n";
 #[test_case("f(x : {t, h} bf16, p : Mlp bf16 over layer):\n  y = mlp(x, p[layer=1])\n  return y", &["x bf16", "p_up_l1 bf16", "p_down_l1 f16", "y bf16"]; "one entry of a group")]
 #[test_case("f(x : {t, h} bf16):\n  y = silu(convert(x, to=f32))\n  return convert(y, to=bf16)", &["x bf16", "y_f32 f32", "y f32", "f bf16"]; "convert")]
 #[test_case("f(i : {t} i32, e : {v, h} f16):\n  return e[v=i]", &["i i32", "e f16", "f f16"]; "a lookup has the type of the table")]
-#[test_case("f(x : {t, h} f16):\n  a, b = top_k(x, over=h, k=n:2)\n  return a", &["x f16", "a f16", "b i32"]; "positions")]
+#[test_case("op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over\nf(x : {t, h} f16):\n  a, b = top_k(x, over=h, k=n:2)\n  return a", &["x f16", "a f16", "b i32"]; "positions")]
 #[test_case("g(x, w):\n  return x * w\nf(x : {t, h} bf16, w : {layer, h} bf16):\n  return repeat g over layer (x, w)", &["x bf16", "w bf16", "f_layers bf16", "f bf16"]; "layers")]
 #[test_case("f(x : {t, h} bf16):\n  y = unflatten(x, h -> a:2, b)\n  z = y[a=1]\n  return flatten(z, t, b -> all)", &["x bf16", "y bf16", "z bf16", "f bf16"]; "axes that are taken apart, and one entry")]
 fn element_types(function: &str, want: &[&str]) {
@@ -284,6 +284,13 @@ fn element_types(function: &str, want: &[&str]) {
     assert_eq!(flat(&f.to_string(), false).to_string(), f.to_string());
     let file = read(&text);
     assert_eq!(read(&file.to_string()), file);
+}
+
+/// `op` is no word of the grammar.
+#[test]
+fn a_function_with_the_name_op() {
+    let f = flat("op gelu x{*} -> {*}\n\nop(x):\n  return gelu(x)\n\nf(op : {t:8}):\n  op = op(op)\n  return op\n", false);
+    assert_eq!(f.to_string(), "op gelu x{*} → {*}\n\nf(op : {t:8} f32):\n  op_2 = gelu(op)\n  return op_2\n");
 }
 
 /// A called function whose inputs have shapes is also given by itself, unless that needs element types that it does not say.

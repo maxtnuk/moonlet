@@ -183,15 +183,15 @@ fn layers_that_are_no_loop(model: &str, why: &str) {
     assert!(done.warnings.iter().any(|w| w.warning && w.message.contains(why)), "{:?}", done.warnings);
 }
 
-const SORT: &str = "f(x : {tok:8, hidden:6}):\n  y = sort(x, over=hidden)\n  return y\n";
+const SORT: &str = "op sort x{*, over} -> {*, over} whole over\n\nf(x : {tok:8, hidden:6}):\n  y = sort(x, over=hidden)\n  return y\n";
 
-/// An instruction that nothing here knows by name: only its definition is given.
+/// An instruction that nothing here knows by name: only its definition is given, by the model or also to the compiler.
 #[test]
 fn a_new_instruction() {
-    let with_sort = |lines: &str| {
-        let (mut cx, model) = four_chips(SORT, lines);
+    let with = |def: &str| {
+        let (mut cx, model) = four_chips(SORT, "  chip: tok\n");
         let mut all = Instructions::standard();
-        all.add("sort x{*, over} → {*, over} whole over".parse::<moonlet::OpDef>().unwrap()).unwrap();
+        all.add(def.parse::<moonlet::OpDef>().unwrap()).unwrap();
         cx.instructions = Arc::new(all);
         (cx, model)
     };
@@ -208,22 +208,37 @@ program
   nvswitch:ag1: all_gather f.s group=chip axis=tok order=[0 1 2 3] → f : {tok:8, hidden:6} f32 ^  after(chip:e1)
   return f
 ";
-    assert_eq!(system(with_sort("  chip: tok\n")).to_string(), want);
-    let mut wide = with_sort("  chip: hidden\n");
-    wide.1 = flat(&SORT.replace("hidden:6", "hidden:8"));
-    let why = refused(wide);
+    assert_eq!(system(four_chips(SORT, "  chip: tok\n")).to_string(), want);
+    assert_eq!(system(with("sort x{*, over} → {*, over} whole over")).to_string(), want);
+    let why = refused(four_chips(&SORT.replace("hidden:6", "hidden:8"), "  chip: hidden\n"));
     assert!(why.contains("does not fit sort") && why.contains("hidden"), "{why}");
-    assert_eq!(refused(four_chips(SORT, "  chip: tok\n")), "f: there is no instruction sort, in 'y = sort over hidden (x)'");
+    let why = refused(with("sort x{*} → {*}"));
+    assert!(why.contains("the model defines sort x{*, over} → {*, over} whole over, but the compiler has another definition of sort: sort x{*} → {*}"), "{why}");
+}
+
+/// Several operands, a whole number, and several results.
+#[test]
+fn operations_of_the_model() {
+    let model = "op pick x{*, over}, at{over} n=number -> {*, over}, {*, k} i32 whole over, k <= over
+op relu x{*} -> {*}
+
+f(x : {t:8, h:4}, w : {h}):
+  a, b = pick(relu(x), w, over=h, n=3, k=best:2)
+  return a
+";
+    let s = system(four_chips(model, "  chip: t\n")).to_string();
+    assert!(s.contains("\nop pick x{*, over}, at{over} n=number → {*, over}, {*, k} i32 whole over, k ≤ over\nop relu x{*} → {*}\n\nprogram"), "{s}");
+    assert!(s.contains("pick a_relu[t/chip, h], w[h] over=h k=best:2 n=3 → f.s : {t:8/chip, h:4} f32, b : {t:8/chip, best:2} i32"), "{s}");
 }
 
 /// `part_of_all` divides every cell by the sum over an axis, and says how to do that if the axis is divided.
 #[test]
 fn an_instruction_in_parts() {
     let with = |zeros: bool, size: usize| {
-        let (mut cx, model) = four_chips(&format!("f(x : {{tok:4, hidden:{size}}}):\n  y = sort(x, over=hidden)\n  return y\n"), "  chip: hidden\n");
+        let (mut cx, model) = four_chips(&SORT.replace("tok:8, hidden:6", &format!("tok:4, hidden:{size}")), "  chip: hidden\n");
         let def = |text: &str| text.parse::<moonlet::OpDef>().unwrap();
         let mut all = Instructions::standard();
-        // the text of a model knows no other name of this form
+        // the line of the model is the same definition, but only this one says how to do it in parts
         all.add(def("sort x{*, over} → {*, over} whole over").with_parts(InParts { sum: "total", apply: "divide_by", suffix: "all", zeros })).unwrap();
         all.add(def("total x{*, over} → {*} sum over")).unwrap();
         all.add(def("divide_by x{*, over}, all{*} n=number → {*, over} keep over")).unwrap();

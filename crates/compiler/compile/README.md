@@ -86,7 +86,7 @@ The value that is returned has the name of the function, here `mlp`, whatever th
 
 ### How communication is chosen
 
-Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: add its definition to `Context::instructions` ([in Rust](#in-rust); the command knows only the standard ones).
+Only the inputs are divided by the placement. What a device has of any other value follows from the rules of the instruction that makes it, those in the last lines above. The compiler knows no instruction by what it computes, so [one that you define](../../../docs/extending.md#an-instruction) works the same way: write its `op` line [into the model](../../frontend/logical/README.md#operations-of-your-own), or add it to `Context::instructions` [in Rust](#in-rust).
 
 - If one operand has a piece of an axis and another one all of it, only the same piece of the other one is read. This needs no communication.
 - A partial sum is added up directly where it is made: `all_reduce`.

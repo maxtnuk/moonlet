@@ -2,6 +2,8 @@
 
 dim tok:8, hidden:4, ffn:16, layer:4
 
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
 --- an operation that is not there
 net(x : {tok, hidden}):
   return sofmax(x, over=tok)
@@ -12,7 +14,7 @@ net(x : {tok, hidden}):
 net(x : {tok, hidden}):
   return fourier(x)
 #        ^ there is no function or operation fourier
-#        help: the operations are rmsnorm, rotate_half, silu, softmax, sort, top_k
+#        help: the operations are rmsnorm, rotate_half, silu, softmax, top_k. An op line defines another one
 
 --- an operation without its axis
 net(x : {tok, hidden}, w : {hidden, ffn}):

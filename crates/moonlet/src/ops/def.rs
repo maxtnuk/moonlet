@@ -170,6 +170,26 @@ impl OpDef {
         self.syntax.name
     }
 
+    /// The names of the operands: `x` in `sort x{*, over} → …`.
+    pub fn operands(&self) -> impl Iterator<Item = &Name> {
+        self.operands.iter().map(|o| &o.name)
+    }
+
+    /// How many results it has.
+    pub fn results(&self) -> usize {
+        self.results.len()
+    }
+
+    /// The attributes in the order of the text, first those that name axes: `over`, and then `eps`.
+    pub fn attributes(&self) -> impl Iterator<Item = (&'static str, AttrKind)> {
+        self.syntax.attrs.iter().map(|a| (a.key, a.kind))
+    }
+
+    /// Whether an operand (counted from 0) must have the axis that this attribute names.
+    pub fn has_axis(&self, operand: usize, key: &str) -> bool {
+        self.operands.get(operand).is_some_and(|o| o.pattern.axes.iter().any(|v| v.key == key))
+    }
+
     /// Lets code determine the results instead of the rules, for instructions whose rules cannot be written. The text of the
     /// definition does not contain the code, so a file cannot define such an instruction with an `op` line. The element type is
     /// not up to the code: it is that of the definition or of the operands, as for all definitions (SPEC 3.8).
@@ -494,6 +514,15 @@ mod tests {
     fn one_operand_with_other_axes_is_enough() {
         let d = def("pick x{*, over}, at{over} → {*, over} whole over");
         assert_eq!((d.operands[0].pattern.rest, d.operands[1].pattern.rest), (true, false));
+    }
+
+    #[test]
+    fn what_a_call_has_to_say() {
+        let d = def("pick x{*, over}, at{over} n=number → {*, k} whole over, k ≤ over");
+        assert_eq!(d.operands().map(|n| n.as_str()).collect::<Vec<_>>(), ["x", "at"]);
+        assert_eq!(d.attributes().collect::<Vec<_>>(), [("over", AttrKind::Axis), ("k", AttrKind::NewAxis), ("n", AttrKind::Number)]);
+        let e = def("pick x{*, over}, at{*} → {*} whole over");
+        assert_eq!([e.has_axis(0, "over"), e.has_axis(1, "over"), e.has_axis(0, "*"), e.has_axis(2, "over")], [true, false, false, false]);
     }
 
     /// Both signs, also mixed. The definition is the same, and prints in one form.

@@ -1,8 +1,9 @@
 //! A logical file as types. The parser makes them, and so can any other front end; [`std::fmt::Display`] writes the
 //! text in canonical form.
 
-use moonlet::{Decimal, Name};
+use moonlet::{Decimal, Name, OpDef};
 use std::fmt;
+use std::sync::Arc;
 
 /// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
 /// [`Pos::NONE`]. Two positions are always equal, so that files can be compared by content.
@@ -92,6 +93,8 @@ pub struct Item {
 pub enum ItemKind {
     /// `dim tok:8, hidden:4`
     Dims(Vec<Dim>),
+    /// `op sort x{*, over} -> {*, over} whole over`: an operation that the functions can call, as the IR defines it.
+    Op(Pos, Arc<OpDef>),
     Params(Params),
     Function(Function),
     /// A line of older files that describes how weights are stored. It is kept as it is and has no effect.
@@ -217,7 +220,7 @@ pub enum ExprKind {
     Mul(Box<Expr>, Box<Expr>),
     /// `a + b`
     Add(Box<Expr>, Box<Expr>),
-    /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation of [`crate::ops`].
+    /// `mlp(x, p, ffn=wide)` or `softmax(x, over=t)`: a function of the file, or an operation ([`crate::ops`]).
     Call { function: Ident, args: Vec<Expr>, named: Vec<Named> },
     /// `unflatten(x, hidden -> head:4, hd)`: one axis becomes several, the first of which counts most.
     Unflatten { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },

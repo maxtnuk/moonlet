@@ -6,7 +6,7 @@ It places nothing on devices and executes nothing. [moonlet-compile](../../compi
 
 ## Five minutes
 
-A file has three kinds of things: sizes (`dim`), groups of weights (`params`), and functions. This is all of [`examples/mlp.logical.moonlet`](examples/mlp.logical.moonlet):
+A file has sizes (`dim`), groups of weights (`params`) and functions, and can [define operations](#operations-of-your-own) (`op`). This is all of [`examples/mlp.logical.moonlet`](examples/mlp.logical.moonlet):
 
 ```console
 $ cat examples/mlp.logical.moonlet
@@ -45,7 +45,7 @@ The names of the values come from the text around them, so they stay when you ad
 |---|---|
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
 | `a * b`, `a + b` | For each cell. One side has to have all axes of the other. |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, `silu(x)`, `sort(x, over=…)` and `v, i = top_k(x, over=expert, k=best:2)`. |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)` and `silu(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
@@ -80,6 +80,25 @@ net(ids : {tok} i32, p : Net bf16):
 - A function that is called takes what it is given, as `mlp` does here. If it says an element type, it must be given that one.
 - **Nothing is converted by itself.** `a * b` needs the same type on both sides, and the result has it too. Only a type whose values cannot be added, such as `nvfp4`, can meet another one: the result has the other one.
 - The numbers in `table[vocab=ids]` have to be whole numbers, such as `i32`.
+
+### Operations of your own
+
+An `op` line defines an operation. It says which shapes go in and come out, and not what is computed:
+
+```text
+op gelu x{*} -> {*}
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+best(x : {tok:8, h:4}):
+  v, i = top_k(gelu(x), over=h, k=best:2)
+  return v
+```
+
+- It is the line of a system file ([SPEC 1.5](../../../SPEC.md#15-instructions-that-a-file-defines-provisional)), which `moonlet compile` writes there too. In a model, `->` and `<=` can stand for `→` and `≤`. The blanks have to be as shown.
+- The call follows from the line: the values in order, then axes and numbers by name, `k=best:2` for a new axis, and a name on the left for each result.
+- `whole over` says that a device needs all of the axis. The compiler stops if it is divided.
+- The line stands outside of functions, before or after them. Its name cannot be that of a function or of an instruction of the IR.
+- To run the result, a device program must [compute the operation](../../../docs/extending.md#an-instruction).
 
 ### Sizes that differ from run to run
 

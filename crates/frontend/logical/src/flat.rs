@@ -1,10 +1,11 @@
 //! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
 //! what a compiler reads to place the computations on devices.
 
+use crate::ops::standard;
 use crate::print::head;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem;
-use moonlet::Decimal;
+use moonlet::{Attr, OpDef};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;
@@ -87,8 +88,9 @@ pub enum Compute {
     Contract { left: String, right: String, over: Vec<String> },
     Mul(String, String),
     Add(String, String),
-    /// An operation of [`crate::ops`]. `decimal` is the name of the argument and its value, also if the call did not say it.
-    Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)>, decimal: Option<(String, Decimal)> },
+    /// A call of an instruction that has a definition ([`crate::ops`]). `attrs` are all of its attributes, in the order of
+    /// [`OpDef::attributes`], also those that the call did not say.
+    Op { def: Arc<OpDef>, inputs: Vec<String>, attrs: Vec<Attr> },
     Convert { input: String, to: Elem },
     Rename { input: String, from: String, to: String, until: Option<Until>, same: Option<String> },
     /// The first of the new axes counts most. A size is `None` if it is not known.
@@ -112,6 +114,13 @@ pub enum Until {
 }
 
 impl Flat {
+    /// The definitions that the text needs, because not every file can call them. Sorted by name.
+    pub fn definitions(&self) -> Vec<&Arc<OpDef>> {
+        let all = self.functions.iter().flat_map(|g| &g.steps).filter_map(|s| if let Compute::Op { def, .. } = &s.compute { Some((def.name(), def)) } else { None });
+        let all: BTreeMap<_, _> = all.filter(|(name, _)| !standard().contains_key(name)).collect();
+        all.into_values().collect()
+    }
+
     /// The axes, and their sizes, that a step names before any value has them: in a condition of a `rename`, or as the axis of
     /// the layers. The text gives them a dim line, because nothing else in it says their size.
     fn named_only(&self) -> BTreeMap<&str, usize> {
@@ -140,8 +149,14 @@ impl Display for Flat {
         self.bounds.iter().try_for_each(|(a, n)| writeln!(f, "dim {a}:..{n}"))?;
         let named = self.named_only();
         named.iter().try_for_each(|(a, n)| writeln!(f, "dim {a}:{n}"))?;
+        let definitions = self.definitions();
+        let dims = !self.symbolic.is_empty() || !self.bounds.is_empty() || !named.is_empty();
+        if dims && !definitions.is_empty() {
+            writeln!(f)?;
+        }
+        definitions.iter().try_for_each(|d| writeln!(f, "op {d}"))?;
         for (n, g) in self.functions.iter().enumerate() {
-            if n > 0 || !self.symbolic.is_empty() || !self.bounds.is_empty() || !named.is_empty() {
+            if n > 0 || dims || !definitions.is_empty() {
                 writeln!(f)?;
             }
             write!(f, "{g}")?;
@@ -176,15 +191,15 @@ impl Display for Step {
             Compute::Mul(a, b) => write!(f, "{a} ⊙ {b}")?,
             Compute::Add(a, b) => write!(f, "{a} + {b}")?,
             // the one operation with a symbol of its own
-            Compute::Op { name, input, axis: Some(a), .. } if name == "rotate_half" => write!(f, "{input}⟨π {a}⟩")?,
-            Compute::Op { name, input, axis: Some(a), new_axis: None, decimal: None } => write!(f, "{name} over {a} ({input})")?,
-            Compute::Op { name, input, axis, new_axis, decimal } => {
-                write!(f, "{name}({input}")?;
-                axis.iter().try_for_each(|a| write!(f, ", over={a}"))?;
-                new_axis.iter().try_for_each(|(a, n)| write!(f, ", k={a}:{n}"))?;
-                decimal.iter().try_for_each(|(k, n)| write!(f, ", {k}={n}"))?;
-                write!(f, ")")?;
-            }
+            Compute::Op { def, inputs, attrs } => match (&inputs[..], &attrs[..], def.attributes().next()) {
+                ([x], [Attr::Axis(a)], _) if def.name() == "rotate_half" => write!(f, "{x}⟨π {a}⟩")?,
+                ([x], [Attr::Axis(a)], Some(("over", _))) => write!(f, "{} over {a} ({x})", def.name())?,
+                _ => {
+                    write!(f, "{}({}", def.name(), inputs.join(", "))?;
+                    def.attributes().zip(attrs).try_for_each(|((k, _), a)| write!(f, ", {k}={a}"))?;
+                    write!(f, ")")?;
+                }
+            },
             Compute::Convert { input, to } => write!(f, "convert({input}, to={to})")?,
             Compute::Rename { input, from, to, until, same } => {
                 let until = until.as_ref().map(|u| match u {

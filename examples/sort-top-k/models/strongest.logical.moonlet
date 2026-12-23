@@ -1,0 +1,9 @@
+# For every token, the two largest scores in ascending order, times the weights of their experts.
+dim tok:8, expert:6
+
+op sort x{*, over} -> {*, over} whole over
+op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over
+
+strongest(x : {tok, expert} f64, weight : {expert} f64):
+  v, i = top_k(x, over=expert, k=best:2)
+  return sort(v * weight[expert=i], over=best)

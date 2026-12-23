@@ -95,11 +95,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
             let from = from.iter().map(|a| name(a)).collect::<Result<_, _>>()?;
             ("flatten", vec![input], vec![Attr::Flatten { from, to: name(to)? }])
         }
-        Compute::Op { name, input, axis, new_axis, decimal } => {
-            let new = new_axis.iter().filter_map(|(n, size)| Some(Attr::NewAxis { name: Name::new(n)?, size: *size }));
-            let decimal = decimal.iter().map(|(_, n)| Attr::Decimal(*n));
-            (name, vec![input], axis.iter().map(|a| axis_of(a)).chain(new).chain(decimal).collect())
-        }
+        Compute::Op { def, inputs, attrs } => (def.name(), inputs.iter().map(|x| x.as_str()).collect(), attrs.clone()),
         Compute::Update { .. } => return Err(NoInstruction::Update),
         Compute::Entry { input, axis, index } => ("select", vec![input], vec![axis_of(axis), Attr::Number(*index as u64)]),
         Compute::Repeat { .. } => return Err(NoInstruction::Layers),

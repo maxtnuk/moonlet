@@ -35,8 +35,8 @@
 //! A program that generates models can write text, or build a [`File`] and call [`flatten()`] directly. All types are
 //! public for this. Names are [`Ident`]s, which can only be built if they can also be read.
 //!
-//! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). The operations that a file can call are in
-//! one small table, [`ops`], until the IR has a registry of them.
+//! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). So are the operations: [`ops`] says which a file can
+//! call, and an `op` line defines another one.
 
 pub mod flat;
 mod flatten;
