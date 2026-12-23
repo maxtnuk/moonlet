@@ -64,6 +64,10 @@ pub(crate) enum Elems {
     Kept,
     /// The same, but the axis along which cells share a scale can be another one.
     Regrouped,
+    /// Like [`Kept`](Elems::Kept), with the new name of that axis.
+    Cut,
+    /// The one of all operands, also if it cannot be added.
+    Joined,
     /// Whatever the line says.
     Written,
 }
@@ -115,6 +119,8 @@ impl AttrKind {
             Attr::Renaming { .. } => AttrKind::Renaming,
             Attr::Unflatten { .. } => AttrKind::Unflatten,
             Attr::Flatten { .. } => AttrKind::Flatten,
+            Attr::Cut { .. } => AttrKind::Cut,
+            Attr::Join { .. } => AttrKind::Join,
             Attr::Group(ReduceGroup::Level(_)) if self == AttrKind::Level => AttrKind::Level,
             Attr::Group(_) => AttrKind::LevelOrStage,
             Attr::Order(_) => AttrKind::Order,

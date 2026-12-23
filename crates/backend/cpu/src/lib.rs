@@ -33,7 +33,7 @@ pub mod loops {
     pub use crate::lookup::{rows, written, Lookup, Update};
     pub use crate::plan::{Loop, Plan};
     pub use crate::regroup::regrouped;
-    pub use crate::select::{selected, Selected};
+    pub use crate::select::{cut, joined, selected, Selected};
 }
 
 use crate::plan::Plan;
@@ -108,6 +108,8 @@ pub fn kernels() -> Kernels {
         all.add(def("unflatten"), Same(regroup::regrouped)),
         all.add(def("flatten"), Same(regroup::regrouped)),
         all.add(def("select"), Loops(select::selected, select::select)),
+        all.add(def("cut"), Loops(select::cut, select::select)),
+        all.add(def("join"), Loops(select::joined, |parts: &Vec<_>, x, y| select::join(parts, x, y))),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
         all.add(def("update"), Rows),
         all.add_fn(def("position"), position::position),

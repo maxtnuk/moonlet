@@ -81,7 +81,7 @@ net(x : {tok, hidden}):
   return x
 
 --- an axis that no operand has
-op cut x{*} -> {*, over}
+op crop x{*} -> {*, over}
 #  ^ no operand has the axis over; a new axis needs 'over ≤ <axis of an operand>'
 #  help: an op line is written like op sort x{*, over} -> {*, over} whole over
 net(x : {tok, hidden}):
@@ -112,10 +112,10 @@ net(x : {tok, hidden}):
 #        ^ gelu takes one value, but gets 2. It is called as gelu(x)
 
 --- an axis that is nowhere
-op cut x{*, over} -> {*, over} whole over
+op crop x{*, over} -> {*, over} whole over
 net(x : {tok, hidden}):
-  return cut(x, over=ffn)
-#                    ^ there is no axis ffn in the value {tok, hidden}
+  return crop(x, over=ffn)
+#                     ^ there is no axis ffn in the value {tok, hidden}
 
 --- a second value without the axis
 op pick x{*, over}, at{over} -> {*, over} whole over
@@ -142,13 +142,13 @@ net(x : {tok, hidden}):
 #                ^ n has to be a whole number that is at least 0, such as 2, not tok
 
 --- a new axis that is longer
-op cut x{*, over} -> {*, k} whole over, k <= over
+op crop x{*, over} -> {*, k} whole over, k <= over
 net(x : {tok, hidden}):
-  return cut(x, over=tok, k=best:9)
-#        ^ cut: the new axis best:9 must not be longer than tok:8
+  return crop(x, over=tok, k=best:9)
+#        ^ crop: the new axis best:9 must not be longer than tok:8
 
 --- a new axis that the value has
-op cut x{*, over} -> {*, k} whole over, k <= over
+op crop x{*, over} -> {*, k} whole over, k <= over
 net(x : {tok, hidden}):
-  return cut(x, over=tok, k=hidden:4)
-#                           ^ the value has an axis hidden already: {tok, hidden}
+  return crop(x, over=tok, k=hidden:4)
+#                            ^ the value has an axis hidden already: {tok, hidden}

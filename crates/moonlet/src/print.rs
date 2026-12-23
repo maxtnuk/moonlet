@@ -210,6 +210,11 @@ impl Display for Attr {
                 list(f, from, ",")?;
                 write!(f, "→{to}")
             }
+            Attr::Cut { from, to, size } => write!(f, "{from}→{to}:{size}"),
+            Attr::Join { from, to } => {
+                list(f, from, ",")?;
+                write!(f, "→{to}")
+            }
             Attr::ResizeUpTo { max, parts } => write!(f, "..{max}→×{parts}"),
             Attr::Renaming { from, to, range: None } => write!(f, "{from}→{to}"),
             Attr::Renaming { from, to, range: Some(Range::UpTo(b)) } => write!(f, "{{{from} → {to}:{from} ≤ {b}}}"),

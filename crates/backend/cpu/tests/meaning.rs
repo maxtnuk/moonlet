@@ -211,6 +211,19 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
         }
         inputs.push(s);
     }
+    if name == "join" {
+        for _ in 0..1 + d.below(2) {
+            // the other axes are mostly the same
+            let mut y = if d.one_in(6) { operand(d, &all) } else { inputs[0].clone() };
+            for a in y.iter_mut().filter(|a| a.name == axis.name) {
+                *a = Drawn { name: d.of(&["v", axis.name]), size: 1 + d.below(3), split: vec![], padded: if d.one_in(8) { Some(4) } else { None } };
+            }
+            if d.one_in(3) {
+                y.reverse();
+            }
+            inputs.push(y);
+        }
+    }
     let one = axis.name;
     let rest = match name {
         "matmul" => {
@@ -224,6 +237,11 @@ fn line(d: &mut Draw, place: &Place, name: &str) -> Line {
         "rotate_half" | "trim" => format!(" axis={one}"),
         "lookup" | "update" => " axis=v".to_string(),
         "select" => format!(" axis={one} index={}", d.below(axis.size)),
+        "cut" => format!(" {one}→{}:{} from={}", d.of(&["z", "z", "z", "a"]), 1 + d.below(axis.size), d.below(3)),
+        "join" => {
+            let of = inputs.iter().map(|x| x.iter().map(|a| a.name).find(|n| [one, "v"].contains(n)).unwrap_or(one)).collect::<Vec<_>>();
+            format!(" {}→{}", of.join(","), d.of(&["z", "z", "z", "a"]))
+        }
         "rename" => format!(" {one}→{}", d.of(&["z", "z", "z", "a"])),
         "unflatten" => {
             let first = [1, 2, 3][d.below(3)];
@@ -578,6 +596,8 @@ fn system(text: &str) -> System {
 #[test_case("rename")]
 #[test_case("unflatten")]
 #[test_case("flatten")]
+#[test_case("cut")]
+#[test_case("join")]
 #[test_case("lookup")]
 #[test_case("update")]
 #[test_case("sum")]

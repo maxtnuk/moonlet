@@ -126,6 +126,32 @@ fn causal(name: &str, outside: f64) {
     assert_eq!(got, [1.0, 2.0, outside, 4.0, outside, outside]);
 }
 
+/// Rows 0 1 2 3 and 4 5 6 7.
+#[test_case("cut x[t, h] h→p:2 from=1", "{t:2, p:2} f64", &[1.0, 2.0, 5.0, 6.0]; "along the last axis")]
+#[test_case("cut x[t, h] h→p:1 from=3", "{t:2, p:1} f64", &[3.0, 7.0]; "the last cell")]
+#[test_case("cut x[t, h] t→p:1 from=1", "{p:1, h:4} f64", &[4.0, 5.0, 6.0, 7.0]; "along the first axis")]
+fn cut(op: &str, ty: &str, want: &[f64]) {
+    assert_eq!(alone(op, &[("x", "{t:2, h:4} f64", &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])], ty).unwrap(), want);
+}
+
+/// One after the other, in the order of the line. The second operand has its axes in another order.
+#[test_case("join x[t, h], w[k, t] h,k→at", "{t:2, at:5} f64", &[1.0, 2.0, 5.0, 7.0, 9.0, 3.0, 4.0, 6.0, 8.0, 10.0]; "along the last axis")]
+#[test_case("join w[k, t], x[t, h] k,h→at", "{at:5, t:2} f64", &[5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 1.0, 3.0, 2.0, 4.0]; "along the first axis")]
+#[test_case("join x[t, h], x[t, h], x[t, h], x[t, h] h,h,h,h→at", "{t:2, at:8} f64", &[1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 4.0, 3.0, 4.0, 3.0, 4.0]; "one value four times")]
+fn join(op: &str, ty: &str, want: &[f64]) {
+    let all = [("x", "{t:2, h:2} f64", &[1.0, 2.0, 3.0, 4.0][..]), ("w", "{k:3, t:2} f64", &[5.0, 6.0, 7.0, 8.0, 9.0, 10.0][..])];
+    let read = if op.contains('w') { 2 } else { 1 };
+    assert_eq!(alone(op, &all[..read], ty).unwrap(), want);
+}
+
+/// `split` never writes such a line, so it is put there by hand.
+#[test_case("at:5", "at:6" => "chip:m1: join: at has 6 cells, but the operands have 5 together"; "a cell that no operand has")]
+#[test_case("at:5", "at:4" => "chip:m1: join: at has 4 entries here, so there is no 4, counted from 0"; "too few cells")]
+fn a_join_has_all_cells(old: &str, new: &str) -> String {
+    let text = program(1, "  chip:ld1: load x ← ext → x : {h:2} f64 ^\n  chip:ld2: load w ← ext → w : {k:3} f64 ^\n  chip:m1: join x[h], w[k] h,k→at → y : {at:5} f64 ^  after(chip:ld1, chip:ld2)\n  return y\n");
+    refused(&DeviceProgram::parse("p0.prog", &text.replace(old, new)).unwrap()).join(", ")
+}
+
 /// Counted in the whole value. The last device has only padding, which is 0 and not 5 and 6.
 #[test]
 fn position() {

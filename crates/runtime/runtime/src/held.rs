@@ -469,6 +469,8 @@ mod tests {
 
     /// The device is asked nothing: neither to make a place nor to copy.
     #[test_case("select x[a, b] axis=b index=1", "{a:2}" => vec![2.0, 5.0]; "select")]
+    #[test_case("cut x[a, b] b→c:2 from=1", "{a:2, c:2}" => vec![2.0, 3.0, 5.0, 6.0]; "cut")]
+    #[test_case("cut x[a, b] a→c:1 from=1", "{c:1, b:3}" => vec![4.0, 5.0, 6.0]; "cut along the first axis")]
     #[test_case("rename x[a, b] a→c", "{c:2, b:3}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "rename")]
     #[test_case("unflatten x[a, b] b→c:3,d:1", "{a:2, c:3, d:1}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "unflatten")]
     #[test_case("flatten x[a, b] a,b→c", "{c:6}" => vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; "flatten")]

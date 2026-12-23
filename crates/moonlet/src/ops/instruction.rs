@@ -117,6 +117,8 @@ pub enum Party<'a> {
 pub struct Syntax {
     pub(crate) name: &'static str,
     pub(crate) operands: usize,
+    /// There can be more operands than that.
+    pub(crate) more: bool,
     /// Operands are written without axes.
     pub(crate) bare: bool,
     /// What follows the operands. Only `load` has such a text.
@@ -155,6 +157,10 @@ pub enum AttrKind {
     Unflatten,
     /// Only in `flatten`.
     Flatten,
+    /// Only in `cut`.
+    Cut,
+    /// Only in `join`.
+    Join,
     /// A whole level: `group=chip`.
     Level,
     /// A level, or a stage within one: `group=chip[{0 1}{2 3}]`.
@@ -178,12 +184,29 @@ pub enum AttrKind {
 impl Syntax {
     /// `operands` values, written with their axes: `x[tok, hidden/chip]`.
     pub fn values(name: &str, operands: usize) -> Syntax {
-        Syntax { name: keep(name), operands, bare: false, tail: "", attrs: vec![], results: 1 }
+        Syntax { name: keep(name), operands, more: false, bare: false, tail: "", attrs: vec![], results: 1 }
     }
 
     /// `operands` values, of which only the names are written. The line reads them as this device holds them, which is usual for communication.
     pub fn names(name: &str, operands: usize) -> Syntax {
         Syntax { bare: true, ..Syntax::values(name, operands) }
+    }
+
+    /// Allows more operands than that, such as two or more for `join`.
+    ///
+    /// ```
+    /// use moonlet::ops::{AttrKind, Syntax};
+    ///
+    /// let s = Syntax::values("largest_of", 2).or_more().attr("by", AttrKind::Number);
+    /// assert_eq!(s.to_string(), "largest_of <value>[<axes>], <value>[<axes>], … by=<number>");
+    /// ```
+    pub fn or_more(self) -> Syntax {
+        Syntax { more: true, ..self }
+    }
+
+    /// Whether a line can have so many operands.
+    pub(crate) fn takes(&self, operands: usize) -> bool {
+        operands == self.operands || self.more && operands > self.operands
     }
 
     /// Adds an attribute after the others: ` axis=ffn`.
@@ -241,7 +264,7 @@ impl Syntax {
 impl fmt::Display for Syntax {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         let value = if self.bare { "<value>" } else { "<value>[<axes>]" };
-        write!(f, "{}{}{}{}", self.name, self.gap(), vec![value; self.operands].join(", "), self.tail)?;
+        write!(f, "{}{}{}{}{}", self.name, self.gap(), vec![value; self.operands].join(", "), if self.more { ", …" } else { "" }, self.tail)?;
         self.attrs.iter().try_for_each(|a| write!(f, "{}<{}>", a.text, format!("{:?}", a.kind).to_lowercase()))
     }
 }

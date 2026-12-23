@@ -394,8 +394,9 @@ fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op,
 fn fields(def: Def, i: &mut &str) -> Res<Op> {
     let (at, s) = (*i, def.syntax());
     let mut operands = vec![];
-    for k in 0..s.operands {
-        if k > 0 {
+    // only an operand can follow a comma
+    while operands.len() < s.operands || s.more && i.starts_with(", ") {
+        if !operands.is_empty() {
             text(", ").parse_next(i)?;
         }
         operands.push(if s.bare { value_name.map(|value| Operand { value, axes: vec![] }).parse_next(i)? } else { operand(i)? });
@@ -449,6 +450,8 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
             (axis_name, text("→"), list(",", one)).map(|(from, _, to)| Attr::Unflatten { from, to }).parse_next(i)
         }
         AttrKind::Flatten => (list(",", axis_name), text("→"), axis_name).map(|(from, _, to)| Attr::Flatten { from, to }).parse_next(i),
+        AttrKind::Cut => (axis_name, text("→"), axis_name, text(":"), num).map(|(from, _, to, _, size)| Attr::Cut { from, to, size }).parse_next(i),
+        AttrKind::Join => (list(",", axis_name), text("→"), axis_name).map(|(from, _, to)| Attr::Join { from, to }).parse_next(i),
         AttrKind::Level => name(a.key).map(|l| Attr::Group(ReduceGroup::Level(l))).parse_next(i),
         AttrKind::LevelOrStage => level_or_stage(a.key, i).map(Attr::Group),
         AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),

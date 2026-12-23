@@ -226,6 +226,13 @@ fn a_scale_of_the_whole_value_needs_the_whole_value() {
     assert!(broken("", &convert("h:8/chip} f32", "h/chip", "h:8} bf16 ^"))[0].starts_with("OP2"));
 }
 
+/// Two values can have different scales, but the result would have only one.
+#[test]
+fn values_with_a_scale_of_their_own_cannot_be_joined() {
+    let join = |elem: &str| format!("  chip:ld1: load x ← ext → x : {{t:4}} {elem}(t) ^\n  chip:ld2: load w ← ext → w : {{h:4}} {elem}(h) ^\n  chip:e1: join x[t], w[h] t,h→k → y : {{k:8}} {elem}(k) ^  after(chip:ld1, chip:ld2)\n");
+    rule(&join("four"), &join("both"), "DT5", "all cells of a value of the type both(k) share a scale");
+}
+
 /// A definition in a file says the format of a result, or the rule of all that is computed holds.
 #[test]
 fn definitions_of_a_file() {

@@ -26,3 +26,4 @@ cache-kv	update: every device writes the rows that it holds, in a table that is 
 position	position: of an axis that is split and padded, and of a whole one
 causal	causal_inf before a softmax and causal_zero before a sum, with the positions of a split axis
 several-results	return of three values: a whole one, a split one and one that only a node has
+cut-join	cut: the beginning and the end of an axis; join of four values, two of them twice

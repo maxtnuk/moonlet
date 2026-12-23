@@ -49,6 +49,18 @@ pub(crate) fn moves(c: &Compute, x: Option<&View>, y: &View) -> Result<Option<Mo
             x.start += index * a.step;
             (x, result(c, y)?)
         }
+        "cut" => {
+            let Attr::Cut { from, to, size } = c.op.attr("")? else { return Ok(None) };
+            let first = c.op.number("from")? as usize;
+            let mut x = operand(c, 0, x)?;
+            let a = x.axes.iter_mut().find(|a| a.name == *from).ok_or_else(|| Error::NoAxis { axis: from.clone() })?;
+            if first.checked_add(*size).is_none_or(|end| end > a.size) {
+                return Err(Error::NoEntry { axis: from.clone(), entries: a.size, index: first.saturating_add(*size).saturating_sub(1) });
+            }
+            (a.name, a.size) = (to.clone(), *size);
+            x.start += first * a.step;
+            (x, result(c, y)?)
+        }
         "unflatten" => {
             let Attr::Unflatten { from, to } = c.op.attr("")? else { return Ok(None) };
             let (held, ty) = cut(c, 0, x)?;
