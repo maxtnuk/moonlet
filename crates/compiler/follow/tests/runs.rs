@@ -50,6 +50,7 @@ fn said(run: &str, system: Option<&str>) -> String {
     match answer(&text(system.unwrap_or(&r.system)), &r.logs).unwrap() {
         Answer::Matches(notes) => [vec!["matches".into()], notes].concat().join("\n"),
         Answer::Different(f) => format!("different: {}", list(&f)),
+        Answer::LooksEqual(f) => format!("looks equal: {}", list(&f)),
         Answer::Unclear(f) => format!("unclear: {}", list(&f)),
     }
 }
@@ -125,14 +126,14 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("angles/keys from 1", "different: rank 0 1, torch_runs.py:"; "keys that are one token off")]
 #[test_case("products/a number too early", "scale by=0.3 of s_mul, which the system does not compute"; "a number of only one term")]
 #[test_case("products/another sign", "sub of s_mul and u, which the system does not compute"; "another sign in a product")]
-#[test_case("angles/another theta", "unclear: rank 0 1, torch_runs.py:"; "other angles")]
+#[test_case("angles/another theta", "different: rank 0 1, torch_runs.py:"; "other angles")]
 #[test_case("angles/no minus", "halves of q, joined in another way than rotate_half does"; "a rotation without a minus")]
 #[test_case("scaled-rows/no zeros", "with some row for each token whose row is on another rank"; "a product of rows without zeros")]
 #[test_case("rows/no zeros", "rows of a table, with some row for each token whose row is on another rank"; "rows that are not 0")]
 #[test_case("rows/no sum", "the result is y.p, before the ranks added up their parts"; "rows that are not added up")]
 #[test_case("rows/a row less", "different: rank 0 1, torch_runs.py:"; "a row less than the table has")]
 #[test_case("last/the one before", "matmul of x and w, which the system does not compute"; "another entry")]
-#[test_case("last/after the product", "unclear: rank 0 1, torch_runs.py:"; "an entry that is taken later")]
+#[test_case("last/after the product", "looks equal: rank 0 1, torch_runs.py:"; "an entry that is taken later")]
 #[test_case("scaled/by the square root of t", "scale of p_dot by=0.5, and by=0.5773502691896258 in the system"; "another number")]
 #[test_case("numbers/the other way round", "the result is add, and f in the system"; "a difference the other way round")]
 #[test_case("extremes/the smaller one", "clamp_min of e by=0, which the system does not compute (torch_runs.py:"; "the smaller one for the larger one")]
@@ -143,7 +144,7 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("entropy/exp for log", "exp of p, which the system does not compute (torch_runs.py:"; "exp for log")]
 #[test_case("entropy/log_softmax", "_log_softmax, which is not understood here (torch_runs.py:"; "a function that is not known")]
 #[test_case("extremes/no root", "add of c and e, which the system does not compute (torch_runs.py:"; "a root left out")]
-#[test_case("extremes/bounds that are tensors", "unclear: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
+#[test_case("extremes/bounds that are tensors", "looks equal: rank 0 1, torch_runs.py:"; "bounds that are not in the text")]
 #[test_case("extremes/relu with wrong numbers", "b · -1.0 + 0.5, which the system does not compute (torch_runs.py:"; "a wrong number before a relu")]
 #[test_case("largest/a piece each", "amax of x, over cells that are not all of an axis"; "the largest of each piece")]
 #[test_case("largest/the smallest", "amin, which is not understood here"; "the smallest")]
@@ -230,7 +231,7 @@ fn a_mistake_in_the_system() {
                     continue;
                 }
                 tried += 1;
-                if !matches!(answer(&text, &run.logs), Ok(Answer::Different(_) | Answer::Unclear(_)) | Err(_)) {
+                if !matches!(answer(&text, &run.logs), Ok(Answer::Different(_) | Answer::LooksEqual(_) | Answer::Unclear(_)) | Err(_)) {
                     slipped.push(format!("{name}: {}", new.trim()));
                 }
             }

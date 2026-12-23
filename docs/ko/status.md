@@ -32,7 +32,7 @@
 
 [`moonlet follow`](comparing.md#pytorch-프로그램이-ir-이-말하는-대로-했는가) 는 실행 기록을 IR 파일과 맞댄다.
 
-- **아는 연산이 적다** ([목록, 영어](../../crates/compiler/follow/README.md)). 모르는 것을 만나면 답은 `unclear` 다.
+- **아는 연산이 적다** ([목록, 영어](../../crates/compiler/follow/README.md)). 모르는 것을 만나면 작은 텐서는 임의의 입력으로 계산해 `different` 나 `looks equal` 이라고 한다. 계산할 수 없으면 답은 `unclear` 다.
 - **거절하는 시스템이 있다**: 덧댐, 나중에야 아는 크기, 여러 프로그램, `all_reduce`, `switch_reduce`, `all_gather` 가 아닌 통신이 있는 것.
 - **틀린 kernel 은 보지 못한다.** 계산한 값이 기록에 없기 때문이다.
 - **PyTorch 2.14 부터 2.16 까지만 된다.** 기록할 때 PyTorch 의 공개되지 않은 부분을 쓰기 때문이다. 역전파와 NCCL 로는 해 보지 않았다. 실제 모델은 하나로 해 봤다: SmolLM2-135M 을 CPU 의 프로세스 셋으로 돌렸다.

@@ -221,16 +221,16 @@ program
     #[test_case("value=0) -> %6", "value=-1) -> %6" => "unclear"; "a row before the first")]
     #[test_case("value=0) -> %9", "value=1) -> %9" => "different"; "ones and not zeros")]
     #[test_case("other=4) -> %2", "other=3) -> %2" => "unclear"; "a token too many at the start")]
-    #[test_case("other=8) -> %3", "other=7) -> %3" => "unclear"; "a token less at the end")]
+    #[test_case("other=8) -> %3", "other=7) -> %3" => "different"; "a token less at the end")]
     #[test_case("other=4, alpha=1", "other=3, alpha=1" => "different"; "another start")]
     #[test_case("other=4, alpha=1", "other=4, alpha=2" => "unclear"; "twice the start")]
-    #[test_case("aten::ge", "aten::gt" => "unclear"; "a comparison that is not known")]
+    #[test_case("aten::ge", "aten::gt" => "looks equal"; "a comparison that is not known")]
     #[test_case("aten::bitwise_or", "aten::bitwise_and" => "unclear"; "tokens on both sides")]
     #[test_case("dim=-1) -> %8:bool[4,1]", "dim=0) -> %8:bool[1,4]" => "different"; "columns and not rows")]
     #[test_case("mask=%8", "mask=%4" => "different"; "a mask without the axis for columns")]
     #[test_case("%1:float32[4,4]&1 at [4,0]", "%1:float32[4,4]&1 at [0,0]" => "different"; "the rows of the other rank")]
-    #[test_case("aten::unsqueeze(self=%4", "aten::ge(self=%0, other=7) -> %11:bool[4]&11 @ f.py:5\naten::bitwise_or(self=%2, other=%11) -> %12:bool[4]&12 @ f.py:5\naten::unsqueeze(self=%12" => "unclear"; "another end for the zeros")]
-    #[test_case("aten::ge(self=%0", "aten::ge(self=%10" => "unclear"; "the end of other tokens")]
+    #[test_case("aten::unsqueeze(self=%4", "aten::ge(self=%0, other=7) -> %11:bool[4]&11 @ f.py:5\naten::bitwise_or(self=%2, other=%11) -> %12:bool[4]&12 @ f.py:5\naten::unsqueeze(self=%12" => "different"; "another end for the zeros")]
+    #[test_case("aten::ge(self=%0", "aten::ge(self=%10" => "looks equal"; "the end of other tokens")]
     #[test_case("aten::sub(self=%0", "aten::sub(self=%10" => "unclear"; "the start of other tokens")]
     fn steps(from: &str, to: &str) -> &'static str {
         let run = |r: usize| {
@@ -247,6 +247,7 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
         match follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
     }
@@ -254,7 +255,7 @@ begin 0 c10d::allreduce_(tensors=[%9]) group 0 [0,1] reduce sum @ f.py:6\nwaited
     /// Rows of `t ⊙ s`, looked up in both tables. The numbers of the second table are of `ids`, and end where the piece does.
     #[test_case(0, 8 => "matches"; "the same rows")]
     #[test_case(10, 8 => "different"; "rows for other tokens")]
-    #[test_case(0, 7 => "unclear"; "another end")]
+    #[test_case(0, 7 => "different"; "another end")]
     fn products(ids: usize, end: usize) -> &'static str {
         let system = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram
   chip:ld1: load ids ← ext → ids : {tok:4} i64 ^\n  chip:ld2: load u ← ext → u : {tok:4} i64 ^
@@ -278,6 +279,7 @@ begin 0 c10d::allreduce_(tensors=[%7]) group 0 [0,1] reduce sum @ f.py:6\nwaited
         match follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches",
             Answer::Different(_) => "different",
+            Answer::LooksEqual(_) => "looks equal",
             Answer::Unclear(_) => "unclear",
         }
     }

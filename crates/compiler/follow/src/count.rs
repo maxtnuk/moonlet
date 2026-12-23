@@ -123,6 +123,7 @@ program
         let (answer, all) = match &found {
             Answer::Matches(_) => ("matches", String::new()),
             Answer::Different(all) => ("different", format!("{all:?}")),
+            Answer::LooksEqual(all) => ("looks equal", format!("{all:?}")),
             Answer::Unclear(all) => ("unclear", format!("{all:?}")),
         };
         let texts = ["a, and c in the system", "c, and a in the system", "the log does not say which tensor is the result a", "this is result number 3, but the system returns 2"];
@@ -149,6 +150,7 @@ program
         let (answer, found) = match follow(&System::parse("s", SYSTEM).unwrap(), &[log(0), log(1)], &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => ("matches", vec![]),
             Answer::Different(f) => ("different", f),
+            Answer::LooksEqual(f) => ("looks equal", f),
             Answer::Unclear(f) => ("unclear", f),
         };
         // it is the first thing that is said

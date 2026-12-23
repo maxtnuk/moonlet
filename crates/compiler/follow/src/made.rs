@@ -49,11 +49,16 @@ pub(crate) fn rounded(v: f64, digit: f64) -> f64 {
     if v == 0.0 || v.is_infinite() || digit == 0.0 || (first / digit).fract() == 0.0 { 0.0 } else { digit * v.abs() }
 }
 
-/// Whether a type has numbers of this size. What a run computes with one that is too large or too small is something else than the formula, and a
-/// formula is not wrong because of that.
-pub(crate) fn fits(v: f64, digit: f64) -> bool {
+/// A cell that a type may not have. Where a number is too large, a run computes something else than the formula, which is not wrong because of that.
+/// One that is too small can be 0 in a run.
+pub(crate) fn fitted((v, e): Cell, digit: f64) -> Cell {
     let (low, high) = if digit == f64::EPSILON || digit == 0.0 { (1e-300, 1e300) } else if digit == 2f64.powi(-10) { (1e-4, 6e4) } else { (1e-36, 1e36) };
-    v == 0.0 || v.is_nan() || (low..high).contains(&v.abs())
+    if v.abs() > high { (f64::NAN, 0.0) } else if v != 0.0 && v.abs() < low { (v, e + low) } else { (v, e) }
+}
+
+/// Whether a number can be 0, or far off next to its size.
+pub(crate) fn is_loose((v, e): Cell) -> bool {
+    e >= v.abs() / 2.0 && e > 0.0
 }
 
 /// All indices of a shape, the last dimension first.
@@ -134,10 +139,14 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         _ => return None,
     };
     let finite = a.is_finite() && b.is_finite();
-    let exact = op == "log" && (a, ea) == (0.0, 0.0);
-    if finite && !exact && (!fits(v, digit) || op == "exp" && v == 0.0) {
+    if finite && (is_loose(y) && op == "div" || is_loose(x) && op == "pow" && b < 0.0) {
         return Some((f64::NAN, 0.0));
     }
+    // log 0 is −∞, and not only too large
+    let exact = op == "log" && (a, ea) == (0.0, 0.0);
+    let (v, e) = if finite && !exact { fitted((v, e), digit) } else { (v, e) };
+    // smaller than f64 has
+    let e = if op == "exp" && v == 0.0 && finite { 1e-300 } else { e };
     // 0 and −∞ are what they are
     Some((v, if v == 0.0 && e.is_nan() || v.is_infinite() && (a.is_infinite() || op == "log" && ea == 0.0) {
         0.0
@@ -569,12 +578,13 @@ program
         match crate::follow(&moonlet::System::parse("s", SYSTEM).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
             crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
         }
     }
 
     #[test_case(&[SIX, "view(self=%1, size=[2, 3]) -> %2:int64[2,3]", "_to_copy(self=%2, dtype=?dtype) -> %9:float32[2,3]"] => "matches"; "arange and a view")]
-    #[test_case(&[SIX, "view(self=%1, size=[2, 3]) -> %9:int64[2,3]"] => "unclear"; "whole numbers in a product")]
+    #[test_case(&[SIX, "view(self=%1, size=[2, 3]) -> %9:int64[2,3]"] => "looks equal"; "whole numbers in a product")]
     #[test_case(&[FLOATS, "view(self=%1, size=[3, 2]) -> %2:float32[3,2]", "t(self=%2) -> %9:float32[2,3]"] => "different"; "the cells in another order")]
     #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "sub(self=%1, other=2, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "another start that is taken off")]
     #[test_case(&["arange(start=5, end=-1, step=-1, dtype=none) -> %1:float32[6]", "rsub(self=%1, other=5, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "steps back")]
@@ -600,14 +610,26 @@ program
         rounded(n, f64::from(f32::EPSILON)) == 0.0
     }
 
-    /// In f32, `exp(-200)` is 0 and `exp(200)` is infinity, and here they are not. `exp(-4000)` is not even 0.
-    #[test_case("exp", -4000.0 => false; "an exponential that is lost")]
-    #[test_case("exp", -200.0 => false; "smaller than f32 has")]
-    #[test_case("exp", 200.0 => false; "larger than f32 has")]
-    #[test_case("exp", 20.0 => true; "large")]
-    #[test_case("convert", 0.0 => true; "zero")]
-    fn numbers_that_a_type_has(op: &str, x: f64) -> bool {
-        !cell(op, f64::from(f32::EPSILON), (x, 0.0), (0.0, 0.0)).unwrap().0.is_nan()
+    /// In f32, `exp(-200)` is 0 and `exp(200)` is infinity, and here they are not.
+    #[test_case("exp", -4000.0 => (true, true); "smaller than any type has")]
+    #[test_case("exp", -200.0 => (true, true); "smaller than f32 has")]
+    #[test_case("exp", 200.0 => (false, false); "larger than f32 has")]
+    #[test_case("exp", 20.0 => (true, false); "large")]
+    #[test_case("convert", 0.0 => (true, false); "zero")]
+    fn numbers_that_a_type_has(op: &str, x: f64) -> (bool, bool) {
+        let digit = f64::from(f32::EPSILON);
+        let made = cell(op, digit, (x, 0.0), (0.0, 0.0)).unwrap();
+        (!made.0.is_nan(), is_loose(made))
+    }
+
+    /// What may be 0 in a run gives nothing that is known.
+    #[test_case("div", (1e-20, 0.0), (1e-36, 1e-36) => true; "divided by it")]
+    #[test_case("div", (1.0, 0.0), (1e-3, 1e-10) => false; "divided by a small number")]
+    #[test_case("pow", (1e-40, 1e-36), (-0.5, 0.0) => true; "its inverse root")]
+    #[test_case("pow", (1e-40, 1e-36), (0.5, 0.0) => false; "its root")]
+    #[test_case("mul", (1e-40, 1e-36), (2.0, 0.0) => false; "twice")]
+    fn numbers_that_may_be_0(op: &str, x: Cell, y: Cell) -> bool {
+        cell(op, f64::from(f32::EPSILON), x, y).unwrap().0.is_nan()
     }
 
     fn made(shape: &[usize], cells: &[Cell]) -> Cells {
@@ -656,7 +678,7 @@ program
     }
 
     /// Of a mask over one cell nothing is hidden, and a program can leave it out.
-    #[test_case(1 => "unclear"; "one cell")]
+    #[test_case(1 => "looks equal"; "one cell")]
     #[test_case(2 => "different"; "two cells")]
     fn no_mask(n: usize) -> &'static str {
         let system = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
@@ -667,6 +689,7 @@ program
         match crate::follow(&moonlet::System::parse("s", &system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
             crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
         }
     }

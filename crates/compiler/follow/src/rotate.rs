@@ -162,6 +162,7 @@ aten::cat(tensors=[%5, %3], dim=-1) -> %6:float32[3,4]&6 @ f.py:2\naten::{op}(se
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
             crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
         }
     }

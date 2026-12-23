@@ -446,7 +446,7 @@ program
   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:6} f32 ^  after(chip:m1)\n  return y\n";
         let run = "aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n\
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited 0\naten::mul_(self=!%3, other=2) -> %3 @ f.py:1\n";
-        assert_eq!(said(system, &["0", "1"], run), "unclear");
+        assert_eq!(said(system, &["0", "1"], run), "looks equal");
     }
 
     /// The system has `a · x + b · w` of these numbers, and the run another way to write a sum.
@@ -468,8 +468,8 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
     #[test_case("f32", "scale x[t] by=0.1", "scale c[t] by=0.1", "aten::mul(self=%2, other=0.1)" => "matches"; "a factor")]
     #[test_case("bf16", "scale x[t] by=0.1", "scale c[t] by=0.1", "aten::mul(self=%2, other=0.1)" => "unclear"; "a factor that rounds")]
     #[test_case("f32", "scale x[t] by=0.1", "scale c[t] by=0.2", "aten::mul(self=%2, other=0.2)" => "different"; "another factor")]
-    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::add(self=%2, other=1, alpha=1)" => "unclear"; "something added, which is no factor")]
-    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::mul(self=%2, other=1)" => "unclear"; "without what is added")]
+    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::add(self=%2, other=1, alpha=1)" => "different"; "something added, which is no factor")]
+    #[test_case("f32", "offset x[t] by=1", "offset c[t] by=1", "aten::mul(self=%2, other=1)" => "different"; "without what is added")]
     fn values_that_the_system_has_twice(elem: &str, first: &str, last: &str, run: &str) -> &'static str {
         let system = SYSTEM.replace("scale x[t] by=0.5", first).replace("scale c[t] by=0.5", last).replace("f32", elem);
         said_in(elem, &system, &["0"], &format!("aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\n{run} -> %3:float32[6]&3 @ f.py:1\n"))
@@ -492,11 +492,11 @@ begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:1\nwaited
   chip:e6: softmax e[t] over=t → f : {{t:6}} f32  after(chip:e5)\n  chip:e7: mul b[t], f[t] → g : {{t:6}} f32  after(chip:e2, chip:e6)\n  return g\n");
         let run = "aten::add(self=%0, other=%1, alpha=1) -> %2:float32[6]&2 @ f.py:1\naten::softmax(self=%2, dim=0) -> %4:float32[6]&4 @ f.py:1\naten::mul(self=%2, other=0.5) -> %5:float32[6]&5 @ f.py:1
 aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, other=%6) -> %3:float32[6]&3 @ f.py:1\n";
-        assert_eq!(said(&system, &["0"], run), "unclear");
+        assert_eq!(said(&system, &["0"], run), "looks equal");
     }
 
     /// softmax(x + 1) is softmax(x), and that of 2 · x is not.
-    #[test_case("offset x[t] by=1" => "unclear"; "something added")]
+    #[test_case("offset x[t] by=1" => "looks equal"; "something added")]
     #[test_case("scale x[t] by=2" => "different"; "a factor")]
     fn what_a_softmax_does_not_see(line: &str) -> &'static str {
         let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
@@ -522,6 +522,7 @@ aten::softmax(self=%5, dim=0) -> %6:float32[6]&6 @ f.py:1\naten::mul(self=%4, ot
         match crate::follow(&moonlet::System::parse("s", system).unwrap(), &logs, &moonlet::ops::known()).unwrap() {
             crate::Answer::Matches(_) => "matches",
             crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
             crate::Answer::Unclear(_) => "unclear",
         }
     }

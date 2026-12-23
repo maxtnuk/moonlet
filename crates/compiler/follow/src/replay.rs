@@ -9,7 +9,8 @@
 //! result b               other numbers than relu(s): the run computes something else
 //! ```
 //!
-//! If a cell differs by more than rounding explains, no other way to write the formula makes the run right. If none does, that proves nothing.
+//! If a cell differs by more than rounding explains, no other way to write the formula makes the run right. If none does, the results look equal, and
+//! that proves nothing: an eps can be too small for these inputs, or a bound too large.
 
 use crate::arith::{best, both, differ, largest, lines, most, product, softmax, summed, taken, Budget};
 use crate::compute::{elem, is_whole, Computer, Lost, Step};
@@ -105,26 +106,50 @@ fn texts(program: &Program, nodes: &[Node], from: usize) -> Option<Vec<f64>> {
     (found.len() <= TRIED).then_some(found)
 }
 
-/// The results that have other cells than in the system: the number of each, and what differs.
-pub(crate) fn different(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<(usize, String)> {
+/// What the cells of a result say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// Which cell, and what both have there.
+    Different(String),
+    /// With all inputs.
+    Equal,
+    Unknown,
+}
+
+/// Cells are only called equal if rounding cannot hide more than this, next to the largest one.
+const HIDDEN: f64 = 1e-3;
+
+/// So many times numbers of each size are tried, as long as the steps last. A few cells can be negative by chance, and then not show a bound.
+const ROUNDS: usize = 8;
+
+/// The cells of each result, next to those of the system.
+pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<Verdict> {
     let budget = Budget::new(STEPS);
-    let replay = |size, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, size, number, &budget), cells: HashMap::new() };
-    let mut found: Vec<(usize, String)> = vec![];
-    let mut left: Vec<usize> = (0..open.len()).filter(|k| !needed(open[*k].node, |n| nodes[n].reads()).iter().any(|n| compares(program, nodes, &nodes[*n]))).collect();
-    for size in Size::ALL {
-        let mut all = replay(size, None);
-        left.retain(|k| {
-            let other = all.other(&open[*k]);
-            found.extend(other.iter().map(|text| (*k, format!("{text}, for {}", size.text()))));
-            other.is_none()
-        });
+    let replay = |set, number| Replay { program, nodes, budget: &budget, filled: Filled::new(program, set, number, &budget), cells: HashMap::new() };
+    let sets = || (0..ROUNDS).flat_map(|round| Size::ALL.map(|size| (size, round)));
+    let masks: Vec<bool> = open.iter().map(|o| needed(o.node, |n| nodes[n].reads()).iter().any(|n| compares(program, nodes, &nodes[*n]))).collect();
+    let mut other: Vec<Option<String>> = vec![None; open.len()];
+    // with which sizes the cells are equal
+    let mut equal: Vec<Vec<Size>> = vec![vec![]; open.len()];
+    for (size, round) in sets() {
+        let mut all = replay((size, round), None);
+        for (k, o) in open.iter().enumerate().filter(|(k, _)| !masks[*k]) {
+            if other[k].is_none() {
+                match all.verdict(o) {
+                    Verdict::Different(text) => other[k] = Some(format!("{text}, for {}", size.text())),
+                    Verdict::Equal => equal[k].push(size),
+                    Verdict::Unknown => {}
+                }
+            }
+        }
     }
-    found.retain(|(k, _)| {
-        let o = &open[*k];
-        texts(program, nodes, o.node).is_some_and(|all| all.iter().all(|n| Size::ALL.iter().any(|size| replay(*size, Some(*n)).other(o).is_some())))
-    });
-    found.sort_by_key(|f| f.0);
-    found
+    open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
+        let Some(text) = other else {
+            return if Size::ALL.iter().all(|size| equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
+        };
+        let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
+        if texts(program, nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
+    }).collect()
 }
 
 struct Replay<'a> {
@@ -136,17 +161,20 @@ struct Replay<'a> {
 }
 
 impl Replay<'_> {
-    /// The cell that differs most.
-    fn other(&mut self, o: &Open) -> Option<String> {
-        let (run, want) = (self.of(o.node)?, self.filled.piece(&o.want)?);
+    fn verdict(&mut self, o: &Open) -> Verdict {
+        let (Some(run), Some(want)) = (self.of(o.node), self.filled.piece(&o.want)) else { return Verdict::Unknown };
         // dimensions of one cell say nothing
         let long = |c: &Cells| c.shape.iter().copied().filter(|n| *n > 1).collect::<Vec<_>>();
         if long(&run) != long(&want) {
-            return None;
+            return Verdict::Unknown;
         }
         let top = most(&run.cells).max(most(&want.cells));
         let far = |k: &usize| (run.cells[*k].0 - want.cells[*k].0).abs();
-        let k = (0..run.cells.len()).filter(|k| differ(run.cells[*k], want.cells[*k], top)).max_by(|a, b| far(a).total_cmp(&far(b)))?;
+        let Some(k) = (0..run.cells.len()).filter(|k| differ(run.cells[*k], want.cells[*k], top)).max_by(|a, b| far(a).total_cmp(&far(b))) else {
+            // if all cells are 0, or could be anything, that they are equal says nothing
+            let close = run.cells.iter().zip(&*want.cells).all(|(a, b)| 4.0 * (a.1 + b.1) <= HIDDEN * top);
+            return if close && top > 0.0 { Verdict::Equal } else { Verdict::Unknown };
+        };
         let (mut rest, mut at) = (k, vec![]);
         for n in run.shape.iter().rev() {
             at.insert(0, rest % n);
@@ -156,7 +184,7 @@ impl Replay<'_> {
         let (a, b) = (run.cells[k].0, want.cells[k].0);
         // small ones would look the same
         let (a, b) = if shown(a) == shown(b) || a.abs().max(b.abs()) < 0.01 { (format!("{a:.4e}"), format!("{b:.4e}")) } else { (shown(a), shown(b)) };
-        Some(format!("cell {at:?} of {} is {a}, and {b} in the system", o.name))
+        Verdict::Different(format!("cell {at:?} of {} is {a}, and {b} in the system", o.name))
     }
 
     fn of(&mut self, node: usize) -> Option<Cells> {
@@ -357,7 +385,7 @@ fn attention(c: &Computer, digit: f64, budget: &Budget) -> Option<Cells> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{follow, Answer};
+    use crate::{follow, Answer, Finding};
     use test_case::test_case;
 
     /// Both ranks run the same lines. START is the first cell of the piece, and T the type.
@@ -369,12 +397,15 @@ mod tests {
             "f16" => "float16",
             _ => "float32",
         };
-        let lines: String = run.iter().map(|l| if ["input", "begin", "waited", "result", "aten", "read"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
-        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}finished\n").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
+        let end = if run.contains(&KILLED) { "" } else { "finished\n" };
+        let lines: String = run.iter().filter(|l| **l != KILLED).map(|l| if ["input", "begin", "waited", "result", "aten", "read"].iter().any(|w| l.starts_with(w)) { format!("{l}\n") } else { format!("aten::{l} @ f.py:1\n") }).collect();
+        let log = |r: usize| (format!("rank{r}.log"), format!("moonlet log 1\ntorch 2.16.0\nrank {r} of {chips}\n{lines}{end}").replace("START", &(3 * r).to_string()).replace(":T[", &format!(":{float}[")));
+        let all = |found: Vec<Finding>| found.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ");
         match follow(&moonlet::System::parse("f", &system).unwrap(), &(0..chips).map(log).collect::<Vec<_>>(), &moonlet::ops::known()).unwrap() {
             Answer::Matches(_) => "matches".into(),
-            Answer::Different(all) => format!("different: {}", all.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ")),
-            Answer::Unclear(all) => format!("unclear: {}", all.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("; ")),
+            Answer::Different(found) => format!("different: {}", all(found)),
+            Answer::LooksEqual(found) => format!("looks equal: {}", all(found)),
+            Answer::Unclear(found) => format!("unclear: {}", all(found)),
         }
     }
 
@@ -382,6 +413,8 @@ mod tests {
         said.split(':').next().unwrap()
     }
 
+    /// The log just ends.
+    const KILLED: &str = "killed";
     const X: &str = "input x %0:T[6]&0 at [0]";
     const END: &str = "result %9 @ f.py:9";
 
@@ -395,7 +428,7 @@ mod tests {
     }
 
     #[test_case("f32", &["abs(self=%0) -> %9:T[6]&9"] => "different"; "the root of the square is not x")]
-    #[test_case("f32", &["neg(self=%0) -> %3:T[6]&3", "relu(self=%0) -> %4:T[6]&4", "relu(self=%3) -> %5:T[6]&5", "sub(self=%4, other=%5, alpha=1) -> %9:T[6]&9"] => "unclear"; "another way to write it")]
+    #[test_case("f32", &["neg(self=%0) -> %3:T[6]&3", "relu(self=%0) -> %4:T[6]&4", "relu(self=%3) -> %5:T[6]&5", "sub(self=%4, other=%5, alpha=1) -> %9:T[6]&9"] => "looks equal"; "another way to write it")]
     #[test_case("f32", &["add(self=%0, other=100000000.0, alpha=1) -> %3:T[6]&3", "abs(self=%3) -> %4:T[6]&4", "sub(self=%4, other=100000003.0, alpha=1) -> %9:T[6]&9"] => "unclear"; "a number that f32 does not have")]
     #[test_case("f64", &["add(self=%0, other=100000000.0, alpha=1) -> %3:T[6]&3", "abs(self=%3) -> %4:T[6]&4", "sub(self=%4, other=100000003.0, alpha=1) -> %9:T[6]&9"] => "different"; "and f64 has")]
     #[test_case("f32", &["exp(self=%0) -> %3:T[6]&3", "log(self=%3) -> %9:T[6]&9"] => "unclear"; "numbers that become too large on the way")]
@@ -418,6 +451,39 @@ mod tests {
     fn other_sizes(lines: &[&str], run: &[&str], size: &str) {
         let said = alone("f32", lines, run);
         assert!(said.starts_with("different: cell [") && said.contains(&format!("in the system, for random inputs {size}")), "{said}");
+    }
+
+    /// `abs(y) - 2 · relu(-y)` is `y`, which no rule here knows.
+    const AGAIN: [&str; 5] = ["neg(self=%6) -> %3:T[6]&3", "relu(self=%3) -> %4:T[6]&4", "mul(self=%4, other=2) -> %5:T[6]&5", "abs(self=%6) -> %7:T[6]&7", "sub(self=%7, other=%5, alpha=1) -> %9:T[6]&9"];
+
+    /// Equal cells are only worth a word if they could have been others.
+    #[test_case("f32", &["silu x[t] → y : {t:6}"], "silu(self=%0)" => "looks equal"; "equal cells")]
+    #[test_case("f32", &["silu x[t] → y : {t:6}"], "cos(self=%0)" => "different"; "others")]
+    #[test_case("f32", &["scale x[t] by=0 → y : {t:6}"], "mul(self=%0, other=0)" => "unclear"; "only zeros")]
+    #[test_case("bf16", &["silu x[t] → y : {t:6}"], "silu(self=%0)" => "unclear"; "a type with few digits")]
+    #[test_case("f32", &["sqrt x[t] → y : {t:6}"], "sqrt(self=%0)" => "unclear"; "no numbers for some of the inputs")]
+    fn equal_cells(elem: &str, lines: &[&str], first: &str) -> String {
+        word(&alone(elem, lines, &[&[format!("{first} -> %6:T[6]&6").as_str()][..], &AGAIN].concat())).into()
+    }
+
+    /// What these numbers miss, and why equal cells are no proof.
+    #[test_case("0.000000000001" => "looks equal"; "an eps that is too small to see")]
+    #[test_case("0.000000001" => "different"; "a larger one")]
+    fn an_eps_that_is_left_out(eps: &str) -> String {
+        let lines = ["mul x[t], x[t] → a : {t:6}", &format!("offset a[t] by={eps} → b : {{t:6}}"), "sqrt b[t] → y : {t:6}"];
+        word(&alone("f32", &lines, &["abs(self=%0) -> %9:T[6]&9"])).into()
+    }
+
+    /// Equal cells do not help if something else is not known.
+    #[test_case(&[END] => "looks equal"; "the result")]
+    #[test_case(&["view(self=%9, size=[2, 3]) -> %8:T[2,3]&9", "result %8 @ f.py:9"] => "unclear"; "the result in another shape")]
+    #[test_case(&[END, "result %0 @ f.py:9"] => "different"; "another result that has other cells")]
+    #[test_case(&[END, "result %20:T[6]&20 @ f.py:9"] => "unclear"; "another result that the log does not explain")]
+    #[test_case(&[END, KILLED] => "unclear"; "how the run ended")]
+    #[test_case(&[] => "unclear"; "no result")]
+    fn what_else_is_not_known(end: &[&str]) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:e1: silu x[t] → y : {t:6} ELEM  after(chip:ld1)\n  return y\n";
+        word(&said("f32", 1, system, &[&[X, "silu(self=%0) -> %6:T[6]&6"][..], &AGAIN, end].concat())).into()
     }
 
     /// The cell with its place, and what both have there.
@@ -453,6 +519,15 @@ mod tests {
         word(&said("f32", 1, &system, &run.each_ref().map(|l| l.as_str()))).into()
     }
 
+    /// With inputs of one size, `x² + 16` is larger than w · 0.5 in every cell.
+    #[test]
+    fn inputs_of_other_sizes() {
+        let system = "  chip:ld1: load x ← ext → x : {t:6} ELEM\n  chip:ld2: load w ← ext → w : {t:6} ELEM\n  chip:e1: mul x[t], x[t] → a : {t:6} ELEM  after(chip:ld1)\n  chip:e2: offset a[t] by=16 → b : {t:6} ELEM  after(chip:e1)
+  chip:e3: maximum b[t], w[t] → y : {t:6} ELEM  after(chip:e2, chip:ld2)\n  return y\n";
+        let said = said("f32", 1, system, &[X, "input w %1:T[6]&1 at [0]", "mul(self=%0, other=%0) -> %3:T[6]&3", "add(self=%3, other=16, alpha=1) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9", END]);
+        assert!(said.starts_with("different: cell [") && said.contains("some are large and others small"), "{said}");
+    }
+
     /// A tensor that is written through another one has cells that nobody follows.
     #[test_case("%9:T[6]&9", "%9" => "different"; "the tensor itself")]
     #[test_case("%8:T[6]&9", "%8" => "unclear"; "another one on the same memory")]
@@ -478,7 +553,7 @@ mod tests {
     }
 
     /// After the ranks met, a wrong part can still become right, so only the result says something.
-    #[test_case("0.5", "mul(self=%5, other=2) -> %9:T[]&9" => "unclear"; "half, and twice at the end")]
+    #[test_case("0.5", "mul(self=%5, other=2) -> %9:T[]&9" => "looks equal"; "half, and twice at the end")]
     #[test_case("0.5", "mul(self=%5, other=3) -> %9:T[]&9" => "different"; "half, and three times at the end")]
     fn after_the_ranks_met(by: &str, last: &str) -> String {
         let part = format!("mul(self=%3, other={by}) -> %4:T[]&4");

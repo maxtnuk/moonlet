@@ -31,17 +31,22 @@ pub fn run() -> Result<bool, Error> {
         *before = with(std::mem::replace(before, Answer::Matches(vec![])), wrong);
     }
     let all = |found: Vec<Finding>| found.iter().map(|f| f.to_string()).collect::<Vec<_>>();
+    let note = |n: &String| format!("note: {n}");
+    let taken = if whole.is_none() { taken(&named) } else { None };
     let (first, says) = match answer {
         Ok(Answer::Matches(notes)) => {
-            let taken = if whole.is_none() { taken(&named) } else { None };
             let first = match (whole, &taken) {
                 (Some(_), _) => "matches",
                 (None, None) => "matches, if the inputs have the cells that the run says",
                 (None, Some(_)) => "matches, if the inputs have the cells that the system says",
             };
-            (first, taken.iter().chain(&notes).map(|n| format!("note: {n}")).collect())
+            (first, taken.iter().chain(&notes).map(note).collect())
         }
         Ok(Answer::Different(found)) => ("different", all(found)),
+        Ok(Answer::LooksEqual(found)) => {
+            let first = "looks equal, for a few random inputs, which is no proof: a very small eps would not show";
+            (first, all(found).into_iter().chain(taken.iter().map(note)).collect())
+        }
         Ok(Answer::Unclear(found)) => ("unclear", all(found)),
         Err(e) => ("unclear", vec![e.to_string()]),
     };
@@ -65,6 +70,7 @@ fn taken(inputs: &[Input]) -> Option<String> {
 fn with(answer: Answer, cells: Vec<Finding>) -> Answer {
     let before = match answer {
         Answer::Matches(_) if !cells.is_empty() => vec![],
+        Answer::LooksEqual(found) if !cells.is_empty() => found,
         Answer::Different(found) | Answer::Unclear(found) => found,
         matches => return matches,
     };
@@ -151,6 +157,10 @@ mod tests {
         assert_eq!(with(Answer::Matches(vec!["n".into()]), vec![]), Answer::Matches(vec!["n".into()]));
         assert_eq!(with(Answer::Matches(vec![]), vec![f(false, "a")]), Answer::Unclear(vec![f(false, "a")]));
         assert_eq!(with(Answer::Unclear(vec![f(false, "a")]), vec![f(true, "b")]), Answer::Different(vec![f(true, "b"), f(false, "a")]));
+        let equal = || Answer::LooksEqual(vec![f(false, "a")]);
+        assert_eq!(with(equal(), vec![]), equal());
+        assert_eq!(with(equal(), vec![f(false, "b")]), Answer::Unclear(vec![f(false, "b"), f(false, "a")]));
+        assert_eq!(with(equal(), vec![f(true, "b")]), Answer::Different(vec![f(true, "b"), f(false, "a")]));
         assert_eq!(with(Answer::Different(vec![f(true, "a")]), vec![f(false, "b")]), Answer::Different(vec![f(true, "a"), f(false, "b")]));
     }
 }

@@ -1,7 +1,7 @@
 //! The operations of tensors that `made.rs` does not need, because programs do not use them for numbers without an input. Each cell comes
 //! with how far a run can be from it, as there. Both sides use these: the system, whose axes have names, and the run, whose dimensions have none.
 
-use crate::made::{fits, rounded, Cell, Cells};
+use crate::made::{fitted, is_loose, rounded, Cell, Cells};
 use crate::point::NEAR;
 use std::cell::Cell as Counter;
 
@@ -123,7 +123,8 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     let (v, e) = match op {
         "silu" => {
             let s = 1.0 / (1.0 + (-a).exp());
-            (a * s, 1.1 * ea + digit * (a * s).abs() * (1.0 + a.abs()))
+            // of a large number the exponential hardly counts
+            (a * s, 1.1 * ea + digit * (a * s).abs() * (2.0 + a.abs() * (1.0 - s)))
         }
         // near 0 a root is much further off than what it is of
         "sqrt" => (a.sqrt(), if ea == 0.0 { 0.0 } else { (ea / (2.0 * a.sqrt())).min(ea.sqrt()) }),
@@ -132,9 +133,11 @@ pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "minimum" => (a.min(b), ea.max(eb)),
         _ => return crate::made::cell(op, digit, x, y),
     };
-    if a.is_finite() && b.is_finite() && !fits(v, digit) {
+    let finite = a.is_finite() && b.is_finite();
+    if finite && op == "log" && is_loose(x) {
         return Some((f64::NAN, 0.0));
     }
+    let (v, e) = if finite { fitted((v, e), digit) } else { (v, e) };
     Some((v, if v.is_infinite() { 0.0 } else { e + rounded(v, digit) }))
 }
 
