@@ -3,7 +3,7 @@
 //!
 //! - An [`Op`] is one line, as **data**: the instruction, the values read, and the attributes. Reading, printing and comparing are the same for all.
 //! - An [`Instruction`] is **behaviour**: how its lines are written, and what the result must be. What only some answer is in a
-//!   trait of its own: [`Local`] for what one device does alone, [`Collective`] for what a group does together. [`Kind`] says which.
+//!   trait of its own: [`Collective`], for what a group does together. [`Kind`] says which it is.
 //! - An [`OpDef`] is an instruction in one line of text. That is enough for most that compute.
 //!
 //! # Definitions
@@ -45,7 +45,7 @@ mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
 pub use for_tools::{ForTools, InParts, Muls};
-pub use instruction::{AttrKind, Collective, Def, Fate, Instruction, Kind, Local, Party, Syntax};
+pub use instruction::{AttrKind, Collective, Def, Instruction, Kind, Party, Syntax};
 pub use regroup::{runs, NoRun, Regroup};
 pub(crate) use def::{Axes, Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
@@ -169,7 +169,7 @@ impl Op {
         match self.kind() {
             Kind::Load { .. } | Kind::Move { .. } => vec![],
             Kind::Loop { carry, .. } => carry.iter().map(|c| &c.first).collect(),
-            Kind::Compute(_) | Kind::Collective(_) | Kind::Send { .. } => self.operands.iter().map(|o| &o.value).collect(),
+            Kind::Compute | Kind::Collective(_) | Kind::Send { .. } => self.operands.iter().map(|o| &o.value).collect(),
         }
     }
 

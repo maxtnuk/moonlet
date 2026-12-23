@@ -2,8 +2,8 @@
 
 use super::for_tools::MOVED;
 use super::rules::append;
-use super::{Attr, AttrKind, Axes, Elems, Fate, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
-use crate::types::{Axis, Name, Size, Type};
+use super::{Attr, AttrKind, Axes, Elems, ForTools, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
+use crate::types::{Axis, Size, Type};
 use crate::dtype::{DTypes, Precision};
 use crate::parse::Signs;
 use crate::rule::Rule;
@@ -36,7 +36,7 @@ fn for_tools(name: &str) -> ForTools {
         "mul" => computed(Muls::PerCellWritten),
         "sumsq" => computed(Muls::PerCellRead),
         "add" => computed(Muls::None),
-        "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }), ..ForTools::default() },
+        "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
         "rotate_half" | "lookup" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
         "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
@@ -68,9 +68,9 @@ pub(super) fn all() -> Vec<OpDef> {
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
         regroups("flatten x{*} → {*}", (FL1, FL2), AttrKind::Flatten),
-        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2)).with_code(lookup), Elems::Before(1)),
         elems(bare(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2)), "", AttrKind::Resize)).with_code(pad), Elems::Kept),
-        elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim).with_fate(trimmed), Elems::Kept),
+        elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2))).with_code(trim), Elems::Kept),
     ];
     let by_axis_rules = BY_AXIS_RULES.lines().map(|l| with_the_rest(read(l.strip_prefix("op ").expect("a line of standard.ops begins with op"))));
     by_axis_rules.chain(coded).map(|d| (for_tools(d.name()), d)).map(|(t, d)| d.with(t)).collect()
@@ -154,10 +154,6 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     Some(Expected::Exact(State { axes: append(ids.axes, table.axes), elem: Stored::Any, partial, owner }))
 }
 
-fn looked_up(c: &Op, operand: usize, axis: &Name) -> Fate {
-    if operand == 0 && c.axis("axis").is_ok_and(|a| a == axis) { Fate::Dropped } else { Fate::Stays(axis.clone()) }
-}
-
 fn pad(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
     let (before, after) = match *c.attr("").ok()? {
@@ -203,26 +199,12 @@ fn trim(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     Some(Expected::Exact(s))
 }
 
-fn trimmed(c: &Op, _: usize, axis: &Name) -> Fate {
-    if c.axis("axis").is_ok_and(|a| a == axis) { Fate::Dropped } else { Fate::Stays(axis.clone()) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use test_case::test_case;
 
     #[test]
     fn all_definitions_can_be_read() {
         assert!(!all().is_empty()); // it panics if one cannot be read
-    }
-
-    /// Entries that are not looked up are not in the result, so padding along them does not matter.
-    #[test_case(0, "a" => Fate::Dropped; "the axis of the table that is looked up")]
-    #[test_case(0, "b" => Fate::Stays(Name::new("b").unwrap()); "another axis of the table")]
-    #[test_case(1, "c" => Fate::Stays(Name::new("c").unwrap()); "an axis of the numbers")]
-    #[test_case(1, "a" => Fate::Stays(Name::new("a").unwrap()); "an axis of the numbers with the name of that of the table")]
-    fn what_becomes_of_the_axes_of_lookup(operand: usize, axis: &str) -> Fate {
-        looked_up(&"lookup x[a, b], y[c] axis=a".parse().unwrap(), operand, &Name::new(axis).unwrap())
     }
 }

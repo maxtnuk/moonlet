@@ -125,7 +125,7 @@ impl<'a> Compute<'a> {
 
     /// `device` is the number within the program.
     pub(crate) fn line(machine: &'a Machine, id: InstrRef, i: &'a Instr, device: usize, made: impl Fn(&ValueName) -> Option<&'a Value>) -> Result<Compute<'a>, Error> {
-        let (op, Kind::Compute(_)) = (&i.op, i.op.kind()) else { return Err(Error::NotCompute { op: i.op.to_string() }) };
+        let (op, Kind::Compute) = (&i.op, i.op.kind()) else { return Err(Error::NotCompute { op: i.op.to_string() }) };
         let input = |v: &ValueName| made(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(input).collect::<Result<_, _>>()?;
         let more = i.more.iter().map(|o| &o.ty).collect();

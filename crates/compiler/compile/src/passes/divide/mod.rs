@@ -30,7 +30,7 @@
 //! - Which instruction a computation of the model is (`step`).
 //! - What a device has of its results (`compute`). Only the rules of the instruction are asked, through [`moonlet::verify::transfer`],
 //!   the function that the verifier uses. No instruction is known here by what it computes.
-//! - Which operands need padding first, and whether the added cells are known to be 0 (`padding`).
+//! - Which operands need padding first (`padding`).
 //! - What is true of every layer of a repeat (`layers`).
 //! - How the returned value becomes whole, and its name (`result`).
 //! - The reason that is told if something is not possible (`refuse`).
@@ -51,7 +51,7 @@ mod step;
 use crate::mistake::Mistake;
 use crate::pass::{Context, Outcome};
 use crate::passes::blame::lines;
-use crate::passes::divided::{Body, Divided, Extent, Padded, Place, Shape, Value, TOP};
+use crate::passes::divided::{Body, Divided, Extent, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
 use crate::placement::plan::{AxisInfo, Plan, ValueInfo};
 use crate::table::{AxisId, FunctionId, Table, ValueId};
@@ -217,7 +217,7 @@ impl<'a> Divider<'a> {
             let Some(x) = v.shape.axes.iter().find(|x| self.plan.axes[x.axis].name == *along) else { continue };
             let pieces: usize = self.plan.pieces(&x.digits);
             let (block, name) = (v.shape.elem.dtype.block(), v.shape.elem.dtype.name());
-            let Some(size) = x.padded.map(|p| p.to).or(self.plan.axes[x.axis].size) else { continue };
+            let Some(size) = x.padded.or(self.plan.axes[x.axis].size) else { continue };
             if !(size / pieces).is_multiple_of(block) {
                 let message = format!("{}: {block} neighbouring cells of {name} share a scale, but {pieces} pieces of {along} in {} have {} each", w.function.name, v.name, size / pieces);
                 return Err(self.mistake(w.site, message, &format!("divide {along} into fewer pieces, or divide another axis"), std::slice::from_ref(x)));
@@ -252,7 +252,7 @@ impl Plan {
     /// What the placement says about an input.
     fn input(&self, v: &ValueInfo) -> Shape {
         let axis = |a: &AxisId| match self.division(v, *a) {
-            Some(d) => Extent { axis: *a, digits: d.digits.clone(), padded: d.padded.map(|to| Padded { to, zero: true }) },
+            Some(d) => Extent { axis: *a, digits: d.digits.clone(), padded: d.padded },
             None => Extent { axis: *a, digits: vec![], padded: None },
         };
         Shape { axes: v.axes.iter().map(axis).collect(), partial: vec![], elem: v.elem.clone() }
@@ -268,8 +268,7 @@ mod tests {
     fn what_a_device_has_of_an_input() {
         let p = plan(&context(2, 4, "  chip: h\n  node: w.t"), "f(x : {t:8, h:7}, w : {t, h}):\n  return x + w\n");
         let of = |k: usize| p.input(p.functions[FunctionId::FIRST].values.iter().nth(k).unwrap());
-        // the padding of an input is made of zeros
-        let h = extent(&p, "h", &[1], Some((8, true)));
+        let h = extent(&p, "h", &[1], Some(8));
         assert_eq!(of(0), shape(vec![extent(&p, "t", &[], None), h.clone()]));
         // and only w is divided over the nodes
         assert_eq!(of(1), shape(vec![extent(&p, "t", &[0], None), h]));

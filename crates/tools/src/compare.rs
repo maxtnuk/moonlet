@@ -42,7 +42,7 @@ impl Rounding {
     /// does not count, whatever type it moves.
     fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
         let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| d.program.instrs());
-        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !i.op.def().for_tools().exact);
+        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute) && !i.op.def().for_tools().exact);
         let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
             Precision::Digits(n) => Some(n.min(DOUBLE)),
             Precision::Whole => None,

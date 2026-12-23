@@ -68,7 +68,7 @@ impl Reader<'_> {
                 }
                 Err(problem) => return Ok(Some(Difference { at: Some(at(p)), problem })),
             },
-            Kind::Compute(_) if self.trust.contains(&i.op.mnemonic()) => {
+            Kind::Compute if self.trust.contains(&i.op.mnemonic()) => {
                 let reads = i.op.operands().iter().map(|o| self.lines.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
                 let done = self.take(p, &reads);
                 let ids = match &done {

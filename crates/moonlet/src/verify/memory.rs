@@ -49,7 +49,7 @@ impl<'a> Checker<'a> {
             }
             // LP4 compares what it carries
             Kind::Loop { .. } => {}
-            Kind::Compute(_) => {
+            Kind::Compute => {
                 if op.computes("copy").is_some() && t.memories.is_empty() {
                     self.bad(i, Rule::ME2, "copy brings a value into another memory, but the topology has no memory lines".to_string());
                 }

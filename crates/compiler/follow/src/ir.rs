@@ -115,7 +115,7 @@ impl Program {
                     p.loads.entry(source.to_string()).or_default().push((id, i.out.ty.clone()));
                     continue;
                 }
-                (Kind::Compute(_), _) | (_, "copy") => continue,
+                (Kind::Compute, _) | (_, "copy") => continue,
                 (Kind::Collective(_), "all_reduce" | "switch_reduce") => Moves::Reduce,
                 (Kind::Collective(_), "all_gather") => Moves::Gather,
                 _ => return Err(unsupported(&line, i.op.mnemonic())),

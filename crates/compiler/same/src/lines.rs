@@ -38,7 +38,7 @@ impl Lines {
                 let id = self.read(at(p), &i.op.operands()[0].value)?;
                 self.values.insert(i.out.name.clone(), id);
             }
-            Kind::Compute(_) => {
+            Kind::Compute => {
                 let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
                 let attrs = attrs(&i.op).ok_or_else(|| unknown("a rename with a condition".into()))?;
                 for (result, o) in i.outs().enumerate() {

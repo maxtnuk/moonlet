@@ -196,7 +196,7 @@ What no line names is not divided. `#` starts a comment.
 
 Every device loads the whole axis, pads it and keeps its piece. A returned value loses its padding at the end, with `trim`.
 
-A sum over a padded axis is right only if the added cells are 0 in one of the factors. The compiler follows this from the inputs on: a product keeps zeros, but nothing is known of what other instructions, such as `silu`, write there. If no factor is known to have zeros, it stops. This takes for granted that the other factor is a finite number, because 0 times infinity is not 0.
+A padded axis can be summed after any instruction, because every backend leaves 0 in the padded cells of every result (SPEC 3.3); `check_rules` tests a new instruction for that.
 
 ### Mistakes
 

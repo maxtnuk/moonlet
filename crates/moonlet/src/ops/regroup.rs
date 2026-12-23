@@ -5,7 +5,7 @@
 //! They work without communication as long as every device keeps **one run** of the cells of the single axis. That depends on how many
 //! devices there are, so [`Expected::Regrouped`] leaves it to those who know the topology: [`runs`] and [`State::regrouped`].
 
-use super::{Attr, Fate, Op};
+use super::{Attr, Op};
 use crate::types::{Axis, Digit, Name, Size, Type};
 use crate::dtype::Elem;
 use crate::rule::Rule;
@@ -124,15 +124,7 @@ impl Attr {
 }
 
 impl Regroup<'_> {
-    /// The new axis that has the padding of the old ones.
-    fn carrier(&self) -> usize {
-        carrier(&self.to.iter().map(|t| t.1).collect::<Vec<_>>())
-    }
 
-    /// Only the padding of an axis is followed, and all of it goes to one of the new axes.
-    pub(super) fn fate(&self, axis: &Name) -> Fate {
-        Fate::Stays(if self.from.contains(&axis) { self.to[self.carrier()].0 } else { axis }.clone())
-    }
 }
 
 pub(super) fn transfer(c: &Op, made: &[&Type], rule: Rule, t: &mut Transfer) -> Option<Expected> {
@@ -300,17 +292,5 @@ mod tests {
             format!("{} → {}", r.from.iter().map(|n| n.as_str()).collect::<Vec<_>>().join(" "), to.collect::<Vec<_>>().join(" "))
         });
         assert_eq!(text, want);
-    }
-
-    #[test_case("rename x[h, k] h→t", "h" => "t"; "it gets the new name")]
-    #[test_case("rename x[h, k] h→t", "k" => "k"; "another axis")]
-    #[test_case("unflatten x[h] h→a:1,b:4,c:2", "h" => "b"; "the first with more than one cell has the padding")]
-    #[test_case("flatten x[a, h] a,h→t", "h" => "t"; "any of several")]
-    fn where_padding_goes(line: &str, axis: &str) -> String {
-        let op: Op = line.parse().unwrap();
-        match op.attrs()[0].regroup().unwrap().fate(&Name::new(axis).unwrap()) {
-            Fate::Stays(n) => n.to_string(),
-            other => panic!("{other:?}"),
-        }
     }
 }

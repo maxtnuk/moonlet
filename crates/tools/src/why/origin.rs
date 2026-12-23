@@ -62,7 +62,7 @@ impl<'a> Origin<'a> {
         let function = *self.plan.functions().first()?;
         let levels = self.plan.levels();
         for (input, ty) in self.plan.inputs(function)? {
-            let own = lines.iter().map(|l| &l.placed.instr).filter(|i| matches!(i.op.kind(), Kind::Load { .. } | Kind::Compute(_)));
+            let own = lines.iter().map(|l| &l.placed.instr).filter(|i| matches!(i.op.kind(), Kind::Load { .. } | Kind::Compute));
             let own: Vec<&Value> = own.flat_map(|i| i.outs()).filter(|o| o.name.base.as_str() == input).collect();
             for a in &ty.axes {
                 // the rounds of a loop are digits too

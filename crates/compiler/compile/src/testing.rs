@@ -1,7 +1,7 @@
 //! What the unit tests of the passes are made of: small programs, and single parts of them.
 
 use crate::pass::Context;
-use crate::passes::divided::{Divided, Extent, Padded, Shape};
+use crate::passes::divided::{Divided, Extent, Shape};
 use crate::passes::{divide, locate, loops};
 use crate::placement::plan::Plan;
 use crate::table::{DigitId, FunctionId, Id, ValueId};
@@ -37,10 +37,10 @@ pub(crate) fn looped(cx: &Context, model: &str) -> Divided {
     loops::run(cx, located(cx, model)).unwrap().0
 }
 
-/// An axis over some of the digits of a plan, by their numbers. `padded`: to how many cells, and whether these are known to be 0.
-pub(crate) fn extent(p: &Plan, axis: &str, digits: &[usize], padded: Option<(usize, bool)>) -> Extent {
+/// An axis over some of the digits of a plan, by their numbers. `padded`: to how many cells.
+pub(crate) fn extent(p: &Plan, axis: &str, digits: &[usize], padded: Option<usize>) -> Extent {
     let axis = p.axes.ids().find(|a| p.axes[*a].name.as_str() == axis).unwrap();
-    Extent { axis, digits: digits.iter().map(|d| DigitId::new(*d)).collect(), padded: padded.map(|(to, zero)| Padded { to, zero }) }
+    Extent { axis, digits: digits.iter().map(|d| DigitId::new(*d)).collect(), padded }
 }
 
 pub(crate) fn shape(axes: Vec<Extent>) -> Shape {

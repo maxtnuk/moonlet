@@ -1,6 +1,6 @@
 //! What a definition consists of, and its text.
 
-use super::{known, regroup, rules, Attr, AttrKind, Fate, ForTools, Instruction, Instructions, Kind, Local, Op, Syntax, REST};
+use super::{known, regroup, rules, Attr, AttrKind, ForTools, Instruction, Instructions, Kind, Op, Syntax, REST};
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
@@ -22,7 +22,6 @@ pub struct OpDef {
     pub(crate) axes: Axes,
     /// What the inputs must also be, besides the rules.
     pub(crate) also: Option<fn(&Op, &[&Type], &mut Transfer)>,
-    pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
     pub(crate) partial: PartialInputs,
     pub(crate) elems: Elems,
     pub(crate) for_tools: ForTools,
@@ -203,11 +202,6 @@ impl OpDef {
         OpDef { axes: Axes::Code(code), ..self }
     }
 
-    /// Says what becomes of an axis of an operand (counted from 0), if it does not follow from the rules.
-    pub fn with_fate(self, fate: fn(&Op, usize, &Name) -> Fate) -> OpDef {
-        OpDef { fate: Some(fate), ..self }
-    }
-
     /// Tells tools more. The text of a definition cannot say it, and it does not change what is right.
     pub fn with(self, for_tools: ForTools) -> OpDef {
         OpDef { for_tools, ..self }
@@ -272,7 +266,6 @@ impl OpDef {
             clauses,
             axes: Axes::Rules,
             also: None,
-            fate: None,
             partial: PartialInputs::Refused,
             elems: Elems::Computed,
             for_tools: ForTools::default(),
@@ -349,7 +342,7 @@ impl Instruction for OpDef {
     }
 
     fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
-        Kind::Compute(self)
+        Kind::Compute
     }
 
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
@@ -379,19 +372,6 @@ impl Instruction for OpDef {
 
     fn definition(&self) -> Option<&OpDef> {
         Some(self)
-    }
-}
-
-impl Local for OpDef {
-    fn fate(&self, op: &Op, operand: usize, axis: &Name) -> Fate {
-        if let Axes::Regroup = self.axes && let Some(regroup) = op.attrs()[0].regroup() {
-            return regroup.fate(axis);
-        }
-        match self.fate {
-            Some(f) => f(op, operand, axis),
-            None if self.rule_of(op.key_of(axis)) == AxisRule::Sum => Fate::Summed,
-            None => Fate::Stays(axis.clone()),
-        }
     }
 }
 
@@ -478,15 +458,6 @@ mod tests {
         let more = plain.clone().with(told);
         // a file that repeats the line has the same instruction
         assert_eq!((more.for_tools(), more == plain), (told, true));
-    }
-
-    #[test]
-    fn an_axis_is_summed_only_if_its_rule_says_so() {
-        let op: Op = "matmul x[tok, hidden], W[hidden, ffn] contract=hidden".parse().unwrap();
-        let name = |n| Name::new(n).unwrap();
-        let sum = def("product x{*, contract}, w{*, contract} → {*} sum contract");
-        assert_eq!(sum.fate(&op, 0, &name("hidden")), Fate::Summed);
-        assert_eq!(sum.fate(&op, 0, &name("tok")), Fate::Stays(name("tok")));
     }
 
     #[test]

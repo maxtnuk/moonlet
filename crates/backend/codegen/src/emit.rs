@@ -84,7 +84,7 @@ fn given_sizes(p: &DeviceProgram, emitters: &Emitters) -> Vec<Unsupported> {
     let given = |s: &&Step| {
         let i = &s.placed.instr;
         let writer = match i.op.kind() {
-            Kind::Compute(_) => emitters.computed(&i.op),
+            Kind::Compute => emitters.computed(&i.op),
             Kind::Collective(_) => emitters.collective(&i.op),
             _ => return false,
         };
@@ -405,7 +405,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 let whole = self.formulas.list(&nums(&self.versions(|_, s| Ok(whole_shape(&s.placed.instr.out.ty)?))?))?;
                 self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", input_name(self.program, source), out.ty.elem));
             }
-            Kind::Compute(_) => match self.emitters.computed(op)? {
+            Kind::Compute => match self.emitters.computed(op)? {
                 Writer::Own(_, write) => write(self, s)?,
                 Writer::Given(e) => self.given(s, &**e)?,
             },

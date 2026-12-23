@@ -113,7 +113,6 @@ fn undivided(op: &Op, types: &[Type]) -> Transfer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::padding::Meaning;
     use crate::testing::{context, extent, flat, plan, shape};
     use moonlet::ops::Instructions;
     use test_case::test_case;
@@ -126,9 +125,9 @@ mod tests {
         let op = Op::of(Instructions::standard().find(name).unwrap(), vec![p.operand(&Name::new("x").unwrap(), &made[0])], attrs.clone()).unwrap();
         let types: Vec<Type> = made.iter().map(|s| p.shape_type(s)).collect();
         let asked = Asked::new(op.clone(), made, types.clone(), transfer(&op, &types.iter().collect::<Vec<_>>()));
-        let parts = moonlet::ops::InParts { sum: "a", apply: "b", suffix: "c", zeros: false };
+        let parts = moonlet::ops::InParts { sum: "a", apply: "b", suffix: "c" };
         let f = flat(&model_text);
-        let call = Call { step: &f.functions[0].steps[0], name, reads: vec![], attrs, meaning: Meaning::Any, part_of: part_of.then_some(("whole", parts)) };
+        let call = Call { step: &f.functions[0].steps[0], name, reads: vec![], attrs, part_of: part_of.then_some(("whole", parts)) };
         (broken(&p, &call, &asked), p)
     }
 

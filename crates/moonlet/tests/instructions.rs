@@ -1,9 +1,9 @@
 //! Instructions are found by name, so the compiler does not notice one that lacks an answer. These tests ask every instruction
 //! that is there for all of them.
 
-use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Fate, ForTools, Instruction, Kind, Local, Party, Syntax};
+use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, ForTools, Instruction, Kind, Party, Syntax};
 use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
-use moonlet::{verify, Digit, Name, Op, OpDef, Placed, System, Type};
+use moonlet::{verify, Digit, Op, OpDef, Placed, System, Type};
 
 /// For every instruction a correct line and the types of what it reads, on `node × 2, chip × 2` with a stage within a node.
 const LINES: &[(&str, &[&str])] = &[
@@ -71,12 +71,7 @@ fn every_instruction_has_all_its_answers() {
         }
         assert_eq!(op.def().output_rule() == Rule::Outside, ["scatter", "broadcast"].contains(&name), "{line}");
         match op.kind() {
-            Kind::Compute(c) => {
-                for (k, t) in types.iter().enumerate() {
-                    t.axes.iter().for_each(|a| drop(c.fate(op, k, &a.name)));
-                }
-                assert_eq!(p.binary, levels.leaf, "{line}");
-            }
+            Kind::Compute => assert_eq!(p.binary, levels.leaf, "{line}"),
             Kind::Collective(c) => {
                 let (Party::Digits(d) | Party::Pieces(d) | Party::Stage { partial: d, .. }) = c.party(op, &types, out);
                 assert_eq!(d.len(), 1, "{line}: nobody takes part");
@@ -196,16 +191,10 @@ impl Instruction for Reverse {
         &self.0
     }
     fn kind<'a>(&'a self, _: &'a Op) -> Kind<'a> {
-        Kind::Compute(self)
+        Kind::Compute
     }
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         t.whole(&op.operands()[0], inputs[0]).map(Expected::Exact)
-    }
-}
-
-impl Local for Reverse {
-    fn fate(&self, _: &Op, _: usize, axis: &Name) -> Fate {
-        Fate::Stays(axis.clone())
     }
 }
 
