@@ -74,7 +74,7 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))` | Neighbouring parts of an axis, each a tensor. Together they are all of `mix`. `...` is what is left. |
 | `join((near, far), (win, pick), to=at)` | One after the other along an axis, with the axis of each. Their other axes are the same. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
-| `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
+| `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one, also in the text of the model. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 

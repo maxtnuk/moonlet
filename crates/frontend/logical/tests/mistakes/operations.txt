@@ -144,3 +144,34 @@ net(ids : {tok}, x : {tok, hidden}, E : {hidden, ffn}):
 net(c : {layer, tok, hidden}, slot : {layer, ffn} i32, k : {ffn, hidden}):
   return c[tok=slot <- k]
 #                      ^ the entries to write should be {layer, ffn, hidden}, but are {ffn, hidden}
+
+--- an entry before the first one
+net(x : {tok, hidden}):
+  return x[tok=-9]
+#          ^ tok has the entries 0 to 7, so there is no -9
+
+--- the last entry of an axis that is not there
+net(x : {tok, hidden}):
+  return x[layer=-1]
+#          ^ there is no axis layer in the value {tok, hidden}
+
+--- an entry that is no whole number
+net(x : {tok, hidden}):
+  return x[tok=-1.5]
+#                ^ expected ']', found '.5]'
+
+--- a number of an entry that is too large
+net(x : {tok, hidden}):
+  return x[tok=-99999999999999999999]
+#              ^ this number is too large
+
+--- the last entry, written
+net(x : {tok, hidden}, v : {hidden}):
+  return x[tok=-1 <- v]
+#                 ^ expected ']', found '<- v]'
+
+--- a number without an axis
+net(x : {tok, hidden}):
+  return x[-1]
+#          ^ a value is needed here, but -1 is a number
+#          help: a number can stand next to a value and *, /, + or -, and in maximum and minimum

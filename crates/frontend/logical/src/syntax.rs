@@ -240,8 +240,8 @@ pub enum ExprKind {
     Convert { value: Box<Expr>, to: Elem },
     /// `rename(k, tok -> t where t <= tok)`
     Rename { value: Box<Expr>, from: Ident, to: Ident, only: Condition },
-    /// `x[layer=3]`: one entry of an axis.
-    Entry { value: Box<Expr>, axis: Ident, index: usize },
+    /// `x[layer=3]`: one entry of an axis, counted from 0. `x[layer=-1]` is the last one, `-2` the one before it.
+    Entry { value: Box<Expr>, axis: Ident, index: i64 },
     /// `table[vocab=ids]`. Without an axis, which older files allow, it is the first one of the table.
     Lookup { table: Box<Expr>, axis: Option<Ident>, ids: Box<Expr> },
     /// `cache[ctx=slot <- k]`: the table with some entries replaced.

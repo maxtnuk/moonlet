@@ -39,6 +39,11 @@ const PARTS: &str = "f(x : {t:5, h:7} f64, y : {k:2, t} f64):
   return join(b, y, silu(a), b, q, k, p, q -> all)
 ";
 
+/// The last cell of an axis that is divided, with padding, times the one before it.
+const LAST: &str = "f(x : {t:5, h:4} f64):
+  return x[t=-1] * silu(x)[t=-2]
+";
+
 fn succeeds(args: &[&str]) {
     let (code, out, err) = moonlet(args);
     assert_eq!(code, 0, "{args:?}: {out}{err}");
@@ -80,6 +85,10 @@ fn parts(x: &[&[f64]]) -> Vec<f64> {
     (0..5).flat_map(of).collect()
 }
 
+fn last(x: &[&[f64]]) -> Vec<f64> {
+    (0..4).map(|h| x[0][16 + h] * silu(x[0][12 + h])).collect()
+}
+
 fn padded(x: &[&[f64]]) -> Vec<f64> {
     x[0].iter().map(|x| silu(*x)).collect()
 }
@@ -90,6 +99,7 @@ fn padded(x: &[&[f64]]) -> Vec<f64> {
 #[test_case("second", EVERY_SECOND, NODES, "node: t\n  chip: h", every_second, &[4, 4], true; "every second entry")]
 #[test_case("parts", PARTS, NODES, "node: h\n  chip: t", parts, &[5, 13], true; "cut and joined, with another axis divided and padded")]
 #[test_case("parts-gathered", PARTS, NODES, "node: k\n  chip: h", parts, &[5, 13], false; "the axes that are cut and joined are divided")]
+#[test_case("last", LAST, NODES, "node: h\n  chip: t", last, &[4], true; "entries from the end of a divided axis")]
 #[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
 fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
     let dir = folder(&format!("regroup-{name}"));

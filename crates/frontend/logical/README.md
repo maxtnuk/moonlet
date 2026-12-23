@@ -55,7 +55,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `v, i = topk(x, over=t, k=best:2)` | The two largest along `t`, the largest first, and their numbers along `t`, as `i32`. Both have the new axis `best` in the place of `t`. Of equal cells, the one with the lower number comes first. |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
-| `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
+| `x[layer=3]` | One entry, counted from 0. `x[layer=-1]` is the last one, and `-2` the one before it. The IR has the number from the start. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
 | `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 | `rename(k, tok -> t)` | The same values, with another name for an axis. |
 | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |

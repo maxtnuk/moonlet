@@ -70,3 +70,9 @@ f(x : {t, h}, y : {k:3, h}):
   return join(x, y, t, k -> all)
 #                   ^ t cannot be joined with others: its size is known only when the program starts (at most 8)
 #                   help: use another axis, or write a number in the dim line of t
+
+--- the last entry
+net(x : {tok, hidden}):
+  return x[tok=-1]
+#          ^ tok cannot be read at one entry: its size is known only when the program starts (at most 8)
+#          help: use another axis, or write a number in the dim line of tok

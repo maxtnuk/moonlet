@@ -38,6 +38,13 @@ f(x : {t:8, h:4}):
   return x[t=3]
 #         ^ f: 'f = x[t=3]' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
 
+--- the last entry of a divided axis
+  chip: t
+
+f(x : {t:8, h:4}):
+  return x[t=-1]
+#         ^ f: 'f = x[t=7]' cannot read the pieces of x, so t is gathered over chip. Each chip receives 96 bytes and holds 128
+
 --- two steps
   chip: t
 
