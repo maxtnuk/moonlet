@@ -136,7 +136,19 @@ impl<'a> Reader<'a, '_> {
                 let to = to.iter().map(|(a, n)| n.map(|n| format!("{a}:{n}")).ok_or_else(|| unknown(s, "a size that is not a number")));
                 ("unflatten", [Ok(from.clone())].into_iter().chain(to).collect::<Result<_, _>>()?, vec![one(input)?])
             }
+            Compute::Join { inputs, from, to } => ("join", [text(from), vec![to.clone()]].concat(), inputs.iter().map(one).collect::<Result<_, _>>()?),
             Compute::Flatten { input, from, to } => ("flatten", [text(from), vec![to.clone()]].concat(), vec![one(input)?]),
+            // the IR has an instruction for each part, so each is an expression of its own
+            Compute::Cut { input, from, to } => {
+                let (reads, mut first, mut ids) = (vec![one(input)?], 0, vec![]);
+                for ((a, n), o) in to.iter().zip(&s.outputs) {
+                    let n = n.ok_or_else(|| unknown(s, "a size that is not a number"))?;
+                    let attrs = vec![from.clone(), format!("{a}:{n}"), format!("from={first}")];
+                    ids.push(self.exprs.add(Expr { op: "cut".into(), attrs, reads: reads.clone(), result: 0, elem: o.elem.to_string() }));
+                    first += n;
+                }
+                return Ok(self.made(s, Made { step: s, reads, ids }, layer));
+            }
             Compute::Lookup { table, axis, ids } => ("lookup", vec![axis.clone()], vec![one(table)?, one(ids)?]),
             Compute::Update { table, axis, ids, value } => ("update", vec![axis.clone()], vec![one(table)?, one(ids)?, one(value)?]),
             Compute::Entry { input, axis, index } => {
@@ -151,9 +163,14 @@ impl<'a> Reader<'a, '_> {
         };
         let each = s.outputs.iter().enumerate();
         let ids: Vec<Id> = each.map(|(result, o)| self.exprs.add(Expr { op: op.into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.elem.to_string() })).collect();
-        let made = Rc::new(Made { step: s, reads, ids });
+        Ok(self.made(s, Made { step: s, reads, ids }, layer))
+    }
+
+    /// Notes the results of a step.
+    fn made(&mut self, s: &Step, made: Made<'a>, layer: &str) -> Vec<Held> {
+        let made = Rc::new(made);
         s.outputs.iter().zip(&made.ids).for_each(|(o, id)| self.origin(*id, layer, o.clone(), &s.site, Some(made.clone()), None));
-        Ok(made.ids.iter().map(|id| Held::One(*id)).collect())
+        made.ids.iter().map(|id| Held::One(*id)).collect()
     }
 
     #[expect(clippy::too_many_arguments, reason = "all fields of a repeat, and what the step can read")]

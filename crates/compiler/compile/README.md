@@ -110,7 +110,7 @@ examples/scores.logical.moonlet:4:10: note: scores: 'norm = softmax over hidden 
 
 There is one rule, and nothing is weighed against time: gather one operand if that is enough, and as little as makes the instruction possible, counted in the bytes that a device has of it after that. So
 
-- an axis that has to be whole is gathered, and the others stay divided;
+- an axis that has to be whole is gathered, and the others stay divided. So it is with an axis that `cut` or `join` goes along;
 - of two operands that do not fit each other, the smaller one is gathered, and the right one if they have the same size. In attention that is divided by tokens, these are `k` and `v`, while `q` and the scores stay divided;
 - an axis with only an upper bound counts with that;
 - an operand is also gathered if the other one would need more padding than the IR can add. `flatten` can make such an axis: 6 heads of 3 cells over 4 chips are 24 cells with padding, and 18 cells are padded to 20.

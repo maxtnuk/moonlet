@@ -15,9 +15,11 @@ from moonlet.ops import (
     amax,
     convert,
     cos,
+    cut,
     dot,
     exp,
     flatten,
+    join,
     maximum,
     minimum,
     outer,
@@ -38,7 +40,7 @@ from moonlet.ops import (
 # ---------------- which there are ----------------
 
 # The functions in `ops` are for editors. The list that counts is the one in Rust.
-GRAMMAR = {"convert", "dot", "outer", "position", "flatten", "unflatten", "rename", "take", "put"}
+GRAMMAR = {"convert", "cut", "join", "dot", "outer", "position", "flatten", "unflatten", "rename", "take", "put"}
 
 
 def test_same_names():
@@ -87,6 +89,49 @@ def test_unflatten_and_flatten():
     t = text_of(heads, {"tok": 4, "hidden": 8}, n=4)
     assert "unflatten(x, hidden -> head:4, hd)" in t
     assert "head, hd -> wide)" in t
+
+
+def cut_apart[tok, mix, pre, post, rest, at](x: {tok, mix}, there: tuple) -> {tok, at}:
+    a, b, c = cut(x, mix, to=(pre, post, rest), sizes=there)
+    return join((silu(b), c), (post, rest), to=at)
+
+
+@pytest.mark.parametrize(
+    "sizes, written", [((2, 3, 4), "pre:2, post:3, rest:4"), ((2, 3, ...), "pre:2, post:3, rest"), ((..., 3, 4), "pre, post:3, rest:4")]
+)
+def test_cut_and_join(sizes, written):
+    t = text_of(cut_apart, {"tok": 4, "mix": 9}, there=sizes)
+    assert f"a, b, c = cut(x, mix -> {written})" in t
+    assert "join(silu(b), c, post, rest -> at)" in t
+    assert "{post, rest → at}" in _native.flatten(t)[0]
+
+
+def one_value[tok, mix, at](x: {tok, mix}):
+    return join((x,), (mix,), to=at)
+
+
+def one_axis[tok, mix, at](x: {tok, mix}):
+    return join((x, x), (mix,), to=at)
+
+
+def other_axes[tok, mix, far, at](x: {tok, mix}, y: {far, mix}):
+    return join((x, y), (mix, mix), to=at)
+
+
+@pytest.mark.parametrize(
+    "f, settings, message",
+    [
+        (cut_apart, {"there": (2, 3, 5)}, "mix has the size 9, which is not the sum of these sizes"),
+        (cut_apart, {"there": (2, 7, ...)}, "mix has the size 9, which is not the sum of these sizes"),
+        (cut_apart, {"there": (2, 3)}, "sizes has to have one entry for each of the 3 new axes"),
+        (one_value, {}, "join needs at least two values"),
+        (one_axis, {}, "join needs the axis of each of the 2 values"),
+        (other_axes, {}, "the first one has {tok} and this one {far}"),
+    ],
+)
+def test_wrong_cut_and_join(f, settings, message):
+    sizes = {"tok": 4, "mix": 9} | ({"far": 3} if f is other_axes else {})
+    fails(message, f=f, sizes=sizes, **settings)
 
 
 def there_and_back[tok, hidden, head, hd](x: {tok, hidden}, there: tuple) -> {tok, hidden}:

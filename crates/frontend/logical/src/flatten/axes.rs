@@ -55,8 +55,8 @@ impl<'a> Checker<'a> {
             for e in expressions(&s.kind) {
                 walk(e, &mut |e| match &e.kind {
                     ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
-                    ExprKind::Unflatten { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
-                    ExprKind::Flatten { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
+                    ExprKind::Unflatten { from, to, .. } | ExprKind::Cut { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
+                    ExprKind::Flatten { from, to, .. } | ExprKind::Join { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
                     ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
                     ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
                     ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),

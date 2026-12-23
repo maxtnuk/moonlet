@@ -29,7 +29,7 @@ impl PartialEq for Pos {
 impl Eq for Pos {}
 
 /// Words with a meaning in the grammar. They cannot be names.
-pub const RESERVED: [&str; 13] = ["and", "convert", "dim", "flatten", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
+pub const RESERVED: [&str; 15] = ["and", "convert", "cut", "dim", "flatten", "join", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
 /// The longest name, in characters.
 pub const MAX_NAME: usize = 128;
@@ -232,6 +232,10 @@ pub enum ExprKind {
     Unflatten { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
     /// `flatten(h, head, hd -> hidden)`: the other way round.
     Flatten { value: Box<Expr>, from: Vec<Ident>, to: Ident },
+    /// `cut(m, mix -> pre:4, post:4, rest)`: neighbouring parts of an axis, each a value of its own. Together they are all of it.
+    Cut { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
+    /// `join(near, far, win, pick -> at)`: one after the other along an axis. There is one name in `from` for every value.
+    Join { values: Vec<Expr>, from: Vec<Ident>, to: Ident },
     /// `convert(x, to=bf16)`: the same values, stored with another element type.
     Convert { value: Box<Expr>, to: Elem },
     /// `rename(k, tok -> t where t <= tok)`

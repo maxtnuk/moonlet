@@ -223,6 +223,8 @@ fn primary(i: &mut In) -> Res<Expr> {
         Some("rename") => return rename(i, at),
         Some("unflatten") => return unflatten(i, at),
         Some("flatten") => return flatten(i, at),
+        Some("cut") => return cut(i, at),
+        Some("join") => return join(i, at),
         Some("convert") => return convert(i, at),
         Some("shift") => return not(at, "shift is only read as in X = f(shift(X, layer, +1, fill=x), …)", "write x = repeat f over layer (x, …)"),
         _ => {}
@@ -348,7 +350,7 @@ fn rename(i: &mut In, at: usize) -> Res<Expr> {
     Ok(node(at, ExprKind::Rename { value, from, to, only }))
 }
 
-/// The value of `unflatten` or `flatten`, and whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
+/// The value of `unflatten`, `flatten` or `cut`, and whether it is written as in the flat form: `unflatten x {hidden → head:4, hd:2}`.
 fn regrouped(i: &mut In) -> Res<(Box<Expr>, &'static str)> {
     if yes(i, "(")? {
         let value = Box::new(value("a value").parse_next(i)?);
@@ -362,6 +364,19 @@ fn regrouped(i: &mut In) -> Res<(Box<Expr>, &'static str)> {
 
 fn unflatten(i: &mut In, at: usize) -> Res<Expr> {
     word("unflatten").parse_next(i)?;
+    let (value, from, to) = apart(i)?;
+    Ok(node(at, ExprKind::Unflatten { value, from, to }))
+}
+
+/// `cut(m, mix -> pre:4, post)`
+fn cut(i: &mut In, at: usize) -> Res<Expr> {
+    word("cut").parse_next(i)?;
+    let (value, from, to) = apart(i)?;
+    Ok(node(at, ExprKind::Cut { value, from, to }))
+}
+
+/// `(x, hidden -> head:4, hd)`: a value, an axis of it, and new axes, which can have a size.
+fn apart(i: &mut In) -> Res<(Box<Expr>, Ident, Vec<AxisSize>)> {
     let (value, end) = regrouped(i)?;
     let from = name("an axis").parse_next(i)?;
     need_arrow(i)?;
@@ -375,7 +390,7 @@ fn unflatten(i: &mut In, at: usize) -> Res<Expr> {
         }
     }
     need(end).parse_next(i)?;
-    Ok(node(at, ExprKind::Unflatten { value, from, to }))
+    Ok((value, from, to))
 }
 
 fn flatten(i: &mut In, at: usize) -> Res<Expr> {
@@ -389,6 +404,42 @@ fn flatten(i: &mut In, at: usize) -> Res<Expr> {
     let to = name("the name of the new axis").parse_next(i)?;
     need(end).parse_next(i)?;
     Ok(node(at, ExprKind::Flatten { value, from, to }))
+}
+
+/// `join(near, far, win, pick -> at)`, or as in the flat form `join near, far {win, pick → at}`. Only the arrow says how many of the
+/// parts are values.
+fn join(i: &mut In, at: usize) -> Res<Expr> {
+    word("join").parse_next(i)?;
+    let flat = !yes(i, "(")?;
+    let mut values = vec![];
+    loop {
+        values.push((i.current_token_start(), value("a value, or an axis of one").parse_next(i)?));
+        if !yes(i, ",")? {
+            break;
+        }
+    }
+    let mut from = vec![];
+    if flat {
+        need("{").parse_next(i)?;
+        from.push(name("an axis").parse_next(i)?);
+        while yes(i, ",")? {
+            from.push(name("an axis").parse_next(i)?);
+        }
+    }
+    need_arrow(i)?;
+    let to = name("the name of the new axis").parse_next(i)?;
+    need(if flat { "}" } else { ")" }).parse_next(i)?;
+    let all = values.len() + from.len();
+    if !all.is_multiple_of(2) || flat && values.len() != from.len() {
+        return not(at, "join needs the name of an axis for every value", "write the values and then their axes: join(a, b, x, y -> z)");
+    }
+    for (at, e) in values.split_off(all / 2) {
+        let axis = if let ExprKind::Path(p) = &e.kind { p.first().filter(|_| p.len() == 1) } else { None };
+        let Some(axis) = axis else { return not(at, "this has to be the name of an axis", "write the values and then their axes: join(a, b, x, y -> z)") };
+        from.push(axis.clone());
+    }
+    let values = values.into_iter().map(|(_, e)| e).collect();
+    Ok(node(at, ExprKind::Join { values, from, to }))
 }
 
 /// `convert(x, to=bf16)`

@@ -245,3 +245,31 @@ fn the_name_of_a_result_on_trust(name: &str, want: &str) {
         Err(e) => assert_eq!(e.to_string(), want),
     }
 }
+
+const PARTS: &str = "f(x : {t:4, h:8}, y : {t, k:4}):\n  a, b = cut(x, h -> p:4, q)\n  return join(silu(a), b, y, p, q, k -> all)\n";
+
+/// Parts of one size can be taken for each other, and no rule of the IR sees that.
+#[test_case(""; "on one device")]
+#[test_case("  chip: t\n"; "another axis is divided")]
+#[test_case("  chip: h\n"; "the axis is gathered first")]
+fn parts_of_an_axis(lines: &str) {
+    let model = flat(PARTS);
+    let place = Placement::parse(&format!("place f on G:\n{lines}")).unwrap();
+    let topology = moonlet::Topology::parse("G", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    let Ir::System(s) = Pipeline::standard().run(&Context::new(place, topology), model.clone(), None).unwrap().ir else { unreachable!() };
+    let text = s.to_string();
+    assert_eq!(answer(&model, "f", &text), Ok(Answer::Same(Same::default())), "{text}");
+    let changed = text.replace("q:4 from=4", "q:4 from=0");
+    assert_ne!(changed, text);
+    assert!(!matches!(answer(&model, "f", &changed).unwrap(), Answer::Same(_)), "{changed}");
+}
+
+/// Two values of one shape in the other order.
+#[test]
+fn joined_in_another_order() {
+    let of = |values: &str| flat(&format!("f(x : {{t:4, h:4}}, y : {{t, h}}):\n  return join({values}, h, h -> all)\n"));
+    let topology = moonlet::Topology::parse("G", "level chip device\nlevel node = chip × 2  nvswitch bw=900\n").unwrap();
+    let Ir::System(s) = Pipeline::standard().run(&Context::new(Placement::parse("place f on G:\n").unwrap(), topology), of("x, y"), None).unwrap().ir else { unreachable!() };
+    assert!(matches!(answer(&of("x, y"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
+    assert!(!matches!(answer(&of("y, x"), "f", &s.to_string()).unwrap(), Answer::Same(_)));
+}

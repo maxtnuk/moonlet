@@ -71,6 +71,8 @@ A size that differs from run to run gets an upper bound: `build(mlp, {"tok": UpT
 | `rename(k, tok, to=t)` | The same values, with another name for an axis. With `until=tok`, each `tok` sees only the `t` up to itself. Also `until=slot[tok]` and `same=doc`. |
 | `unflatten(x, hidden, to=(head, hd), sizes=(4, ...))` | One axis becomes several, the first of which counts most. `...` is the size that follows from the others. |
 | `flatten(h, (head, hd), to=hidden)` | The other way round: several axes become one. |
+| `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))` | Neighbouring parts of an axis, each a tensor. Together they are all of `mix`. `...` is what is left. |
+| `join((near, far), (win, pick), to=at)` | One after the other along an axis, with the axis of each. Their other axes are the same. |
 | `take(table, ids, over=vocab)` | For each number in `ids`, that entry of `vocab`. `ids` has whole numbers: `ids: {tok} @ i32`. |
 | `take(y, 0, over=r)` | One entry of `r`, counted from 0; `-1` is the last one. After `y = unflatten(x, tok, to=(j, r), sizes=(..., 2))` it is every second entry of `tok`. |
 | `put(cache, slot, k, over=ctx)` | `cache` with the entries `slot` replaced by `k`. |
@@ -269,7 +271,7 @@ What `check()` and `compile` find is shown in the same way, for a topology or pl
 - **Settings are read once**, in `build`. Changing them later does not change the text. The same code and settings always give the same text.
 - **Equal names** in two files get a number in the text: `mlp`, `mlp_2`. A function called like an operation gets a `_`: your own `softmax` is `softmax_`.
 - **Two axes of a function have to be two axes in a call.** `f(x, x)` is refused for `def f[a, b](x: {a}, y: {b})`. Rename one of them first.
-- **Some names are taken:** `and`, `convert`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `convert`, `unflatten`, `flatten` and `rename` can still be called.
+- **Some names are taken:** `and`, `convert`, `cut`, `dim`, `flatten`, `join`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`. The functions `convert`, `unflatten`, `flatten`, `cut`, `join` and `rename` can still be called.
 
 ### Logs of a PyTorch program
 

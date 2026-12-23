@@ -18,9 +18,11 @@ __all__ = [
     "amax",
     "convert",
     "cos",
+    "cut",
     "dot",
     "exp",
     "flatten",
+    "join",
     "maximum",
     "minimum",
     "op",
@@ -195,6 +197,19 @@ def flatten(x: Tensor, axes: Any, *, to: Any) -> Tensor:
     not_run("flatten")
 
 
+def cut(x: Tensor, axis: Any, *, to: Any, sizes: Any) -> tuple[Tensor, ...]:
+    """Neighbouring parts of an axis, each a tensor: `a, b = cut(m, mix, to=(pre, rest), sizes=(4, ...))`.
+
+    Together they are all of the axis. `sizes` is a setting, in which `...` can stand once, for what is left.
+    """
+    not_run("cut")
+
+
+def join(values: Any, axes: Any, *, to: Any) -> Tensor:
+    """One after the other along an axis: `join((near, far), (win, pick), to=at)`, with the axis of each. The others are the same."""
+    not_run("join")
+
+
 @overload
 def take[group](x: Stack[Any, group], index: Any, *, over: Any) -> group: ...
 @overload
@@ -233,6 +248,8 @@ ALL: dict[Callable[..., Any], str] = {
         rename,
         unflatten,
         flatten,
+        cut,
+        join,
         take,
         put,
     )

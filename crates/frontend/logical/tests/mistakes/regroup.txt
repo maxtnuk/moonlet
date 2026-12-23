@@ -82,3 +82,101 @@ f(x : {t, head, hd:2}):
 f(x : {t, hidden}):
   return unflatten(x, hidden)
 #                           ^ expected '->', found ')'
+
+--- parts that are not all of the axis
+f(x : {t, hidden}):
+  a, b = cut(x, hidden -> p:3, q:4)
+#               ^ hidden has the size 8, but p:3, q:4 have the sum 7
+#               help: the parts are all of the axis: name also those that nothing reads. One size can be left out, and it is computed
+  return a
+
+--- nothing is left
+f(x : {t, hidden}):
+  a, b = cut(x, hidden -> p:8, q)
+#               ^ hidden has the size 8, so nothing is left for q: p:8, q
+  return a
+
+--- two parts without a size
+f(x : {t, hidden}):
+  a, b, c = cut(x, hidden -> p:3, q, r)
+#                                    ^ only one size can be left out, but there are several: p:3, q, r
+  return a
+
+--- one part
+f(x : {t, hidden}):
+  return cut(x, hidden -> p)
+#                         ^ cut makes at least two axes
+#                         help: for another name write rename(…, hidden -> p)
+
+--- parts as one value
+f(x : {t, hidden}):
+  return silu(cut(x, hidden -> p:4, q))
+#             ^ one value is needed here, but this has 2
+
+--- an axis that is not there
+f(x : {t, hidden}):
+  a, b = cut(x, head -> p:3, q)
+#               ^ there is no axis head in the value {t, hidden}
+  return a
+
+--- one value alone
+f(x : {t, hidden}):
+  return join(x, hidden -> all)
+#        ^ join needs at least two values
+#        help: for another name write rename(…, hidden -> all)
+
+--- an axis too few
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden -> all)
+#        ^ join needs the name of an axis for every value
+#        help: write the values and then their axes: join(a, b, x, y -> z)
+
+--- a number where an axis has to be
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, 2 -> all)
+#                           ^ this has to be the name of an axis
+#                           help: write the values and then their axes: join(a, b, x, y -> z)
+
+--- a computed value where an axis has to be
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, silu(k) -> all)
+#                           ^ this has to be the name of an axis
+#                           help: write the values and then their axes: join(a, b, x, y -> z)
+
+--- other axes beside the joined one
+f(x : {t, hidden}, y : {head, k:3}):
+  return join(x, y, hidden, k -> all)
+#                ^ joined values have the same axes beside those that are joined, but the first one has {t} and this one {head}
+
+--- two element types
+f(x : {t, hidden}, y : {t, k:3} bf16):
+  return join(x, y, hidden, k -> all)
+#                ^ joined values have one element type, but the first one is f32 and this one bf16
+#                help: nothing is converted by itself; write convert(…, to=…)
+
+--- another sum
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, k -> head)
+#                                ^ hidden:8, k:3 have the sum 11, but head has the size 4
+
+--- a joined axis that a value has already
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, k -> t)
+#                                ^ the value has an axis t already: {t, hidden}
+
+--- an axis of another value
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, k -> k)
+#                                ^ the value has an axis k already: {t, k}
+#                                help: give the new axis another name: an axis has one size in the whole file
+
+--- an axis that only the first value has
+f(x : {t, hidden}, y : {k:3}):
+  return join(x, y, hidden, k -> all)
+#                ^ joined values have the same axes beside those that are joined, but the first one has {t} and this one {}
+
+--- a path where an axis has to be
+f(x : {t, hidden}, y : {t, k:3}):
+  return join(x, y, hidden, y.k -> all)
+#                           ^ this has to be the name of an axis
+#                           help: write the values and then their axes: join(a, b, x, y -> z)

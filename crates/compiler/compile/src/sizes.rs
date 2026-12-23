@@ -23,8 +23,8 @@ pub fn check_sizes(placement: &Placement, flat: &Flat) -> Result<(), Vec<Mistake
             // an axis that would get its size from one that is reported needs no message of its own
             match &s.compute {
                 Compute::Rename { from, to, .. } if c.missing.contains(from.as_str()) => _ = c.missing.insert(to),
-                Compute::Unflatten { from, to, .. } if c.missing.contains(from.as_str()) => c.missing.extend(to.iter().filter(|(_, n)| n.is_none()).map(|(a, _)| a.as_str())),
-                Compute::Flatten { from, to, .. } if from.iter().any(|a| c.missing.contains(a.as_str())) => _ = c.missing.insert(to),
+                Compute::Unflatten { from, to, .. } | Compute::Cut { from, to, .. } if c.missing.contains(from.as_str()) => c.missing.extend(to.iter().filter(|(_, n)| n.is_none()).map(|(a, _)| a.as_str())),
+                Compute::Flatten { from, to, .. } | Compute::Join { from, to, .. } if from.iter().any(|a| c.missing.contains(a.as_str())) => _ = c.missing.insert(to),
                 _ => {}
             }
             s.outputs.iter().for_each(|o| c.value(o, &o.name, &s.site));

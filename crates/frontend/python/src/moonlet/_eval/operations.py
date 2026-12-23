@@ -163,19 +163,8 @@ class Operations(Part):
         old = self.b.expressions.has(f, args["axis"], t, "the value")
         if isinstance(old.size, UpTo):
             return self.bounded(f, args["axis"], old, "taken apart")
-        to = self.b.expressions.choose(f, args["to"])
-        names = to.elts if isinstance(to, (ast.Tuple, ast.List)) else [to]
-        if len(names) < 2:
-            return self.wrong(f, to, "unflatten needs at least two new axes", "write to=(head, hd), sizes=(4, ...)")
-        sizes = self.b.expressions.setting(f, args["sizes"], "sizes")
-        if not isinstance(sizes, (tuple, list)) or len(sizes) != len(names):
-            return self.wrong(f, args["sizes"], f"sizes has to have one entry for each of the {len(names)} new axes, not {sizes!r}")
-        for k in sizes:
-            if k is not ... and (not isinstance(k, int) or isinstance(k, bool) or k < 1):
-                return self.wrong(f, args["sizes"], f"a size has to be a number from 1 or ..., not {k!r}")
+        names, sizes = self.sizes(f, args, "unflatten")
         known = math.prod(k for k in sizes if k is not ...)
-        if sizes.count(...) > 1:
-            return self.wrong(f, args["sizes"], "only one size can be ...")
         if old.size is not None and (old.size % known or (... not in sizes and old.size != known)):
             return self.wrong(f, args["sizes"], f"{old.name} has the size {old.size}, which is not the product of these sizes")
         rest = None if old.size is None else old.size // known
@@ -187,6 +176,69 @@ class Operations(Part):
             written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
         v = Tensor(tuple(b for a in t.axes for b in (new if a is old else [a])))
         return Expr(v, concat("unflatten(", x.text, ", ", old, " -> ", join(", ", written), ")"))
+
+    def op_cut(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        t, x = self.b.expressions.tensor(f, args["x"])
+        old = self.b.expressions.has(f, args["axis"], t, "the value")
+        if isinstance(old.size, UpTo):
+            return self.bounded(f, args["axis"], old, "cut")
+        names, sizes = self.sizes(f, args, "cut")
+        known = sum(k for k in sizes if k is not ...)
+        if old.size is not None and (known >= old.size if ... in sizes else known != old.size):
+            return self.wrong(f, args["sizes"], f"{old.name} has the size {old.size}, which is not the sum of these sizes")
+        rest = None if old.size is None else old.size - known
+        new: list[Axis] = []
+        written: list[Text] = []
+        for n, k in zip(names, sizes, strict=True):
+            a = self.made(f, n, rest if k is ... else k, (*t.axes, *new))
+            new.append(a)
+            written.append(concat(Mark(f.d.file, n, a), "" if k is ... else f":{k}"))
+        parts = Several(tuple(Tensor(tuple(b if a is old else a for a in t.axes)) for b in new))
+        return Expr(parts, concat("cut(", x.text, ", ", old, " -> ", join(", ", written), ")"))
+
+    def op_join(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        values, axes = (self.b.expressions.choose(f, args[k]) for k in ("values", "axes"))
+        nodes, ends = (n.elts if isinstance(n, (ast.Tuple, ast.List)) else [n] for n in (values, axes))
+        help = "write join((near, far), (win, pick), to=at)"
+        if len(nodes) < 2:
+            return self.wrong(f, values, "join needs at least two values", help)
+        if len(ends) != len(nodes):
+            return self.wrong(f, axes, f"join needs the axis of each of the {len(nodes)} values", help)
+        all = [self.b.expressions.tensor(f, n) for n in nodes]
+        old = [self.b.expressions.has(f, n, t, "the value") for n, (t, _) in zip(ends, all, strict=True)]
+        others = [[a for a in t.axes if a is not b] for (t, _), b in zip(all, old, strict=True)]
+        for n, b, these in zip(ends, old, others, strict=True):
+            if isinstance(b.size, UpTo):
+                return self.bounded(f, n, b, "joined with others")
+            if set(these) != set(others[0]):
+                message = f"joined values have the same axes beside those that are joined, but the first one has {shape(tuple(others[0]))} and this one {shape(tuple(these))}"
+                return self.wrong(f, nodes[others.index(these)], message)
+        sizes = [a.size for a in old if isinstance(a.size, int)]
+        new = self.made(f, args["to"], sum(sizes) if len(sizes) == len(old) else None, tuple(a for t, _ in all for a in t.axes))
+        v = Tensor(tuple(new if a is old[0] else a for a in all[0][0].axes))
+        marks: list[Text] = [Mark(f.d.file, n, a) for n, a in zip(ends, old, strict=True)]
+        texts: list[Text] = [x.text for _, x in all]
+        return Expr(v, concat("join(", join(", ", [*texts, *marks]), " -> ", Mark(f.d.file, args["to"], new), ")"))
+
+    def sizes(self, f: Frame, args: dict[str, ast.expr], name: str) -> tuple[list[ast.expr], Any]:
+        """The new axes of `to`, and as many `sizes`, of which one can be `...`."""
+        to = self.b.expressions.choose(f, args["to"])
+        names = to.elts if isinstance(to, (ast.Tuple, ast.List)) else [to]
+        if len(names) < 2:
+            self.wrong(f, to, f"{name} needs at least two new axes", "write to=(head, hd), sizes=(4, ...)")
+            raise Reported
+        sizes = self.b.expressions.setting(f, args["sizes"], "sizes")
+        if not isinstance(sizes, (tuple, list)) or len(sizes) != len(names):
+            self.wrong(f, args["sizes"], f"sizes has to have one entry for each of the {len(names)} new axes, not {sizes!r}")
+            raise Reported
+        for k in sizes:
+            if k is not ... and (not isinstance(k, int) or isinstance(k, bool) or k < 1):
+                self.wrong(f, args["sizes"], f"a size has to be a number from 1 or ..., not {k!r}")
+                raise Reported
+        if sizes.count(...) > 1:
+            self.wrong(f, args["sizes"], "only one size can be ...")
+            raise Reported
+        return names, sizes
 
     def op_flatten(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])

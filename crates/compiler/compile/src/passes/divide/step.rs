@@ -33,6 +33,7 @@ impl<'a> Divider<'a> {
         match &s.compute {
             Compute::Repeat { function, axis, first, args } if !repeated => return self.repeat(w, s, function, axis, first, args),
             Compute::Entry { input, axis, index } if w.stacks.contains_key(input.as_str()) || w.known.get(input.as_str()) == Some(&None) => return self.entry(w, s, input, axis, *index),
+            Compute::Cut { input, from, to } => return self.cut(w, s, input, from, to),
             _ => {}
         }
         let (name, reads, attrs) = match instruction(&s.compute) {
@@ -44,7 +45,24 @@ impl<'a> Divider<'a> {
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
         self.shared_scale(w, s, &reads)?;
         let had = reads.iter().map(|v| w.has(*v).clone()).collect();
-        self.compute(w, Call { step: s, name, reads, had, attrs, part_of: None }).map(|_| ())
+        self.compute(w, Call { step: s, name, reads, had, attrs, part: None, part_of: None }).map(|_| ())
+    }
+
+    /// The IR has an instruction for each part of an axis, and none for a part that nothing reads.
+    fn cut(&mut self, w: &mut Work<'a>, s: &'a flat::Step, input: &str, from: &str, to: &[(String, Option<usize>)]) -> Res<()> {
+        let v = self.read(w, input)?;
+        let from = Name::new(from).expect("axes of the plan have good names");
+        let mut first = 0;
+        for (k, (a, n)) in to.iter().enumerate() {
+            let (Some(a), Some(n)) = (Name::new(a), *n) else { return self.unsupported(w, s, &NoInstruction::Size.to_string()) };
+            let name = &s.outputs[k].name;
+            if w.function.returns.contains(name) || w.function.steps.iter().any(|s| s.compute.reads().contains(&name.as_str())) {
+                let attrs = vec![Attr::Cut { from: from.clone(), to: a, size: n }, Attr::Number(first as u64)];
+                self.compute(w, Call { step: s, name: "cut", reads: vec![v], had: vec![w.has(v).clone()], attrs, part: Some(k), part_of: None })?;
+            }
+            first += n;
+        }
+        Ok(())
     }
 
     fn unsupported(&mut self, w: &Work<'a>, s: &flat::Step, what: &str) -> Res<()> {
@@ -86,8 +104,13 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
             let from = from.iter().map(|a| name(a)).collect::<Result<_, _>>()?;
             ("flatten", vec![input], vec![Attr::Flatten { from, to: name(to)? }])
         }
+        Compute::Join { inputs, from, to } => {
+            let from = from.iter().map(|a| name(a)).collect::<Result<_, _>>()?;
+            ("join", inputs.iter().map(|x| x.as_str()).collect(), vec![Attr::Join { from, to: name(to)? }])
+        }
         Compute::Op { def, inputs, attrs } => (def.name(), inputs.iter().map(|x| x.as_str()).collect(), attrs.clone()),
         Compute::Entry { input, axis, index } => ("select", vec![input], vec![axis_of(axis), Attr::Number(*index as u64)]),
+        Compute::Cut { .. } => unreachable!("each part is an instruction of its own"),
         Compute::Repeat { .. } => return Err(NoInstruction::Layers),
     })
 }

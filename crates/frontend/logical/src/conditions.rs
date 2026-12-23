@@ -291,11 +291,11 @@ fn work(c: &Compute) -> Work<'_> {
                 _ => Work::Unknown,
             }
         }
-        Compute::Unflatten { from, .. } => Work::Other(vec![from]),
+        Compute::Unflatten { from, .. } | Compute::Cut { from, .. } => Work::Other(vec![from]),
         Compute::Flatten { from, .. } => Work::Other(from.iter().map(|a| a.as_str()).collect()),
         Compute::Entry { axis, .. } | Compute::Lookup { axis, .. } => Work::Other(vec![axis]),
-        // a rename is looked at before
-        Compute::Rename { .. } | Compute::Update { .. } | Compute::Repeat { .. } => Work::Unknown,
+        // a rename is looked at before. The values of a join can leave out other cells
+        Compute::Join { .. } | Compute::Rename { .. } | Compute::Update { .. } | Compute::Repeat { .. } => Work::Unknown,
     }
 }
 
@@ -359,6 +359,7 @@ mod tests {
     #[test_case("  return sort(s, over=t)\n", "t <= tok leaves out cells here, and no number can stand for them"; "another operation")]
     #[test_case("  v, i = topk(s, over=t, k=best:2)\n  return v\n", "t <= tok leaves out cells here, and no number can stand for them"; "the numbers of the largest would be those of cells that are not there")]
     #[test_case("  return s[t=1]\n", "no number can stand for them"; "an entry")]
+    #[test_case("  return join(s, x *[hd] rename(q, tok -> u), t, u -> all)\n", "no number can stand for them"; "joined with cells that are all there")]
     #[test_case("  return x * rename(k, t -> tok)\n", "compares an axis with itself"; "the name of the axis that sees")]
     #[test_case("  return softmax(k, over=t)\n", "no operand has both t and tok"; "before the axes meet")]
     #[test_case("  return sum(k, over=t)\n", "no operand has both t and tok"; "a sum of one value before the axes meet")]
