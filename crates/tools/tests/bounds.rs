@@ -64,14 +64,6 @@ program train on chip[0..3]
   return y
 ";
 
-/// Exit code, and what is written to standard error.
-fn moonlet(args: &[&str]) -> (i32, String) {
-    // nothing may be downloaded
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
-    let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work).env("CARGO_NET_OFFLINE", "true").output().unwrap();
-    (o.status.code().unwrap(), String::from_utf8(o.stderr).unwrap())
-}
-
 /// Compiles the model once and splits it.
 fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
     let dir = folder(&format!("bounds-{name}"));
@@ -79,7 +71,7 @@ fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
     std::fs::write(dir.join("t.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
     for args in [["compile", "f.place.moonlet", "f.system.moonlet"], ["split", "f.system.moonlet", "parts"]] {
-        let (code, err) = moonlet(&[args[0], s(&dir.join(args[1])), "-o", s(&dir.join(args[2]))]);
+        let (code, _, err) = moonlet(&[args[0], s(&dir.join(args[1])), "-o", s(&dir.join(args[2]))]);
         assert_eq!((code, err.as_str()), (0, ""));
     }
     dir
@@ -87,7 +79,7 @@ fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
 
 /// Builds the executables of `parts`. The compiler must have nothing to say.
 fn build(dir: &Path) {
-    let (code, err) = moonlet(&["build", s(&dir.join("parts")), "-o", s(&dir.join("built"))]);
+    let (code, _, err) = moonlet(&["build", s(&dir.join("parts")), "-o", s(&dir.join("built"))]);
     assert_eq!((code, err.as_str()), (0, ""));
 }
 
@@ -96,7 +88,7 @@ fn runs(dir: &Path, inputs: &Path, name: &str) -> PathBuf {
     let made = ["out", "built-out"].map(|out| dir.join(format!("{out}{name}")));
     let built = dir.join("built");
     for (to, more) in made.iter().zip([&[][..], &["--built", s(&built)]]) {
-        let (code, err) = moonlet(&[&["run", s(&dir.join("parts")), "--inputs", s(inputs), "--results", s(to)], more].concat());
+        let (code, _, err) = moonlet(&[&["run", s(&dir.join("parts")), "--inputs", s(inputs), "--results", s(to)], more].concat());
         assert_eq!((code, err.as_str()), (0, ""), "{name}: {more:?}");
     }
     let files = made.each_ref().map(|d| {
@@ -193,7 +185,7 @@ fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &
     let file = |name: &str| dir.join(name);
     for args in [&["compile", "--loops", "f.place.moonlet", "loop.system.moonlet"][..], &["split", "loop.system.moonlet", "loop-parts"]] {
         let (options, files) = args.split_at(args.len() - 2);
-        let (code, err) = moonlet(&[options, &[s(&file(files[0])), "-o", s(&file(files[1]))]].concat());
+        let (code, _, err) = moonlet(&[options, &[s(&file(files[0])), "-o", s(&file(files[1]))]].concat());
         assert_eq!((code, err.as_str()), (0, ""));
     }
     let text = std::fs::read_to_string(file("loop.system.moonlet")).unwrap();
@@ -207,7 +199,7 @@ fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &
         }
         let [one_by_one, looped] = ["parts", "loop-parts"].map(|parts| {
             let to = file(&format!("{parts}-out{n}"));
-            let (code, err) = moonlet(&["run", s(&file(parts)), "--inputs", s(&from), "--results", s(&to)]);
+            let (code, _, err) = moonlet(&["run", s(&file(parts)), "--inputs", s(&from), "--results", s(&to)]);
             assert_eq!((code, err.as_str()), (0, ""), "{parts}, {n}");
             npy::read(&to.join("f.npy"), &[n, 2], &Format::standard("f32")).unwrap()
         });
@@ -249,7 +241,7 @@ fn refused_before_the_start(x: usize, y: usize, why: &str) {
     let run = ["run", s(&dir.join("parts")), "--inputs", s(&from), "--results", s(&out)].map(|a| a.to_string());
     let all: [Vec<String>; 2] = [run.to_vec(), [&run[..], &["--built".to_string(), s(&built).to_string()]].concat()];
     for args in all {
-        let (code, err) = moonlet(&args.iter().map(|a| a.as_str()).collect::<Vec<_>>());
+        let (code, _, err) = moonlet(&args.iter().map(|a| a.as_str()).collect::<Vec<_>>());
         assert!(code == 1 && err.contains(why) && err.lines().count() == 1 && !out.exists(), "{err}");
     }
     // an executable that is started alone finds it before it meets the others

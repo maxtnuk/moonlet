@@ -1,14 +1,15 @@
 //! A model whose weights are `nvfp4`, compiled and run with one process per device, against the product that is computed here.
 
+#[path = "../../common/devices.rs"]
+mod devices;
+
 use moonlet::verify::verify_system;
 use moonlet::{System, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
-use moonlet_device::LISTENS;
 use moonlet_runtime::{npy, random, Codec, Format, Tensor};
 use nvfp4::{instructions, Nvfp4};
-use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use test_case::test_case;
 
@@ -35,14 +36,6 @@ fn compile(model: &str, line: &str) -> Result<System, String> {
     }
 }
 
-/// Kills what is still running if a test fails.
-struct Devices(Vec<Child>);
-
-impl Drop for Devices {
-    fn drop(&mut self) {
-        self.0.iter_mut().for_each(|c| drop((c.kill(), c.wait())));
-    }
-}
 
 /// The whole result, as every device has it.
 fn run(name: &str, s: &System, [x, w]: [&Tensor; 2]) -> Vec<Tensor> {
@@ -54,20 +47,11 @@ fn run(name: &str, s: &System, [x, w]: [&Tensor; 2]) -> Vec<Tensor> {
     npy::write(&dir.join("inputs/w.npy"), w, &Format::f64()).unwrap();
     let files = moonlet_split::split_with(&s.to_string(), &instructions()).unwrap();
     files.iter().for_each(|(name, text)| std::fs::write(dir.join("parts").join(name), text).unwrap());
-    let start = |device: usize, address: &str| {
+    devices::run(name, DEVICES, |_| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_nvfp4"));
-        c.args(["run", &at("parts"), "--inputs", &at("inputs"), "--results", &at("results"), "--device", &device.to_string(), "--join", address]);
-        c.stdout(Stdio::piped()).spawn().unwrap()
-    };
-    let mut devices = Devices(vec![start(0, "127.0.0.1:0")]);
-    let mut line = String::new();
-    let mut said = BufReader::new(devices.0[0].stdout.take().unwrap());
-    said.read_line(&mut line).unwrap();
-    let address = line.trim_end().strip_prefix(LISTENS).unwrap_or_else(|| panic!("device 0 said {line:?}")).to_string();
-    (1..DEVICES).for_each(|d| devices.0.push(start(d, &address)));
-    for (d, c) in devices.0.iter_mut().enumerate() {
-        assert!(c.wait().unwrap().success(), "{name}: device {d} failed");
-    }
+        c.args(["run", &at("parts"), "--inputs", &at("inputs"), "--results", &at("results")]);
+        c
+    });
     (0..DEVICES).map(|d| npy::read(&dir.join(format!("results/f.device{d}.npy")), &[6, 8], &Format::standard("f32")).unwrap()).collect()
 }
 

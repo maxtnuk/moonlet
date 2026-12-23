@@ -1,6 +1,7 @@
 //! From three texts to the text of a system.
 
 mod common;
+use common::changes::Random;
 use common::*;
 use moonlet::System;
 use moonlet::ops::{InParts, Instructions};

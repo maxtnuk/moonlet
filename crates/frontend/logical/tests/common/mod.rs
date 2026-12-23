@@ -1,6 +1,8 @@
 //! What several test files need.
 #![allow(dead_code)]
 
+pub mod changes;
+
 use std::path::{Path, PathBuf};
 
 pub fn root() -> PathBuf {

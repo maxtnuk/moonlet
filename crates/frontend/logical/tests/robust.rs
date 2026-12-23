@@ -1,6 +1,7 @@
 //! Text that nobody would write: no panic, no endless work, and an answer that can be shown.
 
 mod common;
+use common::changes::{change, Random};
 use common::*;
 use moonlet_logical::{flatten, File, Options};
 use std::time::{Duration, Instant};
@@ -103,18 +104,6 @@ fn very_many_mistakes() {
     error(&format!("dim t:8\nf(x : {{t}}):\n{}  return x\n", "  y = z\n".repeat(50_000)), "there is no value z");
 }
 
-struct Random(u64);
-
-impl Random {
-    fn below(&mut self, n: usize) -> usize {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        ((z ^ (z >> 31)) % n.max(1) as u64) as usize
-    }
-}
-
 /// Example files, and how many of them, at the start, have no mistakes.
 fn samples() -> (Vec<String>, usize) {
     let all = |dir: &str| files(&root().join(dir), ".moonlet").into_iter().filter(|p| !p.ends_with("mistakes.logical.moonlet")).map(|p| text(&p));
@@ -130,39 +119,6 @@ const PIECES: [&str; 65] = [
     "same ", "layer[0..1]", "..", "'", "\"", "é", "\u{d55c}", "🦀", "softmax(x, over=t)", "eps=1e-6", "0.5", " bf16", " i32", "convert(x, to=f32)",
 ];
 
-/// Changes a text in a few places.
-fn change(text: &str, r: &mut Random) -> String {
-    let mut c: Vec<char> = text.chars().collect();
-    // half of the texts get one other word only: most of them can still be read, so names and axes are checked
-    let word = r.below(2) == 0;
-    for _ in 0..if word { 1 } else { 1 + r.below(4) } {
-        let (a, b) = (r.below(c.len() + 1), r.below(c.len() + 1));
-        let piece: Vec<char> = PIECES[r.below(PIECES.len())].chars().collect();
-        match if word { 7 } else { r.below(8) } {
-            0 => c.truncate(a),
-            1 | 2 => drop(c.splice(a..a, piece)),
-            3 => drop(c.splice(a..(a + 1 + r.below(3)).min(c.len()), piece)),
-            4 => drop(c.drain(a..(a + 1 + r.below(12)).min(c.len()))),
-            5 => {
-                let part: Vec<char> = c[a..(a + r.below(40)).min(c.len())].to_vec();
-                c.splice(b..b, part);
-            }
-            // a word becomes another word of the file
-            _ => {
-                let s: String = c.iter().collect();
-                let words: Vec<&str> = s.split(|x: char| !x.is_alphanumeric() && x != '_').filter(|w| !w.is_empty()).collect();
-                if words.is_empty() {
-                    continue;
-                }
-                let (old, new) = (words[r.below(words.len())], words[r.below(words.len())]);
-                let from = old.as_ptr() as usize - s.as_ptr() as usize;
-                c = format!("{}{new}{}", &s[..from], &s[from + old.len()..]).chars().collect();
-            }
-        }
-    }
-    c.into_iter().collect()
-}
-
 /// `CHANGES=50000 cargo test --release -p moonlet-logical --test robust changed` tries more, in each of four threads.
 #[test]
 fn changed_files() {
@@ -176,7 +132,7 @@ fn changed_files() {
         for k in 0..n {
             // mostly from files without mistakes
             let from = if k % 4 == 0 { &samples[..] } else { &samples[..valid] };
-            let text = change(&from[k / 4 % from.len()], &mut r);
+            let text = change(&from[k / 4 % from.len()], &PIECES, &mut r);
             let start = Instant::now();
             let result = std::panic::catch_unwind(|| all(&text)).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"));
             read += File::parse(&text).is_ok() as usize;

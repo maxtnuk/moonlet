@@ -6,14 +6,7 @@ use common::*;
 use moonlet::System;
 use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use test_case::test_case;
-
-fn moonlet(args: &[&str]) -> (i32, String, String) {
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
-    let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work).env("CARGO_NET_OFFLINE", "true").output().unwrap();
-    (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap())
-}
 
 fn runs(parts: &Path, inputs: &Path, results: &Path, more: &[&str]) {
     let args = [&["run", s(parts), "--inputs", s(inputs), "--results", s(results), "--timeout", "5"], more].concat();

@@ -1,6 +1,7 @@
 //! Texts that nobody would write: no panic, no endless work, and an answer that can be shown.
 
 mod common;
+use common::changes::{change, Random};
 use common::*;
 use moonlet::Topology;
 use moonlet_compile::{bind, Placement, MAX_PROBLEMS};
@@ -93,39 +94,6 @@ const PIECES: [&str; 44] = [
     "layer", "layers.up.ffn", "kv:4 · g", "(kv · g)", "layer (3·3)", "kv → (chip·node)", "place ", "use ", " on ", "é", "\u{d55c}", "🦀", "return",
 ];
 
-/// Changes a text in a few places.
-fn change(text: &str, r: &mut Random) -> String {
-    let mut c: Vec<char> = text.chars().collect();
-    // half of the texts get one other word only: most of them can still be read, so names and sizes are checked
-    let word = r.below(2) == 0;
-    for _ in 0..if word { 1 } else { 1 + r.below(4) } {
-        let (a, b) = (r.below(c.len() + 1), r.below(c.len() + 1));
-        let piece: Vec<char> = PIECES[r.below(PIECES.len())].chars().collect();
-        match if word { 7 } else { r.below(8) } {
-            0 => c.truncate(a),
-            1 | 2 => drop(c.splice(a..a, piece)),
-            3 => drop(c.splice(a..(a + 1 + r.below(3)).min(c.len()), piece)),
-            4 => drop(c.drain(a..(a + 1 + r.below(12)).min(c.len()))),
-            5 => {
-                let part: Vec<char> = c[a..(a + r.below(40)).min(c.len())].to_vec();
-                c.splice(b..b, part);
-            }
-            // a word becomes another word of the file
-            _ => {
-                let s: String = c.iter().collect();
-                let words: Vec<&str> = s.split(|x: char| !x.is_alphanumeric() && x != '_').filter(|w| !w.is_empty()).collect();
-                if words.is_empty() {
-                    continue;
-                }
-                let (old, new) = (words[r.below(words.len())], words[r.below(words.len())]);
-                let from = old.as_ptr() as usize - s.as_ptr() as usize;
-                c = format!("{}{new}{}", &s[..from], &s[from + old.len()..]).chars().collect();
-            }
-        }
-    }
-    c.into_iter().collect()
-}
-
 /// `CHANGES=50000 cargo test --release -p moonlet-compile --test robust changed` tries more, in each of four threads.
 #[test]
 fn changed_files() {
@@ -140,7 +108,7 @@ fn changed_files() {
         let mut r = Random(seed as u64);
         let (mut reached, mut slowest) = ([0; 3], Duration::ZERO);
         for k in 0..n {
-            let text = change(&samples[k % samples.len()], &mut r);
+            let text = change(&samples[k % samples.len()], &PIECES, &mut r);
             let start = Instant::now();
             reached[std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| all(&text, m, t))).unwrap_or_else(|_| panic!("change {k} of seed {seed}:\n{text}"))] += 1;
             slowest = slowest.max(start.elapsed());

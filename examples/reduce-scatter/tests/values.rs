@@ -1,15 +1,16 @@
 //! Whole runs with one process per device. The result is compared with the undivided product, which is written here a second
 //! time, and with `all_reduce` followed by cutting.
 
+#[path = "../../common/devices.rs"]
+mod devices;
+
 use moonlet::verify::verify_system;
 use moonlet::{ops, System};
-use moonlet_device::LISTENS;
 use moonlet_runtime::{assemble, block, npy, random, Format, Tensor};
 use moonlet_split::{DeviceProgram, Files};
 use reduce_scatter::{backend, emitters, instructions};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 
 const DEVICES: usize = 4;
 const CHIP: &str = include_str!("../systems/chip-4.system.moonlet");
@@ -28,14 +29,6 @@ fn product(x: &Tensor, w: &Tensor) -> Tensor {
     Tensor::new(vec![rows, cols], (0..rows * cols).map(cell).collect())
 }
 
-/// Kills what is still running if a test fails.
-struct Devices(Vec<Child>);
-
-impl Drop for Devices {
-    fn drop(&mut self) {
-        self.0.iter_mut().for_each(|c| drop((c.kill(), c.wait())));
-    }
-}
 
 /// Runs a system with one process per device and returns the program of device 0 and the piece of every device. `program` is
 /// the file to start for a device, and whether it reads its program from the folder of the split system.
@@ -50,24 +43,15 @@ fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], program: impl Fn(&Files, &P
     assert_eq!(moonlet_split::join_with(&files, &instructions()).unwrap(), text);
     files.iter().for_each(|(name, text)| std::fs::write(dir.join("parts").join(name), text).unwrap());
 
-    let start = |device: usize, address: &str| {
+    devices::run(name, DEVICES, |device| {
         let (file, interprets) = program(&files, &dir, device);
         let mut c = Command::new(file);
         if interprets {
             c.args(["run", &at("parts")]);
         }
-        c.args(["--inputs", &at("inputs"), "--results", &at("results"), "--device", &device.to_string(), "--join", address]);
-        c.stdout(Stdio::piped()).spawn().unwrap()
-    };
-    let mut devices = Devices(vec![start(0, "127.0.0.1:0")]);
-    let mut line = String::new();
-    let mut said = BufReader::new(devices.0[0].stdout.take().unwrap());
-    said.read_line(&mut line).unwrap();
-    let address = line.trim_end().strip_prefix(LISTENS).unwrap_or_else(|| panic!("device 0 said {line:?}")).to_string();
-    (1..DEVICES).for_each(|d| devices.0.push(start(d, &address)));
-    for (d, c) in devices.0.iter_mut().enumerate() {
-        assert!(c.wait().unwrap().success(), "{name}: device {d} failed");
-    }
+        c.args(["--inputs", &at("inputs"), "--results", &at("results")]);
+        c
+    });
     let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &instructions()).unwrap();
     let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
     let shape = p.machine.local_shape(ty).unwrap();
