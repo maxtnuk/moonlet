@@ -104,7 +104,7 @@ fn forms_outside_spec_are_only_noted() {
 }
 
 /// Eight chips as 4 · 2 devices, and a partial sum over the digits `partial`. The groups of each stage are given.
-fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> BTreeSet<String> {
+fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> Vec<(String, String)> {
     let t = "topology\n  level chip device\n  level node = chip × 8  pcie bw=64\n\nprogram\n  split chip = chip⟨4⟩ × chip⟨2⟩\n";
     let split = partial.replace(" +", "·").replace('+', "");
     let split = if split.contains('·') { format!("({split})") } else { split };
@@ -116,45 +116,106 @@ fn staged(partial: &str, rest: &str, stages: &[Vec<Vec<usize>>]) -> BTreeSet<Str
         text += &format!("  pcie:ar{}: all_reduce y{k} group=chip[{groups}] op=sum → y{} : {{t:3}} f64 {tail}  after({after})\n", k + 1, k + 1);
     }
     let s = System::parse("staged", &format!("{text}  return y{}\n", stages.len())).unwrap_or_else(|e| panic!("{e}\n{text}"));
-    rules(&verify_system(&s).unwrap().violations)
+    verify_system(&s).unwrap().violations.iter().map(|v| (v.rule.to_string(), v.detail.clone())).collect()
 }
 
-/// Stages are accepted exactly if every device has the whole sum at the end, which is computed here with numbers.
+/// Numbers that are made from a seed.
+struct Below(u64);
+
+impl Below {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+    fn below(&mut self, n: usize) -> usize {
+        self.next() as usize % n
+    }
+    /// Of very different sizes, so that the order of a sum shows.
+    fn number(&mut self) -> f64 {
+        let n = 1.0 + self.next() as f64 / (1u64 << 31) as f64;
+        n * 2f64.powi(self.below(60) as i32) * if self.below(2) == 0 { 1.0 } else { -1.0 }
+    }
+    fn shuffle(&mut self, all: &mut [usize]) {
+        (1..all.len()).rev().for_each(|i| all.swap(i, self.below(i + 1)));
+    }
+    /// One to three stages over 8 devices.
+    fn stages(&mut self) -> Vec<Vec<Vec<usize>>> {
+        let one = |r: &mut Below| {
+            let mut all: Vec<usize> = (0..8).collect();
+            // half of the time any order, otherwise neighbours in one of the binary digits
+            let step = [1, 2, 4][r.below(3)];
+            if r.below(2) == 0 { r.shuffle(&mut all) } else { all.sort_by_key(|d| (d & !step, d & step)) }
+            all.chunks([2, 2, 4, 8][r.below(4)]).map(<[_]>::to_vec).collect()
+        };
+        (0..1 + self.below(3)).map(|_| one(self)).collect()
+    }
+}
+
+/// What every device has after the stages, if it adds what the devices of its set have, in their order.
+fn after<T: Copy>(stages: &[Vec<Vec<usize>>], mut have: Vec<T>, add: impl Fn(T, T) -> T) -> Vec<T> {
+    for sets in stages {
+        let old = have.clone();
+        sets.iter().for_each(|s| s.iter().for_each(|d| have[*d] = s.iter().map(|e| old[*e]).reduce(&add).unwrap()));
+    }
+    have
+}
+
+/// Which part of the sum the devices have at the start: device d has part d / per % parts.
+const PARTIAL: [(&str, &str, usize, usize); 3] = [("+chip⟨4⟩", " ^chip⟨2⟩", 2, 4), ("+chip⟨2⟩", " ^chip⟨4⟩", 1, 2), ("+chip⟨4⟩ +chip⟨2⟩", "", 1, 8)];
+
+/// Whether every device has every part once at the end.
+fn whole(stages: &[Vec<Vec<usize>>], per: usize, parts: usize) -> bool {
+    // a number in which every part has a place of its own
+    let one = |k: usize| 1000u128.pow(k as u32);
+    after(stages, (0..8).map(|d| one(d / per % parts)).collect(), |a, b| a + b).iter().all(|h| *h == (0..parts).map(one).sum())
+}
+
+/// Stages have the whole sum exactly if every device has it at the end, which is computed here with numbers.
 #[test]
 fn stages_are_right_if_the_sum_is() {
-    // at the start, device d has part d / per % parts of the sum
-    let cases = [("+chip⟨4⟩", " ^chip⟨2⟩", 2, 4), ("+chip⟨2⟩", " ^chip⟨4⟩", 1, 2), ("+chip⟨4⟩ +chip⟨2⟩", "", 1, 8)];
-    let mut seed = 7u64;
-    let mut below = |n: usize| {
-        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        (seed >> 33) as usize % n
-    };
-    for (partial, rest, per, parts) in cases {
+    let mut r = Below(7);
+    for (partial, rest, per, parts) in PARTIAL {
         let (mut good, mut bad) = (0, 0);
         for _ in 0..600 {
-            let stages: Vec<Vec<Vec<usize>>> = (0..1 + below(3))
-                .map(|_| {
-                    let mut all: Vec<usize> = (0..8).collect();
-                    // half of the time any order, otherwise neighbours in one of the binary digits
-                    let step = [1, 2, 4][below(3)];
-                    if below(2) == 0 { (1..8).rev().for_each(|i| all.swap(i, below(i + 1))) } else { all.sort_by_key(|d| (d & !step, d & step)) }
-                    all.chunks([2, 2, 4, 8][below(4)]).map(<[_]>::to_vec).collect()
-                })
-                .collect();
-            // a number in which every part has a place of its own
-            let one = |k: usize| 1000u128.pow(k as u32);
-            let mut have: Vec<u128> = (0..8).map(|d| one(d / per % parts)).collect();
-            for sets in &stages {
-                let old = have.clone();
-                sets.iter().for_each(|s| s.iter().for_each(|d| have[*d] = s.iter().map(|e| old[*e]).sum()));
-            }
-            let right = have.iter().all(|h| *h == (0..parts).map(one).sum());
+            let stages = r.stages();
             let found = staged(partial, rest, &stages);
             let rule = if rest.is_empty() { "AR5" } else { "L9" };
-            assert_eq!(found, if right { BTreeSet::new() } else { BTreeSet::from([rule.to_string()]) }, "{partial}: {stages:?}");
+            assert!(found.iter().all(|(r, _)| r == rule) && found.len() < 2, "{partial}: {stages:?}: {found:?}");
+            let right = whole(&stages, per, parts);
+            assert_eq!(found.iter().all(|(_, why)| why.contains("in the same order")), right, "{partial}: {stages:?}: {found:?}");
             *if right { &mut good } else { &mut bad } += 1;
         }
         assert!(good > 5 && bad > 300, "{partial}: {good} right, {bad} wrong");
+    }
+}
+
+/// Of stages with the whole sum, those are accepted that give all devices the same bits for all numbers. If they are refused, there are
+/// numbers that show it.
+#[test]
+fn stages_are_accepted_if_the_bits_are_the_same() {
+    let mut r = Below(11);
+    for (partial, rest, per, parts) in PARTIAL {
+        let (mut same, mut other) = (0, 0);
+        while same + other < 200 {
+            let mut stages = r.stages();
+            if !whole(&stages, per, parts) {
+                continue;
+            }
+            // the order within a set changes nothing about who adds what
+            if r.below(3) > 0 {
+                stages.iter_mut().flatten().for_each(|s| r.shuffle(s));
+            }
+            let differs = (0..300).any(|_| {
+                let numbers: Vec<f64> = (0..parts).map(|_| r.number()).collect();
+                let have = after(&stages, (0..8).map(|d| numbers[d / per % parts]).collect(), |a, b| a + b);
+                have.iter().any(|h| h.to_bits() != have[0].to_bits())
+            });
+            let found = staged(partial, rest, &stages);
+            assert_eq!(!found.is_empty(), differs, "{partial}: {stages:?}: {found:?}");
+            *if differs { &mut other } else { &mut same } += 1;
+        }
+        // with two parts, a + b is b + a
+        assert!(same > 20 && (other > 20) == (parts > 2), "{partial}: {same} the same, {other} not");
     }
 }
 

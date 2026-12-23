@@ -300,7 +300,7 @@ For every digit of a level, a value is in one of four states. The name of a loop
 |---|---|
 | `axis/d` | concatenating the pieces of the group d along the axis gives the whole value |
 | `+d` | the sum over the group d is the whole value (a partial sum) |
-| `^`, `^d` | the value is the same for every d (replicated) |
+| `^`, `^d` | the value is the same for every d (replicated), bit for bit |
 | `@d:k` | only the devices whose number on d is k hold the value (the owners) |
 
 With `+a ^b`, devices that differ only in b hold the **same part** of the sum. It is not enough that the sum over a is right for every b: the stages of L9 take each part from any device that has it.
@@ -428,10 +428,12 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
 | all_reduce, switch_reduce group=L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
-| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; if only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
+| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; all these devices have added in the same order: see below. If only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
 | all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
 | all_gather order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k (section 2) | — | AG4 AG5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
+
+**The order of a sum** (AR5, L9). A group adds what its devices have from left to right: `(x₀ + x₁) + x₂` and so on, in the order of the device numbers, and in a stage in the order in which `{…}` lists the devices. `(a + b) + c` and `a + (b + c)` can differ in the last digits. So devices that make copies of one sum in different groups must add the same shares in the same order, after all stages. `a + b` and `b + a` have the same bits (those of a NaN do not count), so the first two can be exchanged. After `chip[{0 5}{1 2}{3 4}]`, `chip[{0 1 3}{5 2 4}]` is right: all add (0 + 5) + (1 + 2) first and then 3 + 4. `chip[{0 1 3}{2 4 5}]` is not. Sums of whole numbers are the same in every order, so this is not asked of them.
 
 `order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip⟨3⟩ × chip⟨2⟩`, gathering `/(chip⟨2⟩·chip⟨3⟩)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
 
@@ -449,7 +451,7 @@ A communication instruction waits for its whole group. Therefore F8 only asks th
 | L6 | The length of order is the number of devices in the group | level counts |
 | L7 | The groups of a stage contain all devices of the level | level counts |
 | L8 | `+` of inner levels is reduced first | nesting of levels |
-| L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once | level counts, `split` line |
+| L9 | Stages over a level of which only some digits are `+`: devices that differ only in the other digits hold the same part of the sum. After all stages, every device that holds the value has each part exactly once, and all have added in the same order (3.4) | level counts, `split` line |
 | L10 | **A note, not a violation.** The links of the binary of a stage join the devices of each of its groups without going through another device. If not, what the group sends passes other devices, which must forward it | the links |
 | L11 | In `unflatten` and `flatten`, every device has **one run** of the cells of the single axis: of the several axes, in the order of the line, each one before the last split one is split into single cells | level counts |
 

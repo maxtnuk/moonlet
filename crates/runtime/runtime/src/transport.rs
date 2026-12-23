@@ -113,7 +113,7 @@ pub trait Transport {
 pub struct Call<'a> {
     /// The name of the instruction, which is the same on all devices.
     pub id: &'a InstrRef,
-    /// Numbers of the devices that take part, this one included. Ascending for collectives; sender and receiver for `send` and `recv`.
+    /// Numbers of the devices that take part, this one included. For collectives in the order of their numbers, or for a stage in the order of its `{…}`; sender and receiver for `send` and `recv`.
     pub group: &'a [usize],
     /// The number of this device.
     pub device: usize,
