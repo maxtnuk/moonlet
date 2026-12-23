@@ -1,7 +1,7 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
 use crate::error::IrError;
-use crate::table::*;
+use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use std::fmt::{self, Display, Formatter};
 
@@ -247,6 +247,7 @@ impl Display for Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::table::Id;
 
     fn plan(place: &str) -> Plan {
         let logical = moonlet_logical::File::parse("dim t:8, h:4, layer:4\ng(x, w):\n  return x * w\nf(x : {t, h}, w : {layer, h}):\n  return repeat g over layer (x, w)\n").unwrap();

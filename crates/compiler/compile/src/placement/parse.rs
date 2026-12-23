@@ -1,8 +1,8 @@
 //! Reading a placement. Spacing is free, and each line is read by itself, so that one mistake does not hide the next.
 
-use crate::placement::*;
+use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Use, Uses, What};
 use moonlet::Name;
-use moonlet_logical::reading::*;
+use moonlet_logical::reading::{blank, letters, need, not, read, separated, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
 use winnow::combinator::{alt, cut_err, opt, peek};
