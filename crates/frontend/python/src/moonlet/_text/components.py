@@ -49,12 +49,20 @@ def join(by: str, parts: Iterable[Text]) -> Text:
 # ---------------- names that are known at the end ----------------
 
 
+@dataclass(frozen=True)
+class UpTo:
+    """The size of an axis that differs from run to run: at least 1, and at most `max`. It is found in the inputs when the
+    program starts, and does not change until it ends. `build(f, {"tok": UpTo(4096)})` writes it as `dim tok:..4096`."""
+
+    max: int
+
+
 @dataclass(eq=False)
 class Axis(Inline):
     """An axis of the whole model. Two are the same only if they are the same object."""
 
     name: str
-    size: int | None = None
+    size: int | UpTo | None = None
 
 
 @dataclass(eq=False)

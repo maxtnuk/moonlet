@@ -6,7 +6,7 @@ from types import ModuleType
 from typing import Any
 
 from .._source import Reported
-from .._text import Axis, Mark, concat
+from .._text import Axis, Mark, UpTo, concat
 from ..errors import near
 from .part import Part
 from .settings import BINARY, COMPARE, UNARY, huge
@@ -154,28 +154,41 @@ class Expressions(Part):
                 return r
         return NOTHING
 
+    def layers(self, f: Frame, node: ast.AST, a: Axis) -> int:
+        """How many layers there are."""
+        if isinstance(a.size, UpTo):
+            self.wrong(
+                f,
+                node,
+                f"the number of layers has to be known when the model is compiled, but {a.name} has only an upper bound",
+                f"give build a number for {a.name}",
+            )
+        if not isinstance(a.size, int):
+            raise Reported
+        return a.size
+
     def number(self, f: Frame, node: ast.AST, s: Axis, n: Any) -> int:
         if not isinstance(n, int) or isinstance(n, bool):
             self.wrong(f, node, f"an entry of {s.name} is a number, not {n!r}")
             raise Reported
-        if s.size is not None and not -s.size <= n < s.size:
-            self.wrong(f, node, f"{s.name} has the entries 0 to {s.size - 1}, so there is no {n}")
+        if s.size is None and n >= 0:
+            return n
+        size = self.layers(f, node, s)
+        if not -size <= n < size:
+            self.wrong(f, node, f"{s.name} has the entries 0 to {size - 1}, so there is no {n}")
             raise Reported
-        if n < 0 and s.size is None:
-            raise Reported
-        return n + (s.size or 0) if n < 0 else n
+        return n + size if n < 0 else n
 
     def subscript(self, f: Frame, node: ast.Subscript) -> Expr:
         e = self.eval(f, node.value)
         match e.value:
             case Stacked(part=None) as s if isinstance(node.slice, ast.Slice):
-                if s.axis.size is None:
-                    raise Reported
+                size = self.layers(f, node, s.axis)
                 ends = [
                     None if n is None else self.setting(f, n, "a number of layers")
                     for n in (node.slice.lower, node.slice.upper, node.slice.step)
                 ]
-                r = self.compute(f, node, lambda: range(s.axis.size)[slice(*ends)])  # ty: ignore[invalid-argument-type]
+                r = self.compute(f, node, lambda: range(size)[slice(*ends)])
                 if not isinstance(r.value, Setting):
                     return r
                 if r.value.value.step != 1:

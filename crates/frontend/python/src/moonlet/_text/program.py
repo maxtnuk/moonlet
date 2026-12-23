@@ -85,6 +85,10 @@ class Model:
         def place(at: _native.Place | None) -> Place | None:
             return self._page.place(*at) if at else None
 
-        help = tuple(re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", h) for h in p.help)
-        help = tuple(re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", h) for h in help)
+        def words(help: str) -> str:
+            help = re.sub(r"\*\[(.*?)\]", r"dot(…, …, over=\1)", help)
+            help = re.sub(r"(\w+) : (\{.*?\}) (\w+)", r"\1: \2 @ \3", help)
+            return re.sub(r"write a number in the dim line of (\w+)", r"give build a number for \1", help)
+
+        help = tuple(map(words, p.help))
         return Problem(p.message, place(p.place), help, tuple((name, place(at)) for name, at in p.calls), warning=p.warning)

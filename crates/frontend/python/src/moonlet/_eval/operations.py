@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import _native, ops
 from .._source import Param, Reported
-from .._text import Axis, Mark, Text, concat, join
+from .._text import Axis, Mark, Text, UpTo, concat, join
 from ..dtypes import DType
 from .part import Part
 from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
@@ -113,6 +113,8 @@ class Operations(Part):
     def op_unflatten(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])
         old = self.b.expressions.has(f, args["axis"], t, "the value")
+        if isinstance(old.size, UpTo):
+            return self.bounded(f, args["axis"], old, "taken apart")
         to = self.b.expressions.choose(f, args["to"])
         names = to.elts if isinstance(to, (ast.Tuple, ast.List)) else [to]
         if len(names) < 2:
@@ -145,11 +147,18 @@ class Operations(Part):
         old = [self.b.expressions.has(f, n, t, "the value") for n in nodes]
         if len(set(old)) != len(old) or len(old) < 2:
             return self.wrong(f, axes, "flatten needs at least two axes, each once", "write flatten(x, (head, hd), to=hidden)")
-        sizes = [a.size for a in old if a.size is not None]
+        for n, a in zip(nodes, old, strict=True):
+            if isinstance(a.size, UpTo):
+                return self.bounded(f, n, a, "put together with others")
+        sizes = [a.size for a in old if isinstance(a.size, int)]
         new = self.made(f, args["to"], math.prod(sizes) if len(sizes) == len(old) else None, t.axes)
         v = Tensor(tuple(new if a is old[0] else a for a in t.axes if a not in old[1:]))
         marks: list[Text] = [Mark(f.d.file, n, a) for n, a in zip(nodes, old, strict=True)]
         return Expr(v, concat("flatten(", x.text, ", ", join(", ", marks), " -> ", Mark(f.d.file, args["to"], new), ")"))
+
+    def bounded(self, f: Frame, node: ast.AST, a: Axis, what: str) -> Expr:
+        message = f"{a.name} cannot be {what}: its size is known only when the program starts"
+        return self.wrong(f, node, message, f"use another axis, or give build a number for {a.name}")
 
     def made(self, f: Frame, node: ast.expr, size: int | None, others: tuple[Axis, ...]) -> Axis:
         """An axis of this size that a value gets, which must not be one of the others."""
