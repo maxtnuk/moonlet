@@ -106,7 +106,7 @@ different
 - **`unclear`** 는 기록에 모르는 것이 있다는 뜻이다. `moonlet follow` 가 모르는 연산이 그렇다. 종료 코드는 `matches` 일 때만 0 이다.
 - **보지 못하는 것**: 틀리게 계산하는 kernel. 기록에는 이름과 모양과 일어난 차례만 있고 칸은 없기 때문이다. `Log(…, cells=True)` 와 `--inputs <폴더>` 를 주면 입력의 칸도 견준다. 다르게 자르거나 반올림한 가중치를 찾는다.
 
-아직 아는 연산이 적고 ([목록, 영어](../../crates/compiler/follow/README.md)), PyTorch 2.14 부터 2.16 까지에서 된다. 기록의 꼴은 [도구 참고 (영어)](../tools-reference.md#following-a-run) 에 있다.
+아직 아는 연산이 적고 ([목록, 영어](../../crates/compiler/follow/README.md)), PyTorch 2.14 부터 2.16 까지에서 된다. 기록의 꼴은 [도구 참고 (영어)](../tools-reference.md#following-a-run) 에 있다. 장치 하나의 모듈에서 기록까지 처음부터 끝까지 가는 예는 [Llama 층의 MLP (영어)](../../examples/llama-mlp/README.md) 다.
 
 ## 시간이 어디로 가는가
 

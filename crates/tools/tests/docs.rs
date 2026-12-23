@@ -43,7 +43,7 @@ fn pages() -> Vec<(PathBuf, PathBuf)> {
     let docs = files(&root.join("docs"), &[".md"]).into_iter().filter(|p| !p.starts_with(root.join("docs/ko")));
     let mut all: Vec<_> = [root.join("README.md")].into_iter().chain(docs).map(|p| (p, root.clone())).collect();
     all.extend(["crates/frontend/logical", "crates/compiler/compile"].map(|c| (root.join(c).join("README.md"), root.join(c))));
-    all.extend(["crates/tools", "examples/reported-bugs"].map(|c| (root.join(c).join("README.md"), root.clone())));
+    all.extend(["crates/tools", "examples/reported-bugs", "examples/llama-mlp"].map(|c| (root.join(c).join("README.md"), root.clone())));
     all
 }
 
@@ -185,6 +185,17 @@ fn links_lead_somewhere() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// PyTorch is not there to run it, but what is shown of it must be in the files.
+#[test]
+fn python_of_the_llama_example() {
+    let folder = root().join("examples/llama-mlp");
+    let sources: String = files(&folder, &[".py"]).iter().map(|p| read(p)).collect();
+    let page = read(&folder.join("README.md"));
+    let shown: Vec<&str> = page.split("```python\n").skip(1).map(|p| p.split("```").next().unwrap()).collect();
+    assert_eq!(shown.len(), 3);
+    shown.iter().for_each(|s| assert!(sources.contains(s), "in no file:\n{s}"));
 }
 
 /// The version of Rust is written in several places, because `cargo`, `rustup` and people each read another one.

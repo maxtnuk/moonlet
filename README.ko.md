@@ -122,6 +122,7 @@ cargo install --locked --path crates/tools   # puts moonlet on your PATH
 | 명령, 장치 종류, 컴파일러 pass 를 더하기, 라이브러리로 쓰기 | [늘리기](docs/ko/extending.md) |
 | 아직 안 되는 것 알기 | [상태와 한계](docs/ko/status.md) |
 | 모델을 글이나 Python 으로 쓰기 | [모델 (영어)](crates/frontend/logical/README.md), [Python (영어)](crates/frontend/python/README.md) |
+| PyTorch 모듈이 장치 둘까지 가는 것을 처음부터 끝까지 보기 | [Llama 층의 MLP (영어)](examples/llama-mlp/README.md) |
 | 배치를 쓰고, 컴파일러가 그것으로 무엇을 하는지 알기 | [배치 (영어)](crates/compiler/compile/README.md) |
 | 바이트를 세고 시간을 어림하기 | [비용](crates/compiler/cost/README.ko.md) |
 | 도구의 파일과 옵션 찾기 | [도구 참고 (영어)](docs/tools-reference.md) |
