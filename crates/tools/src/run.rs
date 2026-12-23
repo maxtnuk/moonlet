@@ -57,6 +57,9 @@ impl Backend for Built {
     fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, Reason> {
         Err("executables compute by themselves".into())
     }
+    fn imitates_memories(&self) -> bool {
+        true
+    }
 }
 
 /// Starts every device as a process of its own, waits for them, and puts the result together. If one fails, stops the others.

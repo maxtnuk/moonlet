@@ -44,6 +44,7 @@ fn matmul() {
 #[test_case("add a[tok, hidden], b[hidden, z, tok]", &["{tok:4, hidden:6} f64", "{hidden:6, z:2, tok:4} f64"]; "add with axes in another order")]
 #[test_case("add b[hidden], a[tok, hidden]", &["{hidden:6} f64", "{tok:4, hidden:6} f64"]; "add with an axis that one operand lacks")]
 #[test_case("silu x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "silu")]
+#[test_case("copy x[tok, hidden]", &["{tok:4, hidden:6} f64"]; "copy")]
 #[test_case("rename x[tok, hidden] tok→t", &["{tok:4, hidden:6} f64"]; "rename")]
 fn cells_by_themselves(op: &str, inputs: &[&str]) {
     every_split(op, inputs, &[]);

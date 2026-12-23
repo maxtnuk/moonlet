@@ -110,6 +110,16 @@ device 1: y → alone-built/y.device1.npy
 - **Building needs `cargo` and the source of Moonlet**, because Moonlet is not on crates.io. It is looked for where `moonlet` itself was built; `--moonlet <folder>` names another place. Set `CARGO_TARGET_DIR` to keep the compiled libraries, so that later builds are quicker.
 - **The same instructions as for the interpreter** can be built. Others are listed before anything is compiled.
 
+## Other memories
+
+A value can be in [another memory](reading-the-ir.md) than the default one, as `x.s : {tok:64, h:512/core} f32 in scratch`. The CPU has no such memory. `moonlet run`, `build`, `compare` and `time` put the value into ordinary memory and say so once, on the standard error:
+
+```text
+note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
+```
+
+A [device program of your own](extending.md#a-backend-with-memory-of-its-own) can really have several memories.
+
 ## Different kinds of devices
 
 **This is provisional: the syntax is a first step and may change.** A file can hold several programs, each for its own group of devices. In [`prep-2-chips.system.moonlet`](../examples/prep-2-chips.system.moonlet) a CPU computes `x = raw · P`, and the two chips use it:

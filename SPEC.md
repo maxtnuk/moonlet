@@ -545,7 +545,7 @@ A loop that cannot be written out, because two lines would have one name or ther
 
 `moonlet check --memory` prints for each memory the bytes needed, the first line that needs them, and what is there. A program that breaks another rule is not counted.
 
-**What is executed today.** Nothing executes a program with a value that is `in` a memory: `moonlet run`, `build` and `time` refuse it before they start, and so does `moonlet-cost`. `moonlet split` carries it. `moonlet compile` leaves all values in the default memory. It stops if a `compute` line does not allow that, or if the values do not fit.
+**What is executed today.** `moonlet split` carries values that are `in` a memory. On the CPU, `moonlet run`, `build`, `compare` and `time` imitate every memory with ordinary memory. The values are the right ones, but nothing keeps to the sizes, and times say nothing about such a device. They say so on the standard error, once and with the names. A device with memories of its own (`--device-program`) gets the names and refuses a program with one that it does not have; the sizes are only in the topology. `moonlet-cost` refuses a program with a value `in` a memory. `moonlet compile` leaves all values in the default memory. It stops if a `compute` line does not allow that, or if the values do not fit.
 
 ## 4. What can be judged, and by what
 

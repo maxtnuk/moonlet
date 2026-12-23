@@ -71,6 +71,7 @@ impl Emitters {
         add(&mut computed, "add", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} + {b};")));
         add(&mut computed, "silu", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a} / (1.0 + (-{a}).exp());")));
         add(&mut computed, "convert", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));
+        add(&mut computed, "copy", Writer::Own(|c| one(c).map(drop), |e, s| e.same(s, one)));
         add(&mut computed, "rename", Writer::Own(|c| renamed(c).map(drop), |e, s| e.same(s, renamed)));
         for name in ["unflatten", "flatten"] {
             add(&mut computed, name, Writer::Own(|c| regrouped(c).map(drop), |e, s| e.same(s, regrouped)));
@@ -150,5 +151,10 @@ impl Backend for Emitters {
 
     fn run(&self, _: &Compute, _: &[&Tensor]) -> Result<Tensor, Reason> {
         Err("this only writes source".into())
+    }
+
+    /// An executable has every value in the memory of the host.
+    fn imitates_memories(&self) -> bool {
+        true
     }
 }

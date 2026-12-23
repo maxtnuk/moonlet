@@ -106,7 +106,7 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 {"files": 1, "instrs": 7, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-메모리의 크기보다 많으면 어김이다 (ME4). 무엇을 세는지는 [SPEC 3.10](../../SPEC.md#310-memory-provisional) 에 있다. 이런 파일은 검사하고 나눌 수 있지만 아직 돌릴 수는 없다.
+메모리의 크기보다 많으면 어김이다 (ME4). 무엇을 세는지는 [SPEC 3.10](../../SPEC.md#310-memory-provisional) 에 있다. CPU 로 이런 파일을 돌릴 수 있지만, [메모리는 흉내만 낸다](running.md#다른-메모리).
 
 ### 찾지 못하는 것
 

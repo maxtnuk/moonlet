@@ -110,6 +110,16 @@ device 1: y → alone-built/y.device1.npy
 - **만들 때 `cargo` 와 Moonlet 의 소스가 필요하다.** Moonlet 이 crates.io 에 없기 때문이다. 소스는 `moonlet` 을 빌드한 곳에서 찾고, 다른 곳이면 `--moonlet <폴더>` 로 준다. `CARGO_TARGET_DIR` 을 정해 두면 컴파일한 라이브러리가 남아 다음부터 빠르다.
 - **해석기가 아는 명령만** 만들 수 있다. 나머지는 컴파일하기 전에 목록으로 알려 준다.
 
+## 다른 메모리
+
+값은 기본 메모리가 아닌 [다른 메모리](reading-the-ir.md) 에 있을 수 있다. 보기: `x.s : {tok:64, h:512/core} f32 in scratch`. CPU 에는 그런 메모리가 없다. `moonlet run`, `build`, `compare`, `time` 은 그 값을 보통 메모리에 두고, 표준 오류에 한 번 알린다:
+
+```text
+note: ordinary memory stands for scratch: the values are right, but sizes are not enforced and times are not real
+```
+
+값은 맞지만 크기를 지키는지는 보지 않고, 시간은 실제가 아니라는 뜻이다. [직접 만든 장치 프로그램](extending.md#backend-가-제-메모리를-가질-때) 은 메모리를 정말 여럿 가질 수 있다.
+
 ## 종류가 다른 장치
 
 **임시다: 이 문법은 첫걸음이고 바뀔 수 있다.** 파일 하나에 프로그램을 여럿 두고, 저마다 다른 장치 묶음에 맡길 수 있다. [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) 에서는 CPU 가 `x = raw · P` 를 계산하고 두 chip 이 그것을 쓴다.

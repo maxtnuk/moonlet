@@ -75,8 +75,11 @@ fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dy
     program.steps.iter().filter_map(refused).collect()
 }
 
-/// Whether the device has the memory that a value is in.
+/// Whether the device has the memory that a value is in, or imitates it.
 fn reachable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
+    if backend.backend().is_some_and(|b| b.imitates_memories()) {
+        return Ok(());
+    }
     let known = backend.memories();
     let Some(memory) = v.ty.memory.as_ref().filter(|m| !known.contains(m)) else { return Ok(()) };
     let (value, memory) = (v.name.clone(), memory.clone());
