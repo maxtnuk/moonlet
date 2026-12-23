@@ -102,6 +102,15 @@ different
   rank 0 1, matmul.py:27: all_reduce of y, which every rank has whole, so it is counted 2 times
 ```
 
+Names and starts need not be written by hand. A module has names for its weights, and `forward` has names for its arguments:
+
+```python
+with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}):
+    y = model(x)
+```
+
+What the run reads is an input, and what `forward` returns is the result. `names` is only for what the IR calls something else; `{layer}` is any number. For a function, `y = log.call(f, x, W)` does the same. Names that have no partner are listed, those of the run and those of the IR.
+
 - **`different`** comes with the ranks and the line of the Python file. It means that a rank does something that the IR does not say: another value, piece, group or reduction, a result used before `wait()`, or ranks that wait for each other. The numbers can be right by chance.
 - **`unclear`** means that something in the log is not understood, such as an operation that `moonlet follow` does not know. The exit code is 0 only for `matches`.
 - **`start` can be left out.** Then the piece is taken for the one that the IR gives this device, and the answer says that this is a condition. `--inputs` compares the cells.

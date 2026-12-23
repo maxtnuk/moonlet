@@ -5,6 +5,7 @@ use crate::count::{all_is_shown, counted, Sent};
 use crate::fit::{order, Said};
 use crate::ir::{Exchange, Moves, Program};
 use crate::linear::Reader;
+use crate::names::unpaired;
 use crate::number::Compared;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
 use crate::piece::{Digit, Piece, Unreduced};
@@ -68,7 +69,8 @@ struct Rank {
     /// Memory that other libraries can write to, and how they got it.
     shared: HashMap<usize, Lost>,
     started: Vec<Started>,
-    given: HashSet<String>,
+    /// The inputs that the log names, and which tensor each is.
+    given: BTreeMap<String, usize>,
     results: usize,
     done: HashSet<usize>,
     /// The exchanges by the numbers of the calls that did them.
@@ -117,7 +119,7 @@ fn same_cells(p: &Piece, want: &Piece) -> bool {
 
 impl<'a> Run<'a> {
     pub(crate) fn new(program: &'a Program, logs: Vec<Log>) -> Run<'a> {
-        let rank = |log| Rank { log, at: 0, states: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: HashSet::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
+        let rank = |log| Rank { log, at: 0, states: HashMap::new(), memory: HashMap::new(), shared: HashMap::new(), started: vec![], given: BTreeMap::new(), results: 0, done: HashSet::new(), did: BTreeMap::new() };
         Run { program, ranks: logs.into_iter().map(rank).collect(), came: HashMap::new(), found: vec![] }
     }
 
@@ -201,8 +203,20 @@ impl<'a> Run<'a> {
 
     fn input(&mut self, r: usize, name: &str, t: &Rc<Tensor>, start: Option<Vec<usize>>, axes: Option<Vec<String>>) -> Result<(), Error> {
         let p = self.program;
-        self.ranks[r].given.insert(name.into());
-        let (mut pieces, mut sure) = (vec![], true);
+        // whichever is right, the other one is not, and what is computed from it would look wrong
+        let twice = self.ranks[r].given.iter().find_map(|(n, id)| match (n == name, *id == t.id) {
+            (true, false) => Some(format!("the log gives the name {name} to two tensors")),
+            (false, true) => Some(format!("the log gives two names to one tensor: {n} and {name}")),
+            _ => None,
+        });
+        self.ranks[r].given.insert(name.into(), t.id);
+        if let Some(text) = twice {
+            self.say(false, r, "", text);
+            self.ranks[r].write(t, State::Lost(Lost { told: true, ..lost(false, format!("the input {name}"), "") }), "");
+            return Ok(());
+        }
+        // a name that the system does not have is said at the end, with all others
+        let (mut pieces, mut sure) = (vec![], p.loads.contains_key(name));
         for (id, ty) in p.loads.get(name).into_iter().flatten() {
             let mut piece = p.piece(*id, ty, r)?;
             let order = match order(ty, &piece.shape(), Said { shape: &t.shape, start: start.as_deref(), axes: axes.as_deref() }) {
@@ -223,9 +237,6 @@ impl<'a> Run<'a> {
             } else {
                 pieces.push(piece);
             }
-        }
-        if !p.loads.contains_key(name) {
-            self.say(true, r, "", format!("the run has an input {name}, which the system does not load"));
         }
         let state = if pieces.is_empty() { State::Lost(Lost { told: true, ..lost(sure, format!("the input {name}"), "") }) } else { State::Is(p.alike(pieces)) };
         self.ranks[r].write(t, state, "");
@@ -540,8 +551,11 @@ impl<'a> Run<'a> {
                 let x = &self.program.exchanges[k];
                 (!wrong, format!("never does {}: {} of {}", x.line, x.moves.name(), x.reads))
             }).collect();
-            let loads: Vec<&str> = self.program.loads.keys().filter(|n| !rank.given.contains(*n)).map(|n| n.as_str()).collect();
-            let (results, loads) = (rank.results, loads.join(", "));
+            let (results, unpaired) = (rank.results, unpaired(self.program.loads.keys(), rank.given.keys()));
+            // it says why the rest is not understood
+            if let Some(text) = unpaired {
+                self.say(false, r, "", text);
+            }
             for (sure, text) in missing {
                 if sure || self.found.is_empty() {
                     self.say(sure, r, "", text);
@@ -556,9 +570,6 @@ impl<'a> Run<'a> {
                         self.say(false, r, "", format!("the log does not say which tensor is the result {}", left.join(", ")));
                     }
                 }
-            }
-            if !loads.is_empty() {
-                self.say(false, r, "", format!("the log does not say which tensor is the input {loads}"));
             }
         }
     }
@@ -803,12 +814,23 @@ program
     }
 
     /// `w` has as many cells along one axis as along the other. What comes after it is not known then, and not wrong.
-    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. axes=[\"h\", \"k\"] says it if they are in the order of the system"; "not said")]
+    #[test_case("" => "unclear: rank 0: the input w has two axes of 4 cells, h and k, and the log does not say which is which. If they are in the order of the system, axes=[\"h\", \"k\"] says it, or [h, k] after the name in the names= of Log"; "not said")]
     #[test_case(" axes h,k" => "matches"; "in the order of the system")]
     #[test_case(" axes k,h" => "different: rank 0, f.py:1: the result is y with its cells in another order"; "the other way round")]
     fn a_square(axes: &str) -> String {
         let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load w ← ext → w : {h:4, k:4} f32\n  chip:e1: silu w[h, k] → y : {h:4, k:4} f32  after(chip:ld1)\n  return y\n";
         told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput w %0:float32[4,4]&0{axes}\naten::silu(self=%0) -> %1:float32[4,4]&1 @ f.py:1\nresult %1 @ f.py:1\nfinished\n"))])
+    }
+
+    /// The system loads `x` and `w`, which have the same shape.
+    #[test_case("x %0:float32[4]&0", "w %1:float32[4]&1" => "matches"; "two tensors")]
+    #[test_case("x %0:float32[4]&0", "x %1:float32[4]&1" => "unclear: rank 0: the log gives the name x to two tensors; rank 0: the log does not say which tensor is the input w, or the run does not read it"; "two tensors with one name")]
+    #[test_case("x %1:float32[4]&0", "w %1" => "unclear: rank 0: the log gives two names to one tensor: x and w"; "one tensor with two names")]
+    #[test_case("v %1:float32[4]&0", "w %1:float32[4]&0" => "unclear: rank 0: the log gives two names to one tensor: v and w; rank 0: the run reads v, which the system does not load, and the system loads x, which the run does not name. The names= of Log pairs them"; "one of them unknown")]
+    #[test_case("x %0:float32[4]&0", "v %1:float32[4]&1" => "unclear: rank 0: the run reads v, which the system does not load, and the system loads w, which the run does not name. The names= of Log pairs them"; "a name that is not there")]
+    fn names_and_tensors(a: &str, b: &str) -> String {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {h:4} f32\n  chip:ld2: load w ← ext → w : {h:4} f32\n  chip:e1: silu w[h] → y : {h:4} f32  after(chip:ld2)\n  return y\n";
+        told(system, &[("0".into(), format!("moonlet log 1\nrank 0 of 1\ninput {a}\ninput {b}\naten::silu(self=%1) -> %2:float32[4]&2 @ f.py:1\nresult %2 @ f.py:1\nfinished\n"))])
     }
 
     /// The system makes the result larger at the end, or smaller.

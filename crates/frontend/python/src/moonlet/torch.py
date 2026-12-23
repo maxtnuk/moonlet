@@ -9,6 +9,15 @@
         dist.all_reduce(y)
         log.result(y)
 
+A module says the same by itself: its weights and buffers have names, `forward` has names for its arguments, and what it returns is the
+result. A function does this with `log.call`. `names` is for those that the system calls something else:
+
+    with Log("logs", model, names={"layers.{layer}.mlp.up_proj.weight": "layers_mlp_up"}):
+        y = model(x)
+
+    with Log("logs") as log:
+        y = log.call(f, x, w)
+
 Then `moonlet follow system.moonlet logs` says whether every rank did what the system says.
 
 The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
@@ -28,9 +37,11 @@ This module needs PyTorch, which the rest of the package does not. A log has one
 """
 
 import ctypes
+import inspect
 import os
 import sys
-from collections.abc import Iterable, Sequence
+import warnings
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, TextIO
@@ -39,10 +50,13 @@ try:
     import torch
     import torch.distributed as dist
     from torch.multiprocessing.reductions import StorageWeakRef
+    from torch.utils import _pytree as pytree
     from torch.utils._python_dispatch import TorchDispatchMode, _disable_current_modes
     from torch.utils.weak import WeakIdKeyDictionary
 except ModuleNotFoundError as e:
     raise ModuleNotFoundError("moonlet.torch needs PyTorch: pip install torch", name=e.name) from e
+
+from moonlet._log_names import Name, Table, plain
 
 __all__ = ["Log"]
 
@@ -70,27 +84,67 @@ def _check_version(version: str) -> None:
 _check_version(torch.__version__)
 
 
+_KINDS = {torch.float64: "<f8", torch.float32: "<f4", torch.bfloat16: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
+
+
 def _save(path: Path, t: torch.Tensor) -> None:
     """As a file of NumPy, which may not be installed, and does not know bfloat16."""
+    kind = _KINDS[t.dtype]
     if t.dtype == torch.bfloat16:
         t = t.float()
-    kinds = {torch.float64: "<f8", torch.float32: "<f4", torch.float16: "<f2", torch.int64: "<i8", torch.int32: "<i4"}
-    if t.dtype not in kinds:
-        raise TypeError(f"the cells of a tensor of the type {t.dtype} cannot be written")
     # the comma makes a tuple of one size
-    head = f"{{'descr': '{kinds[t.dtype]}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
+    head = f"{{'descr': '{kind}', 'fortran_order': False, 'shape': ({''.join(f'{n}, ' for n in t.shape)}), }}".encode()
     head += b" " * (63 - (10 + len(head)) % 64) + b"\n"
     cells = ctypes.string_at(torch._C.TensorBase.data_ptr(t), t.nbytes) if t.numel() else b""
     path.write_bytes(b"\x93NUMPY\x01\x00" + len(head).to_bytes(2, "little") + head + cells)
 
 
+def _parts(value: Any) -> Iterable[tuple[list[str], Any]]:
+    """What is in lists, tuples, dictionaries and the like, with the way there."""
+    for path, part in pytree.tree_flatten_with_path(value)[0]:
+        yield [str(getattr(k, "idx", getattr(k, "key", getattr(k, "name", k)))) for k in path], part
+
+
+def _arguments_of(f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> Iterable[tuple[str, Any]]:
+    """The names that a function has for what it is given: `x`, `args.0`, and `batch.ids` for the entry of a dictionary."""
+    bound = inspect.signature(f).bind(*args, **kwargs)
+    for name, value in bound.arguments.items():
+        many = bound.signature.parameters[name].kind is inspect.Parameter.VAR_KEYWORD
+        for path, part in _parts(value):
+            yield plain(".".join(path if many else [name, *path])), part
+
+
 class Log(TorchDispatchMode):
-    """Writes the log of this rank to a folder, which all ranks can share. The process group must be there, if there is one."""
+    """Writes the log of this rank to a folder, which all ranks can share. The process group must be there, if there is one.
+
+    With a `model`, its weights, its buffers and the arguments of its `forward` are the inputs, and what it returns is the result. Only what
+    the run reads is in the log. `names` says how the system calls them, such as `{"up_proj.weight": "up"}`, or `"up[ffn, hidden]"` with the
+    axes of the tensor, which are needed if two of them have the same size. `{layer}` is any number: `"layers.{layer}.up.weight": "layers_up"`
+    is `layers_up@0` for layer 0, as in the system. Of a weight with several names, the one in `names` counts, or else the first.
+
+    One log is one call. The log changes nothing that the model computes or sends, and takes its hooks away at the end.
+    """
 
     _open: Log | None = None
 
-    def __init__(self, folder: str | os.PathLike[str], cells: bool = False) -> None:
+    def __init__(
+        self,
+        folder: str | os.PathLike[str],
+        model: torch.nn.Module | None = None,
+        *,
+        names: Mapping[str, str] | None = None,
+        cells: bool = False,
+    ) -> None:
         super().__init__()
+        if model is not None and not isinstance(model, torch.nn.Module):
+            raise TypeError(f"the model must be a torch.nn.Module, and this is a {type(model).__name__}. `log.call(f, …)` is for functions")
+        self._model = model
+        self._names = Table(names or {})
+        # the weights and arguments that nothing has read yet, with their names
+        self._unread = WeakIdKeyDictionary()
+        self._hooks: list[Any] = []
+        self._depth = 0
+        self._called = False
         self._path = Path(folder)
         self._cells = cells
         self._rank = 0
@@ -114,11 +168,19 @@ class Log(TorchDispatchMode):
         Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
         answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
         """
+        self._unread.pop(tensor, None)
         at = "" if start is None else f" at [{','.join(str(int(s)) for s in start)}]"
         self._write(f"input {name} {self._tensor(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
-        if self._cells:
-            with _disable_current_modes():
-                _save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
+        if self._cells and not self._save_cells(name, tensor):
+            raise TypeError(f"the cells of {name} of the type {tensor.dtype} cannot be written")
+
+    def _save_cells(self, name: str, tensor: torch.Tensor) -> bool:
+        """`False` if NumPy has no such type. `moonlet follow` says then that they are not there."""
+        if tensor.dtype not in _KINDS:
+            return False
+        with _disable_current_modes():
+            _save(self._path / f"rank{self._rank}.{name}.npy", tensor.detach().resolve_neg().cpu().contiguous())
+        return True
 
     def result(self, tensor: torch.Tensor) -> None:
         """Say that `tensor` is what the system returns, or the piece of it that this rank has.
@@ -127,9 +189,74 @@ class Log(TorchDispatchMode):
         """
         self._write(f"result {self._tensor(tensor)} @ {self._place()}")
 
+    def call[**P, T](self, f: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
+        """`f(…)`, and say that its arguments are the inputs and what it returns is the result."""
+        if isinstance(f, torch.nn.Module):
+            if f is not self._model:
+                raise TypeError("Log(folder, model) is for modules: it also knows the names of the weights")
+            return f(*args, **kwargs)
+        self._begin(f, args, kwargs)
+        try:
+            out = f(*args, **kwargs)
+        finally:
+            self._depth -= 1
+        if self._depth == 0:
+            self._results(out)
+        return out
+
+    # what a module or a function says by itself
+
+    def _weights(self, model: torch.nn.Module) -> None:
+        all_ = WeakIdKeyDictionary()
+        for name, t in [*model.named_parameters(remove_duplicate=False), *model.named_buffers(remove_duplicate=False)]:
+            all_.setdefault(t, []).append(name)
+        whose: dict[str, str] = {}
+        for t, own in all_.items():
+            said = {to: n for n in own if (to := self._names.of(n))}
+            for to, n in said.items():
+                if to.name in whose:
+                    raise ValueError(f"names: {whose[to.name]} and {n} are both {to.name}, and they are two tensors")
+                whose[to.name] = n
+            self._unread[t] = list(said) or [Name(plain(own[0]))]
+
+    def _begin(self, f: Any, args: Sequence[Any], kwargs: Mapping[str, Any]) -> None:
+        """The outermost call begins."""
+        if self._depth == 0:
+            if self._called:
+                raise RuntimeError(
+                    "a log is about one call, and this is the second one. Open another Log, with another folder, for each call"
+                )
+            given = list(_arguments_of(f, args, kwargs))
+            self._check_names([name for name, _ in given], inspect.signature(f).parameters)
+            self._called = True
+            for name, t in given:
+                if isinstance(t, torch.Tensor):
+                    self._unread[t] = list(dict.fromkeys([*self._unread.get(t, []), self._names.of(name) or Name(name)]))
+        self._depth += 1
+
+    def _check_names(self, given: Sequence[str], parameters: Iterable[str]) -> None:
+        """A row for nothing is a mistake in writing, or about an argument that has its default."""
+        weights = []
+        if self._model is not None:
+            parts = (self._model.named_parameters(remove_duplicate=False), self._model.named_buffers(remove_duplicate=False))
+            weights = [name for part in parts for name, _ in part]
+        if wrong := self._names.without([*weights, *given, *parameters]):
+            known = ", ".join([*given, *weights[:10]]) + (f" and {len(weights) - 10} more" if len(weights) > 10 else "")
+            raise ValueError(f"names: {wrong[0]!r} is no weight, buffer or argument. There are {known}")
+
+    def _results(self, out: Any) -> None:
+        for _, part in _parts(out):
+            if isinstance(part, torch.Tensor):
+                self.result(part)
+            elif part is not None and not isinstance(part, (bool, int, float, complex, str)):
+                kind = type(part).__name__
+                warnings.warn(f"the log does not have the tensors of a {kind} that was returned. Say them with log.result(…)", stacklevel=2)
+
     def __enter__(self) -> Self:
         if Log._open is not None:
             raise RuntimeError("another log is open in this process")
+        if self._model is not None:
+            self._weights(self._model)
         rank, ranks = (dist.get_rank(), dist.get_world_size()) if dist.is_initialized() else (0, 1)
         self._rank = rank
         self._path.mkdir(parents=True, exist_ok=True)
@@ -137,10 +264,30 @@ class Log(TorchDispatchMode):
         self._write(f"moonlet log 1\ntorch {torch.__version__}\nrank {rank} of {ranks}")
         Log._open = self
         self._patch()
+        if self._model is not None:
+
+            def before(model: torch.nn.Module, args: Any, kwargs: dict[str, Any]) -> None:
+                self._begin(model.forward, args, kwargs)
+
+            def after(_model: Any, _args: Any, _kwargs: Any, out: Any) -> None:
+                # it is also called if `before` refused the call
+                last, self._depth = self._depth == 1, max(0, self._depth - 1)
+                if last:
+                    self._results(out)
+
+            # they come last, so they see what the other hooks made
+            self._hooks = [
+                self._model.register_forward_pre_hook(before, with_kwargs=True),
+                self._model.register_forward_hook(after, with_kwargs=True, always_call=True),
+            ]
         return super().__enter__()
 
     def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> None:
         super().__exit__(kind, error, trace)
+        for hook in self._hooks:
+            hook.remove()
+        self._hooks.clear()
+        self._unread.clear()
         for of, name, own in self._patched:
             if own is None:
                 delattr(of, name)
@@ -210,6 +357,11 @@ class Log(TorchDispatchMode):
 
     def _tensor(self, t: torch.Tensor, made: bool = False) -> str:
         """`made`: by the operation that is written, which can also give a tensor another shape."""
+        for name, axes in self._unread.pop(t, ()) if self._unread else ():
+            # its line comes before the one that reads it, so the cells are those that are read
+            self._write(f"input {name} {self._tensor(t)}{'' if axes is None else ' axes ' + ','.join(axes)}")
+            if self._cells:
+                self._save_cells(name, t)
         now = f"{str(t.dtype).removeprefix('torch.')}[{','.join(map(str, t.shape))}]&{self._memory(t)}"
         cells = (t.storage_offset(), t.stride()) if t.layout == torch.strided else None
         number, before, cells_before = self._numbers.get(t, (None, None, None))

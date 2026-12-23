@@ -168,3 +168,152 @@ def test_cells(tmp_path, dtype, kind, code):
 def test_cells_that_cannot_be_written(tmp_path):
     with log.Log(tmp_path, cells=True) as out, pytest.raises(TypeError, match=r"type torch\.bool cannot be written"):
         out.input("a", torch.ones(2, dtype=torch.bool))
+
+
+if torch is not None:
+
+    class Two(torch.nn.Module):
+        """`tied` is `up` once more, and nothing reads `rest`."""
+
+        def __init__(self):
+            super().__init__()
+            self.up = torch.nn.Linear(3, 2)
+            self.tied = torch.nn.Linear(3, 2, bias=False)
+            self.tied.weight = self.up.weight
+            self.rest = torch.nn.Parameter(torch.ones(5))
+            self.register_buffer("scale", torch.ones(2), persistent=False)
+
+        def forward(self, x, *more, shift=None, **options):
+            y = self.up(x) * self.scale
+            for m in [*more, *options.values()]:
+                y = y + (m["part"] if isinstance(m, dict) else m)
+            return y if shift is None else {"y": y, "none": None, "more": [y + shift, 3]}
+
+
+def inputs(tmp_path):
+    return [line.removeprefix("input ") for line in lines(tmp_path) if line.startswith("input ")]
+
+
+@with_torch
+def test_a_module(tmp_path):
+    model = Two()
+    x = torch.ones(4, 3)
+    right = model(x)
+    before = (dict(model._forward_hooks), dict(model._forward_pre_hooks))
+    with log.Log(tmp_path, model):
+        y = model(x)
+    # not `rest`, and `up.weight` with its first name
+    assert [line.split(" ")[0] for line in inputs(tmp_path)] == ["up.weight", "up.bias", "x", "scale"]
+    assert [line.split(" ")[0] for line in lines(tmp_path)[-2:]] == ["result", "finished"] and torch.equal(y, right)
+    assert (dict(model._forward_hooks), dict(model._forward_pre_hooks)) == before
+
+
+@with_torch
+def test_all_kinds_of_arguments_and_results(tmp_path):
+    model, one = Two(), torch.ones(4, 2)
+    with log.Log(tmp_path, model):
+        model(torch.ones(4, 3), one + 1, {"part": one + 2}, shift=one, last=one + 3)
+    names = [line.split(" ")[0] for line in inputs(tmp_path)]
+    assert names == ["up.weight", "up.bias", "x", "scale", "more.0", "more.1.part", "last", "shift"]
+    assert sum(line.startswith("result ") for line in lines(tmp_path)) == 2
+
+
+@with_torch
+def test_names(tmp_path):
+    names = {"tied.weight": "w[out, in]", "x": "ids"}
+    model, x = Two(), torch.ones(4, 3)
+    with log.Log(tmp_path, model, names=names):
+        model(x)
+    assert inputs(tmp_path)[::2] == ["w %0:float32[2,3]&0 axes out,in", "ids %3:float32[4,3]&2"]
+
+
+@with_torch
+@pytest.mark.parametrize(
+    ("names", "says"),
+    [
+        ({"up.wieght": "w"}, "'up.wieght' is no weight, buffer or argument. There are x, rest, up.weight, up.bias, tied.weight, scale"),
+        ({"up.weight": "w", "rest": "w"}, "rest and up.weight are both w, and they are two tensors"),
+    ],
+)
+def test_names_that_are_wrong(tmp_path, names, says):
+    model = Two()
+    with pytest.raises(ValueError) as e, log.Log(tmp_path, model, names=names):
+        model(torch.ones(4, 3))
+    assert says in str(e.value) and not model._forward_hooks
+
+
+@with_torch
+def test_an_argument_that_is_left_out_can_be_in_the_names(tmp_path):
+    model = Two()
+    with log.Log(tmp_path, model, names={"shift": "s"}):
+        model(torch.ones(4, 3))
+    assert lines(tmp_path)[-1] == "finished"
+
+
+@with_torch
+def test_a_second_call(tmp_path):
+    model, x = Two(), torch.ones(4, 3)
+    with pytest.raises(RuntimeError, match="a log is about one call, and this is the second one"), log.Log(tmp_path, model):
+        model(x)
+        model(x)
+    assert lines(tmp_path)[-1].startswith("stopped RuntimeError: a log is about one call")
+
+
+@with_torch
+def test_a_function(tmp_path):
+    model, x = Two(), torch.ones(4, 3)
+    with log.Log(tmp_path, model) as out:
+        # what the module inside is given and gives is not that of the whole
+        y = out.call(lambda ids: model(ids * 2).sum(1), x)
+    names = [line.split(" ")[0] for line in inputs(tmp_path)]
+    assert (y.shape, names[0]) == ((4,), "ids") and "x" not in names
+    assert sum(line.startswith("result ") for line in lines(tmp_path)) == 1
+    with log.Log(tmp_path) as out, pytest.raises(TypeError, match="is for modules"):
+        out.call(model, x)
+
+
+@with_torch
+def test_a_function_within_another_one(tmp_path):
+    with log.Log(tmp_path) as out:
+        out.call(lambda a: out.call(lambda b: b + 1, a * 2) * 3, torch.ones(2))
+    assert ([line.split(" ")[0] for line in inputs(tmp_path)], lines(tmp_path)[-2:]) == (["a"], ["result %3", "finished"])
+    assert sum(line.startswith("result ") for line in lines(tmp_path)) == 1
+
+
+@with_torch
+def test_a_module_that_fails(tmp_path):
+    model = Two()
+    with log.Log(tmp_path, model) as out:
+        with pytest.raises(RuntimeError, match="mat1 and mat2"):
+            model(torch.ones(4, 4))
+        assert out._depth == 0
+    assert not any(line.startswith("result") for line in lines(tmp_path))
+
+
+@with_torch
+def test_something_that_the_log_cannot_look_into(tmp_path):
+    class Out:
+        pass
+
+    with log.Log(tmp_path) as out, pytest.warns(UserWarning, match="does not have the tensors of a Out that was returned"):
+        out.call(lambda x: (x + 1, Out()), torch.ones(2))
+
+
+@with_torch
+def test_cells_are_those_that_are_read(tmp_path):
+    model = Two()
+    with torch.no_grad(), log.Log(tmp_path, model, cells=True):
+        model.scale.data = torch.full((2,), 7.0)
+        model(torch.ones(4, 3), torch.ones(4, 2, dtype=torch.bool))
+    assert struct.unpack("<2f", (tmp_path / "rank0.scale.npy").read_bytes()[-8:]) == (7, 7)
+    # no such type in NumPy files here, and the run goes on
+    assert "more.0" in str(inputs(tmp_path)) and not (tmp_path / "rank0.more.0.npy").exists()
+
+
+@with_torch
+def test_what_is_said_by_hand_counts(tmp_path):
+    model = Two()
+    with log.Log(tmp_path, model) as out:
+        out.input("w", model.up.weight, start=[0, 0])
+        model(torch.ones(4, 3))
+    assert [line.split(" ")[0] for line in inputs(tmp_path)] == ["w", "up.bias", "x", "scale"]

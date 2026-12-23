@@ -1316,6 +1316,66 @@ for how in ["right", "sorted", "one by one", "scaled", "the smallest", "the othe
     case(f"chosen/{how}", "chosen", chosen, how=how)
 
 
+# the MLP that is cut along ffn once more, and the log learns the inputs and the result from the module or the function
+
+
+class Mlp(torch.nn.Module):
+    """As `nn.Linear` keeps them, so that the axes of both weights are the other way round than in the system."""
+
+    def __init__(self, up: torch.Tensor, down: torch.Tensor, reduce: bool) -> None:
+        super().__init__()
+        self.up_proj, self.down_proj = (torch.nn.Linear(*w.shape[::-1], bias=False) for w in (up, down))
+        self.up_proj.weight.data, self.down_proj.weight.data = up, down
+        self.register_buffer("steps", torch.zeros(1))
+        self.reduce = reduce
+
+    def forward(self, x: torch.Tensor, scale: float = 1.0) -> torch.Tensor:
+        y = self.down_proj(F.silu(self.up_proj(x)))
+        if self.reduce:
+            dist.all_reduce(y)
+        return y
+
+
+NAMES = {"up_proj.weight": "up", "down_proj.weight": "down"}
+
+
+def by_itself(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, up, down = rand(1, 8, 4), rand(2, 4, 16), rand(3, 16, 4)
+    model = log._model
+    with torch.no_grad():
+        if model is None:
+            u, d = piece(up, 1, k, 2)[0], piece(down, 0, k, 2)[0]
+            y = log.call(small, x, u, down=d)
+        elif how == "once more":
+            model(x)
+            y = model(x)
+        else:
+            y = model(x=x) if how == "by keyword" else model(x)
+    return y, unseen(lambda: F.silu(x @ up) @ down)()
+
+
+def small(x: torch.Tensor, up: torch.Tensor, down: torch.Tensor) -> torch.Tensor:
+    y = F.silu(x @ up) @ down
+    dist.all_reduce(y)
+    return y
+
+
+def of_rank(k: int, how: str) -> dict[str, object]:
+    """What `Log` is given."""
+    if how == "function":
+        return {}
+    mine = 0 if how == "same piece" else k
+    up, down = piece(rand(2, 4, 16), 1, mine, 2)[0], piece(rand(3, 16, 4), 0, mine, 2)[0]
+    names = {"no names": {}, "names exchanged": dict(zip(NAMES, ["down", "up"], strict=True))}.get(how, NAMES)
+    return {"model": Mlp(up.t().contiguous(), down.t().contiguous(), how != "no reduce"), "names": names}
+
+
+OPENED: dict[str, Callable[[int], dict[str, object]]] = {}
+for how in ["right", "by keyword", "function", "no names", "names exchanged", "no reduce", "same piece", "once more"]:
+    case(f"module/{how}", "cut-ffn", by_itself, how=how)
+    OPENED[f"module/{how}"] = functools.partial(of_rank, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)
@@ -1323,7 +1383,7 @@ def one_rank(rank: int, name: str, folder: str) -> None:
     dist.init_process_group("gloo", init_method=f"file://{folder}/store", rank=rank, world_size=ranks, timeout=LIMIT)
     values = "stopped"
     try:
-        with Log(folder) as log:
+        with Log(folder, **OPENED.get(name, lambda _: {})(rank)) as log:
             y, right = program(log, rank)
         same = y.shape == right.shape and torch.allclose(y.double(), right.double(), rtol=1e-4, atol=1e-5)
         values = "right" if same else "wrong"
