@@ -7,10 +7,13 @@
 //! b = F.pad(a, (0,0,0,1))   rows 3 .. 6 of x, where row 5 is 0
 //! c = F.silu(b)             rows 3 .. 6 of silu(x), where row 5 is 0
 //! c.sum(0)                  the second part of the sum of silu(x) over its rows
+//! w[3:5].T @ a              the second part of w.T @ x, which is a sum over the rows
 //! ```
 //!
 //! An operation that does the same to every row can come before the cut or after it. So what it makes is asked for the whole tensor, as for any
 //! other, and the rows stay. An operation that is not known to be of this kind makes nothing known.
+//!
+//! Sums and products that go over the rows are in [`super::added`].
 //!
 //! Of the rows after the end it is only known whether all their cells are 0. A sum needs that; a gather does not, if they are cut off later.
 
@@ -43,6 +46,11 @@ impl Span {
     /// The end of the rows that are no padding.
     pub(crate) fn end(&self) -> usize {
         (self.start + self.len).min(self.size)
+    }
+
+    /// Whatever is in the padding.
+    pub(super) fn same_rows(&self, other: &Span) -> bool {
+        (self.start, self.len, self.size) == (other.start, other.len, other.size)
     }
 
     fn is_padded(&self) -> bool {
@@ -112,6 +120,18 @@ impl Uneven {
         }
     }
 
+    /// The same with the rows in this dimension of a tensor. Two dimensions with one cell each can change places.
+    pub(super) fn along(mut self, dim: usize, shape: &[usize]) -> Option<Uneven> {
+        if dim != self.dim {
+            if [shape.get(dim)?, &shape[self.dim]] != [&1, &1] {
+                return None;
+            }
+            self.whole.as_mut().ok()?.iter_mut().for_each(|p| p.dims.swap(dim, self.dim));
+            self.dim = dim;
+        }
+        Some(self)
+    }
+
     /// One after the other along the dimension of the rows.
     pub(crate) fn joined(parts: Vec<Uneven>) -> Option<Uneven> {
         let mut parts = parts.into_iter();
@@ -172,7 +192,7 @@ const CELLWISE: [&str; 29] = [
 ];
 
 impl Computer<'_> {
-    fn uneven_of(&self, t: &Tensor) -> Option<Uneven> {
+    pub(super) fn uneven_of(&self, t: &Tensor) -> Option<Uneven> {
         if let Some(Step::Uneven(u)) = (self.step)(t) { Some(*u) } else { None }
     }
 
@@ -194,6 +214,7 @@ impl Computer<'_> {
             "constant_pad_nd" => self.rows_padded(outs[0]),
             "masked_fill" => self.rows_hidden(outs[0]),
             "sum" => self.rows_added(outs).or_else(|| self.each_row(op, outs)),
+            "mm" | "mv" | "bmm" | "dot" => self.rows_multiplied(op, outs).or_else(|| self.each_row(op, outs)),
             _ => self.each_row(op, outs),
         }
     }
@@ -311,39 +332,8 @@ impl Computer<'_> {
         })
     }
 
-    /// The sum of the rows is a part of the sum over the axis, if what comes after its end is 0.
-    fn rows_added(&self, outs: &[&Tensor]) -> Option<Vec<Made>> {
-        let u = self.uneven_of(self.call.arg("self").tensor()?)?;
-        let (dim, _) = self.removed(outs[0]).ok()?;
-        let all = u.whole.as_ref().ok().filter(|_| dim == u.dim)?;
-        if !u.span.zero {
-            return Some(vec![Made::Value(Err(self.lost(false, format!("a sum of {}, with cells after its end that are not known to be 0", self.program.name(&all[0])))))]);
-        }
-        let mut found: Vec<Piece> = vec![];
-        for p in all {
-            let axis = u.axis(p)?;
-            let one = Uneven { whole: Ok(vec![p.clone()]), ..u.clone() };
-            let Some(Made::Value(Ok(sums))) = self.of_the_whole(outs, None, &|_| Some(one.clone())).pop() else { continue };
-            for s in sums {
-                if u.span.start == 0 && u.span.end() == u.span.size {
-                    found.push(s);
-                    continue;
-                }
-                for number in self.program.numbers(axis, &u.span, self.rank) {
-                    let mut part = s.clone();
-                    if part.sums.is_empty() {
-                        part.sums.push(Fixed::new());
-                    }
-                    part.sums.iter_mut().for_each(|s| s.extend([number.clone()]));
-                    found.push(part);
-                }
-            }
-        }
-        (!found.is_empty()).then(|| vec![Made::Value(Ok(found))])
-    }
-
     /// What this operation makes of the tensors that have all rows. `at`: the dimension of the results that has the rows.
-    fn of_the_whole(&self, outs: &[&Tensor], at: Option<usize>, uneven: &dyn Fn(&Tensor) -> Option<Uneven>) -> Vec<Made> {
+    pub(super) fn of_the_whole(&self, outs: &[&Tensor], at: Option<usize>, uneven: &dyn Fn(&Tensor) -> Option<Uneven>) -> Vec<Made> {
         let rows = self.call.args.iter().flat_map(|(_, a)| a.tensors()).find_map(|(t, _)| uneven(t)).map_or(0, |u| u.span.size);
         let long = |t: &Tensor, dim: Option<usize>| {
             let mut t = t.clone();
@@ -372,8 +362,7 @@ impl Computer<'_> {
         let tensors: Vec<&Rc<Tensor>> = self.call.args.iter().flat_map(|(_, a)| a.tensors()).map(|t| t.0).collect();
         let uneven: Vec<(&Rc<Tensor>, Uneven)> = tensors.iter().filter_map(|t| Some((*t, self.uneven_of(t)?))).collect();
         let (_, first) = uneven.first()?;
-        let same = |a: &Span, b: &Span| (a.start, a.len, a.size) == (b.start, b.len, b.size);
-        if uneven.iter().any(|(_, u)| !same(&u.span, &first.span) || matches!(&u.whole, Err(s) if matches!(**s, Step::Uneven(_)))) {
+        if uneven.iter().any(|(_, u)| !u.span.same_rows(&first.span) || matches!(&u.whole, Err(s) if matches!(**s, Step::Uneven(_)))) {
             return None;
         }
         let at = self.rows_of_the_result(op, &tensors, &uneven, outs[0])?;
@@ -685,6 +674,20 @@ mod tests {
         let other = |of| Uneven { whole: Ok(vec![Piece { of, ..piece("t", 5, 1, 0) }]), dim: 0, span: Span::new(3 * of, 3 - of, 5, true), why: why.clone() };
         assert!(Uneven::joined(vec![other(0), other(1)]).is_none(), "of two values");
         assert_eq!(Span::new(0, 3, 5, false), Span::new(0, 3, 5, true), "without padding");
+    }
+
+    /// Only dimensions with one cell each can change places.
+    #[test_case(1, &[1, 1, 3], 1 => Some((1, "t".to_string())); "one cell in both")]
+    #[test_case(0, &[1, 1, 3], 1 => Some((0, "t".to_string())); "the dimension that it is")]
+    #[test_case(1, &[3, 3, 3], 3 => None; "as many cells in both")]
+    #[test_case(2, &[1, 1, 3], 1 => None; "more cells in the other one")]
+    #[test_case(3, &[1, 1, 3], 1 => None; "no such dimension")]
+    fn rows_along_another_dimension(dim: usize, shape: &[usize], rows: usize) -> Option<(usize, String)> {
+        let piece = Piece { of: 0, dims: vec![Digit::all("t", 5), vec![], Digit::all("h", 3)], fixed: Fixed::new(), sums: vec![] };
+        let u = Uneven { whole: Ok(vec![piece]), dim: 0, span: Span::new(5, rows, 5, true), why: Lost::new(false, "", "") };
+        let u = u.along(dim, shape)?;
+        let axis = u.axis(&u.whole.as_ref().ok()?[0])?.to_string();
+        Some((u.dim, axis))
     }
 
     #[test_case(Span::new(0, 3, 5, true), Span::new(3, 2, 5, true) => Some(Span::new(0, 5, 5, true)); "all rows")]

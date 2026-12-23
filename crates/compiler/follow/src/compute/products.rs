@@ -117,9 +117,9 @@ impl Computer<'_> {
             for b in all_b {
                 for made in a.combined(b, letters, &self.shared(a, b)) {
                     let e = Expr { op: name.into(), attrs: made.over.clone(), reads: vec![a.of, b.of], result: 0, elem: elem(&out.dtype).into() };
-                    let new = self.program.whole.find(e).map(|of| made.of(of));
-                    if let Some(new) = new.filter(|p| !found.contains(p)) {
-                        found.push(new);
+                    if let Some(p) = self.program.whole.find(e).map(|of| made.of(of)) {
+                        let counted = self.program.counted_with_padding(&p, self.rank);
+                        found.extend([vec![p], counted].concat().into_iter().filter(|p| !found.contains(p)).collect::<Vec<_>>());
                     }
                 }
             }
