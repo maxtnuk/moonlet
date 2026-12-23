@@ -1,0 +1,270 @@
+//! A device with memory of its own, in every system of the repository, against the CPU backend: the same bits.
+//!
+//! Its memory is stricter than a real one. What nobody has written is not a number, and to use a place that was given back is an error.
+
+mod common;
+
+use common::*;
+use moonlet::ops::Kind;
+use moonlet::SystemFile;
+use moonlet_cpu::Cpu;
+use moonlet_runtime::{npy, standard_codec, whole_shape, Along, Buffer, Compute, Device, Format, Reason, Room, Store, Tensor, View, Watch};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use test_case::test_case;
+
+/// Computes as the CPU backend does, but only with what it is given.
+struct Strict {
+    /// Whether it takes cells that are not neighbours.
+    strided: bool,
+}
+
+struct Memory<'a>(&'a Strict, Vec<Option<Vec<f64>>>);
+
+impl Device for Strict {
+    fn name(&self) -> &str {
+        "strict"
+    }
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        let known = ["matmul", "mul", "add", "silu", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup"];
+        if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
+    }
+    fn open(&self) -> Result<Box<dyn Store + '_>, Reason> {
+        Ok(Box::new(Memory(self, vec![])))
+    }
+}
+
+impl Memory<'_> {
+    fn cells(&self, v: &View) -> Vec<f64> {
+        let all = self.1[v.buffer.0 as usize].as_ref().expect("a place that is in use");
+        v.places().into_iter().map(|p| all[p]).collect()
+    }
+}
+
+/// All places are given back in the end, but for that of the returned value.
+impl Drop for Memory<'_> {
+    fn drop(&mut self) {
+        let left = self.1.iter().flatten().count();
+        assert!(std::thread::panicking() || left <= 1, "{left} places are left");
+    }
+}
+
+impl Store for Memory<'_> {
+    fn make(&mut self, room: &Room) -> Result<Buffer, Reason> {
+        self.1.push(Some(vec![f64::NAN; room.cells]));
+        Ok(Buffer(self.1.len() as u32 - 1))
+    }
+    fn free(&mut self, b: Buffer) {
+        self.1[b.0 as usize].take().expect("given back only once");
+    }
+    fn write(&mut self, to: &View, x: &Tensor) -> Result<(), Reason> {
+        assert_eq!(x.shape(), to.shape());
+        let all = self.1[to.buffer.0 as usize].as_mut().expect("a place that is in use");
+        to.places().into_iter().zip(x.data()).for_each(|(p, x)| all[p] = *x);
+        Ok(())
+    }
+    fn read(&mut self, from: &View) -> Result<Tensor, Reason> {
+        Ok(Tensor::new(from.shape(), self.cells(from)))
+    }
+    fn strided(&self, _: &Compute) -> bool {
+        self.0.strided
+    }
+    fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
+        assert!(self.0.strided || x.iter().chain(y).all(|v| v.is_dense()), "{}", c.op);
+        let y = &y[0];
+        // the cells of operand k for loops over some axes
+        let over = |k: usize, axes: &[Along]| -> Result<Vec<f64>, Reason> { Ok(self.cells(&x[k].over(axes)?)) };
+        let zip = |f: fn(f64, f64) -> f64| -> Result<Vec<f64>, Reason> { Ok(over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| f(*a, b)).collect()) };
+        // the axes of the result, and then those of `last`, which are taken from the first operand
+        let with = |last: &[moonlet::Name]| -> Vec<Along> {
+            let first = y.axes.iter().filter(|a| !last.contains(&a.name)).cloned();
+            first.chain(last.iter().map(|n| x[0].axes.iter().find(|a| a.name == *n).unwrap().clone())).collect()
+        };
+        let line = |f: &dyn Fn(&[f64]) -> Vec<f64>, axis: &str| -> Result<Tensor, Reason> {
+            let axes = with(std::slice::from_ref(c.op.axis(axis)?));
+            let n = axes.last().unwrap().size;
+            let cells = over(0, &axes)?.chunks(n).flat_map(f).collect();
+            // back to the order of the result
+            let from = View::whole(Buffer(0), axes.iter().map(|a| (a.name.clone(), a.size))).over(&y.axes)?;
+            let cells: Vec<f64> = cells;
+            Ok(Tensor::new(y.shape(), from.places().into_iter().map(|p| cells[p]).collect()))
+        };
+        let made = match c.op.mnemonic() {
+            "matmul" => {
+                let axes = with(c.op.axes("contract")?);
+                let n: usize = axes[y.axes.len()..].iter().map(|a| a.size).product();
+                let products: Vec<f64> = over(0, &axes)?.iter().zip(over(1, &axes)?).map(|(a, b)| a * b).collect();
+                (0..y.cells()).map(|k| products[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x)).collect()
+            }
+            "sumsq" => {
+                let axes = with(std::slice::from_ref(c.op.axis("over")?));
+                let (n, x) = (axes.last().unwrap().size, over(0, &axes)?);
+                (0..y.cells()).map(|k| x[k * n..(k + 1) * n].iter().fold(0.0, |s, x| s + x * x)).collect()
+            }
+            "mul" => zip(|a, b| a * b)?,
+            "add" => zip(|a, b| a + b)?,
+            "silu" => over(0, &y.axes)?.iter().map(|x| x / (1.0 + (-x).exp())).collect(),
+            "convert" => over(0, &y.axes)?,
+            "rmsnorm_apply" => {
+                let (n, eps) = (c.op.number("n")? as f64, c.op.decimal("eps")?);
+                over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(x, s)| x / (s / n + eps).sqrt()).collect()
+            }
+            "softmax" => {
+                let f = |x: &[f64]| {
+                    let largest = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let sum = x.iter().fold(0.0, |s, v| s + (v - largest).exp());
+                    x.iter().map(|v| (v - largest).exp() / sum).collect()
+                };
+                line(&f, "over")?.data().to_vec()
+            }
+            "rmsnorm" => {
+                let eps = c.op.decimal("eps")?;
+                let f = |x: &[f64]| {
+                    let size = (x.iter().fold(0.0, |s, v| s + v * v) / x.len() as f64 + eps).sqrt();
+                    x.iter().map(|v| v / size).collect()
+                };
+                line(&f, "over")?.data().to_vec()
+            }
+            "rotate_half" => line(&|x: &[f64]| x[x.len() / 2..].iter().map(|v| -v).chain(x[..x.len() / 2].iter().copied()).collect(), "axis")?.data().to_vec(),
+            "lookup" => {
+                let axis = c.op.axis("axis")?;
+                let at = x[0].axes.iter().position(|a| a.name == *axis).unwrap();
+                // the number of the first row that is here
+                let first = c.block(&c.inputs[0].ty)?[at].start + c.reads(&c.op.operands()[0])?[at].start;
+                let row = x[0].axes[at].clone();
+                let mut table = x[0].clone();
+                table.axes.remove(at);
+                let (table, ids) = (table.over(&y.axes)?.places(), over(1, &y.axes)?);
+                let all = self.1[x[0].buffer.0 as usize].as_ref().unwrap();
+                table.iter().zip(ids).map(|(p, id)| (id as usize).checked_sub(first).filter(|r| *r < row.size).map_or(0.0, |r| all[p + r * row.step])).collect()
+            }
+            other => unreachable!("{other}"),
+        };
+        let made = Format::new(c.out, standard_codec(&*c.out.elem.dtype)?).round(Tensor::new(y.shape(), made))?;
+        self.write(y, &made)
+    }
+}
+
+/// Every system that only needs the standard instructions.
+fn systems() -> Vec<PathBuf> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let folders = ["tools/tests/cases", "compiler/compile/tests/systems", "moonlet/tests/corpus/valid", "moonlet/tests/corpus/sections"];
+    let files = folders.iter().flat_map(|f| std::fs::read_dir(crates.join(f)).unwrap()).map(|e| e.unwrap().path());
+    let mut all: Vec<_> = files.filter(|p| s(p).ends_with(".system.moonlet") && !s(p).ends_with("ops-innet.system.moonlet")).collect();
+    all.sort();
+    assert!(all.len() > 40, "{}", all.len());
+    all
+}
+
+/// Random inputs. Whole numbers are rows of a table.
+fn given(dir: &Path, text: &str) -> PathBuf {
+    let (folder, mut random) = (dir.join("inputs"), Random(1));
+    for section in SystemFile::parse("test", text).unwrap().sections {
+        for p in &section.program.instrs {
+            let (Kind::Load { source, .. }, ty) = (p.instr.op.kind(), &p.instr.out.ty) else { continue };
+            let format = Format::new(ty, standard_codec(&*ty.elem.dtype).unwrap());
+            let whole = ty.elem.dtype.precision() == moonlet::dtype::Precision::Whole;
+            let mut cell = || if whole { (random.number().abs() * 4.0).floor() } else { random.number() };
+            let shape = whole_shape(ty).unwrap();
+            let x = format.round(Tensor::new(shape.clone(), (0..shape.iter().product()).map(|_| cell()).collect())).unwrap();
+            let folder = section.name().map_or(folder.clone(), |n| folder.join(n.as_str()));
+            std::fs::create_dir_all(&folder).unwrap();
+            npy::write(&folder.join(format!("{source}.npy")), &x, &format).unwrap();
+        }
+    }
+    folder
+}
+
+/// What every device made: the line, the number of the result, and the value.
+type Made = std::collections::BTreeMap<(usize, usize, usize), Tensor>;
+
+struct Keep<'a>(usize, &'a Mutex<Made>);
+
+impl Watch for Keep<'_> {
+    fn before(&mut self, _: usize) {}
+    fn after(&mut self, line: usize, made: &[Tensor]) -> Result<(), Reason> {
+        self.1.lock().unwrap().extend(made.iter().enumerate().map(|(k, x)| ((self.0, line, k), x.clone())));
+        Ok(())
+    }
+}
+
+/// Both devices run a system. The values of every line are the same bits, also in the padded cells, and so are the results.
+fn same(dir: &Path, text: &str, device: &Strict) -> Result<(), String> {
+    let (inputs, programs) = (given(dir, text), programs(text));
+    let run = |device: &(dyn Device + Sync), made: &Mutex<Made>| run_watched(&programs, device, &inputs, |_, net| net, |d| Keep(d, made)).into_iter().collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string());
+    let [a, b] = [(); 2].map(|_| Mutex::new(Made::new()));
+    let (want, found) = (run(&Cpu, &a)?, run(device, &b)?);
+    let (a, b) = (a.into_inner().unwrap(), b.into_inner().unwrap());
+    if let Some((at, x)) = a.iter().find(|(at, x)| b.get(at).is_none_or(|y| !x.same_bits(y))) {
+        return Err(format!("(device, line, result) {at:?}: {x:?}\nis not\n{:?}", b.get(at)));
+    }
+    assert_eq!(a.len(), b.len());
+    let same = want.iter().zip(&found).all(|(a, b)| match (a, b) {
+        (Some(a), Some(b)) => a.same_bits(b),
+        (a, b) => a.is_none() && b.is_none(),
+    });
+    if same { Ok(()) } else { Err(format!("{want:?}\nis not\n{found:?}")) }
+}
+
+#[test_case(true; "that takes cells apart from each other")]
+#[test_case(false; "that takes only neighbours")]
+fn a_device_with_memory_of_its_own(strided: bool) {
+    let dir = folder(&this_test());
+    let wrong = |(k, p): (usize, &PathBuf)| {
+        let dir = dir.join(k.to_string());
+        std::fs::create_dir(&dir).unwrap();
+        same(&dir, &std::fs::read_to_string(p).unwrap(), &Strict { strided }).err().map(|e| format!("{}: {e}", p.display()))
+    };
+    let wrong: Vec<_> = systems().iter().enumerate().filter_map(wrong).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
+}
+
+/// Heads are taken apart and put together again.
+const ATTENTION: &str = "f(x : {t:3, h:8}, wq : {h, q:8}, wk : {h, k:8}, wv : {h, v:8}, wo : {o:8, y:5}):
+  q = unflatten(x *[h] wq, q -> head:4, hd)
+  k = rename(unflatten(x *[h] wk, k -> head, hd), t -> s)
+  v = rename(unflatten(x *[h] wv, v -> head, hd), t -> s)
+  a = softmax(q *[hd] k, over=s)
+  return flatten(a *[s] v, head, hd -> o) *[o] wo
+";
+/// The axes that are put together are not neighbours.
+const MOVES: &str = "f(x : {t:3, h:12}):
+  y = unflatten(x, h -> a:2, b:3, c)
+  return flatten(silu(y), a, c -> d)
+";
+const HEADS: &str = "f(x : {t:3, head:4, hd:2}):
+  return flatten(silu(x), head, hd -> h)
+";
+const APART: &str = "f(x : {t:3, h:14}, w : {head:7, hd:2}):
+  return unflatten(x, h -> head, hd) *[head, hd] w
+";
+/// One entry of an axis in the middle.
+const ENTRY: &str = "f(x : {t:8, a:3, h:4}):
+  y = unflatten(x, t -> j, r:2)[r=1]
+  return silu(y[a=2]) + y[a=0]
+";
+
+/// A compiled model. With 3 chips, heads are padded.
+#[test_case(ATTENTION, 2, "wq.q, wk.k, wv.v, wo.o"; "heads")]
+#[test_case(ATTENTION, 2, "h"; "a sum over the chips")]
+#[test_case(MOVES, 2, "t"; "axes that are not neighbours, with padding")]
+#[test_case(MOVES, 2, "h"; "axes that are not neighbours")]
+#[test_case(HEADS, 3, "head"; "put together with padding")]
+#[test_case(APART, 4, "h"; "taken apart with padding")]
+#[test_case(ENTRY, 3, "h"; "one entry, with padding")]
+fn compiled(model: &str, chips: usize, axis: &str) {
+    let dir = folder(&this_test());
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("m.logical.moonlet", model);
+    write("t.topo.moonlet", &format!("level chip device\nlevel node = chip × {chips}  nvswitch bw=900\n"));
+    write("p.place.moonlet", &format!("use m.logical.moonlet\nuse t.topo.moonlet\n\nplace f on G:\n  chip: {axis}\n"));
+    let out = dir.join("s.system.moonlet");
+    let o = std::process::Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet")), "-o", s(&out)]).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = std::fs::read_to_string(out).unwrap();
+    for strided in [true, false] {
+        let dir = dir.join(strided.to_string());
+        std::fs::create_dir(&dir).unwrap();
+        same(&dir, &text, &Strict { strided }).unwrap_or_else(|e| panic!("{text}\n{e}"));
+    }
+}

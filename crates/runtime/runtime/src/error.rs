@@ -30,6 +30,9 @@ pub enum Error {
     /// A [`Watch`](crate::Watch) stopped the run.
     #[error(transparent)]
     Watch(Reason),
+    /// The memory of a [`Device`](crate::Device) could not be opened, or not give the result.
+    #[error(transparent)]
+    Store(Reason),
     #[error(transparent)]
     Npy(#[from] NpyError),
     #[error(transparent)]
@@ -75,6 +78,19 @@ pub enum Error {
     Results { found: usize, expected: usize },
     #[error("{found} results instead of one")]
     NotOne { found: usize },
+
+    /// Of a [`Backend`](crate::Backend) as a [`Device`](crate::Device).
+    #[error("the backend '{backend}' has no memory of its own")]
+    HostOnly { backend: String },
+    #[error("a condition on the range of the new axis is not implemented")]
+    Range,
+    #[error("{axis} has {entries} cells, so none has the index {index}")]
+    NoEntry { axis: Name, entries: usize, index: usize },
+    #[error("{axis} and the axes that it is made of are not the same cells on this device")]
+    Regrouped { axis: Name },
+    /// See [`View::over`](crate::View::over).
+    #[error("{axis} has {size} cells, which does not fit {}", .loops.join(", "))]
+    Loops { axis: Name, size: usize, loops: Vec<String> },
 
     /// A [`Call`](crate::Call) without devices.
     #[error("empty group")]

@@ -3,8 +3,11 @@
 #![allow(dead_code, reason = "not every test file uses everything")]
 
 use moonlet::{dtype::Precision, ops, Size, SystemFile};
-use moonlet_runtime::{npy, Format, Tensor};
+use moonlet_runtime::{assemble, npy, prepare, Device, Format, Reason, Tensor, Transport, Watch};
+use moonlet_split::{DeviceProgram, RunPlan};
+use moonlet_tcp::{join, Host, Run, Tcp};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
 
@@ -170,4 +173,50 @@ pub fn compare_in(epsilon: f64, y: &Tensor, inputs: &[(String, Tensor)], factors
         }
     }
     Ok(())
+}
+
+/// The program of every device.
+pub fn programs(text: &str) -> Vec<DeviceProgram> {
+    let files = moonlet_split::split(text).unwrap();
+    let plan = RunPlan::parse("run.plan", &files["run.plan"]).unwrap();
+    plan.devices.iter().map(|d| DeviceProgram::parse("test", &files[&format!("{}.prog", d.program)]).unwrap()).collect()
+}
+
+/// Runs every program on a thread. `wrap` can change the transport of a device.
+pub fn run_threads<T: Transport>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
+    run_watched(programs, backend, inputs, wrap, |_| ())
+}
+
+/// The same, and `watch` gives what looks at the lines of a device.
+pub fn run_watched<T: Transport, W: Watch>(programs: &[DeviceProgram], backend: &(dyn Device + Sync), inputs: &Path, wrap: impl Fn(usize, Tcp) -> T + Sync, watch: impl Fn(usize) -> W + Sync) -> Vec<Result<Option<Tensor>, Reason>> {
+    let (run, limit) = (Run { source: programs[0].source, devices: programs.len() }, Duration::from_secs(5));
+    let host = Host::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let at = host.address().unwrap();
+    let mut host = Some(host);
+    let (wrap, watch) = (&wrap, &watch);
+    std::thread::scope(|s| {
+        let threads: Vec<_> = programs
+            .iter()
+            .enumerate()
+            .map(|(device, p)| {
+                let host = host.take();
+                s.spawn(move || {
+                    let ready = prepare(p, device, backend, inputs)?;
+                    let net = match host {
+                        Some(h) => h.meet(run, limit)?,
+                        None => join(at, run, device, limit)?,
+                    };
+                    Ok(ready.watched(&mut wrap(device, net), &mut watch(device))?)
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// The whole result.
+pub fn result(programs: &[DeviceProgram], pieces: Vec<Result<Option<Tensor>, Reason>>) -> Tensor {
+    let held: Vec<_> = pieces.into_iter().map(|r| r.unwrap()).enumerate().filter_map(|(d, x)| Some((d, x?))).collect();
+    let p = &programs[held[0].0];
+    assemble(&p.machine, p.type_of(p.returns.as_ref().unwrap()).unwrap(), &held).unwrap()
 }

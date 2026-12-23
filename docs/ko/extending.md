@@ -194,6 +194,43 @@ cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
 
 그 프로그램을 `moonlet run` 에 `--device-program <종류>=<파일>` 로 준다 ([돌리기](running.md#종류가-다른-장치)). CPU backend 에 명령 몇 개만 더하려면 [위](#명령-더하기) 처럼 `moonlet_cpu::kernels()` 에서 시작한다.
 
+### Backend 가 제 메모리를 가질 때
+
+`Backend` 는 입력을 호스트의 메모리에서 받고 결과도 거기에 돌려준다. GPU 처럼 값을 장치의 메모리에 두려면 [`moonlet_runtime::Device`](../../crates/runtime/runtime/src/store.rs) 를 대신 구현한다. 이것은 한 번 돌리는 동안의 메모리인 `Store` 를 준다:
+
+| 함수 | 하는 일 |
+|---|---|
+| `make`, `free` | 값을 둘 자리를 찾는다. 값이 이제 필요 없다 |
+| `write`, `read` | 호스트에서 베껴 온다. 호스트로 베낀다 |
+| `run` | 명령 하나를 실행한다. 어디서 읽어 어디에 쓸지는 받는다 |
+| `copy` | 장치 안에서 베낀다. 없으면 호스트를 거친다 |
+| `strided` | 이웃하지 않은 칸도 `run` 이 쓸 수 있는지. 없으면 실행기가 먼저 모아 베낀다 |
+
+무엇을 어디에 둘지는 실행기가 정한다. 자리는 [`View`](../../crates/runtime/runtime/src/store.rs) 로 받는다: buffer, 첫 칸, 그리고 축마다 크기와 이웃 칸까지의 거리. 장치가 보지 않는 것:
+
+- **덧댄 칸**: view 에는 실제 칸만 있고, 0 은 실행기가 쓴다.
+- **칸을 옮기기만 하는 명령**: `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` 은 베끼기다.
+- **통신**: 다른 장치로 가는 값은 읽어서 보내고, 받은 쪽에서 쓴다.
+
+[`f32-memory`](../../examples/f32-memory) 가 그런 장치다. 메모리가 값마다 `Vec<f32>` 하나라서 어느 컴퓨터에서나 돈다. 아래는 그 `add` 다. 피연산자에 없는 축에서는 `over` 가 같은 칸을 다시 쓴다:
+
+```rust
+fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
+    let y = &y[0];
+    let over = |k: usize, axes: &[Along]| -> Result<Vec<f32>, Reason> { Ok(self.cells(&x[k].over(axes)?).collect()) };
+    let made: Vec<f32> = match c.op.mnemonic() {
+        "add" => over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| a + b).collect(),
+        …
+    };
+    self.put(y, made);
+    Ok(())
+}
+```
+
+이런 장치는 제 메모리의 타입으로 계산하므로 끝자리가 CPU backend 와 다르다. 어떤 원소 타입이 있는지는 `codec` 이 말한다: `f32-memory` 는 `f64` 가 있는 프로그램을 시작하기 전에 거절한다. `check_rules` 는 `Device` 도 받고, 원소 타입에 맞는 만큼의 차이를 허용한다.
+
+아직 안 되는 것: 장치 하나에 메모리 여럿, 입력의 자리에 결과 쓰기, 호스트를 거치지 않는 통신.
+
 ## 통신 방법 더하기
 
 *transport* 는 통신하는 방법이다. [`moonlet_runtime::Transport`](../../crates/runtime/runtime/src/transport.rs) 를 구현한 crate 로 만든다. 명령 줄 도구는 늘 `moonlet-tcp` 를 쓰고, 고르는 옵션은 아직 없다.
@@ -252,7 +289,7 @@ crates/
     split/    시스템 → 장치마다 프로그램 하나
     cost/     명령마다의 사실, 어림한 시간
   runtime/    장치 하나의 프로세스
-    runtime/  장치 프로그램 하나를 돌린다. 인터페이스 Backend 와 Transport
+    runtime/  장치 프로그램 하나를 돌린다. 인터페이스 Backend, Device, Transport
     device/   프로그램을 둘러싼 것: 옵션, 만남, 결과
     tcp/      transport 하나: 컴퓨터 한 대 안의 TCP
   backend/    장치 한 종류에서 계산하기

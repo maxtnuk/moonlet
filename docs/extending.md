@@ -194,6 +194,43 @@ Every backend must leave 0 in the padded cells of a result, because later instru
 
 Give the program to `moonlet run` with `--device-program <kind>=<file>` ([Running](running.md#different-kinds-of-devices)). To add only some instructions to the CPU backend, start from `moonlet_cpu::kernels()` as [above](#an-instruction).
 
+### A backend with memory of its own
+
+A `Backend` gets its inputs from the memory of the host and returns its results there. If the values are to stay in the memory of the device, as on a GPU, implement [`moonlet_runtime::Device`](../crates/runtime/runtime/src/store.rs) instead. It gives a `Store`, the memory for one run:
+
+| Function | What it does |
+|---|---|
+| `make`, `free` | finds a place for a value; the value is not needed any more |
+| `write`, `read` | copies from the host, and to it |
+| `run` | executes one instruction from places to places |
+| `copy` | copies within the device. Without it, copies go through the host |
+| `strided` | whether `run` can use cells that are not neighbours. Without it, the executor copies them first |
+
+The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
+
+- **padding**: the views have only the actual cells, and the executor writes the 0s;
+- **instructions that only move cells**: `rename`, `unflatten`, `flatten`, `select`, `pad`, `trim` are copies;
+- **communication**: values that go to another device are read, sent, and written there.
+
+[`f32-memory`](../examples/f32-memory) is such a device. Its memory is a `Vec<f32>` for each value, so it runs on every computer. Here is its `add`; along an axis that an operand does not have, `over` uses the same cell again:
+
+```rust
+fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
+    let y = &y[0];
+    let over = |k: usize, axes: &[Along]| -> Result<Vec<f32>, Reason> { Ok(self.cells(&x[k].over(axes)?).collect()) };
+    let made: Vec<f32> = match c.op.mnemonic() {
+        "add" => over(0, &y.axes)?.iter().zip(over(1, &y.axes)?).map(|(a, b)| a + b).collect(),
+        …
+    };
+    self.put(y, made);
+    Ok(())
+}
+```
+
+Such a device computes in the types of its memory, so its last digits differ from those of the CPU backend. `codec` says which element types it has: `f32-memory` refuses a program with an `f64` before it starts. `check_rules` takes a `Device` too, and allows differences that fit the element type.
+
+Not yet possible: several memories in one device, results in the place of an input, and communication without the host.
+
 ## A transport
 
 A *transport* is a way to communicate. It is a crate that implements [`moonlet_runtime::Transport`](../crates/runtime/runtime/src/transport.rs). The command-line tool always uses `moonlet-tcp`, and there is no option to choose yet.
@@ -252,7 +289,7 @@ crates/
     split/    system → one program for each device
     cost/     facts per instruction, estimated times
   runtime/    the process of a device
-    runtime/  runs one device program; interfaces Backend and Transport
+    runtime/  runs one device program; interfaces Backend, Device and Transport
     device/   everything around the program: options, meeting, results
     tcp/      a transport: TCP on one computer
   backend/    computing on one kind of device

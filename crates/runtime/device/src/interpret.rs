@@ -4,7 +4,7 @@ use crate::options::named;
 use crate::{options, run, Error, Folders, OptionsError, Others, Part, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
-use moonlet_runtime::{prepare, Backend, Format, Ready, Reason, Tensor, Transport};
+use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
 use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, PLAN, PROGRAM, SYSTEM};
 use std::path::Path;
 use std::process::ExitCode;
@@ -77,7 +77,7 @@ impl Parts {
     }
 
     /// Is one device: runs its program with this backend and writes its piece of the result.
-    pub fn run(&self, device: usize, from: &Others, folders: &Folders, backend: &dyn Backend) -> Result<(), Error> {
+    pub fn run(&self, device: usize, from: &Others, folders: &Folders, backend: &dyn Device) -> Result<(), Error> {
         self.run_with(device, from, folders, backend, |ready, net| Ok(ready.run(net)?))
     }
 
@@ -88,7 +88,7 @@ impl Parts {
         device: usize,
         from: &Others,
         folders: &Folders,
-        backend: &dyn Backend,
+        backend: &dyn Device,
         how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
     ) -> Result<(), Error> {
         let started = self.with_sizes(&self.sizes(&folders.inputs)?)?;
@@ -101,7 +101,7 @@ impl Parts {
         device: usize,
         from: &Others,
         folders: &Folders,
-        backend: &dyn Backend,
+        backend: &dyn Device,
         how: impl FnOnce(&Ready, &mut dyn Transport) -> Result<Option<Tensor>, Reason>,
     ) -> Result<(), Error> {
         let mine = self.devices.get(device).ok_or(Error::NoDevice { devices: self.devices.len() })?;
@@ -116,7 +116,7 @@ impl Parts {
 /// The `main` function of a program that is one device with a backend of its own. It takes the arguments that `moonlet run` takes
 /// for one device. The exit code is 1 if the run fails and 2 for wrong usage.
 ///
-/// A new kind of device needs no change in the crates of Moonlet: write one that implements [`Backend`], with this `main`,
+/// A new kind of device needs no change in the crates of Moonlet: write one that implements [`Backend`](moonlet_runtime::Backend), or [`Device`] if it has memory of its own, with this `main`,
 ///
 /// ```no_run
 /// # struct MyBackend;
@@ -131,12 +131,12 @@ impl Parts {
 /// ```
 ///
 /// and say which kind of device it stands for: `moonlet run … --device-program chip=<file>`. **Provisional.**
-pub fn interpret(backend: &dyn Backend) -> ExitCode {
+pub fn interpret(backend: &dyn Device) -> ExitCode {
     interpret_with(backend, &ops::known())
 }
 
 /// Like [`interpret`], with another table of instructions than the default one.
-pub fn interpret_with(backend: &dyn Backend, known: &Instructions) -> ExitCode {
+pub fn interpret_with(backend: &dyn Device, known: &Instructions) -> ExitCode {
     let (n, fault) = match start(std::env::args().skip(1), backend, known) {
         Err(wrong_usage) => (2, wrong_usage.to_string()),
         Ok(Err(e)) => (1, e),
@@ -147,7 +147,7 @@ pub fn interpret_with(backend: &dyn Backend, known: &Instructions) -> ExitCode {
 }
 
 /// The outer error is wrong usage.
-fn start(mut args: impl Iterator<Item = String>, backend: &dyn Backend, known: &Instructions) -> Result<Result<(), String>, OptionsError> {
+fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Result<Result<(), String>, OptionsError> {
     let (Some("run"), Some(dir)) = (args.next().as_deref(), args.next()) else { return Err(OptionsError::Usage(USAGE.to_string())) };
     let o = options(&named(args, &DEVICE, USAGE)?, USAGE)?;
     let (device, from) = o.device.ok_or_else(|| OptionsError::Usage(USAGE.to_string()))?;
