@@ -1,7 +1,8 @@
 //! How the devices find each other.
 
-use crate::frame::{frame, head, text, write, Fault, Kind};
-use crate::{gone, refuse, Tcp, TcpError};
+use crate::stream::message::{frame, head, text, write, Fault, Kind};
+use super::tcp::{gone, refuse, Tcp};
+use crate::TcpError;
 use moonlet_runtime::Transport;
 use moonlet_split::Fingerprint;
 use std::collections::BTreeMap;

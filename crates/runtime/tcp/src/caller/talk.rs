@@ -1,7 +1,7 @@
 //! The connection between a device and the program that started it.
 
-use crate::frame::{bytes, frame, head, text, write, Fault, Kind};
-use crate::meet::{connect, listen, local};
+use crate::stream::message::{bytes, frame, head, text, write, Fault, Kind};
+use crate::devices::{connect, listen, local};
 use crate::TcpError;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::fs::File;
@@ -178,7 +178,7 @@ impl Talk {
 
     fn fault(&self, f: &Fault) -> TcpError {
         match (self.device, f) {
-            (Some(device), f) => crate::gone(device, f),
+            (Some(device), f) => crate::devices::gone(device, f),
             (None, Fault::Wrong(what)) => TcpError::FromCaller { what },
             (None, _) => TcpError::CallerGone,
         }
