@@ -61,6 +61,8 @@ struct Divided {
     /// The sizes of the blocks if it is the axis of the layers.
     blocks: Option<Vec<usize>>,
     pos: Pos,
+    /// Where the line begins.
+    line: Pos,
 }
 
 /// An axis that gets a part of the devices of a line.
@@ -300,7 +302,7 @@ impl<'a> Binder<'a> {
                     return Err(Reported);
                 }
                 let range = Range { levels: over, step: 1, pieces: devices };
-                return self.add(Divided { axis: share.axis, input: None, range, padded: None, blocks: Some(sizes.clone()), pos: a.pos }, levels);
+                return self.add(Divided { axis: share.axis, input: None, range, padded: None, blocks: Some(sizes.clone()), pos: a.pos, line: levels[0].pos }, levels);
             }
             What::Inputs(all) => {
                 let all: Vec<Res<(Share, Vec<ValueId>)>> = all.iter().map(|x| self.input_share(x)).collect();
@@ -411,7 +413,7 @@ impl<'a> Binder<'a> {
             }
             let blocks = layers.then(|| even_blocks(n, pieces));
             step /= pieces;
-            all.push(Divided { axis: s.axis, input: None, range: Range { levels: over.to_vec(), step, pieces }, padded: padded.flatten(), blocks, pos: s.pos });
+            all.push(Divided { axis: s.axis, input: None, range: Range { levels: over.to_vec(), step, pieces }, padded: padded.flatten(), blocks, pos: s.pos, line: levels[0].pos });
         }
         Ok(all)
     }
@@ -485,9 +487,9 @@ impl<'a> Binder<'a> {
         for d in std::mem::take(&mut self.divided) {
             let digits = self.digits_of(&d.range);
             match (&d.blocks, d.input) {
-                (Some(blocks), _) => self.plan.layers = Some(Layers { axis: d.axis, digits, blocks: blocks.clone() }),
+                (Some(blocks), _) => self.plan.layers = Some(Layers { axis: d.axis, digits, blocks: blocks.clone(), line: d.line }),
                 (None, input) => {
-                    let made = Division { digits, pieces: d.range.pieces, padded: d.padded };
+                    let made = Division { digits, pieces: d.range.pieces, line: d.line, padded: d.padded };
                     match input {
                         Some(v) => self.plan.functions[FunctionId::FIRST].values[v].own.push((d.axis, made)),
                         None => self.plan.axes[d.axis].division = Some(made),

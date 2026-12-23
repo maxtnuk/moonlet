@@ -41,6 +41,12 @@ pub enum Error {
     WhyRoot { line: String },
     #[error("this line is not communication, every device does it by itself: {line}")]
     WhyAlone { line: String },
+    #[error("a placement is for one program without a name, and this file has others")]
+    WhyPrograms,
+    #[error("{file} is for other devices than the placement: {here}, and not {there} as in {topology}")]
+    WhyDevices { file: String, here: String, topology: String, there: String },
+    #[error("{file} was not made from {placement}: it computes something else than the model\n{why}")]
+    WhyOther { file: String, placement: String, why: String },
     #[error("--device needs the number of a device: {given}")]
     DeviceNumber { given: String },
     #[error("--width needs a number of columns: {given}")]

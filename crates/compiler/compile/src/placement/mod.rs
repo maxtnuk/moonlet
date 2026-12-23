@@ -89,19 +89,6 @@ pub struct InputAxis {
     pub axis: Ident,
 }
 
-impl Placement {
-    /// Where lines divide this axis, in all values or in some inputs.
-    pub(crate) fn divides(&self, axis: &str) -> Vec<Pos> {
-        let named = |line: &Line| match &line.kind {
-            LineKind::Divide { what: What::Axis(a) | What::Blocks(a, _), .. } => (a.as_str() == axis).then_some(a.pos),
-            LineKind::Divide { what: What::Axes(all), .. } => all.iter().find(|p| p.axis.as_str() == axis).map(|p| p.axis.pos),
-            LineKind::Divide { what: What::Inputs(all), .. } => all.iter().find(|x| x.axis.as_str() == axis).map(|x| x.axis.pos),
-            LineKind::Order { .. } => None,
-        };
-        self.lines.iter().filter_map(named).collect()
-    }
-}
-
 fn join<T: Display>(all: &[T], by: &str) -> String {
     all.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(by)
 }

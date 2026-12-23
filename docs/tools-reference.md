@@ -24,7 +24,7 @@ It prints tables for people, and nothing is run. [Reading the IR](reading-the-ir
 ## Why a line is there
 
 ```text
-moonlet why <system file> <instruction> [--width <columns>]
+moonlet why <system file> <instruction> [--place <placement>] [--width <columns>]
 ```
 
 The instruction is written as in the file, `bus:ar1`, with its program in front if two programs have that name: `train/nvswitch:ar1`. In a loop over layers, it needs the number of a round: `nvswitch:ar1@3`. If two loops over pieces have a line with that name, the loop comes in front: `lp2/nvswitch:ar1`. [Reading the IR](reading-the-ir.md#why-a-line-communicates) has an example. The layout may change.
@@ -35,8 +35,10 @@ The instruction is written as in the file, `bus:ar1`, with its program in front 
 - **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named with what it reads. That a returned value is whole is a fact about the file, not a rule: it may be split (SPEC 6.2).
 - **Also:** `switch_reduce`, stages (`group=chip[{0 1}{2 3}]`), several levels one after the other, `send`, and `move` between programs. For `send` and `move`, only the lines next to them are named.
 - **Loops over pieces** ([SPEC 1.7](../SPEC.md#17-loops-provisional)). A value is followed into the rounds and out of them, through what the loop carries and yields. `/chip` is a piece of a device and `/i` one of a round, and only the first one can be a reason to communicate. For a line in a loop, *state* names both: `h:16/chip: each chip has 1 of 4 pieces of h`, and `a:64/i: every round of i takes 1 of 8 pieces of a`. Two reasons exist only there: the next round begins with a value that must be whole, or the loop could not put its rounds together, because pieces of devices would be inside of them.
+- **begins at,** only with `--place`: the line of the placement that asked for the split, as in the errors of `moonlet compile`. Each input that a digit was followed back to is looked up under its own name. So other names on the way do not matter, and there can be several lines. For `send`, it is the line that divides the layers.
+- **A placement that does not fit.** The file can be changed by hand, or be from another placement. A line is given only if it divides that axis of that input over exactly these digits; otherwise the answer is `no line`, and what the placement says instead. If any input is divided in another way, there is a warning. Another model or other devices are refused. The model is compared as by [`moonlet same`](../crates/compiler/compile/README.md#the-result-is-compared-with-the-model), and if that cannot tell, there is a warning too.
+- **Not said:** the line `ffn → (chip·node)`, which only numbers the pieces.
 - **Refused,** with the reason and exit code 1: a file with violations, `broadcast` and `scatter` (SPEC has no rule yet for their values), and lines that do not communicate.
-- **Not answered:** which line of the placement a split goes back to.
 
 ## Device programs
 

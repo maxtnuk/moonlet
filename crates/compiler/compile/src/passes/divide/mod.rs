@@ -170,7 +170,7 @@ impl<'a> Divider<'a> {
     fn mistake(&mut self, site: &Site, message: String, help: &str, axes: &[Extent]) -> Reported {
         let m = Mistake::at(site, message);
         let m = if help.is_empty() { m } else { m.help(help) };
-        self.problems.push(Mistake { divided: lines(&self.cx.placement, self.plan, axes), ..m });
+        self.problems.push(Mistake { divided: lines(self.plan, axes), ..m });
         Reported
     }
 

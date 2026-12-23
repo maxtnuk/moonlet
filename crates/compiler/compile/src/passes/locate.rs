@@ -58,7 +58,7 @@ use moonlet_logical::MAX_PROBLEMS;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// See [`Place`] and [`Send`].
-pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
+pub(crate) fn run(_: &Context, mut ir: Divided) -> Outcome<Divided> {
     let Some(layers) = &ir.plan.layers else { return Ok((ir, vec![])) };
     let mut problems = vec![];
     let mut places = of_layers(&ir);
@@ -67,7 +67,7 @@ pub(crate) fn run(cx: &Context, mut ir: Divided) -> Outcome<Divided> {
     let sends = sends(&ir, &places, &mut problems);
     if !problems.is_empty() {
         // all that can be wrong here comes from dividing the layers
-        let divided = lines(&cx.placement, &ir.plan, &[layers.extent()]);
+        let divided = lines(&ir.plan, &[layers.extent()]);
         problems.iter_mut().for_each(|m| m.divided = divided.clone());
         problems.truncate(MAX_PROBLEMS);
         return Err(problems);

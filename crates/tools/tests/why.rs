@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{folder, moonlet, s};
+use common::{folder, moonlet, s, this_test};
 use std::path::{Path, PathBuf};
 use test_case::test_case;
 
@@ -215,4 +215,151 @@ fn all_communication() {
         }
     }
     assert!(asked > 60, "{asked}");
+}
+
+/// Axes change their names on the way from `x` and `V` to the result.
+const NAMES: &str = "f(x : {tok:8, hidden:16}, W : {kv:4, d:4, out:8}, V : {out, hidden}):
+  s = silu(unflatten(x, hidden -> kv:4, d:4))
+  y = s *[kv, d] W
+  h = silu(y *[out] V)
+  t = unflatten(h, hidden -> a:4, b:4)
+  return rename(flatten(t, a, b -> all), tok -> t)
+";
+const TWO: &str = "f(x : {tok:8, hidden:6}, W : {hidden, ffn:12}, V : {ffn, hidden}):\n  return silu(x *[hidden] W) *[ffn] V\n";
+const LAYERS: &str = "g(x : {tok, h}, W : {h, ffn}, V : {ffn, h}):\n  return x + silu(x *[h] W) *[ffn] V\n\nf(x : {tok:8, h:8}, W : {layer:4, h, ffn:12}, V : {layer, ffn, h}):\n  return repeat g over layer (x ; W, V)\n";
+const PODS: &str = "level chip device\nlevel node = chip × 4  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
+
+/// Writes `<name>.place.moonlet` with these lines, and the files that it names.
+fn placement(folder: &Path, name: &str, model: &str, lines: &str) -> PathBuf {
+    std::fs::write(folder.join(format!("{name}.logical.moonlet")), model).unwrap();
+    std::fs::write(folder.join("pods.topo.moonlet"), PODS).unwrap();
+    let file = folder.join(format!("{name}.place.moonlet"));
+    std::fs::write(&file, format!("use {name}.logical.moonlet\nuse pods.topo.moonlet\n\nplace f on G:\n{lines}")).unwrap();
+    file
+}
+
+fn compiled(folder: &Path, placement: &Path, options: &[&str]) -> PathBuf {
+    let file = folder.join("x.system.moonlet");
+    let (code, _, err) = moonlet(&[&["compile", s(placement), "-o", s(&file)], options].concat());
+    assert_eq!(code, 0, "{err}");
+    file
+}
+
+/// What stands after `begins at`, and the warnings.
+fn begins(system: &Path, id: &str, placement: &Path) -> (String, String) {
+    let (code, out, err) = moonlet(&["why", s(system), id, "--place", s(placement), "--width", "1000"]);
+    assert_eq!(code, 0, "{err}");
+    let (before, said) = out.split_once("  begins at  ").unwrap_or_else(|| panic!("{out}"));
+    assert_eq!(moonlet(&["why", s(system), id, "--width", "1000"]).1, before, "without the placement, the rest is the same");
+    let folder = format!("{}/", s(placement.parent().unwrap()));
+    (said.replace("\n             ", "\n").replace(&folder, "").trim_end().to_string(), err.replace(&folder, ""))
+}
+
+const OF_NAMES: &str = "  chip: x.hidden, W.kv\n  chip: V.hidden\n  node: tok\n";
+const OF_TWO: &str = "  # both levels\n  node,chip: ffn\n  ffn → (chip·node)\n";
+const OF_LAYERS: &str = "  node: layer\n  chip: ffn\n";
+
+#[test_case(NAMES, OF_NAMES, "nvswitch:ar1", &[], "x.place.moonlet:5: chip: x.hidden, W.kv"; "unflatten")]
+#[test_case(NAMES, OF_NAMES, "nvswitch:ag1", &[], "x.place.moonlet:6: chip: V.hidden"; "unflatten and flatten and rename")]
+#[test_case(NAMES, OF_NAMES, "ib:ag2", &[], "x.place.moonlet:7: node: tok"; "rename")]
+#[test_case(TWO, OF_TWO, "nvswitch:ar1", &[], "x.place.moonlet:6: node,chip: ffn"; "an axis over two levels, the inner one")]
+#[test_case(TWO, OF_TWO, "ib:ar2", &[], "x.place.moonlet:6: node,chip: ffn"; "an axis over two levels, the outer one")]
+#[test_case(TWO, "  chip: V.ffn\n  chip: W.ffn\n", "nvswitch:ar1", &[], "x.place.moonlet:5: chip: V.ffn\nx.place.moonlet:6: chip: W.ffn"; "an axis that two lines divide")]
+#[test_case(TWO, "  chip: W.ffn\n", "nvswitch:ar1", &[], "x.place.moonlet:5: chip: W.ffn\nno line of x.place.moonlet divides ffn of V"; "the other operand is cut to fit")]
+#[test_case(LAYERS, OF_LAYERS, "nvswitch:ar1@0", &[], "x.place.moonlet:6: chip: ffn"; "layers one by one")]
+#[test_case(LAYERS, OF_LAYERS, "nvswitch:ar1@1", &["--loops"], "x.place.moonlet:6: chip: ffn"; "a loop over layers")]
+#[test_case(LAYERS, OF_LAYERS, "ib:sd1@1", &["--loops"], "x.place.moonlet:5: node: layer"; "a send")]
+fn the_line_of_the_placement(model: &str, lines: &str, id: &str, options: &[&str], want: &str) {
+    let folder = folder(&this_test());
+    let place = placement(&folder, "x", model, lines);
+    let system = compiled(&folder, &place, options);
+    assert_eq!(begins(&system, id, &place), (want.to_string(), String::new()));
+}
+
+/// The system was made from other lines than those that are asked about.
+#[test_case(TWO, "  chip: ffn\n", "  node: ffn\n", "nvswitch:ar1", "no line: W has pieces of ffn over chip, but the placement divides it over node, in y.place.moonlet:5: node: ffn\nno line: V has pieces of ffn over chip, but the placement divides it over node, in y.place.moonlet:5: node: ffn", "W has pieces of ffn over chip, but the placement divides it over node"; "over other devices")]
+#[test_case(TWO, "  chip: ffn\n", "  node: tok\n", "nvswitch:ar1", "no line of y.place.moonlet divides ffn of W, V", "x has all of tok"; "not at all")]
+#[test_case(TWO, "  chip: ffn\n  node: tok\n", "  chip: ffn\n", "nvswitch:ar1", "y.place.moonlet:5: chip: ffn", "x has pieces of tok over node, but no line"; "only something else is different")]
+#[test_case(LAYERS, "  node: layer (2·2)\n", "  node: layer (1·3)\n", "ib:sd1@1", "no line: e2@1 add is not where the placement has layer 1, which is node:1, in y.place.moonlet:5: node: layer (1·3)", "W@1 is on node:0"; "layers on other devices")]
+#[test_case(LAYERS, "  node: layer (2·2)\n", "  chip: h\n", "ib:sd1@1", "no line of y.place.moonlet divides layers", "x has all of h"; "layers that are not divided")]
+#[test_case(LAYERS, "  node: layer (2·2)\n", "  chip: layer (1·1·1·1)\n", "ib:sd1@1", "no line: the placement divides layer over chip, and not over node, in y.place.moonlet:5: chip: layer (1·1·1·1)", "W@0 is on node:0"; "layers over another level")]
+fn another_placement(model: &str, lines: &str, asked: &str, id: &str, want: &str, warning: &str) {
+    let folder = folder(&this_test());
+    let system = compiled(&folder, &placement(&folder, "x", model, lines), &[]);
+    let (said, err) = begins(&system, id, &placement(&folder, "y", model, asked));
+    assert_eq!(said, want);
+    assert!(err.starts_with(&format!("x.system.moonlet: warning: this is not what y.place.moonlet makes: {warning}")), "{err}");
+}
+
+/// A system for `TWO`, with rounds over `tok`. The compiler makes no such loops.
+const BY_HAND: &str = "topology
+  level chip device
+  level node = chip × 4  nvswitch bw=900
+  level pod = node × 2  ib bw=50
+
+program
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
+  chip:ld2: load W ← ext → W : {hidden:6, ffn:12/chip} f32 ^node
+  chip:ld3: load V ← ext → V : {ffn:12, hidden:6} f32 ^
+  chip:lp1: loop i:4 → f : {tok:8, hidden:6} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+    chip:m1: matmul x[tok/i, hidden], W[hidden, ffn/chip] contract=hidden → dot : {tok:8/i, ffn:12/chip} f32 ^node
+    chip:e1: silu dot[tok/i, ffn/chip] → silu : {tok:8/i, ffn:12/chip} f32 ^node  after(chip:m1)
+    chip:m2: matmul silu[tok/i, ffn/chip], V[ffn/chip, hidden] contract=ffn → f.p : {tok:8/i, hidden:6} f32 ^node +chip  after(chip:e1)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum → f.i : {tok:8/i, hidden:6} f32 ^node ^chip  after(chip:m2)
+    yield f.i
+  return f
+";
+
+#[test]
+fn written_by_hand() {
+    let folder = folder("why-by-hand");
+    let system = folder.join("x.system.moonlet");
+    std::fs::write(&system, BY_HAND).unwrap();
+    let place = placement(&folder, "x", TWO, "  chip: ffn\n");
+    let (said, err) = begins(&system, "nvswitch:ar1", &place);
+    assert_eq!(said, "x.place.moonlet:5: chip: ffn");
+    let warnings: Vec<&str> = err.lines().collect();
+    assert_eq!(warnings.len(), 2, "{err}");
+    assert_eq!(warnings[0], "x.system.moonlet: warning: this is not what x.place.moonlet makes: V has all of ffn, but the placement divides it over chip, in x.place.moonlet:5: chip: ffn");
+    assert!(warnings[1].starts_with("x.system.moonlet: warning: this was not compared with the model of x.place.moonlet: "), "{err}");
+}
+
+/// The rounds cut what the devices have, so `V.r` is split over `chip` and `i`. The placement knows only `chip`.
+#[test]
+fn rounds_that_cut_the_same_axis() {
+    let folder = folder(&this_test());
+    let system = folder.join("x.system.moonlet");
+    let head = &BY_HAND[..BY_HAND.find("  chip:lp1").unwrap()];
+    std::fs::write(&system, format!("{head}  chip:lp1: loop i:3 → f : {{tok:8, hidden:6}} f32 ^  after(chip:ld1, chip:ld2, chip:ld3)
+    chip:c1: silu V[ffn/(chip·i), hidden] → V.r : {{ffn:12/(chip·i), hidden:6}} f32 ^node
+    chip:m1: matmul x[tok, hidden], W[hidden, ffn/(chip·i)] contract=hidden → dot : {{tok:8, ffn:12/(chip·i)}} f32 ^node
+    chip:e1: silu dot[tok, ffn/(chip·i)] → silu : {{tok:8, ffn:12/(chip·i)}} f32 ^node  after(chip:m1)
+    chip:m2: matmul silu[tok, ffn/(chip·i)], V.r[ffn/(chip·i), hidden] contract=ffn → f.p : {{tok:8, hidden:6}} f32 ^node +chip +i  after(chip:c1, chip:e1)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum → f.i : {{tok:8, hidden:6}} f32 ^node ^chip +i  after(chip:m2)
+    yield f.i
+  return f
+")).unwrap();
+    let place = placement(&folder, "x", TWO, "  chip: ffn\n");
+    let (said, err) = begins(&system, "nvswitch:ar1", &place);
+    assert_eq!(said, "x.place.moonlet:5: chip: ffn");
+    assert!(!err.contains("this is not what"), "{err}");
+}
+
+#[test_case("two", "  chip: fnn\n", "there is no axis fnn"; "a mistake in the placement")]
+#[test_case("names", "  chip: tok\n", "x.system.moonlet was not made from names.place.moonlet: it computes something else than the model"; "another model")]
+fn placements_that_do_not_fit(name: &str, lines: &str, says: &str) {
+    let folder = folder(&this_test());
+    let system = compiled(&folder, &placement(&folder, "x", TWO, "  chip: ffn\n"), &[]);
+    let place = placement(&folder, name, if name == "two" { TWO } else { NAMES }, lines);
+    let (code, out, err) = moonlet(&["why", s(&system), "nvswitch:ar1", "--place", s(&place)]);
+    let err = err.replace(&format!("{}/", s(&folder)), "");
+    assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
+}
+
+#[test_case("sections/prep-train", "pcie:mv1", "a placement is for one program without a name"; "several programs")]
+#[test_case("valid/stage-2", "pcie:ar2", "is for other devices than the placement: chip 4, and not node 2, chip 4 as in "; "other devices")]
+fn systems_that_do_not_fit(file: &str, id: &str, says: &str) {
+    let place = placement(&folder(&this_test()), "x", TWO, "  chip: ffn\n");
+    let (code, out, err) = moonlet(&["why", s(&corpus(&format!("{file}.system.moonlet"))), id, "--place", s(&place)]);
+    assert!(code == 1 && out.is_empty() && err.contains(says), "{code}: {err}");
 }

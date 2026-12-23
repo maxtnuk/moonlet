@@ -677,7 +677,7 @@ moonlet logical <logical file>                # check a model, and print it with
 moonlet compile <placement> -o <new system file>   # model, topology and placement → system file
 moonlet check [--memory] <system file> …      # read, print back, apply all rules
 moonlet show <system file> [--device <number>]   # what each device does, as tables
-moonlet why <system file> <instruction>        # why a line communicates
+moonlet why <system file> <instruction> [--place <placement>]   # why a line communicates
 moonlet topo <.topo.moonlet file> …                   # canonical form, levels, binaries
 moonlet split <system file> -o <new folder>   # system file → device programs
 moonlet join <folder>                         # check them, and print the system text they make

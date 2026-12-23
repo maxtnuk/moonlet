@@ -3,7 +3,7 @@
 //! ```text
 //! moonlet check [--memory] <system file> …
 //! moonlet show <folder or system file> [--device <number>] [--width <columns>]
-//! moonlet why <system file> <instruction> [--width <columns>]
+//! moonlet why <system file> <instruction> [--place <placement>] [--width <columns>]
 //! moonlet topo <.topo.moonlet file> …
 //! moonlet logical [--format] <logical file>
 //! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
@@ -22,6 +22,7 @@
 //! check: tests that the text prints back unchanged, and applies the rules of `SPEC.md`. The last line is JSON.
 //! show: prints what every device does: shapes, bytes, memory, and with whom it communicates; with `--device`, step by step for one.
 //! why: says of one line of communication, such as `bus:ar1`, what the value is like before it, what made it so, and who needs it to be different.
+//! With `--place`, also in which line of the placement the split was asked for.
 //! topo: prints the canonical form, the levels and the binaries of each `.topo` file.
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
 //! compile: makes a system file from a placement and the logical file and topology that it names.
@@ -61,6 +62,7 @@ mod time;
 mod why;
 
 use error::Error;
+use sources::Sources;
 use std::collections::BTreeMap;
 use std::path::Path;
 use moonlet::verify::{verify_file, Peak, Rule, SystemFinding};
@@ -71,7 +73,7 @@ use moonlet_device::{read_folder, write_folder, Folders, Others, Parts};
 const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet show <folder or system file> [--device <number>] [--width <columns>]
-  moonlet why <system file> <instruction> [--width <columns>]
+  moonlet why <system file> <instruction> [--place <placement>] [--width <columns>]
   moonlet topo <.topo.moonlet file> …
   moonlet logical [--format] <logical file>
   moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
@@ -328,9 +330,17 @@ fn show() -> Result<bool, Error> {
 }
 
 fn why() -> Result<bool, Error> {
-    let a = args(&["--width"])?;
+    let a = args(&["--place", "--width"])?;
     let [system, id] = &a.rest[..] else { return Err(Error::Usage) };
-    let said = or_print(why::run(system, id, width(&a)?));
+    let w = width(&a)?;
+    let placement = match a.named.get("--place") {
+        Some(file) => match Sources::read(file)? {
+            None => return Ok(false),
+            read => read,
+        },
+        None => None,
+    };
+    let said = or_print(why::run(system, id, w, placement.as_ref()));
     said.iter().for_each(|text| print!("{text}"));
     Ok(said.is_some())
 }
