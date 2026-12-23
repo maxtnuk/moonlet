@@ -34,6 +34,7 @@ mod exchange;
 mod execute;
 mod extremes;
 mod held;
+mod inputs;
 mod kernels;
 mod moves;
 pub mod npy;
@@ -55,6 +56,7 @@ pub use error::{AssembleError, CarryError, EntryError, Error, NpyError, NpyReaso
 pub use exchange::{standard_exchange, Exchange, Meeting};
 pub use execute::{check_inputs, input, input_name, last_uses, last_uses_inside, loads, moved, prepare, unsupported, Ready};
 pub use extremes::{largest, maximum, minimum};
+pub use inputs::{pieces, Inputs, Needed, Piece};
 pub use kernels::{Kernel, Kernels, OpTable};
 pub use moves::{pad_cells, trim_cells};
 pub use place::{block, row, whole_shape, Block, RowsOnce};

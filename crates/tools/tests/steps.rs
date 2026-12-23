@@ -1,4 +1,4 @@
-//! A compiled program that runs once for every token, and keeps its caches on the devices.
+//! A compiled program that runs once for every token, and keeps its caches on the devices: first on threads, then with a process for each device.
 
 mod common;
 
@@ -6,10 +6,15 @@ use common::*;
 use moonlet::sizes::Given;
 use moonlet::{Sizes, Type};
 use moonlet_cpu::Cpu;
-use moonlet_runtime::{assemble, npy, Carry, Format, Steps, Tensor};
+use moonlet_device::{read_folder, Parts, Running, Start};
+use moonlet_runtime::{assemble, npy, pieces, whole_shape, Carry, Format, Inputs, Kernels, Steps, Tensor};
 use moonlet_split::DeviceProgram;
+use moonlet_tcp::{Caller, Key, Message, TcpError};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use test_case::test_case;
 
 const ALONE: &str = "level chip device\nlevel node = chip × 1  nvswitch bw=900\n";
@@ -21,14 +26,14 @@ const HD: usize = 4;
 const CTX: usize = 16;
 const TOKENS: usize = 5;
 
-/// The programs of the devices, for up to five tokens in a run.
-fn compiled(dir: &Path, topology: &str, lines: &str) -> Vec<DeviceProgram> {
+/// The system for up to five tokens in a run.
+fn compiled(dir: &Path, topology: &str, lines: &str) -> String {
     std::fs::write(dir.join("g.topo.moonlet"), topology).unwrap();
     std::fs::write(dir.join("m.logical.moonlet"), DECODE.replace("tok:2", "tok:..5").replace("hd},", "hd} f64,")).unwrap();
     std::fs::write(dir.join("p.place.moonlet"), format!("use m.logical.moonlet\nuse g.topo.moonlet\n\nplace attn on G:\n{lines}")).unwrap();
     let o = Command::new(MOONLET).args(["compile", s(&dir.join("p.place.moonlet"))]).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    programs(&String::from_utf8(o.stdout).unwrap())
+    String::from_utf8(o.stdout).unwrap()
 }
 
 /// The inputs `q`, `k` and `v` of all tokens.
@@ -62,7 +67,7 @@ fn decode(dir: &Path, programs: &[DeviceProgram], runs: &[usize]) -> Result<[Ten
     let done = on_threads(programs, |device, connect| {
         let mut steps = Steps::new(&programs[device], device, &Cpu, &carry, &[]).map_err(|e| e.to_string())?;
         let mut net = connect().unwrap();
-        let ys: Vec<Tensor> = folders.iter().map(|(folder, n)| steps.run(&sizes(*n), folder, &mut net).unwrap().remove(0)).collect();
+        let ys: Vec<Tensor> = folders.iter().map(|(folder, n)| steps.run(&sizes(*n), Inputs::Folder(folder), &mut net).unwrap().remove(0)).collect();
         Ok::<_, String>((ys, ["kc", "vc"].map(|c| steps.read(c).unwrap().unwrap())))
     });
     let done = done.into_iter().collect::<Result<Vec<_>, _>>()?;
@@ -81,7 +86,7 @@ fn decode(dir: &Path, programs: &[DeviceProgram], runs: &[usize]) -> Result<[Ten
 #[test_case(NODES, "  node: g\n"; "caches that every device has")]
 fn a_cache_that_stays_on_the_devices(topology: &str, lines: &str) {
     let dir = folder(&this_test());
-    let programs = compiled(&dir, topology, lines);
+    let programs = programs(&compiled(&dir, topology, lines));
     let [y, kc, vc] = decode(&dir, &programs, &[5]).unwrap();
     for runs in [&[1, 1, 1, 1, 1][..], &[3, 1, 1]] {
         let found = decode(&dir, &programs, runs).unwrap();
@@ -102,7 +107,7 @@ fn a_cache_that_stays_on_the_devices(topology: &str, lines: &str) {
 #[test]
 fn a_cache_that_is_gathered_cannot_stay() {
     let dir = folder("steps-gathered");
-    let programs = compiled(&dir, NODES, "  node,chip: kv\n");
+    let programs = programs(&compiled(&dir, NODES, "  node,chip: kv\n"));
     let said = decode(&dir, &programs, &[1]).unwrap_err();
     assert_eq!(said, "kc.new cannot be the next kc: it is {ctx:16, kv:8, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64. Divide both in the same way: a line of the placement such as chip: kc.new.<axis> keeps a result divided");
 }
@@ -110,4 +115,296 @@ fn a_cache_that_is_gathered_cannot_stay() {
 fn sizes(tok: usize) -> Sizes {
     let ty: Type = "{tok:..5} i32 ^".parse().unwrap();
     Sizes::of_inputs(&[Given { name: "slot".into(), ty: &ty, shape: vec![tok] }], &[]).unwrap()
+}
+
+const KEPT: &str = "  node,chip: kv\n  node,chip: kc.new.kv, vc.new.kv\n";
+
+fn parts(dir: &Path, system: &str) -> (String, Parts) {
+    let folder = s(&split(dir, system)).to_string();
+    let parts = Parts::read(&folder, &read_folder(&folder).unwrap()).unwrap();
+    (folder, parts)
+}
+
+fn tensors<const N: usize>(all: [(&str, Tensor); N]) -> BTreeMap<String, Tensor> {
+    all.into_iter().map(|(name, x)| (name.to_string(), x)).collect()
+}
+
+fn empty() -> BTreeMap<String, Tensor> {
+    let cache = Tensor::full(vec![CTX, KV, HD], 0.0);
+    tensors([("kc", cache.clone()), ("vc", cache)])
+}
+
+/// The inputs of a run of the tokens `first..first + n`, but for the caches.
+fn given(first: usize, n: usize) -> BTreeMap<String, Tensor> {
+    let part = |x: &Tensor| x.block(&std::iter::once(first..first + n).chain(x.shape()[1..].iter().map(|n| 0..*n)).collect::<Vec<_>>());
+    let [q, k, v] = tokens();
+    tensors([("q", part(&q)), ("k", part(&k)), ("v", part(&v)), ("slot", Tensor::new(vec![n], (first..first + n).map(|t| t as f64).collect()))])
+}
+
+fn start(dir: &Path, topology: &str, lines: &str) -> Result<Running<'static>, String> {
+    let (folder, parts) = parts(dir, &compiled(dir, topology, lines));
+    let carry = parts.carried();
+    parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), empty(), carry, LIMIT).map_err(|e| e.to_string())
+}
+
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// The same with a process for each device, which is started once.
+#[test_case(ALONE, "  chip: kv\n"; "one device")]
+#[test_case(NODES, KEPT; "caches that are divided over four")]
+fn processes_that_stay(topology: &str, lines: &str) {
+    let dir = folder(&this_test());
+    let [y, kc, vc] = decode(&dir, &programs(&compiled(&dir, topology, lines)), &[5]).unwrap();
+    for runs in [&[1, 1, 1, 1, 1][..], &[3, 1, 1]] {
+        let at = dir.join(format!("start-{runs:?}"));
+        std::fs::create_dir(&at).unwrap();
+        let mut all = start(&at, topology, lines).unwrap();
+        assert_eq!(all.returns().map(|v| v.name.to_string()).collect::<Vec<_>>(), ["y"]);
+        assert!(all.read("kc").unwrap().data().iter().all(|x| *x == 0.0), "before the first run");
+        let (mut first, mut found) = (0, vec![]);
+        for n in runs {
+            found.extend_from_slice(all.run(&given(first, *n)).unwrap()[0].data());
+            first += n;
+        }
+        assert!(all.read("kc").unwrap().same_bits(&kc) && all.read("vc").unwrap().same_bits(&vc), "{runs:?}");
+        let far = found.iter().zip(y.data()).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        assert!(found.len() == y.data().len() && far < 1e-14, "{runs:?}: {far}");
+    }
+}
+
+/// Weights are given once. They are on the devices that need them.
+#[test]
+fn weights_that_stay() {
+    let dir = folder("steps-weights");
+    let (folder, all) = parts(&dir, "topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2/chip} f64\n  chip:ld2: load w ← ext → w : {h:2/chip, o:2} f64\n  chip:m1: matmul x[t, h/chip], w[h/chip, o] contract=h → y.p : {t:2, o:2} f64 +chip  after(chip:ld1, chip:ld2)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2, o:2} f64 ^  after(chip:m1)\n  return y\n");
+    let square = |cells: [f64; 4]| Tensor::new(vec![2, 2], cells.to_vec());
+    let mut all = all.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), tensors([("w", square([1.0, 2.0, 3.0, 4.0]))]), vec![], LIMIT).unwrap();
+    for (x, y) in [([1.0, 0.0, 0.0, 1.0], [1.0, 2.0, 3.0, 4.0]), ([1.0, 1.0, 2.0, 0.0], [4.0, 6.0, 2.0, 4.0])] {
+        assert_eq!(all.run(&tensors([("x", square(x))])).unwrap()[0].data(), y);
+    }
+    assert_eq!(all.read("w").unwrap().data(), [1.0, 2.0, 3.0, 4.0]);
+}
+
+/// Nothing has started then.
+#[test_case(&["kc", "vc"], &[("kc", "kc.new"), ("cache", "vc.new")] => "there is no input cache. The inputs are k, kc, q, slot, v, vc"; "no such input")]
+#[test_case(&["kc", "vc"], &[("kc", "kc.old")] => "there is no result kc.old. The results are y, kc.new, vc.new"; "no such result")]
+#[test_case(&["kc"], &[("kc", "kc.new"), ("vc", "vc.new")] => "vc.new is the next vc, but the first run needs vc too: give it at the start"; "no first value")]
+#[test_case(&["kc", "vc", "w"], &[] => "there is no input w. The inputs are k, kc, q, slot, v, vc"; "a value that is no input")]
+#[test_case(&["kc", "k"], &[("kc", "kc.new")] => "device 0: k has an axis with an upper bound: {tok:..5, kv:8/(node·chip), hd:4} f64. What stays from run to run needs a size that does not change"; "a size that can change")]
+#[test_case(&["kc", "vc"], &[("kc", "y"), ("vc", "vc.new")] => "device 0: y cannot be the next kc: it is {tok:..5, kv:8, g:4, hd:4} f64 ^, and kc is {ctx:16, kv:8/(node·chip), hd:4} f64. Divide both in the same way: a line of the placement such as chip: y.<axis> keeps a result divided"; "another type")]
+fn a_wrong_start(first: &[&str], carry: &[(&str, &str)]) -> String {
+    let dir = folder(&this_test());
+    let (folder, parts) = parts(&dir, &compiled(&dir, NODES, KEPT));
+    let first = first.iter().map(|n| (n.to_string(), Tensor::full(vec![CTX, KV, HD], 0.0))).collect();
+    let carry = carry.iter().map(|(i, r)| Carry { input: i.to_string(), result: r.to_string() }).collect();
+    parts.start(&folder, &Cpu, |_| Start::Program("no such program".into()), first, carry, LIMIT).err().unwrap().to_string()
+}
+
+/// After a mistake of the caller, the same devices go on.
+#[test]
+fn a_wrong_input_costs_nothing() {
+    let mut all = start(&folder("steps-wrong"), NODES, KEPT).unwrap();
+    let with = |name: &str, x: Option<Tensor>| {
+        let mut g = given(0, 1);
+        g.remove(name);
+        g.extend(x.map(|x| (name.to_string(), x)));
+        g
+    };
+    let mut said = |g| all.run(&g).unwrap_err().to_string();
+    assert_eq!(said(with("q", None)), "these inputs are missing: q");
+    assert_eq!(said(with("w", Some(Tensor::full(vec![1], 0.0)))), "there is no input w. The inputs are k, kc, q, slot, v, vc");
+    assert_eq!(said(with("kc", Some(Tensor::full(vec![1], 0.0)))), "kc was given at the start, and stays on the devices");
+    assert_eq!(said(with("q", Some(Tensor::full(vec![1, KV, G, 3], 0.0)))), "q has the shape [1, 8, 4, 3], the program needs [1, 8, 4, 4]");
+    assert!(said(with("slot", Some(Tensor::full(vec![1], 0.5)))).starts_with("slot: "));
+    assert!(said(with("slot", Some(Tensor::full(vec![6], 0.0)))).contains("tok"));
+    assert_eq!(all.read("q").unwrap_err().to_string(), "q does not stay on the devices");
+    let y = all.run(&given(0, 1)).unwrap();
+    assert_eq!(y[0].shape(), [1, KV, G, HD]);
+}
+
+/// The reason is that of the device where it began, and not that the others were stopped.
+#[test]
+fn a_run_that_fails() {
+    let mut all = start(&folder("steps-fails"), NODES, KEPT).unwrap();
+    all.run(&given(0, 1)).unwrap();
+    let mut wrong = given(1, 1);
+    wrong.insert("slot".to_string(), Tensor::full(vec![1], 16.0));
+    let said = all.run(&wrong).unwrap_err().to_string();
+    assert!(said.starts_with("device 0: chip:") && said.contains("is 16, which is not a row of the table"), "{said}");
+    #[cfg(target_os = "linux")]
+    assert!(!all.processes().iter().any(|p| runs_now(&p.to_string())));
+    for again in [all.run(&given(1, 1)).err(), all.read("kc").err()] {
+        assert_eq!(again.unwrap().to_string(), format!("the devices were stopped: {said}"));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn kill(pid: &str) {
+    assert!(Command::new("kill").args(["-KILL", pid]).status().unwrap().success());
+}
+
+#[cfg(target_os = "linux")]
+#[test_case(0; "the first")]
+#[test_case(3; "the last")]
+fn a_device_that_is_killed(victim: usize) {
+    let mut all = start(&folder(&this_test()), NODES, KEPT).unwrap();
+    all.run(&given(0, 1)).unwrap();
+    let ids: Vec<String> = all.processes().iter().map(|p| p.to_string()).collect();
+    kill(&ids[victim]);
+    let said = all.run(&given(1, 1)).unwrap_err().to_string();
+    assert_eq!(said, format!("device {victim}: its process has ended (signal: 9 (SIGKILL))"));
+    assert!(!ids.iter().any(|p| runs_now(p)));
+}
+
+/// Device 0 sends x and waits for y. Only device 1 looks at the ids.
+const LOOKUP: &str = "topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {row:3} f64 @chip:0
+  nvswitch:sd1: send x group=chip from=0 to=1 → x.to1 : {row:3} f64 @chip:1  after(chip:ld1)
+  chip:ld2: load ids ← ext → ids : {t:2} i32 @chip:1
+  chip:e1: lookup x.to1[row], ids[t] axis=row → y : {t:2} f64 @chip:1  after(chip:ld2, nvswitch:sd1)
+  nvswitch:sd2: send y group=chip from=1 to=0 → y.to0 : {t:2} f64 @chip:0  after(chip:e1)
+  return y.to0
+";
+
+/// Device 0 is asked first, and fails too, but only because device 1 did.
+#[test]
+fn the_first_reason_is_said() {
+    let (folder, parts) = parts(&folder("steps-reason"), LOOKUP);
+    let mut all = parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), BTreeMap::new(), vec![], LIMIT).unwrap();
+    let mut run = |ids: [f64; 2]| all.run(&tensors([("x", Tensor::new(vec![3], vec![5.0, 6.0, 7.0])), ("ids", Tensor::new(vec![2], ids.to_vec()))]));
+    assert_eq!(run([2.0, 0.0]).unwrap()[0].data(), [7.0, 5.0]);
+    let said = run([2.0, 3.0]).unwrap_err().to_string();
+    assert!(said.starts_with("device 1: chip:e1: ") && said.contains("is 3, which is not a row of the table"), "{said}");
+}
+
+/// A device that does not get its inputs tells the others, which may wait for it already. Here the test is the caller.
+#[test]
+fn a_device_without_its_inputs_stops_the_others() {
+    let (folder, _) = parts(&folder("steps-no-inputs"), LOOKUP);
+    let caller = Caller::bind().unwrap();
+    let mut devices: Vec<_> = ["0", "1"].iter().map(|device| {
+        let args = ["run", &folder, "--device", device, "--caller", &caller.address().unwrap().to_string(), "--timeout", "60"];
+        let mut c = Command::new(MOONLET).args(args).stdin(Stdio::piped()).spawn().unwrap();
+        writeln!(c.stdin.as_mut().unwrap(), "{}", caller.key()).unwrap();
+        c
+    }).collect();
+    let mut talks = caller.wait::<TcpError>(2, LIMIT, || Ok(())).unwrap();
+    let say = |what: &str, text: &str| Message::Say { what: what.to_string(), text: text.to_string() };
+    let soon = || Some(Instant::now() + Duration::from_secs(20));
+    talks.iter_mut().for_each(|t| t.tell(&say("start", "")).unwrap());
+    let Message::Say { text: at, .. } = talks[0].hear(soon()).unwrap() else { panic!("no address") };
+    talks[1].tell(&say("join", &at)).unwrap();
+    for t in &mut talks {
+        assert_eq!(t.hear(soon()).unwrap(), say("ready", ""));
+        t.tell(&say("run", "")).unwrap();
+    }
+    talks[0].tell(&Message::Value { name: "x".to_string(), bytes: vec![0; 24] }).unwrap();
+    talks[1].tell(&Message::Value { name: "other".to_string(), bytes: vec![0; 8] }).unwrap();
+    let said: Vec<_> = talks.iter_mut().map(|t| t.hear(soon()).unwrap()).collect();
+    assert!(matches!(&said[..], [Message::Failed { own: false, .. }, Message::Failed { own: true, why }] if why.contains("not the input that comes next")), "{said:?}");
+    drop(talks);
+    devices.iter_mut().for_each(|c| assert!(c.wait().unwrap().success()));
+}
+
+/// This too is found before anything starts.
+#[test_case(|| Start::Built(".".into()), "device 0: an executable of moonlet build runs its program only once"; "an executable")]
+#[test_case(|| Start::Myself(vec![]), "device 1: 1 instructions cannot run on the backend 'mine':\n  chip:e1: lookup: not implemented"; "an instruction that the backend does not have")]
+fn devices_that_cannot_run_it(start: fn() -> Start, why: &str) {
+    let (folder, parts) = parts(&folder(&this_test()), LOOKUP);
+    let said = parts.start(&folder, &Kernels::new("mine"), |_| start(), BTreeMap::new(), vec![], LIMIT).err().unwrap().to_string();
+    assert!(said.starts_with(why), "{said}");
+}
+
+#[test]
+fn a_program_that_is_no_device() {
+    let dir = folder("steps-no-device");
+    let (folder, parts) = parts(&dir, &compiled(&dir, ALONE, "  chip: kv\n"));
+    let carry = parts.carried();
+    let said = parts.start(&folder, &Cpu, |_| Start::Program("true".into()), empty(), carry, LIMIT).err().unwrap().to_string();
+    assert_eq!(said, "device 0: its process has ended (exit status: 0)");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_ends_the_devices() {
+    let all = start(&folder("steps-drop"), NODES, KEPT).unwrap();
+    let ids: Vec<String> = all.processes().iter().map(|p| p.to_string()).collect();
+    assert!(ids.len() == 4 && ids.iter().all(|p| runs_now(p)));
+    drop(all);
+    assert!(!ids.iter().any(|p| runs_now(p)));
+}
+
+/// Device 1 multiplies for a long time, while device 0 waits for the result.
+#[cfg(target_os = "linux")]
+fn long_run(dir: &Path) -> (Running<'static>, BTreeMap<String, Tensor>) {
+    let (folder, parts) = parts(dir, &system("there-and-back").replace("tok:8", "tok:2000").replace("b:5", "b:2000").replace("c:6", "c:2000"));
+    let needed = parts.devices.iter().enumerate().flat_map(|(device, d)| pieces(&d.program, device, &Sizes::default()).unwrap());
+    let inputs = needed.map(|n| (n.input, Tensor::full(whole_shape(&n.ty).unwrap(), 1.0))).collect();
+    (parts.start(&folder, &Cpu, |_| Start::Program(MOONLET.into()), BTreeMap::new(), vec![], LIMIT).unwrap(), inputs)
+}
+
+/// It does not look at its connections then, so it has to be ended.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_busy_device_is_ended() {
+    let (mut all, inputs) = long_run(&folder("steps-busy"));
+    let ids: Vec<String> = all.processes().iter().map(|p| p.to_string()).collect();
+    let said = std::thread::scope(|s| {
+        s.spawn(|| {
+            let start = Instant::now();
+            while computed(&ids[1]) < 200 && start.elapsed() < Duration::from_secs(60) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            kill(&ids[0]);
+        });
+        all.run(&inputs).unwrap_err().to_string()
+    });
+    assert_eq!(said, "device 0: its process has ended (signal: 9 (SIGKILL))");
+    assert!(!runs_now(&ids[1]));
+}
+
+const VICTIM: &str = "MOONLET_TEST_CALLER";
+
+/// Not a test, but the program that the next one kills. It starts devices, says which, and never ends them.
+#[cfg(target_os = "linux")]
+#[test]
+fn caller() {
+    let Ok(what) = std::env::var(VICTIM) else { return };
+    let dir = folder(&format!("steps-caller-{what}"));
+    let (mut all, inputs) = long_run(&dir);
+    println!("\ndevices {}", all.processes().iter().map(|p| p.to_string()).collect::<Vec<_>>().join(" "));
+    if what == "busy" {
+        let _ = all.run(&inputs);
+    }
+    std::thread::sleep(Duration::from_secs(300));
+}
+
+/// Nobody drops the [`Running`] then.
+#[cfg(target_os = "linux")]
+#[test_case("idle"; "while they wait")]
+#[test_case("busy"; "while they compute")]
+fn if_the_caller_is_killed_no_device_is_left(what: &str) {
+    let mut caller = Command::new(std::env::current_exe().unwrap()).args(["--exact", "caller", "--nocapture"]).env(VICTIM, what).stdout(Stdio::piped()).spawn().unwrap();
+    let mut lines = BufReader::new(caller.stdout.take().unwrap()).lines();
+    let ids: Vec<String> = lines.find_map(|l| Some(l.unwrap().strip_prefix("devices ")?.split(' ').map(String::from).collect())).unwrap();
+    let start = Instant::now();
+    while what == "busy" && ids.iter().all(|p| computed(p) < 200) {
+        assert!(start.elapsed() < Duration::from_secs(120), "no device computes");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(ids.iter().all(|p| runs_now(p)));
+    // everybody can read this, so the key is not in it
+    let line = String::from_utf8(std::fs::read(format!("/proc/{}/cmdline", ids[0])).unwrap()).unwrap();
+    assert!(line.contains("--caller") && line.split('\0').all(|a| a.parse::<Key>().is_err()), "{line}");
+    kill(&caller.id().to_string());
+    caller.wait().unwrap();
+    let start = Instant::now();
+    while ids.iter().any(|p| runs_now(p)) {
+        assert!(start.elapsed() < Duration::from_secs(20), "devices are left");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

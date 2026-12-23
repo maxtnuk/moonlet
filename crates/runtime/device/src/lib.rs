@@ -5,6 +5,8 @@
 //! - [`Parts`] is a folder of `moonlet split`. [`Parts::run`] is one device that interprets its program; `moonlet run --device`
 //!   calls it with the backend of `moonlet-cpu`.
 //! - [`Parts::run_all`] runs all devices on this computer, as `moonlet run` does.
+//! - [`Parts::start`] starts all devices and lets them wait. [`Running::run`] then runs the program as often as it is called, and values such as a cache
+//!   and the weights stay on the devices.
 //! - [`interpret`] is the whole `main` function of a program that does the same with another backend, for
 //!   `moonlet run --device-program`.
 //! - [`main`] is the whole `main` function of an executable made by `moonlet build`. It takes the options of
@@ -24,6 +26,8 @@ mod interpret;
 mod options;
 mod program;
 mod run;
+mod running;
+mod serve;
 mod sizes;
 mod slot;
 
@@ -31,10 +35,11 @@ pub use all::Start;
 pub use error::{Error, OptionsError};
 pub use interpret::{interpret, interpret_with, read_folder, write_folder, Parts, Planned};
 pub use moonlet::{Addend, ReduceOp, ReduceOrder};
-pub use moonlet_runtime::{largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Tensor, Transport};
-pub use options::{options, Options, DEVICE, SOURCE};
+pub use moonlet_runtime::{largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Carry, Tensor, Transport};
+pub use options::{options, Options, CALLER, DEVICE, SOURCE};
 pub use program::{at, id, main, main_sized, round, Device, Program};
 pub use run::{piece, run, Folders, Others, Part, Returned};
+pub use running::{Running, StepsError};
 pub use sizes::Bounds;
 pub use slot::Slot;
 

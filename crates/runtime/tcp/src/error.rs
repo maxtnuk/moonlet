@@ -18,6 +18,17 @@ pub enum TcpError {
     /// The other device ended without a word.
     #[error("device {device} closed its connection")]
     Closed { device: usize },
+    /// Of a [`Talk`](crate::Talk) on the side of the device.
+    #[error("the program that started this device is gone")]
+    CallerGone,
+    #[error("the program that started this device sent something unexpected: {what}")]
+    FromCaller { what: &'static str },
+    #[error("the program that started this device is not at {at}")]
+    NoCaller { at: SocketAddr },
+    #[error("no random numbers for a key from /dev/urandom: {error}")]
+    Random { error: io::Error },
+    #[error("a key has 32 hexadecimal digits")]
+    Key,
     #[error("device {device} does not answer")]
     Late { device: usize },
     #[error("device {device} sent something unexpected: {what}")]

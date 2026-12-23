@@ -69,6 +69,9 @@ pub enum Error {
     NotCommunication,
     #[error("{value} is not an input")]
     NotInput { value: ValueName },
+    /// See [`Inputs::Pieces`](crate::Inputs::Pieces).
+    #[error("the input {input} was not given")]
+    NotGiven { input: String },
     #[error("{value} is not on this device")]
     NotHere { value: ValueName },
     #[error("{axis} is already split and cannot be cut again")]

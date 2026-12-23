@@ -12,6 +12,10 @@
 //! With the list comes a random number for this run, which the others say to each other. A device of another run that connects to one of them
 //! by mistake does not know it and is ignored. Device 0 cannot tell: a device of another system that comes to it stops the run.
 //!
+//! # Whoever started the devices
+//! can keep a connection to each of them ([`Caller`], [`Talk`]), to give it inputs and to get results. The caller listens and makes a random
+//! [`Key`], which it gives to its devices in another way. Whoever connects without the key is sent away.
+//!
 //! # Collectives
 //! They are those that [`Transport`] makes of `send` and `recv`: the first device of the group receives the values of the others, one
 //! after the other, and sends the result to all of them.
@@ -36,10 +40,12 @@
 //! - Programs of different systems are found when the devices meet. A program in another order than its system is only found
 //!   if a message shows it, and could make devices wait for each other; `moonlet_split::join` finds it before a run.
 
+mod caller;
 mod error;
 mod frame;
 mod meet;
 
+pub use caller::{Caller, Key, Message, Talk};
 pub use error::TcpError;
 pub use meet::{join, Host, Run};
 

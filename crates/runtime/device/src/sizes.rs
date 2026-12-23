@@ -11,6 +11,11 @@ impl Parts {
     /// The sizes that the inputs in a folder give to the axes with an upper bound, from the heads of the files. Every device that sees the
     /// same files finds the same.
     pub fn sizes(&self, inputs: &Path) -> Result<Sizes, Error> {
+        self.sizes_of(|name| Ok(npy::shape(&input(inputs, name))?))
+    }
+
+    /// The same, and `shape` says the shape of an input.
+    pub(crate) fn sizes_of(&self, shape: impl Fn(&str) -> Result<Vec<usize>, Error>) -> Result<Sizes, Error> {
         let bounded = |v: &&Value| v.ty.axes.iter().any(|a| a.size.bound().is_some());
         if !self.devices.iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs()).any(|v| bounded(&v)) {
             return Ok(Sizes::default());
@@ -18,7 +23,7 @@ impl Parts {
         let mut given: Vec<Given> = vec![];
         for (_, name, ty) in self.devices.iter().flat_map(|d| loads(&d.program)) {
             if ty.axes.iter().any(|a| a.size.bound().is_some()) && given.iter().all(|g| g.name != name) {
-                given.push(Given { shape: npy::shape(&input(inputs, &name))?, name, ty });
+                given.push(Given { shape: shape(&name)?, name, ty });
             }
         }
         let instrs: Vec<_> = self.devices.iter().flat_map(|d| d.program.instrs()).collect();

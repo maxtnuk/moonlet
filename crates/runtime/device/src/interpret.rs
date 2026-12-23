@@ -1,7 +1,7 @@
 //! A device that interprets its program, with any backend.
 
-use crate::options::{exit, named, Ended};
-use crate::{options, output, run, Error, Folders, OptionsError, Others, Part, Returned, Start, DEVICE};
+use crate::options::{exit, named, Ended, CALLER};
+use crate::{options, output, run, serve, Error, Folders, OptionsError, Others, Part, Returned, Start, DEVICE};
 use moonlet::ops::{self, Instructions};
 use moonlet::{Name, Section, SystemFile, Value};
 use moonlet_runtime::{prepare, Device, Format, Ready, Reason, Tensor, Transport};
@@ -169,7 +169,11 @@ pub fn interpret_with(backend: &dyn Device, known: &Instructions) -> ExitCode {
 
 fn start(mut args: impl Iterator<Item = String>, backend: &dyn Device, known: &Instructions) -> Ended {
     let (Some("run"), Some(dir)) = (args.next().as_deref(), args.next()) else { return Err(OptionsError::Usage(USAGE.to_string())) };
-    let o = options(&named(args, &DEVICE, USAGE)?, USAGE)?;
+    let mut named = named(args, &[&DEVICE[..], &[CALLER]].concat(), USAGE)?;
+    if let Some(caller) = named.remove(CALLER) {
+        return serve::start(&dir, &caller, &named, backend, known);
+    }
+    let o = options(&named, USAGE)?;
     let parts = read_folder(&dir).and_then(|f| Parts::read_with(&dir, &f, known));
     let imitates = backend.backend().is_some_and(|b| b.imitates_memories());
     Ok(match o.device {
