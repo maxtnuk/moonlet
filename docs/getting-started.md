@@ -64,7 +64,7 @@ level chip device
 level node = chip × 2  nvswitch bw=900
 ```
 
-A *level* is a kind of group in the machine. The first line says that the things that compute are called `chip`. The second says that a `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction. The number need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`.
+A *level* is a kind of group in the machine. The first line says that the things that compute are called `chip`. The second says that a `node` is two chips, joined by `nvswitch` links of 900 GB/s in each direction. The number need not be whole: 1 Gb/s Ethernet is `eth bw=0.125`. `×` can be typed as `x`.
 
 ### The names are yours
 

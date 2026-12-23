@@ -148,7 +148,7 @@ fn element(i: &mut &str) -> Res<Line> {
 }
 
 fn edge(i: &mut &str) -> Res<Line> {
-    seq!(EdgeLine { a: endpoint, _: text(" — "), b: endpoint, _: text(" "), link: link, replace: after(" replace ", name("level name")) }).map(Line::Edge).parse_next(i)
+    seq!(EdgeLine { a: endpoint, _: dash, b: endpoint, _: text(" "), link: link, replace: after(" replace ", name("level name")) }).map(Line::Edge).parse_next(i)
 }
 
 /// ` scratch of core scratchpad size=512KiB align=64 from dram bw=32`, without the first space.
@@ -193,9 +193,19 @@ fn compute(i: &mut &str) -> Res<Line> {
     seq!(ComputeLine { ops: names("name of an instruction"), _: text(" in "), memories: names("name of a memory") }).map(Line::Compute).parse_next(i)
 }
 
+// The signs that no keyboard has can be written in another way. Spaces are around them, so `x x 2` is two of a level `x`.
+
+fn times<'a>(i: &mut &'a str) -> Res<&'a str> {
+    alt((" × ", " x ")).context(Why::Item("' × ' or ' x '")).parse_next(i)
+}
+
+fn dash<'a>(i: &mut &'a str) -> Res<&'a str> {
+    alt((" — ", " -- ")).context(Why::Item("' — ' or ' -- '")).parse_next(i)
+}
+
 /// ` = chip × 8`.
 fn members(i: &mut &str) -> Res<(Name, usize)> {
-    let (_, sub, _) = (text(" = "), name("level name"), text(" × ")).parse_next(i)?;
+    let (_, sub, _) = (text(" = "), name("level name"), times).parse_next(i)?;
     Ok((sub, positive("a count must be 1 or more", i)?))
 }
 
@@ -367,6 +377,22 @@ mod tests {
     #[test_case("ab", 9 => 3; "after the end")]
     fn columns(raw: &str, collapsed: usize) -> usize {
         column(raw, collapsed)
+    }
+
+    #[test_case("level x device\nlevel y = x x 2  bus\nlevel z = y x 3  ib", "level x device\nlevel y = x × 2  bus\nlevel z = y × 3  ib"; "a level with the name of the sign")]
+    #[test_case("level a device\nlevel x = a x 4  bus\nlevel b = x x 2  ib\nlevel x[0] = a x 2  bus", "level a device\nlevel x = a × 4  bus\nlevel b = x × 2  ib\nlevel x[0] = a × 2  bus"; "a group that is different")]
+    #[test_case("level a device\nlevel b = a x 4  bus\ninsert x = a x 2 in b", "level a device\nlevel b = a × 4  bus\ninsert x = a × 2 in b"; "a level between two")]
+    #[test_case("level a device\nlevel b = a x 4  bus\nedge a[0] -- a[1]  c", "level a device\nlevel b = a × 4  bus\nedge a[0] — a[1]  c"; "an edge")]
+    fn signs_that_can_be_typed(typed: &str, printed: &str) {
+        assert_eq!(Topology::parse("t", typed).unwrap().to_string(), format!("{printed}\n"));
+    }
+
+    #[test_case("level b = a * 4  bus", "expected ' × ' or ' x ', found ' * 4 bus'"; "a star")]
+    #[test_case("level b = a x4  bus", "expected ' × ' or ' x ', found ' x4 bus'"; "no space")]
+    #[test_case("edge a[0] - a[1]  c", "expected ' — ' or ' -- ', found ' - a[1] c'"; "one line")]
+    fn signs_that_cannot(line: &str, want: &str) {
+        let e = Topology::parse("t", &format!("level a device\n{line}\n")).unwrap_err().to_string();
+        assert!(e.contains(want), "{e}");
     }
 
     #[test]

@@ -11,10 +11,13 @@ place model on G:
 #      ^ expected an axis, found the end of the line
   chip: (kv, g)
 #          ^ expected ')', found ', g)'
-#          help: parts in parentheses have · between them
-  chip: (kv * g)
-#           ^ expected ')', found '* g)'
-#           help: the sign between the parts is ·
+#          help: parts in parentheses have · or * between them
+  chip: (kv ⋅ g)
+#           ^ expected ')', found '⋅ g)'
+#           help: the sign between the parts is ·, or * if that is easier to type
+  chip: kv * g
+#          ^ expected the end of the line, found '* g'
+#          help: several parts stand in parentheses, as in (kv · g)
   chip: kv:4
 #         ^ expected the end of the line, found ':4'
   chip: (kv:0)

@@ -132,10 +132,10 @@ def turned[tok, hidden, outer, inner](x: {tok, hidden}):
     return flatten(y, (inner, outer), to=hidden)
 
 
-TOPOLOGY = "level chip device\nlevel node = chip x 2  nvswitch bw=900\n"
+TOPOLOGY = "level chip device\nlevel node = chip * 2  nvswitch bw=900\n"
 IN_TOPOLOGY = """\
-<topology>:2:18: expected ' × ', found ' x 2 nvswitch bw=900'
-  | level node = chip x 2  nvswitch bw=900
+<topology>:2:18: expected ' × ' or ' x ', found ' * 2 nvswitch bw=900'
+  | level node = chip * 2  nvswitch bw=900
   |                  ^"""
 
 

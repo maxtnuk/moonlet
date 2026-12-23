@@ -95,9 +95,14 @@ pub fn letters<'a>(i: &mut In<'a>) -> Res<&'a str> {
 }
 
 /// Items with `by` between them, at least one.
-pub fn separated<'a, T>(i: &mut In<'a>, by: &'static str, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
+pub fn separated<'a, T>(i: &mut In<'a>, by: &'static str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
+    separated_by(i, t(by), item)
+}
+
+/// The same, for a sign that can be written in several ways.
+pub fn separated_by<'a, T>(i: &mut In<'a>, mut by: impl Parser<In<'a>, (), ErrMode<Fail>>, mut item: impl FnMut(&mut In<'a>) -> Res<T>) -> Res<Vec<T>> {
     let mut all = vec![item(i)?];
-    while yes(i, by)? {
+    while opt(by.by_ref()).parse_next(i)?.is_some() {
         all.push(item(i)?);
     }
     Ok(all)
