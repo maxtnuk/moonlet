@@ -5,7 +5,7 @@
 
 use crate::execute::file_name;
 use crate::{npy, Call, Error, NpyError, Reason, Tensor, Transport};
-use moonlet::{InstrRef, ReduceOp};
+use moonlet::{InstrRef, ReduceOp, ReduceOrder};
 use moonlet_split::Fingerprint;
 use std::path::{Path, PathBuf};
 
@@ -70,6 +70,11 @@ impl<T: Transport> Transport for Record<T> {
         self.keep(call, y)
     }
 
+    fn all_reduce_in(&mut self, call: &Call, order: &ReduceOrder, op: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        let y = self.inner.all_reduce_in(call, order, op, x)?;
+        self.keep(call, y)
+    }
+
     fn all_gather(&mut self, call: &Call, axis: usize, order: &[usize], x: &Tensor) -> Result<Tensor, Reason> {
         let y = self.inner.all_gather(call, axis, order, x)?;
         self.keep(call, y)
@@ -120,6 +125,10 @@ impl Replay {
 
 impl Transport for Replay {
     fn all_reduce(&mut self, call: &Call, _: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
+        Ok(self.next(call, x.shape())?)
+    }
+
+    fn all_reduce_in(&mut self, call: &Call, _: &ReduceOrder, _: ReduceOp, x: &Tensor) -> Result<Tensor, Reason> {
         Ok(self.next(call, x.shape())?)
     }
 

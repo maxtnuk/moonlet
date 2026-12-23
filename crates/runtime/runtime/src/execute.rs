@@ -74,14 +74,6 @@ fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dy
     program.steps.iter().flat_map(|s| refused_line(program, Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }, around, device, backend)).collect()
 }
 
-/// Devices add what they get in the order of their places, so another order would give other digits than the text says.
-pub fn order_is_kept(op: &moonlet::Op) -> Result<(), Error> {
-    match op.reduce_order() {
-        Some(order) if order.list().is_some() && !order.is_up() => Err(Error::Order { order: order.clone() }),
-        _ => Ok(()),
-    }
-}
-
 /// The line itself, or those inside of it. Whether a line is supported is the same in every round.
 fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
     let i = line.instr;
@@ -96,8 +88,7 @@ fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usi
             Kind::Send { .. } | Kind::Move { .. } => drop(line.group(program, device, around.values)?),
             Kind::Loop { .. } => i.outs().try_for_each(|v| around.machine.local_shape(&v.ty).map(drop))?,
             Kind::Collective(_) => {
-                backend.exchange(&i.op)?;
-                order_is_kept(&i.op)?;
+                backend.exchange(&i.op)?.supports(&i.op)?;
                 line.group(program, device, around.values)?;
             }
             Kind::Compute => {

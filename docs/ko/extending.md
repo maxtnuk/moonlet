@@ -214,7 +214,7 @@ fn definition() -> ReduceScatter {
 - **표에 넣는다.** `let mut known = Instructions::standard(); known.add(definition())?;`. 시스템을 읽는 함수에 이 표를 넘긴다: `System::parse_with(file, text, &known)`, `moonlet_split::split_with(text, &known)`. 표는 그냥 값이라 여러 스레드가 함께 쓸 수 있다. `moonlet::ops::register` 는 기본 표에 넣는다. 이름에 `_with` 가 없는 함수는 기본 표를 쓴다.
 - **backend 에 더한다.** `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`. 여기서 `all` 은 `moonlet_cpu::kernels()` 다. `main` 함수는 `moonlet_device::interpret_with(&all, &known)` 이다.
 - **에러**는 아무 타입이나 된다: `?` 가 모두에 되고, `Err("…".into())` 처럼 글도 된다. 실행은 그 글을 내며 멈추고, 다른 장치도 그 글을 받는다.
-- **통신**은 `Transport` 로 한다: `send`, `recv`, `send_all`, `gather`, `scatter`, `all_reduce`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다. 보내는 수는 그 원소 타입에 있는 수여야 하므로, 합은 먼저 `m.call.format.round(sum)` 으로 반올림한다.
+- **통신**은 `Transport` 로 한다: `send`, `recv`, `send_all`, `gather`, `scatter`, `all_reduce`, `all_reduce_in`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다. 더하는 차례를 약속하지 않는 라이브러리는 `all_reduce` 에 넣는다. 그것은 `order=any` 일 때 쓰이고, `all_reduce_in` 은 글에 적힌 차례를 지킨다. 보내는 수는 그 원소 타입에 있는 수여야 하므로, 합은 먼저 `m.call.format.round(sum)` 으로 반올림한다.
 - **`moonlet` 명령은 이런 파일을 읽지 못한다.** 그 명령을 모르기 때문이고, 오류가 줄 번호와 할 일을 알려 준다. 같은 일을 Rust 에서 표를 넘겨 한다.
 
 | 명령 | Rust 에서 |

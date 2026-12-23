@@ -15,6 +15,16 @@ pub trait Exchange: Send + Sync {
     /// The local pieces of all results. `inputs` are the local pieces of the values read. A sum must be rounded before it is sent
     /// on, with `m.call.format.round(sum)`.
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason>;
+
+    /// Whether [`run`](Exchange::run) does what the line says; if not, why. Asked before a run starts. Without an implementation: no for a
+    /// sum in a certain order (`order=[0 1 2]`), which has to be made in `f64` and rounded once, and yes for everything else. An
+    /// exchange that adds with [`Transport::all_reduce_in`] can say yes.
+    fn supports(&self, op: &Op) -> Result<(), Reason> {
+        match op.reduce_order().filter(|o| o.list().is_some()) {
+            Some(order) => Err(Error::Order { order: order.clone() }.into()),
+            None => Ok(()),
+        }
+    }
 }
 
 /// One line of a collective instruction as one device sees it.
@@ -58,8 +68,12 @@ impl Exchange for AllReduce {
     fn run(&self, m: &Meeting, inputs: &[&Tensor], net: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
         Ok(vec![match m.call.group {
             [_] => inputs[0].clone(), // a device that a stage does not list keeps its value
-            _ => net.all_reduce(&m.call, m.op.reduce_op()?, inputs[0])?,
+            _ => net.all_reduce_in(&m.call, m.op.reduce_order().ok_or(Error::NoOrder)?, m.op.reduce_op()?, inputs[0])?,
         }])
+    }
+
+    fn supports(&self, _: &Op) -> Result<(), Reason> {
+        Ok(())
     }
 }
 
@@ -97,6 +111,29 @@ mod tests {
     use crate::Kernels;
     use moonlet::Name;
     use test_case::test_case;
+
+    /// Stands for a library that adds in an order of its own.
+    struct Own;
+
+    impl Exchange for Own {
+        fn run(&self, _: &Meeting, _: &[&Tensor], _: &mut dyn Transport) -> Result<Vec<Tensor>, Reason> {
+            unreachable!()
+        }
+    }
+
+    /// The program is refused before it starts, unless the line promises nothing.
+    #[test_case(false, "[1 2 0]" => ""; "the standard one keeps every order")]
+    #[test_case(true, "any" => ""; "nothing is promised")]
+    #[test_case(true, "[0 1 2]" => "nvswitch:ar1: all_reduce: the exchange that this backend has for it does not promise to add in the order [0 1 2]; write order=any if the last digits do not matter, or say in Exchange::supports that it does"; "from left to right")]
+    fn an_exchange_of_its_own(own: bool, order: &str) -> String {
+        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 3\n\nprogram\n  chip:ld1: load x ← ext → x : {{t:6/chip, k:2}} f64 +chip\n  nvswitch:ar1: all_reduce x group=chip op=sum order={order} → y : {{t:6/chip, k:2}} f64 ^  after(chip:ld1)\n  return y\n");
+        let p = DeviceProgram::parse("test", &text).unwrap();
+        let mut backend = Kernels::new("test");
+        if own {
+            backend.add_exchange(ops::find("all_reduce").unwrap(), Own).unwrap();
+        }
+        crate::unsupported(&p, 0, &backend).iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n")
+    }
 
     /// In round 1 of 2, chip 1 has the last quarter of an axis that the chips have halves of.
     #[test_case("{t:8/(chip·i)} f64" => vec![2..4, 6..8]; "pieces of what each one has")]
