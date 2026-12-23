@@ -112,8 +112,8 @@ def test_llama_is_the_one_of_the_crate():
     # there would be a warning for functions that are called like an operation
     assert build(llama.model, llama.SIZES).check() == ()
     want = meaning(there)
-    assert meaning(build(llama.model, llama.SIZES, causal=False).flat()) == want
-    assert meaning(build(llama.model, llama.SIZES, causal=True).flat()) != want
+    assert meaning(build(llama.model, llama.SIZES, causal=True).flat()) == want
+    assert meaning(build(llama.model, llama.SIZES, causal=False).flat()) != want
     # the comparison sees two weights of the same shape that are swapped
     swapped = there.replace("p_mlp_up", "?").replace("p_mlp_gate", "p_mlp_up").replace("?", "p_mlp_gate")
     assert (
