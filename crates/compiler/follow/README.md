@@ -72,7 +72,7 @@ So a tensor that is no value of the system is still followed. Every input gets a
 
 Numbers that are made without an input are not compared step by step. Both sides are computed, with how far rounding can put each cell off, and a tensor is a value of the system if it has the same cells. More than 262,144 cells are not computed: the angles of 4096 tokens with 64 cells each fit, and a mask of 512 × 512. A table or a mask that the system does not have is `unclear`.
 
-A step of an `rmsnorm` that is used for something else, attention with another mask, an entry that is taken after a product and not before it, and a number in the text of the program where the system loads one are `unclear`.
+A step of an `rmsnorm` that is used for something else, attention with another mask, an entry that is taken after a product and not before it, and a number in the text of the program where the system loads one are `unclear`. So is whatever does not match a system that has `by=inf` or `by=-inf` on a line, unless ranks do not exchange what they must.
 
 Not seen: cells of an input that were wrong before the log began, which `moonlet follow --inputs` compares with the help of `inputs`; kernels that compute something else than they should; and what the [log itself](../../../docs/tools-reference.md#following-a-run) does not have.
 

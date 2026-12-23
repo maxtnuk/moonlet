@@ -29,4 +29,6 @@ program
   chip:e19: sub z[tok, ffn], top[tok] → below : {tok:4, ffn:4} f64 ^  after(chip:e17, chip:e18)
   chip:e20: topk below[tok, ffn] over=ffn k=best:2 → most : {tok:4, best:2} f64 ^, where : {tok:4, best:2} i32 ^  after(chip:e19)
   chip:e21: log r[tok, ffn] → same : {tok:4, ffn:4} f64 ^  after(chip:e6)
-  return below, most, where, same
+  chip:e22: clamp_min same[tok, ffn] by=-inf → low : {tok:4, ffn:4} f64 ^  after(chip:e21)
+  chip:e23: offset low[tok, ffn] by=inf → high : {tok:4, ffn:4} f64 ^  after(chip:e22)
+  return below, most, where, same, high

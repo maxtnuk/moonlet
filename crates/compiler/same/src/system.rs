@@ -149,7 +149,7 @@ impl Reader<'_> {
         };
         let mut names: Vec<String> = vec![];
         for (k, n) in given.into_iter().enumerate() {
-            names.push(if Ident::new(&n).is_some() && !names.contains(&n) { n } else { format!("operand_{k}") });
+            names.push(if Ident::new(&n).is_some() && n != "inf" && !names.contains(&n) { n } else { format!("operand_{k}") });
         }
         names
     }

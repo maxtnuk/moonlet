@@ -74,12 +74,14 @@ fn entry(i: &mut In) -> Res<i64> {
     s.parse().or_else(|_| not(at, "this number is too large", ""))
 }
 
-/// `0.5` or `-2` in a formula. In contrast to [`decimal`], a sign ends it: `1-x`.
+/// `0.5`, `-2` or `-inf` in a formula. In contrast to [`decimal`], a sign ends it: `1-x`.
 fn constant(i: &mut In) -> Res<Option<Decimal>> {
     let at = i.current_token_start();
     let digits = || take_while(1.., |c: char| c.is_ascii_digit());
     let exponent = (one_of(['e', 'E']), opt(one_of(['+', '-'])), digits());
-    let number = (opt(literal("-")), digits(), opt((literal("."), digits())), opt(exponent), not_next(one_of(|c: char| c.is_alphanumeric() || c == '_' || c == '.'))).take();
+    // `inf` without a sign is read as a name, because a value can be called so
+    let number = alt((literal("-inf").void(), (opt(literal("-")), digits(), opt((literal("."), digits())), opt(exponent)).void()));
+    let number = (number, not_next(one_of(|c: char| c.is_alphanumeric() || c == '_' || c == '.'))).take();
     let Some(s) = opt(terminated(number, space)).parse_next(i)? else { return Ok(None) };
     let s: &str = s;
     s.parse().map(Some).or_else(|e: DecimalError| not(at, e.to_string(), ""))

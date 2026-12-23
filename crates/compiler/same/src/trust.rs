@@ -23,7 +23,7 @@ pub(crate) fn function(name: &str, names: &[String], reads: &[Id], made: &[Id], 
             return Err((*id, needs));
         }
     }
-    let mut w = Writer { model, exprs, taken: names.iter().cloned().collect(), written: HashMap::new() };
+    let mut w = Writer { model, exprs, taken: names.iter().cloned().chain([String::from("inf")]).collect(), written: HashMap::new() };
     let mut lines = String::new();
     for (n, id) in names.iter().zip(reads) {
         if let Some(first) = w.written.get(id) {
@@ -107,7 +107,7 @@ fn missing(given: &HashSet<Id>, made: Id, between: &BTreeSet<Id>, exprs: &Exprs)
 struct Writer<'a> {
     model: &'a Model<'a>,
     exprs: &'a Exprs,
-    /// Names that mean something in the function.
+    /// Names that mean something in the function. `inf` is a number there.
     taken: HashSet<String>,
     written: HashMap<Id, Expr>,
 }
@@ -260,6 +260,7 @@ program
     #[test_case("  return b + w * x\n", "  return r + q * p\n"; "in the order of the model")]
     #[test_case("  return x * (w + b)\n", "  return p * (q + r)\n"; "parentheses")]
     #[test_case("  s = silu(x * w)\n  return s * s + b\n", "  s = silu(p * q)\n  return s * s + r\n"; "a value that is read twice")]
+    #[test_case("  return maximum(x * w, -inf) + minimum(b, inf)\n", "  return maximum(p * q, -inf) + minimum(r, inf)\n"; "infinite numbers")]
     #[test_case("  p = silu(x * w)\n  return p * p + b\n", "  p_ = silu(p * q)\n  return p_ * p_ + r\n"; "a name that is taken")]
     #[test_case("  return rmsnorm(x * w, over=h, eps=1e-6)\n", "  # the model does not need r for this\n  return rmsnorm(p * q, over=h, eps=1e-6)\n"; "a value that is not needed")]
     #[test_case("  u = unflatten(x * w, h -> a:2, c)\n  return flatten(rename(u, a -> d), d, c -> h) + b\n", "  return flatten(rename(unflatten(p * q, h -> a:2, c:2), a -> d), d, c -> h) + r\n"; "axes")]

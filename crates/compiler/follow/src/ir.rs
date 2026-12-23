@@ -1,5 +1,6 @@
 //! What the system says that every device does, in the form in which a run is compared with it.
 
+use crate::compute::number_of;
 use crate::linear::Chains;
 use crate::made::Tables;
 use crate::point::{blind, points, Halves, Point};
@@ -79,8 +80,11 @@ pub(crate) struct Program {
     pub(crate) exchanges: Vec<Exchange>,
     /// In the order of the text.
     pub(crate) returns: Vec<(Id, ValueName, Type)>,
-    /// Whether everything that it computes is known by the name that PyTorch has for it.
+    /// Whether everything that it computes is known by the name that PyTorch has for it, and no line has an infinite number.
     pub(crate) understood: bool,
+    /// Whether a line has `by=inf` or `by=-inf`. Such a bound does nothing, and x − ∞ is the same for every x, so two values of the system can be
+    /// equal, and a program can write them in ways that are not looked for.
+    pub(crate) infinite: bool,
     /// Whether it loads a value without axes, which can be a number that a program writes in its text.
     pub(crate) has_numbers: bool,
     pub(crate) chains: Chains,
@@ -114,12 +118,14 @@ impl Program {
         });
         let programs = programs.collect::<Result<Vec<_>, _>>()?;
         let machine = programs[0].machine.clone();
+        let infinite = whole.all().iter().any(|e| number_of(e, "by").is_some_and(f64::is_infinite));
         let mut p = Program {
             devices: programs.len(),
             loads: BTreeMap::new(),
             exchanges: vec![],
             returns: vec![],
-            understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())),
+            understood: whole.all().iter().all(|e| UNDERSTOOD.contains(&e.op.as_str())) && !infinite,
+            infinite,
             has_numbers: false,
             chains: Chains::of(whole.all()),
             tables: Tables::none(),

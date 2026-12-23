@@ -6,6 +6,7 @@ use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
 use crate::parse::{op_def, read, Signs};
 use crate::rule::Rule;
+use crate::decimal::Decimal;
 use crate::verify::{Expected, Stored, Transfer};
 use std::fmt;
 
@@ -224,6 +225,11 @@ impl OpDef {
             _ => None,
         });
         written.unwrap_or(if key == REST { AxisRule::Keep } else { AxisRule::Whole })
+    }
+
+    /// Whether a number of the line can be `n`. A `linear` result needs finite ones: ∞ · 2 + ∞ · −1 is NaN, and ∞ · (2 − 1) is not.
+    pub fn takes(&self, n: Decimal) -> bool {
+        n.get().is_finite() || self.linear().next().is_none()
     }
 
     /// The operands, counted from 0, that can be partial sums together, one list for each `linear`. The result is one too then.

@@ -510,6 +510,16 @@ program
     #[test_case("topk x[t] over=t k=q:1 → a : {q:1} f32, i : {q:1} i32\nselect a[q] axis=q index=0 → y : {} f32", &["amax(self=%0, dim=[0], keepdim=false) -> %9:float32[]&9"] => "unclear"; "the largest for the first of them")]
     #[test_case("scale x[t] by=2 → a : {t:6} f32\ntopk a[t] over=t k=q:2 → y : {q:2} f32, i : {q:2} i32", &["topk(self=%0, k=2, dim=0, largest=true, sorted=true) -> [%3:float32[2]&3, %4:int64[2]&4]", "mul(self=%3, other=2) -> %9:float32[2]&9"] => "unclear"; "a factor after the two largest")]
     #[test_case("topk x[t] over=t k=q:3 → a : {q:3} f32, i : {q:3} i32\nmul a[q], n[] → y : {q:3} f32", &["mul(self=%0, other=%8) -> %3:float32[6]&3", "topk(self=%3, k=3, dim=0, largest=true, sorted=true) -> [%9:float32[3]&9, %4:int64[3]&4]"] => "unclear"; "a factor before the three largest")]
+    #[test_case("clamp_min x[t] by=-inf → a : {t:6} f32\nmul a[t], w[t] → y : {t:6} f32", &["mul(self=%0, other=%1) -> %9:float32[6]&9"] => "unclear"; "without a lower bound that is minus infinity")]
+    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32\nsoftmax a[t] over=t → y : {t:6} f32", &["_softmax(self=%0, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "unclear"; "without an upper bound that is infinite")]
+    #[test_case("clamp_max x[t] by=inf → a : {t:6} f32\nclamp_min a[t] by=0 → y : {t:6} f32", &["relu(self=%0) -> %9:float32[6]&9"] => "unclear"; "one bound for two")]
+    #[test_case("clamp_min x[t] by=0 → y : {t:6} f32", &["clamp(self=%0, min=0, max=inf) -> %9:float32[6]&9"] => "unclear"; "an upper bound that is infinite")]
+    #[test_case("softmax x[t] over=t → y : {t:6} f32", &["clamp_min(self=%0, min=-inf) -> %3:float32[6]&3", "_softmax(self=%3, dim=0, half_to_float=false) -> %9:float32[6]&9"] => "unclear"; "a lower bound that does nothing")]
+    #[test_case("offset x[t] by=30 → a : {t:6} f32\nexp a[t] → y : {t:6} f32", &["add(self=%0, other=30, alpha=1) -> %3:float32[6]&3", "exp(self=%3) -> %4:float32[6]&4", "clamp_max(self=%4, max=inf) -> %9:float32[6]&9"] => "unclear"; "a bound that does nothing to large numbers")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nadd a[t], w[t] → y : {t:6} f32", &["add(self=%1, other=-inf, alpha=1) -> %3:float32[6]&3", "add(self=%3, other=%0, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity for the other operand")]
+    #[test_case("clamp_max x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity as a bound and added")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nexp a[t] → y : {t:6} f32", &["mul(self=%0, other=0) -> %9:float32[6]&9"] => "unclear"; "0 as a power")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32\nmaximum a[t], w[t] → y : {t:6} f32", &["add(self=%1, other=0, alpha=1) -> %9:float32[6]&9"] => "unclear"; "what is never the larger one")]
     #[test_case("mul x[t], w[t] → a : {t:6} f32\nlog a[t] → y : {t:6} f32", &["log(self=%0) -> %3:float32[6]&3", "log(self=%1) -> %4:float32[6]&4", "add(self=%3, other=%4, alpha=1) -> %9:float32[6]&9"] => "unclear"; "a logarithm of each factor")]
     #[test_case("log x[t] → a : {t:6} f32\nlog w[t] → b : {t:6} f32\nadd a[t], b[t] → y : {t:6} f32", &["mul(self=%0, other=%1) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the product")]
     #[test_case("log x[t] → a : {t:6} f32\nscale a[t] by=2 → y : {t:6} f32", &["mul(self=%0, other=%0) -> %3:float32[6]&3", "log(self=%3) -> %9:float32[6]&9"] => "unclear"; "a logarithm of the square")]
@@ -520,6 +530,15 @@ program
     #[test_case("offset x[t] by=1 → a : {t:6} f32\nsum a[t] over=t → y : {} f32", &["sum(self=%0, dim=[0], keepdim=false, dtype=none) -> %3:float32[]&3", "add(self=%3, other=6, alpha=1) -> %9:float32[]&9"] => "unclear"; "a number once for each cell")]
     #[test_case("scale x[t] by=1000000000000 → a : {t:6} f32\nscale a[t] by=2 → b : {t:6} f32\nscale w[t] by=2 → c : {t:6} f32\nmaximum b[t], c[t] → y : {t:6} f32", &["mul(self=%0, other=1000000000000) -> %3:float32[6]&3", "maximum(self=%3, other=%1) -> %4:float32[6]&4", "mul(self=%4, other=2) -> %9:float32[6]&9"] => "unclear"; "a maximum of numbers that are too large here")]
     fn other_ways(made: &str, run: &[&str]) -> &'static str {
+        rewritten(made, run)
+    }
+
+    #[test_case("clamp_min x[t] by=-inf → y : {t:6} f32", &["clamp_min(self=%0, min=-inf) -> %9:float32[6]&9"] => "matches"; "the same bound")]
+    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["sub(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "infinity subtracted")]
+    #[test_case("offset x[t] by=-inf → y : {t:6} f32", &["add(self=%0, other=inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "the other infinity")]
+    #[test_case("offset x[t] by=-inf → a : {t:6} f32\noffset a[t] by=inf → y : {t:6} f32", &["add(self=%0, other=-inf, alpha=1) -> %9:float32[6]&9"] => "unclear"; "one infinity of two")]
+    #[test_case("clamp_max x[t] by=inf → y : {t:6} f32", &["clamp_max(self=%0, max=-inf) -> %9:float32[6]&9"] => "unclear"; "the other bound")]
+    fn infinite(made: &str, run: &[&str]) -> &'static str {
         rewritten(made, run)
     }
 

@@ -53,6 +53,8 @@ fn fields(line: &str, why: &str) {
 #[test_case("e1: rmsnorm x[tok, h] over=h eps=1e400 → y : {tok:4, h:4} f64 ^", "number too large: 1e400"; "too large")]
 #[test_case("e1: rmsnorm x[tok, h] over=h eps=1e-400 → y : {tok:4, h:4} f64 ^", "number too small: 1e-400 would be read as 0"; "too small")]
 #[test_case("e1: softmax x[tok, h] over=h eps=1e-5 → y : {tok:4, h:4} f64 ^", "after the fields of softmax"; "an instruction that has no eps")]
+#[test_case("e1: scale x[tok, h] by=inf → y : {tok:4, h:4} f64 ^", "by=inf is not possible: scale can work on parts of a sum"; "an infinite factor")]
+#[test_case("e1: offset x[tok, h] by=infinity → y : {tok:4, h:4} f64 ^", "found 'infinity'"; "infinity in full")]
 fn decimals(line: &str, why: &str) {
     unreadable(line, why);
 }

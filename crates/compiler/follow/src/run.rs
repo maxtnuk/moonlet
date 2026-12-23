@@ -519,8 +519,9 @@ impl<'a> Run<'a> {
                 });
                 // the program can only have named its results in another order
                 let returned = all.iter().any(|p| p.of != *id && self.program.returns.iter().any(|(other, ..)| p.of == *other));
-                // and two formulas can be the same
+                // and two formulas can be the same, above all if one of them has an infinite number
                 let equal = all.iter().any(|p| p.of != *id && look_equal(self.program, p.of, *id) != Some(false));
+                let equal = equal || self.program.infinite && all.iter().all(|p| p.of != *id);
                 self.say(!same && !returned && !equal, r, place, text);
             }
         }

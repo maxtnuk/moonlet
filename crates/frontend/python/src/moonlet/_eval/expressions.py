@@ -1,6 +1,7 @@
 """Formulas, from the top down."""
 
 import ast
+import math
 import operator
 from types import ModuleType
 from typing import Any
@@ -277,6 +278,9 @@ class Expressions(Part):
         c = self.written(f, n, number)
         if sign == "/" and number == 0:
             return self.wrong(f, n, "this would divide by 0")
+        if sign == "*" and number in (math.inf, -math.inf):
+            help = "infinity can be added to a tensor, and stand in maximum and minimum"
+            return self.wrong(f, n, "a tensor cannot be multiplied by infinity", help)
         return self.signed(v, c, sign, e) if first else self.signed(v, e, sign, c)
 
     def written(self, f: Frame, node: ast.AST, number: Any) -> Expr:
@@ -284,5 +288,9 @@ class Expressions(Part):
         text = self.b.operations.number(number)
         if text is None:
             self.wrong(f, node, f"a tensor or a number is needed here, but this is {what(Setting(number))}")
+            raise Reported
+        if abs(number) == math.inf and "inf" in f.values and not isinstance(f.values["inf"], Setting):
+            text = "inf is a tensor in this function, and in the text of the model also a number"
+            self.wrong(f, node, text, "give the tensor another name")
             raise Reported
         return Expr(Setting(number), Mark(f.d.file, node, text))

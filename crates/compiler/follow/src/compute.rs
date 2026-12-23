@@ -785,7 +785,8 @@ impl Computer<'_> {
                 // as on a line
                 let shown = |n: f64| Decimal::new(n).map_or(n.to_string(), |d| d.to_string());
                 let but = near.map_or("which the system does not compute".to_string(), |n| format!("and the system has by={}", shown(n)));
-                let sure = self.program.understood && !made.iter().any(|p| self.program.blind[p.of]);
+                // an infinite bound does nothing, or makes all cells the same
+                let sure = self.program.understood && by.is_finite() && !made.iter().any(|p| self.program.blind[p.of]);
                 // a factor can come after the bound: max(x · 2, 1) is max(x, 0.5) · 2
                 return Err(Lost { way: true, ..self.lost(sure, format!("{name} of {} by={}, {but}", self.program.name(&made[0]), shown(*by))) });
             }

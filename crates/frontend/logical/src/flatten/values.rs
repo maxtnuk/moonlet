@@ -114,13 +114,13 @@ impl<'a> Checker<'a> {
             return Err(self.report(p, &sc.calls));
         }
         self.depth += 1;
-        if self.numeric(e) {
+        if self.numeric(e, sc) {
             self.depth -= 1;
             return Err(self.only_number(e, sc));
         }
         // all of them, so that mistakes in each are found
         let of_axis = matches!(&e.kind, ExprKind::Call { function, .. } if self.built_in(function, "position"));
-        let values = parts(e).into_iter().filter(|x| !of_axis && (!self.takes_number(e) || !self.numeric(x))).collect();
+        let values = parts(e).into_iter().filter(|x| !of_axis && (!self.takes_number(e) || !self.numeric(x, sc))).collect();
         let parts = self.parts(values, b, sc);
         let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;
@@ -136,7 +136,7 @@ impl<'a> Checker<'a> {
         let v = match &e.kind {
             ExprKind::Path(p) => self.path(p, w.scope)?,
             ExprKind::Contract { left, right, over } => self.contract(e, left, right, over, w)?,
-            ExprKind::Mul(x, y) | ExprKind::Div(x, y) | ExprKind::Add(x, y) | ExprKind::Sub(x, y) => match (self.numeric(x), self.numeric(y)) {
+            ExprKind::Mul(x, y) | ExprKind::Div(x, y) | ExprKind::Add(x, y) | ExprKind::Sub(x, y) => match (self.numeric(x, w.scope), self.numeric(y, w.scope)) {
                 (false, false) => self.matching(e, x, y, w)?,
                 (true, _) => self.with_number(e, y, x, true, w)?,
                 (_, true) => self.with_number(e, x, y, false, w)?,
