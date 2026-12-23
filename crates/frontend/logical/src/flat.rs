@@ -1,10 +1,10 @@
 //! The flat form of a program: one computation per step, every value with a name of its own and a known shape. This is
 //! what a compiler reads to place the computations on devices.
 
-use crate::decimal::Decimal;
 use crate::print::head;
 use crate::syntax::Pos;
 use moonlet::dtype::Elem;
+use moonlet::Decimal;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;

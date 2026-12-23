@@ -29,7 +29,7 @@ mod _native {
     use super::{Operation, Place};
     #[pymodule_export]
     use super::Problem;
-    use moonlet::{ParseError, Topology};
+    use moonlet::{Name, ParseError, Topology};
     use moonlet_compile::{Context, Failure, Mistake, Pipeline, Placement, Within};
     use moonlet_logical::syntax::{MAX_NAME, RESERVED};
     use moonlet_logical::{Decimal, File, Options, Pos, ops};
@@ -98,7 +98,7 @@ mod _native {
     fn in_topology(e: ParseError, text: &str) -> Problem {
         let line = e.line.checked_sub(1).and_then(|n| text.lines().nth(n)).unwrap_or("");
         let code = line.split('#').next().unwrap_or("").trim_end();
-        let word = |from: usize| line.chars().skip(from).take_while(|c| c.is_alphanumeric() || *c == '_').count().max(1);
+        let word = |from: usize| line.chars().skip(from).take_while(|c| Name::allows(*c)).count().max(1);
         let place = match (e.line, e.column) {
             (0, _) => None,
             (n, 0) => {

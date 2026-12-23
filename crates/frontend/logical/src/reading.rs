@@ -1,7 +1,8 @@
 //! What the parsers of logical programs and of placements share: how a line is read, and how a mistake in it is reported.
 //! It is public for `moonlet-compile` only, and can change at any time.
 
-use crate::{Ident, Pos, Problem};
+use crate::{Pos, Problem};
+use moonlet::Name;
 use winnow::combinator::{cut_err, eof, opt, terminated};
 use winnow::error::{AddContext, ErrMode, ParserError};
 use winnow::prelude::*;
@@ -85,7 +86,7 @@ pub fn yes(i: &mut In, s: &'static str) -> Res<bool> {
 
 /// Letters, digits and `_`: a name, a reserved word or a number.
 pub fn letters<'a>(i: &mut In<'a>) -> Res<&'a str> {
-    terminated(take_while(1.., Ident::allows), space).parse_next(i)
+    terminated(take_while(1.., Name::allows), space).parse_next(i)
 }
 
 /// Items with `by` between them, at least one.

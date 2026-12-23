@@ -21,9 +21,9 @@ pub struct Decimal(f64);
 
 impl Decimal {
     /// `None` if `n` is negative or not finite.
-    pub fn new(n: f64) -> Option<Decimal> {
+    pub const fn new(n: f64) -> Option<Decimal> {
         // −0 becomes 0
-        (n.is_finite() && n >= 0.0).then_some(Decimal(n.abs()))
+        if n.is_finite() && n >= 0.0 { Some(Decimal(n.abs())) } else { None }
     }
 
     pub fn get(self) -> f64 {
@@ -60,5 +60,44 @@ impl FromStr for Decimal {
             return Err(DecimalError::TooSmall { text: shown() });
         }
         Decimal::new(n).ok_or_else(|| DecimalError::TooLarge { text: shown() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("", "at least 0"; "nothing")]
+    #[test_case("+1", "at least 0"; "a sign")]
+    #[test_case("-0", "at least 0"; "minus zero")]
+    #[test_case(".5", "at least 0"; "no digit before the point")]
+    #[test_case("5.", "at least 0"; "no digit after the point")]
+    #[test_case("1e", "at least 0"; "no digit in the exponent")]
+    #[test_case("infinity", "at least 0"; "a word that f64 can read")]
+    #[test_case("1e400", "too large"; "too large")]
+    #[test_case("1e-400", "too small"; "too small")]
+    fn refused(text: &str, why: &str) {
+        let e = text.parse::<Decimal>().unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    }
+
+    #[test]
+    fn a_long_text_is_shortened_in_an_error() {
+        let shown = |n: usize| match "x".repeat(n).parse::<Decimal>() {
+            Err(DecimalError::Not { text }) => text,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!((shown(40), shown(41)), ("x".repeat(40), "x".repeat(40) + "…"));
+    }
+
+    #[test]
+    fn what_is_written_is_read_as_the_same_number() {
+        for k in 0..3000u64 {
+            let text = format!("{}{}e-{}", if k % 2 == 0 { "0." } else { "" }, k * 366_503_875_925 % (1 << 40), k % 330);
+            // some are too small to be a number
+            let Ok(n) = text.parse::<Decimal>() else { continue };
+            assert_eq!(n.to_string().parse(), Ok(n), "{text}");
+        }
     }
 }
