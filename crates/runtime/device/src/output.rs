@@ -46,7 +46,7 @@ pub fn say_imitated<'a>(devices: impl IntoIterator<Item = &'a Planned>) {
 
 /// The memories that values of these devices are in, without the default one.
 fn memories<'a>(devices: impl IntoIterator<Item = &'a Planned>) -> BTreeSet<&'a Name> {
-    let values = devices.into_iter().flat_map(|d| &d.program.steps).flat_map(|s| s.placed.instr.outs());
+    let values = devices.into_iter().flat_map(|d| d.program.instrs()).flat_map(|i| i.outs());
     values.filter_map(|v| v.ty.memory.as_ref()).collect()
 }
 

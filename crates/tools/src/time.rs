@@ -7,11 +7,12 @@ use crate::compare::Inputs;
 use crate::error::Error;
 use crate::given::{folders, Given, Work};
 use crate::json::{list, or_null, text};
-use moonlet::{BinaryName, InstrId, InstrRef, Name, ReduceOp};
+use moonlet::ops::Kind;
+use moonlet::{BinaryName, Instr, InstrId, InstrRef, Name, ReduceOp, Value};
 use moonlet_cpu::Cpu;
 use moonlet_device::{read_folder, Start, Tensor};
-use moonlet_runtime::{last_uses, loads, Call, Format, Ready, Reason, Transport, Watch};
-use moonlet_split::DeviceProgram;
+use moonlet_runtime::{last_uses, last_uses_inside, loads, Call, Format, Ready, Reason, Transport, Watch};
+use moonlet_split::{carried, DeviceProgram, Machine};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -280,7 +281,7 @@ fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, Error
     let line = |(k, s): (usize, &moonlet_split::Step)| {
         let group = p.members_with(s, device, &values)?.unwrap_or_default();
         let made = t.watched.iter().all(|w| w.2[k].made);
-        let does = match (group.is_empty(), files.contains(&k)) {
+        let does = match (group.is_empty(), files.contains(&k) && s.placed.instr.bodies.is_empty()) {
             (true, true) => Does::ReadsFile,
             (true, false) => Does::Computes,
             _ if s.receives => Does::Receives,
@@ -342,6 +343,31 @@ fn held(p: &DeviceProgram, device: usize) -> Result<(usize, String), Error> {
         let bytes = now.values().sum();
         if bytes > most.0 {
             most = (bytes, s.id().to_string());
+        }
+        let inside = held_inside(&s.placed.instr, &p.machine)?;
+        if bytes + inside.0 > most.0 {
+            most = (bytes + inside.0, inside.1);
+        }
+        now.retain(|v, _| last[v] > k);
+    }
+    Ok(most)
+}
+
+/// The most bytes that the values of one round of a loop have at once, and the line inside of it at which they do. They are the same in every round.
+fn held_inside(i: &Instr, machine: &Machine) -> Result<(usize, String), Error> {
+    let mut most = (0, String::new());
+    let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Ok(most) };
+    let (last, machine, carried) = (last_uses_inside(i), machine.in_round(&rounds.name, rounds.count, 0), carried(i));
+    let bytes = |v: &Value| Ok::<_, Error>(machine.local_shape(&v.ty)?.iter().product::<usize>() * 8);
+    let mut now = carried.iter().map(|v| Ok((&v.name, bytes(v)?))).collect::<Result<HashMap<_, _>, Error>>()?;
+    for (k, p) in body.lines.iter().enumerate() {
+        for out in p.instr.outs() {
+            now.insert(&out.name, bytes(out)?);
+        }
+        let inner = held_inside(&p.instr, &machine)?;
+        let sum = now.values().sum::<usize>() + inner.0;
+        if sum > most.0 {
+            most = (sum, if inner.0 > 0 { inner.1 } else { format!("{}:{}", p.binary, p.instr.id) });
         }
         now.retain(|v, _| last[v] > k);
     }

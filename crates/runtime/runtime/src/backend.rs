@@ -3,7 +3,7 @@
 use crate::place::{actual, block, cells, fill_value, Block};
 use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
-use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
+use moonlet::{DType, Instr, InstrRef, Op, Operand, Type, Value, ValueName};
 use moonlet_split::{DeviceProgram, Machine, Step, Values};
 use std::borrow::Cow;
 use std::ops::Range;
@@ -115,21 +115,21 @@ impl<'a> Compute<'a> {
     /// the program does not make a value that it reads.
     pub fn new(program: &'a DeviceProgram, step: &'a Step, device: usize) -> Result<Compute<'a>, Error> {
         let made = |v: &ValueName| program.steps.iter().filter(|s| s.section == program.section).flat_map(|s| s.placed.instr.outs()).find(|o| o.name == *v);
-        Compute::line(program, step, device, made)
+        Compute::line(&program.machine, step.id(), &step.placed.instr, program.local(device)?, made)
     }
 
     /// Like [`Compute::new`], for whoever does this for many lines. `values` are those of `program`.
     pub fn with(program: &'a DeviceProgram, step: &'a Step, device: usize, values: &Values<'a>) -> Result<Compute<'a>, Error> {
-        Compute::line(program, step, device, |v| values.get(v))
+        Compute::line(&program.machine, step.id(), &step.placed.instr, program.local(device)?, |v| values.get(v))
     }
 
-    fn line(program: &'a DeviceProgram, step: &'a Step, device: usize, made: impl Fn(&ValueName) -> Option<&'a Value>) -> Result<Compute<'a>, Error> {
-        let i = &step.placed.instr;
+    /// `device` is the number within the program.
+    pub(crate) fn line(machine: &'a Machine, id: InstrRef, i: &'a Instr, device: usize, made: impl Fn(&ValueName) -> Option<&'a Value>) -> Result<Compute<'a>, Error> {
         let (op, Kind::Compute(_)) = (&i.op, i.op.kind()) else { return Err(Error::NotCompute { op: i.op.to_string() }) };
         let input = |v: &ValueName| made(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(input).collect::<Result<_, _>>()?;
         let more = i.more.iter().map(|o| &o.ty).collect();
-        Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device)? })
+        Ok(Compute { id, op, inputs, out: &i.out.ty, more, machine, device })
     }
 
     /// The block of the whole value that this device holds, padding included.
@@ -180,14 +180,13 @@ impl<'a> Compute<'a> {
     }
 
     /// The part of the local piece that an operand reads: `x[hidden/chip]` reads all of a piece that is split like that, and
-    /// this device's part of an axis that is whole on the device.
+    /// this device's part of an axis that is whole on the device. In a loop, `x[hidden/(chip·i)]` reads the piece of the round.
     pub fn reads(&self, x: &Operand) -> Result<Vec<Range<usize>>, Error> {
         let ty = &self.inputs.iter().find(|v| v.name == x.value).ok_or_else(|| Error::NotInput { value: x.value.clone() })?.ty;
         let local = self.machine.local_shape(ty)?;
-        let axes = ty.axes.iter().zip(&x.axes).zip(local).map(|((held, read), n)| match held.split == read.split {
-            true => Ok(0..n),
-            false if held.split.is_empty() => Ok(cells(self.machine, n, &read.split, self.device)?),
-            false => Err(Error::AlreadySplit { axis: held.name.clone() }),
+        let axes = ty.axes.iter().zip(&x.axes).zip(local).map(|((held, read), n)| match read.split.strip_prefix(&held.split[..]) {
+            Some(rest) if held.split.is_empty() || rest.iter().all(|d| self.machine.round(d).is_some()) => Ok(cells(self.machine, n, rest, self.device)?),
+            _ => Err(Error::AlreadySplit { axis: held.name.clone() }),
         });
         axes.collect()
     }
@@ -196,6 +195,8 @@ impl<'a> Compute<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moonlet::{Name, Placed};
+    use test_case::test_case;
 
     const CUT: &str = "topology
   level chip device
@@ -218,6 +219,21 @@ program
         // the value is split already, so the piece is read as it is
         let piece = x.block(&[0..3, 0..2]);
         assert!(matches!(line("z", 1).read(0, &[&piece]).unwrap(), Cow::Borrowed(y) if std::ptr::eq(y, &piece)));
+    }
+
+    /// 24 cells over 2 chips and 3 rounds: chip 1 has the cells 12 to 23, and the pieces of that have 4 cells.
+    #[test_case("x[h/(chip·i)]" => Ok(8..12); "the piece of the round")]
+    #[test_case("x[h/chip]" => Ok(0..12); "all that the device has")]
+    #[test_case("x[h/(chip·core)]" => Err("h is already split"); "a piece over other devices")]
+    #[test_case("x[h/i]" => Err("h is already split"); "a piece of the whole value")]
+    fn what_is_read_in_a_round(x: &str) -> Result<Range<usize>, &'static str> {
+        let name = |n| Name::new(n).unwrap();
+        let machine = Machine::new(vec![(name("chip"), 2), (name("core"), 2)], vec![]).unwrap().in_round(&name("i"), 3, 2);
+        let x: Op = format!("silu {x}").parse().unwrap();
+        let line: Placed = "chip:ld1: load x ← ext → x : {h:24/chip} f64".parse().unwrap();
+        let held = &line.instr.out;
+        let c = Compute { id: InstrRef { section: None, binary: line.binary.clone(), id: line.instr.id.clone() }, op: &x, inputs: vec![held], out: &held.ty, more: vec![], machine: &machine, device: 2 };
+        c.reads(&x.operands()[0]).map(|r| r[0].clone()).map_err(|e| if matches!(e, Error::AlreadySplit { .. }) { "h is already split" } else { "another error" })
     }
 
     /// With a table of the values, a line is the same, also what is wrong with it.

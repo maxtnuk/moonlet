@@ -4,8 +4,9 @@ use crate::backend::format;
 use crate::held::{self, Held};
 use crate::{block, fill_value, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Type, Value, ValueName};
-use moonlet_split::{DeviceProgram, Step, Values};
+use crate::rounds::{self, source, Around, Round, Uses};
+use moonlet::{Instr, InstrRef, Placed, Type, Value, ValueName};
+use moonlet_split::{carried, DeviceProgram, Machine, Step, Values};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -31,13 +32,35 @@ pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn D
     Ok(Ready { program, values, device, backend, inputs })
 }
 
-/// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type.
+/// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type. A `load` in a
+/// loop has the place of the loop, and is there once for every input that its rounds read.
 pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
-    let load = |(k, s): (usize, &'_ Step)| match s.placed.instr.op.kind() {
-        Kind::Load { source, .. } => Some((k, input_name(program, source))),
-        _ => None,
-    };
-    program.steps.iter().enumerate().filter_map(load).map(|(k, name)| (k, name, &program.steps[k].placed.instr.out.ty)).collect()
+    fn add<'a>(i: &'a Instr, rounds: &[Round<'a>], found: &mut Vec<(ValueName, &'a Type)>) {
+        match i.op.kind() {
+            Kind::Load { source: v, .. } => {
+                let v = source(v, rounds);
+                if !found.iter().any(|f| f.0 == v) {
+                    found.push((v, &i.out.ty));
+                }
+            }
+            Kind::Loop { rounds: r, .. } => {
+                for number in r.first..r.first + r.count {
+                    let rounds = [rounds, &[Round { line: &i.id, name: &r.name, number }]].concat();
+                    i.bodies.iter().flat_map(|b| &b.lines).for_each(|p| add(&p.instr, &rounds, found));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut all = vec![];
+    for (k, s) in program.steps.iter().enumerate() {
+        let mut found = vec![];
+        if s.placed.every().iter().any(|p| matches!(p.instr.op.kind(), Kind::Load { .. })) {
+            add(&s.placed.instr, &[], &mut found);
+        }
+        all.extend(found.into_iter().map(|(v, ty)| (k, input_name(program, &v), ty)));
+    }
+    all
 }
 
 /// The instructions that `device` cannot execute, each with the reason. The backend decides about those that are computed and
@@ -47,32 +70,42 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device)
 }
 
 fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
-    let refused = |s: &Step| {
-        let i = &s.placed.instr;
-        let supported = || -> Result<(), Reason> {
-            i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| values.get(v)).try_for_each(|v| reachable(v, backend))?;
-            i.outs().try_for_each(|v| storable(v, backend))?;
-            match i.op.kind() {
-                Kind::Load { .. } => {
-                    whole_shape(&i.out.ty)?;
-                    program.machine.local_shape(&i.out.ty)?;
-                }
-                // a loop has no group, so this refuses it
-                Kind::Send { .. } | Kind::Move { .. } | Kind::Loop { .. } => drop(program.members_with(s, device, values)?),
-                Kind::Collective(_) => {
-                    backend.exchange(&i.op)?;
-                    program.members_with(s, device, values)?;
-                }
-                Kind::Compute(_) => {
-                    let c = Compute::with(program, s, device, values)?;
-                    if backend.backend().is_some() { backend.supports(&c)? } else { held::supports(backend, &c)? }
-                }
+    let around = Around { machine: &program.machine, values, rounds: &[] };
+    program.steps.iter().flat_map(|s| refused_line(program, Line { id: s.id(), instr: &s.placed.instr, step: Some(s) }, around, device, backend)).collect()
+}
+
+/// The line itself, or those inside of it. Whether a line is supported is the same in every round.
+fn refused_line(program: &DeviceProgram, line: Line, around: Around, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
+    let i = line.instr;
+    let supported = || -> Result<(), Reason> {
+        i.reads().into_iter().chain(i.outs().map(|o| &o.name)).filter_map(|v| around.values.get(v)).try_for_each(|v| reachable(v, backend))?;
+        i.outs().try_for_each(|v| storable(v, backend))?;
+        match i.op.kind() {
+            Kind::Load { .. } => {
+                whole_shape(&i.out.ty)?;
+                around.machine.local_shape(&i.out.ty)?;
             }
-            Ok(())
-        };
-        supported().err().map(|reason| Unsupported { line: s.id(), instruction: i.op.mnemonic().to_string(), reason })
+            Kind::Send { .. } | Kind::Move { .. } => drop(line.group(program, device, around.values)?),
+            Kind::Loop { .. } => i.outs().try_for_each(|v| around.machine.local_shape(&v.ty).map(drop))?,
+            Kind::Collective(_) => {
+                backend.exchange(&i.op)?;
+                line.group(program, device, around.values)?;
+            }
+            Kind::Compute(_) => {
+                let c = Compute::line(around.machine, line.id.clone(), i, program.local(device)?, |v| around.values.get(v))?;
+                if backend.backend().is_some() { backend.supports(&c)? } else { held::supports(backend, &c)? }
+            }
+        }
+        Ok(())
     };
-    program.steps.iter().filter_map(refused).collect()
+    if let Err(reason) = supported() {
+        return vec![Unsupported { line: line.id, instruction: i.op.mnemonic().to_string(), reason }];
+    }
+    let (Kind::Loop { rounds, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return vec![] };
+    let (carried, machine) = (carried(i), around.machine.in_round(&rounds.name, rounds.count, 0));
+    let values = around.values.inside(i, &carried);
+    let around = Around { machine: &machine, values: &values, ..around };
+    body.lines.iter().flat_map(|p| refused_line(program, Line::inside(program, p), around, device, backend)).collect()
 }
 
 /// Whether the device has the memory that a value is in, or imitates it.
@@ -136,79 +169,77 @@ impl<'a> Ready<'a> {
 
     fn lines<W: Watch>(&self, transport: &mut dyn Transport, watch: &mut W) -> Result<Option<Tensor>, Error> {
         let last = last_uses(self.program);
-        let mut values = Held::new(self.backend, &self.program.machine).map_err(Error::Store)?;
+        let mut held = Held::new(self.backend).map_err(Error::Store)?;
+        let around = Around { machine: &self.program.machine, values: &self.values, rounds: &[] };
         for (k, s) in self.program.steps.iter().enumerate() {
             watch.before(k);
+            let line = Line { id: s.id(), instr: &s.placed.instr, step: Some(s) };
             let failed = |reason| Error::Line { line: s.id(), reason };
-            match self.step((k, s), &last, &mut values, transport).map_err(failed)? {
+            match self.line(&line, around, &|v| last[v] == k, &mut held, transport).map_err(failed)? {
                 Some(made) => {
                     watch.after(k, &made).map_err(Error::Watch)?;
-                    for (out, x) in s.placed.instr.outs().zip(made) {
-                        let want = self.program.machine.local_shape(&out.ty)?;
-                        if x.shape() != want {
-                            return Err(failed(Error::Shape { found: x.shape().to_vec(), expected: want }.into()));
-                        }
-                        values.put(out, x).map_err(failed)?;
-                    }
+                    keep(line.instr, made, around.machine, &mut held).map_err(failed)?;
                 }
                 None => {
                     // to copy them to the host takes time
-                    let seen = s.placed.instr.outs().filter(|_| watch.wants(k)).map(|o| values.get(&o.name)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
+                    let seen = s.placed.instr.outs().filter(|_| watch.wants(k)).map(|o| held.get(&o.name)).collect::<Result<Vec<_>, _>>().map_err(failed)?;
                     watch.after(k, &seen).map_err(Error::Watch)?;
                 }
             }
-            values.retain(|v| last[v] > k);
+            held.retain(|v| last[v] > k);
         }
-        self.program.returns.as_ref().map(|v| values.get(v)).transpose().map_err(Error::Store)
+        self.program.returns.as_ref().map(|v| held.get(v)).transpose().map_err(Error::Store)
     }
 
-    /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are in the memory of the
-    /// device already.
-    fn step(&self, (k, s): (usize, &'a Step), last: &HashMap<&ValueName, usize>, values: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
-        let (op, out) = (&s.placed.instr.op, &s.placed.instr.out);
-        let machine = &self.program.machine;
+    /// The values that a line makes on this device: an empty list for the sending side of a `send`, and `None` if they are among the `held` ones
+    /// already. `done` says whether nobody needs a value after this line.
+    fn line(&self, line: &Line<'a>, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<Option<Vec<Tensor>>, Reason> {
+        let i = line.instr;
+        let (op, out, machine) = (&i.op, &i.out, around.machine);
         let form = |ty: &'a Type| -> Result<Format<'a>, Error> { Ok(format(self.backend, ty)?) };
         let results = |made: Vec<Tensor>| -> Result<Option<Vec<Tensor>>, Reason> {
             if made.len() != op.results() {
                 return Err(Error::Results { found: made.len(), expected: op.results() }.into());
             }
-            // the only place where computed numbers are rounded
-            s.placed.instr.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect::<Result<Vec<_>, Reason>>().map(Some)
+            // the only place where computed numbers are rounded, besides the sums of a loop
+            i.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect::<Result<Vec<_>, Reason>>().map(Some)
         };
-        let group = self.program.members_with(s, self.device, &self.values)?.unwrap_or_default();
-        let id = s.id();
+        let group = line.group(self.program, self.device, around.values)?.unwrap_or_default();
+        let id = rounds::name(&line.id, around.rounds);
         let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
         match op.kind() {
             Kind::Load { source, .. } => {
                 let block = block(machine, &out.ty, self.program.local(self.device)?)?;
-                Ok(npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)?)
+                let source = rounds::source(source, around.rounds);
+                Ok(npy::read_block(&input(self.inputs, &input_name(self.program, &source)), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
             Kind::Compute(_) => {
-                let c = Compute::with(self.program, s, self.device, &self.values)?;
-                let (backend, all) = match values {
+                let c = Compute::line(machine, line.id.clone(), i, self.program.local(self.device)?, |v| around.values.get(v))?;
+                let (backend, all) = match held {
                     Held::Host(backend, all) => (backend, all),
-                    Held::Device(stored) => return stored.run(&c, s.placed.instr.outs(), |v| last[v] == k).map(|()| None),
+                    Held::Device(stored) => return stored.run(&c, i.outs(), done).map(|()| None),
                 };
                 let value = |v: &ValueName| all.get(v).ok_or_else(|| Error::NotHere { value: v.clone() });
                 let inputs = c.inputs.iter().map(|v| value(&v.name)).collect::<Result<Vec<_>, _>>()?;
                 return results(backend.run_all(&c, &inputs)?);
             }
             Kind::Collective(_) => {
-                let m = Meeting::new(self.program, &self.values, &s.placed.instr, &id, &group, self.device, self.backend)?;
-                let inputs = op.inputs().into_iter().map(|v| values.get(v)).collect::<Result<Vec<_>, _>>()?;
+                let m = Meeting::new(self.program, machine, around.values, i, (&id, &group, self.device), self.backend)?;
+                let inputs = op.inputs().into_iter().map(|v| held.get(v)).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs.iter().collect::<Vec<_>>(), transport)?);
             }
-            Kind::Loop { .. } => return Err(moonlet_split::Error::Unsupported { what: "not supported yet".to_string(), line: op.to_string() }.into()),
-            Kind::Send { .. } if s.receives => transport.recv(&call, &machine.local_shape(&out.ty)?),
-            Kind::Send { x, .. } => return transport.send(&call, &values.get(x)?).map(|_| Some(vec![])),
-            Kind::Move { .. } if s.receives => {
+            Kind::Loop { .. } => return self.rounds(i, around, done, held, transport).map(|()| None),
+            Kind::Send { .. } if line.receives() => transport.recv(&call, &machine.local_shape(&out.ty)?),
+            Kind::Send { x, .. } => return transport.send(&call, &held.get(x)?).map(|_| Some(vec![])),
+            Kind::Move { .. } if line.receives() => {
                 let call = Call { group: &[group[0], self.device], ..call };
                 transport.recv(&call, &machine.local_shape(&out.ty)?)
             }
             Kind::Move { x, .. } => {
-                let x = values.get(x)?;
+                let x = held.get(x)?;
+                let step = line.step.ok_or(Error::NotCommunication)?;
                 // neighbours that get the same block get the same message
-                for same in moved(self.program, s, self.device)?.chunk_by(|a, b| a.1 == b.1) {
+                for same in moved(self.program, step, self.device)?.chunk_by(|a, b| a.1 == b.1) {
                     let to: Vec<_> = same.iter().map(|(d, _)| *d).collect();
                     transport.send_all(&call, &to, &x.part(&same[0].1))?;
                 }
@@ -217,6 +248,92 @@ impl<'a> Ready<'a> {
         }
         .map(|x| Some(vec![x]))
     }
+
+    /// Does the lines of a loop once for every round.
+    ///
+    /// The place for a result that the rounds make together is found once, before the first round. The line that makes a piece writes it there. What
+    /// a loop carries is not copied: after a round, the name of the carried value means what the round has yielded.
+    fn rounds(&self, i: &'a Instr, around: Around, done: &dyn Fn(&ValueName) -> bool, held: &mut Held<'a>, transport: &mut dyn Transport) -> Result<(), Reason> {
+        let (Kind::Loop { rounds, carry }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return Err(Error::NoRounds.into()) };
+        let (carried, uses) = (carried(i), Uses::of(body, carry));
+        let values = around.values.inside(i, &carried);
+        let outs: Vec<&'a Value> = i.outs().collect();
+        let ((through, whole), (next, parts)) = (outs.split_at(carry.len()), body.yields.split_at(carry.len()));
+        let first: Vec<_> = carry.iter().map(|c| (&c.name, &c.first)).collect();
+        // the first value stays only if somebody else reads it
+        held.turn(&first, |v| !(done(v) && carry.iter().any(|c| c.first == *v) && !uses.outside.contains(v)))?;
+        for r in whole {
+            held.begin(r, around.machine)?;
+        }
+        for n in 0..rounds.count {
+            let machine = around.machine.in_round(&rounds.name, rounds.count, n);
+            let now = [around.rounds, &[Round { line: &i.id, name: &rounds.name, number: rounds.first + n }]].concat();
+            let inside = Around { machine: &machine, values: &values, rounds: &now };
+            let mut ways = vec![];
+            for (r, v) in whole.iter().zip(parts) {
+                let part = values.get(v).ok_or_else(|| Error::NotHere { value: v.clone() })?;
+                let along = rounds::joined(&part.ty, &rounds.name);
+                let cells: Block = along.iter().zip(machine.local_shape(&part.ty)?).map(|(cut, size)| if *cut { n * size..(n + 1) * size } else { 0..size }).collect();
+                // the first part of a sum is written where the sum will be
+                let adds = n > 0 && !along.contains(&true);
+                if !adds && uses.own.contains_key(v) && (&part.ty.memory, &part.ty.elem) == (&r.ty.memory, &r.ty.elem) {
+                    held.aim(v, &r.name, &cells)?;
+                }
+                ways.push((r, v, cells, adds));
+            }
+            for (k, p) in body.lines.iter().enumerate() {
+                let line = Line::inside(self.program, p);
+                let failed = |reason| Error::Round { name: rounds.name.clone(), round: rounds.first + n, line: line.id.clone().into(), reason };
+                if let Some(made) = self.line(&line, inside, &|v| uses.own.get(v) == Some(&k), held, transport).map_err(failed)? {
+                    keep(line.instr, made, &machine, held).map_err(failed)?;
+                }
+                held.retain(|v| uses.own.get(v).is_none_or(|last| *last > k));
+            }
+            for (r, v, cells, adds) in ways {
+                if adds { held.add(v, &r.name, &format(self.backend, &r.ty)?)? } else { held.join(v, &r.name, &cells)? }
+            }
+            let names = carry.iter().map(|c| &c.name).zip(through.iter().map(|r| &r.name)).map(|(c, r)| if n + 1 < rounds.count { c } else { r });
+            held.turn(&names.zip(next).collect::<Vec<_>>(), |v| !uses.own.contains_key(v))?;
+        }
+        Ok(())
+    }
+}
+
+/// A line of the program, or of a loop in it.
+struct Line<'a> {
+    id: InstrRef,
+    instr: &'a Instr,
+    /// Only outside of loops: in a loop there is no `send` and no `move` (LP5).
+    step: Option<&'a Step>,
+}
+
+impl<'a> Line<'a> {
+    fn inside(program: &DeviceProgram, p: &'a Placed) -> Line<'a> {
+        Line { id: InstrRef { section: program.section.clone(), binary: p.binary.clone(), id: p.instr.id.clone() }, instr: &p.instr, step: None }
+    }
+
+    fn group(&self, program: &DeviceProgram, device: usize, values: &Values) -> Result<Option<Vec<usize>>, moonlet_split::Error> {
+        match self.step {
+            Some(s) => program.members_with(s, device, values),
+            None => program.group_with(self.instr, device, values),
+        }
+    }
+
+    fn receives(&self) -> bool {
+        self.step.is_some_and(|s| s.receives)
+    }
+}
+
+/// Stores what a line has made.
+fn keep<'a>(i: &'a Instr, made: Vec<Tensor>, machine: &Machine, held: &mut Held<'a>) -> Result<(), Reason> {
+    for (out, x) in i.outs().zip(made) {
+        let want = machine.local_shape(&out.ty)?;
+        if x.shape() != want {
+            return Err(Error::Shape { found: x.shape().to_vec(), expected: want }.into());
+        }
+        held.put(out, x, machine)?;
+    }
+    Ok(())
 }
 
 /// For every value, the number of the last line that uses it on this device: the line that makes it if nothing reads it, and
@@ -230,6 +347,13 @@ pub fn last_uses(p: &DeviceProgram) -> HashMap<&ValueName, usize> {
     }
     last.extend(p.returns.iter().map(|v| (v, p.steps.len())));
     last
+}
+
+/// The same for the values that belong to one round of the loop `i`, which are those that its lines make and those that it carries: the number of the last
+/// line inside of it that uses each. That is the number of lines for a yielded value.
+pub fn last_uses_inside(i: &Instr) -> HashMap<&ValueName, usize> {
+    let (Kind::Loop { carry, .. }, Some(body)) = (i.op.kind(), i.bodies.first()) else { return HashMap::new() };
+    Uses::of(body, carry).own
 }
 
 /// The name of an instruction as a file name: `nvswitch.ar1` for `nvswitch:ar1`, `train.pcie.mv1` for `train/pcie:mv1`.
@@ -296,11 +420,13 @@ program train on chip[0..1, 0..1]
         // the only file with the value that it makes and the move
         let p = files.values().map(|t| DeviceProgram::parse("test", t).unwrap()).find(|p| p.steps.len() == 2).unwrap();
         let backend = Kernels::new("test");
-        let mut held = Held::new(&backend, &p.machine).unwrap();
-        held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0])).unwrap();
+        let mut held = Held::new(&backend).unwrap();
+        held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0]), &p.machine).unwrap();
         let mut net = Together::default();
         let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Path::new("") };
-        ready.step((1, &p.steps[1]), &last_uses(&p), &mut held, &mut net).unwrap();
+        let around = Around { machine: &p.machine, values: &ready.values, rounds: &[] };
+        let line = Line { id: p.steps[1].id(), instr: &p.steps[1].placed.instr, step: Some(&p.steps[1]) };
+        ready.line(&line, around, &|_| false, &mut held, &mut net).unwrap();
         assert_eq!(net.0, want.iter().map(|(d, x)| (d.to_vec(), x.to_vec())).collect::<Vec<_>>());
     }
 }

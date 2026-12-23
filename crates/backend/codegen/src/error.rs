@@ -58,6 +58,8 @@ pub enum Error {
     NoFormula { numbers: Vec<usize> },
     #[error("the code that was added for this instruction needs numbers, but an axis has only an upper bound. Compile the program for one size")]
     GivenSizes,
+    #[error("there is no source for a loop over pieces yet. `moonlet run` without `--built` executes it")]
+    Loop,
     #[error("no group")]
     NoGroup,
     #[error("devices with the same program read different shapes of {value}")]

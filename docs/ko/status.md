@@ -20,7 +20,7 @@
 - [Llama 3 8B 예](../../crates/frontend/logical/examples/llama3-8b.logical.moonlet) 는 `ffn` 을 chip 둘에 나누면 어김 없는 명령 1226 개로, `--loops` 로는 49 개로 컴파일된다. 돌려 보지는 않았다.
 - **상한만 있는 축** (`dim tok: ..4096`, [SPEC 1.6](../../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) 은 `moonlet run` 과 `build` 에서 된다. `compare` 와 `time` 에서는 아직 안 된다. 가중치나 층의 축이 될 수 없고, 쪼개기 · 합치기 · 반으로 자르기 · 한 칸 읽기도 안 된다. 그 축을 따라 하는 `rmsnorm` 은 축을 나누지 않았을 때만 된다.
 - **층은 하나씩 적는다.** `--loops` 를 주면 반복으로 적지만, 나누거나 세는 도구는 먼저 다시 펼친다 ([더 보기](../../crates/compiler/compile/README.md#loops)).
-- **값을 조각씩 도는 반복은 적지 않는다.** 손으로 적고 검사할 수는 있지만, 아직 나누거나 비용을 세거나 돌릴 수 없다 ([더 보기](reading-the-ir.md#조각씩-차례로)).
+- **값을 조각씩 도는 반복은 적지 않는다.** 손으로 적고, 검사하고, 돌리고, 견줄 수 있다. `moonlet build` 와 `moonlet-cost` 는 아직 거절한다 ([더 보기](reading-the-ir.md#조각씩-차례로)).
 - **값을 모두 기본 메모리에 둔다.** `copy` 를 적지 않는다. 토폴로지가 어떤 명령은 다른 메모리에서만 계산한다고 하면 멈춘다.
 
 ## 검증기

@@ -3,7 +3,7 @@
 use crate::error::Error;
 use moonlet::ops::Kind;
 use moonlet::dtype::Precision;
-use moonlet::{Name, Type, ValueName};
+use moonlet::{Instr, InstrId, Layer, Name, Rounds, Type, ValueName};
 use moonlet_device::{write_folder, Folders, Parts};
 use moonlet_runtime::{input_name, loads, npy, standard_codec, whole_shape, Format, Tensor};
 use moonlet_split::{split, DeviceProgram, Files};
@@ -32,46 +32,96 @@ pub struct Given {
 /// ([`cells_of`](moonlet::ops::Instruction::cells_of)). If anything else is computed from it, the numbers that arrive
 /// at the `lookup` are not those of the input, and nothing is known about them here.
 fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, usize> {
-    type Key<'a> = (Option<&'a Name>, &'a ValueName);
-    enum From<'a> {
-        Input(String),
-        Value(Key<'a>),
-    }
     // the same line is in the programs of several devices, and says the same in all of them
-    let mut from: BTreeMap<Key, From> = BTreeMap::new();
+    let mut origins = Origins::default();
     for (p, s) in programs.clone().flat_map(|p| p.steps.iter().map(move |s| (p, s))) {
-        let (section, i) = (s.section.as_ref(), &s.placed.instr);
-        let source = match i.op.kind() {
-            // the sender of a move has lines of other programs, but no loads of them
-            Kind::Load { source, .. } => From::Input(input_name(p, source)),
-            Kind::Send { x, .. } => From::Value((section, x)),
-            Kind::Move { x, from } => From::Value((Some(from), x)),
-            _ => match i.op.def().cells_of().and_then(|k| i.op.operands().get(k)) {
-                Some(x) => From::Value((section, &x.value)),
-                None => continue,
-            },
-        };
-        from.insert((section, &i.out.name), source);
+        origins.add(p, s.section.as_ref(), &mut vec![], &s.placed.instr);
     }
-    let input = |mut key: Key<'a>| {
-        // a longer way would be a circle
-        for _ in 0..=from.len() {
-            match from.get(&key)? {
-                From::Input(name) => return Some(name.clone()),
-                From::Value(k) => key = *k,
-            }
-        }
-        None
-    };
     let mut all: BTreeMap<String, usize> = BTreeMap::new();
-    for (p, s) in programs.flat_map(|p| p.steps.iter().map(move |s| (p, s))) {
-        let Some(op) = s.placed.instr.op.computes("lookup") else { continue };
-        let (Ok(axis), [table, ids]) = (op.axis("axis"), op.operands()) else { continue };
-        let size = p.type_of(&table.value).and_then(|t| t.axes.iter().find(|a| a.name == *axis)).and_then(|a| a.size.actual());
-        let (Some(rows), Some(name)) = (size, input((s.section.as_ref(), &ids.value))) else { continue };
-        all.entry(name).and_modify(|n| *n = rows.min(*n)).or_insert(rows);
+    for (table, ids, axis) in &origins.lookups {
+        let size = origins.types.get(&origins.find(table)).and_then(|t| t.axes.iter().find(|a| a.name == **axis)).and_then(|a| a.size.actual());
+        for (rows, name) in size.into_iter().flat_map(|n| origins.inputs(ids).iter().map(move |name| (n, name))) {
+            all.entry(name.clone()).and_modify(|n| *n = rows.min(*n)).or_insert(rows);
+        }
     }
     all
+}
+
+/// A value: its program, the lines of the loops that it is in, and its name. Two loops can use the same names.
+type Key<'a> = (Option<&'a Name>, Vec<&'a InstrId>, &'a ValueName);
+
+/// Where the cells of values come from.
+#[derive(Default)]
+struct Origins<'a> {
+    from: BTreeMap<Key<'a>, Origin<'a>>,
+    types: BTreeMap<Key<'a>, &'a Type>,
+    /// The table, the numbers, and the axis of every `lookup`.
+    lookups: Vec<(Key<'a>, Key<'a>, &'a Name)>,
+}
+
+enum Origin<'a> {
+    /// Several if every round of a loop loads another one.
+    Inputs(Vec<String>),
+    Value(Key<'a>),
+}
+
+impl<'a> Origins<'a> {
+    fn add(&mut self, p: &DeviceProgram, section: Option<&'a Name>, loops: &mut Vec<(&'a InstrId, &'a Rounds)>, i: &'a Instr) {
+        let path = |loops: &[(&'a InstrId, &'a Rounds)]| loops.iter().map(|l| l.0).collect::<Vec<_>>();
+        let here = |v: &'a ValueName| (section, path(loops), v);
+        self.types.extend(i.outs().map(|o| (here(&o.name), &o.ty)));
+        if let Some(op) = i.op.computes("lookup") && let (Ok(axis), [table, ids]) = (op.axis("axis"), op.operands()) {
+            self.lookups.push((here(&table.value), here(&ids.value), axis));
+        }
+        let source = match i.op.kind() {
+            // the sender of a move has lines of other programs, but no loads of them
+            Kind::Load { source, .. } => {
+                let of = loops.iter().find(|l| matches!(&source.layer, Some(Layer::Loop(n)) if *n == l.1.name)).map(|l| l.1);
+                let each = of.map(|r| (r.first..r.first + r.count).map(|n| ValueName { layer: Some(n.into()), ..source.clone() }).collect());
+                Origin::Inputs(each.unwrap_or_else(|| vec![source.clone()]).iter().map(|v| input_name(p, v)).collect())
+            }
+            Kind::Send { x, .. } => Origin::Value(here(x)),
+            Kind::Move { x, from } => Origin::Value((Some(from), vec![], x)),
+            Kind::Loop { rounds, carry } => {
+                let Some(body) = i.bodies.first() else { return };
+                let firsts: Vec<_> = carry.iter().map(|c| (&c.name, here(&c.first))).collect();
+                let results: Vec<_> = i.outs().map(|o| here(&o.name)).collect();
+                loops.push((&i.id, rounds));
+                self.from.extend(firsts.into_iter().map(|(v, first)| ((section, path(loops), v), Origin::Value(first))));
+                self.types.extend(carry.iter().zip(i.outs()).map(|(c, o)| ((section, path(loops), &c.name), &o.ty)));
+                body.lines.iter().for_each(|l| self.add(p, section, loops, &l.instr));
+                self.from.extend(results.into_iter().zip(&body.yields).map(|(r, v)| (r, Origin::Value((section, path(loops), v)))));
+                loops.pop();
+                return;
+            }
+            _ => match i.op.def().cells_of().and_then(|k| i.op.operands().get(k)) {
+                Some(x) => Origin::Value(here(&x.value)),
+                None => return,
+            },
+        };
+        self.from.insert(here(&i.out.name), source);
+    }
+
+    /// The value that a line reads: it can be from outside of the loop that the line is in.
+    fn find(&self, v: &Key<'a>) -> Key<'a> {
+        let mut key = v.clone();
+        while !self.types.contains_key(&key) && key.1.pop().is_some() {}
+        key
+    }
+
+    /// The inputs whose cells a value has. None if anything was computed from them.
+    fn inputs(&self, v: &Key<'a>) -> &[String] {
+        let mut key = self.find(v);
+        // a longer way would be a circle
+        for _ in 0..=self.from.len() {
+            match self.from.get(&key) {
+                Some(Origin::Inputs(names)) => return names,
+                Some(Origin::Value(k)) => key = self.find(k),
+                None => return &[],
+            }
+        }
+        &[]
+    }
 }
 
 impl Given {
@@ -227,6 +277,27 @@ mod tests {
   return y
 ";
         assert_eq!(found("sum", &format!("{head}{sum}")), []);
+    }
+
+    /// The two loops use the same names for other values, and in one of them every round loads other numbers.
+    #[test]
+    fn ids_in_loops() {
+        let lines = "  chip:ld1: load A ← ext → A : {row:7, h:4} f64 ^
+  chip:ld2: load B ← ext → B : {line:4, h:4} f64 ^
+  chip:ld3: load i ← ext → i : {t:4} i32 ^
+  chip:lp1: loop k:2 → a : {t:4, h:4} f64 ^  after(chip:ld1, chip:ld3)
+    chip:e1: convert i[t/k] → n : {t:4/k} i64 ^chip
+    chip:e2: lookup A[row, h], n[t/k] axis=row → p : {t:4/k, h:4} f64 ^chip  after(chip:e1)
+    yield p
+  chip:lp2: loop k:2 carry s=a → b : {t:4, h:4} f64 ^, c : {h:4} f64 ^  after(chip:ld2, chip:lp1)
+    chip:ld4@k: load j@k ← ext → j@k : {t:4} i32 ^
+    chip:e2: lookup B[line, h], j@k[t] axis=line → p : {t:4, h:4} f64 ^  after(chip:ld4@k)
+    chip:e3: sumsq B[line/k, h] over=line → q : {h:4} f64 ^chip +k
+    yield p, q
+  chip:e4: mul b[t, h], c[h] → y : {t:4, h:4} f64 ^  after(chip:lp2)
+  return y
+";
+        assert_eq!(found("loops", lines), [("i".to_string(), 7), ("j@0".to_string(), 4), ("j@1".to_string(), 4)]);
     }
 
     /// The other inputs are what they were before there were ids: one row of random numbers, cut in the order of the names.

@@ -199,6 +199,53 @@ fn a_value_that_has_no_place_stops_the_run() {
     assert!(!o.status.success() && text(&o).contains("core:cp1: scratch has no 600000 free bytes next to each other"), "{}", text(&o));
 }
 
+/// The product needs 896 KiB in the second memory, which has 512. In four rounds it needs 416 at once. The device really has no more: with a
+/// topology that promises enough, the same product stops for lack of a place.
+#[test]
+fn a_product_that_fits_only_in_pieces() {
+    const ROUNDS: &str = include_str!("../../matmul-4-cores-rounds.system.moonlet");
+    // the same without the loop: the lines of the round, with all of `tok`
+    let whole: String = ROUNDS.lines().filter(|l| !l.contains(": loop ") && !l.contains("yield")).map(|l| l.strip_prefix("    core:").map_or(format!("{l}\n"), |l| format!("  core:{l}\n"))).collect();
+    let edits = [("/i", ""), ("in scratch\n  core:m1", "in scratch  after(core:ld1)\n  core:m1"), ("after(core:cp2)", "after(core:cp1, core:cp2)"), ("product.i", "product.p"), ("after(core:lp1)", "after(core:cp3)")];
+    let whole = edits.iter().fold(whole, |t, (old, new)| {
+        assert!(t.contains(old), "{old}: {t}");
+        t.replace(old, new)
+    });
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("in-pieces");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("inputs")).unwrap();
+    let (x, w) = (input(&[256, 512], 1), input(&[512, 512], 2));
+    npy::write(&dir.join("inputs/x.npy"), &x, &Format::f64()).unwrap();
+    npy::write(&dir.join("inputs/W.npy"), &w, &Format::f64()).unwrap();
+    let r = Runs(dir);
+    let file = |name: &str, text: &str| {
+        std::fs::write(r.0.join(name), text).unwrap();
+        r.at(name)
+    };
+    let o = moonlet(&["check", &file("whole.system.moonlet", &whole)]);
+    assert!(!o.status.success() && text(&o).contains("ME4"), "{}", text(&o));
+
+    let run = |system: &str, parts: &str| {
+        let o = moonlet(&["split", system, "-o", &r.at(parts)]);
+        assert!(o.status.success(), "{}", text(&o));
+        moonlet(&["run", &r.at(parts), "--inputs", &r.at("inputs"), "--results", &r.at(&format!("{parts}-results")), "--device-program", SCRATCH])
+    };
+    let o = run(&file("promised.system.moonlet", &whole.replace("size=512KiB", "size=1MiB")), "promised");
+    assert!(!o.status.success() && text(&o).contains("scratch has no 524288 free bytes next to each other"), "{}", text(&o));
+
+    let o = run(&file("rounds.system.moonlet", ROUNDS), "rounds");
+    assert!(o.status.success(), "{}", text(&o));
+    let y = npy::read(&r.0.join("rounds-results/product.npy"), &[256, 512], &Format::f64()).unwrap();
+    // some rows, computed here in f64; a sum of 512 products of numbers below 1
+    for t in [0, 63, 64, 255] {
+        for o in 0..512 {
+            let want: f64 = (0..512).map(|h| x.data()[t * 512 + h] * w.data()[h * 512 + o]).sum();
+            let found = y.data()[t * 512 + o];
+            assert!((found - want).abs() < 3e-5, "row {t}, column {o}: {found}, not {want}");
+        }
+    }
+}
+
 /// Refused by the device itself: nobody has checked these programs.
 fn alone(lines: &str) -> DeviceProgram {
     let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels core × 2\n\nprogram\n  core:ld1: load x ← ext → x : {a:2} f32 ^\n";

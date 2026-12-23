@@ -13,6 +13,8 @@ pub struct Machine {
     /// Outermost first.
     levels: Vec<(Name, usize)>,
     splits: Vec<Split>,
+    /// The rounds that the loops are in: the name of a loop, its number of rounds, and the round.
+    rounds: Vec<(Name, usize, usize)>,
 }
 
 impl Machine {
@@ -37,7 +39,25 @@ impl Machine {
                 return Err(MachineError::Split { split: s.clone() });
             }
         }
-        Ok(Machine { levels, splits })
+        Ok(Machine { levels, splits, rounds: vec![] })
+    }
+
+    /// The machine during round `at` of `count` of the loop `name`: its digit is the number of the round, and the same on every device. Everything
+    /// that says which piece a device holds then says which one it holds in this round.
+    pub fn in_round(&self, name: &Name, count: usize, at: usize) -> Machine {
+        let mut m = self.clone();
+        m.rounds.push((name.clone(), count, at));
+        m
+    }
+
+    /// The number of rounds and the round, if a digit is the one of a loop.
+    pub fn round(&self, d: &Digit) -> Option<(usize, usize)> {
+        self.rounds.iter().find(|r| d.part.is_none() && r.0 == d.level).map(|r| (r.1, r.2))
+    }
+
+    /// How many numbers a digit has.
+    fn count(&self, d: &Digit) -> Result<usize, MachineError> {
+        self.round(d).map_or_else(|| Ok(self.place(d)?.1), |r| Ok(r.0))
     }
 
     /// The machine of a system. An error if the groups of a level differ in size.
@@ -89,8 +109,11 @@ impl Machine {
         Ok((inner * parts[k + 1..].iter().product::<usize>(), n))
     }
 
-    /// The number of a device along one digit.
+    /// The number of a device along one digit, or of the round.
     pub fn index(&self, device: usize, d: &Digit) -> Result<usize, MachineError> {
+        if let Some((_, at)) = self.round(d) {
+            return Ok(at);
+        }
         let (step, n) = self.place(d)?;
         Ok(device / step % n)
     }
@@ -117,12 +140,12 @@ impl Machine {
     /// The number of the piece that a device holds of an axis split over `split` (SPEC 2). 0 if it is not split.
     /// Also for the splits written in an operand, `x[hidden/chip]`.
     pub fn piece(&self, split: &[Digit], device: usize) -> Result<usize, MachineError> {
-        split.iter().try_fold(0, |k, d| Ok(k * self.place(d)?.1 + self.index(device, d)?))
+        split.iter().try_fold(0, |k, d| Ok(k * self.count(d)? + self.index(device, d)?))
     }
 
     /// Into how many pieces an axis split over `split` is cut. 1 if it is not split.
     pub fn pieces(&self, split: &[Digit]) -> Result<usize, MachineError> {
-        split.iter().try_fold(1usize, |n, d| n.checked_mul(self.place(d)?.1).ok_or(MachineError::TooManyPieces))
+        split.iter().try_fold(1usize, |n, d| n.checked_mul(self.count(d)?).ok_or(MachineError::TooManyPieces))
     }
 
     /// The size of the local piece along every axis, padding included. It is the same on every device that holds the value.
@@ -203,6 +226,19 @@ impl fmt::Display for Machine {
 mod tests {
     use super::*;
     use test_case::test_case;
+
+    /// 12 cells over 2 chips and the 3 rounds of i: the first digit counts most.
+    #[test_case("{a:12/(chip·i)}", 1 => (vec![2], 5); "pieces of what a device holds")]
+    #[test_case("{a:12/(i·chip)}", 1 => (vec![2], 5); "pieces of a piece")]
+    #[test_case("{a:12/i, b:4/chip}", 0 => (vec![4, 2], 2); "pieces of one axis")]
+    fn a_round(ty: &str, device: usize) -> (Vec<usize>, usize) {
+        let chip = Machine::new(vec![(Name::new("chip").unwrap(), 2)], vec![]).unwrap();
+        let ty: Type = format!("{ty} f64").parse().unwrap();
+        assert!(chip.local_shape(&ty).is_err());
+        let m = chip.in_round(&Name::new("i").unwrap(), 3, 2);
+        assert_eq!((m.levels(), m.devices()), (chip.levels(), 2));
+        (m.local_shape(&ty).unwrap(), m.piece(&ty.axes[0].split, device).unwrap())
+    }
 
     /// On 2 nodes of 3 chips. A group can have another link, but not another size.
     #[test_case("" => "node × 2, chip × 3"; "no group is different")]

@@ -20,7 +20,7 @@ This is an early version. What does not work is listed here, by part.
 - The [Llama 3 8B example](../crates/frontend/logical/examples/llama3-8b.logical.moonlet), with `ffn` divided over two chips, compiles to 1226 instructions without violations, or to 49 with `--loops`. It has not been run.
 - **An axis with an upper bound** (`dim tok: ..4096`, [SPEC 1.6](../SPEC.md#16-sizes-that-are-known-when-the-program-starts)) works in `moonlet run` and `build`, but not yet in `compare` and `time`. It cannot be an axis of weights or layers, or be taken apart, put together with others, cut into halves or read at one entry. `rmsnorm` over it works only if it is not divided.
 - **Layers are written one by one** unless `--loops` is given, and the tools write such loops out again before they split or count ([more](../crates/compiler/compile/README.md#loops)).
-- **It writes no loops over the pieces of a value.** They can be written by hand and checked, but `split`, `run` and `moonlet-cost` refuse them so far ([more](reading-the-ir.md#piece-by-piece)).
+- **It writes no loops over the pieces of a value.** They can be written by hand, checked, run and compared, but `moonlet build` and `moonlet-cost` refuse them so far ([more](reading-the-ir.md#piece-by-piece)).
 - **It leaves every value in the default memory** and writes no `copy`. If the topology says that an instruction is computed only in another one, it stops.
 
 ## The verifier
