@@ -11,8 +11,9 @@
 
 Then `moonlet follow system.moonlet logs` says whether every rank did what the system says.
 
-Only names, shapes, element types and which tensor is which are written, and no cells. `Log("logs", cells=True)` also writes the inputs as
-NumPy files, and `moonlet follow … --inputs <folder>` compares them with the files of the whole inputs. A line is written at once, so a rank that hangs has a
+The cells of inputs and weights are not written, only names, shapes, element types and which tensor is which. Numbers in the program are:
+the 0.5 of `x * 0.5` and of `torch.tensor(0.5)`, and also a number that the program reads from a tensor, with `item()` or in
+`torch.tensor([t])`. `Log("logs", cells=True)` also writes the inputs as NumPy files, and `moonlet follow … --inputs <folder>` compares them with the files of the whole inputs. A line is written at once, so a rank that hangs has a
 log too. What is not seen: other threads, what a compiled function does inside, and other libraries that write to the memory of a tensor. After
 `numpy()` nothing is assumed about its cells any more, but only if that was called on it while the log was open.
 
@@ -243,6 +244,15 @@ class Log(TorchDispatchMode):
         return "?" + "".join(c if c.isalnum() else "_" for c in name or "object")
 
     @staticmethod
+    def _number(t: Any) -> str:
+        """The number of a tensor with one cell that was made of numbers, as one more argument. On another device it would have to wait."""
+        kinds = (torch.float64, torch.float32, torch.float16, torch.bfloat16, torch.int64, torch.int32)
+        if type(t) is not torch.Tensor or t.numel() != 1 or t.device.type != "cpu" or t.dtype not in kinds:
+            return ""
+        with _disable_current_modes():
+            return f", value={t.item()!r}"
+
+    @staticmethod
     def _arguments(func: Any, args: Sequence[Any], kwargs: dict[str, Any]) -> Iterable[tuple[Any, Any]]:
         """All of them: PyTorch leaves out those that have their default, also `async_op=True`."""
         for k, a in enumerate(func._schema.arguments):
@@ -298,6 +308,8 @@ class Log(TorchDispatchMode):
         name = func._schema.name
         given = [(a, v) for a, v in self._arguments(func, args, kwargs) if a.name not in ("device", "pin_memory", "layout")]
         text = ", ".join(f"{a.name}={self._value(v, a.alias_info is not None and a.alias_info.is_write)}" for a, v in given)
+        if name == "aten::lift_fresh":
+            text += self._number(args[0])
         text, place = f"{name}({text})", self._place()
         if func.namespace not in _COLLECTIVES or name.split("::")[1] in _NO_COLLECTIVES:
             out = func(*args, **kwargs)

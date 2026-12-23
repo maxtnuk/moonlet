@@ -308,7 +308,7 @@ impl Computer<'_> {
                 ("mul", Operand { at: x.at.map(|v| v.max(low).min(high)), ..x }, Operand::number(1.0))
             }
             // which cells it hides is not compared here
-            "masked_fill" if *arg("value") == Arg::Number(f64::NEG_INFINITY) => ("mul", get("self")?, Operand::number(1.0)),
+            "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) => ("mul", get("self")?, Operand::number(1.0)),
             "exp" | "cos" | "sin" | "sqrt" => (op, get("self")?, Operand::number(1.0)),
             "_to_copy" if out.dtype.contains("float") => ("convert", get("self")?, Operand::number(1.0)),
             "expand" | "transpose" | "t" | "permute" | "view" | "_unsafe_view" | "reshape" | "clone" | "unsqueeze" | "squeeze" | "contiguous" | "detach" | "alias" if same("self") => {

@@ -147,7 +147,7 @@ fn on_tables(computer: &Computer, rows: Rows, other: Option<Rows>, out: &Tensor)
 pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
     // torch.where(no, 0, rows) is rows.masked_fill(no, 0)
     let (rows, mask) = match computer.op().trim_end_matches('_') {
-        "masked_fill" if *computer.call.arg("value") == Arg::Number(0.0) => ("self", "mask"),
+        "masked_fill" if computer.number("value") == Some(0.0) => ("self", "mask"),
         "where" if matches!((computer.step)(computer.call.arg("self").tensor()?), Some(Step::Constant(0.0))) => ("other", "condition"),
         _ => return None,
     };

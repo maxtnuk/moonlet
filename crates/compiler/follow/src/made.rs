@@ -318,7 +318,7 @@ impl Computer<'_> {
                     (start + far, rounded(start, digit) + rounded(far, digit) + rounded(start + far, digit))
                 })
             }
-            "zeros" | "zeros_like" | "new_zeros" | "ones" | "ones_like" | "new_ones" | "full" | "full_like" | "new_full" => {
+            "zeros" | "zeros_like" | "new_zeros" | "ones" | "ones_like" | "new_ones" | "full" | "full_like" | "new_full" | "lift_fresh" => {
                 let Some(Step::Constant(n)) = self.constant(out) else { return None };
                 Cells::new(shape, |_| (n, 0.0))
             }
@@ -398,7 +398,7 @@ impl Computer<'_> {
                     "logical_not" => Cells::new(shape, |i| (f64::from(x.at(&i).0 == 0.0), 0.0)),
                     "bitwise_not" if elem == "bool" => Cells::new(shape, |i| (1.0 - x.at(&i).0, 0.0)),
                     "masked_fill" => {
-                        let (mask, value) = (operand("mask")?, number("value")?);
+                        let (mask, value) = (operand("mask")?, self.number("value")?);
                         Cells::new(shape, |i| if mask.at(&i).0 != 0.0 { (value, digit * value.abs()) } else { x.at(&i) })
                     }
                     _ => None,
@@ -447,7 +447,7 @@ impl Computer<'_> {
                 let (x, m) = if self.cells(b).is_some() { (a, b) } else { (b, a) };
                 (x, added(&self.cells(m)?)?)
             }
-            "masked_fill" if *self.call.arg("value") == Arg::Number(f64::NEG_INFINITY) => (arg("self")?, self.cells(arg("mask")?)?),
+            "masked_fill" if self.number("value") == Some(f64::NEG_INFINITY) => (arg("self")?, self.cells(arg("mask")?)?),
             "where" if below(arg("other")?) => (arg("self")?, turned(&self.cells(arg("condition")?)?)),
             "where" if below(arg("self")?) => (arg("other")?, self.cells(arg("condition")?)?),
             _ => return None,
@@ -543,6 +543,7 @@ program
     #[test_case(&[FLOATS, "exp(self=%1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "different"; "other numbers")]
     #[test_case(&["arange(end=262145, dtype=none) -> %1:float32[262145]", "slice(self=%1, dim=0, start=0, end=6, step=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "unclear"; "a tensor that is too large")]
     #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "arange(end=2, dtype=none) -> %2:float32[2]", "mul(self=%2, other=3) -> %3:float32[2]", "unsqueeze(self=%3, dim=1) -> %4:float32[2,1]", "add(self=%4, other=%1, alpha=1) -> %9:float32[2,3]"] => "matches"; "numbers of rows and of columns")]
+    #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "lift_fresh(self=%2:int64[]&2, value=2) -> %2", "sub(self=%1, other=%2, alpha=1) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "a whole number in a tensor")]
     fn numbers(lines: &[&str]) -> &'static str {
         said(lines)
     }

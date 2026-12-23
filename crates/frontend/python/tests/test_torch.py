@@ -58,6 +58,38 @@ def test_tensors(tmp_path):
 
 
 @with_torch
+def test_numbers_in_tensors(tmp_path):
+    a, w = torch.ones(2), torch.tensor(7.0)
+    with log.Log(tmp_path) as out:
+        out.input("a", a)
+        out.input("w", w)
+        for t in [0.5, 3, [-torch.inf], True, 1j, [1.0, 2.0], []]:
+            torch.tensor(t)
+        torch.tensor(0.1, dtype=torch.bfloat16)
+        w.detach().clone()
+        torch.tensor(w.item())
+    assert lines(tmp_path) == [
+        "input a %0:float32[2]&0",
+        "input w %1:float32[]&1",
+        "aten::lift_fresh(self=%2:float32[]&2, value=0.5) -> %2",
+        "aten::lift_fresh(self=%3:int64[]&3, value=3) -> %3",
+        "aten::lift_fresh(self=%4:float32[1]&4, value=-inf) -> %4",
+        # only numbers, and only one
+        "aten::lift_fresh(self=%5:bool[]&5) -> %5",
+        "aten::lift_fresh(self=%6:complex64[]&6) -> %6",
+        "aten::lift_fresh(self=%7:float32[2]&7) -> %7",
+        "aten::lift_fresh(self=%8:float32[0]&8) -> %8",
+        "aten::lift_fresh(self=%9:bfloat16[]&9, value=0.10009765625) -> %9",
+        # the cell of an input is written only if the program asks for it
+        "aten::detach(self=%1) -> %10:float32[]&1",
+        "aten::clone(self=%10, memory_format=none) -> %11:float32[]&10",
+        "aten::_local_scalar_dense(self=%1) -> 7.0",
+        "aten::lift_fresh(self=%12:float32[]&11, value=7.0) -> %12",
+        "finished",
+    ]
+
+
+@with_torch
 def test_the_line_of_the_result(tmp_path):
     with log.Log(tmp_path) as out:
         here = sys._getframe().f_lineno + 1

@@ -267,6 +267,10 @@ program
     #[test_case("aten::silu(self=%0) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "another formula")]
     #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "a tensor with one number")]
     #[test_case("aten::full(size=[], fill_value=0.5) -> %4:float32[]&4 @ f.py:1\naten::add_(self=!%4, other=1, alpha=1) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "different"; "a number that changed")]
+    #[test_case("aten::lift_fresh(self=%4:float32[]&4, value=0.5) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "a number of the program in a tensor")]
+    #[test_case("aten::lift_fresh(self=%4:float32[1]&4, value=0.5) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "matches"; "in a tensor with an axis")]
+    #[test_case("aten::lift_fresh(self=%4:float32[]&4) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %3:float32[6]&3 @ f.py:1\n" => "unclear"; "a tensor of which the log has no number")]
+    #[test_case("aten::lift_fresh(self=%4:float32[1,1]&4, value=0.5) -> %4 @ f.py:1\naten::mul(self=%0, other=%4) -> %2:float32[1,6]&2 @ f.py:1\naten::mul(self=%2, other=%1) -> %5:float32[1,6]&5 @ f.py:1\naten::view(self=%5, size=[6]) -> %3:float32[6]&5 @ f.py:1\n" => "unclear"; "in a tensor that gives the result an axis")]
     fn ways(run: &str) -> &'static str {
         said(SYSTEM, &["0"], run)
     }
