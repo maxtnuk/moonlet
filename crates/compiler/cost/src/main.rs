@@ -1,43 +1,61 @@
 //! Prints a table of estimated times per instruction for each system IR file, and a comparison if there are several.
 
-use moonlet_cost::models::{Basic, Constants, Ring};
+use moonlet_cost::models::{Basic, Constants, ConstantsError, Ring};
 use moonlet_cost::{facts, json, table, Fact};
-use moonlet::System;
-use std::io::{ErrorKind, Write};
+use moonlet::{ParseError, System};
+use std::io::{self, ErrorKind, Write};
+use thiserror::Error;
 
 const USAGE: &str = "usage:
   moonlet-cost --constants <constants file> <system file> …
   moonlet-cost --facts <system file> …                       facts only, as JSON";
 
-fn read(p: &str) -> Result<String, String> {
-    std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))
+/// Every way to fail. The texts are what the user sees.
+#[derive(Debug, Error)]
+enum Failure {
+    #[error("{USAGE}")]
+    Usage,
+    #[error("{file}: {error}")]
+    Read { file: String, error: io::Error },
+    #[error(transparent)]
+    Parse(#[from] ParseError),
+    #[error("{file}: {error}")]
+    Facts { file: String, error: moonlet_cost::Error },
+    #[error("{file}: {error}")]
+    Constants { file: String, error: ConstantsError },
+    #[error("cannot write the output: {0}")]
+    Write(io::Error),
 }
 
-fn run() -> Result<String, String> {
+fn read(p: &str) -> Result<String, Failure> {
+    std::fs::read_to_string(p).map_err(|error| Failure::Read { file: p.to_string(), error })
+}
+
+fn run() -> Result<String, Failure> {
     let (mut constants, mut only_facts, mut names) = (None, false, vec![]);
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--constants" => constants = args.next(),
             "--facts" => only_facts = true,
-            x if x.starts_with('-') => return Err(USAGE.to_string()),
+            x if x.starts_with('-') => return Err(Failure::Usage),
             _ => names.push(a),
         }
     }
     if names.is_empty() {
-        return Err(USAGE.to_string());
+        return Err(Failure::Usage);
     }
     let mut files: Vec<(String, Vec<Fact>)> = vec![];
     for name in names {
-        let s = System::parse(&name, &read(&name)?).map_err(|e| e.to_string())?;
-        let f = facts(&s).map_err(|e| format!("{name}: {e}"))?;
+        let s = System::parse(&name, &read(&name)?)?;
+        let f = facts(&s).map_err(|error| Failure::Facts { file: name.clone(), error })?;
         files.push((name, f));
     }
     if only_facts {
         return Ok(json::facts(&files));
     }
-    let path = constants.ok_or(USAGE)?;
-    let basic = Basic { constants: Constants::parse(&read(&path)?).map_err(|e| format!("{path}: {e}"))? };
+    let path = constants.ok_or(Failure::Usage)?;
+    let basic = Basic { constants: Constants::parse(&read(&path)?).map_err(|error| Failure::Constants { file: path.clone(), error })? };
     let models: &table::Models = &[("basic", &basic), ("ring", &Ring)];
     let mut out: Vec<_> = files.iter().map(|(name, f)| table::instrs(name, f, models)).collect();
     if files.len() > 1 {
@@ -47,9 +65,9 @@ fn run() -> Result<String, String> {
 }
 
 /// Output that nobody reads any more, as with `| head -1`, is no error.
-fn print(out: String) -> Result<(), String> {
+fn print(out: String) -> Result<(), Failure> {
     match std::io::stdout().write_all(out.as_bytes()) {
-        Err(e) if e.kind() != ErrorKind::BrokenPipe => Err(format!("cannot write the output: {e}")),
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => Err(Failure::Write(e)),
         _ => Ok(()),
     }
 }

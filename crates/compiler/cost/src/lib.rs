@@ -4,23 +4,29 @@
 //! Only single instructions are timed. Overlap between communications and the total running time are not covered.
 //! Nothing here has been compared with measured times, so every time is an estimate.
 
+mod error;
 mod facts;
 pub mod json;
 pub mod models;
 pub mod table;
 
+pub use error::Error;
 pub use facts::facts;
 pub use moonlet::topology::Shape;
 
 /// Seconds.
 pub type Seconds = f64;
 
+/// Why a model has no time for an instruction. A model has an error type of its own, or only a text: `Err("no such link".into())`.
+/// The tables count the instructions with the same text.
+pub type NoTime = Box<dyn std::error::Error + Send + Sync>;
+
 /// `Err(reason)` if the time cannot be determined: the bandwidth of a link is unknown, or the model does not cover the instruction. Returning 0 would silently shrink the totals.
 pub trait CostModel {
     /// Time of one compute instruction.
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, String>;
+    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime>;
     /// Time of one communication instruction.
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, String>;
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime>;
 }
 
 /// The facts of one instruction.

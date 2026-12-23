@@ -24,11 +24,11 @@ use moonlet_cost::{models::slowest, *};
 
 struct Mine;
 impl CostModel for Mine {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, String> {
+    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         Ok(f.muls.ok_or("no multiplication count")? as f64 / 1e14)
     }
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, String> {
-        slowest(&f.links, f.bytes_in as f64) // the link that finishes last: bytes × sharing ÷ bandwidth
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+        Ok(slowest(&f.links, f.bytes_in as f64)?) // the link that finishes last: bytes × sharing ÷ bandwidth
     }
 }
 // table::instrs(name, &facts(&system)?, &[("mine", &Mine)]), table::compare(…)

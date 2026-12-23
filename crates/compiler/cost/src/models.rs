@@ -2,6 +2,7 @@
 
 use crate::*;
 use std::collections::BTreeMap;
+use thiserror::Error;
 
 /// Hardware constants. The file has one `<name> <number>` per line; `#` starts a comment (see `example.constants`).
 #[derive(Debug, Clone, PartialEq)]
@@ -14,29 +15,61 @@ pub struct Constants {
     pub latency: BTreeMap<String, Seconds>,
 }
 
+/// What is wrong with a constants file.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum ConstantsError {
+    /// Lines count from 1.
+    #[error("constants file, line {line}: expected '<name> <number ≥ 0>': {text}")]
+    Line { line: usize, text: String },
+    #[error("constants file, line {line}: {name} appears twice")]
+    Twice { line: usize, name: String },
+    #[error("the constants file must give {name}, greater than 0")]
+    Missing { name: &'static str },
+    #[error("unknown name in the constants file: {name}")]
+    Unknown { name: String },
+}
+
+/// Why the models of this module have no time for an instruction.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum ModelError {
+    #[error("the constants have no bandwidth for reading from outside")]
+    Outside,
+    #[error("the constants have no latency.{link}")]
+    NoLatency { link: String },
+    /// The topology does not say it.
+    #[error("bandwidth of {link} is unknown")]
+    NoBandwidth { link: String },
+    #[error("the ring model does not cover compute")]
+    Compute,
+    #[error("the ring model has no formula for {instruction}")]
+    NoFormula { instruction: &'static str },
+}
+
 impl Constants {
     /// Reads the text of a constants file.
-    pub fn parse(text: &str) -> Result<Constants, String> {
+    pub fn parse(text: &str) -> Result<Constants, ConstantsError> {
         let mut all = BTreeMap::new();
         for (n, line) in text.lines().enumerate() {
             let words: Vec<_> = line.split('#').next().unwrap_or("").split_whitespace().collect();
-            let bad = || format!("constants file, line {}: expected '<name> <number ≥ 0>': {line}", n + 1);
+            let bad = || ConstantsError::Line { line: n + 1, text: line.to_string() };
             match words[..] {
                 [] => {}
                 [name, x] => {
                     let x = x.parse().ok().filter(|x: &f64| x.is_finite() && *x >= 0.0).ok_or_else(bad)?;
                     if all.insert(name.to_string(), x).is_some() {
-                        return Err(format!("constants file, line {}: {name} appears twice", n + 1));
+                        return Err(ConstantsError::Twice { line: n + 1, name: name.to_string() });
                     }
                 }
                 _ => return Err(bad()),
             }
         }
-        let mut speed = |name: &str| all.remove(name).filter(|x| *x > 0.0).ok_or(format!("the constants file must give {name}, greater than 0"));
+        let mut speed = |name| all.remove(name).filter(|x| *x > 0.0).ok_or(ConstantsError::Missing { name });
         let (muls_per_s, memory_bytes_per_s) = (speed("muls_per_s")?, speed("memory_bytes_per_s")?);
         let latency = all.into_iter().map(|(k, x)| match k.strip_prefix("latency.") {
             Some(link) => Ok((link.to_string(), x)),
-            None => Err(format!("unknown name in the constants file: {k}")),
+            None => Err(ConstantsError::Unknown { name: k }),
         });
         Ok(Constants { muls_per_s, memory_bytes_per_s, latency: latency.collect::<Result<_, _>>()? })
     }
@@ -52,15 +85,15 @@ pub struct Basic {
 }
 
 impl CostModel for Basic {
-    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, String> {
+    fn compute(&self, f: &ComputeFacts) -> Result<Seconds, NoTime> {
         if f.kind == "load" {
-            return Err("the constants have no bandwidth for reading from outside".to_string());
+            return Err(ModelError::Outside.into());
         }
         let memory = (f.bytes_read + f.bytes_written) as f64 / self.constants.memory_bytes_per_s;
         Ok(memory.max(f.muls.unwrap_or(0) as f64 / self.constants.muls_per_s))
     }
 
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, String> {
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
         let (k, once) = (f.group_size as f64, f.bytes_in as f64);
         let bytes = ring_bytes(f).unwrap_or(match f.kind {
             "scatter" => (k - 1.0) / k * once,
@@ -68,7 +101,7 @@ impl CostModel for Basic {
         });
         let mut latency: Seconds = 0.0;
         for l in &f.links {
-            latency = latency.max(*self.constants.latency.get(&l.kind).ok_or(format!("the constants have no latency.{}", l.kind))?);
+            latency = latency.max(*self.constants.latency.get(&l.kind).ok_or_else(|| ModelError::NoLatency { link: l.kind.clone() })?);
         }
         Ok(latency + slowest(&f.links, bytes)?)
     }
@@ -78,12 +111,12 @@ impl CostModel for Basic {
 pub struct Ring;
 
 impl CostModel for Ring {
-    fn compute(&self, _: &ComputeFacts) -> Result<Seconds, String> {
-        Err("the ring model does not cover compute".to_string())
+    fn compute(&self, _: &ComputeFacts) -> Result<Seconds, NoTime> {
+        Err(ModelError::Compute.into())
     }
 
-    fn comm(&self, f: &CommFacts) -> Result<Seconds, String> {
-        slowest(&f.links, ring_bytes(f).ok_or(format!("the ring model has no formula for {}", f.kind))?)
+    fn comm(&self, f: &CommFacts) -> Result<Seconds, NoTime> {
+        Ok(slowest(&f.links, ring_bytes(f).ok_or(ModelError::NoFormula { instruction: f.kind })?)?)
     }
 }
 
@@ -107,9 +140,9 @@ fn ring_bytes(f: &CommFacts) -> Option<f64> {
 }
 
 /// Time of the link that finishes last if each link carries `bytes`. `Err` if the bandwidth of a link is unknown.
-pub fn slowest(links: &[LinkUse], bytes: f64) -> Result<Seconds, String> {
+pub fn slowest(links: &[LinkUse], bytes: f64) -> Result<Seconds, ModelError> {
     links.iter().try_fold(0.0, |t: f64, l| {
-        let bw = l.bw.filter(|b| *b > 0).ok_or(format!("bandwidth of {} is unknown", l.kind))?;
+        let bw = l.bw.filter(|b| *b > 0).ok_or_else(|| ModelError::NoBandwidth { link: l.kind.clone() })?;
         Ok(t.max(bytes * l.sharing as f64 / (bw as f64 * 1e9)))
     })
 }

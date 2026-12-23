@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// Models to show side by side, each with a name for the table header.
 pub type Models<'a> = [(&'a str, &'a dyn CostModel)];
 
-fn time(m: &dyn CostModel, w: &Work) -> Result<Seconds, String> {
+fn time(m: &dyn CostModel, w: &Work) -> Result<Seconds, NoTime> {
     match w {
         Work::Compute(c) => m.compute(c),
         Work::Comm(c) => m.comm(c),
@@ -29,7 +29,7 @@ struct Sum {
 }
 
 impl Sum {
-    fn add(&mut self, t: &Result<Seconds, String>) {
+    fn add(&mut self, t: &Result<Seconds, NoTime>) {
         match t {
             Ok(s) => {
                 self.seconds += s;
@@ -85,7 +85,7 @@ pub fn instrs(file: &str, facts: &[Fact], models: &Models) -> String {
             cells.push(match t {
                 Ok(s) => format!("{s:.3e}"),
                 Err(e) => {
-                    *why.entry((i, e)).or_default() += 1;
+                    *why.entry((i, e.to_string())).or_default() += 1;
                     "—".to_string()
                 }
             });

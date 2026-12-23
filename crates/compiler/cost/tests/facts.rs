@@ -1,6 +1,6 @@
 //! Facts and times of small examples equal those counted by hand. The arithmetic is written next to the expected values.
 
-use moonlet_cost::models::{Basic, Constants, Ring};
+use moonlet_cost::models::{Basic, Constants, ModelError, Ring};
 use moonlet_cost::*;
 use moonlet::{dtype::Precision, ops::Instructions, DType, System};
 use test_case::test_case;
@@ -10,7 +10,7 @@ const CHIP_NODE: &str = include_str!("ir/ffn-chip-node.system.moonlet");
 /// Three stages within one level, on a topology with nvlink, nvswitch and pcie links.
 const G3: &str = include_str!("ir/g3.system.moonlet");
 
-fn try_facts(text: &str) -> Result<Vec<Fact>, String> {
+fn try_facts(text: &str) -> Result<Vec<Fact>, Error> {
     facts(&System::parse("x", text).unwrap_or_else(|e| panic!("{e}")))
 }
 
@@ -42,7 +42,7 @@ fn system(topology: &[&str], program: &[&str]) -> String {
     format!("topology\n{}\nprogram\n{}", lines(topology), lines(program))
 }
 
-fn near(a: Result<Seconds, String>, b: f64) {
+fn near(a: Result<Seconds, NoTime>, b: f64) {
     let a = a.unwrap();
     assert!((a - b).abs() <= 1e-12 * b, "{a} ≠ {b}");
 }
@@ -92,7 +92,7 @@ fn basic_is_s44_plus_latency() {
     // 160 bytes ÷ 1e9 > 128 multiplications ÷ 1e12
     near(m.compute(&compute(NODE_CHIP, "chip:m1")), 160e-9);
     assert!(m.compute(&compute(NODE_CHIP, "chip:ld1")).is_err());
-    assert!(m.comm(&comm(G3, "nvlink:ar1")).unwrap_err().contains("latency.nvlink"));
+    assert!(m.comm(&comm(G3, "nvlink:ar1")).unwrap_err().to_string().contains("latency.nvlink"));
 }
 
 const BIG: [&str; 3] = ["level chip device", "level node = chip × 8  nvswitch bw=900", "level pod = node × 2  ib bw=50"];
@@ -154,7 +154,8 @@ fn owner_and_send() {
     assert_eq!((f.group_size, f.groups), (2, 8));
     // the eight share sw.node[0] → sw.pod → sw.node[1]; the 16 directions on the chip side are used by one each
     assert_eq!(f.links, [link("ib", 50, 8, 2), link("nvswitch", 900, 1, 16)]);
-    assert!(Ring.comm(&f).unwrap_err().contains("send"));
+    let e = Ring.comm(&f).unwrap_err();
+    assert_eq!(e.downcast_ref(), Some(&ModelError::NoFormula { instruction: "send" }), "{e}");
 }
 
 /// A link written without a bandwidth gives `None`, and models cannot determine a time.
@@ -163,7 +164,7 @@ fn missing_bw_stays_missing() {
     let t = NODE_CHIP.replace("nvswitch bw=900", "nvswitch");
     let f = comm(&t, "nvswitch:ag1");
     assert_eq!(f.links, [link("nvswitch", None, 1, 8)]);
-    assert!(Ring.comm(&f).unwrap_err().contains("is unknown"));
+    assert!(Ring.comm(&f).unwrap_err().to_string().contains("is unknown"));
     let out = json::facts(&[("a".to_string(), try_facts(&t).unwrap())]);
     assert!(out.contains(r#"{"kind": "nvswitch", "bw": null, "sharing": 1, "count": 8}"#), "{out}");
 }
@@ -171,9 +172,9 @@ fn missing_bw_stays_missing() {
 #[test]
 fn stops_with_a_reason() {
     let uneven = NODE_CHIP.replace("  level pod = node × 2  ib bw=50\n", "  level pod = node × 2  ib bw=50\n  level node[1] = chip × 4  nvswitch bw=900\n");
-    assert!(try_facts(&uneven).unwrap_err().contains("groups differ in size"));
+    assert!(try_facts(&uneven).unwrap_err().to_string().contains("groups differ in size"));
     let wrong = NODE_CHIP.replace("y : {tok:8, ffn:16} bf16 ^", "y : {tok:8, ffn:16/node} bf16");
-    assert!(try_facts(&wrong).unwrap_err().contains("violation"));
+    assert!(try_facts(&wrong).unwrap_err().to_string().contains("violation"));
 }
 
 /// Two placements: same topology and expression, only the digit order of ffn differs. Crossing the slow ib with small pieces gathers faster.
