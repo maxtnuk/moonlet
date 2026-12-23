@@ -1,8 +1,11 @@
 //! Writing out functions, and their results.
 
-use super::{calls, leaves, map, same_axes, usual, Body, Checker, Claim, Part, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Weight, Wish, Work};
+use super::value::{leaves, map, same_axes, Tensor, Val};
+use super::body::{Body, Claim, Part, Repeat, Scope, Slot, Weight, Wish, Work};
+use super::{usual, Checker, Reported, Res};
+use crate::syntax::walk::calls;
 use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
-use crate::problem::{shape, some, Problem};
+use crate::error::{shape, some, Problem};
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -259,7 +262,7 @@ mod tests {
     use super::*;
     use crate::flat::Compute;
     use crate::flatten::tests::{checker, computed, ok, read, strings, wish};
-    use crate::flatten::Draft;
+    use crate::flatten::body::Draft;
     use crate::syntax::File;
     use test_case::test_case;
 

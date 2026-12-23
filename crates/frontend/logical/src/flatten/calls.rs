@@ -1,8 +1,10 @@
 //! Calls and repeats.
 
-use super::{leaves, led, map, Callee, Checker, Claim, Repeat, Reported, Res, Scope, Tensor, Val, Wish, Work, MAX_CALLS};
+use super::value::{leaves, map, Tensor, Val};
+use super::body::{led, Callee, Claim, Repeat, Scope, Wish, Work};
+use super::{Checker, Reported, Res, MAX_CALLS};
 use crate::flat::Compute;
-use crate::problem::{shape, some, Problem};
+use crate::error::{shape, some, Problem};
 use crate::syntax::{Expr, Function, Ident, Named, Pos, StatementKind};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -210,7 +212,7 @@ impl<'a> Checker<'a> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, expression, input, ok, read, wish, wishes};
-    use crate::flatten::Body;
+    use crate::flatten::body::Body;
     use test_case::test_case;
 
     const MODEL: &str = "dim n:4, h:2\nnext(x):\n  return silu(x)\n";

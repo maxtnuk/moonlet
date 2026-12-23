@@ -1,13 +1,13 @@
 //! Expressions that make one value.
 
-use super::{
-    map, parts, same_axes, Body, Checker, Claim, Draft, Made, Parts, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Wish, Work, MAX_AXES,
-    MAX_DEPTH,
-};
+use super::value::{map, same_axes, Made, Tensor, Val};
+use super::body::{Body, Claim, Draft, Parts, Repeat, Scope, Slot, Wish, Work};
+use super::{Checker, Reported, Res, MAX_AXES, MAX_DEPTH};
+use crate::syntax::walk::parts;
 use crate::flat::{Compute, Until};
 use crate::ops::signs;
 use moonlet::near;
-use crate::problem::{shape, some, Problem};
+use crate::error::{shape, some, Problem};
 use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
 use moonlet::dtype::Precision;
 use moonlet::Name;

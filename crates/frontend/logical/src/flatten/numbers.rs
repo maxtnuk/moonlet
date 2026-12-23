@@ -5,10 +5,12 @@
 //!
 //! Two operations take a number in place of a value: `maximum(x, 0)` is the instruction `clamp_min`, and `minimum(x, 0)` is `clamp_max`.
 
-use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
+use super::value::{Tensor, Val};
+use super::body::{Scope, Work};
+use super::{Checker, Reported, Res};
 use crate::flat::Compute;
 use crate::ops::signs;
-use crate::problem::Problem;
+use crate::error::Problem;
 use crate::syntax::{Expr, ExprKind, Ident, Pos};
 use moonlet::dtype::Precision;
 use moonlet::{Attr, Decimal};

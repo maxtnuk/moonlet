@@ -1,8 +1,10 @@
 //! `unflatten` and `flatten`: one axis becomes several, or several become one. What is checked here holds for every machine.
 
-use super::{Checker, Res, Scope, Tensor, Val, Work};
+use super::value::{Tensor, Val};
+use super::body::{Scope, Work};
+use super::{Checker, Res};
 use crate::flat::Compute;
-use crate::problem::{shape, Problem};
+use crate::error::{shape, Problem};
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::Name;
 use moonlet::dtype::Elem as Stored;
@@ -157,7 +159,8 @@ impl<'a> Checker<'a> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, computed, expression, ok, read, strings, Grouped};
-    use crate::flatten::{usual, Body, Options};
+    use crate::flatten::body::Body;
+    use crate::flatten::{usual, Options};
     use moonlet::dtype::DTypes;
     use test_case::test_case;
 

@@ -1,8 +1,12 @@
 //! What a file declares: axes, types and weights.
 
-use super::{expressions, leaves, map, quoted, walk, Checker, Reported, Res, Scope, Tensor, Val, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use super::value::{leaves, map, Tensor, Val};
+use super::body::Scope;
+use super::report::quoted;
+use super::{Checker, Reported, Res, MAX_AXES, MAX_GROUPS, MAX_WORK};
+use crate::syntax::walk::{expressions, walk};
 use crate::ops;
-use crate::problem::Problem;
+use crate::error::Problem;
 use crate::syntax::{DimSize, ExprKind, File, Function, Ident, ItemKind, Layers, NamedValue, Pos, StatementKind, Type};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

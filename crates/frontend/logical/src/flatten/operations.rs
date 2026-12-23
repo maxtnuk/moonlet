@@ -2,10 +2,12 @@
 
 use super::numbers::INFINITY;
 use super::values::{all_axes, apart};
-use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
+use super::value::{Made, Tensor, Val};
+use super::body::{Scope, Work};
+use super::{Checker, Reported, Res};
 use crate::flat::Compute;
 use crate::ops;
-use crate::problem::{shape, some, Problem};
+use crate::error::{shape, some, Problem};
 use crate::syntax::{Expr, ExprKind, Ident, Named, NamedValue, Pos};
 use moonlet::ops::AttrKind;
 use moonlet::verify::{Rule, Stored};
@@ -145,7 +147,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What the definition says of the results, if one device has all of every value.
-    fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<super::Made>> {
+    fn results(&mut self, pos: Pos, def: &Arc<OpDef>, read: &[Tensor], attrs: &[Attr], sc: &Scope) -> Res<Vec<Made>> {
         // what a standard operation says about sizes, such as an odd one, the compiler says too, and with the placement
         let sizes = !ops::standard().contains_key(def.name());
         let types: Vec<Type> = read.iter().map(|t| self.whole_type(t, sizes)).collect();
@@ -174,7 +176,7 @@ impl<'a> Checker<'a> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, input, ok, read};
-    use crate::flatten::Body;
+    use crate::flatten::body::Body;
     use moonlet::Decimal;
     use test_case::test_case;
 

@@ -1,9 +1,11 @@
 //! `cut` and `join`: one axis becomes several values, one after the other, or several values become one along an axis. What is checked
 //! here holds for every machine.
 
-use super::{Checker, Res, Scope, Tensor, Val, Work};
+use super::value::{Tensor, Val};
+use super::body::{Scope, Work};
+use super::{Checker, Res};
 use crate::flat::Compute;
-use crate::problem::{shape, Problem};
+use crate::error::{shape, Problem};
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::dtype::Elem as Stored;
 use moonlet::Name;
@@ -123,7 +125,8 @@ fn sum<'n>(all: impl IntoIterator<Item = &'n usize>) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::flatten::tests::{checker, computed, expression, ok, read, Grouped};
-    use crate::flatten::{usual, Body, Options};
+    use crate::flatten::body::Body;
+    use crate::flatten::{usual, Options};
     use moonlet::dtype::DTypes;
     use test_case::test_case;
 

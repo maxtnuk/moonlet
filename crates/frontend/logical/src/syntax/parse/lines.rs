@@ -1,6 +1,6 @@
 //! Cutting a text into lines: comments, and brackets that go on over several lines.
 
-use crate::problem::{Problem, MAX_PROBLEMS};
+use crate::error::{Problem, MAX_PROBLEMS};
 use crate::reading::blank;
 use crate::syntax::{Comments, Pos};
 

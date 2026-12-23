@@ -1,7 +1,9 @@
 //! How the axes of a function are called where it is used.
 
-use super::{calls, expressions, walk, Callee, Checker, Res, Scope};
-use crate::problem::{some, Problem};
+use super::body::{Callee, Scope};
+use super::{Checker, Res};
+use crate::syntax::walk::{calls, expressions, walk};
+use crate::error::{some, Problem};
 use crate::syntax::{Elem, Expr, ExprKind, Function, Ident, Named, NamedValue, Pos, StatementKind, Type};
 use std::collections::HashSet;
 use std::rc::Rc;

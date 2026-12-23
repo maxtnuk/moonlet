@@ -30,7 +30,7 @@
 
 use crate::flat::{Compute, Flat, FlatFunction, Step, Until, Value, Written};
 use crate::ops::causal;
-use crate::problem::Problem;
+use crate::error::Problem;
 use moonlet::ops::AxisRule;
 use moonlet::{dtype, Attr};
 use std::collections::{HashMap, HashSet};
