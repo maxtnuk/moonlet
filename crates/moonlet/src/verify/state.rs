@@ -5,7 +5,7 @@
 use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
-use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, Placement, Size, Type};
+use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, Type};
 use std::fmt;
 
 /// The distribution state of a value: a [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1),
@@ -76,10 +76,7 @@ pub struct Transfer {
 impl State {
     /// The state that a written type describes.
     pub fn of(t: &Type) -> State {
-        let partial = match &t.placement {
-            Placement::Full => vec![],
-            Placement::Marks(m) => m.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| m.digit.clone()).collect(),
-        };
+        let partial = t.placement.marked(MarkKind::Partial).cloned().collect();
         State { axes: t.axes.clone(), elem: Stored::As(t.elem.clone()), partial, owner: t.owner.clone() }
     }
 
@@ -111,14 +108,22 @@ impl State {
     /// Digits that appear in two of split, partial sum and owner (N1). `chip` contains `chip⟨4⟩`, so these two are not different.
     pub(crate) fn doubled(&self) -> Option<&Digit> {
         let all: Vec<_> = self.split().chain(&self.partial).chain(self.owner.iter().map(|c| &c.digit)).collect();
-        all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| overlap(e, d))).map(|(_, d)| *d)
+        all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| e.overlaps(d))).map(|(_, d)| *d)
     }
 
     /// Whether axis names, order, sizes, splits and partial sums are equal. Element types and owners are compared elsewhere.
     pub(crate) fn same_shape(&self, o: &State) -> bool {
         self.axes.len() == o.axes.len()
-            && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && same_axis(a, b))
+            && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && a.agrees(b))
             && same_set(&self.partial, &o.partial)
+    }
+}
+
+impl Type {
+    /// Whether two types say the same, without the owner.
+    pub(super) fn agrees(&self, o: &Type) -> bool {
+        let fills = self.axes.iter().map(|x| x.size).eq(o.axes.iter().map(|x| x.size));
+        self.elem == o.elem && self.memory == o.memory && fills && State::of(self).same_shape(&State::of(o))
     }
 }
 
@@ -136,24 +141,8 @@ impl fmt::Display for State {
     }
 }
 
-/// Whether the digits are the same, or one is the whole level of the other.
-pub(crate) fn overlap(a: &Digit, b: &Digit) -> bool {
-    a.level == b.level && (a.part == b.part || a.part.is_none() || b.part.is_none())
-}
-
 pub(crate) fn same_set<T: PartialEq>(a: &[T], b: &[T]) -> bool {
     a.iter().all(|x| b.contains(x)) && b.iter().all(|x| a.contains(x))
-}
-
-/// Whether size and split are equal. An axis without a size cannot be shown to differ, so it counts as equal.
-fn same_axis(a: &Axis, b: &Axis) -> bool {
-    let size = match (a.size, b.size) {
-        (Size::Unknown, _) | (_, Size::Unknown) => true,
-        (Size::Padded { actual: n, to: m, .. }, Size::Padded { actual: p, to: q, .. }) => (n, m) == (p, q),
-        (Size::PaddedUpTo { max: n, parts: k, .. }, Size::PaddedUpTo { max: p, parts: q, .. }) => (n, k) == (p, q),
-        (a, b) => a == b,
-    };
-    size && a.split == b.split
 }
 
 pub(crate) fn join<T: fmt::Display>(v: impl IntoIterator<Item = T>) -> String {
@@ -239,7 +228,7 @@ impl Transfer {
     /// Axes present in both have the same size and split.
     pub(crate) fn same_axes(&mut self, a: &State, b: &State, rule: Rule) {
         for x in &a.axes {
-            if let Some(y) = b.axis(&x.name).filter(|y| !same_axis(x, y)) {
+            if let Some(y) = b.axis(&x.name).filter(|y| !x.agrees(y)) {
                 self.bad(rule, format!("axis {} must have the same size and split in both inputs, found {x} and {y}", x.name));
             }
         }

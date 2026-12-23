@@ -2,7 +2,6 @@
 
 use super::{after, Fail, list, list0, name, not, num, refuse, Res, text, Why};
 use crate::dtype::{DTypes, Elem};
-use crate::error::DTypeError;
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::types::{Axis, BinaryName, Coord, Digit, InstrId, InstrRef, Layer, Mark, MarkKind, Name, Operand, OperandAxis, Placement, Size, Type, ValueName};
@@ -104,12 +103,8 @@ pub(super) fn elem(known: &DTypes, i: &mut &str) -> Res<Elem> {
     let Ok(word) = preceded(" ", take_while(1.., Name::allows)).parse_next(i).map_err(|_: ErrMode<Fail>| ()) else {
         return not(at, Rule::DT1, "missing the element type after the axes; add it, for example '{tok:8} f32'".to_string());
     };
-    let Some(dtype) = known.find(word) else { return refuse(&at[1..], Rule::DT1, unknown(word, known)) };
+    let Some(dtype) = known.find(word) else { return refuse(&at[1..], Rule::DT1, known.unknown(word)) };
     Ok(Elem { dtype, along: after("(", terminated(axis_name, text(")"))).parse_next(i)? })
-}
-
-pub(super) fn unknown(name: &str, known: &DTypes) -> DTypeError {
-    DTypeError::Unknown { name: name.to_string(), known: known.names().join(", ") }
 }
 
 pub(super) fn ty<'a>(known: &DTypes) -> impl Parser<&'a str, Type, ErrMode<Fail>> {

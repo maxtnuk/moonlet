@@ -34,7 +34,7 @@ impl ReduceOrder {
 
     /// The list `all`. `None` if it or an inner one is empty.
     pub fn of(all: Vec<Addend>) -> Option<ReduceOrder> {
-        Some(ReduceOrder(Some(match canonical(all)? {
+        Some(ReduceOrder(Some(match Addend::canonical(all)? {
             Addend::Sum(all) => all,
             one => vec![one],
         })))
@@ -78,34 +78,34 @@ fn sum<T>(all: &[Addend], value: &mut impl FnMut(usize) -> T, add: &mut impl FnM
     total
 }
 
-/// The one way in which this sum is written.
-fn canonical(all: Vec<Addend>) -> Option<Addend> {
-    let mut total = None;
-    for a in all {
-        let one = if let Addend::Sum(all) = a { canonical(all)? } else { a };
-        total = Some(match total {
-            Some(t) => joined(t, one),
-            None => one,
-        });
-    }
-    total
-}
-
-/// The sum of two summands. What has more brackets inside one another is first, else what has the smallest number. If both have as many, they
-/// are two inner lists, else the second one goes on with the list of the first.
-fn joined(a: Addend, b: Addend) -> Addend {
-    let (deep_a, deep_b) = (a.depth(), b.depth());
-    let (first, second) = if deep_a > deep_b || deep_a == deep_b && a.least() <= b.least() { (a, b) } else { (b, a) };
-    match first {
-        Addend::Sum(mut all) if deep_a != deep_b => {
-            all.push(second);
-            Addend::Sum(all)
-        }
-        first => Addend::Sum(vec![first, second]),
-    }
-}
-
 impl Addend {
+    /// The one way in which this sum is written.
+    fn canonical(all: Vec<Addend>) -> Option<Addend> {
+        let mut total: Option<Addend> = None;
+        for a in all {
+            let one = if let Addend::Sum(all) = a { Addend::canonical(all)? } else { a };
+            total = Some(match total {
+                Some(t) => t.joined(one),
+                None => one,
+            });
+        }
+        total
+    }
+
+    /// The sum of two summands. What has more brackets inside one another is first, else what has the smallest number. If both have as many, they
+    /// are two inner lists, else the second one goes on with the list of the first.
+    fn joined(self, o: Addend) -> Addend {
+        let (deep_a, deep_b) = (self.depth(), o.depth());
+        let (first, second) = if deep_a > deep_b || deep_a == deep_b && self.least() <= o.least() { (self, o) } else { (o, self) };
+        match first {
+            Addend::Sum(mut all) if deep_a != deep_b => {
+                all.push(second);
+                Addend::Sum(all)
+            }
+            first => Addend::Sum(vec![first, second]),
+        }
+    }
+
     /// How many brackets are inside one another. In the canonical form, no summand of a list has more than the first.
     fn depth(&self) -> usize {
         match self {

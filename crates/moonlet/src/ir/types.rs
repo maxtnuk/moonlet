@@ -26,6 +26,11 @@ impl Name {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The binary with this name.
+    pub(crate) fn binary(&self) -> BinaryName {
+        BinaryName(self.0.clone())
+    }
 }
 
 /// Name of a binary: [`Name`]s joined with dots (`chip`, `sw.node`).
@@ -154,6 +159,15 @@ impl Axis {
         self.size.is_padded()
     }
 
+    /// Whether size and split are equal. An axis without a size cannot be shown to differ, so it counts as equal.
+    pub(crate) fn agrees(&self, o: &Axis) -> bool {
+        let size = match (self.size, o.size) {
+            (Size::Unknown, _) | (_, Size::Unknown) => true,
+            (a, b) => a == b,
+        };
+        size && self.split == o.split
+    }
+
     /// Neither split nor padded.
     pub(crate) fn is_whole(&self) -> bool {
         self.split.is_empty() && !self.is_padded()
@@ -221,6 +235,18 @@ pub struct Digit {
     pub part: Option<usize>,
 }
 
+impl Digit {
+    /// The whole level.
+    pub(crate) fn whole(level: &Name) -> Digit {
+        Digit { level: level.clone(), part: None }
+    }
+
+    /// Whether the digits are the same, or one is the whole level of the other.
+    pub(crate) fn overlaps(&self, o: &Digit) -> bool {
+        self.level == o.level && (self.part == o.part || self.part.is_none() || o.part.is_none())
+    }
+}
+
 /// One device coordinate: `node:0`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Coord {
@@ -235,6 +261,21 @@ pub enum Placement {
     Full,
     /// `+node ^chip`: only the digits listed. Empty means no tail: just the piece described by the splits.
     Marks(Vec<Mark>),
+}
+
+impl Placement {
+    /// The marks that are written. None for [`Placement::Full`], which stands for all.
+    pub(crate) fn marks(&self) -> &[Mark] {
+        match self {
+            Placement::Full => &[],
+            Placement::Marks(all) => all,
+        }
+    }
+
+    /// The digits with this mark.
+    pub(crate) fn marked(&self, kind: MarkKind) -> impl Iterator<Item = &Digit> {
+        self.marks().iter().filter(move |m| m.kind == kind).map(|m| &m.digit)
+    }
 }
 
 /// One mark of a tail: `+node` or `^chip`.

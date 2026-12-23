@@ -3,11 +3,10 @@
 use super::{join, Checker, Rule, SystemFinding};
 use crate::memory::FilledBy;
 use crate::near;
-use crate::ops::{Instructions, Kind, OpDef};
-use crate::system::Part;
+use crate::ops::{Instructions, Kind};
+use crate::program::parts::Parts;
 use crate::topology::{MemoryLine, Topology};
 use crate::types::{Name, Operand, OperandAxis, Type, Value, ValueName};
-use std::sync::Arc;
 
 impl Topology {
     /// The memory that values of this type are in. `None` if the topology has no such memory, or no `memory` lines at all.
@@ -19,12 +18,33 @@ impl Topology {
     pub(crate) fn elsewhere<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
         ty.memory.as_ref().filter(|m| self.default_memory().is_none_or(|d| d.name != **m))
     }
+
+    /// Why no value can be `in` this memory, if so.
+    fn not_there(&self, name: &Name) -> Option<String> {
+        let Some(m) = self.memory(name) else {
+            let have = if self.memories.is_empty() { "no memory lines".to_string() } else { join(self.memories.iter().map(|m| &m.name)) };
+            return Some(format!("{name} must be a memory of the topology, which has {have}"));
+        };
+        if m.kind.filled_by() == FilledBy::Hardware {
+            return Some(format!("the hardware decides what is in {name}, a {}, so no line can say it", m.kind.name()));
+        }
+        m.from.is_none().then(|| format!("{name} is the default memory, so 'in {name}' must be left out"))
+    }
+
+    /// The instruction that brings a whole value into another memory: `copy W[h/core, o] → W.s : … in scratch`.
+    fn copied(&self, v: &ValueName, ty: &Type, to: &MemoryLine) -> String {
+        let axes = ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect();
+        let memory = self.default_memory().is_none_or(|d| d.name != to.name).then(|| to.name.clone());
+        format!("copy {} → {v}.s : {}", Operand { value: v.clone(), axes }, Type { memory, ..ty.clone() })
+    }
 }
 
-/// Whether one memory gets its values from the other.
-fn joined(a: &MemoryLine, b: &MemoryLine) -> bool {
-    let from = |m: &MemoryLine, of: &Name| m.from.as_ref().is_some_and(|f| f.memory == *of);
-    from(a, &b.name) || from(b, &a.name)
+impl MemoryLine {
+    /// Whether one memory gets its values from the other.
+    fn joined(&self, o: &MemoryLine) -> bool {
+        let from = |m: &MemoryLine, of: &Name| m.from.as_ref().is_some_and(|f| f.memory == *of);
+        from(self, &o.name) || from(o, &self.name)
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -34,7 +54,7 @@ impl<'a> Checker<'a> {
         let ins = &self.all[i].instr;
         let op = &ins.op;
         for o in ins.outs() {
-            if let Some(why) = o.ty.memory.as_ref().and_then(|m| not_there(t, m)) {
+            if let Some(why) = o.ty.memory.as_ref().and_then(|m| t.not_there(m)) {
                 self.bad(i, Rule::ME1, format!("{why}: {} : {}", o.name, o.ty));
             }
         }
@@ -69,8 +89,8 @@ impl<'a> Checker<'a> {
         let line = self.topology.compute_line(name);
         if let Some(line) = line {
             for (v, ty, m) in from.iter().filter(|(_, _, m)| !line.memories.contains(&m.name)) {
-                let near = line.memories.iter().filter_map(|n| self.topology.memory(n)).find(|n| joined(n, m));
-                let help = near.map(|n| format!("; copy it first: {}", copied(self.topology, v, ty, n))).unwrap_or_default();
+                let near = line.memories.iter().filter_map(|n| self.topology.memory(n)).find(|n| n.joined(m));
+                let help = near.map(|n| format!("; copy it first: {}", self.topology.copied(v, ty, n))).unwrap_or_default();
                 self.bad(i, Rule::ME3, format!("{name} reads {v}, which is in {}, but the topology says: {line}{help}", m.name));
             }
             for (o, m) in to.iter().filter(|(_, m)| !line.memories.contains(&m.name)) {
@@ -82,7 +102,7 @@ impl<'a> Checker<'a> {
             for (o, b) in to {
                 if name == "copy" && a.name == b.name {
                     self.bad(i, Rule::ME2, format!("copy brings a value into another memory, but {v} and {} are both in {}", o.name, a.name));
-                } else if crosses && a.name != b.name && !joined(a, b) {
+                } else if crosses && a.name != b.name && !a.joined(b) {
                     self.bad(i, Rule::ME2, format!("{name} can bring a value only into a memory that the topology joins with from, but {v} is in {} and {} in {}", a.name, o.name, b.name));
                 }
             }
@@ -98,41 +118,25 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// Names in `compute` lines that no instruction seems to have. The topology can be for other programs too, which define them, so
-/// they are only noted.
-pub(super) fn unknown(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part]) -> Vec<SystemFinding> {
-    if t.computes.is_empty() {
-        return vec![];
+impl Parts<'_> {
+    /// Names in `compute` lines that no instruction seems to have. The topology can be for other programs too, which define them, so
+    /// they are only noted.
+    pub(super) fn unknown_names(&self) -> Vec<SystemFinding> {
+        let t = self.topology;
+        if t.computes.is_empty() {
+            return vec![];
+        }
+        let mut known = Instructions::standard().names();
+        known.extend(self.ops.iter().map(|d| d.name()));
+        // what the program that reads the file has added
+        known.extend(self.parts.iter().flat_map(|p| p.program.every()).map(|p| p.instr.op.mnemonic()));
+        // the title is the first line, and the compute lines are the last ones of the topology
+        let first = t.to_string().lines().count() + 2 - t.computes.len();
+        let names = t.computes.iter().enumerate().flat_map(|(k, c)| c.ops.iter().map(move |op| (first + k, op.as_str())));
+        let note = |(line, op)| {
+            let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean {n}?"));
+            SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}") }
+        };
+        names.filter(|(_, op)| !known.contains(op)).map(note).collect()
     }
-    let mut known = Instructions::standard().names();
-    known.extend(ops.iter().map(|d| d.name()));
-    // what the program that reads the file has added
-    known.extend(parts.iter().flat_map(|p| p.program.every()).map(|p| p.instr.op.mnemonic()));
-    // the title is the first line, and the compute lines are the last ones of the topology
-    let first = t.to_string().lines().count() + 2 - t.computes.len();
-    let names = t.computes.iter().enumerate().flat_map(|(k, c)| c.ops.iter().map(move |op| (first + k, op.as_str())));
-    let note = |(line, op)| {
-        let meant = near(op, known.iter().copied()).map_or(String::new(), |n| format!("; did you mean {n}?"));
-        SystemFinding { rule: Rule::ME3, line, at: None, detail: format!("no instruction {op} is known here, so this line says nothing about it{meant}") }
-    };
-    names.filter(|(_, op)| !known.contains(op)).map(note).collect()
-}
-
-/// Why no value can be `in` this memory, if so.
-fn not_there(t: &Topology, name: &Name) -> Option<String> {
-    let Some(m) = t.memory(name) else {
-        let have = if t.memories.is_empty() { "no memory lines".to_string() } else { join(t.memories.iter().map(|m| &m.name)) };
-        return Some(format!("{name} must be a memory of the topology, which has {have}"));
-    };
-    if m.kind.filled_by() == FilledBy::Hardware {
-        return Some(format!("the hardware decides what is in {name}, a {}, so no line can say it", m.kind.name()));
-    }
-    m.from.is_none().then(|| format!("{name} is the default memory, so 'in {name}' must be left out"))
-}
-
-/// The instruction that brings a whole value into another memory: `copy W[h/core, o] → W.s : … in scratch`.
-fn copied(t: &Topology, v: &ValueName, ty: &Type, to: &MemoryLine) -> String {
-    let axes = ty.axes.iter().map(|a| OperandAxis { name: a.name.clone(), split: a.split.clone() }).collect();
-    let memory = t.default_memory().is_none_or(|d| d.name != to.name).then(|| to.name.clone());
-    format!("copy {} → {v}.s : {}", Operand { value: v.clone(), axes }, Type { memory, ..ty.clone() })
 }

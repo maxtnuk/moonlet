@@ -3,7 +3,7 @@
 use super::parse::{Fail, head, list, op_def, placed, read, Signs, value_name};
 use crate::error::{ParseError, ParseReason};
 use crate::ops::{Instructions, Kind, OpDef};
-use crate::program::lines::in_block;
+use crate::program::lines::Lines;
 use crate::rule::Rule;
 use crate::sections::{Section, SystemFile};
 use crate::system::{Placed, Program, Split};
@@ -171,7 +171,7 @@ impl<'a> Reader<'a> {
                 }
                 let yields = self.line(v, list(", ", value_name))?;
                 let end = self.at;
-                self.in_order(first, &lines, &in_block(p.binary.as_str(), &lines))?;
+                self.in_order(first, &lines, &Lines::in_block(p.binary.as_str(), &lines))?;
                 self.at = end;
                 p.instr.bodies.push(Body { lines, yields });
                 return Ok(p);

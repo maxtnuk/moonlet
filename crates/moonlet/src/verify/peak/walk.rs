@@ -3,7 +3,7 @@
 use super::Held;
 use crate::memory::Piece;
 use crate::ops::Kind;
-use crate::program::lines::in_block;
+use crate::program::lines::Lines;
 use crate::system::Placed;
 use crate::topology::{MemoryLine, Topology};
 use crate::types::{Axis, Body, Carry, Coord, Digit, Rounds, Type, Value, ValueName};
@@ -88,8 +88,6 @@ pub(super) struct Walk<'a, 'l> {
     made: HashMap<&'a ValueName, (usize, &'a Type)>,
 }
 
-pub(super) type Failed = Box<SystemFinding>;
-
 impl<'a, 'l> Walk<'a, 'l> {
     pub(super) fn new(topology: &'a Topology, levels: &'l Levels, start: usize) -> Walk<'a, 'l> {
         Walk { topology, levels, start, loops: vec![], steps: vec![], owners: vec![], spans: vec![], made: HashMap::new() }
@@ -103,13 +101,13 @@ impl<'a, 'l> Walk<'a, 'l> {
         (self.steps, spans)
     }
 
-    fn bad(&self, s: Step, detail: String) -> Failed {
+    fn bad(&self, s: Step, detail: String) -> Box<SystemFinding> {
         Box::new(SystemFinding { rule: Rule::ME4, line: self.start + s.line, at: Some(s.text.at()), detail })
     }
 
     /// The memory of a value and its bytes there, with these splits of its axes. If the topology has no `memory` lines, all values are in
     /// one place without gaps, which is number 0.
-    fn room(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Failed> {
+    fn room(&self, s: Step, v: &ValueName, ty: &Type, axes: &[(&Axis, &[Digit])]) -> Result<(usize, u64), Box<SystemFinding>> {
         let count = |d: &Digit| match self.loops.iter().find(|r| r.name == d.level) {
             Some(r) => Some(r.count),
             None => self.levels.count(d),
@@ -117,7 +115,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         let memory = self.topology.memories.iter().position(|m| ty.memory.as_ref().map_or(m.from.is_none(), |n| *n == m.name));
         let fits = match memory {
             None if !self.topology.memories.is_empty() => Err("there is no such memory".to_string()),
-            m => room(m.map(|m| &self.topology.memories[m]), ty, axes, &count).map(|each| (m.unwrap_or(0), each)),
+            m => ty.room(m.map(|m| &self.topology.memories[m]), axes, &count).map(|each| (m.unwrap_or(0), each)),
         };
         fits.map_err(|why| self.bad(s, format!("the bytes of {v} : {ty} cannot be counted: {why}")))
     }
@@ -130,7 +128,7 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 
     /// A value is there from step `i` on.
-    fn make(&mut self, s: Step, i: usize, o: &'a Value) -> Result<usize, Failed> {
+    fn make(&mut self, s: Step, i: usize, o: &'a Value) -> Result<usize, Box<SystemFinding>> {
         let axes: Vec<_> = o.ty.axes.iter().map(|a| (a, &a.split[..])).collect();
         let (memory, each) = self.room(s, &o.name, &o.ty, &axes)?;
         let owner = self.owner(&o.ty.owner);
@@ -144,7 +142,7 @@ impl<'a, 'l> Walk<'a, 'l> {
         all.into_iter().for_each(|k| self.spans[k].to = now);
     }
 
-    pub(super) fn line(&mut self, s: Step<'a>) -> Result<(), Failed> {
+    pub(super) fn line(&mut self, s: Step<'a>) -> Result<(), Box<SystemFinding>> {
         let ins = &s.round.instr;
         if let (Kind::Loop { rounds, carry }, Some(body)) = (ins.op.kind(), ins.bodies.first()) {
             return self.rounds(s, rounds, carry, body);
@@ -181,7 +179,7 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 
     /// All rounds of the loop on the line `s`.
-    fn rounds(&mut self, s: Step<'a>, rounds: &'a Rounds, carry: &'a [Carry], body: &'a Body) -> Result<(), Failed> {
+    fn rounds(&mut self, s: Step<'a>, rounds: &'a Rounds, carry: &'a [Carry], body: &'a Body) -> Result<(), Box<SystemFinding>> {
         // what is put together out of the rounds has its place from the first line on
         let first = self.steps.len();
         let joined: Vec<&'a Value> = s.round.instr.outs().skip(carry.len()).collect();
@@ -190,7 +188,7 @@ impl<'a, 'l> Walk<'a, 'l> {
 
         let texts = s.text.instr.bodies.first().map_or(&[][..], |b| &b.lines);
         let mut at = s.line + 1;
-        let lines: Vec<Step> = in_block(s.text.binary.as_str(), texts).into_iter().map(|k| {
+        let lines: Vec<Step> = Lines::in_block(s.text.binary.as_str(), texts).into_iter().map(|k| {
             let step = Step { line: at, text: &texts[k], round: &body.lines[k] };
             at += texts[k].instr.height();
             step
@@ -213,13 +211,15 @@ impl<'a, 'l> Walk<'a, 'l> {
     }
 }
 
-/// The bytes that one device needs for the cells that these splits of the axes leave to it. Without gaps if there is no memory line.
-fn room(m: Option<&MemoryLine>, ty: &Type, axes: &[(&Axis, &[Digit])], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<u64, String> {
-    let mut piece = Piece { axes: vec![], elem: &ty.elem };
-    for (a, split) in axes {
-        let cells = a.size.most().ok_or_else(|| format!("axis {} has no size, or too large a one", a.name))?;
-        let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
-        piece.axes.push((&a.name, cells.div_ceil(parts) as u64));
+impl Type {
+    /// The bytes that one device needs for the cells that these splits of the axes leave to it. Without gaps if there is no memory line.
+    fn room(&self, m: Option<&MemoryLine>, axes: &[(&Axis, &[Digit])], count: &dyn Fn(&Digit) -> Option<usize>) -> Result<u64, String> {
+        let mut piece = Piece { axes: vec![], elem: &self.elem };
+        for (a, split) in axes {
+            let cells = a.size.most().ok_or_else(|| format!("axis {} has no size, or too large a one", a.name))?;
+            let parts = split.iter().try_fold(1usize, |n, d| n.checked_mul(count(d)?)).ok_or_else(|| format!("axis {} is split over what the topology does not have", a.name))?;
+            piece.axes.push((&a.name, cells.div_ceil(parts) as u64));
+        }
+        m.map_or(Ok(piece.bytes()), |m| m.kind.room(m, &piece).map_err(|e| e.to_string()))
     }
-    m.map_or(Ok(piece.bytes()), |m| m.kind.room(m, &piece).map_err(|e| e.to_string()))
 }

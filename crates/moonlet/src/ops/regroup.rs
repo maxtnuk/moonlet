@@ -123,101 +123,99 @@ impl Attr {
     }
 }
 
-impl Regroup<'_> {
-
-}
-
-pub(super) fn transfer(c: &Op, made: &[&Type], rule: Rule, t: &mut Transfer) -> Option<Expected> {
-    let attr = &c.attrs[0];
-    if matches!(attr, Attr::Renaming { range: Some(_), .. }) {
-        return Some(Expected::Outside("the range condition of rename"));
-    }
-    let Regroup { from, to } = attr.regroup()?;
-    let mut s = t.whole(&c.operands[0], made[0])?;
-    let read: Vec<Axis> = from.iter().filter_map(|n| s.axis(n).cloned()).collect();
-    let names: Vec<&Name> = to.iter().map(|t| t.0).collect();
-    let there = read.len() == from.len() && !twice(&from) && !twice(&names) && names.iter().all(|n| s.axis(n).is_none());
-    let (enough, want) = match attr {
-        Attr::Unflatten { from, .. } => (to.len() > 1, format!("{from} must be in the input, and be taken apart into at least two axes that are not")),
-        Attr::Flatten { to, .. } => (from.len() > 1, format!("at least two axes of the input are put together, each once, and {to} must not be in it")),
-        _ => (true, format!("{} must be in the input and {} must not", from[0], names[0])),
-    };
-    if !there || !enough {
-        t.bad(rule, format!("{want}: {s}"));
-        return None;
-    }
-    let one_to_one = from.len() == 1 && to.len() == 1;
-    let new = if one_to_one { vec![Axis { name: names[0].clone(), ..read[0].clone() }] } else { regrouped(c, &s, &read, &to, rule, t)? };
-    let at = s.axes.iter().position(|a| a.name == *from[0])?;
-    s.axes.splice(at..=at, new);
-    s.axes.retain(|a| !from.contains(&&a.name));
-    if one_to_one {
-        return Some(Expected::Exact(s));
-    }
-    // a single axis is one run of cells anyway
-    let made = if to.len() > 1 { names.into_iter().cloned().collect() } else { vec![] };
-    Some(Expected::Regrouped { state: s, read: if from.len() > 1 { read } else { vec![] }, made })
-}
-
-/// The new axes. The first one has all digits.
-fn regrouped(c: &Op, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut Transfer) -> Option<Vec<Axis>> {
-    let old = &read[0];
-    if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {
-        t.bad(rule, match to.len() {
-            1 => format!("not supported yet: {a}, whose size is known only when the program starts, cannot be put together with other axes"),
-            _ => format!("{a} cannot be taken apart: its size is known only when the program starts, and need not be a multiple of the others"),
-        });
-        return None;
-    }
-    let first = read.iter().position(|a| a.size != Size::Exact(1)).unwrap_or(0);
-    if let Some((_, a)) = read.iter().enumerate().find(|(i, a)| *i != first && a.is_padded()) {
-        t.bad(rule, format!("the padding of {a} would be between the cells of {}, and not at the end", to[0].0));
-        return None;
-    }
-    let (actual, cells) = (product(read.iter().map(|a| a.size.actual())), product(read.iter().map(|a| a.size.cells())));
-    if read.iter().all(|a| a.size.actual().is_some()) && (actual.is_none() || cells.is_none()) {
-        t.bad(rule, format!("the size of {} is too large: {s}", to[0].0));
-        return None;
-    }
-    let all = product(to.iter().map(|t| t.1.or(actual)));
-    if to.len() > 1 && (all.is_none_or(|n| n == 0) || actual.is_some_and(|n| Some(n) != all)) {
-        t.bad(rule, format!("the sizes of the new axes must have the product {old}, found {}", c.attrs[0]));
-        return None;
-    }
-    // sizes that are not known stay so
-    let sizes: Vec<Option<usize>> = to.iter().map(|t| t.1.or(actual)).collect();
-    let mut new: Vec<Axis> = to.iter().zip(&sizes).map(|(t, n)| Axis { name: t.0.clone(), size: n.map_or(Size::Unknown, Size::Exact), split: vec![] }).collect();
-    if let (Size::Padded { .. }, Some(cells)) = (read[first].size, cells) {
-        let k = carrier(&sizes);
-        let one = product(sizes[k + 1..].iter().copied())?;
-        if cells % one != 0 {
-            t.bad(rule, format!("the pieces of {old} do not hold whole cells of {}, which are {one} cells of {} each", new[k].name, old.name));
+impl Op {
+    pub(super) fn regroup_axes(&self, made: &[&Type], rule: Rule, t: &mut Transfer) -> Option<Expected> {
+        let attr = &self.attrs[0];
+        if matches!(attr, Attr::Renaming { range: Some(_), .. }) {
+            return Some(Expected::Outside("the range condition of rename"));
+        }
+        let Regroup { from, to } = attr.regroup()?;
+        let mut s = t.whole(&self.operands[0], made[0])?;
+        let read: Vec<Axis> = from.iter().filter_map(|n| s.axis(n).cloned()).collect();
+        let names: Vec<&Name> = to.iter().map(|t| t.0).collect();
+        let there = read.len() == from.len() && !twice(&from) && !twice(&names) && names.iter().all(|n| s.axis(n).is_none());
+        let (enough, want) = match attr {
+            Attr::Unflatten { from, .. } => (to.len() > 1, format!("{from} must be in the input, and be taken apart into at least two axes that are not")),
+            Attr::Flatten { to, .. } => (from.len() > 1, format!("at least two axes of the input are put together, each once, and {to} must not be in it")),
+            _ => (true, format!("{} must be in the input and {} must not", from[0], names[0])),
+        };
+        if !there || !enough {
+            t.bad(rule, format!("{want}: {s}"));
             return None;
         }
-        new[k].size = Size::Padded { actual: sizes[k]?, to: cells / one };
+        let one_to_one = from.len() == 1 && to.len() == 1;
+        let new = if one_to_one { vec![Axis { name: names[0].clone(), ..read[0].clone() }] } else { self.regrouped(&s, &read, &to, rule, t)? };
+        let at = s.axes.iter().position(|a| a.name == *from[0])?;
+        s.axes.splice(at..=at, new);
+        s.axes.retain(|a| !from.contains(&&a.name));
+        if one_to_one {
+            return Some(Expected::Exact(s));
+        }
+        // a single axis is one run of cells anyway
+        let made = if to.len() > 1 { names.into_iter().cloned().collect() } else { vec![] };
+        Some(Expected::Regrouped { state: s, read: if from.len() > 1 { read } else { vec![] }, made })
     }
-    new[0].split = read.iter().flat_map(|a| a.split.clone()).collect();
-    Some(new)
-}
 
-/// The element type of the result. Cells that share a scale must still be neighbours along one axis.
-pub(super) fn elem(c: &Op, made: &Type, t: &mut Transfer) -> Stored {
-    let old: &Elem = &made.elem;
-    let block = old.dtype.block();
-    let (Some(along), Some(Regroup { from, to })) = (&old.along, c.attrs[0].regroup()) else { return Stored::As(old.clone()) };
-    if !from.contains(&along) {
-        return Stored::As(old.clone());
+    /// The new axes. The first one has all digits.
+    fn regrouped(&self, s: &State, read: &[Axis], to: &[(&Name, Option<usize>)], rule: Rule, t: &mut Transfer) -> Option<Vec<Axis>> {
+        let old = &read[0];
+        if let Some(a) = read.iter().find(|a| a.size.bound().is_some()) {
+            t.bad(rule, match to.len() {
+                1 => format!("not supported yet: {a}, whose size is known only when the program starts, cannot be put together with other axes"),
+                _ => format!("{a} cannot be taken apart: its size is known only when the program starts, and need not be a multiple of the others"),
+            });
+            return None;
+        }
+        let first = read.iter().position(|a| a.size != Size::Exact(1)).unwrap_or(0);
+        if let Some((_, a)) = read.iter().enumerate().find(|(i, a)| *i != first && a.is_padded()) {
+            t.bad(rule, format!("the padding of {a} would be between the cells of {}, and not at the end", to[0].0));
+            return None;
+        }
+        let (actual, cells) = (product(read.iter().map(|a| a.size.actual())), product(read.iter().map(|a| a.size.cells())));
+        if read.iter().all(|a| a.size.actual().is_some()) && (actual.is_none() || cells.is_none()) {
+            t.bad(rule, format!("the size of {} is too large: {s}", to[0].0));
+            return None;
+        }
+        let all = product(to.iter().map(|t| t.1.or(actual)));
+        if to.len() > 1 && (all.is_none_or(|n| n == 0) || actual.is_some_and(|n| Some(n) != all)) {
+            t.bad(rule, format!("the sizes of the new axes must have the product {old}, found {}", self.attrs[0]));
+            return None;
+        }
+        // sizes that are not known stay so
+        let sizes: Vec<Option<usize>> = to.iter().map(|t| t.1.or(actual)).collect();
+        let mut new: Vec<Axis> = to.iter().zip(&sizes).map(|(t, n)| Axis { name: t.0.clone(), size: n.map_or(Size::Unknown, Size::Exact), split: vec![] }).collect();
+        if let (Size::Padded { .. }, Some(cells)) = (read[first].size, cells) {
+            let k = carrier(&sizes);
+            let one = product(sizes[k + 1..].iter().copied())?;
+            if cells % one != 0 {
+                t.bad(rule, format!("the pieces of {old} do not hold whole cells of {}, which are {one} cells of {} each", new[k].name, old.name));
+                return None;
+            }
+            new[k].size = Size::Padded { actual: sizes[k]?, to: cells / one };
+        }
+        new[0].split = read.iter().flat_map(|a| a.split.clone()).collect();
+        Some(new)
     }
-    let holds = |n: Option<usize>| n.is_none_or(|n| n.is_multiple_of(block));
-    let size = |n: &Name| made.axes.iter().find(|a| a.name == *n).and_then(|a| a.size.actual());
-    // the axis that counts least, before and after
-    let last = from.iter().rev().find(|n| size(n) != Some(1));
-    let Some(new) = to.iter().rev().find(|(_, n)| *n != Some(1)).or(to.last()) else { return Stored::Any };
-    if !holds(new.1) || from.len() > 1 && last.is_none_or(|n| *n != along || !holds(size(n))) {
-        t.bad(Rule::DT3, format!("{block} cells of {} along {along} share a scale, and they must stay together: the axis that counts least must hold a multiple of {block} of them: {c}; convert the value before", old.dtype.name()));
-        return Stored::Any;
+
+    /// The element type of the result. Cells that share a scale must still be neighbours along one axis.
+    pub(super) fn elem_of_regroup(&self, made: &Type, t: &mut Transfer) -> Stored {
+        let old: &Elem = &made.elem;
+        let block = old.dtype.block();
+        let (Some(along), Some(Regroup { from, to })) = (&old.along, self.attrs[0].regroup()) else { return Stored::As(old.clone()) };
+        if !from.contains(&along) {
+            return Stored::As(old.clone());
+        }
+        let holds = |n: Option<usize>| n.is_none_or(|n| n.is_multiple_of(block));
+        let size = |n: &Name| made.axes.iter().find(|a| a.name == *n).and_then(|a| a.size.actual());
+        // the axis that counts least, before and after
+        let last = from.iter().rev().find(|n| size(n) != Some(1));
+        let Some(new) = to.iter().rev().find(|(_, n)| *n != Some(1)).or(to.last()) else { return Stored::Any };
+        if !holds(new.1) || from.len() > 1 && last.is_none_or(|n| *n != along || !holds(size(n))) {
+            t.bad(Rule::DT3, format!("{block} cells of {} along {along} share a scale, and they must stay together: the axis that counts least must hold a multiple of {block} of them: {self}; convert the value before", old.dtype.name()));
+            return Stored::Any;
+        }
+        Stored::As(Elem { along: Some(new.0.clone()), ..old.clone() })
     }
-    Stored::As(Elem { along: Some(new.0.clone()), ..old.clone() })
 }
 
 #[cfg(test)]

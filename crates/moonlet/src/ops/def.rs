@@ -1,6 +1,6 @@
 //! What a definition consists of, and its text.
 
-use super::{known, regroup, rules, Attr, AttrKind, ForTools, Instruction, Instructions, Kind, Op, Syntax, REST};
+use super::{known, Attr, AttrKind, ForTools, Instruction, Instructions, Kind, Op, Syntax, REST};
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
@@ -260,10 +260,10 @@ impl OpDef {
         for (p, input) in operands.iter().map(|o| (&o.pattern, true)).chain(results.iter().map(|r| (r, false))) {
             for (i, v) in p.axes.iter().enumerate() {
                 if p.axes[..i].iter().any(|w| w.key == v.key) {
-                    return Err(contradiction(v.key, format!("{} appears twice in one value", v.key)));
+                    return Err(DefinitionError::contradiction(v.key, format!("{} appears twice in one value", v.key)));
                 }
                 match vars.iter().chain(&new).find(|w| w.key == v.key) {
-                    Some(w) if w.many != v.many => return Err(contradiction(v.key, format!("{} must be written with ... everywhere or nowhere", v.key))),
+                    Some(w) if w.many != v.many => return Err(DefinitionError::contradiction(v.key, format!("{} must be written with ... everywhere or nowhere", v.key))),
                     Some(_) => {}
                     None if input => vars.push(*v),
                     None => new.push(*v),
@@ -272,10 +272,10 @@ impl OpDef {
         }
         let keys: Vec<_> = vars.iter().chain(&new).map(|v| v.key).chain(numbers.iter().map(|n| n.0)).collect();
         if let Some(k) = keys.iter().enumerate().find(|(i, k)| keys[..*i].contains(k)).map(|(_, k)| k) {
-            return Err(contradiction(k, format!("{k} is the name of two attributes")));
+            return Err(DefinitionError::contradiction(k, format!("{k} is the name of two attributes")));
         }
         if let Some((_, o)) = operands.iter().enumerate().find(|(i, o)| operands[..*i].iter().any(|p| p.name == o.name)) {
-            return Err(contradiction(o.name.as_str(), format!("{} is the name of two operands", o.name)));
+            return Err(DefinitionError::contradiction(o.name.as_str(), format!("{} is the name of two operands", o.name)));
         }
         let kind = |v: &Var| if v.many { AttrKind::Axes } else { AttrKind::Axis };
         let attrs = vars.iter().map(|v| (v.key, kind(v))).chain(new.iter().map(|v| (v.key, AttrKind::NewAxis))).chain(numbers.iter().copied());
@@ -305,58 +305,54 @@ impl OpDef {
                 Clause::Linear(_) => None,
             };
             if let Some(key) = of(c).filter(|key| self.clauses[..i].iter().any(|d| of(d) == Some(*key))) {
-                return Err(contradiction(key, format!("{key} has two rules")));
+                return Err(DefinitionError::contradiction(key, format!("{key} has two rules")));
             }
             match c {
                 Clause::Rule(_, key) if *key == REST && rest || vars.iter().any(|v| v.key == *key) => {}
-                Clause::Rule(_, key) => return Err(contradiction(key, format!("no operand has the axis {key}"))),
+                Clause::Rule(_, key) => return Err(DefinitionError::contradiction(key, format!("no operand has the axis {key}"))),
                 Clause::Replaces { new: k, old } => {
                     if new.iter().all(|v| v.key != *k) {
-                        return Err(contradiction(k, format!("{k} must be an axis that only results have")));
+                        return Err(DefinitionError::contradiction(k, format!("{k} must be an axis that only results have")));
                     }
                     if !vars.iter().any(|v| v.key == *old && !v.many) || self.rule_of(old) != AxisRule::Whole {
-                        return Err(contradiction(old, format!("{old}, whose place {k} takes, must be one axis of an operand, and whole")));
+                        return Err(DefinitionError::contradiction(old, format!("{old}, whose place {k} takes, must be one axis of an operand, and whole")));
                     }
                     if self.replaced(old) != Some(*k) || self.results.iter().any(|r| r.has(k) && r.has(old)) {
-                        return Err(contradiction(old, format!("only one axis can take the place of {old}")));
+                        return Err(DefinitionError::contradiction(old, format!("only one axis can take the place of {old}")));
                     }
                 }
                 Clause::Linear(together) => {
                     if let Some(x) = together.iter().find(|x| self.operands().all(|o| o.as_str() != **x)) {
-                        return Err(contradiction(x, format!("there is no operand {x} that it could be linear in")));
+                        return Err(DefinitionError::contradiction(x, format!("there is no operand {x} that it could be linear in")));
                     }
                     if let Some((_, x)) = together.iter().enumerate().find(|(k, x)| together[..*k].contains(x)) {
-                        return Err(contradiction(x, format!("{x} appears twice in {c}")));
+                        return Err(DefinitionError::contradiction(x, format!("{x} appears twice in {c}")));
                     }
                     let same = |d: &Clause| matches!(d, Clause::Linear(all) if all.len() == together.len() && all.iter().all(|x| together.contains(x)));
                     if self.clauses[..i].iter().any(same) {
-                        return Err(contradiction(together[0], format!("{c} is there twice")));
+                        return Err(DefinitionError::contradiction(together[0], format!("{c} is there twice")));
                     }
                 }
             }
         }
         if let Some(v) = new.iter().find(|v| v.many || !self.clauses.iter().any(|c| matches!(c, Clause::Replaces { new, .. } if *new == v.key))) {
-            return Err(contradiction(v.key, format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key)));
+            return Err(DefinitionError::contradiction(v.key, format!("no operand has the axis {}; a new axis needs '{} ≤ <axis of an operand>'", v.key, v.key)));
         }
         for key in vars.iter().map(|v| v.key).chain([REST]) {
             let has = |r: &Pattern| r.has(key);
             match self.rule_of(key) {
                 _ if key == REST && !rest => {
                     if self.results.iter().any(has) {
-                        return Err(contradiction(REST, "a result has *, but no operand has".to_string()));
+                        return Err(DefinitionError::contradiction(REST, "a result has *, but no operand has".to_string()));
                     }
                 }
-                AxisRule::Keep if !self.results.iter().all(has) => return Err(contradiction(key, format!("{key} is kept, so every result must have it"))),
-                AxisRule::Sum if self.results.iter().any(has) => return Err(contradiction(key, format!("{key} is summed away, so no result can have it"))),
+                AxisRule::Keep if !self.results.iter().all(has) => return Err(DefinitionError::contradiction(key, format!("{key} is kept, so every result must have it"))),
+                AxisRule::Sum if self.results.iter().any(has) => return Err(DefinitionError::contradiction(key, format!("{key} is summed away, so no result can have it"))),
                 _ => {}
             }
         }
         Ok(())
     }
-}
-
-fn contradiction(key: &str, reason: String) -> DefinitionError {
-    DefinitionError::Contradiction { key: key.to_string(), reason }
 }
 
 /// Compares what the text says, and whether there is code, but not what the code does. A further condition is not compared: a file
@@ -382,11 +378,11 @@ impl Instruction for OpDef {
     fn transfer(&self, op: &Op, inputs: &[&Type], t: &mut Transfer) -> Option<Expected> {
         self.also.iter().for_each(|also| also(op, inputs, t));
         // what the text says needs no operands that agree
-        let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { rules::elem(self.elems, op, inputs, t) };
+        let elem = if self.stored.iter().all(Option::is_some) { Stored::Any } else { self.elems.stored(op, inputs, t) };
         let elem = |k: usize| self.stored.get(k).cloned().flatten().map_or_else(|| elem.clone(), Stored::As);
         let mut expected = match self.axes {
-            Axes::Rules => rules::infer(self, op, inputs, t),
-            Axes::Regroup => regroup::transfer(op, inputs, self.broken.0, t),
+            Axes::Rules => self.infer(op, inputs, t),
+            Axes::Regroup => op.regroup_axes(inputs, self.broken.0, t),
             Axes::Code(code) => code(op, inputs, t),
         };
         if let Some(Expected::Exact(s) | Expected::Pad { state: s, .. } | Expected::Regrouped { state: s, .. }) = &mut expected {

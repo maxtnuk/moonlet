@@ -1,7 +1,6 @@
 //! Definitions: what stands after `op`.
 
 use super::{after, Fail, list, list0, name, not, refuse, Res, text, Why};
-use super::types::unknown;
 use crate::dtype::{DTypes, Elem};
 use crate::ops::{self, AttrKind, AxisRule, Clause, OpDef, Pattern, REST, Slot, Var};
 use crate::rule::Rule;
@@ -86,7 +85,7 @@ fn stored(known: &DTypes, signs: Signs, i: &mut &str) -> Res<Option<Elem>> {
     let Some(dtype) = known.find(word).filter(|_| !signs.at_most_next(next)) else {
         // no rule is only one word
         let alone = next.is_empty() || next.starts_with(", {");
-        return if alone && !RULES.contains(&word) { refuse(rest, Rule::DT1, unknown(word, known)) } else { Ok(None) };
+        return if alone && !RULES.contains(&word) { refuse(rest, Rule::DT1, known.unknown(word)) } else { Ok(None) };
     };
     if !dtype.adds() {
         return not(rest, Rule::DT5, format!("what is computed must have an element type whose values can be added, but this result is {word}; write another one, and convert the result"));

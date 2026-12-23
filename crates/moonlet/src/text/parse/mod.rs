@@ -25,7 +25,17 @@ impl std::str::FromStr for Instr {
     type Err = ParseReason;
     /// Reads an instruction without its binary. [`Placed`](crate::Placed) reads a whole line. Knows the default table, [`ops::known`].
     fn from_str(line: &str) -> Result<Instr, ParseReason> {
-        alone(read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)?)
+        read(line, instr(&ops::known(), &[])).map_err(|e| e.reason)?.alone()
+    }
+}
+
+impl Instr {
+    /// A line that is read without those that follow it.
+    pub(crate) fn alone(self) -> Result<Instr, ParseReason> {
+        match self.op.kind() {
+            Kind::Loop { .. } => Err(ParseReason::Form("a loop consists of several lines, so it can be read only as a part of a file".to_string())),
+            _ => Ok(self),
+        }
     }
 }
 
@@ -48,14 +58,6 @@ impl std::str::FromStr for ValueName {
     type Err = ParseReason;
     fn from_str(s: &str) -> Result<ValueName, ParseReason> {
         read(s, value_name).map_err(|e| e.reason)
-    }
-}
-
-/// A line that is read without those that follow it.
-pub(crate) fn alone(i: Instr) -> Result<Instr, ParseReason> {
-    match i.op.kind() {
-        Kind::Loop { .. } => Err(ParseReason::Form("a loop consists of several lines, so it can be read only as a part of a file".to_string())),
-        _ => Ok(i),
     }
 }
 

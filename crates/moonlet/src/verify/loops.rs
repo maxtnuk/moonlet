@@ -6,10 +6,11 @@
 
 use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
 use crate::ops::Kind;
-use crate::program::pieces::{self, Changing};
+use crate::program::pieces::Changing;
 use crate::types::{Axis, BinaryName, Body, Coord, Digit, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
-use crate::program::lines::in_block;
-use crate::system::{Part, Placed};
+use crate::program::lines::Lines;
+use crate::program::parts::Part;
+use crate::system::Placed;
 use std::collections::{HashMap, HashSet};
 
 /// What the lines inside of a loop know about the loop and what is around it.
@@ -120,7 +121,7 @@ impl<'a> Checker<'a> {
             self.bad(i, Rule::LP1, "a loop must have at least one round".to_string());
         }
         loops.push(rounds);
-        if rounds.first != 0 && pieces::makes(name, body) {
+        if rounds.first != 0 && body.makes_pieces(name) {
             self.bad(i, Rule::LP3, format!("a loop that goes through pieces must begin at 0, because no type can say that only some pieces are there: {rounds}"));
         }
 
@@ -139,7 +140,7 @@ impl<'a> Checker<'a> {
             }
             // like the result of an instruction, it can be on fewer devices than what it comes from
             let Some(first) = self.made(&c.first) else { continue };
-            if !same(first, ty) || !first.owner.iter().all(|x| ty.owner.contains(x)) {
+            if !first.agrees(ty) || !first.owner.iter().all(|x| ty.owner.contains(x)) {
                 self.bad(i, Rule::LP4, format!("what a loop carries must have one type from the first round to the result, but {} : {first} becomes {} : {ty}", c.first, o.name));
             }
         }
@@ -147,10 +148,7 @@ impl<'a> Checker<'a> {
         let mut ids = self.inside.as_ref().map_or(HashSet::new(), |n| n.ids.clone());
         ids.extend(self.by_id.keys());
         let mut changing = self.changing();
-        for c in carry {
-            let first = changing.get(&c.first).into_iter().flatten().copied();
-            changing.insert(&c.name, first.chain([name]).collect());
-        }
+        carry.iter().for_each(|c| changing.carry(c, name));
         let mut inner = Checker {
             topology: self.topology,
             part: Part { returns: &[], ..self.part },
@@ -167,7 +165,7 @@ impl<'a> Checker<'a> {
             joins: self.joins.clone(),
             report: SystemReport::default(),
         }
-        .with(&body.lines, in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
+        .with(&body.lines, Lines::in_block(self.all[i].binary.as_str(), &body.lines), self.lines[i] + 1);
         inner.check(marks);
         inner.rounds();
         let line = self.lines[i] + ins.height() - 1;
@@ -176,7 +174,7 @@ impl<'a> Checker<'a> {
                 None if inner.stray(&v.layer).is_some() => inner.bad_line(line, Rule::LP2, format!("{v} belongs to another loop")),
                 None => inner.bad_line(line, Rule::F7, format!("some instruction must make {v}, which is yielded here")),
                 Some(ty) if k >= carry.len() => inner.joined(line, name, v, ty, o),
-                Some(ty) if !same(ty, &o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
+                Some(ty) if !ty.agrees(&o.ty) || !same_set(&ty.owner, &o.ty.owner) => {
                     inner.bad_line(line, Rule::LP4, format!("what a loop yields must have the type of its result, but {v} : {ty} becomes {} : {}", o.name, o.ty));
                 }
                 Some(_) => {}
@@ -216,28 +214,28 @@ impl<'a> Checker<'a> {
 
     /// What is known about the values here that are other ones in every round of a loop.
     fn changing(&self) -> Changing<'a> {
-        let mut all = self.inside.as_ref().map_or(Changing::new(), |n| n.changing.clone());
+        let mut all = self.inside.as_ref().map_or(Changing::default(), |n| n.changing.clone());
         // the lines are those of the body, or of the program
         let loops: Vec<&Name> = self.inside.iter().flat_map(|n| &n.loops).map(|r| &r.name).collect();
-        pieces::follow(self.inside.as_ref().map_or(&self.part.program.instrs, |n| &n.body.lines), &loops, &mut all);
+        all.follow(self.inside.as_ref().map_or(&self.part.program.instrs, |n| &n.body.lines), &loops);
         all
     }
 
     /// LP7: what the rounds of a loop take pieces of is the same value in all of them.
     fn rounds(&mut self) {
         let loops = self.inside.as_ref().map_or(vec![], |n| n.loops.clone());
-        if !self.all.iter().any(|p| pieces::of_line(&p.instr).any(|d| loops.iter().any(|r| r.name == d.level))) {
+        if !self.all.iter().any(|p| p.instr.digits().any(|d| loops.iter().any(|r| r.name == d.level))) {
             return;
         }
         let known = self.changing();
         for i in 0..self.all.len() {
             let ins = &self.all[i].instr;
             // the lines of a loop are looked at by themselves
-            for (v, by) in pieces::cuts(ins, |v| self.made(v)) {
+            for (v, by) in ins.cuts(|v| self.made(v)) {
                 let new = |n: &Name| match ins.op.kind() {
                     // the result has the name of the input, which is not a value of the program
                     Kind::Load { .. } => v.layer == Some(Layer::Loop(n.clone())),
-                    _ => known.get(v).is_some_and(|c| c.contains(n)),
+                    _ => known.has(v, n),
                 };
                 let Some(n) = by.iter().map(|d| &d.level).find(|n| new(n)) else { continue };
                 self.bad(i, Rule::LP7, format!("every round of {n} takes another piece of {v}, but {v} is another value in every one of them, so these would not be the pieces of one value; read {v} whole, or cut a value that stays the same"));
@@ -269,12 +267,6 @@ impl<'a> Checker<'a> {
         let more = read.split.strip_prefix(&made.split[..]);
         more.is_some_and(|m| !m.is_empty() && m.iter().all(|d| self.round(&d.level).is_some()))
     }
-}
-
-/// Whether two types say the same, without the owner.
-fn same(a: &Type, b: &Type) -> bool {
-    let fills = a.axes.iter().map(|x| x.size).eq(b.axes.iter().map(|x| x.size));
-    a.elem == b.elem && a.memory == b.memory && fills && State::of(a).same_shape(&State::of(b))
 }
 
 #[cfg(test)]

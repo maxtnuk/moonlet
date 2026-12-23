@@ -2,12 +2,11 @@
 
 use super::{join, Checker, Line, Rule};
 use crate::ops::{Attr, Kind};
-use crate::program::pieces;
 use crate::system::Placed;
+use crate::topology::route::Net;
 use crate::topology::Topology;
-use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, Placement, ReduceGroup, Size};
+use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, ReduceGroup, Size};
 use crate::dtype::Elem;
-use std::collections::{HashMap, HashSet};
 
 impl<'a> Checker<'a> {
     pub(super) fn topology(&mut self, i: usize) {
@@ -47,20 +46,18 @@ impl<'a> Checker<'a> {
     fn known_names(&mut self, i: usize) -> bool {
         let ins = &self.all[i].instr;
         // the rounds of a loop can stand here
-        let pieces: Vec<Digit> = pieces::of_line(ins).filter(|d| self.round(&d.level).is_none() || self.count(d).is_none()).cloned().collect();
+        let pieces: Vec<Digit> = ins.digits().filter(|d| self.round(&d.level).is_none() || self.count(d).is_none()).cloned().collect();
         // and only devices here
         let mut used: Vec<Digit> = vec![];
         for t in ins.outs().map(|o| &o.ty) {
             used.extend(t.owner.iter().map(|c| c.digit.clone()));
-            if let Placement::Marks(m) = &t.placement {
-                used.extend(m.iter().filter(|m| m.kind == MarkKind::Replicated).map(|m| m.digit.clone()));
-            }
+            used.extend(t.placement.marked(MarkKind::Replicated).cloned());
         }
         for a in ins.op.attrs() {
             match a {
                 Attr::Coords(at) => used.extend(at.iter().map(|c| c.digit.clone())),
                 Attr::Hops(hops) => used.extend(hops.iter().map(|h| h.digit.clone())),
-                Attr::Group(ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. }) => used.push(Digit { level: level.clone(), part: None }),
+                Attr::Group(ReduceGroup::Level(level) | ReduceGroup::Stage { level, .. }) => used.push(Digit::whole(level)),
                 _ => {}
             }
         }
@@ -206,40 +203,11 @@ impl<'a> Checker<'a> {
     }
 }
 
-/// The links between the elements of a topology, by kind: whether a group can do its work without other devices.
-pub(super) struct Joins {
-    /// The first elements are the devices, by their numbers.
-    devices: usize,
-    /// Per element: (neighbour, kind of the link).
-    near: Vec<Vec<(usize, BinaryName)>>,
-}
-
-impl Joins {
-    /// `None` if the topology does not expand.
-    pub(super) fn of(t: &Topology) -> Option<Joins> {
-        let g = t.graph().ok()?;
-        let at: HashMap<_, _> = g.elements.iter().enumerate().map(|(i, (e, _))| (e, i)).collect();
-        let mut near = vec![vec![]; g.elements.len()];
-        for e in &g.edges {
-            let (a, b, kind) = (at[&e.a], at[&e.b], BinaryName::new(e.link.kind.as_str())?);
-            near[a].push((b, kind.clone()));
-            near[b].push((a, kind));
-        }
-        Some(Joins { devices: g.elements.iter().filter(|(e, _)| e.base.as_str() == t.device.as_str()).count(), near })
-    }
-
-    /// Whether links of `kind` join these devices, through other elements but through no other device.
-    fn among(&self, set: &[usize], kind: &BinaryName) -> bool {
-        let Some(&first) = set.first() else { return true };
-        let (mut seen, mut queue) = (HashSet::from([first]), vec![first]);
-        while let Some(x) = queue.pop() {
-            for (y, k) in &self.near[x] {
-                if k == kind && (*y >= self.devices || set.contains(y)) && seen.insert(*y) {
-                    queue.push(*y);
-                }
-            }
-        }
-        set.iter().all(|d| seen.contains(d))
+impl Topology {
+    /// Its links, and how many devices it has. `None` if it does not expand.
+    pub(super) fn joins(&self) -> Option<(Net, usize)> {
+        let g = self.graph().ok()?;
+        Some((Net::new(&g), g.elements.iter().filter(|(e, _)| e.base.as_str() == self.device.as_str()).count()))
     }
 }
 
@@ -247,18 +215,18 @@ impl Line<'_> {
     /// L10: the first group of a stage over `level` whose devices links of the binary of this line do not join among themselves, with
     /// the device numbers of one place where it is so. `None` if there is none, or if it cannot be said.
     pub fn stage_through(&self, level: &Name, sets: &[Vec<usize>]) -> Option<(usize, Vec<usize>)> {
-        let joins = self.checker.joins.as_ref()?;
+        let (net, all) = &**self.checker.joins.as_ref()?;
         let l = self.levels();
         let at = l.levels.iter().position(|x| x.name == *level)?;
         let step: usize = l.levels[at + 1..].iter().map(|x| x.count).product();
         let n = l.levels[at].count;
-        if l.levels.iter().map(|x| x.count).product::<usize>() != joins.devices || sets.iter().flatten().any(|k| *k >= n) {
+        if l.levels.iter().map(|x| x.count).product::<usize>() != *all || sets.iter().flatten().any(|k| *k >= n) {
             return None; // groups of different sizes, or L7
         }
         let binary = &self.checker.all[self.at].binary;
-        let firsts = (0..joins.devices).filter(|d| (d / step).is_multiple_of(n));
+        let firsts = (0..*all).filter(|d| (d / step).is_multiple_of(n));
         firsts.flat_map(|f| sets.iter().enumerate().map(move |(k, s)| (k, s.iter().map(|m| f + m * step).collect::<Vec<_>>())))
-            .find(|(_, devices)| !joins.among(devices, binary))
+            .find(|(_, devices)| !net.among(devices, *all, binary))
     }
 }
 
@@ -383,6 +351,9 @@ mod tests {
     #[test_case(RING, "pcie", &[3] => true; "one device")]
     #[test_case(RING, "pcie", &[] => true; "no device")]
     fn joined(topology: &str, kind: &str, devices: &[usize]) -> bool {
-        super::Joins::of(&Topology::parse("t", topology).unwrap()).unwrap().among(devices, &BinaryName::new(kind).unwrap())
+        {
+            let (net, all) = Topology::parse("t", topology).unwrap().joins().unwrap();
+            net.among(devices, all, &BinaryName::new(kind).unwrap())
+        }
     }
 }

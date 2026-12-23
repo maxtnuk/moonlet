@@ -1,15 +1,12 @@
 //! [`Instructions`]: the table of what a text can name, and the default one.
 
-use super::{Axes, collective, Def, Instruction, OpDef, standard, structure};
+use super::{collective, Def, Instruction, OpDef, standard, structure};
 use crate::dtype::DTypes;
 use crate::error::DefinitionError;
 use crate::memory::MemoryKinds;
 use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, RwLock};
-
-/// The Rust type of an instruction, and the instruction.
-type Known = (TypeId, Def);
 
 /// A table of what a text can name: the standard instructions, element types ([`DTypes`]) and kinds of memory ([`MemoryKinds`]), and those that somebody adds.
 ///
@@ -30,7 +27,8 @@ type Known = (TypeId, Def);
 /// ```
 #[derive(Debug, Clone)]
 pub struct Instructions {
-    all: BTreeMap<&'static str, Known>,
+    /// By name: the Rust type of the instruction, and the instruction.
+    all: BTreeMap<&'static str, (TypeId, Def)>,
     dtypes: DTypes,
     memories: MemoryKinds,
 }
@@ -47,7 +45,7 @@ impl Instructions {
     pub fn standard() -> Instructions {
         let computed = standard::all().into_iter().map(|d| (TypeId::of::<OpDef>(), d.into()));
         let others = collective::all().into_iter().chain(structure::all()).map(|d| (TypeId::of::<()>(), d));
-        Instructions { all: computed.chain(others).map(|k: Known| (k.1.name(), k)).collect(), dtypes: DTypes::standard(), memories: MemoryKinds::standard() }
+        Instructions { all: computed.chain(others).map(|k: (TypeId, Def)| (k.1.name(), k)).collect(), dtypes: DTypes::standard(), memories: MemoryKinds::standard() }
     }
 
     /// The element types.
@@ -88,11 +86,11 @@ impl Instructions {
         if let Some(why) = def.syntax().refused() {
             return Err(why);
         }
-        let new: Known = (TypeId::of::<T>(), def.into());
+        let new: (TypeId, Def) = (TypeId::of::<T>(), def.into());
         let old = self.all.entry(new.1.name()).or_insert_with(|| new.clone());
         // what an instruction without a definition does is known only by its type
         let same = old.0 == new.0 && old.1.syntax() == new.1.syntax() && *old.1 == *new.1;
-        if same { Ok(()) } else { Err(other_definition(&*old.1)) }
+        if same { Ok(()) } else { Err(old.1.other()) }
     }
 
     /// Adds the definition of an `op` line to those of a file. An error if the name is taken or has another definition here.
@@ -106,7 +104,7 @@ impl Instructions {
             None if name != "recv" => file.push(Arc::new(def)),
             // the one that is here can say more, such as the number of multiplications
             Some((_, Some(k))) if *k == def => file.push(Arc::new(k.clone())),
-            Some((k, Some(_))) => return Err(other_definition(&**k)),
+            Some((k, Some(_))) => return Err(k.other()),
             _ => return Err(DefinitionError::NotDefinable { name }),
         }
         Ok(())
@@ -133,9 +131,4 @@ pub fn register<T: Instruction + 'static>(def: T) -> Result<(), DefinitionError>
 
 pub(crate) fn change_default<T>(change: impl FnOnce(&mut Instructions) -> T) -> T {
     change(Arc::make_mut(&mut DEFAULT.write().expect("nothing panics while it is locked")))
-}
-
-fn other_definition(known: &dyn Instruction) -> DefinitionError {
-    let code = known.definition().is_none_or(|d| !matches!(d.axes, Axes::Rules));
-    DefinitionError::Other { name: known.name(), known: known.to_string(), code }
 }

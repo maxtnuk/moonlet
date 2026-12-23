@@ -3,39 +3,42 @@
 use super::{join, Checker, Rule, State, SystemFinding, SystemReport};
 use crate::error::TopologyError;
 use crate::ops::Kind;
-use crate::system::Part;
+use crate::program::parts::Parts;
 use crate::topology::Topology;
 use crate::types::Name;
 use crate::sections::Devices;
 use crate::topology::route::Net;
 use std::collections::HashSet;
 
-/// GR1 · GR2 · GR3. The devices of every named program. If one of these rules is broken, the other rules cannot be checked.
-pub(super) fn heads(t: &Topology, parts: &[Part], titles: &[usize], report: &mut SystemReport) -> Vec<Option<Devices>> {
-    let mut bad = |k: usize, rule: Rule, detail: String| report.violations.push(SystemFinding { rule, line: titles[k], at: None, detail });
-    let mut out: Vec<Option<Devices>> = vec![];
-    for (k, p) in parts.iter().enumerate() {
-        let Some(h) = p.head else {
-            if parts.len() > 1 {
-                bad(k, Rule::GR1, "every program must have a name if there are several".to_string());
+impl Parts<'_> {
+    /// GR1 · GR2 · GR3. The devices of every named program. If one of these rules is broken, the other rules cannot be checked.
+    pub(super) fn heads(&self, titles: &[usize], report: &mut SystemReport) -> Vec<Option<Devices>> {
+        let parts = &self.parts;
+        let mut bad = |k: usize, rule: Rule, detail: String| report.violations.push(SystemFinding { rule, line: titles[k], at: None, detail });
+        let mut out: Vec<Option<Devices>> = vec![];
+        for (k, p) in parts.iter().enumerate() {
+            let Some(h) = p.head else {
+                if parts.len() > 1 {
+                    bad(k, Rule::GR1, "every program must have a name if there are several".to_string());
+                }
+                out.push(None);
+                continue;
+            };
+            if parts[..k].iter().any(|q| q.name() == Some(&h.name)) {
+                bad(k, Rule::GR1, format!("names of programs must be unique, but there is another {}", h.name));
             }
-            out.push(None);
-            continue;
-        };
-        if parts[..k].iter().any(|q| q.name() == Some(&h.name)) {
-            bad(k, Rule::GR1, format!("names of programs must be unique, but there is another {}", h.name));
+            let devices = h.on.devices(self.topology).map_err(|e| bad(k, Rule::GR2, e.to_string())).ok();
+            let twice = devices.iter().flat_map(|d| &d.elements).find_map(|e| {
+                let other = out.iter().position(|o| o.as_ref().is_some_and(|o| o.elements.contains(e)))?;
+                Some((e, parts[other].name()?))
+            });
+            if let Some((e, other)) = twice {
+                bad(k, Rule::GR3, format!("a device must be in one program only, but {e} is in {other} too"));
+            }
+            out.push(devices);
         }
-        let devices = h.on.devices(t).map_err(|e| bad(k, Rule::GR2, e.to_string())).ok();
-        let twice = devices.iter().flat_map(|d| &d.elements).find_map(|e| {
-            let other = out.iter().position(|o| o.as_ref().is_some_and(|o| o.elements.contains(e)))?;
-            Some((e, parts[other].name()?))
-        });
-        if let Some((e, other)) = twice {
-            bad(k, Rule::GR3, format!("a device must be in one program only, but {e} is in {other} too"));
-        }
-        out.push(devices);
+        out
     }
-    out
 }
 
 /// GR5 · GR6 · F5 and F8 across programs · MV1 – MV4, as (program, finding).

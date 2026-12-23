@@ -18,21 +18,21 @@ pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
 pub use peak::{Filled, FilledLine, FilledLoop, Held, Peak, Use};
 pub use line::Line;
-pub(crate) use state::{join, overlap, same_set};
+pub(crate) use state::{join, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
-use crate::ops::{Kind, OpDef};
+use crate::ops::Kind;
 use crate::ir::order::ReduceOrder;
 use crate::sections::SystemFile;
-use crate::program::lines::order;
-use crate::system::{Part, Placed, Program, System};
+use crate::program::parts::{Part, Parts};
+use crate::system::{Placed, Program, System};
+use crate::topology::route::Net;
 use crate::topology::Topology;
 use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
-use std::sync::Arc;
 
 /// One statement about one line of a system file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,68 +74,71 @@ pub struct SystemReport {
 /// Checks a system file.
 /// `Err` if no levels can be taken from the topology. This does not happen for a [`System`] that was read from text.
 pub fn verify_system(s: &System) -> Result<SystemReport, TopologyError> {
-    verify_parts(&s.topology, &s.ops, &[s.part()], Some(s.levels()?))
+    s.all().verify(Some(s.levels()?))
 }
 
 /// Checks a system file that can have several programs. The rules are applied to each program with its own devices, and then
 /// those about the programs together (SPEC 3.7). `Err` as for [`verify_system`].
 pub fn verify_file(s: &SystemFile) -> Result<SystemReport, TopologyError> {
     let unnamed = s.sections.iter().find(|s| s.head.is_none());
-    verify_parts(&s.topology, &s.ops, &s.parts(), unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
+    s.all().verify(unnamed.map(|u| u.program.levels(&s.topology)).transpose()?)
 }
 
-/// `ops` are the definitions of the file, and `levels` are those of an unnamed program.
-fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option<Levels>) -> Result<SystemReport, TopologyError> {
-    let mut report = SystemReport::default();
-    // the title, the topology and the op lines come before the first program, and a blank line before every program
-    let mut titles = vec![first_program(t, ops.len())];
-    for p in parts {
-        titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + usize::from(!p.returns.is_empty()) + 2);
-    }
-    let devices = sections::heads(t, parts, &titles, &mut report);
-    if !report.violations.is_empty() {
-        return Ok(report);
-    }
-    let order = order(&t.device, parts);
-    let mut all = vec![];
-    for k in 0..parts.len() {
-        let l = devices[k].as_ref().map(|d| &d.levels).or(levels.as_ref()).expect("only a named program comes without levels, and it has devices");
-        let order = order.iter().filter(|o| o.0 == k).map(|o| o.1).collect();
-        all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
-    }
-    let counted = (parts[0], all[0].levels);
-    for c in &mut all {
-        c.check(&mut Marks::of(c.part.program, c.levels));
-        c.splits();
-        c.returned();
-    }
-    for (k, f) in sections::across(t, &devices, &all)? {
-        all[k].report.violations.push(f);
-    }
-    for c in all {
-        report.violations.extend(c.report.violations);
-        report.notes.extend(c.report.notes);
-    }
-    let mut returning = parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
-    let detail = match (returning.next(), returning.next()) {
-        (None, _) => Some((titles[0], "one of the programs must return a value".to_string())),
-        (_, Some((k, _))) => Some((titles[k + 1] - 2, "return in several programs is not supported yet".to_string())),
-        _ => None,
-    };
-    report.notes.extend(memory::unknown(t, ops, parts));
-    report.violations.extend(detail.map(|(line, detail)| SystemFinding { rule: Rule::RT3, line, at: None, detail }));
-    // a value of which nothing is wrong has one size, one maker and one place in the text
-    if report.violations.is_empty() && !t.memories.is_empty() {
-        let (part, levels) = counted;
-        match peak::peaks(t, part, levels, titles[0] + 1) {
-            Ok((all, uneven)) => {
-                report.violations.extend(all.iter().filter_map(Peak::too_much));
-                (report.peaks, report.uneven) = (all, uneven);
-            }
-            Err(f) => report.violations.push(*f),
+impl Parts<'_> {
+    /// `levels` are those of an unnamed program.
+    fn verify(&self, levels: Option<Levels>) -> Result<SystemReport, TopologyError> {
+        let (t, parts) = (self.topology, &self.parts);
+        let mut report = SystemReport::default();
+        // the title, the topology and the op lines come before the first program, and a blank line before every program
+        let mut titles = vec![self.first_program()];
+        for p in parts {
+            titles.push(titles[titles.len() - 1] + p.program.splits.len() + p.program.height() + usize::from(!p.returns.is_empty()) + 2);
         }
+        let devices = self.heads(&titles, &mut report);
+        if !report.violations.is_empty() {
+            return Ok(report);
+        }
+        let order = self.order();
+        let mut all = vec![];
+        for k in 0..parts.len() {
+            let l = devices[k].as_ref().map(|d| &d.levels).or(levels.as_ref()).expect("only a named program comes without levels, and it has devices");
+            let order = order.iter().filter(|o| o.0 == k).map(|o| o.1).collect();
+            all.push(Checker::new(t, parts, k, l, order, titles[k] + 1));
+        }
+        let counted = (parts[0], all[0].levels);
+        for c in &mut all {
+            c.check(&mut Marks::of(c.part.program, c.levels));
+            c.splits();
+            c.returned();
+        }
+        for (k, f) in sections::across(t, &devices, &all)? {
+            all[k].report.violations.push(f);
+        }
+        for c in all {
+            report.violations.extend(c.report.violations);
+            report.notes.extend(c.report.notes);
+        }
+        let mut returning = parts.iter().enumerate().filter(|(_, p)| !p.returns.is_empty());
+        let detail = match (returning.next(), returning.next()) {
+            (None, _) => Some((titles[0], "one of the programs must return a value".to_string())),
+            (_, Some((k, _))) => Some((titles[k + 1] - 2, "return in several programs is not supported yet".to_string())),
+            _ => None,
+        };
+        report.notes.extend(self.unknown_names());
+        report.violations.extend(detail.map(|(line, detail)| SystemFinding { rule: Rule::RT3, line, at: None, detail }));
+        // a value of which nothing is wrong has one size, one maker and one place in the text
+        if report.violations.is_empty() && !t.memories.is_empty() {
+            let (part, levels) = counted;
+            match part.peaks(t, levels, titles[0] + 1) {
+                Ok((all, uneven)) => {
+                    report.violations.extend(all.iter().filter_map(Peak::too_much));
+                    (report.peaks, report.uneven) = (all, uneven);
+                }
+                Err(f) => report.violations.push(*f),
+            }
+        }
+        Ok(report)
     }
-    Ok(report)
 }
 
 /// What [`Checker::marks`] compares between all values of a program.
@@ -169,8 +172,8 @@ struct Checker<'a> {
     /// The instructions that make a value. If there are several (F4), checking continues with the type of the first.
     makers: HashMap<&'a ValueName, Vec<usize>>,
     readers: HashMap<&'a ValueName, Vec<usize>>,
-    /// The links between elements, for L10. `None` in a named program.
-    joins: Option<Rc<topology::Joins>>,
+    /// The links between elements and the number of devices, which come first, for L10. `None` in a named program.
+    joins: Option<Rc<(Net, usize)>>,
     report: SystemReport,
 }
 
@@ -185,7 +188,7 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let added = part.head.is_some_and(|h| h.on.kind != t.device);
-        let joins = part.head.is_none().then(|| topology::Joins::of(t)).flatten().map(Rc::new);
+        let joins = part.head.is_none().then(|| t.joins()).flatten().map(Rc::new);
         let empty = Checker {
             topology: t, part, levels, added, sent: sent.collect(), all: vec![], lines: vec![], first, inside: None,
             by_id: HashMap::new(), makers: HashMap::new(), readers: HashMap::new(), joins, report: SystemReport::default(),
@@ -321,9 +324,9 @@ impl<'a> Checker<'a> {
             let used: Vec<_> = s.split().chain(&s.partial).collect();
             let copied: Vec<_> = match &out.ty.placement {
                 Placement::Full => used.clone(),
-                Placement::Marks(m) => m.iter().filter(|m| m.kind == MarkKind::Replicated).map(|m| &m.digit).collect(),
+                Placement::Marks(_) => out.ty.placement.marked(MarkKind::Replicated).collect(),
             };
-            let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| overlap(u, d))).collect();
+            let wrong: Vec<_> = copied.iter().filter(|d| used.iter().any(|u| u.overlaps(d))).collect();
             if !wrong.is_empty() {
                 self.bad(i, Rule::N4, format!("{} is split or partial here, so it must not be marked ^: {}", join(wrong), out.ty));
                 continue;
@@ -422,11 +425,7 @@ impl<'a> Marks<'a> {
         let loops: HashSet<&Name> = p.every().into_iter().filter_map(|p| if let Kind::Loop { rounds, .. } = p.instr.op.kind() { Some(&rounds.name) } else { None }).collect();
         let mut every: Vec<&Digit> = vec![];
         for t in p.every().into_iter().flat_map(|p| p.instr.outs()).map(|o| &o.ty) {
-            let marks = match &t.placement {
-                Placement::Full => &[][..],
-                Placement::Marks(m) => m,
-            };
-            let ds = t.axes.iter().flat_map(|a| &a.split).chain(marks.iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
+            let ds = t.axes.iter().flat_map(|a| &a.split).chain(t.placement.marks().iter().map(|m| &m.digit)).chain(t.owner.iter().map(|c| &c.digit));
             for d in ds {
                 if !every.contains(&d) && (levels.level(&d.level).is_some() || !loops.contains(&d.level)) {
                     every.push(d);
@@ -435,11 +434,6 @@ impl<'a> Marks<'a> {
         }
         Marks { every, sizes: HashMap::new() }
     }
-}
-
-/// The number of the line `program`, if `ops` lines are definitions.
-pub(crate) fn first_program(t: &Topology, ops: usize) -> usize {
-    t.to_string().lines().count() + 3 + if ops > 0 { ops + 1 } else { 0 }
 }
 
 #[cfg(test)]

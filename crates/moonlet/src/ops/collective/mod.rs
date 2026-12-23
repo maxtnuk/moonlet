@@ -7,7 +7,7 @@ use crate::ops::for_tools::{ForTools, MOVED};
 use crate::rule::Rule;
 use crate::types::{BinaryName, Digit, Instr, Name, Type};
 use crate::verify::{Expected, join, Levels, Line, same_set, State, Transfer};
-use stages::{order_fits, parts_once, replicated, same_sums, shares, stages};
+use stages::Stages;
 use std::collections::{BTreeMap, HashSet};
 
 struct AllReduce(Syntax);
@@ -28,14 +28,35 @@ pub(super) fn all() -> Vec<Def> {
     ]
 }
 
-/// The digits of `level` that split an axis.
-fn split_in(ty: &Type, axis: &Name, level: &Name) -> Vec<Digit> {
-    ty.axes.iter().filter(|a| a.name == *axis).flat_map(|a| &a.split).filter(|d| d.level == *level).cloned().collect()
+impl Type {
+    /// The digits of `level` that split an axis.
+    fn split_along(&self, axis: &Name, level: &Name) -> Vec<Digit> {
+        self.axes.iter().filter(|a| a.name == *axis).flat_map(|a| &a.split).filter(|d| d.level == *level).cloned().collect()
+    }
 }
 
-/// The two attributes that `all_gather` and `scatter` have.
-fn level_and_axis(op: &Op) -> Option<(&Name, &Name)> {
-    Some((op.level()?, op.axis("axis").ok()?))
+impl Op {
+    /// The two attributes that `all_gather` and `scatter` have.
+    fn level_and_axis(&self) -> Option<(&Name, &Name)> {
+        Some((self.level()?, self.axis("axis").ok()?))
+    }
+}
+
+impl Levels {
+    /// For every piece of an axis split over `digits` of a level, the number within the group of the device that has it. The devices
+    /// of a group are counted by their numbers, so by the digits in the order of the split line.
+    fn holders(&self, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
+        let parts = &self.level(level)?.parts;
+        // place in the split line and count
+        let digits = digits.iter().map(|d| Some((parts.iter().position(|p| Some(*p) == d.part)?, d.part?))).collect::<Option<Vec<_>>>()?;
+        // how far the number of the device goes up with one step of a digit
+        let step = |place: usize| digits.iter().filter(|(p, _)| *p > place).map(|(_, n)| n).product::<usize>();
+        let mut all = vec![0];
+        for (place, n) in &digits {
+            all = all.iter().flat_map(|d| (0..*n).map(move |i| d + i * step(*place))).collect();
+        }
+        Some(all)
+    }
 }
 
 impl Instruction for AllReduce {
@@ -93,11 +114,11 @@ impl Collective for AllReduce {
             }
             return;
         }
-        if replicated(line, x, level).is_some_and(|d| !d.is_empty()) {
+        if line.replicated(x, level).is_some_and(|d| !d.is_empty()) {
             return; // L9
         }
-        let chain = stages(line);
-        let have = shares(&chain, chain.iter().flat_map(|s| s.sets).flatten().map(|d| (*d, *d)));
+        let chain = Stages::of(line);
+        let have = chain.shares(chain.devices().map(|d| (d, d)));
         let mut wrong: Vec<_> = have.iter().filter(|(_, h)| h.len() != have.len() || h.values().any(|n| *n != 1)).map(|(d, _)| *d).collect();
         wrong.sort_unstable();
         if let Some(d) = wrong.first() {
@@ -106,14 +127,14 @@ impl Collective for AllReduce {
             return;
         }
         let listed: BTreeMap<usize, usize> = have.keys().map(|d| (*d, *d)).collect();
-        same_sums(x, &chain, &listed, "devices", Rule::AR5, t);
+        chain.same_sums(x, &listed, "devices", Rule::AR5, t);
     }
 
     /// L7 · L8 · L9.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
         op.level().into_iter().for_each(|l| line.inner_first(l, t));
-        order_fits(line, t);
+        line.order_fits(t);
         let Some((level, sets)) = op.stage() else { return };
         let last = State::of(&line.instr().out.ty).partial.iter().all(|d| d.level != *level);
         let n = line.levels().level(level).map_or(0, |l| l.count);
@@ -126,10 +147,10 @@ impl Collective for AllReduce {
             t.open(Rule::L10, format!("{} links do not join the group {{{set}}} of {level} among themselves{on}: what it sends goes through other devices", line.binary()));
         }
         if last {
-            let seen: HashSet<usize> = stages(line).iter().flat_map(|s| s.sets).flatten().copied().collect();
+            let seen: HashSet<usize> = Stages::of(line).devices().collect();
             let missing: Vec<_> = (0..n).filter(|d| !seen.contains(d)).collect();
             if missing.is_empty() {
-                parts_once(line, level, n, t);
+                line.parts_once(level, n, t);
             } else {
                 t.bad(Rule::L7, format!("stage groups must contain all devices of {level}, {n} in number; missing {}", join(missing)));
             }
@@ -167,7 +188,7 @@ impl Collective for SwitchReduce {
     /// L8.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
-        order_fits(line, t);
+        line.order_fits(t);
     }
 }
 
@@ -181,7 +202,7 @@ impl Instruction for AllGather {
     }
 
     fn transfer(&self, op: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-        let ((level, axis), order) = (level_and_axis(op)?, op.order()?);
+        let ((level, axis), order) = (op.level_and_axis()?, op.order()?);
         let mut s = State::of(made[0]);
         let hit: Vec<Digit> = s.axis(axis).map_or(vec![], |a| a.split.iter().filter(|d| d.level == *level).cloned().collect());
         if hit.is_empty() {
@@ -215,21 +236,21 @@ impl Instruction for AllGather {
 
 impl Collective for AllGather {
     fn party<'a>(&self, op: &'a Op, inputs: &[&Type], _: &Type) -> Party<'a> {
-        Party::Pieces(level_and_axis(op).map_or(vec![], |(level, axis)| split_in(inputs[0], axis, level)))
+        Party::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| inputs[0].split_along(axis, level)))
     }
 
     /// AG5 for several digits: every piece must get the place that the type gives it.
     fn check(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
-        let (Some((level, axis)), Some(order), Some(x)) = (level_and_axis(op), op.order(), line.input(0)) else { return };
-        let digits = split_in(x, axis, level);
+        let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
+        let digits = x.split_along(axis, level);
         let mut found = order.to_vec();
         found.sort_unstable();
         if digits.len() < 2 || !found.into_iter().eq(0..order.len()) {
             return; // AG4
         }
         // if it cannot be said, a digit is not in the split line (L1), or the length is wrong (L6)
-        if let Some(want) = holders(line.levels(), level, &digits).filter(|w| w.len() == order.len() && w != order) {
+        if let Some(want) = line.levels().holders(level, &digits).filter(|w| w.len() == order.len() && w != order) {
             t.bad(Rule::AG5, format!("the pieces are numbered by {} in this order, so piece k is on the devices {want:?} of the group, found {order:?}", join(&digits)));
         }
     }
@@ -237,7 +258,7 @@ impl Collective for AllGather {
     /// L6.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
-        let (Some((level, axis)), Some(order), Some(x)) = (level_and_axis(op), op.order(), line.input(0)) else { return };
+        let (Some((level, axis)), Some(order), Some(x)) = (op.level_and_axis(), op.order(), line.input(0)) else { return };
         let Some(a) = x.axes.iter().find(|a| a.name == *axis) else { return };
         let hit: Vec<_> = a.split.iter().filter(|d| d.level == *level).collect();
         if hit.is_empty() {
@@ -247,21 +268,6 @@ impl Collective for AllGather {
             t.bad(Rule::L6, format!("the length of order must be the number of devices in the group, {n}, found {}", order.len()));
         }
     }
-}
-
-/// For every piece of an axis split over `digits` of a level, the number within the group of the device that has it. The devices
-/// of a group are counted by their numbers, so by the digits in the order of the split line.
-fn holders(levels: &Levels, level: &Name, digits: &[Digit]) -> Option<Vec<usize>> {
-    let parts = &levels.level(level)?.parts;
-    // place in the split line and count
-    let digits = digits.iter().map(|d| Some((parts.iter().position(|p| Some(*p) == d.part)?, d.part?))).collect::<Option<Vec<_>>>()?;
-    // how far the number of the device goes up with one step of a digit
-    let step = |place: usize| digits.iter().filter(|(p, _)| *p > place).map(|(_, n)| n).product::<usize>();
-    let mut all = vec![0];
-    for (place, n) in &digits {
-        all = all.iter().flat_map(|d| (0..*n).map(move |i| d + i * step(*place))).collect();
-    }
-    Some(all)
 }
 
 // SPEC has no rules for the state, the order or the root of scatter and broadcast
@@ -290,7 +296,7 @@ impl Instruction for Scatter {
 
 impl Collective for Scatter {
     fn party<'a>(&self, op: &'a Op, _: &[&Type], out: &Type) -> Party<'a> {
-        Party::Pieces(level_and_axis(op).map_or(vec![], |(level, axis)| split_in(out, axis, level)))
+        Party::Pieces(op.level_and_axis().map_or(vec![], |(level, axis)| out.split_along(axis, level)))
     }
 
     fn root(&self, op: &Op) -> Option<usize> {
@@ -322,7 +328,7 @@ impl Instruction for Broadcast {
 
 impl Collective for Broadcast {
     fn party<'a>(&self, op: &'a Op, _: &[&Type], _: &Type) -> Party<'a> {
-        Party::Digits(op.level().map(|l| Digit { level: l.clone(), part: None }).into_iter().collect())
+        Party::Digits(op.level().map(Digit::whole).into_iter().collect())
     }
 
     fn root(&self, op: &Op) -> Option<usize> {

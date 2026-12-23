@@ -11,126 +11,128 @@ use crate::rule::Rule;
 use crate::types::{Axis, Name, Size, Type};
 use crate::verify::{Expected, State, Stored, Transfer};
 
-/// The attributes of a `cut`: the axis, the new one with its size, and the first cell.
-fn cut_of(c: &Op) -> Option<(&Name, &Name, usize, u64)> {
-    let Attr::Cut { from, to, size } = c.attr("").ok()? else { return None };
-    Some((from, to, *size, c.number("from").ok()?))
-}
+impl Op {
+    /// The attributes of a `cut`: the axis, the new one with its size, and the first cell.
+    fn cut_of(&self) -> Option<(&Name, &Name, usize, u64)> {
+        let Attr::Cut { from, to, size } = self.attr("").ok()? else { return None };
+        Some((from, to, *size, self.number("from").ok()?))
+    }
 
-/// The attributes of a `join`: an axis for every operand, and the new one.
-fn join_of(c: &Op) -> Option<(&[Name], &Name)> {
-    let Attr::Join { from, to } = c.attr("").ok()? else { return None };
-    Some((from, to))
-}
+    /// The attributes of a `join`: an axis for every operand, and the new one.
+    fn join_of(&self) -> Option<(&[Name], &Name)> {
+        let Attr::Join { from, to } = self.attr("").ok()? else { return None };
+        Some((from, to))
+    }
 
-pub(super) fn cut(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let (from, to, size, first) = cut_of(c)?;
-    let mut s = t.whole(&c.operands[0], made[0])?;
-    let Some(at) = s.axes.iter().position(|a| a.name == *from).filter(|_| s.axis(to).is_none()) else {
-        t.bad(Rule::CT1, format!("{from} must be in the input and {to} must not: {s}"));
-        return None;
-    };
-    let old = &s.axes[at];
-    if !old.is_whole() {
-        t.bad(Rule::CT1, format!("the axis that is cut, {from}, must be neither split nor padded: {s}"));
-    }
-    if size == 0 {
-        t.bad(Rule::CT1, format!("{to} must have at least one cell"));
-    }
-    match old.size {
-        Size::Exact(n) if first.checked_add(size as u64).is_none_or(|end| end > n as u64) => {
-            t.bad(Rule::CT1, format!("{from} has {n} cells, so there are no {size} from cell {first} on, counted from 0"));
-        }
-        size if size.bound().is_some() => t.bad(Rule::CT1, format!("the size of {from} is known only when the program starts, so it may not have the cells from {first} on")),
-        _ => {}
-    }
-    s.axes[at] = Axis { name: to.clone(), size: Size::Exact(size), split: vec![] };
-    Some(Expected::Exact(s))
-}
-
-pub(super) fn join(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let (from, to) = join_of(c)?;
-    if from.len() != c.operands.len() {
-        t.bad(Rule::JN1, format!("every operand needs the name of its axis before the arrow: {} operands, {} names", c.operands.len(), from.len()));
-        return None;
-    }
-    // all operands are looked at, also if the first one is wrong
-    let inputs: Vec<Option<State>> = c.operands.iter().zip(made).map(|(x, m)| t.whole(x, m)).collect();
-    let mut inputs: Vec<State> = inputs.into_iter().collect::<Option<_>>()?;
-    let mut place = 0;
-    let mut sizes = vec![];
-    for (k, (s, axis)) in inputs.iter_mut().zip(from).enumerate() {
-        let Some(at) = s.axes.iter().position(|a| a.name == *axis).filter(|_| s.axis(to).is_none()) else {
-            t.bad(Rule::JN1, format!("{axis} must be in {} and {to} must not: {s}", c.operands[k].value));
+    pub(super) fn cut(&self, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        let (from, to, size, first) = self.cut_of()?;
+        let mut s = t.whole(&self.operands[0], made[0])?;
+        let Some(at) = s.axes.iter().position(|a| a.name == *from).filter(|_| s.axis(to).is_none()) else {
+            t.bad(Rule::CT1, format!("{from} must be in the input and {to} must not: {s}"));
             return None;
         };
-        if !s.axes[at].is_whole() {
-            t.bad(Rule::JN1, format!("an axis that is joined, {axis}, must be neither split nor padded: {s}"));
+        let old = &s.axes[at];
+        if !old.is_whole() {
+            t.bad(Rule::CT1, format!("the axis that is cut, {from}, must be neither split nor padded: {s}"));
         }
-        if s.axes[at].size.bound().is_some() {
-            t.bad(Rule::JN1, format!("not supported yet: the size of {axis} is known only when the program starts, so that of {to} is not known either: {s}"));
+        if size == 0 {
+            t.bad(Rule::CT1, format!("{to} must have at least one cell"));
+        }
+        match old.size {
+            Size::Exact(n) if first.checked_add(size as u64).is_none_or(|end| end > n as u64) => {
+                t.bad(Rule::CT1, format!("{from} has {n} cells, so there are no {size} from cell {first} on, counted from 0"));
+            }
+            size if size.bound().is_some() => t.bad(Rule::CT1, format!("the size of {from} is known only when the program starts, so it may not have the cells from {first} on")),
+            _ => {}
+        }
+        s.axes[at] = Axis { name: to.clone(), size: Size::Exact(size), split: vec![] };
+        Some(Expected::Exact(s))
+    }
+
+    pub(super) fn join(&self, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
+        let (from, to) = self.join_of()?;
+        if from.len() != self.operands.len() {
+            t.bad(Rule::JN1, format!("every operand needs the name of its axis before the arrow: {} operands, {} names", self.operands.len(), from.len()));
             return None;
         }
-        if k == 0 {
-            place = at;
-        }
-        sizes.push(s.axes.remove(at).size.cells());
-    }
-    let (first, others) = inputs.split_first()?;
-    let mut s = first.clone();
-    for (k, o) in others.iter().enumerate() {
-        if first.axes.len() != o.axes.len() || o.axes.iter().any(|a| first.axis(&a.name).is_none()) {
-            let names = |s: &State| format!("[{}]", crate::verify::join(s.axes.iter().map(|a| &a.name)));
-            t.bad(Rule::JN1, format!("the operands must have the same axes besides those that are joined, but {} has {} and {} has {}", c.operands[0].value, names(first), c.operands[k + 1].value, names(o)));
-            return None;
-        }
-        t.match_axes(first, o, Rule::JN1);
-        s.owner = t.owners(&s, o);
-    }
-    // a size that is not known stays so
-    let size = match sizes.into_iter().collect::<Option<Vec<usize>>>() {
-        None => Size::Unknown,
-        Some(all) => match all.into_iter().try_fold(0usize, usize::checked_add) {
-            Some(n) => Size::Exact(n),
-            None => {
-                t.bad(Rule::JN1, format!("the size of {to} is too large"));
+        // all operands are looked at, also if the first one is wrong
+        let inputs: Vec<Option<State>> = self.operands.iter().zip(made).map(|(x, m)| t.whole(x, m)).collect();
+        let mut inputs: Vec<State> = inputs.into_iter().collect::<Option<_>>()?;
+        let mut place = 0;
+        let mut sizes = vec![];
+        for (k, (s, axis)) in inputs.iter_mut().zip(from).enumerate() {
+            let Some(at) = s.axes.iter().position(|a| a.name == *axis).filter(|_| s.axis(to).is_none()) else {
+                t.bad(Rule::JN1, format!("{axis} must be in {} and {to} must not: {s}", self.operands[k].value));
+                return None;
+            };
+            if !s.axes[at].is_whole() {
+                t.bad(Rule::JN1, format!("an axis that is joined, {axis}, must be neither split nor padded: {s}"));
+            }
+            if s.axes[at].size.bound().is_some() {
+                t.bad(Rule::JN1, format!("not supported yet: the size of {axis} is known only when the program starts, so that of {to} is not known either: {s}"));
                 return None;
             }
-        },
-    };
-    s.axes.insert(place, Axis { name: to.clone(), size, split: vec![] });
-    Some(Expected::Exact(s))
-}
+            if k == 0 {
+                place = at;
+            }
+            sizes.push(s.axes.remove(at).size.cells());
+        }
+        let (first, others) = inputs.split_first()?;
+        let mut s = first.clone();
+        for (k, o) in others.iter().enumerate() {
+            if first.axes.len() != o.axes.len() || o.axes.iter().any(|a| first.axis(&a.name).is_none()) {
+                let names = |s: &State| format!("[{}]", crate::verify::join(s.axes.iter().map(|a| &a.name)));
+                t.bad(Rule::JN1, format!("the operands must have the same axes besides those that are joined, but {} has {} and {} has {}", self.operands[0].value, names(first), self.operands[k + 1].value, names(o)));
+                return None;
+            }
+            t.match_axes(first, o, Rule::JN1);
+            s.owner = t.owners(&s, o);
+        }
+        // a size that is not known stays so
+        let size = match sizes.into_iter().collect::<Option<Vec<usize>>>() {
+            None => Size::Unknown,
+            Some(all) => match all.into_iter().try_fold(0usize, usize::checked_add) {
+                Some(n) => Size::Exact(n),
+                None => {
+                    t.bad(Rule::JN1, format!("the size of {to} is too large"));
+                    return None;
+                }
+            },
+        };
+        s.axes.insert(place, Axis { name: to.clone(), size, split: vec![] });
+        Some(Expected::Exact(s))
+    }
 
-/// Cells that share a scale stay together, so a `cut` along them begins with a whole group. DT3 says that it also ends with one.
-pub(super) fn elem_of_cut(c: &Op, made: &Type, t: &mut Transfer) -> Stored {
-    let old = &made.elem;
-    let Some((from, to, _, first)) = cut_of(c).filter(|(from, ..)| old.along.as_ref() == Some(*from)) else { return Stored::As(old.clone()) };
-    let block = old.dtype.block();
-    if !first.is_multiple_of(block as u64) {
-        t.bad(Rule::DT3, format!("{block} cells of {} along {from} share a scale, and they must stay together, but cell {first} is inside of a group; convert the value before", old.dtype.name()));
-        return Stored::Any;
+    /// Cells that share a scale stay together, so a `cut` along them begins with a whole group. DT3 says that it also ends with one.
+    pub(super) fn elem_of_cut(&self, made: &Type, t: &mut Transfer) -> Stored {
+        let old = &made.elem;
+        let Some((from, to, _, first)) = self.cut_of().filter(|(from, ..)| old.along.as_ref() == Some(*from)) else { return Stored::As(old.clone()) };
+        let block = old.dtype.block();
+        if !first.is_multiple_of(block as u64) {
+            t.bad(Rule::DT3, format!("{block} cells of {} along {from} share a scale, and they must stay together, but cell {first} is inside of a group; convert the value before", old.dtype.name()));
+            return Stored::Any;
+        }
+        Stored::As(Elem { along: Some(to.clone()), ..old.clone() })
     }
-    Stored::As(Elem { along: Some(to.clone()), ..old.clone() })
-}
 
-/// All operands have one element type. Where groups of cells are along the axes that are joined, they are along the new one after it.
-pub(super) fn elem_of_join(c: &Op, made: &[&Type], t: &mut Transfer) -> Stored {
-    let Some((from, to)) = join_of(c).filter(|(from, _)| from.len() == made.len()) else { return Stored::Any };
-    let after = |k: usize| {
-        let e = &made[k].elem;
-        if e.along.as_ref() == Some(&from[k]) { Elem { along: Some(to.clone()), ..e.clone() } } else { e.clone() }
-    };
-    let first = after(0);
-    if let Some(k) = (1..made.len()).find(|k| after(*k) != first) {
-        t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", c.operands[0].value, made[0].elem, c.operands[k].value, made[k].elem));
-        return Stored::Any;
+    /// All operands have one element type. Where groups of cells are along the axes that are joined, they are along the new one after it.
+    pub(super) fn elem_of_join(&self, made: &[&Type], t: &mut Transfer) -> Stored {
+        let Some((from, to)) = self.join_of().filter(|(from, _)| from.len() == made.len()) else { return Stored::Any };
+        let after = |k: usize| {
+            let e = &made[k].elem;
+            if e.along.as_ref() == Some(&from[k]) { Elem { along: Some(to.clone()), ..e.clone() } } else { e.clone() }
+        };
+        let first = after(0);
+        if let Some(k) = (1..made.len()).find(|k| after(*k) != first) {
+            t.bad(Rule::DT5, format!("the operands must have one element type, but {} is {} and {} is {}; convert one of them before", self.operands[0].value, made[0].elem, self.operands[k].value, made[k].elem));
+            return Stored::Any;
+        }
+        if first.dtype.whole_scale() {
+            t.bad(Rule::DT5, format!("all cells of a value of the type {first} share a scale, and the operands can have different ones; convert them before"));
+            return Stored::Any;
+        }
+        Stored::As(first)
     }
-    if first.dtype.whole_scale() {
-        t.bad(Rule::DT5, format!("all cells of a value of the type {first} share a scale, and the operands can have different ones; convert them before"));
-        return Stored::Any;
-    }
-    Stored::As(first)
 }
 
 #[cfg(test)]

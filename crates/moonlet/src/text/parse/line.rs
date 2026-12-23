@@ -90,20 +90,12 @@ fn fields(def: Def, i: &mut &str) -> Res<Op> {
     text(s.tail).parse_next(i)?;
     let mut attrs = vec![];
     for a in &s.attrs {
-        if let Some((key, field)) = surplus(s, a, i) {
+        if let Some((key, field)) = s.surplus(a, i) {
             return not(i.trim_start(), Rule::F1, format!("{} has no {key}=; remove {field}", s.name));
         }
         attrs.push(under(a.rule, |i: &mut _| attr(a, i)).parse_next(i)?);
     }
     Op::of(def, operands, attrs).or_else(|e| refuse(at, Rule::F1, e))
-}
-
-/// A field ` key=value` that the instruction does not have, if the one that has to be here, `a`, comes right after it.
-fn surplus<'a>(s: &crate::ops::Syntax, a: &AttrDef, i: &'a str) -> Option<(&'a str, &'a str)> {
-    let field = i.strip_prefix(' ')?.split(' ').next()?;
-    let (key, _) = field.split_once('=')?;
-    let there = !a.text.trim().is_empty() && i[1 + field.len()..].starts_with(a.text);
-    (there && !key.is_empty() && s.attrs.iter().all(|b| b.key != key)).then_some((key, field))
 }
 
 fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {

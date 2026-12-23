@@ -1,36 +1,25 @@
 //! The canonical order of lines (SPEC 1.2).
 
-use crate::system::{Part, Placed};
+use crate::system::Placed;
 use crate::types::{BinaryName, InstrId, Name};
 use std::collections::{BTreeMap, HashMap};
 
-/// The canonical order of lines that belong together: a program, or the lines inside of an instruction.
-pub(crate) fn in_block(leaf: &str, lines: &[Placed]) -> Vec<usize> {
-    Lines { items: lines.iter().map(|p| (0, p)).collect(), leaves: vec![leaf], names: vec![None] }.order()
-}
-
-/// The canonical order of all programs of a file together, as (program, instruction). `device` is the kind of device of an unnamed program.
-pub(crate) fn order(device: &Name, parts: &[Part]) -> Vec<(usize, usize)> {
-    let all = Lines {
-        items: parts.iter().enumerate().flat_map(|(k, p)| p.program.instrs.iter().map(move |i| (k, i))).collect(),
-        leaves: parts.iter().map(|p| p.head.map_or(device, |h| &h.on.kind).as_str()).collect(),
-        names: parts.iter().map(|p| p.name()).collect(),
-    };
-    let starts: Vec<usize> = parts.iter().scan(0, |at, p| Some(std::mem::replace(at, *at + p.program.instrs.len()))).collect();
-    all.order().into_iter().map(|i| (all.items[i].0, i - starts[all.items[i].0])).collect()
-}
-
 /// The instructions of all programs of a file, one program after the other.
-struct Lines<'a> {
+pub(crate) struct Lines<'a> {
     /// (program, instruction)
-    items: Vec<(usize, &'a Placed)>,
+    pub(super) items: Vec<(usize, &'a Placed)>,
     /// The binary that computes, per program.
-    leaves: Vec<&'a str>,
-    names: Vec<Option<&'a Name>>,
+    pub(super) leaves: Vec<&'a str>,
+    pub(super) names: Vec<Option<&'a Name>>,
 }
 
 impl Lines<'_> {
-    fn order(&self) -> Vec<usize> {
+    /// The canonical order of lines that belong together: a program, or the lines inside of an instruction.
+    pub(crate) fn in_block(leaf: &str, lines: &[Placed]) -> Vec<usize> {
+        Lines { items: lines.iter().map(|p| (0, p)).collect(), leaves: vec![leaf], names: vec![None] }.order()
+    }
+
+    pub(super) fn order(&self) -> Vec<usize> {
         let (waits, readers) = self.waiting();
         let queues = self.queues(0..self.items.len());
         // If the order within a binary contradicts after, one pass corrects it, but only a second pass from the corrected

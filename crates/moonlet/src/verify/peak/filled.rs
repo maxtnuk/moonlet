@@ -1,12 +1,12 @@
 //! [`Filled`]: what is in the memories during every line.
 
-use super::{at_most_u64, having, Held, highest, share};
+use super::{at_most_u64, highest, Held};
 use super::walk::{Spans, Step, Walk};
 use crate::error::FilledError;
 use crate::memory::FilledBy;
 use crate::ops::Kind;
 use crate::sections::SystemFile;
-use crate::program::lines::in_block;
+use crate::program::lines::Lines;
 use crate::system::Placed;
 use crate::topology::{MemoryLine, Topology};
 use crate::types::{InstrRef, Rounds};
@@ -102,20 +102,6 @@ impl FilledLine {
     }
 }
 
-/// The lines in `p`, where `first` is the step at which it begins and `full` makes the full name of a line. Returns the step after it.
-fn lay(p: &Placed, first: usize, loops: &mut Vec<FilledLoop>, full: &impl Fn(&Placed) -> InstrRef, out: &mut Vec<FilledLine>) -> usize {
-    let (Kind::Loop { rounds, .. }, Some(body)) = (p.instr.op.kind(), p.instr.bodies.first()) else {
-        out.push(FilledLine { id: full(p), first, loops: loops.clone() });
-        return first + 1;
-    };
-    let (start, depth) = (out.len(), loops.len());
-    loops.push(FilledLoop { id: full(p), rounds: rounds.clone(), steps: 0 });
-    let end = in_block(p.binary.as_str(), &body.lines).into_iter().fold(first, |at, k| lay(&body.lines[k], at, loops, full, out));
-    loops.pop();
-    out[start..].iter_mut().for_each(|l| l.loops[depth].steps = end - first);
-    first + (end - first) * rounds.count
-}
-
 /// One memory of a [`Filled`] program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Use<'a> {
@@ -129,6 +115,22 @@ pub struct Use<'a> {
     pub most: usize,
     /// What is there then, the largest first.
     pub values: Vec<Held>,
+}
+
+impl Placed {
+    /// The lines in this one, where `first` is the step at which it begins and `full` makes the full name of a line. Returns the step after it.
+    fn lay(&self, first: usize, loops: &mut Vec<FilledLoop>, full: &impl Fn(&Placed) -> InstrRef, out: &mut Vec<FilledLine>) -> usize {
+        let (Kind::Loop { rounds, .. }, Some(body)) = (self.instr.op.kind(), self.instr.bodies.first()) else {
+            out.push(FilledLine { id: full(self), first, loops: loops.clone() });
+            return first + 1;
+        };
+        let (start, depth) = (out.len(), loops.len());
+        loops.push(FilledLoop { id: full(self), rounds: rounds.clone(), steps: 0 });
+        let end = Lines::in_block(self.binary.as_str(), &body.lines).into_iter().fold(first, |at, k| body.lines[k].lay(at, loops, full, out));
+        loops.pop();
+        out[start..].iter_mut().for_each(|l| l.loops[depth].steps = end - first);
+        first + (end - first) * rounds.count
+    }
 }
 
 impl SystemFile {
@@ -151,7 +153,7 @@ impl SystemFile {
         let (_, spans) = w.end(&s.returns);
         // counted before, so the number of steps is not too large
         let mut lines = vec![];
-        here.into_iter().fold(0, |at, (k, p)| lay(p, at, &mut vec![], &|p| full(k, p.at()), &mut lines));
+        here.into_iter().fold(0, |at, (k, p)| p.lay(at, &mut vec![], &|p| full(k, p.at()), &mut lines));
         Ok(Filled { topology: &self.topology, levels, lines, spans })
     }
 }
@@ -174,8 +176,8 @@ impl Filled<'_> {
         let all = &self.topology.memories;
         let lines = all.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program).map(|(k, m)| (k, Some(m)));
         lines.chain(all.is_empty().then_some((0, None))).map(|(m, memory)| {
-            let share = memory.map_or(1, |m| share(&self.levels, &m.of));
-            let devices = having(&self.levels, share, device / share, &self.spans.owners);
+            let share = memory.map_or(1, |m| self.levels.share(&m.of));
+            let devices = self.levels.having(share, device / share, &self.spans.owners);
             let bytes = self.spans.during(m, &devices);
             let (most, _) = highest(&bytes);
             Use { memory, devices: share, most, values: self.spans.at(m, &devices, most), bytes: bytes.into_iter().map(at_most_u64).collect() }

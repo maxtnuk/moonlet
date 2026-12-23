@@ -173,7 +173,7 @@ impl Op {
     pub fn axis(&self, key: &str) -> Result<&Name, OpError> {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(n),
-            a => Err(not(key, a, AttrKind::Axis)),
+            a => Err(OpError::not(key, a, AttrKind::Axis)),
         }
     }
 
@@ -182,7 +182,7 @@ impl Op {
         match self.attr(key)? {
             Attr::Axis(n) => Ok(std::slice::from_ref(n)),
             Attr::Axes(ns) => Ok(ns),
-            a => Err(not(key, a, AttrKind::Axes)),
+            a => Err(OpError::not(key, a, AttrKind::Axes)),
         }
     }
 
@@ -190,7 +190,7 @@ impl Op {
     pub fn number(&self, key: &str) -> Result<u64, OpError> {
         match self.attr(key)? {
             Attr::Number(n) => Ok(*n),
-            a => Err(not(key, a, AttrKind::Number)),
+            a => Err(OpError::not(key, a, AttrKind::Number)),
         }
     }
 
@@ -198,7 +198,7 @@ impl Op {
     pub fn decimal(&self, key: &str) -> Result<f64, OpError> {
         match self.attr(key)? {
             Attr::Decimal(n) => Ok(n.get()),
-            a => Err(not(key, a, AttrKind::Decimal)),
+            a => Err(OpError::not(key, a, AttrKind::Decimal)),
         }
     }
 
@@ -206,7 +206,7 @@ impl Op {
     pub fn new_axis(&self, key: &str) -> Result<(&Name, usize), OpError> {
         match self.attr(key)? {
             Attr::NewAxis { name, size } => Ok((name, *size)),
-            a => Err(not(key, a, AttrKind::NewAxis)),
+            a => Err(OpError::not(key, a, AttrKind::NewAxis)),
         }
     }
 
@@ -255,8 +255,4 @@ impl Op {
         };
         self.named_attrs().find(|(_, a)| named(a)).map_or(REST, |(k, _)| k)
     }
-}
-
-fn not(key: &str, value: &Attr, want: AttrKind) -> OpError {
-    OpError::Not { key: key.to_string(), value: value.clone().into(), want }
 }

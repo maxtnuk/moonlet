@@ -1,6 +1,6 @@
 //! What an instruction answers about itself. All other code knows instructions only through these traits.
 
-use super::{keep, ForTools, Op, OpDef};
+use super::{keep, Axes, ForTools, Op, OpDef};
 use crate::error::DefinitionError;
 use crate::rule::Rule;
 use crate::types::{BinaryName, Carry, Coord, Digit, Hop, Name, Rounds, Type, ValueName};
@@ -227,6 +227,14 @@ impl Syntax {
         self
     }
 
+    /// A field ` key=value` that the instruction does not have, if the one that has to be here, `a`, comes right after it.
+    pub(crate) fn surplus<'a>(&self, a: &AttrDef, i: &'a str) -> Option<(&'a str, &'a str)> {
+        let field = i.strip_prefix(' ')?.split(' ').next()?;
+        let (key, _) = field.split_once('=')?;
+        let there = !a.text.trim().is_empty() && i[1 + field.len()..].starts_with(a.text);
+        (there && !key.is_empty() && self.attrs.iter().all(|b| b.key != key)).then_some((key, field))
+    }
+
     /// Changes the number of results, which is 1 without this.
     pub fn results(self, results: usize) -> Syntax {
         Syntax { results, ..self }
@@ -304,6 +312,14 @@ impl PartialEq for Def {
 impl PartialEq for dyn Instruction + '_ {
     fn eq(&self, o: &Self) -> bool {
         self.name() == o.name() && self.definition() == o.definition()
+    }
+}
+
+impl dyn Instruction + '_ {
+    /// That its name cannot get another definition.
+    pub(super) fn other(&self) -> DefinitionError {
+        let code = self.definition().is_none_or(|d| !matches!(d.axes, Axes::Rules));
+        DefinitionError::Other { name: self.name(), known: self.to_string(), code }
     }
 }
 

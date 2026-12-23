@@ -12,14 +12,13 @@ pub use filled::{Filled, FilledLine, FilledLoop, Use};
 
 use super::{Levels, Rule, SystemFinding};
 use crate::memory::FilledBy;
-use crate::program::lines::in_block;
-use crate::system::Part;
+use crate::program::lines::Lines;
+use crate::program::parts::Part;
 use crate::topology::Topology;
-use crate::types::{Coord, Digit, InstrRef, Name, ValueName};
-use crate::unroll::{self, Flat, Origin};
-use std::collections::BTreeMap;
+use crate::types::{Coord, InstrRef, Name, ValueName};
+use crate::unroll::{Flat, Origin};
 use std::fmt;
-use walk::{Failed, Step, Walk};
+use walk::{Step, Walk};
 
 /// The first moment at which most of a memory is used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,58 +118,6 @@ impl Peak {
     }
 }
 
-/// The peak of every memory that the program fills, and for every memory with room for all its values the device that has most of it, if
-/// that is more than an equal part. The program has no other violations, and its first line is `first`.
-pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<(Vec<Peak>, Vec<SystemFinding>), Failed> {
-    let leaf = levels.leaf.as_str();
-    // loops over layers that cannot be written out are gone through as they are
-    let flat = unroll::flat(leaf, part.program, part.returns).unwrap_or_else(|_| {
-        let all = &part.program.instrs;
-        let mut line = 0;
-        let lines = in_block(leaf, all).into_iter().map(|k| {
-            let at = Origin { line, of: &all[k] };
-            line += all[k].instr.height();
-            (at, all[k].clone())
-        });
-        Flat { lines: lines.collect(), returns: part.returns.to_vec() }
-    });
-    let start = first + part.program.splits.len();
-    let mut w = Walk::new(t, levels, start);
-    flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
-    let (steps, spans) = w.end(&flat.returns);
-
-    let (mut all, mut uneven) = (vec![], vec![]);
-    if steps.is_empty() {
-        return Ok((all, uneven));
-    }
-    for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
-        // of those that share a memory `of` a level, or of single devices
-        let fullest = |of: &Name, size: u64| {
-            let sharing = sharing(levels, of, &spans.owners);
-            let alike = sharing.len() == 1;
-            // the first of those that need most, at the first line
-            let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
-            for (devices, k) in sharing {
-                let (i, bytes) = highest(&spans.during(m, &devices));
-                if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
-                    most = Some((bytes, i, devices, k));
-                }
-            }
-            let (bytes, i, devices, k) = most?;
-            let of = if alike { vec![] } else { coords(levels, of, k) };
-            let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: steps[i].text.at(), round: steps[i].round.at(), of, values: spans.at(m, &devices, i) };
-            Some((peak, k))
-        };
-        let Some((peak, _)) = fullest(&memory.of, memory.bytes()) else { continue };
-        let share = share(levels, &memory.of);
-        if peak.bytes <= peak.size && let Some((one, device)) = fullest(&t.device, memory.bytes() / share as u64) {
-            uneven.extend(one.more_than_its_part(device, share));
-        }
-        all.push(peak);
-    }
-    Ok((all, uneven))
-}
-
 fn at_most_u64(n: u128) -> u64 {
     n.min(u64::MAX as u128) as u64
 }
@@ -181,43 +128,58 @@ fn highest(during: &[u128]) -> (usize, u64) {
     (i, at_most_u64(most))
 }
 
-/// How many devices share one memory `of` this level.
-fn share(levels: &Levels, of: &Name) -> usize {
-    // the outermost level is only the name of all devices together
-    let inside = levels.levels.iter().position(|l| l.name == *of).map_or(0, |at| at + 1);
-    levels.levels[inside..].iter().map(|l| l.count).product()
-}
+impl Part<'_> {
+    /// The peak of every memory that the program fills, and for every memory with room for all its values the device that has most of it, if
+    /// that is more than an equal part. The program has no other violations, and its first line is `first`.
+    pub(in crate::verify) fn peaks(&self, t: &Topology, levels: &Levels, first: usize) -> Result<(Vec<Peak>, Vec<SystemFinding>), Box<SystemFinding>> {
+        let leaf = levels.leaf.as_str();
+        // loops over layers that cannot be written out are gone through as they are
+        let flat = self.program.flat(leaf, self.returns).unwrap_or_else(|_| {
+            let all = &self.program.instrs;
+            let mut line = 0;
+            let lines = Lines::in_block(leaf, all).into_iter().map(|k| {
+                let at = Origin { line, of: &all[k] };
+                line += all[k].instr.height();
+                (at, all[k].clone())
+            });
+            Flat { lines: lines.collect(), returns: self.returns.to_vec() }
+        });
+        let start = first + self.program.splits.len();
+        let mut w = Walk::new(t, levels, start);
+        flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
+        let (steps, spans) = w.end(&flat.returns);
 
-/// The memories `of` a level, one for each way in which the devices that share it can have values: for each of the `owners` how many
-/// of them hold such a value, and the number of the first memory where it is so.
-fn sharing(levels: &Levels, of: &Name, owners: &[&[Coord]]) -> Vec<(Vec<usize>, usize)> {
-    let (n, share) = (levels.levels.iter().map(|l| l.count).product::<usize>(), share(levels, of));
-    if owners.iter().all(|o| o.is_empty()) {
-        return vec![(vec![share; owners.len()], 0)];
+        let (mut all, mut uneven) = (vec![], vec![]);
+        if steps.is_empty() {
+            return Ok((all, uneven));
+        }
+        for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
+            // of those that share a memory `of` a level, or of single devices
+            let fullest = |of: &Name, size: u64| {
+                let sharing = levels.sharing(of, &spans.owners);
+                let alike = sharing.len() == 1;
+                // the first of those that need most, at the first line
+                let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
+                for (devices, k) in sharing {
+                    let (i, bytes) = highest(&spans.during(m, &devices));
+                    if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
+                        most = Some((bytes, i, devices, k));
+                    }
+                }
+                let (bytes, i, devices, k) = most?;
+                let of = if alike { vec![] } else { levels.coords(of, k) };
+                let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: steps[i].text.at(), round: steps[i].round.at(), of, values: spans.at(m, &devices, i) };
+                Some((peak, k))
+            };
+            let Some((peak, _)) = fullest(&memory.of, memory.bytes()) else { continue };
+            let share = levels.share(&memory.of);
+            if peak.bytes <= peak.size && let Some((one, device)) = fullest(&t.device, memory.bytes() / share as u64) {
+                uneven.extend(one.more_than_its_part(device, share));
+            }
+            all.push(peak);
+        }
+        Ok((all, uneven))
     }
-    let mut all = BTreeMap::new();
-    for k in 0..n / share {
-        all.entry(having(levels, share, k, owners)).or_insert(k);
-    }
-    all.into_iter().collect()
-}
-
-/// How many of the devices that share memory number `k` have the values of each of the `owners`.
-fn having(levels: &Levels, share: usize, k: usize, owners: &[&[Coord]]) -> Vec<usize> {
-    let holds = |d: usize, o: &[Coord]| o.iter().all(|c| levels.place(&c.digit).is_some_and(|(step, count)| d / step % count == c.index));
-    owners.iter().map(|o| (k * share..(k + 1) * share).filter(|d| holds(*d, o)).count()).collect()
-}
-
-/// The coordinates of memory number `k` of a level.
-fn coords(levels: &Levels, of: &Name, k: usize) -> Vec<Coord> {
-    let first = k * share(levels, of);
-    let inside = levels.levels.iter().position(|l| l.name == *of).map_or(0, |at| at + 1);
-    let digit = |l: &super::Level| {
-        let digit = Digit { level: l.name.clone(), part: None };
-        let (step, count) = levels.place(&digit)?;
-        Some(Coord { digit, index: first / step % count })
-    };
-    levels.levels[..inside].iter().filter_map(digit).collect()
 }
 
 #[cfg(test)]

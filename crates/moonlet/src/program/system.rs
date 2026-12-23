@@ -4,14 +4,15 @@
 //! Only a [`Decimal`](crate::Decimal) can be written in several ways.
 //! Binaries without instructions are not written; the topology says which exist ([`crate::topology::Graph::binaries`]).
 
-use super::lines::{in_block, order};
+use super::lines::Lines;
+use super::parts::{Part, Parts};
 use crate::error::{ParseError, ParseReason, TopologyError};
 use crate::ops::{self, Instructions, OpDef};
-use crate::parse::{alone, placed, read};
-use crate::sections::{Head, Section, SystemFile};
+use crate::parse::{placed, read};
+use crate::sections::{Section, SystemFile};
 use crate::topology::Topology;
 use crate::types::{BinaryName, Instr, InstrRef, Name, ValueName};
-use crate::verify::{first_program, Levels};
+use crate::verify::Levels;
 use std::fmt;
 use std::sync::Arc;
 
@@ -65,7 +66,7 @@ impl System {
     /// Like [`System::parse`], with another table of instructions than the default one.
     pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<System, ParseError> {
         let f = SystemFile::parse_with(file, text, known)?;
-        let line = first_program(&f.topology, f.ops.len());
+        let line = f.all().first_program();
         let (topology, ops) = (f.topology, f.ops);
         match <[Section; 1]>::try_from(f.sections) {
             Ok([Section { head: None, program, returns }]) => Ok(System { topology, ops, program, returns }),
@@ -75,23 +76,8 @@ impl System {
         }
     }
 
-    pub(crate) fn part(&self) -> Part<'_> {
-        Part { head: None, program: &self.program, returns: &self.returns }
-    }
-}
-
-/// One program of a file, whichever type holds it.
-#[derive(Clone, Copy)]
-pub(crate) struct Part<'a> {
-    pub(crate) head: Option<&'a Head>,
-    pub(crate) program: &'a Program,
-    /// Empty if it returns nothing.
-    pub(crate) returns: &'a [ValueName],
-}
-
-impl<'a> Part<'a> {
-    pub(crate) fn name(&self) -> Option<&'a Name> {
-        self.head.map(|h| &h.name)
+    pub(crate) fn all(&self) -> Parts<'_> {
+        Parts { topology: &self.topology, ops: &self.ops, parts: vec![Part { head: None, program: &self.program, returns: &self.returns }] }
     }
 }
 
@@ -112,7 +98,7 @@ impl Program {
     /// Keeps the current order within each binary and looks only at the first remaining instruction of each. Among those whose
     /// dependencies are all written, takes a binary other than the leaf first, then the smallest binary name.
     pub fn order(&self, leaf: &Name) -> Vec<usize> {
-        in_block(leaf.as_str(), &self.instrs)
+        Lines::in_block(leaf.as_str(), &self.instrs)
     }
 
     /// All instructions, also those inside of others, which come directly after the one that they are in.
@@ -130,40 +116,8 @@ impl Program {
 
 impl fmt::Display for System {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write_file(f, &self.topology, &self.ops, &[self.part()])
+        self.all().fmt(f)
     }
-}
-
-/// The canonical text of a file.
-pub(crate) fn write_file(f: &mut fmt::Formatter, topology: &Topology, ops: &[Arc<OpDef>], parts: &[Part]) -> fmt::Result {
-    writeln!(f, "topology")?;
-    for l in topology.to_string().lines() {
-        writeln!(f, "  {l}")?;
-    }
-    if !ops.is_empty() {
-        writeln!(f)?;
-    }
-    ops.iter().try_for_each(|d| writeln!(f, "op {d}"))?;
-    let order = order(&topology.device, parts);
-    for (k, p) in parts.iter().enumerate() {
-        f.write_str("\nprogram")?;
-        p.head.iter().try_for_each(|h| write!(f, " {h}"))?;
-        f.write_str("\n")?;
-        for s in &p.program.splits {
-            writeln!(f, "  {s}")?;
-        }
-        for (_, i) in order.iter().filter(|o| o.0 == k) {
-            f.write_str("  ")?;
-            p.program.instrs[*i].write(f, 1)?;
-            f.write_str("\n")?;
-        }
-        if !p.returns.is_empty() {
-            f.write_str("  return ")?;
-            crate::print::list(f, p.returns, ", ")?;
-            f.write_str("\n")?;
-        }
-    }
-    Ok(())
 }
 
 impl fmt::Display for Placed {
@@ -184,11 +138,11 @@ impl Placed {
     }
 
     /// The lines inside of it stand on lines of their own, two spaces further in than this one, which is at `depth`.
-    fn write(&self, f: &mut fmt::Formatter, depth: usize) -> fmt::Result {
+    pub(super) fn write(&self, f: &mut fmt::Formatter, depth: usize) -> fmt::Result {
         write!(f, "{}:{}", self.binary, self.instr)?;
         let start = |f: &mut fmt::Formatter| write!(f, "\n{:1$}", "", 2 * depth + 2);
         for b in &self.instr.bodies {
-            for i in in_block(self.binary.as_str(), &b.lines) {
+            for i in Lines::in_block(self.binary.as_str(), &b.lines) {
                 start(f)?;
                 b.lines[i].write(f, depth + 1)?;
             }
@@ -202,7 +156,7 @@ impl Placed {
     /// With the lines inside of it in canonical order.
     pub(crate) fn arranged(mut self) -> Placed {
         for b in &mut self.instr.bodies {
-            let order = in_block(self.binary.as_str(), &b.lines);
+            let order = Lines::in_block(self.binary.as_str(), &b.lines);
             b.lines = order.into_iter().map(|i| b.lines[i].clone().arranged()).collect();
         }
         self
@@ -228,7 +182,7 @@ impl Placed {
     /// Like [`Placed::read`], with another table than the default one.
     pub fn read_with(line: &str, ops: &[Arc<OpDef>], known: &Instructions) -> Result<Placed, ParseReason> {
         let p = read(line, placed(known, ops)).map_err(|e| e.reason)?;
-        Ok(Placed { instr: alone(p.instr)?, ..p })
+        Ok(Placed { instr: p.instr.alone()?, ..p })
     }
 }
 

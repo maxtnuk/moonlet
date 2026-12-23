@@ -57,9 +57,25 @@ impl Topology {
             }
         }
         t.device = device.ok_or_else(|| fail(0, 0, TopologyError::NoDevice.into()))?;
-        t.levels = chain(&t).map_err(|e| fail(0, 0, e.into()))?;
+        t.levels = t.chain().map_err(|e| fail(0, 0, e.into()))?;
         t.graph().map_err(|e| fail(0, 0, e.into()))?;
         Ok(t)
+    }
+
+    /// Chains the level lines starting from the device, innermost first.
+    fn chain(&self) -> Result<Vec<LevelLine>, TopologyError> {
+        let mut rest = self.levels.clone();
+        let mut out: Vec<LevelLine> = vec![];
+        while !rest.is_empty() {
+            let sub = out.last().map_or(&self.device, |l| &l.name).clone();
+            let mut next = rest.iter().enumerate().filter(|(_, l)| l.sub == sub).map(|(i, _)| i);
+            let i = next.next().ok_or_else(|| TopologyError::Ungrouped { below: sub.clone(), left: rest[0].to_string() })?;
+            if next.next().is_some() {
+                return Err(TopologyError::GroupedTwice { below: sub });
+            }
+            out.push(rest.remove(i));
+        }
+        Ok(out)
     }
 }
 
@@ -86,22 +102,6 @@ fn column(raw: &str, collapsed: usize) -> usize {
         last = c;
     }
     raw.chars().count() + 1
-}
-
-/// Chains the level lines starting from the device, innermost first.
-fn chain(t: &Topology) -> Result<Vec<LevelLine>, TopologyError> {
-    let mut rest = t.levels.clone();
-    let mut out: Vec<LevelLine> = vec![];
-    while !rest.is_empty() {
-        let sub = out.last().map_or(&t.device, |l| &l.name).clone();
-        let mut next = rest.iter().enumerate().filter(|(_, l)| l.sub == sub).map(|(i, _)| i);
-        let i = next.next().ok_or_else(|| TopologyError::Ungrouped { below: sub.clone(), left: rest[0].to_string() })?;
-        if next.next().is_some() {
-            return Err(TopologyError::GroupedTwice { below: sub });
-        }
-        out.push(rest.remove(i));
-    }
-    Ok(out)
 }
 
 /// One line of text with runs of spaces collapsed.

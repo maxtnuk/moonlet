@@ -5,7 +5,8 @@
 
 use super::{Bandwidth, Graph};
 use crate::error::TopologyError;
-use std::collections::{BTreeSet, HashMap};
+use crate::types::BinaryName;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// The links of a topology, prepared for finding paths.
 pub struct Net {
@@ -45,6 +46,20 @@ impl Net {
         let fast = self.speeds.iter().find_map(|s| self.shortest(from, to, |bw| bw >= Some(*s)));
         fast.or_else(|| self.shortest(from, to, |_| true))
             .ok_or_else(|| TopologyError::NoPath { from: self.names[from].clone(), to: self.names[to].clone() })
+    }
+
+    /// Whether links of `kind` join these devices, through other elements but through no other one of the first `devices` elements.
+    pub(crate) fn among(&self, set: &[usize], devices: usize, kind: &BinaryName) -> bool {
+        let Some(&first) = set.first() else { return true };
+        let (mut seen, mut queue) = (HashSet::from([first]), vec![first]);
+        while let Some(x) = queue.pop() {
+            for (y, k) in &self.near[x] {
+                if self.edges[*k].0 == kind.as_str() && (*y >= devices || set.contains(y)) && seen.insert(*y) {
+                    queue.push(*y);
+                }
+            }
+        }
+        set.iter().all(|d| seen.contains(d))
     }
 
     fn shortest(&self, from: usize, to: usize, usable: impl Fn(Option<Bandwidth>) -> bool) -> Option<Vec<Hop>> {
