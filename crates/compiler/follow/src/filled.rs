@@ -31,10 +31,18 @@ pub(crate) enum Size {
     Even,
     /// The other way round.
     Odd,
+    /// So that the largest cell of a line is negative too, and a sum. In every second round, every second input is positive, for a product.
+    Negative,
 }
 
 impl Size {
-    pub(crate) const ALL: [Size; 6] = [Size::Normal, Size::Positive, Size::Small, Size::Large, Size::Even, Size::Odd];
+    pub(crate) const ALL: [Size; 7] = [Size::Normal, Size::Positive, Size::Small, Size::Large, Size::Even, Size::Negative, Size::Odd];
+
+    /// Whether nothing is known without these numbers. Behind a bound of 0, all cells can be 0 for negative ones, which says nothing. They come before
+    /// the last ones that are needed, so that they were tried if the steps lasted for those.
+    pub(crate) fn needed(self) -> bool {
+        self != Size::Negative
+    }
 
     pub(crate) fn text(self) -> &'static str {
         match self {
@@ -43,6 +51,7 @@ impl Size {
             Size::Small => "random inputs near 0.001",
             Size::Large => "random inputs near 1000",
             Size::Even | Size::Odd => "random inputs of which some are large and others small",
+            Size::Negative => "negative random inputs",
         }
     }
 }
@@ -112,12 +121,12 @@ impl<'a> Filled<'a> {
         random(id, self.round * Size::ALL.len() + self.size as usize, k)
     }
 
-    /// Numbers of rows. Twice without the last ones, so that a row that is one off is there too, and then all of them from the last one on, if
-    /// there are enough cells: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
+    /// Numbers of rows. For some sizes without the last ones, so that a row that is one off is there too, and then all of them from the last one on, if
+    /// there are enough cells, for sizes that are needed: a rank that has the rows up to 8 and looks up those up to 7 is right for all others.
     fn whole(&self, id: Id, n: usize) -> Vec<usize> {
         let rows = self.rows(id);
         let before = 4 * n * self.round + match self.size {
-            Size::Normal | Size::Small => return (0..n).map(|k| self.random(id, k) as usize % (rows - rows / 4)).collect(),
+            Size::Normal | Size::Small | Size::Negative => return (0..n).map(|k| self.random(id, k) as usize % (rows - rows / 4)).collect(),
             Size::Positive => 0,
             Size::Large => n,
             Size::Even => 2 * n,
@@ -151,12 +160,18 @@ impl<'a> Filled<'a> {
         Cells::new(shape, |_| {
             let n = next();
             let v = (16 + n % 240) as f64 / 64.0;
-            let v = if n >> 10 & 1 == 1 && self.size != Size::Positive && !alone { -v } else { v };
+            let negative = match self.size {
+                Size::Positive => false,
+                Size::Negative => !second || self.round.is_multiple_of(2),
+                _ => n >> 10 & 1 == 1,
+            };
+            let v = if negative && !alone { -v } else { v };
             (match self.size {
                 Size::Small => v / 1024.0,
                 Size::Large => v * 1024.0,
                 Size::Positive => v / 8.0,
                 Size::Even | Size::Odd => if second == (self.size == Size::Odd) { v * 32.0 } else { v / 32.0 },
+                Size::Negative => if (self.round / 2).is_multiple_of(2) { v * 4.0 } else { v },
                 Size::Normal => v,
             }, 0.0)
         })
@@ -320,8 +335,9 @@ mod tests {
         }
     }
 
-    /// Two sets without the last quarter, and two that have every row between them, if there are enough cells.
+    /// Sets without the last quarter, and two that have every row between them, if there are enough cells.
     #[test_case(Size::Normal => 0..6; "without the last ones")]
+    #[test_case(Size::Negative => 0..6; "also without the last ones")]
     #[test_case(Size::Positive => 4..8; "from the last one on")]
     #[test_case(Size::Large => 0..4; "the others")]
     fn rows_that_are_looked_up(size: Size) -> std::ops::Range<usize> {
@@ -331,12 +347,30 @@ mod tests {
         let budget = Budget::new(1000);
         let rows = Filled::new(&program, (size, 0), None, &budget).whole(program.loads["ids"][0].0, 4);
         let all: BTreeSet<usize> = rows.iter().copied().collect();
-        if size == Size::Normal {
+        if matches!(size, Size::Normal | Size::Negative) {
             assert!(rows.iter().all(|r| *r < 6), "{rows:?}");
             return 0..6;
         }
         assert_eq!(all.len(), 4);
         *all.first().unwrap()..*all.last().unwrap() + 1
+    }
+
+    /// Whether all cells of x and of w are negative.
+    #[test_case(Size::Negative, 0 => [true, true]; "all of them")]
+    #[test_case(Size::Negative, 1 => [true, false]; "every second input")]
+    #[test_case(Size::Negative, 2 => [true, true]; "smaller ones")]
+    #[test_case(Size::Normal, 0 => [false, false]; "some cells")]
+    #[test_case(Size::Positive, 0 => [false, false]; "none")]
+    fn negative_inputs(size: Size, round: usize) -> [bool; 2] {
+        let system = moonlet::System::parse("s", &format!("{HEAD}  chip:e1: matmul x[t, h], w[h, f] contract=h → y : {{t:2, f:3}} f32  after(chip:ld1, chip:ld2)\n  return y\n")).unwrap();
+        let program = Program::of(&system, &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(1000);
+        let filled = Filled::new(&program, (size, round), None, &budget);
+        ["x", "w"].map(|name| {
+            let of = program.loads[name][0].0;
+            let whole = Piece { of, dims: program.axes(of).into_iter().map(|(a, n)| full(a, n)).collect(), fixed: Default::default(), sums: vec![] };
+            filled.piece(&whole).unwrap().cells.iter().all(|c| c.0 < 0.0)
+        })
     }
 
     #[test]

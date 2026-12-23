@@ -145,7 +145,7 @@ pub(crate) fn compared(program: &Program, nodes: &[Node], open: &[Open]) -> Vec<
     }
     open.iter().zip(other).zip(equal).map(|((o, other), equal)| {
         let Some(text) = other else {
-            return if Size::ALL.iter().all(|size| equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
+            return if Size::ALL.iter().all(|size| !size.needed() || equal.contains(size)) { Verdict::Equal } else { Verdict::Unknown };
         };
         let differs = |n: f64| sets().any(|set| matches!(replay(set, Some(n)).verdict(o), Verdict::Different(_)));
         if texts(program, nodes, o.node).is_some_and(|all| all.into_iter().all(differs)) { Verdict::Different(text) } else { Verdict::Unknown }
@@ -436,6 +436,14 @@ mod tests {
     #[test_case("f32", &["ge(self=%0, other=0) -> %3:bool[6]&3", "where(condition=%3, self=%0, other=%0) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9"] => "unclear"; "an input that can be a mask")]
     fn the_same_as_x(elem: &str, run: &[&str]) -> String {
         word(&alone(elem, &["maximum x[t], x[t] → y : {t:6}"], run)).into()
+    }
+
+    /// The largest of many cells is only negative if all of them are.
+    #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%3, other=%4) -> %9:T[]&9" => "different"; "x · |x| for x · x")]
+    #[test_case("abs(self=%3) -> %4:T[]&4", "mul(self=%4, other=%4) -> %9:T[]&9" => "looks equal"; "|x| · |x|")]
+    fn the_square_of_the_largest(abs: &str, last: &str) -> String {
+        let system = "  chip:ld1: load x ← ext → x : {t:64} ELEM\n  chip:e1: amax x[t] over=t → a : {} ELEM  after(chip:ld1)\n  chip:e2: mul a[], a[] → y : {} ELEM  after(chip:e1)\n  return y\n";
+        word(&said("f32", 1, system, &["input x %0:T[64]&0 at [0]", "amax(self=%0, dim=[0], keepdim=false) -> %3:T[]&3", abs, last, END])).into()
     }
 
     /// `x + 1e6 - 1e6` in another order loses digits, and the run is not wrong because of that.
