@@ -56,15 +56,6 @@ f(h : {t:4, head:4, hd:3}):
 #        help: divide head instead, or use a number of parts that needs no padding
 #        divided in: chip: hd
 
---- padding that the rest of the program cannot have
-  chip: head
-
-f(h : {t:4, head:6, hd:3}, w : {hidden:18, o:2}):
-  return flatten(h, head, hd -> hidden) *[hidden] w
-#                                       ^ f: matmul needs hidden of w with 24 cells, as flatten made it of padded axes, but the IR pads only to 20, in 'f = hidden ·[hidden] w'
-#                                       help: divide hidden into pieces of equal size, or divide another axis
-#                                       divided in: chip: head
-
 --- a size that is not known
   chip: t
 

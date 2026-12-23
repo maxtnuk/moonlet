@@ -57,16 +57,19 @@ impl<'a> Divider<'a> {
             if let Some((axis, parts)) = over_parts(&call, &asked) {
                 return self.in_parts(w, call, axis, parts);
             }
-            let fits = |s: &[Shape]| self.ask(w, &call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty());
-            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| least(self.plan, &call.had, fits)).flatten() else {
+            let Some(axes) = taken_apart(self.plan, &asked).is_empty().then(|| self.least(w, &call)).flatten() else {
                 let why = broken(self.plan, &call, &asked);
                 return Err(self.refuse(w, &call, why));
             };
             self.gather(w, &mut call, &axes)?;
             return self.compute(w, call);
         }
+        if let Err(why) = self.padding_fits(w, &call, &call.had, &asked.made) {
+            let Some(axes) = self.least(w, &call) else { return Err(self.refuse(w, &call, why)) };
+            self.gather(w, &mut call, &axes)?;
+            return self.compute(w, call);
+        }
         let results = results(self.plan, &call, &asked).map_err(|r| self.refuse(w, &call, r))?;
-        self.padding_fits(w, &call, &asked.made).map_err(|r| self.refuse(w, &call, r))?;
         for (v, to) in call.reads.iter_mut().zip(&asked.made) {
             let to = to.without_cuts(&w.body.values[*v].shape);
             *v = w.padded(*v, &to);
@@ -79,6 +82,12 @@ impl<'a> Divider<'a> {
         let part_of = call.part_of.and_then(|(whole, _)| Name::new(whole));
         w.body.steps.push(Step::Compute { op: asked.op, reads: call.reads, makes, part_of });
         Ok(first)
+    }
+
+    /// The axes to gather so that the instruction is possible, and that no operand needs padding that the IR cannot add.
+    fn least(&self, w: &Work<'a>, call: &Call<'a>) -> Option<Vec<Vec<AxisId>>> {
+        let fits = |s: &[Shape]| self.ask(w, call, s.to_vec()).is_ok_and(|a| a.done.broken.is_empty() && self.padding_fits(w, call, s, &a.made).is_ok());
+        least(self.plan, &call.had, fits)
     }
 
     /// Lets the call read all of these axes of each operand.
@@ -136,12 +145,12 @@ impl<'a> Divider<'a> {
         x
     }
 
-    /// Whether the IR can pad the operands like this.
-    fn padding_fits(&self, w: &Work<'a>, call: &Call<'a>, made: &[Shape]) -> Result<(), Refusal> {
+    /// Whether the IR can pad the operands like this. `had` is what the devices have of them without that.
+    fn padding_fits(&self, w: &Work<'a>, call: &Call<'a>, had: &[Shape], made: &[Shape]) -> Result<(), Refusal> {
         let name = call.name;
-        for (v, to) in call.reads.iter().zip(made) {
+        for ((v, now), to) in call.reads.iter().zip(had).zip(made) {
             let value = &w.body.values[*v];
-            if let Some((x, least)) = too_long(self.plan, &value.shape, to) {
+            if let Some((x, least)) = too_long(self.plan, now, to) {
                 let (a, padded) = (&self.plan.axes[x.axis].name, x.padded.unwrap_or_default());
                 let message = format!("{name} needs {a} of {} with {padded} cells, as flatten made it of padded axes, but the IR pads only to {least}", value.name);
                 return Err(Refusal::new(message).help(without_padding(self.plan, a)).divided(vec![x]));

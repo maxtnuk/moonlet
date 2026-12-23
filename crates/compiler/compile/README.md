@@ -111,7 +111,8 @@ There is one rule, and nothing is weighed against time: gather one operand if th
 
 - an axis that has to be whole is gathered, and the others stay divided;
 - of two operands that do not fit each other, the smaller one is gathered, and the right one if they have the same size. In attention that is divided by tokens, these are `k` and `v`, while `q` and the scores stay divided;
-- an axis with only an upper bound counts with that.
+- an axis with only an upper bound counts with that;
+- an operand is also gathered if the other one would need more padding than the IR can add. `flatten` can make such an axis: 6 heads of 3 cells over 4 chips are 24 cells with padding, and 18 cells are padded to 20.
 
 A value is gathered once for all steps that read it in this way, and without its padding. Nothing is divided again, but a step whose other operand is divided reads only that piece, as above. If this moves more than you want, divide another axis, or say what becomes of a value.
 

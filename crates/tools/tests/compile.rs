@@ -223,6 +223,8 @@ const LAYERS_THAT_SWAP: &str = "layer(x, w):\n  a = softmax(x, over=h) * w\n  b 
 #[test_case(SWAP, "  node,chip: t\n  a → node,chip: h\n", &["a.whole1 axis=h 6→8", "softmax a.pad1[t, h/(node·chip)]"]; "with new padding")]
 #[test_case(SWAP, "  node,chip: t\n  a → chip: h\n", &["a.whole1 : {t:8/node, h:6}", "softmax a.whole2[t, h/chip]"]; "over one of two levels")]
 #[test_case(SWAP, "  node: h\n  chip: t\n  a, b → whole\n  x → node,chip: t\n", &["all_gather a.g"]; "several lines")]
+#[test_case("f(h : {t:4, head:5, hd:2}, w : {hidden:10, o:2}):\n  return flatten(h, head, hd -> hidden) *[hidden] w\n", "  node: t\n  chip: head\n", &["hidden.whole1 : {t:4/node, hidden:10}"]; "more padding than the other value can get")]
+#[test_case("f(h : {t:4, head:5, hd:2}, w : {hidden:10}):\n  return flatten(h, head, hd -> hidden) + w\n", "  chip: h.head, w.hidden\n", &["add hidden.whole1[t, hidden/chip], w[hidden/chip]"]; "the larger value has too much padding")]
 #[test_case(SWAP, "  w → chip: o\n  chip: t\n", &["w[h, o/chip]", "f.s : {t:8, o:4/chip}"]; "an input that is whole")]
 #[test_case(HEADS, "  chip: t\n  attention.k, attention.v → whole\n", &["all_gather attention_k ", "all_gather attention_v "]; "attention")]
 #[test_case(HEADS_IN_LAYERS, "  node: n\n  chip: t\n  attention.k → whole\n", &["ag1@1: all_gather attention_k@1 ", ": send "]; "attention in layers on several nodes")]
