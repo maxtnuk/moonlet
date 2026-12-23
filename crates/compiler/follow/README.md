@@ -52,7 +52,7 @@ What is understood, of the operations that PyTorch does:
 | `clamp_min`, `clamp_max` | `clamp` with one bound or both, `clamp_min`, `clamp_max`, and `relu` for `clamp_min` with `by=0` |
 | `sum` | `sum` along one dimension, also of a piece, which gives a part of the sum |
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
-| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25` |
+| `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32`. Steps in a row count as one: `-(x * 0.25)`, `x / 2 / -2` and `x * 0.75 - x` are `scale x by=-0.25`. The number can be in a tensor that is made while the log is open: `x * torch.tensor(0.5)` |
 | `select` | `x[-1]`, `x[:, 3]`, `x.select`, and `x[-1:]` |
 | `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`; also `index_select`, `torch.where(no[:, None], 0.0, rows)`, and `at = ids - lo` with `at < 0` and `at >= n`. The rows can also be multiplied or go through a `silu` before the zeros, if the system does this with the tables. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |

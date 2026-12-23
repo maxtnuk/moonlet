@@ -168,6 +168,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 | `moonlet log 1`, `torch <version>`, `rank 0 of 2` | the head |
 | `input x %0:float64[8,2]&0 at [0,2]` | this tensor is the piece of `x` that begins at this cell; `axes tok,hidden` if it has them in another order than the system |
 | `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
+| `aten::lift_fresh(self=%3:float32[]&3, value=0.5) -> %3 @ f.py:9` | `torch.tensor(0.5)`. The number is written if the tensor has one cell and is on the CPU, also if the program took it from another tensor with `item()` |
 | `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order |
 | `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
 | `result %2 @ matmul.py:28` | what the system returns, and the line that says so. One line for each value, in the order of the system. The place can be missing: logs from before it was written are still read |

@@ -373,10 +373,11 @@ impl Computer<'_> {
     }
 
     /// The operand, if it is one number.
-    fn number(&self, arg: &str) -> Option<f64> {
+    pub(crate) fn number(&self, arg: &str) -> Option<f64> {
         match self.call.arg(arg) {
             Arg::Number(n) => Some(*n),
-            Arg::Tensor { tensor, .. } if tensor.shape.is_empty() => match (self.step)(tensor)? {
+            // if the result gets another dimension from it, it no longer has the shape of what is known
+            Arg::Tensor { tensor, .. } if tensor.shape.iter().all(|n| *n == 1) => match (self.step)(tensor)? {
                 Step::Constant(n) => Some(n),
                 Step::Made(c) => c.number(),
                 _ => None,
@@ -484,11 +485,14 @@ impl Computer<'_> {
             "ones" | "ones_like" | "new_ones" => 1.0,
             "full" | "full_like" | "new_full" => if let Arg::Number(n) = *self.call.arg("fill_value") { n } else { return None },
             "scalar_tensor" => if let Arg::Number(n) = *self.call.arg("s") { n } else { return None },
+            // torch.tensor(0.5), of which the log has the number since it writes `value`
+            "lift_fresh" => if let Arg::Number(n) = *self.call.arg("value") { n } else { return None },
             _ => return None,
         };
         match elem(&out.dtype) {
             "f32" => Some(Step::Constant(f64::from(n as f32))),
             "f64" => Some(Step::Constant(n)),
+            "i64" | "i32" if n.fract() == 0.0 => Some(Step::Constant(n)),
             // others round it in ways of their own
             _ => (n == 0.0 || n == 1.0).then_some(Step::Constant(n)),
         }
