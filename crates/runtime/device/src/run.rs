@@ -12,9 +12,9 @@ use std::time::Duration;
 
 /// If this variable is set, a device ends when its standard input ends. `moonlet run` sets it for the devices it starts, so
 /// that none outlives it, however it ends.
-pub const STOP_ON_EOF: &str = "MOONLET_STOP_ON_EOF";
+pub(crate) const STOP_ON_EOF: &str = "MOONLET_STOP_ON_EOF";
 /// What device 0 prints before the address.
-pub const LISTENS: &str = "device 0 listens at ";
+pub(crate) const LISTENS: &str = "device 0 listens at ";
 
 /// Where values are, and how long to wait for the devices to meet.
 pub struct Folders {

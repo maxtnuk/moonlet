@@ -1,18 +1,15 @@
 //! Whole runs with one process per device. The result is compared with the undivided product, which is written here a second
 //! time, and with `all_reduce` followed by cutting.
 
-#[path = "../../common/devices.rs"]
-mod devices;
-
 use moonlet::verify::verify_system;
 use moonlet::{ops, System};
-use moonlet_runtime::{assemble, block, npy, random, Format, Tensor};
+use moonlet_device::{write_folder, Folders, Parts, Start};
+use moonlet_runtime::{npy, random, Format, Tensor};
 use moonlet_split::{DeviceProgram, Files};
 use reduce_scatter::{backend, emitters, instructions};
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
+use std::time::Duration;
 
-const DEVICES: usize = 4;
 const CHIP: &str = include_str!("../systems/chip-4.system.moonlet");
 const NODE_CHIP: &str = include_str!("../systems/node-chip.system.moonlet");
 
@@ -29,38 +26,27 @@ fn product(x: &Tensor, w: &Tensor) -> Tensor {
     Tensor::new(vec![rows, cols], (0..rows * cols).map(cell).collect())
 }
 
-
-/// Runs a system with one process per device and returns the program of device 0 and the piece of every device. `program` is
-/// the file to start for a device, and whether it reads its program from the folder of the split system.
-fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], program: impl Fn(&Files, &Path, usize) -> (PathBuf, bool)) -> (DeviceProgram, Vec<(usize, Tensor)>) {
+/// Runs a system with one process per device and returns the whole result. `start` says what a device is; it gets the files of the
+/// split system and a folder.
+fn run(name: &str, text: &str, [x, w]: [&Tensor; 2], start: impl Fn(&Files, &Path) -> Start) -> Tensor {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
-    let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    std::fs::create_dir_all(dir.join("inputs")).unwrap();
-    npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
-    npy::write(&dir.join("inputs/W.npy"), w, &Format::f64()).unwrap();
+    let (inputs, parts) = (dir.join("inputs"), dir.join("parts"));
+    std::fs::create_dir_all(&inputs).unwrap();
+    npy::write(&inputs.join("x.npy"), x, &Format::f64()).unwrap();
+    npy::write(&inputs.join("W.npy"), w, &Format::f64()).unwrap();
     let files = moonlet_split::split_with(text, &instructions()).unwrap();
     assert_eq!(moonlet_split::join_with(&files, &instructions()).unwrap(), text);
-    moonlet_device::write_folder(dir.join("parts"), &files).unwrap();
+    write_folder(&parts, &files).unwrap();
 
-    devices::run(name, DEVICES, |device| {
-        let (file, interprets) = program(&files, &dir, device);
-        let mut c = Command::new(file);
-        if interprets {
-            c.args(["run", &at("parts")]);
-        }
-        c.args(["--inputs", &at("inputs"), "--results", &at("results")]);
-        c
-    });
-    let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &instructions()).unwrap();
-    let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
-    let shape = p.machine.local_shape(ty).unwrap();
-    let pieces = (0..DEVICES).map(|d| (d, npy::read(&dir.join(format!("results/y.device{d}.npy")), &shape, &Format::f64()).unwrap())).collect();
-    (p, pieces)
+    let (parts, start) = (parts.to_str().unwrap(), start(&files, &dir));
+    let folders = Folders { inputs, results: dir.join("results"), record: None, limit: Duration::from_secs(30) };
+    let all = Parts::read_with(parts, &files, &instructions()).unwrap();
+    all.run_all_with(parts, &folders, &backend(), |_| start.clone(), |ids| assert_eq!(ids.len(), 4)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-fn interpreted(_: &Files, _: &Path, _: usize) -> (PathBuf, bool) {
-    (env!("CARGO_BIN_EXE_reduce-scatter").into(), true)
+fn interpreted(_: &Files, _: &Path) -> Start {
+    Start::Program(env!("CARGO_BIN_EXE_reduce-scatter").into())
 }
 
 /// The same system with `all_reduce`, so that every device has the whole result.
@@ -88,9 +74,7 @@ fn four_processes_compute_the_undivided_product() {
     for (name, text) in [("chip-4", CHIP), ("node-chip", NODE_CHIP)] {
         for seed in [1, 2] {
             let (x, w) = (whole(&[12, 8], seed), whole(&[8, 16], seed + 10));
-            let (p, pieces) = run(&format!("{name}-{seed}"), text, [&x, &w], interpreted);
-            let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
-            let y = assemble(&p.machine, ty, &pieces).unwrap();
+            let y = run(&format!("{name}-{seed}"), text, [&x, &w], interpreted);
             assert!(y.same_bits(&product(&x, &w)), "{name}, seed {seed}");
         }
     }
@@ -99,21 +83,11 @@ fn four_processes_compute_the_undivided_product() {
 /// With numbers whose sum depends on the order: both add in the order of the group.
 #[test]
 fn the_same_as_all_reduce_and_cutting() {
-    let (x, w) = (random(&[12, 8], 3), random(&[8, 16], 4));
-    let (p, pieces) = run("scattered", CHIP, [&x, &w], interpreted);
-    let (_, reduced) = run("reduced", &all_reduce(CHIP), [&x, &w], interpreted);
-    let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
-    for ((d, piece), (_, all)) in pieces.iter().zip(&reduced) {
-        assert_eq!((piece.shape(), all.shape()), (&[3, 16][..], &[12, 16][..]));
-        assert!(piece.same_bits(&all.block(&block(&p.machine, ty, *d).unwrap())), "device {d}");
-    }
-    // two levels add in another order than one all_reduce, so here the numbers are whole
-    let (x, w) = (whole(&[12, 8], 5), whole(&[8, 16], 6));
-    let (p, pieces) = run("scattered-2", NODE_CHIP, [&x, &w], interpreted);
-    let (_, reduced) = run("reduced-2", &all_reduce(NODE_CHIP), [&x, &w], interpreted);
-    let ty = p.type_of(p.returns.as_ref().unwrap()).unwrap();
-    for ((d, piece), (_, all)) in pieces.iter().zip(&reduced) {
-        assert!(piece.same_bits(&all.block(&block(&p.machine, ty, *d).unwrap())), "device {d}");
+    // two levels add in another order than one all_reduce, so there the numbers are whole
+    for (name, text, x, w) in [("chip-4", CHIP, random(&[12, 8], 3), random(&[8, 16], 4)), ("node-chip", NODE_CHIP, whole(&[12, 8], 5), whole(&[8, 16], 6))] {
+        let scattered = run(&format!("scattered-{name}"), text, [&x, &w], interpreted);
+        let reduced = run(&format!("reduced-{name}"), &all_reduce(text), [&x, &w], interpreted);
+        assert!(scattered.same_bits(&reduced), "{name}");
     }
 }
 
@@ -121,21 +95,17 @@ fn the_same_as_all_reduce_and_cutting() {
 #[test]
 fn executables() {
     let (x, w) = (random(&[12, 8], 7), random(&[8, 16], 8));
-    let built = |files: &Files, dir: &Path, device: usize| {
+    let built = |files: &Files, dir: &Path| {
         let out = dir.join("built");
-        if !out.exists() {
-            let sources = moonlet_codegen::sources_from(files, &emitters(), &instructions()).unwrap();
-            std::fs::create_dir(&out).unwrap();
-            moonlet_codegen::build(&sources, &moonlet_codegen::Library::find(None).unwrap(), &out).unwrap();
-        }
-        // all devices of these systems have one program
-        let _ = device;
-        (out.join("p0"), false)
+        let sources = moonlet_codegen::sources_from(files, &emitters(), &instructions()).unwrap();
+        std::fs::create_dir(&out).unwrap();
+        moonlet_codegen::build(&sources, &moonlet_codegen::Library::find(None).unwrap(), &out).unwrap();
+        Start::Built(out)
     };
     for (name, text) in [("chip-4", CHIP), ("node-chip", NODE_CHIP)] {
-        let (_, a) = run(&format!("built-{name}"), text, [&x, &w], built);
-        let (_, b) = run(&format!("interpreted-{name}"), text, [&x, &w], interpreted);
-        assert!(a.iter().zip(&b).all(|((_, a), (_, b))| a.same_bits(b)), "{name}");
+        let a = run(&format!("built-{name}"), text, [&x, &w], built);
+        let b = run(&format!("interpreted-{name}"), text, [&x, &w], interpreted);
+        assert!(a.same_bits(&b), "{name}");
     }
 }
 

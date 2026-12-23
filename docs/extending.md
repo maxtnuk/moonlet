@@ -185,11 +185,38 @@ fn definition() -> ReduceScatter {
 - **Add it to a backend**: `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`, where `all` is `moonlet_cpu::kernels()`. The `main` function is `moonlet_device::interpret_with(&all, &known)`.
 - **Errors** can be of any type: `?` works on all of them, and so does a text, as in `Err("…".into())`. The run stops with that text, and the other devices are told too.
 - **Communication** goes through `Transport`: `send`, `recv`, `send_all`, `gather`, `scatter`, `all_reduce` and `all_gather`. A transport has to implement only the first two (and `stop`); it can override the others if it has something faster. What is sent must be a number of the element type, so a sum is rounded first, with `m.call.format.round(sum)`.
-- **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. So the tests of the example split the system and start the devices themselves ([`tests/values.rs`](../examples/reduce-scatter/tests/values.rs)). They compare four processes with the undivided product, and with `all_reduce` followed by cutting:
+- **The `moonlet` command cannot read such a file**, because it does not know the instruction. The error names the line and says what to do. Do the same from Rust, with the table:
 
-```bash
-cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
+| Command | In Rust |
+|---|---|
+| `check` | `System::parse_with`, then `moonlet::verify::verify_system` |
+| `split` | `moonlet_split::split_with`, then `moonlet_device::write_folder` |
+| `run` | `Parts::run_all`, or the device program itself |
+| `build` | `moonlet_codegen::sources_from`, then `moonlet_codegen::build` |
+
+From a text to its result ([`from-text.rs`](../examples/reduce-scatter/examples/from-text.rs)):
+
+```rust
+    let files = moonlet_split::split_with(TEXT, &known)?;
+    write_folder(parts, &files)?;
+    …
+    let folders = Folders { inputs, results: folder.join("results"), record: None, limit: Duration::from_secs(30) };
+    let y = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
 ```
+
+```console
+$ cargo run -q --manifest-path examples/reduce-scatter/Cargo.toml --example from-text -- scattered
+y has the shape [12, 16]
+$ cargo build -q --manifest-path examples/reduce-scatter/Cargo.toml --target-dir sort-target
+$ sort-target/debug/reduce-scatter run scattered/parts --inputs scattered/inputs --results scattered-again
+4 devices, one process each: 1708640 1708642 1708644 1708646
+y : {tok:12/chip, ffn:16} f64 → scattered-again/y.npy
+$ cmp scattered/results/y.npy scattered-again/y.npy
+```
+
+`run_all` starts the same program once more for every device, so its `main` function has to call `interpret_with` if the first argument is `run`. A device program that does nothing else can also run all devices by itself: leave out `--device`, and it takes the arguments of `moonlet run` and prints the same.
+
+In a test, "the same program" would be the test. Use `run_all_with` there, and `Start::Program(env!("CARGO_BIN_EXE_…").into())`. The tests of the example do that ([`tests/values.rs`](../examples/reduce-scatter/tests/values.rs)), and compare four processes with the undivided product, and with `all_reduce` followed by cutting.
 
 `load`, `send`, `move` and `loop` cannot be added to. They are the structure of a program: where values enter, how they get from one group or program to another, and which lines are repeated.
 
