@@ -23,9 +23,6 @@ pub const VALUES: &str = "--values";
 /// changes random inputs' results by about their own size. This is far from both.
 const TOLERANCE: f64 = 1e-10;
 
-/// The instructions that only move numbers, so that nothing is rounded.
-const MOVES: [&str; 5] = ["pad", "trim", "rename", "lookup", "rotate_half"];
-
 /// What rounding explains.
 #[derive(Debug, Clone, Copy)]
 struct Rounding {
@@ -41,10 +38,11 @@ const ROUNDINGS: f64 = 8.0;
 impl Rounding {
     /// The element type with the fewest digits decides, of all that is computed in the two systems. If nothing else is asked for,
     /// the tolerance leaves the same part of its digits as [`TOLERANCE`] does of the 53 of `f64`: 3e-5 for `f32`, 0.8 % for `f16`, 3 %
-    /// for `bf16`. Whole numbers have to be equal.
+    /// for `bf16`. Whole numbers have to be equal. An instruction that rounds nothing ([`exact`](moonlet::ops::Instruction::exact))
+    /// does not count, whatever type it moves.
     fn of(sides: [&Given; 2], asked: Option<f64>) -> Rounding {
         let lines = sides.iter().flat_map(|g| &g.parts.devices).flat_map(|d| &d.program.steps).map(|s| &s.placed.instr);
-        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !MOVES.contains(&i.op.mnemonic()));
+        let computed = lines.filter(|i| matches!(i.op.kind(), Kind::Compute(_)) && !i.op.def().exact());
         let digits = computed.flat_map(|i| i.outs()).filter_map(|o| match o.ty.elem.dtype.precision() {
             Precision::Digits(n) => Some(n.min(DOUBLE)),
             Precision::Whole => None,
@@ -482,12 +480,41 @@ fn report(f: &Found, head: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     const F64: Rounding = Rounding { tolerance: TOLERANCE, unit: f64::EPSILON / 2.0 };
 
     fn verdict(a: &[f64], b: &[f64]) -> (Verdict, Option<String>) {
         let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), F64);
         (c.verdict, c.why)
+    }
+
+    /// `x` has the type `bf16` here. The rest is computed in `f64`.
+    #[test_case("copy x[t, h] → y : {t:4, h:4} bf16 ^ in scratch" => TOLERANCE; "copy")]
+    #[test_case("select x[t, h] axis=t index=1 → y : {h:4} bf16 ^" => TOLERANCE; "select")]
+    #[test_case("unflatten x[t, h] t→a:2,b:2 → y : {a:2, b:2, h:4} bf16 ^" => TOLERANCE; "unflatten")]
+    #[test_case("lookup x[t, h], i[q] axis=t → y : {q:3, h:4} bf16 ^" => TOLERANCE; "lookup")]
+    #[test_case("silu x[t, h] → y : {t:4, h:4} bf16 ^" => TOLERANCE.powf(8.0 / 53.0); "a function is computed")]
+    #[test_case("convert w[t] → y : {t:4} bf16 ^" => TOLERANCE.powf(8.0 / 53.0); "a conversion rounds")]
+    fn only_what_is_computed_needs_room(line: &str) -> f64 {
+        let text = format!("topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+  memory dram of chip  dram size=1GiB
+  memory scratch of chip  scratchpad size=1MiB  from dram
+
+program
+  chip:ld1: load x ← ext → x : {{t:4, h:4}} bf16 ^
+  chip:ld2: load i ← ext → i : {{q:3}} i32 ^
+  chip:ld3: load w ← ext → w : {{t:4}} f64 ^
+  chip:e1: {line}  after(chip:ld1, chip:ld2, chip:ld3)
+  chip:e2: add w[t], w[t] → z : {{t:4}} f64 ^  after(chip:ld3)
+  return z
+");
+        let name = std::thread::current().name().unwrap().replace("::", "-");
+        let work = Work::new(&name).unwrap();
+        let g = Given::split(&name, &text, &work.path("parts")).unwrap_or_else(|e| panic!("{e}\n{text}"));
+        Rounding::of([&g, &g], None).tolerance
     }
 
     #[test]

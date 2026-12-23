@@ -95,6 +95,56 @@ fn every_instruction_has_all_its_answers() {
     assert_eq!(seen, Instructions::standard().names(), "every instruction needs a line above");
 }
 
+/// Whether nothing is rounded, and the operand whose cells the result has. The default is that all is computed, and that is easily
+/// forgotten, so every instruction has to be here.
+const NUMBERS: &[(&str, bool, Option<usize>)] = &[
+    ("add", false, None),
+    ("all_gather", true, Some(0)),
+    ("all_reduce", false, None),
+    ("broadcast", true, Some(0)),
+    ("convert", false, Some(0)),
+    ("copy", true, Some(0)),
+    ("flatten", true, Some(0)),
+    ("lookup", true, None),
+    ("matmul", false, None),
+    ("mul", false, None),
+    ("pad", true, Some(0)),
+    ("rename", true, Some(0)),
+    ("rmsnorm", false, None),
+    ("rmsnorm_apply", false, None),
+    ("rotate_half", true, None),
+    ("scatter", true, Some(0)),
+    ("select", true, Some(0)),
+    ("silu", false, None),
+    ("softmax", false, None),
+    ("sumsq", false, None),
+    ("switch_reduce", false, None),
+    ("trim", true, Some(0)),
+    ("unflatten", true, Some(0)),
+];
+
+#[test]
+fn every_instruction_says_what_happens_to_the_numbers() {
+    let all = Instructions::standard();
+    let asked = all.names().into_iter().filter(|n| !["load", "send", "move", "loop"].contains(n));
+    let answers: Vec<_> = asked.map(|n| all.find(n).unwrap()).map(|d| (d.name(), d.exact(), d.cells_of())).collect();
+    assert_eq!(answers, NUMBERS);
+}
+
+/// Without an answer the numbers are computed. A definition can get one in code, and an `op` line that repeats it has it too.
+#[test]
+fn a_definition_can_say_what_happens_to_the_numbers() {
+    let text = "test_reversed x{*, over} → {*, over} whole over";
+    let plain: OpDef = text.parse().unwrap();
+    assert_eq!((plain.exact(), plain.cells_of()), (false, None));
+    assert_eq!((product("test_plain").exact(), product("test_plain").cells_of()), (false, None));
+    let mut known = Instructions::standard();
+    known.add(plain.clone().with_exact().with_cells_of(0)).unwrap();
+    let mut file = vec![];
+    known.declare(&mut file, plain).unwrap();
+    assert_eq!((file[0].exact(), file[0].cells_of()), (true, Some(0)));
+}
+
 /// An instruction that is not a definition: every device gets the product of all pieces.
 struct Product(Syntax);
 

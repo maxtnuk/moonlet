@@ -25,6 +25,8 @@ pub(super) fn all() -> Vec<OpDef> {
     };
     let two = |d: OpDef, partial| OpDef { partial, ..d };
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
+    // no number changes, only its place
+    let moved = |d: OpDef| d.with_exact().with_cells_of(0);
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     vec![
         two(def("matmul a{*, contract...}, b{*, contract...} → {*} sum contract", (MM1, MM2), Muls::PerCombination), PartialInputs::Multiplied),
@@ -33,19 +35,19 @@ pub(super) fn all() -> Vec<OpDef> {
         def("silu x{*} → {*}", (AP1, AP1), Muls::Unknown),
         def("softmax x{*, over} → {*, over} whole over", (NM1, NM2), Muls::Unknown),
         def("rmsnorm x{*, over} eps=decimal → {*, over} whole over", (NM1, NM2), Muls::Unknown).with_parts(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss", zeros: true }),
-        OpDef { also: Some(even), ..def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None) },
+        OpDef { also: Some(even), ..def("rotate_half x{*, axis} → {*, axis} whole axis", (PM1, PM2), Muls::None) }.with_exact(),
         // the rules say the same, but it is wrong to use this if the axis is not split
         def("sumsq x{*, over} → {*} sum over", (SS1, SS2), Muls::PerCellRead).with_code(sumsq),
         def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2), Muls::Unknown).with_code(rmsnorm_apply),
-        elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written),
-        elems(def("copy x{*} → {*}", (ME2, ME2), Muls::None).with_code(copy), Elems::Kept),
-        elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept),
-        elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped),
-        elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped),
-        elems(OpDef { also: Some(has_entry), ..def("select x{*, axis} index=number → {*} whole axis", (SL1, SL2), Muls::None) }, Elems::Kept),
-        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)),
-        elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept),
-        elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept),
+        elems(def("convert x{*} → {*}", (CV1, CV1), Muls::None), Elems::Written).with_cells_of(0),
+        moved(elems(def("copy x{*} → {*}", (ME2, ME2), Muls::None).with_code(copy), Elems::Kept)),
+        moved(elems(and(def("rename x{*} → {*}", (RN1, RN2), Muls::None), "", AttrKind::Renaming).with_code(rename).with_fate(renamed), Elems::Kept)),
+        moved(elems(and(def("unflatten x{*} → {*}", (UF1, UF2), Muls::None), "", AttrKind::Unflatten).with_code(regroup::unflatten).with_fate(regroup::fate), Elems::Regrouped)),
+        moved(elems(and(def("flatten x{*} → {*}", (FL1, FL2), Muls::None), "", AttrKind::Flatten).with_code(regroup::flatten).with_fate(regroup::fate), Elems::Regrouped)),
+        moved(elems(OpDef { also: Some(has_entry), ..def("select x{*, axis} index=number → {*} whole axis", (SL1, SL2), Muls::None) }, Elems::Kept)),
+        elems(def("lookup table{*, axis}, ids{*} → {*} sum axis", (LK1, LK2), Muls::None).with_code(lookup).with_fate(looked_up), Elems::Before(1)).with_exact(),
+        moved(elems(bare(and(and(def("pad x{*, axis} → {*, axis} whole axis", (PD1, PD2), Muls::None), "", AttrKind::Resize), "value", AttrKind::Number)).with_code(pad), Elems::Kept)),
+        moved(elems(bare(def("trim x{*, axis} → {*, axis} whole axis", (TR1, TR2), Muls::None)).with_code(trim).with_fate(trimmed), Elems::Kept)),
     ]
 }
 

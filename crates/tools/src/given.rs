@@ -28,7 +28,8 @@ pub struct Given {
 /// The inputs that are the `ids` of a `lookup`, and the number of rows of the table, without padding. If there are several
 /// tables, that of the smallest one: a smaller number is a row of all of them.
 ///
-/// An input can be padded, renamed, converted, gathered and sent on the way. If anything else is computed from it, the numbers that arrive
+/// An input can be padded, renamed, converted, gathered and sent on the way
+/// ([`cells_of`](moonlet::ops::Instruction::cells_of)). If anything else is computed from it, the numbers that arrive
 /// at the `lookup` are not those of the input, and nothing is known about them here.
 fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMap<String, usize> {
     type Key<'a> = (Option<&'a Name>, &'a ValueName);
@@ -45,8 +46,10 @@ fn ids<'a>(programs: impl Iterator<Item = &'a DeviceProgram> + Clone) -> BTreeMa
             Kind::Load { source, .. } => From::Input(input_name(p, source)),
             Kind::Send { x, .. } => From::Value((section, x)),
             Kind::Move { x, from } => From::Value((Some(from), x)),
-            _ if matches!(i.op.mnemonic(), "pad" | "trim" | "rename" | "unflatten" | "flatten" | "select" | "convert" | "copy" | "all_gather") => From::Value((section, &i.op.operands()[0].value)),
-            _ => continue,
+            _ => match i.op.def().cells_of().and_then(|k| i.op.operands().get(k)) {
+                Some(x) => From::Value((section, &x.value)),
+                None => continue,
+            },
         };
         from.insert((section, &i.out.name), source);
     }

@@ -272,6 +272,14 @@ impl Instruction for AllGather {
     fn output_rule(&self) -> Rule {
         Rule::AG2
     }
+
+    fn exact(&self) -> bool {
+        true
+    }
+
+    fn cells_of(&self) -> Option<usize> {
+        Some(0)
+    }
 }
 
 impl Collective for AllGather {
@@ -343,6 +351,14 @@ impl Instruction for Scatter {
     fn output_rule(&self) -> Rule {
         Rule::Outside
     }
+
+    fn exact(&self) -> bool {
+        true
+    }
+
+    fn cells_of(&self) -> Option<usize> {
+        Some(0)
+    }
 }
 
 impl Collective for Scatter {
@@ -370,6 +386,14 @@ impl Instruction for Broadcast {
 
     fn output_rule(&self) -> Rule {
         Rule::Outside
+    }
+
+    fn exact(&self) -> bool {
+        true
+    }
+
+    fn cells_of(&self) -> Option<usize> {
+        Some(0)
     }
 }
 

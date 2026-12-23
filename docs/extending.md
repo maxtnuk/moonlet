@@ -67,6 +67,8 @@ A backend that does not have an instruction refuses the program before the run, 
 - **Executables.** `moonlet build` has only the standard instructions. A program of your own can add functions that write source for others, with `moonlet_codegen::Emitters` and `sources_with`, as the example does.
 - **Rules that cannot be written** in an `op` line, for instructions like `lookup` or `pad`, are Rust functions: `OpDef::with_code` and `moonlet::ops::register`. Then every program that reads the file must register them, and the `moonlet` command cannot read it.
 
+- **What happens to the numbers**: without an answer, they count as computed. `with_exact` says that none is rounded, as in `sort`, so that `moonlet compare` allows no more than it needs to, and `with_cells_of(0)` that the cells are those of the first operand. An instruction that is a type of its own answers `Instruction::exact` and `cells_of`.
+
 In a model, `sort(x, over=…)` can be written and checked already. `moonlet compile` knows only the standard instructions; from Rust, [give the compiler the definition](../crates/compiler/compile/README.md#how-communication-is-chosen).
 
 ## An element type
