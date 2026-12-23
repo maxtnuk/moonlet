@@ -4,6 +4,7 @@
 //! "MLT1"  kind u32  length of label u32  length of body u64  label  body        all numbers little-endian
 //! ```
 
+use std::convert::Infallible;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
@@ -43,17 +44,28 @@ pub struct Head {
     pub body: usize,
 }
 
-pub fn frame(kind: Kind, label: &str, body: impl Iterator<Item = u8>) -> Vec<u8> {
-    let mut f = vec![MAGIC[0], MAGIC[1], MAGIC[2], VERSION];
+pub fn frame(kind: Kind, label: &str, body: &[u8]) -> Vec<u8> {
+    let Ok(f) = filled(kind, label, body.len(), |f| {
+        f.extend_from_slice(body);
+        Ok::<_, Infallible>(())
+    });
+    f
+}
+
+/// A message whose body is appended by `body`. It should have `size` bytes, so that the message is made in one piece of memory.
+pub fn filled<E>(kind: Kind, label: &str, size: usize, body: impl FnOnce(&mut Vec<u8>) -> Result<(), E>) -> Result<Vec<u8>, E> {
+    let mut f = Vec::with_capacity(20 + label.len() + size);
+    f.extend(MAGIC);
+    f.push(VERSION);
     f.extend((kind as u32).to_le_bytes());
     f.extend((label.len() as u32).to_le_bytes());
     f.extend([0; 8]);
     f.extend(label.bytes());
     let start = f.len();
-    f.extend(body);
+    body(&mut f)?;
     let size = (f.len() - start) as u64;
     f[12..20].copy_from_slice(&size.to_le_bytes());
-    f
+    Ok(f)
 }
 
 /// Without a deadline, waits as long as the other side is there.
@@ -128,7 +140,7 @@ mod tests {
         want.extend([3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]);
         want.extend("é1".bytes()); // the length is that of the bytes
         want.extend([7, 8]);
-        assert_eq!(frame(Kind::Data, "é1", [7, 8].into_iter()), want);
-        assert_eq!(frame(Kind::Stop, "", [].into_iter()).len(), 20);
+        assert_eq!(frame(Kind::Data, "é1", &[7, 8]), want);
+        assert_eq!(frame(Kind::Stop, "", &[]).len(), 20);
     }
 }

@@ -47,10 +47,28 @@ pub trait Codec: Send + Sync {
         self.decode(&self.encode(&x, along)?, x.shape(), along)
     }
 
+    /// Appends to `out` the bytes that [`encode`](Codec::encode) gives, if the type has every number of the value. If not, returns the place in
+    /// [`Tensor::data`] of a cell whose number it does not have, and what was appended is of no use. A NaN is one, whatever its bits are.
+    ///
+    /// Without another implementation this rounds the value, compares and encodes it. It can be faster to do all that in one go.
+    fn encode_exact(&self, x: &Tensor, along: Option<usize>, out: &mut Vec<u8>) -> Result<Option<usize>, CodecError> {
+        let lost = first_lost(x, &self.round(x.clone(), along)?);
+        if lost.is_none() {
+            out.extend(self.encode(x, along)?);
+        }
+        Ok(lost)
+    }
+
     /// How values are written to files: the smallest type of NumPy that holds every number of this one.
     fn numpy(&self) -> NumPy {
         NumPy::F8
     }
+}
+
+/// The first cell that rounding has changed.
+fn first_lost(x: &Tensor, rounded: &Tensor) -> Option<usize> {
+    let differs = |(a, b): (&f64, &f64)| a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan());
+    x.data().iter().zip(rounded.data()).position(differs)
 }
 
 /// An element type of NumPy that files can have. All are little-endian.
@@ -117,9 +135,19 @@ impl<'a> Format<'a> {
 
     /// The bytes of a value that was rounded to this format. An error if it was not: what is read back would be another value.
     pub fn encode(&self, x: &Tensor) -> Result<Vec<u8>, CodecError> {
-        self.check(x)?;
-        // the scales of a piece need not be those of the whole value
-        if self.dtype.whole_scale() { Format::f64().encode(x) } else { self.codec.encode(x, self.along) }
+        let mut out = Vec::with_capacity(self.size(x.shape()));
+        self.encode_into(x, &mut out)?;
+        Ok(out)
+    }
+
+    /// Like [`encode`](Format::encode), and appends the bytes to `out`. After an error, `out` can have a part of them.
+    pub fn encode_into(&self, x: &Tensor, out: &mut Vec<u8>) -> Result<(), CodecError> {
+        if self.dtype.whole_scale() {
+            // the scales of a piece need not be those of the whole value
+            self.check(x)?;
+            return Format::f64().encode_into(x, out);
+        }
+        self.codec.encode_exact(x, self.along, out)?.map_or(Ok(()), |k| Err(self.lost(x, k)))
     }
 
     /// The value of this shape from its bytes.
@@ -143,12 +171,11 @@ impl<'a> Format<'a> {
         if self.is_f64() {
             return Ok(());
         }
-        let y = self.round(x.clone())?;
-        let differs = |(a, b): (&f64, &f64)| a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan());
-        match x.data().iter().zip(y.data()).position(differs) {
-            None => Ok(()),
-            Some(k) => Err(cannot(x.shape(), k, x.data()[k], self.dtype.name())),
-        }
+        first_lost(x, &self.round(x.clone())?).map_or(Ok(()), |k| Err(self.lost(x, k)))
+    }
+
+    fn lost(&self, x: &Tensor, k: usize) -> CodecError {
+        cannot(x.shape(), k, x.data()[k], self.dtype.name())
     }
 
     pub fn numpy(&self) -> NumPy {
@@ -261,6 +288,11 @@ impl Codec for Double {
     fn round(&self, x: Tensor, _: Option<usize>) -> Result<Tensor, CodecError> {
         Ok(x)
     }
+
+    fn encode_exact(&self, x: &Tensor, _: Option<usize>, out: &mut Vec<u8>) -> Result<Option<usize>, CodecError> {
+        out.extend(x.data().iter().flat_map(|x| x.to_le_bytes()));
+        Ok(None)
+    }
 }
 
 /// Numbers of `N` bytes that are stored one by one.
@@ -295,6 +327,18 @@ impl<const N: usize> Codec for Each<N> {
             *n = (self.round)(*n).ok_or_else(|| cannot(&shape, k, *n, self.name))?;
         }
         Ok(x)
+    }
+
+    fn encode_exact(&self, x: &Tensor, along: Option<usize>, out: &mut Vec<u8>) -> Result<Option<usize>, CodecError> {
+        out.reserve(x.data().len() * N);
+        for n in x.data() {
+            match (self.round)(*n) {
+                Some(y) if y.to_bits() == n.to_bits() || n.is_nan() => out.extend((self.bytes)(y)),
+                // a later cell can be worse: one that cannot even be rounded is named first
+                _ => return Ok(first_lost(x, &self.round(x.clone(), along)?)),
+            }
+        }
+        Ok(None)
     }
 
     fn numpy(&self) -> NumPy {
@@ -378,6 +422,8 @@ fn power(e: i32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use moonlet::dtype::Precision;
+    use test_case::test_case;
 
     /// All 65536 patterns: to read and to store again gives the same bits, except that there is one NaN.
     #[test]
@@ -458,5 +504,92 @@ mod tests {
         }
         let e = Format::standard("f32").encode(&Tensor::full(vec![1], 0.1)).unwrap_err();
         assert_eq!(e.to_string(), "the cell [0] is 0.1, which f32 cannot hold");
+    }
+
+    /// What `encode_exact` gives without an implementation of its own, for the same codec.
+    struct Plain<'a>(&'a dyn Codec);
+
+    impl Codec for Plain<'_> {
+        fn encode(&self, x: &Tensor, along: Option<usize>) -> Result<Vec<u8>, CodecError> {
+            self.0.encode(x, along)
+        }
+        fn decode(&self, bytes: &[u8], shape: &[usize], along: Option<usize>) -> Result<Tensor, CodecError> {
+            self.0.decode(bytes, shape, along)
+        }
+        fn round(&self, x: Tensor, along: Option<usize>) -> Result<Tensor, CodecError> {
+            self.0.round(x, along)
+        }
+    }
+
+    /// Every number of 16 bits, the numbers next to it, and what is between two of them: in one go, the same bytes are made and the
+    /// same are refused.
+    #[test_case("bf16", &BF16; "bf16")]
+    #[test_case("f16", &F16; "f16")]
+    fn to_check_and_to_encode_in_one_go(name: &str, small: &Small) {
+        let f = Format::standard(name);
+        let both = |x: f64| {
+            let x = Tensor::full(vec![1], x);
+            let (mut one, mut two) = (vec![], vec![]);
+            let lost = f.codec.encode_exact(&x, None, &mut one).unwrap();
+            assert_eq!(lost, Plain(f.codec).encode_exact(&x, None, &mut two).unwrap(), "{x:?}");
+            assert!(lost.is_some() || one == two, "{x:?}: {one:?} {two:?}");
+            lost.is_none()
+        };
+        for bits in 0..=u16::MAX {
+            let x = small.number(bits);
+            assert!(both(x), "{bits:#x}");
+            assert!(!both(x.next_up()) || !x.is_finite(), "{bits:#x}");
+            assert!(!both(x.next_down()) || !x.is_finite(), "{bits:#x}");
+            both((x + small.number(bits.wrapping_add(1))) / 2.0);
+        }
+        // a NaN with other bits than the one that rounding gives
+        assert!(both(-f64::NAN));
+    }
+
+    /// Which cell an error names: the first that cannot be rounded, and only without one the first that rounding changes.
+    #[test_case("i32", &[1.0, -0.0, 2.0, 0.5] => "the cell [1, 1] is 0.5, which i32 cannot hold"; "a fraction after a zero with a sign")]
+    #[test_case("i32", &[1.0, -0.0, 2.0, -0.0] => "the cell [0, 1] is -0.0, which i32 cannot hold"; "a zero with a sign")]
+    #[test_case("bf16", &[1.0, f64::NAN, 257.0, 0.1] => "the cell [1, 0] is 257.0, which bf16 cannot hold"; "two that are changed")]
+    #[test_case("i64", &[0.0, 0.0, 0.0, 9007199254740992.0] => "the cell [1, 1] is 9007199254740992.0, but the runtime holds every number as an f64, which has only the whole numbers below 2⁵³"; "too large")]
+    fn the_cell_that_is_named(name: &str, x: &[f64]) -> String {
+        let (f, x) = (Format::standard(name), Tensor::new(vec![2, 2], x.to_vec()));
+        let e = f.encode(&x).unwrap_err();
+        assert_eq!(f.check(&x), Err(e.clone()));
+        e.to_string()
+    }
+
+    /// A type whose cells share one scale. A piece has another one than the whole value, so its bytes are those of the numbers.
+    #[test]
+    fn a_piece_of_a_value_with_one_scale() {
+        #[derive(Debug, Clone, Copy)]
+        struct Scaled;
+        impl DType for Scaled {
+            fn name(&self) -> &str {
+                "scaled"
+            }
+            fn bytes(&self, cells: u64) -> u64 {
+                cells
+            }
+            fn adds(&self) -> bool {
+                false
+            }
+            fn precision(&self) -> Precision {
+                Precision::Digits(3)
+            }
+            fn whole_scale(&self) -> bool {
+                true
+            }
+        }
+        let f = Format { dtype: &Scaled, codec: Format::standard("i32").codec, along: None };
+        assert_eq!(f.encode(&Tensor::full(vec![1], 3.0)).unwrap(), 3f64.to_le_bytes());
+        assert_eq!(f.encode(&Tensor::full(vec![1], 0.5)).unwrap_err().to_string(), "the cell [0] is 0.5, which i32 cannot hold");
+    }
+
+    #[test]
+    fn bytes_are_appended() {
+        let mut out = vec![9];
+        Format::standard("f32").encode_into(&Tensor::full(vec![1], 1.0), &mut out).unwrap();
+        Format::f64().encode_into(&Tensor::full(vec![1], -2.0), &mut out).unwrap();
+        assert_eq!(out, [9, 0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0xc0]);
     }
 }

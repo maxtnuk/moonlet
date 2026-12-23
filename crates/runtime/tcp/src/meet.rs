@@ -179,7 +179,7 @@ fn connect(at: SocketAddr, deadline: Instant) -> Option<TcpStream> {
 }
 
 fn say(stream: &TcpStream, kind: Kind, text: &str, deadline: Instant) -> Result<(), Fault> {
-    write(stream, &frame(kind, "", text.bytes()), || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) })
+    write(stream, &frame(kind, "", text.as_bytes()), || if Instant::now() < deadline { Ok(()) } else { Err(Fault::Late) })
 }
 
 #[cfg(test)]
