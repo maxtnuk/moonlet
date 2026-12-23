@@ -9,8 +9,10 @@
 //! If the program does not say which piece of an input a rank has, it is taken for the piece that the system gives this device, and
 //! [`Input::said`] is `false`. Then the ranks could also have other pieces, which only their cells show.
 
+mod arith;
 mod compute;
 mod count;
+mod filled;
 mod fit;
 mod inputs;
 mod ir;
@@ -22,6 +24,7 @@ mod norm;
 mod number;
 mod piece;
 mod point;
+mod replay;
 mod rotate;
 mod rows;
 mod through;

@@ -1,0 +1,306 @@
+//! The cells of the values of a system for random inputs.
+//!
+//! ```text
+//! x = [[0.7, -1.2], [2.1, 0.4]], w = [3.0, -0.6]
+//! y = matmul x[tok, h], w[h] contract=h        [2.82, 6.06]
+//! ```
+//!
+//! Only inputs get random numbers. If a run is followed from the values in the middle, these have the cells that the system computes for them,
+//! because two of them can belong together: a value and twice that value.
+
+use crate::arith::{best, both, largest, lines, product, softmax, summed, taken, Budget};
+use crate::compute::is_whole;
+use crate::ir::{full, Program};
+use crate::made::{rounded, rounding, Cells, Table};
+use crate::piece::Piece;
+use moonlet_same::{Expr, Id};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+
+/// Which numbers the inputs get. All of them have few digits, so that every type has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Size {
+    Normal,
+    /// No root and no logarithm of a negative number, and a softmax in which every cell counts.
+    Positive,
+    /// Such small numbers show an eps.
+    Small,
+    /// And such large ones a bound.
+    Large,
+}
+
+impl Size {
+    pub(crate) const ALL: [Size; 4] = [Size::Normal, Size::Positive, Size::Small, Size::Large];
+
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Size::Normal => "random inputs",
+            Size::Positive => "random inputs between 0 and 1",
+            Size::Small => "random inputs near 0.001",
+            Size::Large => "random inputs near 1000",
+        }
+    }
+}
+
+/// Numbers that look random, and are the same each time.
+fn random(id: Id, k: usize) -> u64 {
+    let mut x = ((id as u64) << 32) + k as u64 + 1;
+    for _ in 0..3 {
+        x = (x ^ (x >> 31)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    x >> 20
+}
+
+pub(crate) struct Filled<'a> {
+    program: &'a Program,
+    size: Size,
+    /// What the inputs without axes are, and not a random number.
+    number: Option<f64>,
+    budget: &'a Budget,
+    /// `None` for those that cannot be computed.
+    values: RefCell<HashMap<Id, Option<Table>>>,
+}
+
+/// Everything that `from` needs, itself included, in the order of the numbers.
+pub(crate) fn needed(from: usize, reads: impl Fn(usize) -> Vec<usize>) -> BTreeSet<usize> {
+    let (mut all, mut next) = (BTreeSet::new(), vec![from]);
+    while let Some(k) = next.pop() {
+        if all.insert(k) {
+            next.extend(reads(k));
+        }
+    }
+    all
+}
+
+impl<'a> Filled<'a> {
+    pub(crate) fn new(program: &'a Program, size: Size, number: Option<f64>, budget: &'a Budget) -> Filled<'a> {
+        Filled { program, size, number, budget, values: RefCell::new(HashMap::new()) }
+    }
+
+    /// The cells of a piece of a value.
+    pub(crate) fn piece(&self, p: &Piece) -> Option<Cells> {
+        if !p.sums.is_empty() {
+            return None;
+        }
+        let all = self.program.whole.all();
+        for id in needed(p.of, |id| if self.values.borrow().contains_key(&id) { vec![] } else { all[id].reads.clone() }) {
+            if !self.values.borrow().contains_key(&id) {
+                let made = self.value(id, &all[id]);
+                self.values.borrow_mut().insert(id, made);
+            }
+        }
+        self.budget.take(p.shape().iter().product())?;
+        self.values.borrow().get(&p.of)?.as_ref()?.piece(p, &p.shape())
+    }
+
+    /// How many entries the tables have in which this input says the row. The first of them, if it says none.
+    fn rows(&self, id: Id) -> usize {
+        let all = self.program.whole.all();
+        let lookups = all.iter().filter(|e| e.op == "lookup" && needed(e.reads[1], |k| all[k].reads.clone()).contains(&id));
+        let size = |e: &Expr| self.program.axes(e.reads[0]).into_iter().find(|(a, _)| *a == e.attrs[0]).map(|a| a.1);
+        lookups.filter_map(size).min().unwrap_or(4)
+    }
+
+    fn input(&self, id: Id, e: &Expr, shape: &[usize]) -> Option<Cells> {
+        self.budget.take(shape.iter().product())?;
+        let mut k = 0;
+        let mut next = || {
+            k += 1;
+            random(id, k)
+        };
+        if is_whole(&e.elem) {
+            // not the last ones, so that a row that is one off is there too
+            let rows = self.rows(id);
+            let rows = (rows - rows / 4) as u64;
+            return Cells::new(shape, |_| ((next() % rows) as f64, 0.0));
+        }
+        if !matches!(e.elem.as_str(), "f64" | "f32" | "bf16" | "f16") || e.elem == "f16" && matches!(self.size, Size::Small | Size::Large) {
+            return None;
+        }
+        // mostly a scale or a temperature, and max(x ⊙ n) is max(x) ⊙ n only if n is not negative
+        let alone = shape.is_empty();
+        if let Some(n) = self.number.filter(|_| alone) {
+            return Some(Cells::of(vec![], vec![(n, 0.0)]));
+        }
+        Cells::new(shape, |_| {
+            let n = next();
+            let v = (16 + n % 240) as f64 / 64.0;
+            let v = if n >> 10 & 1 == 1 && self.size != Size::Positive && !alone { -v } else { v };
+            (match self.size {
+                Size::Small => v / 1024.0,
+                Size::Large => v * 1024.0,
+                Size::Positive => v / 8.0,
+                Size::Normal => v,
+            }, 0.0)
+        })
+    }
+
+    fn value(&self, id: Id, e: &Expr) -> Option<Table> {
+        let axes: Vec<(String, usize)> = self.program.axes(id).into_iter().map(|(a, n)| (a.to_string(), n)).collect();
+        let cells = self.cells(id, e, &axes)?;
+        cells.is_known(is_whole(&e.elem)).then_some(Table { axes, cells })
+    }
+
+    fn cells(&self, id: Id, e: &Expr, axes: &[(String, usize)]) -> Option<Cells> {
+        let digit = rounding(&e.elem)?;
+        let shape: Vec<usize> = axes.iter().map(|a| a.1).collect();
+        let values = self.values.borrow();
+        let table = |k: usize| values.get(e.reads.get(k)?)?.as_ref();
+        // with the axes of the result, and one cell along those that it does not have
+        let read = |k: usize| {
+            let t = table(k)?;
+            let own: Vec<usize> = axes.iter().map(|(a, n)| if t.axes.iter().any(|(b, _)| a == b) { *n } else { 1 }).collect();
+            self.budget.take(own.iter().product())?;
+            Cells::new(&own, |i| t.named(axes, &i))
+        };
+        let text = |name: &str| e.attrs.iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='));
+        let by = |name: &str| text(name)?.parse::<f64>().ok();
+        let one = |n: f64| Cells::text(n, digit);
+        let along = |t: &Table, axis: &str| t.axes.iter().position(|(a, _)| a == axis);
+        // the axes of a table in the order of the result, if one of them is gone or stays in its place
+        let sorted = |made: Cells, own: Vec<(String, usize)>| {
+            let t = Table { axes: own, cells: made };
+            Cells::new(&shape, |i| t.named(axes, &i))
+        };
+        match (e.op.as_str(), e.reads.len()) {
+            ("input", 0) => self.input(id, e, &shape),
+            ("position", 0) => Cells::new(&shape, |i| (i[0] as f64, 0.0)),
+            ("mul" | "add" | "sub" | "div" | "maximum" | "minimum", 2) => both(&e.op, digit, &shape, &read(0)?, &read(1)?, self.budget),
+            ("scale", 1) => both("mul", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
+            ("offset", 1) => both("add", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
+            ("clamp_min", 1) => both("maximum", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
+            ("clamp_max", 1) => both("minimum", digit, &shape, &read(0)?, &one(by("by")?), self.budget),
+            ("convert", 1) if is_whole(&e.elem) && !is_whole(&self.program.whole.all()[e.reads[0]].elem) => None,
+            ("convert" | "silu" | "sqrt" | "exp" | "log" | "cos" | "sin", 1) => both(&e.op, digit, &shape, &read(0)?, &one(0.0), self.budget),
+            ("matmul", 2) => {
+                let (x, y) = (table(0)?, table(1)?);
+                let mut names: Vec<&String> = axes.iter().map(|a| &a.0).collect();
+                x.axes.iter().chain(&y.axes).for_each(|(a, _)| if !names.contains(&a) { names.push(a) });
+                let labels = |t: &Table| t.axes.iter().map(|(a, _)| names.iter().position(|n| *n == a).expect("all names are there")).collect::<Vec<_>>();
+                let out: Vec<usize> = (0..axes.len()).collect();
+                // what is summed over is what the line says
+                (names[axes.len()..].iter().all(|n| e.attrs.contains(n)) && names[axes.len()..].len() == e.attrs.len()).then_some(())?;
+                product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
+            }
+            ("sum" | "amax", 1) => {
+                let t = table(0)?;
+                let dim = along(t, text("over")?)?;
+                let made = lines(&t.cells, dim, self.budget, |l| Some(vec![if e.op == "sum" { summed(l, digit) } else { largest(l)? }]))?;
+                let mut own = t.axes.clone();
+                own[dim].1 = 1;
+                sorted(made, own)
+            }
+            ("topk", 1) => {
+                let (t, (name, k)) = (table(0)?, text("k")?.split_once(':')?);
+                let (dim, k) = (along(t, text("over")?)?, k.parse().ok()?);
+                let made = lines(&t.cells, dim, self.budget, |l| best(l, k).map(|b| if e.result == 0 { b.0 } else { b.1 }))?;
+                let mut own = t.axes.clone();
+                own[dim] = (name.to_string(), k);
+                sorted(made, own)
+            }
+            ("softmax" | "rmsnorm", 1) => {
+                let t = table(0)?;
+                let eps = if e.op == "rmsnorm" { by("eps")? } else { 0.0 };
+                let made = lines(&t.cells, along(t, text("over")?)?, self.budget, |l| if e.op == "softmax" { Some(softmax(l, digit)) } else { rmsnorm(l, eps, digit) })?;
+                sorted(made, t.axes.clone())
+            }
+            ("rotate_half", 1) => {
+                let (x, axis) = (read(0)?, text("axis")?);
+                let dim = axes.iter().position(|(a, _)| a == axis)?;
+                let half = shape[dim] / 2;
+                Cells::new(&shape, |mut i| {
+                    let first = i[dim] < half;
+                    i[dim] = if first { i[dim] + half } else { i[dim] - half };
+                    let (v, off) = x.at(&i);
+                    (if first { -v } else { v }, off)
+                })
+            }
+            ("causal_inf", 3) => {
+                let (x, pos, t) = (read(0)?, read(1)?, read(2)?);
+                Cells::new(&shape, |i| if t.at(&i).0 > pos.at(&i).0 { (f64::NEG_INFINITY, 0.0) } else { x.at(&i) })
+            }
+            ("lookup", 2) => {
+                let (t, ids) = (table(0)?, table(1)?);
+                let dim = along(t, e.attrs.first()?)?;
+                // an axis that both have goes together, and is not looked at here
+                t.axes.iter().all(|a| !ids.axes.iter().any(|b| a.0 == b.0)).then_some(())?;
+                let mut own = t.axes.clone();
+                own.splice(dim..=dim, ids.axes.iter().cloned());
+                sorted(taken(&t.cells, dim, &ids.cells, self.budget)?, own)
+            }
+            // the same cells under other names
+            ("rename" | "flatten" | "unflatten" | "select", 1) => {
+                let own = Piece { of: id, dims: axes.iter().map(|(a, n)| full(a, *n)).collect(), fixed: Default::default(), sums: vec![] };
+                let there = self.program.alike(vec![own]).into_iter().find(|p| p.of == e.reads[0])?;
+                self.budget.take(shape.iter().product())?;
+                table(0)?.piece(&there, &shape)
+            }
+            _ => None,
+        }
+    }
+}
+
+fn rmsnorm(line: &[(f64, f64)], eps: f64, digit: f64) -> Option<Vec<(f64, f64)>> {
+    let of = |op: &str, x, y| crate::arith::cell(op, digit, x, y);
+    let squares: Vec<_> = line.iter().map(|c| of("mul", *c, *c)).collect::<Option<_>>()?;
+    let mean = of("div", summed(&squares, digit), (line.len() as f64, 0.0))?;
+    let root = of("sqrt", of("add", mean, (eps, rounded(eps, digit)))?, (0.0, 0.0))?;
+    line.iter().map(|c| of("div", *c, root)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    const HEAD: &str = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
+  chip:ld1: load x ← ext → x : {t:2, h:4} f32\n  chip:ld2: load w ← ext → w : {h:4, f:3} f32\n  chip:ld3: load ids ← ext → ids : {q:3} i64\n";
+
+    /// The inputs and the value `y` of a system.
+    fn made(line: &str, budget: usize) -> Option<[Cells; 3]> {
+        let text = format!("{HEAD}  chip:e1: {line}  after(chip:ld1, chip:ld2, chip:ld3)\n  return y\n");
+        let system = moonlet::System::parse("s", &text).unwrap();
+        let program = Program::of(&system, &moonlet::ops::known()).ok().unwrap();
+        let budget = Budget::new(budget);
+        let filled = Filled::new(&program, Size::Normal, None, &budget);
+        let whole = |id: Id| Piece { of: id, dims: program.axes(id).into_iter().map(|(a, n)| full(a, n)).collect(), fixed: Default::default(), sums: vec![] };
+        let input = |name: &str| filled.piece(&whole(program.loads[name][0].0));
+        Some([input("x")?, input("w")?, filled.piece(&whole(program.returns[0].0))?])
+    }
+
+    #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]
+    #[test_case("sum x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]] + x[4 + i[0]]; "sum")]
+    #[test_case("amax x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].max(x[4 + i[0]]); "amax")]
+    #[test_case("clamp_min x[t, h] by=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].max(0.5); "a bound")]
+    #[test_case("softmax x[t, h] over=t → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].exp() / (x[i[1]].exp() + x[4 + i[1]].exp()); "softmax")]
+    #[test_case("rmsnorm x[t, h] over=t eps=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]] / ((x[i[1]].powi(2) + x[4 + i[1]].powi(2)) / 2.0 + 0.5).sqrt(); "rmsnorm")]
+    #[test_case("rotate_half x[t, h] axis=h → y : {t:2, h:4} f32", |x, _, i| if i[1] < 2 { -x[i[0] * 4 + i[1] + 2] } else { x[i[0] * 4 + i[1] - 2] }; "rotate_half")]
+    #[test_case("flatten x[t, h] t,h→g → y : {g:8} f32", |x, _, i| x[i[0]]; "flatten")]
+    #[test_case("select x[t, h] axis=t index=1 → y : {h:4} f32", |x, _, i| x[4 + i[0]]; "select")]
+    fn values(line: &str, want: fn(&[f64], &[f64], &[usize]) -> f64) {
+        let [x, w, y] = made(line, 1000).unwrap().map(|c| (c.shape.clone(), c.cells.iter().map(|c| c.0).collect::<Vec<_>>()));
+        for (k, v) in y.1.iter().enumerate() {
+            let at = if y.0.len() == 2 { vec![k / y.0[1], k % y.0[1]] } else { vec![k] };
+            assert!((want(&x.1, &w.1, &at) - v).abs() < 1e-9, "{at:?}");
+        }
+    }
+
+    #[test]
+    fn rows_of_a_table() {
+        let [_, w, y] = made("lookup w[h, f], ids[q] axis=h → y : {q:3, f:3} f32", 1000).unwrap();
+        for row in y.cells.chunks(3) {
+            assert!(w.cells.chunks(3).any(|r| r == row));
+        }
+    }
+
+    #[test]
+    fn more_than_is_computed() {
+        assert!(made("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", 30).is_none());
+    }
+
+    #[test]
+    fn what_comes_before() {
+        let reads = |k: usize| if k < 2 { vec![] } else { vec![k - 1, k - 2] };
+        assert_eq!(needed(3, reads).into_iter().collect::<Vec<_>>(), [0, 1, 2, 3]);
+    }
+}

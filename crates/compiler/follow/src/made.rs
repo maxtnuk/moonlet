@@ -23,16 +23,16 @@ use std::rc::Rc;
 const CELLS: usize = 1 << 18;
 
 /// A number as it is without rounding, and how far the run can be from it.
-type Cell = (f64, f64);
+pub(crate) type Cell = (f64, f64);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Cells {
-    shape: Vec<usize>,
-    cells: Rc<Vec<Cell>>,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) cells: Rc<Vec<Cell>>,
 }
 
 /// How much one step rounds, relative to the number.
-fn rounding(elem: &str) -> Option<f64> {
+pub(crate) fn rounding(elem: &str) -> Option<f64> {
     Some(match elem {
         "f64" => f64::EPSILON,
         "f32" => f64::from(f32::EPSILON),
@@ -43,10 +43,17 @@ fn rounding(elem: &str) -> Option<f64> {
     })
 }
 
-/// How far a type puts this number from where it is. Whole numbers and such as 0.5 stay.
-fn rounded(v: f64, digit: f64) -> f64 {
+/// How far a type puts this number from where it is. Whole numbers and such as 0.5 stay, and infinity.
+pub(crate) fn rounded(v: f64, digit: f64) -> f64 {
     let first = v.abs() / 2f64.powf(v.abs().log2().floor());
-    if v == 0.0 || digit == 0.0 || (first / digit).fract() == 0.0 { 0.0 } else { digit * v.abs() }
+    if v == 0.0 || v.is_infinite() || digit == 0.0 || (first / digit).fract() == 0.0 { 0.0 } else { digit * v.abs() }
+}
+
+/// Whether a type has numbers of this size. What a run computes with one that is too large or too small is something else than the formula, and a
+/// formula is not wrong because of that.
+pub(crate) fn fits(v: f64, digit: f64) -> bool {
+    let (low, high) = if digit == f64::EPSILON || digit == 0.0 { (1e-300, 1e300) } else if digit == 2f64.powi(-10) { (1e-4, 6e4) } else { (1e-36, 1e36) };
+    v == 0.0 || v.is_nan() || (low..high).contains(&v.abs())
 }
 
 /// All indices of a shape, the last dimension first.
@@ -61,17 +68,22 @@ fn indices(shape: &[usize]) -> impl Iterator<Item = Vec<usize>> + '_ {
 }
 
 impl Cells {
-    fn new(shape: &[usize], cell: impl FnMut(Vec<usize>) -> Cell) -> Option<Cells> {
+    /// As many cells as the shape says, in its order.
+    pub(crate) fn of(shape: Vec<usize>, cells: Vec<Cell>) -> Cells {
+        Cells { shape, cells: Rc::new(cells) }
+    }
+
+    pub(crate) fn new(shape: &[usize], cell: impl FnMut(Vec<usize>) -> Cell) -> Option<Cells> {
         (shape.iter().product::<usize>() <= CELLS).then(|| Cells { shape: shape.to_vec(), cells: Rc::new(indices(shape).map(cell).collect()) })
     }
 
     /// The cell, where a dimension of one cell, or one that is not there, has the same everywhere.
-    fn at(&self, index: &[usize]) -> Cell {
+    pub(crate) fn at(&self, index: &[usize]) -> Cell {
         let own = &index[index.len() - self.shape.len()..];
         self.cells[own.iter().zip(&self.shape).fold(0, |k, (i, n)| k * n + if *n == 1 { 0 } else { *i })]
     }
 
-    fn reshaped(&self, shape: &[usize]) -> Option<Cells> {
+    pub(crate) fn reshaped(&self, shape: &[usize]) -> Option<Cells> {
         (shape.iter().product::<usize>() == self.cells.len()).then(|| Cells { shape: shape.to_vec(), cells: self.cells.clone() })
     }
 
@@ -85,7 +97,13 @@ impl Cells {
         self.cells.last().filter(|(v, e)| *e <= NEAR / 2.0 * v.abs()).map(|c| c.0)
     }
 
-    fn is_known(&self, whole: bool) -> bool {
+    /// A number in the text of a program. A type may not have it: 100000003 is 100000000 in f32. It gets the
+    /// next one that it has, which is half a digit away at most.
+    pub(crate) fn text(n: f64, digit: f64) -> Cells {
+        Cells::of(vec![], vec![(n, rounded(n, digit) / 2.0)])
+    }
+
+    pub(crate) fn is_known(&self, whole: bool) -> bool {
         self.cells.iter().all(|(v, e)| !v.is_nan() && !e.is_nan() && (!whole || v.abs() < 2f64.powi(31)))
     }
 
@@ -100,7 +118,7 @@ impl Cells {
 }
 
 /// What both sides compute cell by cell. Another number of operands than the operation has gives `None`.
-fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
+pub(crate) fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
     let ((a, ea), (b, eb)) = (x, y);
     let (v, e) = match op {
         "convert" => (a, ea),
@@ -115,6 +133,11 @@ fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
         "pow" => (a.powf(b), a.powf(b).abs() * ((b * ea / a).abs() + if eb == 0.0 { 0.0 } else { a.ln().abs() * eb } + b.abs() * digit)),
         _ => return None,
     };
+    let finite = a.is_finite() && b.is_finite();
+    let exact = op == "log" && (a, ea) == (0.0, 0.0);
+    if finite && !exact && (!fits(v, digit) || op == "exp" && v == 0.0) {
+        return Some((f64::NAN, 0.0));
+    }
     // 0 and −∞ are what they are
     Some((v, if v == 0.0 && e.is_nan() || v.is_infinite() && (a.is_infinite() || op == "log" && ea == 0.0) {
         0.0
@@ -125,9 +148,9 @@ fn cell(op: &str, digit: f64, x: Cell, y: Cell) -> Option<Cell> {
 }
 
 /// A value of the system with its axes.
-struct Table {
-    axes: Vec<(String, usize)>,
-    cells: Cells,
+pub(crate) struct Table {
+    pub(crate) axes: Vec<(String, usize)>,
+    pub(crate) cells: Cells,
 }
 
 /// What a system computes without inputs.
@@ -271,13 +294,13 @@ fn orders(all: Vec<Digit>) -> Vec<Vec<Digit>> {
 
 impl Table {
     /// The cell where the axes in `axes` have these numbers.
-    fn named(&self, axes: &[(String, usize)], index: &[usize]) -> Cell {
+    pub(crate) fn named(&self, axes: &[(String, usize)], index: &[usize]) -> Cell {
         let own: Vec<usize> = self.axes.iter().map(|(a, _)| axes.iter().position(|(b, _)| a == b).map_or(0, |k| index[k])).collect();
         self.cells.at(&own)
     }
 
     /// The first cells of a piece, as many as `shape` says. It can have more axes than this table.
-    fn piece(&self, p: &Piece, shape: &[usize]) -> Option<Cells> {
+    pub(crate) fn piece(&self, p: &Piece, shape: &[usize]) -> Option<Cells> {
         let place = |d: &Digit, k: usize| self.axes.iter().position(|(a, _)| *a == d.axis).map(|x| (x, d.inner * k));
         let mut start = vec![0; self.axes.len()];
         p.fixed.iter().filter_map(|(d, k)| place(d, *k)).for_each(|(x, k)| start[x] += k);
@@ -296,7 +319,7 @@ impl Table {
 }
 
 fn mapped(op: &str, digit: f64, x: &Cells, n: f64) -> Option<Cells> {
-    both(op, digit, &x.shape, x, &Cells { shape: vec![], cells: Rc::new(vec![(n, 0.0)]) })
+    both(op, digit, &x.shape, x, &Cells::text(n, digit))
 }
 
 fn both(op: &str, digit: f64, shape: &[usize], x: &Cells, y: &Cells) -> Option<Cells> {
@@ -309,7 +332,7 @@ impl Computer<'_> {
     pub(crate) fn cells(&self, t: &Tensor) -> Option<Cells> {
         match (self.step)(t) {
             Some(Step::Made(c)) => Some(c),
-            Some(Step::Constant(n)) => Cells::new(&t.shape, |_| (n, 0.0)),
+            Some(Step::Constant(n)) => Cells::new(&t.shape, |_| (n, rounded(n, rounding(elem(&t.dtype)).unwrap_or(0.0)))),
             Some(_) => None,
             None => {
                 let known = self.known(t).ok()?;
@@ -328,7 +351,7 @@ impl Computer<'_> {
         let shape = &out.shape[..];
         let operand = |a: &str| match self.call.arg(a) {
             Arg::Tensor { tensor, .. } => self.cells(tensor),
-            Arg::Number(n) => Some(Cells { shape: vec![], cells: Rc::new(vec![(*n, 0.0)]) }),
+            Arg::Number(n) => Some(Cells::text(*n, digit)),
             _ => None,
         };
         let made = match op {
@@ -341,7 +364,7 @@ impl Computer<'_> {
             }
             "zeros" | "zeros_like" | "new_zeros" | "ones" | "ones_like" | "new_ones" | "full" | "full_like" | "new_full" | "lift_fresh" => {
                 let Some(Step::Constant(n)) = self.constant(out) else { return None };
-                Cells::new(shape, |_| (n, 0.0))
+                Cells::new(shape, |_| (n, rounded(n, digit)))
             }
             "permute" | "cat" | "stack" => self.rearranged(op, out),
             "where" => {
@@ -552,7 +575,7 @@ program
 
     #[test_case(&[SIX, "view(self=%1, size=[2, 3]) -> %2:int64[2,3]", "_to_copy(self=%2, dtype=?dtype) -> %9:float32[2,3]"] => "matches"; "arange and a view")]
     #[test_case(&[SIX, "view(self=%1, size=[2, 3]) -> %9:int64[2,3]"] => "unclear"; "whole numbers in a product")]
-    #[test_case(&[FLOATS, "view(self=%1, size=[3, 2]) -> %2:float32[3,2]", "t(self=%2) -> %9:float32[2,3]"] => "unclear"; "the cells in another order")]
+    #[test_case(&[FLOATS, "view(self=%1, size=[3, 2]) -> %2:float32[3,2]", "t(self=%2) -> %9:float32[2,3]"] => "different"; "the cells in another order")]
     #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "sub(self=%1, other=2, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "another start that is taken off")]
     #[test_case(&["arange(start=5, end=-1, step=-1, dtype=none) -> %1:float32[6]", "rsub(self=%1, other=5, alpha=1) -> %2:float32[6]", "view(self=%2, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "steps back")]
     #[test_case(&["arange(end=3, dtype=none) -> %1:float32[3]", "add(self=%1, other=3, alpha=1) -> %2:float32[3]", "stack(tensors=[%1, %2], dim=0) -> %9:float32[2,3]"] => "matches"; "rows that are stacked")]
@@ -567,6 +590,24 @@ program
     #[test_case(&["arange(start=2, end=8, step=1, dtype=none) -> %1:float32[6]", "lift_fresh(self=%2:int64[]&2, value=2) -> %2", "sub(self=%1, other=%2, alpha=1) -> %3:float32[6]", "view(self=%3, size=[2, 3]) -> %9:float32[2,3]"] => "matches"; "a whole number in a tensor")]
     fn numbers(lines: &[&str]) -> &'static str {
         said(lines)
+    }
+
+    #[test_case(0.5 => true; "a half")]
+    #[test_case(0.1 => false; "a tenth")]
+    #[test_case(16777217.0 => false; "a digit more than f32 has")]
+    #[test_case(f64::NEG_INFINITY => true; "minus infinity")]
+    fn numbers_that_stay(n: f64) -> bool {
+        rounded(n, f64::from(f32::EPSILON)) == 0.0
+    }
+
+    /// In f32, `exp(-200)` is 0 and `exp(200)` is infinity, and here they are not. `exp(-4000)` is not even 0.
+    #[test_case("exp", -4000.0 => false; "an exponential that is lost")]
+    #[test_case("exp", -200.0 => false; "smaller than f32 has")]
+    #[test_case("exp", 200.0 => false; "larger than f32 has")]
+    #[test_case("exp", 20.0 => true; "large")]
+    #[test_case("convert", 0.0 => true; "zero")]
+    fn numbers_that_a_type_has(op: &str, x: f64) -> bool {
+        !cell(op, f64::from(f32::EPSILON), (x, 0.0), (0.0, 0.0)).unwrap().0.is_nan()
     }
 
     fn made(shape: &[usize], cells: &[Cell]) -> Cells {

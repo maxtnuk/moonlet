@@ -1220,14 +1220,16 @@ aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 
 begin 0 c10d::allreduce_(tensors=[%3]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %3 @ f.py:4\n"))
     }
 
-    /// `exp` and `log` take each other back, also on a part of a sum.
-    #[test_case("exp", "log" => "unclear: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
-    #[test_case("log", "exp" => "unclear: all_reduce of something else than the system has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
-    #[test_case("exp", "exp" => "different: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
-    #[test_case("sqrt", "log" => "different: all_reduce of something else than the system has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
-    fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str) -> String {
+    /// `exp` and `log` take each other back, also on a part of a sum. With the factor of the system the run is right.
+    #[test_case("exp", "log", 0.5 => "unclear: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "log after exp")]
+    #[test_case("log", "exp", 0.5 => "unclear: all_reduce of something else than the system has: log of c.p, before the ranks added up their parts (f.py:2)"; "exp after log")]
+    #[test_case("exp", "log", 1.0 => "different: cell [3] of d is 8.7964, and 4.3982 in the system, for random inputs"; "log after exp, and no factor")]
+    #[test_case("exp", "exp", 0.5 => "different: all_reduce of something else than the system has: exp of c.p, before the ranks added up their parts (f.py:2)"; "exp twice")]
+    #[test_case("sqrt", "log", 0.5 => "different: all_reduce of something else than the system has: sqrt of c.p, before the ranks added up their parts (f.py:2)"; "log after something else")]
+    fn a_function_and_its_inverse_on_a_part_of_a_sum(first: &str, then: &str, by: f64) -> String {
         sum(&format!("aten::{first}(self=%2) -> %3:float32[6]&3 @ f.py:2\naten::{then}(self=%3) -> %4:float32[6]&4 @ f.py:2\n\
-begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %4 @ f.py:4\n"))
+aten::mul(self=%4, other={by}) -> %5:float32[6]&5 @ f.py:2\n\
+begin 0 c10d::allreduce_(tensors=[%5]) group 0 [0,1] reduce sum @ f.py:3\nwaited 0\nresult %5 @ f.py:4\n"))
     }
 
     /// An exchange writes to a tensor that got another shape after it began.
