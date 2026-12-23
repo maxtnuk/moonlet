@@ -147,10 +147,15 @@ fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
         t.bad(Rule::LK1, format!("axis={axis} must be an axis of the table: {table}"));
         return None;
     };
+    if ids.axis(axis).is_some() {
+        t.bad(Rule::LK1, format!("the ids must not have the axis that is looked up, {axis}, because its name would mean two axes: {ids}; rename it in the ids before"));
+        return None;
+    }
     t.no_clash(&table, &ids, Rule::LK1);
     let owner = t.owners(&table, &ids);
     // a device contributes 0 for rows that it does not hold
     let partial = table.axes.remove(i).split;
+    t.same_axes(&table, &ids, Rule::LK1);
     Some(Expected::Exact(State { axes: append(ids.axes, table.axes), elem: Stored::Any, partial, owner }))
 }
 
@@ -202,9 +207,23 @@ fn trim(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use test_case::test_case;
 
     #[test]
     fn all_definitions_can_be_read() {
         assert!(!all().is_empty()); // it panics if one cannot be read
+    }
+
+    /// An axis that both have is one axis, so the one that is looked up can only be in the table.
+    #[test_case("v, b/chip", "{v:8, b:4/chip} f64", "t, b/chip", "{t:2, b:4/chip} i32" => ""; "the same pieces")]
+    #[test_case("v, b/chip", "{v:8, b:4/chip} f64", "b", "{b:4} i32" => "LK1 axis b must have the same size and split in both inputs, found b:4/chip and b:4"; "only the table is split")]
+    #[test_case("v, b", "{v:8, b:4} f64", "b/chip", "{b:4/chip} i32" => "LK1 axis b must have the same size and split in both inputs, found b:4 and b:4/chip"; "only the ids are split")]
+    #[test_case("v, b", "{v:8, b:4} f64", "b", "{b:3} i32" => "LK1 axis b must have the same size and split in both inputs, found b:4 and b:3"; "other sizes")]
+    #[test_case("v, b/chip", "{v:8, b:4} f64", "b/chip", "{b:4/chip} i32" => ""; "the table is cut on this line")]
+    #[test_case("v/chip, b", "{v:8/chip, b:4} f64", "v, b", "{v:2, b:4} i32" => "LK1 the ids must not have the axis that is looked up, v, because its name would mean two axes: {v:2, b:4} i32; rename it in the ids before"; "the axis that is looked up")]
+    fn axes_of_lookup(table: &str, types: &str, ids: &str, numbers: &str) -> String {
+        let op: Op = format!("lookup T[{table}], i[{ids}] axis=v").parse().unwrap();
+        let broken = crate::verify::transfer(&op, &[&types.parse().unwrap(), &numbers.parse().unwrap()]).broken;
+        broken.iter().map(|r| format!("{} {}", r.rule, r.detail)).collect::<Vec<_>>().join(", ")
     }
 }

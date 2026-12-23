@@ -227,14 +227,19 @@ impl Transfer {
         }
     }
 
-    /// Axes present in both have the same size and split.
+    /// Axes present in both have the same size and split, and no digit splits different ones.
     pub(crate) fn match_axes(&mut self, a: &State, b: &State, rule: Rule) {
+        self.same_axes(a, b, rule);
+        self.no_clash(a, b, rule);
+    }
+
+    /// Axes present in both have the same size and split.
+    pub(crate) fn same_axes(&mut self, a: &State, b: &State, rule: Rule) {
         for x in &a.axes {
             if let Some(y) = b.axis(&x.name).filter(|y| !same_axis(x, y)) {
                 self.bad(rule, format!("axis {} must have the same size and split in both inputs, found {x} and {y}", x.name));
             }
         }
-        self.no_clash(a, b, rule);
     }
 
     /// Input conditions of a product, and the partial sums that remain in it. `None` if multiplying the partial sum is arithmetically wrong.

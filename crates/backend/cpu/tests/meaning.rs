@@ -11,7 +11,7 @@ use moonlet::{Axis, Coord, Digit, Instr, Op, System, Type};
 use moonlet_cpu::Cpu;
 use moonlet_runtime::{block, random, whole_shape, Backend, Compute, Tensor};
 use moonlet_split::{DeviceProgram, Machine};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use test_case::test_case;
 
 /// How many lines are drawn for every instruction. Most are refused.
@@ -516,48 +516,37 @@ fn system(text: &str) -> System {
     System::parse("test", text).unwrap_or_else(|e| panic!("{e}\n{text}"))
 }
 
-/// The name of a gap in the rules: a line that is accepted and has no meaning. An error for what is
-/// not known here.
-fn gap(name: &str, found: &Found) -> Result<&'static str, String> {
-    match (name, found) {
-        ("lookup", Found::Refused(why)) if why.contains("is also one of the ids") => Ok("the axis that is looked up is in the ids too"),
-        ("lookup", Found::Refused(why)) if why.contains("the pieces do not fit together") => Ok("other pieces of an axis that both have"),
-        _ => Err(format!("{found:?}")),
-    }
-}
-
-/// With the known gaps. One that is closed has to be taken away here.
-#[test_case("matmul" => ""; "matmul")]
-#[test_case("mul" => ""; "mul")]
-#[test_case("add" => ""; "add")]
-#[test_case("silu" => ""; "silu")]
-#[test_case("softmax" => ""; "softmax")]
-#[test_case("rmsnorm" => ""; "rmsnorm")]
-#[test_case("rotate_half" => ""; "rotate_half")]
-#[test_case("convert" => ""; "convert")]
-#[test_case("select" => ""; "select")]
-#[test_case("copy" => ""; "copy")]
-#[test_case("rename" => ""; "rename")]
-#[test_case("unflatten" => ""; "unflatten")]
-#[test_case("flatten" => ""; "flatten")]
-#[test_case("lookup" => "other pieces of an axis that both have, the axis that is looked up is in the ids too"; "lookup")]
-#[test_case("sumsq" => ""; "sumsq")]
-#[test_case("rmsnorm_apply" => ""; "rmsnorm_apply")]
-#[test_case("pad" => ""; "pad")]
-#[test_case("trim" => ""; "trim")]
-#[test_case("all_reduce" => ""; "all_reduce")]
-#[test_case("switch_reduce" => ""; "switch_reduce")]
-#[test_case("all_gather" => ""; "all_gather")]
-#[test_case("send" => ""; "send")]
-fn what_is_accepted_has_a_meaning(name: &str) -> String {
-    let (mut d, mut right, mut gaps) = (Draw(1), 0, BTreeSet::new());
+/// No line is accepted that has no meaning.
+#[test_case("matmul")]
+#[test_case("mul")]
+#[test_case("add")]
+#[test_case("silu")]
+#[test_case("softmax")]
+#[test_case("rmsnorm")]
+#[test_case("rotate_half")]
+#[test_case("convert")]
+#[test_case("select")]
+#[test_case("copy")]
+#[test_case("rename")]
+#[test_case("unflatten")]
+#[test_case("flatten")]
+#[test_case("lookup")]
+#[test_case("sumsq")]
+#[test_case("rmsnorm_apply")]
+#[test_case("pad")]
+#[test_case("trim")]
+#[test_case("all_reduce")]
+#[test_case("switch_reduce")]
+#[test_case("all_gather")]
+#[test_case("send")]
+fn what_is_accepted_has_a_meaning(name: &str) {
+    let (mut d, mut right) = (Draw(1), 0);
     for k in 0..LINES {
         match judge(&mut d, &PLACES[k % 2], name) {
             Some((_, Found::Right)) => right += 1,
-            Some((line, found)) => drop(gaps.insert(gap(name, &found).unwrap_or_else(|e| panic!("{line}: {e}")))),
+            Some((line, found)) => panic!("{line}: {found:?}"),
             None => {}
         }
     }
     assert!(right > LINES / 100, "only {right} lines were accepted and computed");
-    gaps.into_iter().collect::<Vec<_>>().join(", ")
 }
