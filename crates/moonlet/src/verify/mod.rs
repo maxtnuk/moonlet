@@ -23,9 +23,10 @@ pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
 
 use crate::error::TopologyError;
 use crate::ops::{Kind, OpDef};
-use crate::order::ReduceOrder;
+use crate::ir::order::ReduceOrder;
 use crate::sections::SystemFile;
-use crate::system::{order, Part, Placed, Program, System};
+use crate::program::lines::order;
+use crate::system::{Part, Placed, Program, System};
 use crate::topology::Topology;
 use crate::types::{BinaryName, Digit, Instr, InstrId, InstrRef, MarkKind, Name, Placement, Size, Type, ValueName};
 use std::collections::{HashMap, HashSet};

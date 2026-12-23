@@ -7,7 +7,9 @@
 use crate::error::{GroupError, ParseError};
 use crate::ops::{self, Instructions, Kind, OpDef};
 use crate::print::list;
-use crate::system::{order, write_file, Part, Program, Reader, System};
+use super::lines::order;
+use crate::system::{write_file, Part, Program, System};
+use crate::text::reader::Reader;
 use crate::topology::{ElementId, Topology};
 use crate::types::{BinaryName, Coord, Digit, InstrRef, Name, ValueName};
 use crate::verify::Levels;

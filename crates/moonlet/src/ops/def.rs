@@ -6,7 +6,7 @@ use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
 use crate::parse::{op_def, read, Signs};
 use crate::rule::Rule;
-use crate::decimal::Decimal;
+use crate::ir::decimal::Decimal;
 use crate::verify::{Expected, Stored, Transfer};
 use std::fmt;
 

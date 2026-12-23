@@ -32,7 +32,9 @@
 use crate::error::UnrollError;
 use crate::ops::{Attr, Kind};
 use crate::sections::{Section, SystemFile};
-use crate::system::{in_block, Placed, Program, System};
+use super::lines::in_block;
+use super::pieces::makes;
+use crate::system::{Placed, Program, System};
 use crate::types::{Carry, Instr, InstrId, InstrRef, Layer, Name, Rounds, ValueName};
 use std::collections::{HashMap, HashSet};
 
@@ -107,7 +109,7 @@ fn add(to: &mut Vec<InstrRef>, r: InstrRef) {
 
 /// Whether the rounds of a loop make pieces of a value or parts of a sum.
 fn pieces(i: &Instr) -> bool {
-    matches!(i.op.kind(), Kind::Loop { rounds, .. } if i.bodies.iter().any(|b| crate::pieces::makes(&rounds.name, b)))
+    matches!(i.op.kind(), Kind::Loop { rounds, .. } if i.bodies.iter().any(|b| makes(&rounds.name, b)))
 }
 
 /// A program without its loops, and what became of the values and loops outside of any loop. See [`Lines::keep`].

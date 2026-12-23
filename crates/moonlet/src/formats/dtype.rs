@@ -27,7 +27,7 @@
 
 use crate::error::DTypeError;
 use crate::parse::RULES;
-use crate::table::Table;
+use super::table::Table;
 use crate::types::Name;
 use std::any::TypeId;
 use std::fmt;

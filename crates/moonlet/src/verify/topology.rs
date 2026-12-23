@@ -2,7 +2,7 @@
 
 use super::{join, Checker, Line, Rule};
 use crate::ops::{Attr, Kind};
-use crate::pieces;
+use crate::program::pieces;
 use crate::system::Placed;
 use crate::topology::Topology;
 use crate::types::{Axis, BinaryName, Digit, Instr, MarkKind, Name, OperandAxis, Placement, ReduceGroup, Size};

@@ -5,7 +5,7 @@
 //!
 //! Broken rules are not errors but results: [`crate::verify::SystemFinding`].
 
-use crate::decimal::Decimal;
+use crate::ir::decimal::Decimal;
 use crate::ops::{Attr, AttrKind};
 use crate::rule::Rule;
 use crate::system::Placed;

@@ -6,9 +6,10 @@
 
 use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
 use crate::ops::Kind;
-use crate::pieces::{self, Changing};
+use crate::program::pieces::{self, Changing};
 use crate::types::{Axis, BinaryName, Body, Coord, Digit, Instr, InstrId, InstrRef, Layer, Name, OperandAxis, Rounds, Type, Value, ValueName};
-use crate::system::{in_block, Part, Placed};
+use crate::program::lines::in_block;
+use crate::system::{Part, Placed};
 use std::collections::{HashMap, HashSet};
 
 /// What the lines inside of a loop know about the loop and what is around it.
