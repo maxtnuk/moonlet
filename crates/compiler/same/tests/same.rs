@@ -61,7 +61,7 @@ fn what_the_compiler_makes(place: &str) {
 /// `check` accepts all of them.
 #[test_case("pipeline", "matmul probs@1[tok, kv, g, t], v@1[t, kv, hd]", "matmul probs@1[tok, kv, g, t], k@1[t, kv, hd]", "chip:e13@1, chip:e12@1", "chip:e13@1, chip:e11@1", "chip:m5@1", "it reads k@1 here and v@1 in the model"; "k for v")]
 #[test_case("layers-ffn", "mul xn@2[tok, hidden], w1@2[hidden]", "mul xn@2[tok, hidden], w1@1[hidden]", "chip:e1@2, chip:ld1@2", "chip:e1@2, chip:ld1@1", "chip:e2@2", "it reads w1@1 here and w1@2 in the model"; "the weights of another layer")]
-#[test_case("norm", "n=6 eps=1e-5", "n=6 eps=1e-6", "", "", "chip:e2", "it has over=hidden, eps=1e-6 here and over=hidden, eps=1e-5 in the model"; "another eps")]
+#[test_case("norm", "over=hidden eps=1e-5", "over=hidden eps=1e-6", "", "", "chip:e2", "it has over=hidden, eps=1e-6 here and over=hidden, eps=1e-5 in the model"; "another eps")]
 #[test_case("layers-ffn", "softmax scores@0[tok, kv, g, t] over=t", "softmax scores@0[tok, kv, g, t] over=tok", "", "", "chip:e13@0", "it has over=tok here and over=t in the model"; "another axis")]
 #[test_case("pipeline", "add embed[tok, hidden], o_proj@0[tok, hidden]", "add xn@0[tok, hidden], o_proj@0[tok, hidden]", "after(nvswitch:ar1, chip:m6@0)", "after(chip:e1@0, chip:m6@0)", "chip:e14@0", "it reads xn@0 here and embed in the model"; "another residual")]
 #[test_case("layers-ffn", "silu gate_proj@1", "silu up_proj@1", "after(chip:m7@1)", "after(chip:m8@1)", "chip:e17@1", "it reads up_proj@1 here and gate_proj@1 in the model"; "gate and up")]

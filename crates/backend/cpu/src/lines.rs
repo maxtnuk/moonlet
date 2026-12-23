@@ -1,7 +1,7 @@
 //! Instructions that need all cells along one axis: `softmax`, `rmsnorm`, `rotate_half`, and the two halves of a `rmsnorm`
 //! whose axis is split.
 
-use crate::plan::{axes, reads, Loop, Plan};
+use crate::plan::{axes, reads, size, Loop, Plan};
 use crate::PlanError;
 use moonlet::Name;
 use moonlet_runtime::Compute;
@@ -79,11 +79,22 @@ pub(crate) fn sumsq(p: &Plan<2>, x: &[&[f64]], y: &mut [f64]) {
     p.each(|[i, k]| y[k] += x[0][i] * x[0][i]);
 }
 
-/// The loops of `rmsnorm_apply`, the number of cells that the sum of squares was made of, and what is added to their mean.
-pub fn applied(c: &Compute) -> Result<(Plan<3>, f64, f64), PlanError> {
-    Ok((Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])?, c.op.number("n")? as f64, c.op.decimal("eps")?))
+/// `rmsnorm_apply`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Applied {
+    pub cells: Plan<3>,
+    /// The number of cells that the sum of squares was made of: all of the axis, on all devices, without padding.
+    pub count: usize,
+    /// What is added to their mean.
+    pub eps: f64,
 }
 
-pub(crate) fn rmsnorm_apply((p, n, eps): &(Plan<3>, f64, f64), x: &[&[f64]], y: &mut [f64]) {
-    p.each(|[i, s, k]| y[k] = x[0][i] / (x[1][s] / n + eps).sqrt());
+/// The loops of `rmsnorm_apply`.
+pub fn applied(c: &Compute) -> Result<Applied, PlanError> {
+    let cells = Plan::new([reads(c, 0)?, reads(c, 1)?, axes(c, c.out)?], &[])?;
+    Ok(Applied { cells, count: size(c, 0, c.op.axis("over")?)?, eps: c.op.decimal("eps")? })
+}
+
+pub(crate) fn rmsnorm_apply(p: &Applied, x: &[&[f64]], y: &mut [f64]) {
+    p.cells.each(|[i, s, k]| y[k] = x[0][i] / (x[1][s] / p.count as f64 + p.eps).sqrt());
 }

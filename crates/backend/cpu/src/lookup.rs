@@ -1,6 +1,6 @@
 //! `lookup`: the rows of a table that numbers in another value name.
 
-use crate::plan::{axes, reads, Axis, Loop, Plan};
+use crate::plan::{axes, reads, size, Axis, Loop, Plan};
 use crate::PlanError;
 use moonlet::ValueName;
 use moonlet_runtime::{row, Compute, RowError};
@@ -27,14 +27,11 @@ pub struct Lookup {
 pub fn rows(c: &Compute) -> Result<Lookup, PlanError> {
     let axis = c.op.axis("axis")?;
     let (table, ids) = (reads(c, 0)?, reads(c, 1)?);
-    let (Some(held), Some(size)) = (table.iter().find(|a| a.name == *axis), c.inputs[0].ty.axes.iter().find(|a| a.name == *axis).map(|a| a.size)) else {
-        return Err(PlanError::NoTableAxis { axis: axis.clone() });
-    };
+    let held = table.iter().find(|a| a.name == *axis).ok_or_else(|| PlanError::NoTableAxis { axis: axis.clone() })?;
     if ids.iter().any(|a| a.name == *axis) {
         return Err(PlanError::TableAxisInIds { axis: axis.clone() });
     }
-    let none = || if size.bound().is_some() { PlanError::SizeAtStart { axis: axis.clone() } } else { PlanError::NoSize { axis: axis.clone() } };
-    let rows = size.actual().ok_or_else(none)?;
+    let rows = size(c, 0, axis)?;
     let (first, each_id) = (held.cells.start, Plan::new([ids.clone()], &[])?);
     let mut cells = Plan::new([ids.clone(), table, axes(c, c.out)?], std::slice::from_ref(axis))?;
     let row = cells.take(axis)?;

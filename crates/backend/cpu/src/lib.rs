@@ -28,7 +28,7 @@ struct Readme;
 /// the same order.
 pub mod loops {
     pub use crate::cells::{contracted, one, renamed, two};
-    pub use crate::lines::{applied, halves, over, summed, Lines};
+    pub use crate::lines::{applied, halves, over, summed, Applied, Lines};
     pub use crate::lookup::{rows, Lookup};
     pub use crate::plan::{Loop, Plan};
     pub use crate::regroup::regrouped;

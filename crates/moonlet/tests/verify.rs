@@ -43,7 +43,7 @@ fn hits(text: &str) -> (Vec<String>, Vec<String>) {
 #[test_case("OP2", "e1: softmax x[tok, hidden] over=hidden → y : {tok:4, hidden:4/chip} f64  after(chip:ld1)"; "softmax splits an axis")]
 #[test_case("OP2", "e1: rotate_half x[tok, hidden] axis=hidden → y : {hidden:4, tok:4} f64 ^  after(chip:ld1)"; "rotate_half changes the order of axes")]
 #[test_case("RN2", "e1: rename x[tok, hidden] tok→t → y : {t:4/chip, hidden:4} f64  after(chip:ld1)"; "rename splits an axis")]
-#[test_case("RA2", "ld2: load s ← ext → s : {tok:4} f64 ^\ne1: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden n=4 eps=1e-5 → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)"; "rmsnorm_apply joins an axis")]
+#[test_case("RA2", "ld2: load s ← ext → s : {tok:4} f64 ^\ne1: rmsnorm_apply x[tok, hidden/chip], s[tok] over=hidden eps=1e-5 → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)"; "rmsnorm_apply joins an axis")]
 fn output_must_equal_input(rule: &str, lines: &str) {
     let x = if rule == "RA2" { "{tok:4, hidden:4/chip} f64" } else { "{tok:4, hidden:4} f64 ^" };
     assert_eq!(hits(&format!("ld1: load x ← ext → x : {x}\n{lines}\n")).0, [rule]);

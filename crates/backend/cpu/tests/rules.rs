@@ -53,7 +53,8 @@ fn cells_by_themselves(op: &str, inputs: &[&str]) {
 #[test_case("softmax x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "softmax")]
 #[test_case("rmsnorm x[tok, hidden, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rmsnorm")]
 #[test_case("rotate_half x[tok, hidden, z] axis=hidden", &["{tok:4, hidden:6, z:2} f64"], &["hidden"]; "rotate_half")]
-#[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden n=6 eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
+#[test_case("rmsnorm_apply x[tok, hidden, z], s[tok, z] over=hidden eps=1e-5", &["{tok:4, hidden:6, z:2} f64", "{tok:4, z:2} f64"], &[]; "rmsnorm_apply can be split everywhere")]
+#[test_case("sumsq x[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2} f64"], &[]; "sumsq")]
 fn lines_of_cells(op: &str, inputs: &[&str], whole: &[&str]) {
     every_split(op, inputs, whole);
 }

@@ -54,14 +54,12 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 }
 
 pub(super) fn all() -> Vec<OpDef> {
-    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, SS1, SS2, TR1, TR2, UF1, UF2};
+    use Rule::{FL1, FL2, LK1, LK2, ME2, PD1, PD2, RA1, RA2, RN1, RN2, TR1, TR2, UF1, UF2};
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let regroups = |text, broken, kind| OpDef { axes: Axes::Regroup, elems: Elems::Regrouped, ..and(def(text, broken), "", kind) };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };
     let coded = vec![
-        // the rules say the same, but it is wrong to use this if the axis is not split
-        def("sumsq x{*, over} → {*} sum over", (SS1, SS2)).with_code(sumsq),
-        def("rmsnorm_apply x{*, over}, sum{*} n=number eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
+        def("rmsnorm_apply x{*, over}, sum{*} eps=decimal → {*, over} keep over", (RA1, RA2)).with_code(rmsnorm_apply),
         elems(def("copy x{*} → {*} linear x", (ME2, ME2)), Elems::Kept),
         regroups("rename x{*} → {*}", (RN1, RN2), AttrKind::Renaming),
         regroups("unflatten x{*} → {*}", (UF1, UF2), AttrKind::Unflatten),
@@ -94,34 +92,17 @@ fn has_entry(c: &Op, made: &[&Type], t: &mut Transfer) {
     }
 }
 
-fn sumsq(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let over = c.axis("over").ok()?;
-    let mut s = t.whole(&c.operands[0], made[0])?;
-    let Some(i) = s.axes.iter().position(|a| a.name == *over && !a.split.is_empty()) else {
-        t.bad(Rule::SS1, format!("over={over} must be an axis that is split in the input: {s}"));
-        return None;
-    };
-    s.partial = s.axes.remove(i).split;
-    Some(Expected::Exact(s))
-}
-
+/// The rules would allow a sum that has other axes than x.
 fn rmsnorm_apply(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
-    let (over, n) = (c.axis("over").ok()?, c.number("n").ok()?);
+    let over = c.axis("over").ok()?;
     let (s, ss) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut s, ss) = (s?, ss?);
-    match s.axis(over).map(|a| a.size) {
-        None => t.bad(Rule::RA1, format!("over={over} is not an axis of the input: {s}")),
-        Some(size) => {
-            let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), elem: Stored::Any, partial: vec![], owner: vec![] };
-            if !want.same_shape(&ss) {
-                t.bad(Rule::RA1, format!("the sum of squares must have the type of x without {over}, {want}, found {ss}"));
-            }
-            if let Some(k) = size.actual() && k as u64 != n {
-                t.bad(Rule::RA3, format!("n must be the actual size of {over}, {k}, found {n}"));
-            }
-            if let Some(max) = size.bound() {
-                t.bad(Rule::RA3, format!("n must be the actual size of {over}, which is known only when the program starts (at most {max}), found {n}"));
-            }
+    if s.axis(over).is_none() {
+        t.bad(Rule::RA1, format!("over={over} is not an axis of the input: {s}"));
+    } else {
+        let want = State { axes: s.axes.iter().filter(|a| a.name != *over).cloned().collect(), elem: Stored::Any, partial: vec![], owner: vec![] };
+        if !want.same_shape(&ss) {
+            t.bad(Rule::RA1, format!("the sum of squares must have the type of x without {over}, {want}, found {ss}"));
         }
     }
     s.owner = t.owners(&s, &ss);

@@ -299,45 +299,58 @@ fn some(names: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use crate::{same, Answer};
+    use crate::{same, Answer, Unclear};
     use moonlet::ops::Instructions;
     use moonlet::System;
     use test_case::test_case;
 
     const MODEL: &str = "f(x : {t:4, h:4}, w : {layer:2, h}):\n  return rmsnorm(x * w[layer=1], over=h)\n";
 
-    /// The lines after the topology, of a system with two chips. Gives the message if it is different.
-    fn found(load: &str, sum: &str, apply: &str) -> String {
+    /// The lines after the topology, of a system with two chips.
+    fn compared(load: &str, sum: &str, apply: &str) -> Result<Answer, Unclear> {
         let text = format!("topology
   level chip device
   level node = chip × 2  nvswitch bw=900
+
+op cubes x{{*, over}} → {{*}} sum over
 
 program
   chip:ld1: load x ← ext → x : {{t:4, h:4/chip}} f32
   chip:ld2: load {load}
   chip:e1: mul x[t, h/chip], w@1[h/chip] → a : {{t:4, h:4/chip}} f32  after(chip:ld1, chip:ld2)
-  chip:e2: sumsq {sum}[t, h/chip] over=h → s.p : {{t:4}} f32 +chip  after(chip:ld1, chip:e1)
+  chip:e2: {sum}[t, h/chip] over=h → s.p : {{t:4}} f32 +chip  after(chip:ld1, chip:e1)
   nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{t:4}} f32 ^  after(chip:e2)
-  chip:e3: rmsnorm_apply a[t, h/chip], s[t] over=h n=4 {apply} → y.s : {{t:4, h:4/chip}} f32  after(chip:e1, nvswitch:ar1)
+  chip:e3: rmsnorm_apply a[t, h/chip], s[t] over=h {apply} → y.s : {{t:4, h:4/chip}} f32  after(chip:e1, nvswitch:ar1)
   nvswitch:ag1: all_gather y.s group=chip axis=h order=[0 1] → y : {{t:4, h:4}} f32 ^  after(chip:e3)
   return y
 ");
         let model = moonlet_logical::flatten(&MODEL.parse().unwrap(), Default::default()).unwrap().0;
-        match same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard(), &[]).unwrap() {
+        same(&model, "f", &System::parse("s", &text).unwrap_or_else(|e| panic!("{e}")), &Instructions::standard(), &[])
+    }
+
+    /// The message if it is different.
+    fn found(load: &str, sum: &str, apply: &str) -> String {
+        match compared(load, sum, apply).unwrap() {
             Answer::Same(_) => String::new(),
             Answer::Different(d) => d.problem.message,
         }
     }
 
+    /// Nothing says that a part which reads another sum than its own computes the same.
+    #[test]
+    fn a_sum_of_something_else_than_squares() {
+        assert_eq!(compared(LOAD, "cubes a", "eps=1e-5"), Err(Unclear::Op { at: "chip:e2".into(), op: "cubes".into() }));
+    }
+
     const LOAD: &str = "w@1 ← ext → w@1 : {h:4/chip} f32";
 
-    #[test_case(LOAD, "a", "eps=1e-5", ""; "both parts of an instruction")]
-    #[test_case(LOAD, "x", "eps=1e-5", "it is rmsnorm_apply here and rmsnorm in the model"; "the sum of something else")]
-    #[test_case(LOAD, "a", "eps=0.5", "over=h, eps=0.5 here"; "another number in the last part")]
-    #[test_case("w@2 ← ext → w@1 : {h:4/chip} f32", "a", "eps=1e-5", "no entry 2 of w : {layer:2, h:4} f32"; "a layer that is not there")]
-    #[test_case("w@1 ← ext → w@1 : {h:4/chip} f64", "a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another element type")]
-    #[test_case("w@1 ← ext → w@1 : {h:8/chip} f32", "a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another size")]
-    #[test_case("v@1 ← ext → w@1 : {h:4/chip} f32", "a", "eps=1e-5", "the model has no input v"; "an input that is not there")]
+    #[test_case(LOAD, "sumsq a", "eps=1e-5", ""; "both parts of an instruction")]
+    #[test_case(LOAD, "sumsq x", "eps=1e-5", "it is rmsnorm_apply here and rmsnorm in the model"; "the sum of something else")]
+    #[test_case(LOAD, "sumsq a", "eps=0.5", "over=h, eps=0.5 here"; "another number in the last part")]
+    #[test_case("w@2 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "no entry 2 of w : {layer:2, h:4} f32"; "a layer that is not there")]
+    #[test_case("w@1 ← ext → w@1 : {h:4/chip} f64", "sumsq a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another element type")]
+    #[test_case("w@1 ← ext → w@1 : {h:8/chip} f32", "sumsq a", "eps=1e-5", "but the model has w : {layer:2, h:4} f32"; "another size")]
+    #[test_case("v@1 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5", "the model has no input v"; "an input that is not there")]
     fn what_is_found(load: &str, sum: &str, apply: &str, want: &str) {
         let message = found(load, sum, apply);
         assert!(message.contains(want) && message.is_empty() == want.is_empty(), "{message}");
@@ -346,7 +359,7 @@ program
     /// `x` has the axis `t` that the line does not have, but another entry of another input is not what the model reads.
     #[test]
     fn another_input() {
-        assert!(!found("x@1 ← ext → w@1 : {h:4/chip} f32", "a", "eps=1e-5").is_empty());
-        assert!(!found("w@0 ← ext → w@1 : {h:4/chip} f32", "a", "eps=1e-5").is_empty());
+        assert!(!found("x@1 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5").is_empty());
+        assert!(!found("w@0 ← ext → w@1 : {h:4/chip} f32", "sumsq a", "eps=1e-5").is_empty());
     }
 }

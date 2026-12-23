@@ -57,10 +57,8 @@ impl Lines {
         let (whole, parts) = self.parts.get(op.mnemonic())?;
         let (sum, reads) = e.reads.split_last()?;
         let s = exprs.get(*sum);
-        // the axis, its size, which `moonlet check` looks at, and what the whole instruction has too
-        let [axis, _, rest @ ..] = &e.attrs[..] else { return None };
-        let fits = s.op == parts.sum && s.reads == reads && s.attrs == [axis.clone()];
-        fits.then(|| Expr { op: whole.to_string(), attrs: [std::slice::from_ref(axis), rest].concat(), reads: reads.to_vec(), ..e.clone() })
+        let fits = s.op == parts.sum && s.reads == reads && s.attrs[..] == e.attrs[..1.min(e.attrs.len())];
+        fits.then(|| Expr { op: whole.to_string(), reads: reads.to_vec(), ..e.clone() })
     }
 }
 

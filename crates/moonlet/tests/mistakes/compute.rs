@@ -33,13 +33,11 @@ use test_case::test_case;
 #[test_case("vocab-digits-n2c2", "LK1", &[change("chip:e1", "axis=vocab", "axis=tok")]; "lookup along an axis that the table does not have")]
 #[test_case("vocab-digits-n2c2", "LK2", &[change("chip:e1", "+node +chip", "^node +chip")]; "lookup in a split table gives no partial sum")]
 #[test_case("vocab-digits-n2c2", "LK3", &[change("chip:ld1", "i32", "f64")]; "ids that are not whole numbers")]
-#[test_case("norm-pad", "SS1", &[change("chip:e1", "over=hidden", "over=tok")]; "sumsq over an axis that is not split")]
-#[test_case("norm-pad", "SS2", &[change("chip:e1", "+node", "^node")]; "sumsq over a split axis gives no partial sum")]
+#[test_case("norm-pad", "OP2", &[change("chip:e1", "+node", "^node")]; "sumsq over a split axis gives no partial sum")]
 #[test_case("norm-pad", "RA1", &[
     change("chip:e2", "xn.ss[tok]", "x[tok, hidden]"),
     change("chip:e2", "ib:ar2", "chip:ld1"),
 ]; "rmsnorm_apply reads a value of another shape as the sum of squares")]
-#[test_case("norm-pad", "RA3", &[change("chip:e2", "n=8", "n=12")]; "rmsnorm_apply divides by the padded size")]
 #[test_case("heads", "UF1", &[change("chip:e1", "head:2,hd:4", "head:2,hd:5")]; "unflatten into sizes with another product")]
 #[test_case("heads", "UF2", &[change("chip:e1", "hd:4/chip} f64", "hd:4} f64 ^chip")]; "unflatten loses the split of an axis")]
 #[test_case("heads", "FL1", &[change("chip:e3", "head,hd→hidden", "head,hd→tok")]; "flatten to an axis that exists")]
