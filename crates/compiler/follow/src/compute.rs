@@ -261,7 +261,8 @@ impl Computer<'_> {
             "sum" => vec![self.sum(outs[0])],
             "amax" => vec![self.largest(outs[0])],
             // the second result says where they are
-            "max" if outs.len() == 2 => vec![self.largest(outs[0]), Err(self.unknown(", of which this is not the first result"))],
+            "max" if outs.len() == 2 => vec![self.largest(outs[0]), self.argmax(outs[1])],
+            "argmax" => vec![self.argmax(outs[0])],
             "square" => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(2.0) => vec![self.elementwise("mul", self.read("self")?, self.read("self")?, outs[0])],
             "pow" if *self.call.arg("exponent") == Arg::Number(0.5) => vec![self.unary("sqrt", outs[0], None)],
@@ -826,33 +827,59 @@ impl Computer<'_> {
         let all = self.read("self")?;
         self.whole_sums("topk", &all)?;
         let (k, dim) = (self.call.arg("k").whole(), self.call.arg("dim").whole().unwrap_or(-1));
-        let mut found: Vec<Vec<Piece>> = vec![vec![]; outs.len()];
-        for p in &all {
-            let Some(axis) = self.axis(p, dim) else { continue };
-            // the system has a name for the new axis, which PyTorch does not
-            let names = self.program.whole.all().iter().filter(|e| matches!(e.op.as_str(), "topk" | "top_k") && e.reads == [p.of]).filter_map(|e| Some((&e.op, e.attrs.get(1)?.strip_prefix("k=")?.split_once(':')?)));
-            for (op, (name, size)) in names {
-                let Some(n) = size.parse::<usize>().ok().filter(|n| Some(*n as i64) == k) else { continue };
-                for (result, o) in outs.iter().enumerate() {
-                    // the numbers of the cells are i64 in PyTorch, whatever the system has
-                    let elem = if result == 1 { "i32" } else { elem(&o.dtype) };
-                    let e = Expr { op: op.clone(), attrs: vec![format!("over={axis}"), format!("k={name}:{size}")], reads: vec![p.of], result, elem: elem.into() };
-                    let mut dims = p.dims.clone();
-                    let at = dim.rem_euclid(dims.len() as i64) as usize;
-                    dims[at] = full(name, n);
-                    let new = self.program.whole.find(e).map(|of| Piece { of, dims, ..p.clone() });
-                    let found = &mut found[result];
-                    if let Some(new) = new.filter(|p| !found.contains(p)) {
-                        found.push(new);
-                    }
+        let found = outs.iter().enumerate().map(|(result, o)| {
+            // the numbers of the cells are i64 in PyTorch, whatever the system has
+            let elem = if result == 1 { "i32" } else { elem(&o.dtype) };
+            let mut found = vec![];
+            for (n, p) in all.iter().flat_map(|p| self.chosen(p, dim, result, elem)) {
+                if Some(n as i64) == k && !found.contains(&p) {
+                    found.push(p);
                 }
             }
-        }
+            found
+        });
+        let found: Vec<Vec<Piece>> = found.collect();
         if all.iter().all(|p| self.axis(p, dim).is_none()) {
             return Err(self.not_whole("topk", &all[0]));
         }
         let each = found.into_iter().zip(outs).enumerate();
         Ok(each.map(|(k, (f, o))| if f.is_empty() { Err(self.not_there("topk", &[&all[0]], o, k)) } else { Ok(f) }).collect())
+    }
+
+    /// A result of each `topk` that the system does along this dimension of the piece, with how many cells that takes.
+    fn chosen(&self, p: &Piece, dim: i64, result: usize, elem: &str) -> Vec<(usize, Piece)> {
+        let Some(axis) = self.axis(p, dim) else { return vec![] };
+        // the system has a name for the new axis, which PyTorch does not
+        let names = self.program.whole.all().iter().filter(|e| matches!(e.op.as_str(), "topk" | "top_k") && e.reads == [p.of]).filter_map(|e| Some((&e.op, e.attrs.get(1)?.strip_prefix("k=")?.split_once(':')?)));
+        names.filter_map(|(op, (name, size))| {
+            let e = Expr { op: op.clone(), attrs: vec![format!("over={axis}"), format!("k={name}:{size}")], reads: vec![p.of], result, elem: elem.into() };
+            let (n, mut dims) = (size.parse().ok()?, p.dims.clone());
+            let at = dim.rem_euclid(dims.len() as i64) as usize;
+            dims[at] = full(name, n);
+            Some((n, Piece { of: self.program.whole.find(e)?, dims, ..p.clone() }))
+        }).collect()
+    }
+
+    /// Where the largest cell along a dimension is: the first number that a `topk` of the system gives, which can be i64 there too.
+    fn argmax(&self, out: &Tensor) -> Known {
+        let x = self.call.arg("self").tensor().ok_or_else(|| self.unknown(""))?;
+        let dim = match self.call.arg("dim") {
+            Arg::None if x.shape.len() == 1 => 0,
+            d => d.whole().ok_or_else(|| self.unknown(" along several dimensions"))?,
+        };
+        let (all, keep) = (self.read("self")?, *self.call.arg("keepdim") == Arg::Bool(true));
+        self.whole_sums("argmax", &all)?;
+        if all.iter().all(|p| self.axis(p, dim).is_none()) {
+            return Err(self.lost(false, format!("argmax of {}, over cells that are not all of an axis", self.program.name(&all[0]))));
+        }
+        let at = dim.rem_euclid(x.shape.len().max(1) as i64) as usize;
+        let first: Vec<Piece> = all.iter().flat_map(|p| self.chosen(p, dim, 1, "i32")).filter_map(|(_, p)| p.taken(at, 0, 1, keep)).collect();
+        if first.is_empty() {
+            return Err(self.unknown(&format!(" of {}, of which the system has no topk", self.program.name(&all[0]))));
+        }
+        let mut found = self.program.alike(first);
+        found.extend(self.unary_of("convert", &found, out, None).unwrap_or_default());
+        Ok(found)
     }
 
     /// Dimensions are counted from the last one.
@@ -1266,5 +1293,23 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
     fn sizes_of_whole_numbers(system: &str, from: &str, to: &str) -> String {
         rows(system, &format!("input ids %0:{from}[3]&0\ninput t %1:float32[8,4]&1\naten::_to_copy(self=%0) -> %2:{to}[3]&2 @ f.py:1\n\
 aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
+    }
+
+    /// The first number of a `topk` of the system is where the largest cell is.
+    #[test_case("argmax(self=%0, dim=-1, keepdim=false) -> %9:int64[2]&9" => "matches"; "of each row")]
+    #[test_case("max(self=%0, dim=1, keepdim=false) -> [%8:float32[2]&8, %9:int64[2]&9]" => "matches"; "with the cell itself")]
+    #[test_case("argmax(self=%0, dim=1, keepdim=true) -> %7:int64[2,1]&7 @ f.py:2\naten::squeeze(self=%7, dim=1) -> %9:int64[2]&7" => "matches"; "with a dimension that goes later")]
+    #[test_case("argmin(self=%0, dim=1, keepdim=false) -> %9:int64[2]&9" => "different"; "the smallest one")]
+    #[test_case("argmax(self=%1, dim=0, keepdim=false) -> %9:int64[2]&9" => "different"; "along another dimension")]
+    fn where_the_largest_is(line: &str) -> &'static str {
+        let system = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:2, h:2} f32\n  chip:e1: topk x[t, h] over=h k=best:2 → v : {t:2, best:2} f32, id : {t:2, best:2} i32  after(chip:ld1)
+  chip:e2: select id[t, best] axis=best index=0 → a : {t:2} i32  after(chip:e1)\n  chip:e3: convert a[t] → y : {t:2} i64  after(chip:e2)\n  return y\n";
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[2,2]&0 at [0,0]\naten::view(self=%0, size=[2, 2]) -> %1:float32[2,2]&0 @ f.py:1\naten::{line} @ f.py:2\nresult %9 @ f.py:3\nfinished\n");
+        match crate::follow(&moonlet::System::parse("s", system).unwrap(), &[("r".into(), log)], &moonlet::ops::known()).unwrap() {
+            crate::Answer::Matches(_) => "matches",
+            crate::Answer::Different(_) => "different",
+            crate::Answer::LooksEqual(_) => "looks equal",
+            crate::Answer::Unclear(_) => "unclear",
+        }
     }
 }

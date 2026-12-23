@@ -224,10 +224,11 @@ impl<'a> Filled<'a> {
                 (names[axes.len()..].iter().all(|n| e.attrs.contains(n)) && names[axes.len()..].len() == e.attrs.len()).then_some(())?;
                 product((&x.cells, &labels(x)), (&y.cells, &labels(y)), &out, digit, self.budget)
             }
-            ("sum" | "amax", 1) => {
+            ("sum" | "sumsq" | "amax", 1) => {
                 let t = table(0)?;
                 let dim = along(t, text("over")?)?;
-                let made = lines(&t.cells, dim, self.budget, |l| Some(vec![if e.op == "sum" { summed(l, digit) } else { largest(l)? }]))?;
+                let squares = if e.op == "sumsq" { Some(both("mul", digit, &t.cells.shape, &t.cells, &t.cells, self.budget)?) } else { None };
+                let made = lines(squares.as_ref().unwrap_or(&t.cells), dim, self.budget, |l| Some(vec![if e.op == "amax" { largest(l)? } else { summed(l, digit) }]))?;
                 let mut own = t.axes.clone();
                 own[dim].1 = 1;
                 sorted(made, own)
@@ -312,6 +313,7 @@ mod tests {
 
     #[test_case("matmul x[t, h], w[h, f] contract=h → y : {t:2, f:3} f32", |x, w, i| (0..4).map(|h| x[i[0] * 4 + h] * w[h * 3 + i[1]]).sum(); "matmul")]
     #[test_case("sum x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]] + x[4 + i[0]]; "sum")]
+    #[test_case("sumsq x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].powi(2) + x[4 + i[0]].powi(2); "sumsq")]
     #[test_case("amax x[t, h] over=t → y : {h:4} f32", |x, _, i| x[i[0]].max(x[4 + i[0]]); "amax")]
     #[test_case("clamp_min x[t, h] by=0.5 → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].max(0.5); "a bound")]
     #[test_case("softmax x[t, h] over=t → y : {t:2, h:4} f32", |x, _, i| x[i[0] * 4 + i[1]].exp() / (x[i[1]].exp() + x[4 + i[1]].exp()); "softmax")]
