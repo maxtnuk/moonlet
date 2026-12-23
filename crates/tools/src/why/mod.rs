@@ -9,9 +9,9 @@ use crate::error::Error;
 use crate::show::text::{listed, some, value, wrap};
 use moonlet::ops::Kind;
 use moonlet::verify::{verify_file, State};
-use moonlet::{Digit, Hop, InstrRef, Layer, Name, Placed, SystemFile, Type, ValueName};
+use moonlet::{Axis, Digit, Hop, InstrId, InstrRef, Layer, Name, Placed, SystemFile, Type, ValueName};
 use std::path::Path;
-use trace::{held, undone, End, Held, Lines, Made, Needed, Start, Way};
+use trace::{held, undone, At, End, Held, Lines, Made, Needed, Other, Start, Way};
 
 /// So many lines are named in one place.
 const NAMED: usize = 5;
@@ -30,14 +30,14 @@ fn answer(system: SystemFile, id: &str, w: usize) -> Result<Vec<String>, Error> 
     if let Some(first) = report.violations.first() {
         return Err(Error::WhyBroken { count: report.violations.len(), first: first.clone().into() });
     }
-    let looped = every(&system).into_iter().map(|e| e.0).find(|r| matches!(r.id.layer, Some(Layer::Loop(_))) && called(r, id));
+    let looped = every(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
     let system = if system.has_layers() { system.unroll_layers()? } else { system };
     let (section, line) = find(&system, id, looped)?;
     let s = &system.sections[section];
     let levels = system.levels(section)?;
     let order = system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]);
-    let lines = Lines::new(order.collect(), s.returns.as_ref(), &levels);
-    let at = lines.all.iter().position(|p| std::ptr::eq(*p, line)).expect("it is one of them");
+    let lines = Lines::new(order, s.returns.as_ref(), &levels);
+    let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
     let asked = Asked { section: s.name(), lines, at, w };
     match line.instr.op.kind() {
         Kind::Send { hops, .. } => Ok(asked.sent(hops)),
@@ -56,38 +56,76 @@ fn reference(section: Option<&Name>, p: &Placed) -> InstrRef {
     InstrRef { section: section.cloned(), binary: p.binary.clone(), id: p.instr.id.clone() }
 }
 
-/// Whether somebody means this line. The name of the program can be left out.
-fn called(r: &InstrRef, id: &str) -> bool {
-    r.to_string() == id || InstrRef { section: None, ..r.clone() }.to_string() == id
-}
-
 fn talks(p: &Placed) -> bool {
     matches!(p.instr.op.kind(), Kind::Send { .. } | Kind::Move { .. } | Kind::Collective(_))
 }
 
-/// All lines, also those inside of others.
-fn every(system: &SystemFile) -> Vec<(InstrRef, &Placed)> {
-    system.sections.iter().flat_map(|s| s.program.instrs.iter().flat_map(Placed::every).map(|p| (reference(s.name(), p), p))).collect()
+/// A line of the file.
+struct Written<'a> {
+    section: usize,
+    /// The loops that it is in, the outermost first.
+    loops: Vec<&'a InstrId>,
+    at: InstrRef,
+    placed: &'a Placed,
 }
 
-/// The program and the line. `looped` is the line that is meant if the loops are not written out.
-fn find<'a>(system: &'a SystemFile, id: &str, looped: Option<InstrRef>) -> Result<(usize, &'a Placed), Error> {
-    let own = |s: usize| system.sections[s].program.instrs.iter().map(move |p| (s, p));
-    let all: Vec<(usize, &Placed, InstrRef)> = (0..system.sections.len()).flat_map(own).map(|(s, p)| (s, p, reference(system.sections[s].name(), p))).collect();
-    let found: Vec<_> = all.iter().filter(|(_, _, r)| called(r, id)).collect();
-    match found[..] {
-        [(s, p, _)] => return Ok((*s, p)),
-        [] => {}
-        _ => return Err(Error::WhySeveral { id: id.to_string(), all: found.iter().map(|f| f.2.to_string()).collect::<Vec<_>>().join(", ") }),
+impl Written<'_> {
+    /// Whether somebody means this line. The names of the program and of the loops can be left out: `train/lp1/noc:ar1` is also
+    /// `train/noc:ar1`, `lp1/noc:ar1` and `noc:ar1`.
+    fn called(&self, id: &str) -> bool {
+        let (before, name) = id.rsplit_once('/').map_or((None, id), |(b, n)| (Some(b), n));
+        if self.own() != name {
+            return false;
+        }
+        let Some(before) = before else { return true };
+        let program = self.at.section.as_ref().map(Name::to_string);
+        let all: Vec<String> = self.loops.iter().map(|l| l.to_string()).collect();
+        (0..=all.len()).any(|k| {
+            let loops = &all[k..];
+            let with = program.iter().chain(loops).map(String::as_str).collect::<Vec<_>>().join("/");
+            (!loops.is_empty() && loops.join("/") == before) || (program.is_some() && with == before)
+        })
     }
-    if let Some((r, p)) = every(system).into_iter().find(|(r, _)| called(r, id)) {
-        return Err(if talks(p) { Error::WhyPieces { line: r.into() } } else { alone(p) });
+
+    fn own(&self) -> String {
+        reference(None, self.placed).to_string()
+    }
+
+    /// Its name with the program and the loops.
+    fn full(&self) -> String {
+        let program = self.at.section.iter().map(Name::to_string);
+        program.chain(self.loops.iter().map(|l| l.to_string())).chain([self.own()]).collect::<Vec<_>>().join("/")
+    }
+}
+
+/// All lines, also those inside of loops.
+fn every(system: &SystemFile) -> Vec<Written<'_>> {
+    fn add<'a>(section: usize, name: Option<&Name>, p: &'a Placed, loops: &[&'a InstrId], out: &mut Vec<Written<'a>>) {
+        out.push(Written { section, loops: loops.to_vec(), at: reference(name, p), placed: p });
+        let inside = [loops, &[&p.instr.id]].concat();
+        p.instr.bodies.iter().flat_map(|b| &b.lines).for_each(|l| add(section, name, l, &inside, out));
+    }
+    let mut all = vec![];
+    for (k, s) in system.sections.iter().enumerate() {
+        s.program.instrs.iter().for_each(|p| add(k, s.name(), p, &[], &mut all));
+    }
+    all
+}
+
+/// The program and the line. `looped` is the line that is meant if the loops over layers are not written out.
+fn find<'a>(system: &'a SystemFile, id: &str, looped: Option<InstrRef>) -> Result<(usize, &'a Placed), Error> {
+    let all = every(system);
+    let found: Vec<&Written> = all.iter().filter(|l| l.called(id)).collect();
+    match found[..] {
+        [l] => return Ok((l.section, l.placed)),
+        [] => {}
+        _ => return Err(Error::WhySeveral { id: id.to_string(), all: found.iter().map(|l| l.full()).collect::<Vec<_>>().join(", ") }),
     }
     if let Some(r) = looped {
-        let rounds = all.iter().map(|a| &a.2).filter(|a| (&a.section, &a.binary, &a.id.name) == (&r.section, &r.binary, &r.id.name));
+        let rounds = all.iter().map(|l| &l.at).filter(|a| (&a.section, &a.binary, &a.id.name) == (&r.section, &r.binary, &r.id.name));
         return Err(Error::WhyRound { line: r.clone().into(), rounds: some(rounds.map(InstrRef::to_string), NAMED).join(", ") });
     }
-    let talk = all.iter().filter(|(_, p, _)| talks(p)).map(|a| a.2.to_string());
+    let talk = all.iter().filter(|l| talks(l.placed)).map(Written::full);
     Err(Error::WhyNoLine { id: id.to_string(), known: some(talk, 2 * NAMED).join(", ") })
 }
 
@@ -122,14 +160,27 @@ fn digits(ds: &[Digit], before: &str) -> String {
 }
 
 impl<'a> Asked<'a> {
+    /// `m1 matmul`, or `m1 matmul in lp2` if the line in question is not in that loop.
     fn line(&self, k: usize) -> String {
-        let i = &self.lines.all[k].instr;
-        format!("{} {}", i.id, i.op.mnemonic())
+        let l = &self.lines.all[k];
+        let other = l.inside.filter(|i| self.lines.around(self.at).all(|(a, _)| a != *i));
+        let of = other.map_or(String::new(), |i| format!(" in {}", self.lines.all[i].placed.instr.id));
+        format!("{} {}{of}", l.placed.instr.id, l.placed.instr.op.mnemonic())
+    }
+
+    fn placed(&self) -> &'a Placed {
+        self.lines.all[self.at].placed
+    }
+
+    /// What the line reads.
+    fn inputs(&self) -> Vec<(At, &'a Type)> {
+        let all = self.placed().instr.op.operands().iter().filter_map(|o| self.lines.read_by(self.at, &o.value));
+        all.map(|v| (v, self.lines.ty(v))).collect()
     }
 
     /// The first line: `bus:ar1  all_reduce mlp.p → mlp.s   among core, over bus`.
     fn head(&self, who: String) -> Vec<String> {
-        let p = self.lines.all[self.at];
+        let p = self.placed();
         let read: Vec<String> = p.instr.op.operands().iter().map(|o| value(&o.value, None)).collect();
         // a move and a send give the value another name only if they have to
         let words = [vec![format!("{} ", reference(self.section, p)), p.instr.op.mnemonic().to_string()], listed(read), vec!["→".to_string(), format!("{} ", value(&p.instr.out.name, None)), who]];
@@ -150,15 +201,18 @@ impl<'a> Asked<'a> {
 
     /// Devices that do something together.
     fn together(&self) -> Vec<String> {
-        let p = self.lines.all[self.at];
+        let p = self.placed();
         let (op, out) = (&p.instr.op, &p.instr.out);
         let sets = op.stage().map(|(_, sets)| sets.iter().map(|s| format!("{{{}}}", s.iter().map(usize::to_string).collect::<Vec<_>>().join(" "))).collect::<Vec<_>>());
         let groups = sets.map_or(String::new(), |s| format!(" in the groups {}", s.join(" ")));
         let who = op.level().map_or(String::new(), |l| format!("among {l}{groups}, "));
-        let mut lines = self.head(format!("{who}over {}", p.binary));
+        let mut loops: Vec<String> = self.lines.around(self.at).map(|(k, r)| format!("{} ({} = 0..{})", self.lines.all[k].placed.instr.id, r.name, r.count - 1)).collect();
+        loops.reverse();
+        let every = if loops.is_empty() { String::new() } else { format!(", in every round of {}", loops.join(" and ")) };
+        let mut lines = self.head(format!("{who}over {}{every}", p.binary));
 
-        // only what is different afterwards; a stage leaves the mark until the last one is done
-        let inputs: Vec<(&ValueName, &Type)> = op.operands().iter().filter_map(|o| Some((&o.value, self.lines.maker(&o.value)?.1))).collect();
+        // only what is different afterwards, which the pieces of a round never are; a stage leaves the mark until the last one is done
+        let inputs = self.inputs();
         // digits with the same answer are named together
         let (mut made, mut needed): (Answers<Made>, Answers<Needed>) = (vec![], vec![]);
         let mut states: Answers<String> = vec![];
@@ -175,18 +229,20 @@ impl<'a> Asked<'a> {
                     _ => String::new(),
                 };
                 group(&mut states, d, state);
-                group(&mut made, d, self.lines.back(x, d));
-                group(&mut needed, d, self.lines.on(&out.name, undone(&out.ty, ty, d), d));
+                group(&mut made, d, self.lines.back(*x, d));
+                group(&mut needed, d, self.lines.on(self.lines.made_by(self.at), undone(&out.ty, ty, d), d));
             }
         }
         if made.is_empty() {
-            let x = inputs.first().map(|x| x.0);
             lines.extend(self.part("state", vec!["the same before and after: it changes neither a sum nor the pieces that a device has".to_string()]));
-            lines.extend(self.part("made by", x.into_iter().filter_map(|x| self.lines.maker(x)).map(|(k, _)| self.line(k)).collect()));
-            lines.extend(self.part("needed by", vec![self.read_by(&out.name)]));
+            lines.extend(self.part("made by", inputs.iter().take(1).map(|(x, _)| self.line(x.line)).collect()));
+            lines.extend(self.part("needed by", vec![self.read_by()]));
             return lines;
         }
-        lines.extend(self.part("state", states.into_iter().map(|(ds, s)| if s.is_empty() { part_of_sum(&ds) } else { s }).collect()));
+        let mut states: Vec<String> = states.into_iter().map(|(ds, s)| if s.is_empty() { part_of_sum(&ds) } else { s }).collect();
+        let rounds = inputs.first().map_or(vec![], |(_, ty)| self.of_rounds(ty, &states));
+        states.extend(rounds);
+        lines.extend(self.part("state", states));
         lines.extend(self.part("made by", self.each(&made, Asked::made)));
         lines.extend(self.part("needed by", self.each(&needed, Asked::needed)));
         lines
@@ -205,13 +261,32 @@ impl<'a> Asked<'a> {
         out
     }
 
-    /// `tok:8/board: each board has 1 of 2 pieces of tok`.
+    /// `tok:8/board: each board has 1 of 2 pieces of tok`. A round has pieces too, but these are not of devices:
+    /// `tok:8/(board·i): each board has 1 of 2 pieces of tok, and every round of i takes 1 of 4 pieces of that`.
     fn piece(&self, ty: &Type, axis: &Name) -> String {
         let Some(a) = ty.axes.iter().find(|a| a.name == *axis) else { return axis.to_string() };
-        let count = a.split.iter().try_fold(1usize, |n, d| n.checked_mul(self.lines.levels.count(d)?));
-        let of = count.map_or("a piece".to_string(), |n| format!("1 of {n} pieces"));
-        let who = if let [d] = &a.split[..] { d.to_string() } else { "device".to_string() };
-        format!("{a}: each {who} has {of} of {axis}")
+        let round = |d: &Digit| self.lines.rounds(self.at, d);
+        let mut texts: Vec<String> = vec![];
+        for ds in a.split.chunk_by(|a, b| round(a).is_none() && round(b).is_none()) {
+            let count = ds.iter().try_fold(1usize, |n, d| n.checked_mul(self.lines.count(self.at, d)?));
+            let of = count.map_or("a piece".to_string(), |n| format!("1 of {n} pieces"));
+            let who = match ds {
+                [d] if round(d).is_some() => format!("every round of {d} takes"),
+                [d] => format!("each {d} has"),
+                _ => "each device has".to_string(),
+            };
+            let what = if texts.is_empty() { axis.to_string() } else { "that".to_string() };
+            texts.push(format!("{who} {of} of {what}"));
+        }
+        format!("{a}: {}", texts.join(", and "))
+    }
+
+    /// What a round has only a part of, unless one of the texts so far says so. The communication does not change it.
+    fn of_rounds(&self, ty: &Type, so_far: &[String]) -> Vec<String> {
+        let round = |d: &Digit| self.lines.rounds(self.at, d).is_some();
+        let cut = ty.axes.iter().filter(|a: &&Axis| a.split.iter().any(round)).map(|a| self.piece(ty, &a.name)).filter(|t| !so_far.contains(t));
+        let sums = State::of(ty).partial.into_iter().filter(round).map(|d| format!("+{d}: every round of {d} has only a part of the sum"));
+        cut.chain(sums).collect()
     }
 
     fn made(&self, ds: &[Digit], m: &Made) -> Vec<String> {
@@ -225,10 +300,9 @@ impl<'a> Asked<'a> {
         for (k, s) in &m.starts {
             let line = self.line(*k);
             let (line, what) = match s {
-                Start::Loads(a) => (format!("{line} {}", self.lines.all[*k].instr.out.name), format!("read only the device's piece of {a}")),
+                Start::Loads(a) => (format!("{line} {}", self.lines.all[*k].placed.instr.out.name), format!("read only the device's piece of {a}")),
                 Start::Cuts(a, v) => (line, format!("read only the device's piece of {a} of {v}, which every device has whole")),
                 Start::Makes(a) => (line, format!("split {a} over {over}")),
-                Start::Loop => (line, "makes it, and what happens in its rounds is not followed".to_string()),
                 Start::Unknown => (line, "is where it starts; the rules do not say why".to_string()),
             };
             match starts.iter_mut().find(|(w, _)| *w == what) {
@@ -270,7 +344,16 @@ impl<'a> Asked<'a> {
                 End::Sums(k, a) => (self.line(*k), format!("sums over {a} (sum {a}): with pieces, the result would be a partial sum"), format!("sum over {a} (sum {a}): with pieces, the results would be partial sums")),
                 End::OwnPiece(k, a, v) => (self.line(*k), format!("reads only the device's piece of {a} of {v}"), format!("read only the device's piece of {a} of {v}")),
                 End::Refused(k, a, why) => (self.line(*k), format!("does not work with pieces of {a}: {why}"), String::new()),
-                End::Loop(k) => (self.line(*k), "reads it, and what happens in its rounds is not followed".to_string(), "read it, and what happens in their rounds is not followed".to_string()),
+                End::OtherPiece(k, piece, v) => (self.line(*k), format!("reads other pieces of {v} than those that the device had: {piece}"), String::new()),
+                End::Carries(k, c, v) => {
+                    let (what, v) = match v {
+                        Other::First(v) => ("begins with", v),
+                        Other::Yields(v) => ("goes on with", v),
+                    };
+                    let whole = if part { "is the complete sum" } else { "is whole" };
+                    (self.line(*k), format!("carries it from round to round as {c}, and {what} {v}, which {whole}"), String::new())
+                }
+                End::Joins(k, a) => (self.line(*k), format!("puts its rounds together along {a}, which it cannot do with pieces of the pieces of a round"), String::new()),
                 End::Unknown(k) => (self.line(*k), "reads it; the rules do not say what it would do without".to_string(), "read it; the rules do not say what they would do without".to_string()),
                 End::Returned(v) if part => (format!("the result {v}"), "must be the complete sum".to_string(), String::new()),
                 End::Returned(v) => (format!("the result {v}"), "is returned whole".to_string(), String::new()),
@@ -288,46 +371,47 @@ impl<'a> Asked<'a> {
 
     /// The type of the value with this digit, before the communication.
     fn before(&self, ds: &[Digit]) -> Type {
-        let i = &self.lines.all[self.at].instr;
-        let types = i.op.operands().iter().filter_map(|o| self.lines.maker(&o.value)).map(|(_, t)| t);
-        types.into_iter().find(|t| held(t, &ds[0]).is_some()).unwrap_or(&i.out.ty).clone()
+        let types = self.inputs().into_iter().map(|(_, t)| t);
+        types.into_iter().find(|t| held(t, &ds[0]).is_some()).unwrap_or(&self.placed().instr.out.ty).clone()
     }
 
-    /// The lines that read a value, or that nobody does.
-    fn read_by(&self, v: &ValueName) -> String {
-        let readers: Vec<String> = self.lines.readers(v).map(|k| self.line(k)).collect();
-        let returned = self.lines.returns == Some(v);
-        match (readers.is_empty(), returned) {
-            (true, true) => format!("the result {v}"),
-            (true, false) => format!("nobody: {v} is neither read nor returned"),
-            (false, _) => several(readers, &format!("reads {v}"), &format!("read {v}")) + if returned { ", and it is returned" } else { "" },
+    /// The lines that read the result, or that nobody does.
+    fn read_by(&self) -> String {
+        let (v, at) = (&self.placed().instr.out.name, self.lines.made_by(self.at));
+        let readers: Vec<String> = self.lines.readers(at).map(|k| self.line(k)).collect();
+        let to = if self.lines.returned(at) { Some("and it is returned".to_string()) } else { self.lines.yielder(at).map(|k| format!("and {} yields it", self.lines.all[k].placed.instr.id)) };
+        match (readers.is_empty(), to) {
+            (true, None) => format!("nobody: {v} is neither read nor returned"),
+            (true, Some(_)) if self.lines.returned(at) => format!("the result {v}"),
+            (true, Some(to)) => format!("{v}: no line reads it, {to}"),
+            (false, to) => several(readers, &format!("reads {v}"), &format!("read {v}")) + &to.map_or(String::new(), |t| format!(", {t}")),
         }
     }
 
     /// From one group of devices to another.
     fn sent(&self, hops: &[Hop]) -> Vec<String> {
-        let p = self.lines.all[self.at];
+        let p = self.placed();
         let place = |end: fn(&Hop) -> usize| hops.iter().map(|h| format!("{}:{}", h.digit, end(h))).collect::<Vec<_>>().join(" ");
         let (from, to) = (place(|h| h.from), place(|h| h.to));
         let x = &p.instr.op.operands()[0].value;
         let mut out = self.head(format!("from {from} to {to}, over {}", p.binary));
         out.extend(self.part("state", vec![format!("@{}: only the devices of {from} have {x}", from.replace(' ', " @"))]));
-        let maker = self.lines.maker(x).map(|(k, _)| format!("{} makes {x} there", self.line(k)));
+        let maker = self.lines.read_by(self.at, x).map(|v| format!("{} makes {x} there", self.line(v.line)));
         out.extend(self.part("made by", maker.into_iter().collect()));
-        out.extend(self.part("needed by", vec![format!("on {to}, {}", self.read_by(&p.instr.out.name))]));
+        out.extend(self.part("needed by", vec![format!("on {to}, {}", self.read_by())]));
         out
     }
 
     /// From another program of the file.
     fn moved(&self, system: &SystemFile, x: &ValueName, from: &Name) -> Vec<String> {
-        let p = self.lines.all[self.at];
+        let p = self.placed();
         let (to, out) = (self.section.map_or(String::new(), |t| format!(" to {t}")), &p.instr.out);
         let mut lines = self.head(format!("from {from}{to}, over {}", p.binary));
         lines.extend(self.part("state", vec![format!("only the device of the program {from} has {x}")]));
         let maker = system.section(from).and_then(|k| system.sections[k].program.instrs.iter().find(|i| i.instr.outs().any(|o| o.name == *x)));
         lines.extend(self.part("made by", maker.iter().map(|m| format!("{from}/{} {} makes {x} there", reference(None, m), m.instr.op.mnemonic())).collect()));
         let cut: Vec<String> = out.ty.axes.iter().filter(|a| !a.split.is_empty()).map(|a| self.piece(&out.ty, &a.name)).collect();
-        lines.extend(self.part("needed by", [vec![self.read_by(&out.name)], cut].concat()));
+        lines.extend(self.part("needed by", [vec![self.read_by()], cut].concat()));
         lines
     }
 }

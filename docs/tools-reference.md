@@ -27,15 +27,15 @@ It prints tables for people, and nothing is run. [Reading the IR](reading-the-ir
 moonlet why <system file> <instruction> [--width <columns>]
 ```
 
-The instruction is written as in the file, `bus:ar1`, with its program in front if two programs have that name: `train/nvswitch:ar1`. In a loop over layers, it needs the number of a round: `nvswitch:ar1@3`. [Reading the IR](reading-the-ir.md#why-a-line-communicates) has an example. The layout may change.
+The instruction is written as in the file, `bus:ar1`, with its program in front if two programs have that name: `train/nvswitch:ar1`. In a loop over layers, it needs the number of a round: `nvswitch:ar1@3`. If two loops over pieces have a line with that name, the loop comes in front: `lp2/nvswitch:ar1`. [Reading the IR](reading-the-ir.md#why-a-line-communicates) has an example. The layout may change.
 
 - **Where the answer is from.** The types before and after the line, the lines that read each value, and the rules of the instructions. A device digit, such as `core`, is followed back from the value to the lines where its axis was split. Then it is followed on: would the next line obey the rules if the value were as before? No instruction is known by its name.
 - **state.** `+core` is a sum of which each core has a part, and `tok:8/board` an axis of which each board has a piece. For `send`, it is which devices have the value.
 - **made by.** The lines that sum over a split axis, those that keep it, and those where it was split. Digits with different reasons are answered one by one.
 - **needed by.** The lines that need the complete sum or the whole axis, and the result. A reader that needs less is named with what it reads. That a returned value is whole is a fact about the file, not a rule: it may be split (SPEC 6.2).
 - **Also:** `switch_reduce`, stages (`group=chip[{0 1}{2 3}]`), several levels one after the other, `send`, and `move` between programs. For `send` and `move`, only the lines next to them are named.
-- **Not followed:** what happens in a loop over the pieces of a value. If a value comes from one, or goes into one, the answer says that it stops there.
-- **Refused,** with the reason and exit code 1: a file with violations, a line inside of a loop over pieces, `broadcast` and `scatter` (SPEC has no rule yet for their values), and lines that do not communicate.
+- **Loops over pieces** ([SPEC 1.7](../SPEC.md#17-loops-provisional)). A value is followed into the rounds and out of them, through what the loop carries and yields. `/chip` is a piece of a device and `/i` one of a round, and only the first one can be a reason to communicate. For a line in a loop, *state* names both: `h:16/chip: each chip has 1 of 4 pieces of h`, and `a:64/i: every round of i takes 1 of 8 pieces of a`. Two reasons exist only there: the next round begins with a value that must be whole, or the loop could not put its rounds together, because pieces of devices would be inside of them.
+- **Refused,** with the reason and exit code 1: a file with violations, `broadcast` and `scatter` (SPEC has no rule yet for their values), and lines that do not communicate.
 - **Not answered:** which line of the placement a split goes back to.
 
 ## Device programs

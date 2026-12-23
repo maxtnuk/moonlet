@@ -33,12 +33,10 @@ pub enum Error {
     WhyBroken { count: usize, first: Box<SystemFinding> },
     #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]
     WhyNoLine { id: String, known: String },
-    #[error("{id} is in several programs; give its program too: {all}")]
+    #[error("several lines have the name {id}; give the program or the loop too: {all}")]
     WhySeveral { id: String, all: String },
     #[error("{line} is in a loop over layers, so give the number of a round: {rounds}")]
     WhyRound { line: Box<InstrRef>, rounds: String },
-    #[error("{line} is in a loop over the pieces of a value, and `moonlet why` does not follow the rounds of one yet; it can be asked about lines outside of the loop")]
-    WhyPieces { line: Box<InstrRef> },
     #[error("one device has the value of this line, and SPEC has no rule yet for what the others have before and after: {line}")]
     WhyRoot { line: String },
     #[error("this line is not communication, every device does it by itself: {line}")]
