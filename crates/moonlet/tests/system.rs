@@ -71,6 +71,9 @@ fn order_changes_a_binary_only_when_needed() {
     let chip = load("p1", "nvswitch:q2") + &load("p2", "");
     let link = load("q1", "chip:p2") + &load("q2", "");
     assert_eq!(order(&[("chip", &chip), ("nvswitch", &link)]), "q2 p1 p2 q1");
+    // one pass gives s b a. Only a second one sees that b, now the first of its binary, does not have to wait for s
+    let first = load("a", "ib:b") + &load("b", "");
+    assert_eq!(order(&[("ib", &first), ("nvswitch", &load("s", ""))]), "b a s");
 }
 
 /// An after that forms a cycle or names something missing is still ordered, so that the verifier can report it.
