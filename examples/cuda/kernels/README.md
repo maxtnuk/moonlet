@@ -52,6 +52,8 @@ The compiled files are not in the repository: they fit only one generation of GP
 - `type` is `ptr`, `i32`, `i64` or `f32`.
 - `multiple` is what the kernel relies on, first of all what the compiler was told (`tt.divisibility`): for a pointer in bytes, for a number the number itself. **A kernel gives wrong results if this is left out and does not hold**, so say it for every hint.
 
+Say it wherever it can be true, also for the result, and put a second kernel without hints behind it in the file for everything else. When Triton compiles while a program runs, it sees the values and does this by itself; here nobody else does. Without it, cells are read and written one by one: one layer of a Llama with 512 tokens takes 0.78 ms instead of 0.53 on an RTX 4060 Ti.
+
 **`value`** is where an argument comes from:
 
 | Text | Value |

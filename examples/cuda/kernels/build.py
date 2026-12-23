@@ -33,6 +33,12 @@ def value(arg: str, transposed: bool) -> str:
     return f"step {operand} {loop}"
 
 
+def kernel_args(kernel, constants: dict, but: tuple) -> tuple:
+    """The arguments that are left when some are constants."""
+    kernel.create_binder()
+    return tuple(n for n in kernel.arg_names if n not in constants and n not in but and n != "num_warps")
+
+
 def compiled(kernel, dtype: str, constants: dict, warps: int, multiple: tuple, arch: int):
     """The result of the compiler, and the names of the arguments that are left."""
     kernel.create_binder()
@@ -53,7 +59,9 @@ def main() -> None:
     given.folder.mkdir(parents=True, exist_ok=True)
     entries = []
 
-    def add(name, kernel, instruction, dtype, constants, warps, loops, grid, needs, multiple=(), transposed=False, over=()):
+    def add(name, kernel, instruction, dtype, constants, warps, loops, grid, needs, aligned=False, transposed=False, over=()):
+        # Triton makes one access of many only if it knows that addresses, steps and sizes are multiples of 16. `M` changes no address
+        multiple = aligned if isinstance(aligned, tuple) else kernel_args(kernel, constants, but=("M", "eps")) if aligned else ()
         c, args = compiled(kernel, dtype, {**constants, "num_warps": warps}, warps, multiple, given.arch)
         assert not getattr(c.metadata, "global_scratch_size", 0), f"{name} needs scratch memory"
         file = f"{name.replace(' ', '_')}.cubin"
@@ -64,7 +72,7 @@ def main() -> None:
         for a in said:
             if a["name"] in multiple:
                 a["multiple"] = 16
-            if instruction in ("rotate_half", "turn") and a["name"] == "N":
+            if instruction in ("rotate_half", "turn") and a["name"] == "N" and not aligned:
                 a["multiple"] = 2  # not a hint: the kernel does not know what to do with an odd one
         said += [{"name": n, "type": "ptr", "value": "null"} for n in ("global_scratch", "profile_scratch")]
         entries.append(
@@ -88,23 +96,12 @@ def main() -> None:
         )
 
     for t in ("bf16", "f16"):
-        for transposed in (False, True):
-            shape = {"BM": 128, "BN": 128, "BK": 32, "BUF": 3, "W": 4, "TB": transposed}
-            multiple = ("a", "b", "K", "sag", "sam", "sbg", "sbo") + (() if transposed else ("N",))
+        most = ("a", "b", "K", "sag", "sam", "sbg", "sbo")
+        for name, transposed, aligned in (("", False, True), (" transposed", True, True), (" any size", True, most)):
+            shape = {"BM": 64, "BN": 64, "BK": 32, "BUF": 3, "W": 2, "TB": transposed}
             needs = {"step x0 k": 1, "step x1 k" if transposed else "step x1 n": 1, "step y n": 1}
-            add(
-                f"matmul {t}{' transposed' if transposed else ''}",
-                kernels.matmul_kernel,
-                "matmul",
-                t,
-                shape,
-                8,
-                PRODUCT,
-                [("m", 128), ("n", 128), ("g", 1)],
-                needs,
-                multiple,
-                transposed,
-            )
+            grid = [("m", 64), ("n", 64), ("g", 1)]
+            add(f"matmul {t}{name}", kernels.matmul_kernel, "matmul", t, shape, 4, PRODUCT, grid, needs, aligned, transposed)
     add(
         "matmul f32",
         kernels.matmul_f32_kernel,
@@ -116,52 +113,27 @@ def main() -> None:
         [("m", 64), ("n", 32), ("g", 1)],
         {"step y n": 1},
     )
+    # the device takes the first kernel that fits, so the one for everything is the last
+    cells, line = [("n", 1024), ("m", 1), ("g", 1)], {"step x0 n": 1, "step y n": 1}
     for t in TYPES:
         for op in ("add", "mul"):
-            add(
-                f"{op} {t}",
-                kernels.cells_kernel,
-                op,
-                t,
-                {"OP": op, "BN": 1024},
-                4,
-                CELLS,
-                [("n", 1024), ("m", 1), ("g", 1)],
-                {"step y n": 1},
-                over=(0, 1),
-            )
-        add(
-            f"silu {t}",
-            kernels.silu_kernel,
-            "silu",
-            t,
-            {"BN": 1024},
-            4,
-            CELLS,
-            [("n", 1024), ("m", 1), ("g", 1)],
-            {"step y n": 1},
-            over=(0,),
-        )
-        rows = {"step x0 n": 1, "step y n": 1}
-        for op, kernel, axis in (
-            ("rmsnorm", kernels.rmsnorm_kernel, "over"),
-            ("softmax", kernels.softmax_kernel, "over"),
-            ("rotate_half", kernels.rotate_half_kernel, "axis"),
+            dense = {**line, "step x1 n": 1}
+            tile, long = {"OP": op, "BM": 16, "BN": 64}, {"OP": op, "BN": 1024}
+            short = kernel_args(kernels.tile_kernel, tile, but=())  # `M` too: with fewer lines it would be slow
+            add(f"{op} {t} tiles", kernels.tile_kernel, op, t, tile, 4, CELLS, [("n", 64), ("m", 16), ("g", 1)], dense, short, over=(0, 1))
+            add(f"{op} {t} lines", kernels.cells_kernel, op, t, {**long, "san": 1, "sbn": 1}, 4, CELLS, cells, dense, True, over=(0, 1))
+            add(f"{op} {t}", kernels.cells_kernel, op, t, long, 4, CELLS, cells, {"step y n": 1}, over=(0, 1))
+        add(f"silu {t} lines", kernels.silu_kernel, "silu", t, {"BN": 1024, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
+        add(f"silu {t}", kernels.silu_kernel, "silu", t, {"BN": 1024}, 4, CELLS, cells, {"step y n": 1}, over=(0,))
+        for op, kernel, axis, needs, over in (
+            ("rmsnorm", kernels.rmsnorm_kernel, "over", line, (0,)),
+            ("softmax", kernels.softmax_kernel, "over", line, (0,)),
+            ("rotate_half", kernels.rotate_half_kernel, "axis", line, ()),
+            ("turn", kernels.turn_kernel, "axis", {**line, "step x1 n": 1, "step x2 n": 1}, ()),
         ):
-            add(
-                f"{op} {t}",
-                kernel,
-                op,
-                t,
-                {"BN": 512},
-                4,
-                {**CELLS, "n": f"attr {axis}"},
-                [("m", 1), ("g", 1)],
-                rows,
-                over=() if op == "rotate_half" else (0,),
-            )
-        lines = {f"step {x} n": 1 for x in ("x0", "x1", "x2", "y")}
-        add(f"turn {t}", kernels.turn_kernel, "turn", t, {"BN": 512}, 4, {**CELLS, "n": "attr axis"}, [("m", 1), ("g", 1)], lines)
+            for name, aligned in ((" lines", True), ("", False)):
+                loops, grid = {**CELLS, "n": f"attr {axis}"}, [("m", 1), ("g", 1)]
+                add(f"{op} {t}{name}", kernel, op, t, {"BN": 512}, 4, loops, grid, needs, aligned, over=over)
     (given.folder / "kernels.json").write_text(json.dumps({"format": 1, "kernels": entries}, indent=2) + "\n")
     print(f"{len(entries)} kernels in {given.folder}")
 
