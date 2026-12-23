@@ -303,7 +303,7 @@ crates/
 
 The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; that of `crates/tools` is `moonlet-tools`. The folders around them are not crates: they only say what belongs together.
 
-`moonlet` and `moonlet-logical` know nothing about the others or each other: `moonlet-compile` joins them. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
+`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
 
 To add a crate:
 

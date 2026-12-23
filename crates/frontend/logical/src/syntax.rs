@@ -1,7 +1,7 @@
 //! A logical file as types. The parser makes them, and so can any other front end; [`std::fmt::Display`] writes the
 //! text in canonical form.
 
-use crate::decimal::Decimal;
+use moonlet::{Decimal, Name};
 use std::fmt;
 
 /// Where something stands in the text, in bytes, for error messages. A front end that builds the types itself uses
@@ -33,7 +33,7 @@ pub const RESERVED: [&str; 13] = ["and", "convert", "dim", "flatten", "over", "p
 /// The longest name, in characters.
 pub const MAX_NAME: usize = 128;
 
-/// The name of an axis, value, function, group of weights or operation: letters, digits and `_`, not starting with a
+/// The name of an axis, value, function, group of weights or operation: a [`Name`] of the IR, but not starting with a
 /// digit, at most [`MAX_NAME`] characters, and not one of the [`RESERVED`] words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ident {
@@ -44,14 +44,11 @@ pub struct Ident {
 impl Ident {
     /// `None` if `name` is not a valid name.
     pub fn new(name: &str) -> Option<Ident> {
-        let ok = name.chars().all(Ident::allows)
+        let ok = name.chars().all(Name::allows)
             && name.chars().next().is_some_and(|c| !c.is_ascii_digit())
             && name.chars().count() <= MAX_NAME
             && !RESERVED.contains(&name);
         ok.then(|| Ident { name: name.to_string(), pos: Pos::NONE })
-    }
-    pub(crate) fn allows(c: char) -> bool {
-        c.is_alphanumeric() || c == '_'
     }
     /// For names that the grammar has already checked.
     pub(crate) fn read(name: &str, at: usize) -> Ident {
@@ -294,5 +291,22 @@ pub enum Bound {
 impl Expr {
     pub fn new(kind: ExprKind) -> Expr {
         Expr { pos: Pos::NONE, kind }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_identifier_is_stricter_than_a_name() {
+        let long = |n: usize| "é".repeat(n);
+        for good in ["up_proj", "_0", &long(MAX_NAME)] {
+            assert!(Ident::new(good).is_some() && Name::new(good).is_some(), "{good}");
+        }
+        for bad in ["0a", "repeat", &long(MAX_NAME + 1)] {
+            assert!(Ident::new(bad).is_none() && Name::new(bad).is_some(), "{bad}");
+        }
+        assert!(Ident::new("").is_none() && Ident::new("a.b").is_none());
     }
 }

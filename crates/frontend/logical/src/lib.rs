@@ -38,7 +38,6 @@
 //! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). The operations that a file can call are in
 //! one small table, [`ops`], until the IR has a registry of them.
 
-mod decimal;
 pub mod flat;
 mod flatten;
 pub mod ops;
@@ -49,9 +48,10 @@ mod problem;
 pub mod reading;
 pub mod syntax;
 
-pub use decimal::{Decimal, DecimalError};
 pub use flat::Flat;
 pub use flatten::{flatten, flatten_with, usual, Options};
+pub use moonlet::error::DecimalError;
+pub use moonlet::Decimal;
 pub use problem::{near, Place, Problem, MAX_PROBLEMS};
 pub use syntax::{File, Ident, Pos};
 

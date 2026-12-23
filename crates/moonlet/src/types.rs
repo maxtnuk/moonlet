@@ -18,7 +18,8 @@ impl Name {
     pub fn new(s: &str) -> Option<Name> {
         (!s.is_empty() && s.chars().all(Name::allows)).then(|| Name(s.into()))
     }
-    pub(crate) fn allows(c: char) -> bool {
+    /// Whether a name can have this character: a letter, a digit or `_`. A front end needs it to find where a name ends.
+    pub fn allows(c: char) -> bool {
         c.is_alphanumeric() || c == '_'
     }
     /// The name as text.
@@ -340,5 +341,20 @@ impl fmt::Display for Name {
 impl fmt::Display for BinaryName {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_has_letters_digits_and_underscores() {
+        for good in ["a", "_", "0", "up_proj", "축", "é2"] {
+            assert_eq!(Name::new(good).map(|n| n.to_string()).as_deref(), Some(good));
+        }
+        for bad in ["", "a.b", "a b", "a-b", "a:1", "⟨"] {
+            assert_eq!(Name::new(bad), None, "{bad}");
+        }
     }
 }

@@ -6,13 +6,14 @@
 mod lines;
 
 use self::lines::{lines, one_line, Line};
-use crate::decimal::{Decimal, DecimalError};
 use crate::problem::{Problem, MAX_PROBLEMS};
 use crate::reading::{letters, need, not, read, separated, short, space, t, yes, Fail, In, Res, Why};
 use crate::syntax::{
     AxisSize, Bound, Comments, Condition, Dim, DimSize, Elem, Expr, ExprKind, Field, File, Function, Ident, Input, Item, ItemKind, Layers,
     Named, NamedValue, Params, Pos, Statement, StatementKind, Type, MAX_NAME, RESERVED,
 };
+use moonlet::error::DecimalError;
+use moonlet::{Decimal, Name};
 use winnow::combinator::{alt, cut_err, eof, opt, peek, preceded, terminated};
 use winnow::error::ErrMode;
 use winnow::prelude::*;
@@ -548,7 +549,7 @@ fn read_line<'a, T>(text: &'a str, line: &Line, item: impl FnMut(&mut In<'a>) ->
 
 /// The first word of a line that was meant to bring in another file. A function or a value can have such a name too.
 fn import(line: &str) -> Option<&str> {
-    let end = line.find(|c| !Ident::allows(c)).unwrap_or(line.len());
+    let end = line.find(|c| !Name::allows(c)).unwrap_or(line.len());
     let (word, rest) = line.split_at(end);
     let other = rest.trim_start().starts_with(['(', '=', ',', ':']);
     (matches!(word, "use" | "import" | "from" | "include") && !other).then_some(word)

@@ -5,7 +5,7 @@ use super::padding::Meaning;
 use super::{Divider, Res, Work};
 use crate::passes::divided::Extent;
 use crate::table::ValueId;
-use moonlet::{Attr, Decimal, Name};
+use moonlet::{Attr, Name};
 use moonlet_logical::flat::{self, Compute};
 use thiserror::Error;
 
@@ -97,7 +97,7 @@ fn instruction(c: &Compute) -> Result<Instruction<'_>, NoInstruction> {
         }
         Compute::Op { name, input, axis, new_axis, decimal } => {
             let new = new_axis.iter().filter_map(|(n, size)| Some(Attr::NewAxis { name: Name::new(n)?, size: *size }));
-            let decimal = decimal.iter().map(|(_, n)| Attr::Decimal(Decimal::new(n.get()).expect("both crates take the same numbers")));
+            let decimal = decimal.iter().map(|(_, n)| Attr::Decimal(*n));
             (name, vec![input], axis.iter().map(|a| axis_of(a)).chain(new).chain(decimal).collect())
         }
         Compute::Update { .. } => return Err(NoInstruction::Update),

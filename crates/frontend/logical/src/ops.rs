@@ -4,7 +4,7 @@
 //! of its instructions, delete `TABLE` and let [`find`] ask the registry; [`Op`] says what the rest of the crate
 //! needs to know. The basic computations (`*`, `*[…]`, `+`, `rename`, lookup and update) are grammar, not operations.
 
-use crate::decimal::Decimal;
+use moonlet::Decimal;
 
 /// What a call looks like, and the shape of its results.
 ///
@@ -25,7 +25,7 @@ pub struct Op {
 }
 
 const TABLE: &[Op] = &[
-    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, decimal: Some(("eps", Decimal::known(1e-5))), results: 1, positions: false },
+    Op { name: "rmsnorm", axis: Some("over"), new_axis: None, decimal: Some(("eps", Decimal::new(1e-5).unwrap())), results: 1, positions: false },
     Op { name: "rotate_half", axis: Some("axis"), new_axis: None, decimal: None, results: 1, positions: false },
     Op { name: "silu", axis: None, new_axis: None, decimal: None, results: 1, positions: false },
     Op { name: "softmax", axis: Some("over"), new_axis: None, decimal: None, results: 1, positions: false },

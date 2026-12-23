@@ -252,20 +252,6 @@ fn the_parts_of_an_instruction_with_a_number(call: &str, eps: &str) {
     assert!(whole.contains(&format!("rmsnorm x[t/chip, h] over=h eps={eps} → ")), "{whole}");
 }
 
-/// The model and the IR have a type each for such numbers, which must read and write the same.
-#[test]
-fn decimals_of_the_model_are_those_of_the_ir() {
-    let mut r = Random(3);
-    let some = (0..2000).map(|k| format!("{}{}e-{}", if k % 2 == 0 { "0." } else { "" }, r.below(1 << 40), r.below(330)));
-    for text in some.chain(["0", "1e-5", "0.00001", "1E-05", "1e400", "1e-400", "-1", "-0", "nan", "inf", "", ".5", "5.", "1e", "+1"].map(String::from)) {
-        let (a, b) = (text.parse::<moonlet_logical::Decimal>(), text.parse::<moonlet::Decimal>());
-        assert_eq!(a.as_ref().map(|a| (a.get(), a.to_string())).map_err(|e| e.to_string()), b.as_ref().map(|b| (b.get(), b.to_string())).map_err(|e| e.to_string()), "{text}");
-        if let Ok(b) = b {
-            assert_eq!(b.to_string().parse(), Ok(b), "{text}");
-        }
-    }
-}
-
 /// Both parts of a divided `rmsnorm` are on the devices of their layer, and it needs padding that is known to be 0.
 #[test]
 fn rmsnorm_over_a_divided_axis() {

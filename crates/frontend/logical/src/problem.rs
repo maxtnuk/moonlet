@@ -1,6 +1,7 @@
 //! Errors and warnings, and how they are shown.
 
-use crate::syntax::{Ident, Pos};
+use crate::syntax::Pos;
+use moonlet::Name;
 use std::fmt::Write;
 
 /// Reading and checking stop after this many problems.
@@ -35,7 +36,7 @@ impl Pos {
     pub fn place(self, text: &str) -> Option<Place> {
         let (line, column, all) = place(text, self.byte()?);
         let rest = || all.chars().skip(column - 1);
-        let length = rest().take_while(|c| Ident::allows(*c)).count().max(rest().take(1).count());
+        let length = rest().take_while(|c| Name::allows(*c)).count().max(rest().take(1).count());
         Some(Place { line, column, length })
     }
     /// The number of the line and what it says, as messages show it. `None` for [`Pos::NONE`].
