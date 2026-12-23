@@ -4,7 +4,6 @@
 //! [`moonlet::verify::transfer`], the function that the verifier uses. No instruction is known here by what it computes, only
 //! which one stands for a symbol of the logical file.
 
-pub(super) mod blame;
 mod compute;
 mod layers;
 mod padding;
@@ -12,50 +11,38 @@ mod result;
 mod step;
 
 use crate::mistake::Mistake;
-use crate::pass::{Context, Pass};
-use crate::passes::divided::{Body, Divided, Extent, Padded, Place, Shape, Step, Value};
+use crate::pass::{Context, Outcome};
+use crate::passes::blame::lines;
+use crate::passes::divided::{Body, Divided, Extent, Padded, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
-use crate::passes::settle::{settle, Origin};
 use crate::placement::plan::{AxisInfo, Plan, ValueInfo};
 use crate::table::{AxisId, FunctionId, Id, Table, ValueId};
-use blame::lines;
 use moonlet::Name;
-use moonlet_logical::flat::{self, Flat, FlatFunction, Site};
+use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
 use result::result_names;
 use std::collections::{HashMap, HashSet};
 
 /// See [`Divided`].
-pub(crate) struct Divide;
-
-impl Pass for Divide {
-    type From = Flat;
-    type To = Divided;
-
-    fn name(&self) -> &str {
-        "divide"
+pub(crate) fn run(cx: &Context, ir: Flat) -> Outcome<Divided> {
+    crate::check_sizes(&cx.placement, &ir)?;
+    let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
+    computed_axes(&mut plan, &ir)?;
+    limits(&plan, cx)?;
+    let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
+    let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![] };
+    d.function(TOP, None);
+    if !d.problems.is_empty() {
+        d.problems.truncate(MAX_PROBLEMS);
+        return Err(d.problems);
     }
-
-    fn run(&self, cx: &Context, ir: Flat) -> Result<(Divided, Vec<Problem>), Vec<Mistake>> {
-        crate::check_sizes(&cx.placement, &ir)?;
-        let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
-        computed_axes(&mut plan, &ir)?;
-        limits(&plan, cx)?;
-        let links = Links::of(&cx.topology, &plan).map_err(|e| vec![problem(e.to_string())])?;
-        let mut d = Divider { cx, plan: &plan, links: &links, flat: &ir, bodies: vec![], problems: vec![] };
-        d.function(FunctionId::FIRST, None);
-        if !d.problems.is_empty() {
-            d.problems.truncate(MAX_PROBLEMS);
-            return Err(d.problems);
-        }
-        // functions are looked at where they are called, which can be another order than that of the plan
-        d.bodies.sort_by_key(|(f, _)| *f);
-        let mut bodies = Table::new();
-        d.bodies.into_iter().for_each(|(_, b)| {
-            let _: FunctionId = bodies.add(b);
-        });
-        Ok((Divided { plan, links, bodies }, warnings))
-    }
+    // functions are looked at where they are called, which can be another order than that of the plan
+    d.bodies.sort_by_key(|(f, _)| *f);
+    let mut bodies = Table::new();
+    d.bodies.into_iter().for_each(|(_, b)| {
+        let _: FunctionId = bodies.add(b);
+    });
+    Ok((Divided { model: ir, plan, links, bodies }, warnings))
 }
 
 /// One that no line is the reason of.
@@ -122,8 +109,6 @@ struct Work<'a> {
     renamed: HashMap<&'a str, Name>,
     /// Copies with padding that were made already.
     copies: Vec<(ValueId, ValueId)>,
-    /// For every step of the body.
-    origins: Vec<Origin<'a>>,
 }
 
 impl Work<'_> {
@@ -151,8 +136,8 @@ impl<'a> Divider<'a> {
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
-        let body = Body { values: Table::new(), steps: vec![], sites: vec![], end: f.site.clone(), returned: ValueId::new(0), gathered: vec![], trimmed: vec![], sends: vec![] };
-        let mut w = Work { function: f, site: &f.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed: if given.is_none() { result_names(f) } else { HashMap::new() }, copies: vec![], origins: vec![] };
+        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::new(0), gathered: vec![], trimmed: vec![], sends: vec![] };
+        let mut w = Work { function: f, site: &f.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed: if given.is_none() { result_names(f) } else { HashMap::new() }, copies: vec![] };
         for (k, (v, i)) in info.values.iter().zip(&f.inputs).enumerate() {
             let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
             let _ = self.add(&mut w, &i.value.name, shape);
@@ -160,7 +145,7 @@ impl<'a> Divider<'a> {
         if given.is_none() {
             let _ = self.whole_groups(&w, 0);
         }
-        for s in &f.steps {
+        for (k, s) in f.steps.iter().enumerate() {
             if self.problems.len() >= MAX_PROBLEMS {
                 return None;
             }
@@ -170,23 +155,13 @@ impl<'a> Divider<'a> {
             if done.is_err() {
                 w.known.extend(s.outputs.iter().map(|o| (o.name.as_str(), None)));
             }
-            // padding that a step needs comes before it, and others can read it too
-            let layer = self.layer(s);
-            while w.origins.len() < w.body.steps.len() {
-                let own = !matches!(w.body.steps[w.origins.len()], Step::Pad { .. });
-                w.body.sites.push(s.site.clone());
-                w.origins.push(Origin { step: s, layer: layer.filter(|_| own) });
-            }
+            w.body.origins.resize(w.body.steps.len(), k);
         }
         w.site = &f.site;
         let shape = self.returned(&mut w, given.is_some()).ok()?;
         if let Some((v, site)) = w.whole.iter().find(|(v, _)| w.entries.contains(v)) {
             let name = w.body.values[*v].name.clone();
             return self.fail(site, format!("not supported yet: {}: {name} is read by the layers one by one, and also as a whole", f.name), "").ok();
-        }
-        // a step with a mistake is missing, so nothing can be said about who reads what
-        if given.is_none() && self.problems.is_empty() {
-            self.problems.extend(settle(&self.cx.placement, self.plan, self.links, info, &mut w.body, &w.origins));
         }
         self.bodies.push((id, w.body));
         Some(shape)
@@ -206,12 +181,6 @@ impl<'a> Divider<'a> {
             }
         }
         Ok(())
-    }
-
-    /// The layer that a step was written out for, if the layers of this axis are divided.
-    fn layer(&self, s: &flat::Step) -> Option<usize> {
-        let axis = &self.plan.axes[self.plan.layers.as_ref()?.axis].name;
-        s.layers.iter().find(|(a, _)| a == axis.as_str()).map(|(_, l)| *l)
     }
 
     fn add(&mut self, w: &mut Work<'a>, name: &'a str, shape: Shape) -> Res<ValueId> {

@@ -111,7 +111,7 @@ The order and the stages come from the topology. They are not estimated or searc
 - What comes before the layers is where it is read. If several nodes read it, all devices load or compute it: a table that the first and the last step use, or a value that every layer needs.
 - If a layer reads something that is only on another node, that node sends it: `send`, over the link of the outermost level in which the two differ. Each device sends its piece to the device with the same place in the other node.
 
-`--stop-after divide` says for every value where it is and why, and what is sent. This also works for layers that were written out one by one.
+`--stop-after locate` says for every value where it is and why, and what is sent. This also works for layers that were written out one by one.
 
 The compiler stops if a step outside of the layers needs results of two nodes, because the placement does not say which of them computes it; if something reads the weights of all layers at once; and if the axes of two repeats are to be divided.
 
@@ -131,6 +131,8 @@ Each round loads its own weights. Written out again, which `moonlet split` does 
 $ moonlet compile --list-passes
 flatten: logical file → logical IR
 divide: logical IR → divided IR
+locate: divided IR → divided IR
+loops: divided IR → divided IR
 lower: divided IR → system IR
 ```
 

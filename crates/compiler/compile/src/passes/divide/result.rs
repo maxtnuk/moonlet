@@ -1,7 +1,7 @@
 //! The value that is returned: its name, and how it becomes whole.
 
 use super::{Divider, Res, Work};
-use crate::passes::divided::{Argument, Shape, Step};
+use crate::passes::divided::{Shape, Step};
 use crate::table::{AxisId, DigitId, Id, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::FlatFunction;
@@ -45,9 +45,7 @@ impl<'a> Divider<'a> {
             let body = &self.bodies.iter().find(|(f, _)| f == function).expect("a repeat looks at its function first").1;
             v = match body.returned.index() {
                 0 => *first,
-                k if k <= others.len() => match others[k - 1] {
-                    Argument::Shared(v) | Argument::Entry(v) => v,
-                },
+                k if k <= others.len() => others[k - 1].value(),
                 _ => return v,
             };
         }

@@ -10,7 +10,7 @@ use moonlet_logical::flat::{self, Compute};
 impl<'a> Divider<'a> {
     pub(super) fn step(&mut self, w: &mut Work<'a>, s: &'a flat::Step, repeated: bool) -> Res<()> {
         let no = |what: &str| format!("not supported yet: {}: {what}, in '{s}'", w.function.name);
-        if repeated && self.layer(s).is_some() {
+        if repeated && self.plan.layer(s).is_some() {
             return self.fail(w.site, no("divided layers inside of other layers"), "");
         }
         let axis_of = |a: &str| Attr::Axis(Name::new(a).expect("axes of the plan have good names"));

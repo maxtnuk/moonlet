@@ -13,7 +13,7 @@ impl Divided {
         let p = b.values[v].place;
         let on = p.group.map_or("on all devices".to_string(), |g| format!("on {}", self.plan.group_name(g)));
         let why = match p.why {
-            Why::Undivided => return Ok(()),
+            Why::Open => return Ok(()),
             Why::Layer(l) => format!("where layer {l} is"),
             Why::Reads(x) => format!("where {} is", b.values[x].name),
             Why::Readers => "only these read it".to_string(),
@@ -23,6 +23,10 @@ impl Divided {
         };
         writeln!(f, "      {on}: {why}")
     }
+}
+
+fn layers_from(first: usize, count: usize) -> String {
+    if count == 1 { format!("layer {first}") } else { format!("layers {first} to {}", first + count - 1) }
 }
 
 fn digits(all: &[moonlet::Digit]) -> String {
@@ -91,14 +95,13 @@ impl Display for Divided {
                         place(*makes, f)?;
                         continue;
                     }
-                    Step::Repeat { function, axis, layers, first, makes, .. } => {
+                    Step::Repeat { function, axis, layers, first, makes, loops, .. } => {
                         let (g, a) = (&self.plan.functions[*function].name, &self.plan.axes[*axis].name);
                         writeln!(f, "  {} : {}\n      {g}, {layers} times over {a}, from {}; every layer gives what it gets", name(*makes), ty(*makes), name(*first))?;
                         if self.plan.divides_layers(*axis) {
                             let mut start = 0;
                             for (k, n) in self.plan.layers.iter().flat_map(|l| l.blocks.iter().enumerate()).filter(|(_, n)| **n > 0) {
-                                let which = if *n == 1 { format!("layer {start}") } else { format!("layers {start} to {}", start + n - 1) };
-                                writeln!(f, "      {which}: on {}", self.plan.group_name(k))?;
+                                writeln!(f, "      {}: on {}", layers_from(start, *n), self.plan.group_name(k))?;
                                 start += n;
                             }
                             for l in 0..layers - 1 {
@@ -106,6 +109,9 @@ impl Display for Divided {
                                     writeln!(f, "      layer {} reads the result of layer {l}: send from {} to {}", l + 1, self.plan.group_name(s.from), self.plan.group_name(s.to))?;
                                 }
                             }
+                        }
+                        for r in loops {
+                            writeln!(f, "      {}: written as loop {}", layers_from(r.first, r.count), r.number)?;
                         }
                         place(*makes, f)?;
                         continue;
@@ -163,7 +169,7 @@ impl Display for Divided {
             for s in b.sends.iter().filter(|s| s.layer.is_none()) {
                 writeln!(f, "  {} is on {}, and {} reads it too: send", name(s.value), self.plan.group_name(s.from), self.plan.group_name(s.to))?;
             }
-            used.extend(b.sends.iter().map(|s| self.plan.digits[self.plan.hops(s.from, s.to)[0].0].level));
+            used.extend(b.sends.iter().map(|s| self.plan.crosses(s.from, s.to)));
             if !b.gathered.is_empty() {
                 used.extend(b.gathered.iter().map(|(l, _)| *l));
                 let steps: Vec<String> = b.gathered.iter().map(|(l, a)| format!("{} over {}", self.plan.axes[*a].name, self.plan.levels[*l].name)).collect();

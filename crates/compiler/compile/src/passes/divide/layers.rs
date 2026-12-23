@@ -2,7 +2,6 @@
 
 use super::{Divider, Reported, Res, Work};
 use crate::passes::divided::{Argument, Extent, Step};
-use crate::placement::plan::Layers;
 use crate::table::Id;
 use moonlet_logical::flat;
 
@@ -76,14 +75,7 @@ impl<'a> Divider<'a> {
         }
         let makes = self.add(w, &s.outputs[0].name, after)?;
         w.stacks.insert(&s.outputs[0].name, (makes, layers));
-        w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, uses, makes });
+        w.body.steps.push(Step::Repeat { function: id, axis: layer, layers, first, others, uses, makes, loops: vec![] });
         Ok(())
-    }
-}
-
-impl Layers {
-    /// Their axis, as one of a value.
-    pub(crate) fn extent(&self) -> Extent {
-        Extent { axis: self.axis, digits: self.digits.clone(), padded: None }
     }
 }

@@ -64,8 +64,8 @@ impl Maker<'_> {
             (s, *n)
         };
         let mut group = None;
-        for (s, site) in b.steps.iter().zip(&b.sites) {
-            let stop = |e: LowerError| Box::new(Mistake::at(site, e.to_string()));
+        for (k, s) in b.steps.iter().enumerate() {
+            let stop = |e: LowerError| Box::new(Mistake::at(&self.ir.origin(f, k).site, e.to_string()));
             let made = match s {
                 Step::Compute { makes, .. } => makes[0].0,
                 Step::Pad { makes, .. } | Step::Repeat { makes, .. } => *makes,
@@ -142,7 +142,7 @@ impl Maker<'_> {
         // whoever reads the returned value too does not wait until it is whole
         t.from = from.clone();
         // the value that is returned has to be whole
-        let stop = |e: LowerError| Box::new(Mistake::at(&b.end, e.to_string()));
+        let stop = |e: LowerError| Box::new(Mistake::at(&self.ir.function(f).site, e.to_string()));
         let value = &b.values[b.returned];
         let mut shape = value.shape.clone();
         // the linker gives the name of what is not made here

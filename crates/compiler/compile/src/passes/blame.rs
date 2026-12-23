@@ -32,7 +32,7 @@ pub(crate) fn lines(placement: &crate::Placement, plan: &Plan, axes: &[Extent]) 
 }
 
 /// The divided axes that are taken apart or put together.
-pub(super) fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
+pub(crate) fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Extent> {
     let old = match attrs {
         [Attr::Unflatten { from, .. }] => std::slice::from_ref(from),
         [Attr::Flatten { from, .. }] => from,
