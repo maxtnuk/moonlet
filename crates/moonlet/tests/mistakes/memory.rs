@@ -36,6 +36,21 @@ fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
     assert!(found.iter().any(|f| f.rule.to_string() == rule && f.detail.contains(why)), "{}", shown(&found));
 }
 
+/// Nobody writes the name of the default memory.
+#[test]
+fn help_to_copy_into_the_default_memory() {
+    let all = found("memory/product", "ME3", &[("mul, add in scratch", "mul, add in dram")]);
+    assert!(all.iter().any(|f| f.detail.ends_with("; copy it first: copy x.s[tok, h/core] → x.s.s : {tok:64, h:512/core} f32")), "{}", shown(&all));
+}
+
+/// The line where most is needed, and the round of the loop.
+#[test_case("product", "ME4", "size=512KiB", "size=415KiB", "core:m1 (line 13): scratch holds 415 KiB, but this line needs 416 KiB there: W.s 256 KiB, product.s 128 KiB, x.s 32 KiB; only values are counted"; "a line of the program")]
+#[test_case("layers", "ME4", "size=64KiB align=64", "size=1KiB align=64", "core:e1@l (line 17): l1 holds 1 KiB, but core:e1@0 needs 1792 bytes there: x.l1 768 bytes, r@0 768 bytes, w@0.l1 256 bytes; only values are counted"; "a line of a loop")]
+fn too_much_at_once(base: &str, rule: &str, old: &str, new: &str, said: &str) {
+    let all = found(&format!("memory/{base}"), rule, &[(old, new)]);
+    assert_eq!(all.iter().map(|f| f.to_string()).collect::<Vec<_>>(), [format!("{rule}  {said}")]);
+}
+
 /// The default memory is still where communication and the result must be, also if somebody writes its name.
 #[test]
 fn one_mistake_is_said_once() {
@@ -57,6 +72,16 @@ fn a_topology_without_memory() {
 fn instructions_that_no_line_names() {
     let text = changed("memory/product", &[("  compute matmul, mul, add in scratch\n", "")]);
     assert_eq!(verify_system(&System::parse("x", &text).unwrap()).unwrap().violations, []);
+}
+
+/// A program that added an instruction to its table knows it, though no file defines it.
+#[test]
+fn an_instruction_that_a_program_added() {
+    let text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  memory dram of chip  dram size=1KiB\n  compute gated in dram\n\nop gated x{*} → {*}\n\nprogram\n  \
+                chip:ld1: load x ← ext → x : {h:4} f32 ^\n  chip:g1: gated x[h] → y : {h:4} f32 ^  after(chip:ld1)\n  return y\n";
+    let mut s = System::parse("x", text).unwrap();
+    s.ops.clear();
+    assert_eq!(verify_system(&s).unwrap().notes, []);
 }
 
 /// A line of another program can define it, so this is only noted.

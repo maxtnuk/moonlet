@@ -153,6 +153,15 @@ fn only_in_another_memory(line: &str, compute: &str, said: &str) {
     assert!(all.starts_with(said) && all.contains("\n  help: a placement cannot bring values into another memory yet. "), "{all}");
 }
 
+/// It is the placement that needs too much, and not the compiler that is wrong.
+#[test]
+fn more_than_the_memory_has() {
+    let mut cx = context("  chip: h").0;
+    cx.topology = topology(&format!("{TOPOLOGY}memory dram of chip  dram size=1KiB\n"));
+    let all: String = mistakes(&cx, flat(&PRODUCT.replace("t:8", "t:4096"))).iter().map(|m| m.show(("p", ""), ("m", PRODUCT))).collect();
+    assert!(all.contains("dram holds 1 KiB, but this line needs ") && all.ends_with("\n  help: divide it over more devices, or give the topology more memory\n"), "{all}");
+}
+
 /// If no line is in the way, the program is the one for the same devices without a word about memory.
 #[test]
 fn memory_changes_nothing_else() {
