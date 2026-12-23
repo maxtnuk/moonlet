@@ -13,6 +13,7 @@ publish.workspace = true
 [dependencies]
 thiserror.workspace = true
 moonlet.workspace = true
+moonlet-utils.workspace = true
 moonlet-split.workspace = true
 moonlet-runtime.workspace = true
 moonlet-cpu.workspace = true

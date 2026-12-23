@@ -1,4 +1,4 @@
-//! The pieces of the JSON that `moonlet compare` and `moonlet time` print.
+//! The pieces of the JSON that commands print, made without a library.
 
 use std::fmt::Display;
 
@@ -20,6 +20,7 @@ pub fn number(x: f64) -> String {
     if x.is_finite() { format!("{x:?}") } else { format!("\"{x}\"") }
 }
 
+/// A JSON array of what is already JSON.
 pub fn list(items: impl IntoIterator<Item = String>) -> String {
     format!("[{}]", items.into_iter().collect::<Vec<_>>().join(", "))
 }

@@ -162,6 +162,7 @@ crates/
   runtime/    the process of a device: runtime, device, tcp
   backend/    computing on one kind of device: cpu, codegen
   tools/      the command moonlet
+  utils/      small helpers that several crates share
 ```
 
 [Extending](docs/extending.md#the-crates) says what each one does and which depends on which.

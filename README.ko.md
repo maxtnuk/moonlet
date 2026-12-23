@@ -162,6 +162,7 @@ crates/
   runtime/    장치 하나의 프로세스: runtime, device, tcp
   backend/    장치 한 종류에서 계산하기: cpu, codegen
   tools/      명령 moonlet
+  utils/      여러 crate 가 함께 쓰는 작은 것
 ```
 
 저마다 무엇을 하고 무엇에 기대는지는 [늘리기](docs/ko/extending.md#crate-들) 에 있다.

@@ -106,6 +106,7 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "moonlet-logical",
+ "moonlet-utils",
  "rayon",
  "test-case",
  "thiserror",
@@ -117,6 +118,7 @@ name = "moonlet-cost"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-utils",
  "test-case",
  "thiserror",
 ]
@@ -160,6 +162,7 @@ name = "moonlet-logical"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-utils",
  "test-case",
  "thiserror",
  "winnow",
@@ -237,8 +240,16 @@ dependencies = [
  "moonlet-same",
  "moonlet-split",
  "moonlet-tcp",
+ "moonlet-utils",
  "test-case",
  "thiserror",
+]
+
+[[package]]
+name = "moonlet-utils"
+version = "0.1.0"
+dependencies = [
+ "test-case",
 ]
 
 [[package]]

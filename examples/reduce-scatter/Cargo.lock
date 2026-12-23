@@ -55,6 +55,7 @@ name = "moonlet-cost"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-utils",
  "thiserror",
 ]
 
@@ -104,6 +105,10 @@ dependencies = [
  "moonlet-split",
  "thiserror",
 ]
+
+[[package]]
+name = "moonlet-utils"
+version = "0.1.0"
 
 [[package]]
 name = "proc-macro2"

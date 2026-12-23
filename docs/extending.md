@@ -383,11 +383,12 @@ crates/
     cpu/      a backend: all compute instructions, as plain loops
     codegen/  device programs → Rust source and executables
   tools/      the command-line tools
+  utils/      small helpers that several crates share
 ```
 
-The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; that of `crates/tools` is `moonlet-tools`. The folders around them are not crates: they only say what belongs together.
+The package in `crates/backend/cpu` is `moonlet-cpu`, and so on; those of `crates/tools` and `crates/utils` are `moonlet-tools` and `moonlet-utils`. The folders around them are not crates: they only say what belongs together.
 
-`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-same` needs these two as well, but not the compiler, whose mistakes it finds. `moonlet-follow` compares logs with the expressions of `moonlet-same`, and the groups with those of `moonlet-split`. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`.
+`moonlet` knows nothing about the others. `moonlet-logical` takes names, numbers and element types from it, and `moonlet-compile` joins the two. `moonlet-same` needs these two as well, but not the compiler, whose mistakes it finds. `moonlet-follow` compares logs with the expressions of `moonlet-same`, and the groups with those of `moonlet-split`. `moonlet-split` needs only `moonlet`, and `moonlet-runtime` needs both. `moonlet-cpu` and `moonlet-tcp` implement its interfaces, so another backend or transport can take their place. Generated source depends only on `moonlet-device`, and a program for another kind of device needs it too. Nothing should depend on `moonlet-tools`. `moonlet-utils` is the opposite: it depends on nothing and does not know what a program is. What belongs to a type of `moonlet` is a method of it, not a helper there.
 
 To add a crate:
 

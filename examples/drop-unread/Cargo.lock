@@ -85,6 +85,7 @@ version = "0.1.0"
 dependencies = [
  "moonlet",
  "moonlet-logical",
+ "moonlet-utils",
  "rayon",
  "thiserror",
  "winnow",
@@ -95,9 +96,14 @@ name = "moonlet-logical"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "moonlet-utils",
  "thiserror",
  "winnow",
 ]
+
+[[package]]
+name = "moonlet-utils"
+version = "0.1.0"
 
 [[package]]
 name = "proc-macro2"

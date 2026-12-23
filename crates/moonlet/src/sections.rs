@@ -117,7 +117,7 @@ impl SystemFile {
         for s in &self.sections {
             for p in &s.program.instrs {
                 if let Kind::Move { x, from } = p.instr.op.kind() && from == name {
-                    out.push((x, InstrRef { section: s.name().cloned(), binary: p.binary.clone(), id: p.instr.id.clone() }));
+                    out.push((x, p.at_in(s.name())));
                 }
             }
         }

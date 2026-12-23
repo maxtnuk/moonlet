@@ -1,7 +1,7 @@
 //! System IR → the facts of every instruction.
 
 use crate::{CommFacts, ComputeFacts, Error, Fact, LinkUse, Work};
-use moonlet::{Digit, Instr, InstrRef, Name, Operand, Placed, Size, System, Type, ValueName};
+use moonlet::{Digit, Instr, Name, Operand, Placed, Size, System, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use moonlet::topology::route::{Hop, Net};
 use moonlet::verify::{verify_system, Levels};
@@ -33,7 +33,7 @@ pub fn facts(s: &System) -> Result<Vec<Fact>, Error> {
         return Err(Error::UnevenTopology);
     }
     let one = |p: &Placed| {
-        let at = InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }.to_string();
+        let at = p.at().to_string();
         let work = c.work(&p.instr).map_err(|e| Error::Instruction { at: at.clone(), reason: e.into() })?;
         Ok(Fact { at, binary: p.binary.to_string(), work })
     };
