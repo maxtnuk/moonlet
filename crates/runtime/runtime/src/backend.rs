@@ -14,7 +14,7 @@ use std::ops::Range;
 ///
 /// The executor does `load`, `send` and `move` itself.
 ///
-/// **Padding.** A piece can have padded cells: its type says so, `h:5▹8{0}`, and [`Compute::actual`] says which cells are not
+/// **Padding.** A piece can have padded cells: its type says so, `h:5▹8`, and [`Compute::actual`] says which cells are not
 /// padding. Every backend must leave them out of what it computes:
 ///
 /// - The other cells of a result are what they would be without padding.

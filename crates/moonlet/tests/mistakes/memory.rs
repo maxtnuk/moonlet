@@ -31,7 +31,7 @@ const OUT: &str = "product.p : {tok:64, o:512} f32 +core  after(core:m1)";
 #[test_case("product", "ME5", &[("product : {tok:64, o:512} f32 ^", "product : {tok:64, o:512} f32 ^ in scratch")], "but product is in scratch"; "communication writes")]
 #[test_case("product", "ME5", &[("return product", "return product.s")], "the returned value must be in the default memory, but product.s is in scratch"; "the result")]
 #[test_case("layers", "LP4", &[("carry h@l=x.l1", "carry h@l=x.l2")], "one type from the first round to the result"; "a loop carries a value from another memory")]
-#[test_case("layers", "LP4", &[("carry h@l=x.l1 → r@2 : {tok:5▹6{0}/core, h:64} f32 in l1", "carry h@l=x.l1 → r@2 : {tok:5▹6{0}/core, h:64} f32 in l2")], "but r@l"; "a loop yields a value in another memory than its result")]
+#[test_case("layers", "LP4", &[("carry h@l=x.l1 → r@2 : {tok:5▹6/core, h:64} f32 in l1", "carry h@l=x.l1 → r@2 : {tok:5▹6/core, h:64} f32 in l2")], "but r@l"; "a loop yields a value in another memory than its result")]
 #[test_case("layers", "LP1", &[("loop l:3", "loop l1:3")], "of levels, of memories"; "a loop has the name of a memory")]
 fn breaks_a_rule(base: &str, rule: &str, edits: &[(&str, &str)], why: &str) {
     let found = found(&format!("memory/{base}"), rule, edits);

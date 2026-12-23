@@ -10,16 +10,16 @@ program
   core:ld1: load x ← ext → x : {t:5, h:8} f32 ^
   core:ld2: load w ← ext → w : {h:8, m:12} f32 ^
   core:ld3: load b ← ext → b : {m:12} f32 ^
-  core:pd1: pad x axis=t 5→6 value=0 → x.l2 : {t:5▹6{0}/core, h:8} f32 in l2  after(core:ld1)
-  core:cp1: copy x.l2[t/core, h] → x.l1 : {t:5▹6{0}/core, h:8} f32 in l1  after(core:pd1)
+  core:pd1: pad x axis=t 5→6 → x.l2 : {t:5▹6/core, h:8} f32 in l2  after(core:ld1)
+  core:cp1: copy x.l2[t/core, h] → x.l1 : {t:5▹6/core, h:8} f32 in l1  after(core:pd1)
   core:cp2: copy w[h, m] → w.l2 : {h:8, m:12} f32 ^ in l2  after(core:ld2)
   core:cp3: copy w.l2[h, m] → w.l1 : {h:8, m:12} f32 ^ in l1  after(core:cp2)
   core:cp4: copy b[m] → b.l2 : {m:12} f32 ^ in l2  after(core:ld3)
   core:cp5: copy b.l2[m] → b.l1 : {m:12} f32 ^ in l1  after(core:cp4)
-  core:m1: matmul x.l1[t/core, h], w.l1[h, m] contract=h → y.l1 : {t:5▹6{0}/core, m:12} f32 in l1  after(core:cp1, core:cp3)
-  core:e1: add y.l1[t/core, m], b.l1[m] → z.l1 : {t:5▹6{0}/core, m:12} f32 in l1  after(core:cp5, core:m1)
-  core:cp6: copy z.l1[t/core, m] → z.l2 : {t:5▹6{0}/core, m:12} f32 in l2  after(core:e1)
-  core:cp7: copy z.l2[t/core, m] → z : {t:5▹6{0}/core, m:12} f32  after(core:cp6)
-  noc:ag1: all_gather z group=core axis=t order=[0 1] → z.g : {t:5▹6{0}, m:12} f32 ^  after(core:cp7)
+  core:m1: matmul x.l1[t/core, h], w.l1[h, m] contract=h → y.l1 : {t:5▹6/core, m:12} f32 in l1  after(core:cp1, core:cp3)
+  core:e1: add y.l1[t/core, m], b.l1[m] → z.l1 : {t:5▹6/core, m:12} f32 in l1  after(core:cp5, core:m1)
+  core:cp6: copy z.l1[t/core, m] → z.l2 : {t:5▹6/core, m:12} f32 in l2  after(core:e1)
+  core:cp7: copy z.l2[t/core, m] → z : {t:5▹6/core, m:12} f32  after(core:cp6)
+  noc:ag1: all_gather z group=core axis=t order=[0 1] → z.g : {t:5▹6, m:12} f32 ^  after(core:cp7)
   core:tr1: trim z.g axis=t → r : {t:5, m:12} f32 ^  after(noc:ag1)
   return r

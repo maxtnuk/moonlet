@@ -29,14 +29,14 @@ fn input(p: &Plan, function: &str, name: &str) -> String {
 fn divisions() {
     // the outer level counts most, unless a line says otherwise
     let p = plan("model", "  node,chip: ffn\n");
-    assert_eq!(axes(&p), ["ffn:32▹48{0}/(node·chip)"]);
-    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32▹48{0}/(node·chip)} f32 ^pod");
-    assert_eq!(input(&p, "block", "p_up"), "{hidden:16, ffn:32▹48{0}/(node·chip)} f32 ^pod");
+    assert_eq!(axes(&p), ["ffn:32▹48/(node·chip)"]);
+    assert_eq!(input(&p, "model", "layers_up"), "{layer:6, hidden:16, ffn:32▹48/(node·chip)} f32 ^pod");
+    assert_eq!(input(&p, "block", "p_up"), "{hidden:16, ffn:32▹48/(node·chip)} f32 ^pod");
     assert_eq!(input(&p, "block", "p_q"), "{hidden:16, kv:8, g:4, hd:4} f32 ^");
-    assert_eq!(axes(&plan("model", "  node,chip: ffn\n  ffn → (chip·node)\n")), ["ffn:32▹48{0}/(chip·node)"]);
+    assert_eq!(axes(&plan("model", "  node,chip: ffn\n  ffn → (chip·node)\n")), ["ffn:32▹48/(chip·node)"]);
     // the parts of a level stay together
     let p = plan("model", "  chip: (kv:4 · g)\n  node,chip: ffn\n  ffn → (chip·node)\n");
-    assert_eq!(axes(&p)[2], "ffn:32▹48{0}/(chip⟨4⟩·chip⟨2⟩·node)");
+    assert_eq!(axes(&p)[2], "ffn:32▹48/(chip⟨4⟩·chip⟨2⟩·node)");
     // several axes share the devices, and a level is cut where one of them ends
     let p = plan("model", "  chip: (kv:4 · g)\n  chip: ffn\n");
     assert_eq!(axes(&p), ["kv:8/chip⟨4⟩", "g:4/chip⟨2⟩", "ffn:32/(chip⟨4⟩·chip⟨2⟩)"]);

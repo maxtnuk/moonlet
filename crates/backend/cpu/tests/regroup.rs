@@ -31,9 +31,9 @@ fn splits(op: &str, ty: &str) -> String {
 #[test_case("convert x[tok, h]", "{tok:2, h:4}", "{tok:2, h:4}" => true; "another element type")]
 #[test_case("flatten x[one, tok, h] one,h→k", "{one:1, tok:2, h:4}", "{k:4, tok:2}" => false; "an axis of one cell before another")]
 #[test_case("flatten x[head, tok, hd] head,hd→h", "{head:2, tok:2, hd:2}", "{h:4, tok:2}" => false; "axes that are not neighbours")]
-#[test_case("rename x[tok, h] tok→t", "{tok:3▹4{0}, h:2}", "{t:3▹4{0}, h:2}" => false; "padding")]
+#[test_case("rename x[tok, h] tok→t", "{tok:3▹4, h:2}", "{t:3▹4, h:2}" => false; "padding")]
 fn cells_are_shared(op: &str, x: &str, y: &str) -> bool {
-    let (load, more) = if x.contains('▹') { ("{tok:3, h:2}", "  chip:pd1: pad x0 axis=tok 3→4 value=0 → x : {tok:3▹4{0}, h:2} f64 ^  after(chip:ld1)\n") } else { (x, "") };
+    let (load, more) = if x.contains('▹') { ("{tok:3, h:2}", "  chip:pd1: pad x0 axis=tok 3→4 → x : {tok:3▹4, h:2} f64 ^  after(chip:ld1)\n") } else { (x, "") };
     let (name, after) = if more.is_empty() { ("x", "ld1") } else { ("x0", "pd1") };
     let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load {name} ← ext → {name} : {load} f64 ^\n{more}  chip:m1: {op} → y : {y} f64 ^  after(chip:{after})\n  return y\n");
     let files = moonlet_split::split(&text).unwrap_or_else(|e| panic!("{e}\n{text}"));

@@ -16,7 +16,7 @@ use test_case::test_case;
     line("chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y : {tok:8, ffn:16} f64 ^  after(chip:ld1, chip:ld2)"),
     delete("nvswitch:ar1"),
 ]; "a partial sum is marked as whole and the all_reduce is missing")]
-#[test_case("ffn-chip-3", "OP2", &[change("chip:m1", "{0}/chip} f64", "{0}} f64 ^")]; "matmul loses the split of an axis")]
+#[test_case("ffn-chip-3", "OP2", &[change("chip:m1", "▹18/chip} f64", "▹18} f64 ^")]; "matmul loses the split of an axis")]
 #[test_case("ops-kv-g", "OP1", &[
     change("chip:e7", "k0[tok, kv/(node·chip⟨4⟩), hd]", "k0[tok, kv, hd]"),
 ]; "add reads two values that are split differently")]

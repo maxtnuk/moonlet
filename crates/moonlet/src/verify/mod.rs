@@ -490,7 +490,7 @@ mod tests {
     #[test_case(1 => "N3 8"; "of every number")]
     #[test_case(2 => ""; "of 2")]
     fn padding_is_to_a_multiple(of: usize) -> String {
-        report(&format!("  chip:ld1: load x ← ext → x : {{tok:..8}} f64 ^\n  chip:pd1: pad x axis=tok ..8→×{of} value=0 → y : {{tok:..8▹×{of}{{0}}}} f64 ^  after(chip:ld1)\n  return y\n"))
+        report(&format!("  chip:ld1: load x ← ext → x : {{tok:..8}} f64 ^\n  chip:pd1: pad x axis=tok ..8→×{of} → y : {{tok:..8▹×{of}}} f64 ^  after(chip:ld1)\n  return y\n"))
     }
 
     fn report(program: &str) -> String {

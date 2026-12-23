@@ -69,7 +69,7 @@ fn lookup() {
 
 #[test]
 fn pad() {
-    let all = tried("pad x axis=hidden 6→8 value=0", &["{tok:4, hidden:6} f64"], &Cpu).unwrap();
+    let all = tried("pad x axis=hidden 6→8", &["{tok:4, hidden:6} f64"], &Cpu).unwrap();
     assert!(all.len() == 10 && all.iter().all(|(axis, _, refused)| *refused == (axis == "hidden")), "{all:?}");
 }
 
@@ -145,7 +145,7 @@ fn padded_inputs() {
     let op: Op = "softmax x[t, h] over=t".parse().unwrap();
     let mut x = Tensor::full(vec![2, 4], 0.0);
     x.put(&[0, 0], &random(&[2, 3], 1));
-    let inputs = [("{t:2, h:3▹4{0}} f64".parse().unwrap(), x)];
+    let inputs = [("{t:2, h:3▹4} f64".parse().unwrap(), x)];
     let all = check_rules(&op, &inputs, &Cpu).unwrap();
     assert!(all.iter().all(|t| t.axis.as_str() == "t" && matches!(t.outcome, Outcome::Refused(_))), "{all:?}");
     let e = check_rules(&op, &inputs, &ThroughPadding).unwrap_err();

@@ -37,7 +37,7 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f32 ^")], "must be {tok:256, o:512} f32 +core, which is what the rounds of i make"; "a loop does not reduce over devices")]
 #[test_case("joined", "LP3", &[(WHOLE, "product.p : {tok:128, o:512} f32 +core")], "which is what the rounds of i make"; "the result is shorter than its pieces")]
 #[test_case("summed", "LP3", &[(WHOLE, "product.p : {tok:256, o:512} f64 +core")], "found {tok:256, o:512} f64 +core"; "the result has another element type")]
-#[test_case("joined", "LP3", &[("o:512} f32\n", "o:510▹512{0}} f32\n"), (PIECE, "product.i : {tok:256/i, o:510▹512{0}} f32 +core"), (WHOLE, "product.p : {tok:256, o:509▹512{0}} f32 +core")], "which is what the rounds of i make"; "the result has other padding")]
+#[test_case("joined", "LP3", &[("o:512} f32\n", "o:510▹512} f32\n"), (PIECE, "product.i : {tok:256/i, o:510▹512} f32 +core"), (WHOLE, "product.p : {tok:256, o:509▹512} f32 +core")], "which is what the rounds of i make"; "the result has other padding")]
 #[test_case("nested", "LP3", &[("matmul x[tok/(core·i)", "matmul x[tok/(i·core)"), ("product.j : {tok:256/(core·i)", "product.j : {tok:256/(i·core)"), ("twice.i : {tok:256/(core·i)", "twice.i : {tok:256/(i·core)")], "/i must be the last digit"; "the pieces of a round are not next to each other")]
 #[test_case("joined", "LP3", &[("noc bw=64\n", "noc bw=64\n  memory dram of chip  dram size=16GiB\n  memory scratch of core  scratchpad size=1MiB  from dram bw=32\n"), (WHOLE, "product.p : {tok:256, o:512} f32 +core in scratch")], "must be in the memory of product.i"; "the result is in another memory")]
 #[test_case("joined", "LP3", &[("loop i:4", "loop i:1..4")], "must begin at 0"; "some of the pieces")]
@@ -46,7 +46,7 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP7", &[("loop i:4 →", "loop i:4 carry a=x → x4 : {tok:256, h:512/core} f32,"), ("matmul x[", "matmul a["),
     ("    yield product.i", "    core:e1: silu a[tok, h/core] → b : {tok:256, h:512/core} f32\n    yield b, product.i")], "another piece of a, but a is another value"; "a piece of what the loop carries")]
 #[test_case("joined", "LP7", &[("    core:m1: matmul x[tok/i, h/core]", "    core:ld3@i: load w@i ← ext → w@i : {tok:256, h:512/core} f32\n    core:m1: matmul w@i[tok/i, h/core]"), ("o:512} f32 +core\n    yield", "o:512} f32 +core  after(core:ld3@i)\n    yield")], "another piece of w@i, but w@i is another value"; "a piece of another input in every round")]
-#[test_case("scan", "LP7", &[("s[h] → y.i : {t:8/i, h:4} f32 ^chip", "s.p[h/i] → y.i : {t:8, h:3▹4{0}/i} f32 ^chip  after(chip:pd1)"), ("mul x[t/i, h]", "mul x[t, h/i]"), ("    chip:e1:", "    chip:pd1: pad s axis=h 3→4 value=0 → s.p : {h:3▹4{0}/i} f32 ^chip\n    chip:e1:"), ("loop i:8", "loop i:4")], "another piece of s, but"; "padding cuts a carried value")]
+#[test_case("scan", "LP7", &[("s[h] → y.i : {t:8/i, h:4} f32 ^chip", "s.p[h/i] → y.i : {t:8, h:3▹4/i} f32 ^chip  after(chip:pd1)"), ("mul x[t/i, h]", "mul x[t, h/i]"), ("    chip:e1:", "    chip:pd1: pad s axis=h 3→4 → s.p : {h:3▹4/i} f32 ^chip\n    chip:e1:"), ("loop i:8", "loop i:4")], "another piece of s, but"; "padding cuts a carried value")]
 #[test_case("scan", "LP7", &[("silu s[h] → s.n : {h:4} f32 ^", "silu s[h] → s.n : {h:4} f32 ^\n    chip:e5: matmul s.n[h/i], s.n[h/i] contract=h → n : {} f32 ^chip +i  after(chip:e2)"), ("f32 ^, y :", "f32 ^, m : {} f32 ^, y :"), ("yield s.n, y.i", "yield s.n, n, y.i"), ("loop i:8", "loop i:4")], "another piece of s.n"; "a sum of pieces of what is made from a carried value")]
 #[test_case("scan", "LP7", &[("    chip:e1: mul x[t/i, h]", "    chip:ld3: load x@i ← ext → x@i : {t:8/i, h:4} f32 ^chip\n    chip:e1: mul x@i[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip", "y.i : {t:8/i, h:4} f32 ^chip  after(chip:ld3)")], "another piece of x@i"; "only a piece of another input is loaded in every round")]
 #[test_case("scan", "LP7", &[("mul x[t/i, h], s[h]", "silu x[t/i, h]"), ("y.i : {t:8/i, h:4} f32 ^chip\n", "z.i : {t:8/i, h:4} f32 ^chip\n    nvlink:sc1: scatter z.i group=chip root=0 axis=h order=[0 1] → c : {t:8, h:4/chip} f32  after(chip:e1)\n    chip:e5: silu c[t/i, h/chip] → y.i : {t:8/i, h:4/chip} f32  after(nvlink:sc1)\n"), ("y : {t:8, h:4} f32 ^", "y : {t:8, h:4/chip} f32")], "another piece of c"; "a value whose type hides that it is a piece")]
@@ -78,18 +78,18 @@ fn values_of_one_round(base: &str, edits: &[(&str, &str)]) {
 #[test_case(250, 252, "/i", 4, 1, None; "as little as possible")]
 #[test_case(250, 256, "/i", 4, 1, None; "rounds of 64")]
 #[test_case(250, 332, "/i", 4, 1, None; "one cell in the last round")]
-#[test_case(249, 332, "/i", 4, 1, Some("i has more rounds than tok:249▹332{0}/i needs: one fewer would still have room for 249 cells"); "none in the last round")]
+#[test_case(249, 332, "/i", 4, 1, Some("i has more rounds than tok:249▹332/i needs: one fewer would still have room for 249 cells"); "none in the last round")]
 #[test_case(240, 320, "/(i·core)", 4, 1, Some("i has"); "devices share a round, and none is in the last one")]
 #[test_case(100, 128, "/(core·i)", 2, 1, None; "one core has only padding")]
 #[test_case(100, 192, "/(core·i)", 3, 1, Some("room for 128 cells"); "a round more than every core needs")]
 #[test_case(100, 128, "/(i·j)", 2, 8, None; "the last outer round leaves inner rounds empty")]
-#[test_case(10, 64, "/(i·j)", 1, 8, Some("j has more rounds than tok:10▹64{0}/(i·j) needs: one fewer would still have room for 56 cells"); "inner rounds that are always empty")]
+#[test_case(10, 64, "/(i·j)", 1, 8, Some("j has more rounds than tok:10▹64/(i·j) needs: one fewer would still have room for 56 cells"); "inner rounds that are always empty")]
 fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize, why: Option<&str>) {
-    let ty = format!("{{tok:{actual}▹{to}{{0}}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^core" });
+    let ty = format!("{{tok:{actual}▹{to}{split}, h:4}} f32{}", if split.contains("core") { "" } else { " ^core" });
     let text = format!(
         "topology\n  level core device\n  level chip = core × 4  noc bw=64\n\nprogram\n  core:ld1: load x ← ext → x : {{tok:{actual}, h:4}} f32 ^\n  \
          core:lp1: loop i:{i} carry a=x → y : {{tok:{actual}, h:4}} f32 ^  after(core:ld1)\n    core:lp2: loop j:{j} carry b=x → z : {{tok:{actual}, h:4}} f32 ^\n      \
-         core:pd1: pad x axis=tok {actual}→{to} value=0 → p : {ty}\n      yield b\n    yield a\n  return y\n"
+         core:pd1: pad x axis=tok {actual}→{to} → p : {ty}\n      yield b\n    yield a\n  return y\n"
     );
     let found = verify_system(&System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap().violations;
     assert_eq!(rules(&found), why.map(|_| "L3".to_string()).into_iter().collect(), "{}", shown(&found));

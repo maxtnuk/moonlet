@@ -183,9 +183,9 @@ fn padded_rows_stay_0() {
         "{top}
 program
   chip:ld1: load x ← ext → x : {{tok:5, hidden:6}} f64 ^
-  chip:pd1: pad x axis=tok 5→8 value=0 → x.pd : {{tok:5▹8{{0}}/chip, hidden:6}} f64  after(chip:ld1)
-  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8{{0}}/chip, best:2}} f64, i.s : {{tok:5▹8{{0}}/chip, best:2}} i32  after(chip:pd1)
-  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8{{0}}, best:2}} i32 ^  after(chip:t1)
+  chip:pd1: pad x axis=tok 5→8 → x.pd : {{tok:5▹8/chip, hidden:6}} f64  after(chip:ld1)
+  chip:t1: top_k x.pd[tok/chip, hidden] over=hidden k=best:2 → v : {{tok:5▹8/chip, best:2}} f64, i.s : {{tok:5▹8/chip, best:2}} i32  after(chip:pd1)
+  nvswitch:ag1: all_gather i.s group=chip axis=tok order=[0 1 2 3] → i : {{tok:5▹8, best:2}} i32 ^  after(chip:t1)
   return i
 "
     );

@@ -205,7 +205,7 @@ fn ids_that_are_no_rows(id: f64, why: &str) {
 #[test]
 fn a_table_that_is_split() {
     let lines = "  chip:ld1: load table ← ext → table : {row:3} f64 ^
-  chip:pd1: pad table axis=row 3→4 value=0 → table.pd : {row:3▹4{0}/chip} f64  after(chip:ld1)
+  chip:pd1: pad table axis=row 3→4 → table.pd : {row:3▹4/chip} f64  after(chip:ld1)
   chip:ld2: load ids ← ext → ids : {t:4} i32 ^
   chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y.p : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:4} f64 ^  after(chip:e1)
@@ -265,8 +265,8 @@ fn padded_cells_stay_0(op: &str) {
     let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };
     let lines = |devices: &str, op: &str, pad: bool| {
         let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} {f} ^\n");
-        let (h, last) = if pad { ("h:5▹8{0}/chip", "pd1") } else { ("h:5", "ld2") };
-        let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 value=0 → x.pd : {{{z}:2, {h}}} {f}  after(chip:ld2)\n") } else { String::new() };
+        let (h, last) = if pad { ("h:5▹8/chip", "pd1") } else { ("h:5", "ld2") };
+        let padded = if pad { format!("  chip:pd1: pad x axis=h 5→8 → x.pd : {{{z}:2, {h}}} {f}  after(chip:ld2)\n") } else { String::new() };
         format!("{load}{padded}  chip:e1: {op} → y : {{{z}:2, {h}}} f64{devices}  after(chip:ld1, chip:{last})\n  return y\n")
     };
     let inputs = [("x", &x), ("b", &b)];

@@ -138,7 +138,7 @@ fn a_type_with_padding_needs_a_0(dtype: &str, padded: bool) -> String {
     known.dtypes_mut().add(Powers).unwrap();
     known.dtypes_mut().add(Pairs).unwrap();
     let load = format!("  chip:ld1: load w ← ext → w : {{h:2}} {dtype} ^\n");
-    let pad = format!("  chip:pd1: pad w axis=h 2→4 value=0 → x : {{h:2▹4{{0}}}} {dtype} ^  after(chip:ld1)\n");
+    let pad = format!("  chip:pd1: pad w axis=h 2→4 → x : {{h:2▹4}} {dtype} ^  after(chip:ld1)\n");
     let lines = if padded { format!("{load}{pad}  return x\n") } else { format!("{load}  return w\n") };
     let files = moonlet_split::split_with(&format!("{}program\n{lines}", TEXT.split_once("program\n").unwrap().0), &known).unwrap();
     let p = DeviceProgram::parse_with("p0.prog", &files["p0.prog"], &known).unwrap();

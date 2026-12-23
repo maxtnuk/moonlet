@@ -40,8 +40,8 @@
 //!   digit", so it is a variant without a list. No tail at all is `Marks([])`.
 //! - **An element type is a trait too** ([`mod@dtype`]), and every [`Type`] has one ([`Elem`]). New formats keep coming, and most tools
 //!   need only a few answers about them.
-//! - **[`Size`] has five cases:** unknown (`{tok}`), known, padded (`16▹18{0}`), and the last two with only an upper bound (`..16` and
-//!   `..16▹×6{0}`). Padding cannot exist without the actual size or its bound. [`mod@sizes`] puts numbers in the place of bounds.
+//! - **[`Size`] has five cases:** unknown (`{tok}`), known, padded (`16▹18`), and the last two with only an upper bound (`..16` and
+//!   `..16▹×6`). Padding cannot exist without the actual size or its bound. [`mod@sizes`] puts numbers in the place of bounds.
 //! - **group, from and to of `send` are one list of [`Hop`]s,** so they cannot differ in length.
 //! - **Names can only be built through [`Name::new`].** This prevents names with spaces or symbols, which would print
 //!   as text that cannot be read back. A layer number `@l` is a separate field, not part of the name. Suffixes of

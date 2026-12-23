@@ -1,7 +1,7 @@
 //! Axes with an upper bound, `tok:..4096`: their sizes, which are known when a program starts (SPEC 1.6).
 //!
 //! What a program with bounds means is said by programs without: for every size up to the bound, it is the one with that number in the
-//! place of the bound ([`Sizes::ty`], [`Sizes::instr`]). `tok:..4096▹×8{0}` becomes `tok:5▹8{0}` for 5 cells, and for 8 cells `tok:8▹8{0}`,
+//! place of the bound ([`Sizes::ty`], [`Sizes::instr`]). `tok:..4096▹×8` becomes `tok:5▹8` for 5 cells, and for 8 cells `tok:8▹8`,
 //! which adds nothing. A backend sees only these programs, so it has to know nothing of bounds.
 
 use crate::ops::{Attr, Kind};

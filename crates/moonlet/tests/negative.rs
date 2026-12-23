@@ -52,10 +52,15 @@ fn decimals(line: &str, why: &str) {
     unreadable(line, why);
 }
 
-#[test_case("pd1: pad W axis=ffn 16 value=0 → W.pd : {ffn:16▹18{0}/chip} f64", "expected '→'"; "no new size")]
-#[test_case("pd1: pad W axis=ffn 16→18 value=0 → W.pd : {ffn:16▹18/chip}", "expected '{'"; "no value in the type")]
+#[test_case("pd1: pad W axis=ffn 16 → W.pd : {ffn:16▹18/chip} f64", "expected '→'"; "no new size")]
+#[test_case("pd1: pad W axis=ffn 16→18 value=0 → W.pd : {ffn:16▹18/chip} f64", "padded cells are always 0, so leave out value=0"; "the 0 of pad")]
+#[test_case("pd1: pad W axis=ffn ..16→×3 value=0 → W.pd : {ffn:..16▹×3/chip} f64", "so leave out value=0"; "the 0 of pad up to a bound")]
+#[test_case("pd1: pad W axis=ffn 16→18 → W.pd : {ffn:16▹18{0}/chip} f64", "padded cells are always 0, so leave out {0}"; "the 0 of a type")]
+#[test_case("pd1: pad W axis=ffn ..16→×3 → W.pd : {ffn:..16▹×3{0}/chip} f64", "so leave out {0}"; "the 0 of a type with a bound")]
+#[test_case("pd1: pad W axis=ffn 16→18 value=1 → W.pd : {ffn:16▹18/chip} f64", "padded cells are always 0, not 1"; "another number")]
+#[test_case("pd1: pad W axis=ffn 16→18 value=x → W.pd : {ffn:16▹18/chip} f64", "after the fields of pad: expected ' → '"; "no number")]
 // pad takes a value name without axes
-#[test_case("e3: pad xn.f[tok, hidden] axis=hidden 16→18 value=0 → xn : {tok:4, hidden:16▹18{0}/chip} f64", "missing field axis="; "pad with axes")]
+#[test_case("e3: pad xn.f[tok, hidden] axis=hidden 16→18 → xn : {tok:4, hidden:16▹18/chip} f64", "missing field axis="; "pad with axes")]
 fn padding(line: &str, why: &str) {
     unreadable(line, why);
 }
@@ -110,7 +115,7 @@ fn whole_lines(line: &str, why: &str) {
 /// Deleting one character of a correct line is an error, or it reads as exactly the text that remains (never silently repaired).
 #[test]
 fn deleting_any_char_never_reads_as_something_else() {
-    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum → o_proj@15 : {tok:4, hidden:16▹18{0}/(node·chip⟨4⟩)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
+    let line = "ar2@15: all_reduce o_proj@15.c1 group=node op=sum → o_proj@15 : {tok:4, hidden:16▹18/(node·chip⟨4⟩)} f64 +node ^chip @pod:1  after(nvswitch:ar1@15, chip:m6)";
     for (i, c) in line.char_indices() {
         let cut = format!("{}{}", &line[..i], &line[i + c.len_utf8()..]);
         if let Ok(x) = cut.parse::<Instr>() {

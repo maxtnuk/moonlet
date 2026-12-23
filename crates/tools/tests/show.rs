@@ -16,12 +16,12 @@ const MOVED: &str = "  element cpu[0] device
 program prep on cpu[0]
   cpu:ld1: load raw ← ext → raw : {tok:..10, h:4} f64 ^
   cpu:e1: silu raw[tok, h] → s : {tok:..10, h:4} f64 ^  after(cpu:ld1)
-  cpu:pd1: pad s axis=tok ..10→×4 value=0 → x : {tok:..10▹×4{0}, h:4} f64 ^  after(cpu:e1)
+  cpu:pd1: pad s axis=tok ..10→×4 → x : {tok:..10▹×4, h:4} f64 ^  after(cpu:e1)
 
 program train on chip[0..3]
-  pcie:mv1: move x from=prep → x : {tok:..10▹×4{0}/chip, h:4} f64  after(prep/cpu:pd1)
-  chip:e1: silu x[tok/chip, h] → y.s : {tok:..10▹×4{0}/chip, h:4} f64  after(pcie:mv1)
-  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1 2 3] → y : {tok:..10▹×4{0}, h:4} f64 ^  after(chip:e1)
+  pcie:mv1: move x from=prep → x : {tok:..10▹×4/chip, h:4} f64  after(prep/cpu:pd1)
+  chip:e1: silu x[tok/chip, h] → y.s : {tok:..10▹×4/chip, h:4} f64  after(pcie:mv1)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1 2 3] → y : {tok:..10▹×4, h:4} f64 ^  after(chip:e1)
   return y
 ";
 

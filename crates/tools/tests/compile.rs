@@ -66,13 +66,13 @@ fn an_axis_per_level() {
 
 #[test]
 fn an_axis_over_two_levels() {
-    check("digits", NODES, "  node,chip: h\n", &["h:5▹8{0}/(node·chip)", "+node ^chip"]);
+    check("digits", NODES, "  node,chip: h\n", &["h:5▹8/(node·chip)", "+node ^chip"]);
     check("back", NODES, "  node,chip: k\n  k → (chip·node)\n", &["k:4/(chip·node)"]);
 }
 
 #[test]
 fn padding_of_the_result() {
-    check("trim", NODES, "  node,chip: t\n", &["trim", "t:7▹8{0}/(node·chip)"]);
+    check("trim", NODES, "  node,chip: t\n", &["trim", "t:7▹8/(node·chip)"]);
 }
 
 #[test]
@@ -87,8 +87,8 @@ const GRID: &str = "level core device\nlevel row = core × 4  wire bw=100  ring\
 #[test_case("ring", RING, "  core: h\n", &["wire:ar1: all_reduce u.p group=core op=sum"]; "ring")]
 #[test_case("ring-2", "level core device\nlevel pair = core × 2  wire  ring\n", "  core: k\n", &["wire:ag1: all_gather"]; "ring of 2")]
 #[test_case("line-1", "level core device\nlevel one = core × 1  wire  line\n", "  core: h\n", &["matmul x[t, h], w[h, o] contract=h → u : {t:7, o:6} f32 ^"]; "line of 1")]
-#[test_case("full", "level core device\nlevel board = core × 3  wire bw=100  full\n", "  core: h\n", &["h:5▹6{0}/core", "wire:ar1"]; "full")]
-#[test_case("grid", GRID, "  core: h\n  row: o\n", &["wire:ar1: all_reduce u.p group=core", "o:6▹8{0}/row"]; "grid")]
+#[test_case("full", "level core device\nlevel board = core × 3  wire bw=100  full\n", "  core: h\n", &["h:5▹6/core", "wire:ar1"]; "full")]
+#[test_case("grid", GRID, "  core: h\n  row: o\n", &["wire:ar1: all_reduce u.p group=core", "o:6▹8/row"]; "grid")]
 #[test_case("grid-both", GRID, "  row,core: t\n", &["group=core axis=t", "group=row axis=t"]; "both directions of a grid")]
 #[test_case("mixed", "level core device\nlevel quad = core × 2  wire bw=100  full\nlevel box = quad × 2  bus bw=10\n", "  quad: o\n  core: k\n", &["bus:ar1: all_reduce", "wire:ag1"]; "with a switch above")]
 fn links_without_a_switch(name: &str, topology: &str, lines: &str, has: &[&str]) {
@@ -99,9 +99,9 @@ fn links_without_a_switch(name: &str, topology: &str, lines: &str, has: &[&str])
 #[test]
 fn a_norm_over_a_split_axis() {
     let model = "f(x : {t:7, h:6}, w : {h}):\n  n = rmsnorm(x, over=h)\n  y = n * w\n  return y\n";
-    let has = ["h:6▹8{0}/(node·chip)", "sumsq", "+node ^chip", "rmsnorm_apply", "trim"];
+    let has = ["h:6▹8/(node·chip)", "sumsq", "+node ^chip", "rmsnorm_apply", "trim"];
     check_model("norm", model, NODES, "  node,chip: h\n", &has);
-    check_model("norm-levels", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8{0}/node", "h:6/chip", "group=chip op=sum"]);
+    check_model("norm-levels", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8/node", "h:6/chip", "group=chip op=sum"]);
 }
 
 /// Padded cells are 0 after every instruction, also where its formula gives something else for 0, so they can be summed.
@@ -114,7 +114,7 @@ fn a_norm_over_a_split_axis() {
 fn sums_over_padding(name: &str, made: &str) {
     let model = format!("f(x : {{t:4, h:5}}, b : {{t}}):\n  a = {made}\n  c = a * a\n  return c *[h] rename(a, t -> u)\n");
     let model = if made.ends_with("+ b") { model } else { model.replace(", b : {t}", "") };
-    check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8{0}/(node·chip)", "contract=h", "+node ^chip"]);
+    check_model(&format!("sums-{name}"), &model, NODES, "  node,chip: h\n", &["h:5▹8/(node·chip)", "contract=h", "+node ^chip"]);
 }
 
 /// The same after an instruction that only the file and the backend know: `exp` of 0 is 1.
@@ -152,8 +152,8 @@ fn cells_and_lines() {
   d = rotate_half(c * a, axis=k)
   return d + b
 ";
-    check_model("cells-t", model, NODES, "  node,chip: t\n", &["t:7▹8{0}/(node·chip)", "softmax", "rotate_half", "silu", "add"]);
-    check_model("cells-h", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8{0}/node", "h:5▹6{0}/chip"]);
+    check_model("cells-t", model, NODES, "  node,chip: t\n", &["t:7▹8/(node·chip)", "softmax", "rotate_half", "silu", "add"]);
+    check_model("cells-h", model, NODES, "  node: t\n  chip: h\n", &["t:7▹8/node", "h:5▹6/chip"]);
 }
 
 const LAYERS: &str = "g(x : {t:4, h:4}, s : {h, p:3}, w : {h, k:6}, v : {k, h}, r : {p, h}):

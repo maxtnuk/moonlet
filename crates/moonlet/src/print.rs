@@ -106,9 +106,9 @@ impl Display for Axis {
         match self.size {
             Size::Unknown => {}
             Size::Exact(n) => write!(f, ":{n}")?,
-            Size::Padded { actual, to } => write!(f, ":{actual}▹{to}{{0}}")?,
+            Size::Padded { actual, to } => write!(f, ":{actual}▹{to}")?,
             Size::UpTo(max) => write!(f, ":..{max}")?,
-            Size::PaddedUpTo { max, parts } => write!(f, ":..{max}▹×{parts}{{0}}")?,
+            Size::PaddedUpTo { max, parts } => write!(f, ":..{max}▹×{parts}")?,
         }
         split(f, &self.split)
     }
@@ -200,7 +200,7 @@ impl Display for Attr {
                 f.write_str(" to=")?;
                 list(f, &hops.iter().map(|h| h.to).collect::<Vec<_>>(), "·")
             }
-            Attr::Resize { from, to } => write!(f, "{from}→{to} value=0"),
+            Attr::Resize { from, to } => write!(f, "{from}→{to}"),
             Attr::Unflatten { from, to } => {
                 write!(f, "{from}→")?;
                 list(f, &to.iter().map(|(name, size)| format!("{name}:{size}")).collect::<Vec<_>>(), ",")
@@ -209,7 +209,7 @@ impl Display for Attr {
                 list(f, from, ",")?;
                 write!(f, "→{to}")
             }
-            Attr::ResizeUpTo { max, parts } => write!(f, "..{max}→×{parts} value=0"),
+            Attr::ResizeUpTo { max, parts } => write!(f, "..{max}→×{parts}"),
             Attr::Renaming { from, to, range: None } => write!(f, "{from}→{to}"),
             Attr::Renaming { from, to, range: Some(Range::UpTo(b)) } => write!(f, "{{{from} → {to}:{from} ≤ {b}}}"),
             Attr::Renaming { from, to, range: Some(Range::Where(cs)) } => {

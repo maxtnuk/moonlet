@@ -1,4 +1,4 @@
-//! Sizes and marks in a type: `/chip`, `^chip`, `▹18{0}`.
+//! Sizes and marks in a type: `/chip`, `^chip`, `▹18`.
 
 use super::*;
 use test_case::test_case;

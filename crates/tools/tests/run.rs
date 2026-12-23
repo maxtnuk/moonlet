@@ -113,7 +113,7 @@ fn a_norm_over_a_split_axis() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../compiler/compile/tests/systems/norm.system.moonlet")).unwrap();
     // in f64, so that the results can be compared with these to the last digits
     let text = text.replace("} f32", "} f64");
-    assert!(["sumsq", "rmsnorm_apply", "hidden:6▹8{0}/(node·chip)"].iter().all(|t| text.contains(t)));
+    assert!(["sumsq", "rmsnorm_apply", "hidden:6▹8/(node·chip)"].iter().all(|t| text.contains(t)));
     for (seed, eps) in [(7, "1e-5"), (42, "1e-5"), (8, "1e-6"), (9, "0.1")] {
         let c = case("norm", &text.replace("eps=1e-5", &format!("eps={eps}")), seed);
         let (code, _, err) = moonlet(&c.args(&c.dir.join("out")));
