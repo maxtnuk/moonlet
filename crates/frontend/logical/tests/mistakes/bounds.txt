@@ -53,3 +53,20 @@ net(x : {tok, hidden}):
   return x[tok=2]
 #          ^ tok cannot be read at one entry: its size is known only when the program starts (at most 8)
 #          help: use another axis, or write a number in the dim line of tok
+
+--- cut an axis with an upper bound
+dim t:..8, h:4
+
+f(x : {t, h}):
+  a, b = cut(x, t -> p:4, q)
+#               ^ t cannot be taken apart: its size is known only when the program starts (at most 8)
+#               help: use another axis, or write a number in the dim line of t
+  return a
+
+--- join an axis with an upper bound
+dim t:..8, h:4
+
+f(x : {t, h}, y : {k:3, h}):
+  return join(x, y, t, k -> all)
+#                   ^ t cannot be joined with others: its size is known only when the program starts (at most 8)
+#                   help: use another axis, or write a number in the dim line of t

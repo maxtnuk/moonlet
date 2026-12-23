@@ -12,6 +12,7 @@ mod declarations;
 mod functions;
 mod numbers;
 mod operations;
+mod parts;
 mod regroup;
 mod values;
 
@@ -327,8 +328,8 @@ fn parts(e: &Expr) -> Vec<&Expr> {
     match &e.kind {
         ExprKind::Path(_) | ExprKind::Number(_) => vec![],
         ExprKind::Contract { left: a, right: b, .. } | ExprKind::Mul(a, b) | ExprKind::Div(a, b) | ExprKind::Add(a, b) | ExprKind::Sub(a, b) | ExprKind::Lookup { table: a, ids: b, .. } => vec![a, b],
-        ExprKind::Call { args, .. } => args.iter().collect(),
-        ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Entry { value, .. } => vec![value],
+        ExprKind::Call { args, .. } | ExprKind::Join { values: args, .. } => args.iter().collect(),
+        ExprKind::Convert { value, .. } | ExprKind::Rename { value, .. } | ExprKind::Unflatten { value, .. } | ExprKind::Flatten { value, .. } | ExprKind::Cut { value, .. } | ExprKind::Entry { value, .. } => vec![value],
         ExprKind::Update { table, ids, value, .. } => vec![table, ids, value],
         ExprKind::Repeat { carried, rest, .. } => carried.iter().chain(rest).collect(),
     }

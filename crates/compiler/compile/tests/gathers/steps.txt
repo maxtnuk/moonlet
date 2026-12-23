@@ -110,3 +110,20 @@ f(x : {t:8, h:4}, ids : {k:4} i32, v : {k, h}):
   return x[t=ids <- v]
 #         ^ f: 'f = x[t = ids ← v]' cannot read the pieces of ids, so k is gathered over chip. Each chip receives 12 bytes and holds 16
 #         ^ f: 'f = x[t = ids ← v]' cannot read the pieces of v, so k is gathered over chip. Each chip receives 48 bytes and holds 64
+
+--- an axis that is cut: it is gathered once for all parts
+  chip: h
+
+f(x : {t:4, h:8}):
+  a, b = cut(x, h -> p:4, q)
+#        ^ f: 'a, b = cut x {h → p:4, q:4}' cannot read the pieces of x, so h is gathered over chip. Each chip receives 96 bytes and holds 128
+  return outer(silu(a), b)
+
+--- two values that are joined along divided axes
+  chip: h
+  chip: k
+
+f(x : {t:4, h:8}, y : {t, k:4}):
+  return join(x, y, h, k -> all)
+#        ^ f: 'f = join x, y {h, k → all}' cannot read the pieces of x, so h is gathered over chip. Each chip receives 96 bytes and holds 128
+#        ^ f: 'f = join x, y {h, k → all}' cannot read the pieces of y, so k is gathered over chip. Each chip receives 48 bytes and holds 64

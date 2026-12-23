@@ -33,6 +33,12 @@ const EVERY_SECOND: &str = "f(x : {t:8, a:3, h:4} f64):
   return unflatten(x, t -> j, r:2)[r=1][a=2]
 ";
 
+/// The parts of x change places, and one of them stands twice.
+const PARTS: &str = "f(x : {t:5, h:7} f64, y : {k:2, t} f64):
+  a, b = cut(x, h -> p:3, q)
+  return join(b, y, silu(a), b, q, k, p, q -> all)
+";
+
 fn succeeds(args: &[&str]) {
     let (code, out, err) = moonlet(args);
     assert_eq!(code, 0, "{args:?}: {out}{err}");
@@ -68,6 +74,12 @@ fn every_second(x: &[&[f64]]) -> Vec<f64> {
     (0..16).map(|n| x[0][(n / 4 * 2 + 1) * 12 + 2 * 4 + n % 4]).collect()
 }
 
+fn parts(x: &[&[f64]]) -> Vec<f64> {
+    let row = |t: usize| [3, 4, 5, 6].map(|h| x[0][t * 7 + h]);
+    let of = |t: usize| [&row(t)[..], &[x[1][t], x[1][5 + t]], &[0, 1, 2].map(|h| silu(x[0][t * 7 + h])), &row(t)].concat();
+    (0..5).flat_map(of).collect()
+}
+
 fn padded(x: &[&[f64]]) -> Vec<f64> {
     x[0].iter().map(|x| silu(*x)).collect()
 }
@@ -76,6 +88,8 @@ fn padded(x: &[&[f64]]) -> Vec<f64> {
 #[test_case("attention-all", ATTENTION, NODES, "node,chip: wq.q", attention, &[3, 5], false; "one weight divided over four devices")]
 #[test_case("moves", MOVES, NODES, "node: t\n  chip: h", moves, &[3, 4, 3], true; "neighbours change")]
 #[test_case("second", EVERY_SECOND, NODES, "node: t\n  chip: h", every_second, &[4, 4], true; "every second entry")]
+#[test_case("parts", PARTS, NODES, "node: h\n  chip: t", parts, &[5, 13], true; "cut and joined, with another axis divided and padded")]
+#[test_case("parts-gathered", PARTS, NODES, "node: k\n  chip: h", parts, &[5, 13], false; "the axes that are cut and joined are divided")]
 #[test_case("padded", PADDED, THREE, "chip: head", padded, &[3, 8], true; "a device with nothing but padding")]
 fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64]]) -> Vec<f64>, shape: &[usize], build: bool) {
     let dir = folder(&format!("regroup-{name}"));

@@ -61,6 +61,8 @@ The names of the values come from the text around them, so they stay when you ad
 | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
 | `flatten(h, head, hd -> hidden)` | The other way round. The axes need not be neighbours; the new one stands where the first one stood. |
+| `a, b, c = cut(m, mix -> pre:4, post:4, comb)` | Neighbouring parts of an axis, from its beginning, each a value of its own. Together they are all of `mix`, so name also a part that nothing reads. One size can be left out. |
+| `join(near, far, win, pick -> at)` | One value after the other along an axis, first the values and then the axis of each. Their other axes and element types are the same. `at` stands where `win` stood. |
 
 **What a condition does.** The cells that a `tok` does not see do not exist for it. A `softmax` or an `amax` over `t`, or a sum `*[t]`, goes only over the others, whatever was computed for each cell before. `moonlet compile` does this for `<=`, and needs one operand there that has both axes, as the scores of an attention do. It stops at anything else that puts cells together along `t`, at a result that still has such cells, and at `same`.
 
@@ -188,7 +190,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Training.** There are no gradients, losses or optimizers.
 - **Convolution**, pooling, and anything else where neighbours along an axis matter.
 - **Shapes from data**, conditions, loops other than `repeat`, and random numbers.
-- **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. A part of an axis cannot be cut out, and two values cannot be joined along an axis.
+- **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. `cut` and `join` need the sizes when the model is compiled: an axis with only an upper bound cannot be cut or joined.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
 - Operations not in the table above. The list is [`src/ops.rs`](src/ops.rs), and will later come from the IR.
 - A computed value with the layer axis cannot be divided among the layers of a `repeat`; only inputs can. If layers are written out, an input can be divided along one axis, so not for each layer of three `repeat`s in each other.
@@ -197,7 +199,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 A program can write text, or, in Rust, build a `File` and call `flatten`; all types are public. The text is easy to write, one line for each step, with these things to know:
 
-- **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `convert`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
+- **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `convert`, `cut`, `dim`, `flatten`, `join`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
 - **Long formulas:** a line can have at most 96 operators and 32 brackets in brackets. Give the parts names. Expressions and calls together can be at most 250 deep, and calls 48.
 - **Layers:** a loop in the program gives one call per layer. For one function for all layers, the program has to notice that they are equal, stack their weights (`Mlp over layer`) and write `repeat`.
 - **Axes** need names. A program that knows only positions and sizes has to invent them, and has to see when an axis occurs twice in a value.

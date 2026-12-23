@@ -7,9 +7,12 @@ use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::Name;
 use moonlet::dtype::Elem as Stored;
 
+/// A value, its axis that goes, and the new ones: as they are written, and as they are called.
+type Apart<'e> = (Tensor, String, Vec<(&'e Ident, String)>);
+
 impl<'a> Checker<'a> {
     /// The new axes must be at least two, all different, and not in the value.
-    fn new_axes(&mut self, sc: &Scope, t: &Tensor, gone: &[String], new: &[(&Ident, String)]) -> Res<()> {
+    pub(super) fn new_axes(&mut self, sc: &Scope, t: &Tensor, gone: &[String], new: &[(&Ident, String)]) -> Res<()> {
         for (k, (at, a)) in new.iter().enumerate() {
             if new[..k].iter().any(|(_, b)| a == b) {
                 return Err(self.fail(sc, at.pos, format!("{a} is there twice")));
@@ -48,8 +51,8 @@ impl<'a> Checker<'a> {
         Err(self.report(p.help(format!("use another axis, or write a number in the dim line of {axis}")), &sc.calls))
     }
 
-    /// `unflatten(x, hidden -> head:4, hd)`
-    pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], w: &mut Work) -> Res<Val> {
+    /// What `unflatten` and `cut` read: a value, its axis that goes, and the new ones, with the sizes that are written.
+    pub(super) fn apart<'e>(&mut self, value: &Expr, axis: &Ident, to: &'e [AxisSize], what: &str, w: &mut Work) -> Res<Apart<'e>> {
         let sc = w.scope;
         let t = self.one(value, w)?;
         let old = sc.axis(axis);
@@ -58,19 +61,26 @@ impl<'a> Checker<'a> {
         }
         let new: Vec<(&Ident, String)> = to.iter().map(|a| (&a.axis, sc.axis(&a.axis))).collect();
         if new.len() < 2 {
-            let p = Problem::error(to[0].axis.pos, "unflatten makes at least two axes");
+            let p = Problem::error(to[0].axis.pos, format!("{what} makes at least two axes"));
             return Err(self.report(p.help(format!("for another name write rename(…, {axis} -> {})", to[0].axis)), &sc.calls));
         }
         self.new_axes(sc, &t, std::slice::from_ref(&old), &new)?;
         self.not_bounded(sc, axis, &old, "taken apart")?;
         for (at, a) in &new {
-            self.not_bounded(sc, at, a, "made by unflatten")?;
+            self.not_bounded(sc, at, a, &format!("made by {what}"))?;
         }
         for (a, (at, name)) in to.iter().zip(&new) {
             if let Some(n) = a.size {
                 self.size(at, name, n)?;
             }
         }
+        Ok((t, old, new))
+    }
+
+    /// `unflatten(x, hidden -> head:4, hd)`
+    pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], w: &mut Work) -> Res<Val> {
+        let sc = w.scope;
+        let (t, old, new) = self.apart(value, axis, to, "unflatten", w)?;
         let sizes: Vec<Option<usize>> = new.iter().map(|(_, a)| self.sizes.get(a).copied()).collect();
         let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
         let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");

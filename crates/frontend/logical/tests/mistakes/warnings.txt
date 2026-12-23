@@ -25,3 +25,11 @@ silu(x):
   return softmax(x, over=tok)
 f(x : {tok}):
   return silu(x)
+
+--- parts of an axis: only if none is read
+net(x : {tok, hidden}):
+  a, b = cut(x, hidden -> p:1, q)
+  c, d = cut(x, hidden -> p, q)
+# ^ nothing reads c
+#    ^ nothing reads d
+  return silu(b)

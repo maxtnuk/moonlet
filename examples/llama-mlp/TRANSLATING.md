@@ -14,6 +14,7 @@ Instructions for whoever writes the `.logical.moonlet` file of a PyTorch module,
 - **An operation that is not there** can be defined with [an `op` line](../../crates/frontend/logical/README.md#operations-of-your-own), such as `op sigmoid x{*} -> {*}`. That is enough for `moonlet compile`. To run it, [a device program](../../docs/extending.md#an-instruction) has to compute it. If an `op` line cannot say it, stop and say which line of the module it is.
 - **A number** stands in the formula: `scores / sqrt(size(hd))`, `x * 0.5 + 1`. Only a table of numbers has to be an input, and only if no formula makes it.
 - **`k.repeat_interleave(3, dim=1)`** on the heads needs no line. Take the heads of `q` apart, `q = unflatten(q, head -> kv, rep:3, hd)`, and leave `rep` out of `k` and `v`: all three of a group then read the same one.
+- **`split`, `chunk`, `narrow` and `x[:, a:b]`** are `cut`: name all parts of the axis, also those that nobody reads. **`torch.cat`** is `join`. For equal parts that are then computed in the same way, an axis is better: `unflatten(x, hd -> r:2, j)`.
 - **A causal mask**, `triu` or `is_causal=True`, is a condition: `rename(k, tok -> t where t <= tok)`, and the same for `v`. Any other mask that is added is an input, `softmax(scores + mask, over=t)` with 0 and -inf.
 - **Rotary positions** come from `position(tok)`, which counts from 0. If the module is given a start or the numbers themselves, they are an input, `pos : {tok} i32`. First see how the module pairs the cells of a head:
 

@@ -86,3 +86,20 @@ f(x : {t:4, h:3}, p : P):
 #                 ^ the axis o of p.w has no size, so f cannot be compiled
 #                 help: write o:<number> in its type, or a line dim o:<number>
   return x *[h] p.w
+
+--- parts of an axis that has no size: they need no message of their own
+  chip: h
+
+f(x : {t, h:4}):
+# ^ the axis t of x has no size, so f cannot be compiled
+# help: write t:<number> in its type, or a line dim t:<number>. If the size differs from run to run, write an upper bound: dim t:..<number>
+  a, b = cut(x, t -> p, q)
+  return outer(sum(a, over=p), sum(b, over=q))
+
+--- joined with an axis that has no size
+  chip: h
+
+f(x : {t, h:4}, y : {k:2, h}):
+# ^ the axis t of x has no size, so f cannot be compiled
+# help: write t:<number> in its type, or a line dim t:<number>. If the size differs from run to run, write an upper bound: dim t:..<number>
+  return join(x, y, t, k -> all)

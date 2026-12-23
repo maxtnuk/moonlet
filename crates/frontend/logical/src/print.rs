@@ -211,6 +211,8 @@ impl Display for Expr {
             }
             ExprKind::Unflatten { value, from, to } => write!(f, "unflatten({value}, {from} -> {})", join(to, ", ")),
             ExprKind::Flatten { value, from, to } => write!(f, "flatten({value}, {} -> {to})", join(from, ", ")),
+            ExprKind::Cut { value, from, to } => write!(f, "cut({value}, {from} -> {})", join(to, ", ")),
+            ExprKind::Join { values, from, to } => write!(f, "join({}, {} -> {to})", join(values, ", "), join(from, ", ")),
             ExprKind::Convert { value, to } => write!(f, "convert({value}, to={to})"),
             ExprKind::Rename { value, from, to, only } => {
                 let same = only.same.iter().map(|d| format!("same {d}({from}, {to})"));

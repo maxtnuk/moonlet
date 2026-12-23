@@ -136,6 +136,10 @@ pub enum Compute {
     Unflatten { input: String, from: String, to: Vec<(String, Option<usize>)> },
     /// The first of the axes counts most.
     Flatten { input: String, from: Vec<String>, to: String },
+    /// Neighbouring parts of an axis, from its beginning, each a result of its own. A size is `None` if it is not known.
+    Cut { input: String, from: String, to: Vec<(String, Option<usize>)> },
+    /// One after the other along an axis, of which each input has its own name.
+    Join { inputs: Vec<String>, from: Vec<String>, to: String },
     /// One entry of an axis.
     Entry { input: String, axis: String, index: usize },
     Lookup { table: String, axis: String, ids: String },
@@ -159,8 +163,8 @@ impl Compute {
             Compute::Contract { left, right, .. } => vec![left, right],
             Compute::Mul(a, b) | Compute::Outer(a, b) | Compute::Add(a, b) => vec![a, b],
             Compute::Position { .. } => vec![],
-            Compute::Op { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
-            Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Entry { input, .. } => vec![input],
+            Compute::Op { inputs, .. } | Compute::Join { inputs, .. } => inputs.iter().map(|s| s.as_str()).collect(),
+            Compute::Convert { input, .. } | Compute::Unflatten { input, .. } | Compute::Flatten { input, .. } | Compute::Cut { input, .. } | Compute::Entry { input, .. } => vec![input],
             Compute::Rename { input, until, same, .. } => {
                 let limit = until.iter().filter_map(|u| if let Until::Entry { value, .. } = u { Some(value.as_str()) } else { None });
                 [input.as_str()].into_iter().chain(same.as_deref()).chain(limit).collect()
@@ -236,9 +240,13 @@ impl Display for FlatFunction {
 /// `x : {tok:8, hidden:4} bf16`
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        let axes: Vec<_> = self.axes.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect();
-        write!(f, "{} : {{{}}} {}", self.name, axes.join(", "), self.elem)
+        write!(f, "{} : {{{}}} {}", self.name, sizes(&self.axes), self.elem)
     }
+}
+
+/// `head:4, hd`
+fn sizes(axes: &[(String, Option<usize>)]) -> String {
+    axes.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ")
 }
 
 impl Display for Step {
@@ -280,10 +288,9 @@ impl Display for Step {
                 }
                 write!(f, "}}")?;
             }
-            Compute::Unflatten { input, from, to } => {
-                let to: Vec<_> = to.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect();
-                write!(f, "unflatten {input} {{{from} → {}}}", to.join(", "))?;
-            }
+            Compute::Unflatten { input, from, to } => write!(f, "unflatten {input} {{{from} → {}}}", sizes(to))?,
+            Compute::Cut { input, from, to } => write!(f, "cut {input} {{{from} → {}}}", sizes(to))?,
+            Compute::Join { inputs, from, to } => write!(f, "join {} {{{} → {to}}}", inputs.join(", "), from.join(", "))?,
             Compute::Flatten { input, from, to } => write!(f, "flatten {input} {{{} → {to}}}", from.join(", "))?,
             Compute::Entry { input, axis, index } => write!(f, "{input}[{axis}={index}]")?,
             Compute::Lookup { table, axis, ids } => write!(f, "{table}[{axis} = {ids}]")?,

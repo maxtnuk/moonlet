@@ -35,7 +35,9 @@ pub(crate) fn function(name: &str, names: &[String], reads: &[Id], made: &[Id], 
     }
     let mut uses: HashMap<Id, usize> = HashMap::new();
     let inner: Vec<Id> = between.iter().copied().filter(|id| !given.contains(id)).collect();
-    inner.iter().flat_map(|id| &exprs.get(*id).reads).for_each(|r| *uses.entry(*r).or_default() += 1);
+    // all results of a step are written in one line
+    let first = |id: &&Id| w.made(**id).and_then(|m| m.ids.iter().find(|i| inner.contains(i))).is_none_or(|i| i == *id);
+    inner.iter().filter(first).flat_map(|id| &exprs.get(*id).reads).for_each(|r| *uses.entry(*r).or_default() += 1);
     for (n, id) in names.iter().zip(reads) {
         if !uses.contains_key(id) && !made.contains(id) {
             lines += &format!("  # the model does not need {n} for this\n");
@@ -159,6 +161,8 @@ impl Writer<'_> {
             Compute::Convert { to, .. } => ExprKind::Convert { value: one(), to: elem(to) },
             Compute::Rename { from, to, .. } => ExprKind::Rename { value: one(), from: ident(from), to: ident(to), only: Condition::default() },
             Compute::Unflatten { from, to, .. } => ExprKind::Unflatten { value: one(), from: ident(from), to: sizes(to) },
+            Compute::Cut { from, to, .. } => ExprKind::Cut { value: one(), from: ident(from), to: sizes(to) },
+            Compute::Join { from, to, .. } => ExprKind::Join { values: (0..m.reads.len()).map(read).collect(), from: idents(from), to: ident(to) },
             Compute::Flatten { from, to, .. } => ExprKind::Flatten { value: one(), from: idents(from), to: ident(to) },
             Compute::Lookup { axis, .. } => ExprKind::Lookup { table: one(), axis: Some(ident(axis)), ids: two() },
             Compute::Update { axis, .. } => ExprKind::Update { table: one(), axis: Some(ident(axis)), ids: two(), value: Box::new(read(2)) },
@@ -262,6 +266,7 @@ program
     #[test_case("  return convert(convert(x * w, to=f64), to=f32) + b\n", "  return convert(convert(p * q, to=f64), to=f32) + r\n"; "element types")]
     #[test_case("  return x * w[h=1] + b\n", "  return p * q[h=1] + r\n"; "an entry")]
     #[test_case("  v, i = top_k(x * w, over=h, k=best:2)\n  return v *[best] v + b\n", "  v, i = top_k(p * q, over=h, k=best:2)\n  return v *[best] v + r\n"; "several results")]
+    #[test_case("  u, v = cut(x * w, h -> a:1, c)\n  return join(v, silu(u), c, a -> h) + b\n", "  u, v = cut(p * q, h -> a:1, c:3)\n  return join(v, silu(u), c, a -> h) + r\n"; "parts and their join")]
     fn functions(body: &str, want: &str) {
         let function = fused(body, ALL.0, ALL.1).unwrap();
         assert_eq!(function, format!("fused(p, q, r):\n{want}"));

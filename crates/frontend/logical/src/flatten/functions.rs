@@ -1,7 +1,7 @@
 //! Writing out functions, and their results.
 
 use super::{calls, leaves, map, same_axes, usual, Body, Checker, Claim, Part, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Weight, Wish, Work};
-use crate::flat::{FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
+use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::problem::{shape, some, Problem};
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -129,11 +129,6 @@ impl<'a> Checker<'a> {
         if b.repeated {
             self.repeated_names.extend(own);
         }
-        for (s, n) in b.values.iter().zip(&names) {
-            if s.named && !s.used {
-                self.warn(s.pos, format!("nothing reads {n}"));
-            }
-        }
         let value = |i: usize| Value { name: names[i].clone(), axes: b.values[i].axes.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect(), elem: b.values[i].elem.clone() };
         let mut inputs = vec![];
         for w in &b.inputs {
@@ -148,6 +143,14 @@ impl<'a> Checker<'a> {
             Step { outputs: d.outputs.iter().map(|i| value(*i)).collect(), compute: (d.make)(&outputs, &reads), layers: d.layers.clone(), site: d.site.clone(), written: d.outputs.iter().map(|i| Written(b.values[*i].written.clone())).collect() }
         });
         let f = FlatFunction { name, inputs, steps: steps.collect(), returns: returned.iter().map(|t| names[t.id].clone()).collect(), site };
+        // a cut has to name all parts, also if only some are needed
+        let read = |ids: &[usize]| ids.iter().any(|i| b.values[*i].used);
+        let cut: HashSet<usize> = b.steps.iter().zip(&f.steps).filter(|(d, s)| matches!(s.compute, Compute::Cut { .. }) && read(&d.outputs)).flat_map(|(d, _)| d.outputs.clone()).collect();
+        for (i, (s, n)) in b.values.iter().zip(&names).enumerate() {
+            if s.named && !s.used && !cut.contains(&i) {
+                self.warn(s.pos, format!("nothing reads {n}"));
+            }
+        }
         self.flat.functions.push(f);
     }
 

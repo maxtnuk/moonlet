@@ -22,9 +22,19 @@ pub(super) struct Call<'a> {
     /// What it sees of each: all that a device has, or a piece of it.
     pub(super) had: Vec<Shape>,
     pub(super) attrs: Vec<Attr>,
+    /// It gives only this result of the step.
+    pub(super) part: Option<usize>,
     /// It does not give the result of the step but a sum that this is computed from, because the step is this instruction, and it is done
     /// in parts.
     pub(super) part_of: Option<(&'a str, InParts)>,
+}
+
+impl<'a> Call<'a> {
+    /// What it gives, as the model says it.
+    fn outputs(&self) -> &'a [flat::Value] {
+        let all = &self.step.outputs;
+        self.part.map_or(all, |k| &all[k..=k])
+    }
 }
 
 /// What the rules of the instruction say about a call.
@@ -162,7 +172,7 @@ impl<'a> Divider<'a> {
     /// Adds the values of the step.
     fn outputs(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>) -> Res<Vec<(ValueId, Vec<DigitId>)>> {
         let mut makes = vec![];
-        for (o, shape) in call.step.outputs.iter().zip(results) {
+        for (o, shape) in call.outputs().iter().zip(results) {
             let Some(mut shape) = shape.filter(|s| self.is(s, o)) else {
                 return Err(self.refuse(w, call, Refusal::new(format!("{} gives another shape than {o}", call.name))));
             };
@@ -179,7 +189,7 @@ impl<'a> Divider<'a> {
 
     /// Adds the sum that the result of the step is computed from. The model has no name for it.
     fn sum(&mut self, w: &mut Work<'a>, call: &Call<'a>, results: Vec<Option<Shape>>, parts: InParts) -> Res<(ValueId, Vec<DigitId>)> {
-        let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.step.outputs[0].name)) else {
+        let (Some(Some(mut shape)), Some(name)) = (results.into_iter().next(), w.name(&call.outputs()[0].name)) else {
             return Err(self.refuse(w, call, Refusal::new(format!("{} does not give a sum that can be used", call.name))));
         };
         let partial = self.added_up(&mut shape).map_err(|r| self.refuse(w, call, r))?;
@@ -197,11 +207,11 @@ impl<'a> Divider<'a> {
     /// over the piece of each device, and what follows from the whole sum.
     fn in_parts(&mut self, w: &mut Work<'a>, call: Call<'a>, axis: Name, parts: InParts) -> Res<ValueId> {
         let (name, s) = (call.name, call.step);
-        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), had: call.had.clone(), attrs: vec![Attr::Axis(axis)], part_of: Some((name, parts)) };
+        let sum = Call { step: s, name: parts.sum, reads: call.reads.clone(), had: call.had.clone(), attrs: vec![Attr::Axis(axis)], part: None, part_of: Some((name, parts)) };
         let sum = self.compute(w, sum)?;
         let had = call.had.into_iter().chain([w.has(sum).clone()]).collect();
         let reads = call.reads.into_iter().chain([sum]).collect();
-        self.compute(w, Call { step: s, name: parts.apply, reads, had, attrs: call.attrs, part_of: None })
+        self.compute(w, Call { step: s, name: parts.apply, reads, had, attrs: call.attrs, part: None, part_of: None })
     }
 }
 
@@ -227,7 +237,7 @@ fn results(plan: &Plan, call: &Call, asked: &Asked) -> Result<Vec<Option<Shape>>
         Some(Expected::Outside(what)) => return Err(Refusal::new(format!("not supported yet: {what}, for which the IR has no rule"))),
         _ => return Err(Refusal::new(format!("not supported yet: {name} does not say what its result is"))),
     };
-    let outputs = &call.step.outputs;
+    let outputs = call.outputs();
     let said = |k: usize| &outputs.get(k).unwrap_or(&outputs[0]).elem;
     let all: Vec<_> = [&first].into_iter().chain(&asked.done.more).enumerate().map(|(k, x)| plan.shape_of(x, said(k))).collect();
     if call.part_of.is_none() && all.len() != outputs.len() {
@@ -274,7 +284,7 @@ mod tests {
             let made = vec![shape(vec![extent(&p, "t", &[], None), extent(&p, "h", digits, None)])];
             let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();
             let types = made.iter().map(|s| p.shape_type(s)).collect();
-            let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], had: vec![], attrs: vec![Attr::Axis(h.clone())], part_of };
+            let call = Call { step: &model.functions[0].steps[0], name: "rmsnorm", reads: vec![], had: vec![], attrs: vec![Attr::Axis(h.clone())], part: None, part_of };
             over_parts(&call, &Asked { parts, ..Asked::new(op, made, types, Transfer::default()) }).map(|(a, _)| a)
         };
         assert_eq!(of(&[0], parts, None), Some(h.clone()));
