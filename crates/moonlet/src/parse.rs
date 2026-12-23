@@ -121,7 +121,7 @@ pub(crate) fn not<T>(at: &str, rule: Rule, reason: String) -> Res<T> {
 }
 
 /// Like [`not`], for what is not only a matter of form.
-fn refuse<T>(at: &str, rule: Rule, reason: impl Into<ParseReason>) -> Res<T> {
+pub(crate) fn refuse<T>(at: &str, rule: Rule, reason: impl Into<ParseReason>) -> Res<T> {
     Err(ErrMode::Cut(Fail { left: at.len(), rule, why: Why::Not(reason.into()) }))
 }
 

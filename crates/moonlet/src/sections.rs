@@ -144,6 +144,9 @@ impl Group {
         if let Some(l) = graph.levels.iter().find(|l| l.inherited) {
             return Err(GroupError::Inherited { level: l.sub.clone() });
         }
+        if let Some(m) = t.memories.first() {
+            return Err(GroupError::Memories { line: m.to_string() });
+        }
         // the devices of the level lines come first, before all switches
         let have: HashSet<&ElementId> = match first {
             true => graph.elements.iter().map(|(e, _)| e).take_while(|e| e.base.as_str() == t.device.as_str()).collect(),
