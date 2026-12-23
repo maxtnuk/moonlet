@@ -106,15 +106,26 @@ pub(crate) fn largest(line: &[Cell]) -> Option<Cell> {
     Some((v, line.iter().map(|c| c.1).fold(0.0, f64::max)))
 }
 
-/// The `k` largest cells, and their numbers. `None` if two of them are so close that a run can have them in another order.
-pub(crate) fn best(line: &[Cell], k: usize) -> Option<(Vec<Cell>, Vec<Cell>)> {
+/// The `k` largest cells in order. These are known even if some of them are the same.
+pub(crate) fn highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
+    if k > line.len() || line.iter().any(|c| c.0.is_nan() || c.1.is_nan()) {
+        return None;
+    }
+    let off = line.iter().map(|c| c.1).fold(0.0, f64::max);
+    let mut all: Vec<f64> = line.iter().map(|c| c.0).collect();
+    all.sort_by(|a, b| b.total_cmp(a));
+    Some(all[..k].iter().map(|v| (*v, off)).collect())
+}
+
+/// The places of the `k` largest cells. `None` if two of them are so close that a run can have them in another order.
+pub(crate) fn best(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
     let mut order: Vec<usize> = (0..line.len()).collect();
     order.sort_by(|a, b| line[*b].0.total_cmp(&line[*a].0));
     let most = most(line);
     if k > line.len() || order.windows(2).take(k).any(|w| !differ(line[w[0]], line[w[1]], most)) {
         return None;
     }
-    Some(order[..k].iter().map(|i| (line[*i], (*i as f64, 0.0))).unzip())
+    Some(order[..k].iter().map(|i| (*i as f64, 0.0)).collect())
 }
 
 /// What a single operation does to a cell, or to two.
@@ -205,7 +216,15 @@ mod tests {
     #[test_case(&[f64::NEG_INFINITY, 2., f64::NEG_INFINITY], 2 => None; "hidden cells")]
     #[test_case(&[3., 2.], 3 => None; "more than there are")]
     fn the_largest(line: &[f64], k: usize) -> Option<Vec<f64>> {
-        Some(best(&exact(&[line.len()], line).cells, k)?.1.iter().map(|c| c.0).collect())
+        Some(best(&exact(&[line.len()], line).cells, k)?.iter().map(|c| c.0).collect())
+    }
+
+    #[test_case(&[(0.0, 0.0), (0.0, 0.1), (-1.0, 0.0)], 2 => Some(vec![(0.0, 0.1), (0.0, 0.1)]); "the same twice")]
+    #[test_case(&[(1.0, 0.0), (f64::NEG_INFINITY, 0.0), (3.0, 0.0)], 3 => Some(vec![(3.0, 0.0), (1.0, 0.0), (f64::NEG_INFINITY, 0.0)]); "in order")]
+    #[test_case(&[(1.0, 0.0), (2.0, f64::NAN)], 1 => None; "a cell that can be anything")]
+    #[test_case(&[(1.0, 0.0)], 2 => None; "more than there are")]
+    fn the_highest(line: &[Cell], k: usize) -> Option<Vec<Cell>> {
+        highest(line, k)
     }
 
     #[test_case((1.0, 0.0), (1.1, 0.0), 1.1 => true; "another number")]

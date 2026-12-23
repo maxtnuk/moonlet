@@ -8,7 +8,7 @@
 //! Only inputs get random numbers. If a run is followed from the values in the middle, these have the cells that the system computes for them,
 //! because two of them can belong together: a value and twice that value.
 
-use crate::arith::{best, both, largest, lines, product, softmax, summed, taken, Budget};
+use crate::arith::{best, highest, both, largest, lines, product, softmax, summed, taken, Budget};
 use crate::compute::is_whole;
 use crate::ir::{full, Program};
 use crate::made::{rounded, rounding, Cells, Table};
@@ -236,7 +236,7 @@ impl<'a> Filled<'a> {
             ("topk", 1) => {
                 let (t, (name, k)) = (table(0)?, text("k")?.split_once(':')?);
                 let (dim, k) = (along(t, text("over")?)?, k.parse().ok()?);
-                let made = lines(&t.cells, dim, self.budget, |l| best(l, k).map(|b| if e.result == 0 { b.0 } else { b.1 }))?;
+                let made = lines(&t.cells, dim, self.budget, |l| if e.result == 0 { highest(l, k) } else { best(l, k) })?;
                 let mut own = t.axes.clone();
                 own[dim] = (name.to_string(), k);
                 sorted(made, own)
