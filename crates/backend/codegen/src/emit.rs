@@ -275,7 +275,8 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             }
             self.numbered = true;
             let call = format!("&Call {{ id: &id(\"{id}\"), group: &[device, {to}], device, format: {} }}", form(&s.placed.instr.out.ty));
-            self.line(1, &format!("d.net.send({call}, &{}.block(&{block:?})).map_err(at(\"{id}\"))?;", self.names[x]));
+            let part = if lens(&block) == held { String::new() } else { format!(".block(&{block:?})") };
+            self.line(1, &format!("d.net.send({call}, &{}{part}).map_err(at(\"{id}\"))?;", self.names[x]));
         }
         Ok(())
     }
