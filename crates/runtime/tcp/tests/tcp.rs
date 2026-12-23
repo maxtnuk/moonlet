@@ -131,6 +131,26 @@ fn a_device_that_is_gone_is_named() {
     assert_eq!(r[1], "the run was stopped by device 0: device 2 closed its connection");
 }
 
+/// Device 2 gives its value and then dies, so device 0 notices it only when it sends the sum. The devices before it have the sum, and
+/// those after it are told why they do not get it.
+#[test]
+fn a_device_that_dies_before_it_gets_the_sum_is_named() {
+    let ar = id("nvswitch:ar1");
+    let r = all(4, |device, mut net| {
+        let (call, x) = (Call { id: &ar, group: &[0, 1, 2, 3], device, format: Format::f64() }, Tensor::full(vec![1 << 20], 1.0));
+        if device == 2 {
+            net.send(&call.between(&[2, 0]), &x).unwrap();
+            return String::new();
+        }
+        let sum = net.all_reduce(&call, ReduceOp::Sum, &x).map(|sum| sum.data()[0].to_string());
+        sum.unwrap_or_else(|e| {
+            net.stop(&e.to_string());
+            e.to_string()
+        })
+    });
+    assert_eq!(r, ["device 2 closed its connection", "4", "", "the run was stopped by device 0: device 2 closed its connection"]);
+}
+
 /// Device 0 stops without having read what device 1 sent. The reason must arrive all the same, for messages that fit into the
 /// buffers and for others.
 #[test_case(8; "it fits into the buffers")]

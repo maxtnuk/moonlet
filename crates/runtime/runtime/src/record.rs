@@ -79,6 +79,10 @@ impl<T: Transport> Transport for Record<T> {
         self.inner.send(call, x)
     }
 
+    fn send_all(&mut self, call: &Call, to: &[usize], x: &Tensor) -> Result<(), Reason> {
+        self.inner.send_all(call, to, x)
+    }
+
     fn recv(&mut self, call: &Call, shape: &[usize]) -> Result<Tensor, Reason> {
         let y = self.inner.recv(call, shape)?;
         self.keep(call, y)
@@ -134,4 +138,37 @@ impl Transport for Replay {
     }
 
     fn stop(&mut self, _: &str) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Format;
+    use moonlet::{BinaryName, InstrId, Name};
+
+    struct Several(Vec<usize>);
+
+    impl Transport for Several {
+        fn send(&mut self, _: &Call, _: &Tensor) -> Result<(), Reason> {
+            unreachable!()
+        }
+        fn send_all(&mut self, _: &Call, to: &[usize], _: &Tensor) -> Result<(), Reason> {
+            self.0.extend(to);
+            Ok(())
+        }
+        fn recv(&mut self, _: &Call, _: &[usize]) -> Result<Tensor, Reason> {
+            unreachable!()
+        }
+        fn stop(&mut self, _: &str) {}
+    }
+
+    /// To record a run must not take away what the transport does better.
+    #[test]
+    fn the_other_transport_sends_to_all_at_once() {
+        let id = InstrRef { section: None, binary: BinaryName::new("pcie").unwrap(), id: InstrId { name: Name::new("mv1").unwrap(), layer: None } };
+        let call = Call { id: &id, group: &[0, 1, 2], device: 0, format: Format::f64() };
+        let mut net = Record { inner: Several(vec![]), folder: PathBuf::new(), head: String::new(), received: Received::default() };
+        net.send_all(&call, &[1, 2], &Tensor::full(vec![1], 0.0)).unwrap();
+        assert_eq!(net.inner.0, [1, 2]);
+    }
 }
