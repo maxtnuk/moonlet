@@ -431,7 +431,7 @@ program
     #[test_case(&["mul(self=%0, other=%0) -> %3:float32[3,4]&3", "div(self=%3, other=%0) -> %4:float32[3,4]&4", "abs(self=%2) -> %5:float32[4,4]&5", "mm(self=%4, mat2=%5) -> %9:float32[3,4]&9"] => "unclear"; "a value of the system, and then something unknown")]
     fn ways(lines: &[&str]) -> &'static str {
         let ops: String = lines.iter().map(|l| format!("aten::{l} @ f.py:2\n")).collect();
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1\n{T}{ops}{SOFTMAX}result %10 @ f.py:10\nfinished\n");
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}{ops}{SOFTMAX}result %10 @ f.py:10\nfinished\n");
         answer(SYSTEM, log)
     }
 
@@ -535,7 +535,7 @@ program
         let system = format!("{head}  chip:e1: unflatten x[t, k] k→r:2,j:2 → p : {{t:3, r:2, j:2}} f32  after(chip:ld1)
   chip:e2: unflatten w[h, k] k→r:2,j:2 → q : {{h:4, r:2, j:2}} f32  after(chip:ld2)\n{}{}  chip:e7: add a0[t, h], a1[t, h] → b : {{t:3, h:4}} f32  after(chip:m0, chip:m1)
   chip:e8: softmax b[t, h] over=h → c : {{t:3, h:4}} f32  after(chip:e7)\n  return c\n", half(0, 3), half(1, 5));
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1\n{T}\
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\n{T}\
 aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %4:float32[3,4]&4 @ f.py:1\naten::mul(self=%4, other=2) -> %9:float32[3,4]&9 @ f.py:1\n\
 {SOFTMAX}result %10 @ f.py:10\nfinished\n");
         assert_eq!(answer(&system, log), "unclear");
@@ -545,7 +545,7 @@ aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, m
     #[test]
     fn a_number_that_is_loaded() {
         let system = SYSTEM.replace("  chip:e1", "  chip:ld3: load n ← ext → n : {} f32\n  chip:e1").replace("scale a[t, h] by=0.5", "mul a[t, h], n[]").replace("after(chip:e1)", "after(chip:e1, chip:ld3)");
-        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1\ninput n %20:float32[]&20\n{T}\
+        let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\ninput x %0:float32[3,4]&0\ninput w %1:float32[4,4]&1 at [0,0]\ninput n %20:float32[]&20\n{T}\
 aten::mul(self=%0, other=0.5) -> %3:float32[3,4]&3 @ f.py:1\naten::mm(self=%3, mat2=%2) -> %9:float32[3,4]&9 @ f.py:1\n{SOFTMAX}result %10 @ f.py:10\nfinished\n");
         assert_eq!(answer(&system, log), "unclear");
     }

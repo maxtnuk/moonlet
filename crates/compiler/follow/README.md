@@ -40,6 +40,7 @@ assert_eq!(found[0].to_string(), "rank 1, f.py:5: the result is not y: the piece
 ```
 
 - **How.** [`moonlet_same::Whole`](../same/README.md) writes every value of the system as an expression over the inputs. The logs are followed from the inputs, and each tensor becomes a piece of such an expression: which axes it has, which cells of them, and which part of a sum. An operation gives a value of the system only if the system has this operation on these values. Names and shapes are never used to guess.
+- **Pieces.** A rank that does not say where its piece of an input begins is taken to have the one of the system, and `inputs` says which inputs these are. Their axes are found by their sizes. If two have the same number of cells, the answer is `unclear`.
 - **Collectives** are paired as PyTorch pairs them: by group, and by their number within it. What the ranks then have is computed from what each of them sent, and compared with the line of the system.
 - **`Different`** means that a rank does something that the system does not say, even if the numbers happen to be the same.
 - **`Unclear`** is the answer whenever something is not understood. Of the system, padding, sizes that are known only later, and other communication than `all_reduce` and `all_gather` are refused.

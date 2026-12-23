@@ -110,6 +110,9 @@ class Log(TorchDispatchMode):
         """Say that `tensor` is the input `name` of the system, or the piece of it that begins at the cell `start`.
 
         `axes` are the names of its axes, if they are not in the order of the system; `start` is in the order of `tensor`.
+
+        Without `start`, `moonlet follow` takes it for the piece that the system gives this rank, and says that this is a condition of its
+        answer. Without `axes` too, it finds the axes by their sizes, and asks for `axes` if two have the same.
         """
         at = "" if start is None else f" at [{','.join(str(int(s)) for s in start)}]"
         self._write(f"input {name} {self._tensor(tensor)}{at}{'' if axes is None else ' axes ' + ','.join(axes)}")
