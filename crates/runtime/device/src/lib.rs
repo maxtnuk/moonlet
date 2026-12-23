@@ -33,7 +33,7 @@ pub use moonlet::ReduceOp;
 pub use moonlet_runtime::{row, Call, Format, Reason, Tensor, Transport};
 pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, main_sized, round, Device, Program};
-pub use run::{piece, run, Folders, Others, Part, LISTENS, STOP_ON_EOF};
+pub use run::{piece, run, Folders, Others, Part};
 pub use sizes::Bounds;
 
 /// Runs the Rust example of the README.

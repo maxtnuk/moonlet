@@ -185,11 +185,38 @@ fn definition() -> ReduceScatter {
 - **backend 에 더한다.** `all.add_exchange(known.find("reduce_scatter").unwrap(), definition())`. 여기서 `all` 은 `moonlet_cpu::kernels()` 다. `main` 함수는 `moonlet_device::interpret_with(&all, &known)` 이다.
 - **에러**는 아무 타입이나 된다: `?` 가 모두에 되고, `Err("…".into())` 처럼 글도 된다. 실행은 그 글을 내며 멈추고, 다른 장치도 그 글을 받는다.
 - **통신**은 `Transport` 로 한다: `send`, `recv`, `send_all`, `gather`, `scatter`, `all_reduce`, `all_gather`. 통신 방법을 새로 만들 때 꼭 구현할 것은 앞의 둘과 `stop` 뿐이고, 나머지는 더 빠른 길이 있을 때 덮어쓴다. 보내는 수는 그 원소 타입에 있는 수여야 하므로, 합은 먼저 `m.call.format.round(sum)` 으로 반올림한다.
-- **`moonlet` 명령은 이런 파일을 읽지 못한다.** 그 명령을 모르기 때문이고, 오류가 줄 번호와 할 일을 알려 준다. 그래서 예의 시험은 시스템을 직접 나누고 장치를 직접 띄운다 ([`tests/values.rs`](../../examples/reduce-scatter/tests/values.rs)). 프로세스 넷의 값을 나누지 않은 곱과 맞대고, `all_reduce` 한 뒤 자른 값과도 맞댄다.
+- **`moonlet` 명령은 이런 파일을 읽지 못한다.** 그 명령을 모르기 때문이고, 오류가 줄 번호와 할 일을 알려 준다. 같은 일을 Rust 에서 표를 넘겨 한다.
 
-```bash
-cargo test -q --manifest-path examples/reduce-scatter/Cargo.toml
+| 명령 | Rust 에서 |
+|---|---|
+| `check` | `System::parse_with` 다음에 `moonlet::verify::verify_system` |
+| `split` | `moonlet_split::split_with` 다음에 `moonlet_device::write_folder` |
+| `run` | `Parts::run_all`, 또는 장치 프로그램 자신 |
+| `build` | `moonlet_codegen::sources_from` 다음에 `moonlet_codegen::build` |
+
+글에서 결과까지는 이렇다 ([`from-text.rs`](../../examples/reduce-scatter/examples/from-text.rs)).
+
+```rust
+    let files = moonlet_split::split_with(TEXT, &known)?;
+    write_folder(parts, &files)?;
+    …
+    let folders = Folders { inputs, results: folder.join("results"), record: None, limit: Duration::from_secs(30) };
+    let y = Parts::read_with(parts, &files, &known)?.run_all(parts, &folders, &backend())?;
 ```
+
+```console
+$ cargo run -q --manifest-path examples/reduce-scatter/Cargo.toml --example from-text -- scattered
+y has the shape [12, 16]
+$ cargo build -q --manifest-path examples/reduce-scatter/Cargo.toml --target-dir sort-target
+$ sort-target/debug/reduce-scatter run scattered/parts --inputs scattered/inputs --results scattered-again
+4 devices, one process each: 1708640 1708642 1708644 1708646
+y : {tok:12/chip, ffn:16} f64 → scattered-again/y.npy
+$ cmp scattered/results/y.npy scattered-again/y.npy
+```
+
+`run_all` 은 같은 프로그램을 장치마다 하나씩 다시 띄운다. 그래서 그 `main` 함수는 첫 인수가 `run` 이면 `interpret_with` 를 불러야 한다. 이 일만 하는 장치 프로그램은 스스로 모든 장치를 돌릴 수도 있다: `--device` 를 빼면 `moonlet run` 의 인수를 받고 같은 것을 출력한다.
+
+시험에서는 "같은 프로그램" 이 시험 자신이 된다. 거기서는 `run_all_with` 와 `Start::Program(env!("CARGO_BIN_EXE_…").into())` 을 쓴다. 예의 시험이 그렇게 하고 ([`tests/values.rs`](../../examples/reduce-scatter/tests/values.rs)), 프로세스 넷의 값을 나누지 않은 곱과 맞대고, `all_reduce` 한 뒤 자른 값과도 맞댄다.
 
 `load`, `send`, `move`, `loop` 와 같은 종류는 더할 수 없다. 값이 들어오는 곳, 값이 다른 묶음이나 다른 프로그램으로 가는 길, 되풀이하는 줄이라서 프로그램의 구조에 속한다.
 

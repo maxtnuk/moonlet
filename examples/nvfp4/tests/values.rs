@@ -1,19 +1,16 @@
 //! A model whose weights are `nvfp4`, compiled and run with one process per device, against the product that is computed here.
 
-#[path = "../../common/devices.rs"]
-mod devices;
-
 use moonlet::verify::verify_system;
 use moonlet::{System, Topology};
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
+use moonlet_device::{write_folder, Folders, Parts, Planned, Start};
 use moonlet_runtime::{npy, random, Codec, Format, Tensor};
-use nvfp4::{instructions, Nvfp4};
-use std::path::Path;
-use std::process::Command;
+use nvfp4::{backend, instructions, Nvfp4};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use test_case::test_case;
 
-const DEVICES: usize = 2;
 const TOPOLOGY: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n";
 /// The file with the weights has numbers of `nvfp4`.
 const STORED: &str = "f(x : {tok:6, hidden:32} f32, w : {hidden, ffn:8} nvfp4(hidden)):\n  return x *[hidden] w\n";
@@ -36,23 +33,21 @@ fn compile(model: &str, line: &str) -> Result<System, String> {
     }
 }
 
-
-/// The whole result, as every device has it.
-fn run(name: &str, s: &System, [x, w]: [&Tensor; 2]) -> Vec<Tensor> {
+/// Runs a system with one process per device and returns the whole result, which is also in the folder `results`.
+fn run(name: &str, text: &str, given: &[(&str, &Tensor)]) -> (Tensor, PathBuf) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
-    let at = |file: &str| dir.join(file).to_str().unwrap().to_string();
-    std::fs::create_dir_all(dir.join("inputs")).unwrap();
-    npy::write(&dir.join("inputs/x.npy"), x, &Format::f64()).unwrap();
-    npy::write(&dir.join("inputs/w.npy"), w, &Format::f64()).unwrap();
-    let files = moonlet_split::split_with(&s.to_string(), &instructions()).unwrap();
-    moonlet_device::write_folder(dir.join("parts"), &files).unwrap();
-    devices::run(name, DEVICES, |_| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_nvfp4"));
-        c.args(["run", &at("parts"), "--inputs", &at("inputs"), "--results", &at("results")]);
-        c
-    });
-    (0..DEVICES).map(|d| npy::read(&dir.join(format!("results/f.device{d}.npy")), &[6, 8], &Format::standard("f32")).unwrap()).collect()
+    let (inputs, parts, results) = (dir.join("inputs"), dir.join("parts"), dir.join("results"));
+    std::fs::create_dir_all(&inputs).unwrap();
+    given.iter().for_each(|(value, x)| npy::write(&inputs.join(format!("{value}.npy")), x, &Format::f64()).unwrap());
+    let files = moonlet_split::split_with(text, &instructions()).unwrap();
+    write_folder(&parts, &files).unwrap();
+    let parts = parts.to_str().unwrap();
+    let folders = Folders { inputs, results: results.clone(), record: None, limit: Duration::from_secs(30) };
+    let all = Parts::read_with(parts, &files, &instructions()).unwrap();
+    let start = |_: &Planned| Start::Program(env!("CARGO_BIN_EXE_nvfp4").into());
+    let whole = all.run_all_with(parts, &folders, &backend(), start, |_| ()).unwrap_or_else(|e| panic!("{name}: {e}"));
+    (whole, results)
 }
 
 /// Cell by cell, not like the loops of the backend.
@@ -84,9 +79,19 @@ fn the_product(name: &str, model: &str, line: &str) {
         product(&x, &rounded, 0..32)
     };
     let stored = if model == STORED { &rounded } else { &w };
-    for (d, y) in run(name, &s, [&x, stored]).iter().enumerate() {
-        assert!(y.same_bits(&f32s(want.clone())), "device {d}: {:?}, not {:?}\n{text}", y.data(), want.data());
-    }
+    let y = run(name, &text, &[("x", &x), ("w", stored)]).0;
+    assert!(y.same_bits(&f32s(want.clone())), "{:?}, not {:?}\n{text}", y.data(), want.data());
+}
+
+/// The pieces are read, and the whole is written, with the codec of this type, which `moonlet` does not have.
+#[test]
+fn a_result_of_this_type() {
+    let text = format!("topology\n  {}\n\nprogram\n  chip:ld1: load w ← ext → w : {{hidden:32, ffn:8}} nvfp4(hidden) ^\n  return w\n", TOPOLOGY.replace('\n', "\n  ").trim_end());
+    let w = Nvfp4.round(f32s(random(&[32, 8], 2)), Some(0)).unwrap();
+    let (whole, results) = run("returned", &text, &[("w", &w)]);
+    let ty = System::parse_with("f", &text, &instructions()).unwrap().program.instrs[0].instr.out.ty.clone();
+    let written = npy::read(&results.join("w.npy"), &[32, 8], &Format::new(&ty, &Nvfp4)).unwrap();
+    assert!(whole.same_bits(&w) && written.same_bits(&w));
 }
 
 /// What would give each device other scales, or half of a block, is refused.
