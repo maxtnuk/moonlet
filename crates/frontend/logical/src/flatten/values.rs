@@ -386,3 +386,129 @@ impl<'a> Checker<'a> {
         self.make(w, "update", e.pos, (t.axes.clone(), elem), vec![t.id, i.id, v.id], move |_, r| Compute::Update { table: r[0].clone(), axis: a.clone(), ids: r[1].clone(), value: r[2].clone() })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flatten::tests::{checker, computed, expression, input, messages, ok, read, wish, wishes};
+    use crate::flatten::usual;
+    use crate::syntax::File;
+    use moonlet::dtype;
+    use test_case::test_case;
+
+    fn step(_: &[String], _: &[String]) -> Compute {
+        Compute::Mul(String::new(), String::new())
+    }
+
+    /// The first value that is made takes the wish. The next one is called by the call, the line and what made it.
+    #[test]
+    fn who_gets_the_wish() {
+        let file = File::default();
+        let mut c = checker(&file);
+        let (mut b, mut sc) = (Body::default(), c.scope("f"));
+        (sc.prefix, sc.line) = ("g_".into(), "z_".into());
+        let mut w = Work { parts: vec![].into_iter(), body: &mut b, scope: &sc, wish: Some(wish("y", Claim::Own)) };
+        for _ in 0..2 {
+            ok(c.make(&mut w, "at", Pos::NONE, (vec![], usual()), vec![], step));
+        }
+        assert_eq!(wishes(&b, 0), [("y", Claim::Own), ("g_z_at", Claim::Made)]);
+    }
+
+    #[test_case(MAX_AXES => true; "the most axes")]
+    #[test_case(MAX_AXES + 1 => false; "one more")]
+    fn axes_of_a_result(n: usize) -> bool {
+        let file = File::default();
+        let mut c = checker(&file);
+        let (mut b, sc) = (Body::default(), c.scope("f"));
+        let axes = (0..n).map(|n| format!("a{n}")).collect();
+        c.make(&mut Work { parts: vec![].into_iter(), body: &mut b, scope: &sc, wish: None }, "at", Pos::NONE, (axes, usual()), vec![], step).is_ok()
+    }
+
+    /// Each argument takes its own part, also behind a mistake.
+    #[test]
+    fn parts_and_arguments() {
+        let file = File::default();
+        let mut c = checker(&file);
+        let (mut b, sc) = (Body::default(), c.scope("f"));
+        let mut v = |name| Val::Tensor(computed(&mut b, name, &[], usual()));
+        let parts = vec![Err(Reported), Ok(vec![v("a")]), Ok(vec![v("b")]), Ok(vec![v("c"), v("d")])];
+        let mut w = Work { parts: parts.into_iter(), body: &mut b, scope: &sc, wish: None };
+        let e = expression("x");
+        assert!(c.arguments(&[e.clone(), e.clone()], &mut w).is_err());
+        assert_eq!(ok(c.one(&e, &mut w)).id, 1);
+        assert_eq!(messages(&c), [""; 0]);
+        assert!(c.next(&e, &mut w).is_err());
+        assert_eq!(messages(&c), ["one value is needed here, but this has 2"]);
+        // nothing is left: that has been said before
+        assert!(c.next(&e, &mut w).is_err());
+        assert_eq!(c.errors, 1);
+    }
+
+    type Seen = (Vec<(String, Claim)>, Vec<String>);
+
+    /// Evaluates an expression where there are the inputs `x : {t}`, `i : {n} i32` and a group `p` of `a : {v, h}` and `b : {v, h}`, and the
+    /// layers 2 and 3 of `s`. Gives the wishes of the values that it made, and its axes if it is one tensor.
+    fn eval<'a>(c: &mut Checker<'a>, e: &'a Expr) -> Option<Seen> {
+        let (mut b, mut sc, depth) = (Body::default(), c.scope("f"), c.depth);
+        let x = input(&mut b, "x", &["t"]);
+        let mut i = input(&mut b, "i", &["n"]);
+        (i.elem, b.values[1].elem) = (Some(dtype::i32()), dtype::i32());
+        let group = ["a", "b"].map(|n| (n.to_string(), Val::Tensor(Tensor { weight: Some(n.into()), ..input(&mut b, n, &["v", "h"]) })));
+        let layers = ["two", "three"].map(|axis| Val::Tensor(computed(&mut b, "s", &[axis], usual())));
+        let from = b.values.len();
+        let vars = [("x", Val::Tensor(x)), ("i", Val::Tensor(i)), ("p", Val::Group(Rc::new(group.into()))), ("s", Val::Stacked(2, Rc::new(layers.into())))];
+        sc.vars.extend(vars.map(|(n, v)| (n.to_string(), v)));
+        let r = c.eval(e, &mut b, &sc, Some(wish("y", Claim::Own)));
+        assert_eq!(c.depth, depth);
+        let axes = r.ok()?.first().and_then(|v| if let Val::Tensor(t) = v { Some(t.axes.clone()) } else { None }).unwrap_or_default();
+        Some((wishes(&b, from).into_iter().map(|(n, c)| (n.to_string(), c)).collect(), axes))
+    }
+
+    /// The tensors of a group cannot share the name of the line, so each is called by its weight.
+    #[test]
+    fn a_lookup_in_a_group() {
+        // a part of the line, as in the last one, has no right to its name
+        for (text, want) in [("p[v=i]", &[("a", Claim::Made), ("b", Claim::Made)][..]), ("p.b[v=i]", &[("y", Claim::Own)]), ("silu(p.b[v=i])", &[("b", Claim::Made), ("y", Claim::Own)])] {
+            let (file, e) = (File::default(), expression(text));
+            let made = eval(&mut checker(&file), &e).unwrap().0;
+            assert_eq!(made.iter().map(|(n, c)| (n.as_str(), *c)).collect::<Vec<_>>(), want, "{text}");
+        }
+    }
+
+    /// Both sides are looked at, so that mistakes in each are found.
+    #[test]
+    fn a_mistake_on_each_side() {
+        let (file, e) = (File::default(), expression("p + s"));
+        let mut c = checker(&file);
+        assert!(eval(&mut c, &e).is_none());
+        assert_eq!(c.errors, 2);
+    }
+
+    #[test_case("s[l=1]" => None; "before the first")]
+    #[test_case("s[l=2]" => Some("two".to_string()); "the first")]
+    #[test_case("s[l=3]" => Some("three".to_string()); "the last")]
+    fn one_of_the_layers(text: &str) -> Option<String> {
+        let (file, e) = (File::default(), expression(text));
+        eval(&mut checker(&file), &e).map(|r| r.1.concat())
+    }
+
+    #[test_case(MAX_DEPTH - 1 => true; "the deepest")]
+    #[test_case(MAX_DEPTH => false; "deeper")]
+    fn expressions_in_expressions(depth: usize) -> bool {
+        let (file, e) = (File::default(), expression("x"));
+        let mut c = checker(&file);
+        c.depth = depth;
+        eval(&mut c, &e).is_some()
+    }
+
+    /// A new name for an axis has the size of the old one.
+    #[test_case("dim t:..8" => Some("..8".to_string()); "a bound")]
+    #[test_case("dim t:8\ndim u : R" => Some("'R'".to_string()); "a symbol stays")]
+    #[test_case("dim t:8, u:..8" => None; "a size and a bound")]
+    fn the_size_of_a_new_name(dims: &str) -> Option<String> {
+        let (file, e) = (read(dims), expression("rename(x, t -> u)"));
+        let mut c = checker(&file);
+        eval(&mut c, &e)?;
+        Some(c.said("u"))
+    }
+}

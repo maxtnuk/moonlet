@@ -258,3 +258,75 @@ impl<'a> Checker<'a> {
         Ok((a, b))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flatten::tests::{checker, messages, ok, read};
+    use test_case::test_case;
+
+    #[test_case("dim a:..8, a:..8" => 0; "one bound twice")]
+    #[test_case("dim a:4, a:..4" => 1; "a size and a bound")]
+    #[test_case("dim a : R\ndim a:..4" => 1; "a symbol and a bound")]
+    fn an_axis_twice(text: &str) -> usize {
+        let file = read(text);
+        checker(&file).problems.len()
+    }
+
+    #[test]
+    fn one_layer() {
+        let file = read("dim layer:4");
+        let mut c = checker(&file);
+        let sc = c.scope("f");
+        let last = Layers { axis: Ident::new("layer").unwrap(), range: Some((3, 3)) };
+        assert_eq!(ok(c.range(&last, &sc)), (3, 3));
+    }
+
+    /// The first type in the head of a function `f`, with all paths, axes and the axes that have only some entries.
+    fn value(params: &str, ty: &str) -> Vec<String> {
+        let file = read(&format!("dim h:2, f:8, wide:16, huge:32, layer:4\n{params}\nf(p : {ty}):\n  return p\n"));
+        let mut c = checker(&file);
+        assert_eq!(messages(&c), [""; 0]);
+        let sc = c.scope("f");
+        let v = ok(c.val(c.functions["f"].inputs[0].ty.as_ref().unwrap(), &sc, 0));
+        let mut all = vec![];
+        leaves(&v, "p", &mut |path, t| all.push(format!("{path} {} {:?}", t.axes.join(","), t.parts)));
+        all
+    }
+
+    #[test_case("P over layer" => "p.w layer,h []"; "all")]
+    #[test_case("P over layer[0..3]" => "p.w layer,h []"; "all by number")]
+    #[test_case("P over layer[1..3]" => r#"p.w layer,h [("layer", (1, 3))]"#; "without the first")]
+    #[test_case("P over layer[0..2]" => r#"p.w layer,h [("layer", (0, 2))]"#; "without the last")]
+    fn weights_for_layers(ty: &str) -> String {
+        value("params P:\n  w : {h}\n", ty).concat()
+    }
+
+    /// A group in a group sees the names that the outer one was given.
+    #[test]
+    fn axes_through_two_groups() {
+        let params = "params In:\n  w : {h, f}\nparams Out:\n  i : In(f=wide)\n  v : {f}\n";
+        assert_eq!(value(params, "Out"), ["p.i.w h,wide []", "p.v f []"]);
+        assert_eq!(value(params, "Out(wide=huge)"), ["p.i.w h,huge []", "p.v f []"]);
+        // both at once, not one after the other
+        assert_eq!(value(params, "Out(f=wide, wide=f)"), ["p.i.w h,f []", "p.v wide []"]);
+    }
+
+    #[test_case(MAX_AXES => 0; "the most axes")]
+    #[test_case(MAX_AXES + 1 => 1; "one more")]
+    fn axes_of_a_value(n: usize) -> usize {
+        let axes: Vec<String> = (0..n).map(|n| format!("a{n}:2")).collect();
+        let file = read(&format!("params P:\n  w : {{{}}}\n", axes.join(", ")));
+        checker(&file).errors
+    }
+
+    #[test_case(MAX_GROUPS => true; "the deepest groups")]
+    #[test_case(MAX_GROUPS + 1 => false; "deeper")]
+    fn groups_in_groups(n: usize) -> bool {
+        let groups: String = (1..n).map(|n| format!("params P{n}:\n  p : P{}\n", n - 1)).collect();
+        let file = read(&format!("dim h:2\nparams P0:\n  w : {{h}}\n{groups}"));
+        let mut c = checker(&file);
+        let sc = c.scope("f");
+        c.val(&Type::Params { name: Ident::new(&format!("P{}", n - 1)).unwrap(), axes: vec![], elem: None, over: None }, &sc, 0).is_ok()
+    }
+}

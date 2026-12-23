@@ -235,3 +235,51 @@ impl Display for Expr {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::{Ident, Item, Pos};
+    use test_case::test_case;
+
+    #[test]
+    fn a_head_that_is_too_long() {
+        // f( and ):
+        let long = "x".repeat(LINE - 8);
+        assert_eq!(head("f", &["é".into(), long.clone()], "):"), format!("f(é, {long})):"));
+        assert_eq!(head("fé", &["é".into(), long.clone()], "):"), format!("fé(é,\n   {long})):"));
+    }
+
+    fn comments(above: &[&str], after: Option<&str>) -> Comments {
+        Comments { above: above.iter().map(|s| s.to_string()).collect(), after: after.map(|s| s.to_string()) }
+    }
+
+    fn dims(axis: &str, comments: Comments) -> Item {
+        Item { comments, kind: ItemKind::Dims(vec![Dim { axis: Ident::new(axis).unwrap(), size: DimSize::Known(2) }]) }
+    }
+
+    /// A program can make comments that no text has.
+    #[test]
+    fn comments_with_several_lines() {
+        let items = vec![dims("a", comments(&[" one \n two"], Some(" three\nfour ")))];
+        assert_eq!(File { items, end: vec![] }.to_string(), "# one\n# two\ndim a:2  # three four\n");
+    }
+
+    #[test]
+    fn empty_lines_between_items() {
+        let storage = |s: &str| Item { comments: Comments::default(), kind: ItemKind::Storage(Pos::NONE, s.into()) };
+        let items = vec![dims("a", Comments::default()), dims("b", Comments::default()), storage("s"), storage("r"), dims("c", Comments::default())];
+        assert_eq!(File { items, end: vec!["end".into()] }.to_string(), "dim a:2\ndim b:2\n\ns\nr\n\ndim c:2\n\n#end\n");
+        assert_eq!(File { items: vec![], end: vec!["end".into()] }.to_string(), "#end\n");
+    }
+
+    /// Only the parentheses stay without which it would be read in another way, or not at all.
+    #[test_case("a + (b + c)" => "a + (b + c)"; "a sum on the right")]
+    #[test_case("a *[h] (b *[f] c)" => "a *[h] (b *[f] c)"; "a sum of products on the right")]
+    #[test_case("(a * b)[h=1]" => "(a * b)[h=1]"; "an entry of a product")]
+    #[test_case("(a + b)[h=c]" => "(a + b)[h=c]"; "a lookup in a sum")]
+    fn expressions(text: &str) -> String {
+        let printed = File::parse(&format!("f(x):\n  return {text}\n")).unwrap().to_string();
+        printed.trim_start_matches("f(x):\n  return ").trim_end().to_string()
+    }
+}

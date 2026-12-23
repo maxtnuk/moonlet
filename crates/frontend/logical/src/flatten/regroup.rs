@@ -142,3 +142,39 @@ impl<'a> Checker<'a> {
         self.make(w, &new.clone(), e.pos, (made, elem), vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flatten::tests::{checker, computed, expression, ok, read, strings, Grouped};
+    use crate::flatten::{usual, Body, Options};
+    use moonlet::dtype::DTypes;
+    use test_case::test_case;
+
+    /// Sixteen cells along `f` share a scale, and they are not together any more.
+    #[test_case("a:1, b:1", &["f"], &["a", "b"]; "one entry in each part")]
+    #[test_case("f:16", &["f", "h"], &["b"]; "the last axis can have several entries")]
+    fn cells_that_share_a_scale(dims: &str, old: &[&str], new: &[&str]) {
+        let mut dtypes = DTypes::standard();
+        dtypes.add(Grouped).unwrap();
+        let file = read(&format!("dim {dims}"));
+        let mut c = Checker::new(&file, Options::default(), &dtypes);
+        c.declarations();
+        let grouped = Stored { dtype: dtypes.find("grouped4").unwrap(), along: Name::new("f") };
+        let t = computed(&mut Body::default(), "x", &["t", "h", "f"], grouped);
+        let sc = c.scope("f");
+        assert!(c.still_together(&sc, Pos::NONE, &t, &strings(old), &strings(new)).is_err());
+    }
+
+    /// An axis whose size is a text keeps it, also where a number would follow for it.
+    #[test_case("b:4, c:2", "unflatten(x, b -> c, a)"; "what is left of an axis")]
+    #[test_case("b:4, e:3", "flatten(x, b, e -> a)"; "a product")]
+    fn a_symbol_stays(dims: &str, text: &str) {
+        let (file, e) = (read(&format!("dim {dims}\ndim a : R")), expression(text));
+        let mut c = checker(&file);
+        let (mut b, mut sc) = (Body::default(), c.scope("f"));
+        sc.vars.insert("x".into(), Val::Tensor(computed(&mut b, "x", &["b", "e"], usual())));
+        ok(c.eval(&e, &mut b, &sc, None));
+        assert_eq!(c.said("a"), "'R'");
+    }
+}
