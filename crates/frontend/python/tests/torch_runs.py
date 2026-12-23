@@ -646,6 +646,76 @@ for how in [
     case(f"last/{how}", "last", last, how=how)
 
 
+# a table whose rows are divided over the ranks
+
+
+def rows(log: Log, rank: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    ids, table = torch.tensor([3, 4, 0, 7, 5, 3]), rand(1, 8, 4)
+    right = table[ids]
+    mine, start = piece(table, 0, rank, 2)
+    log.input("ids", ids, [0])
+    log.input("table", mine, start)
+    lo, hi = 4 * rank, 4 * rank + 4
+    reduce = True
+    match how:
+        case "new tensors":
+            no = torch.logical_or(ids >= hi, ids < lo)
+            y = F.embedding((ids - lo).masked_fill(no, 3), mine).masked_fill(no[..., None], 0.0)
+        case "no zeros":
+            no = (ids < lo) | (ids >= hi)
+            y = F.embedding((ids - lo).masked_fill(no, 0), mine)
+        case "zeros where the rows are":
+            no = (ids < lo) | (ids >= hi)
+            y = F.embedding((ids - lo).masked_fill(no, 0), mine).masked_fill(~no[:, None], 0)
+        case "a row too many":
+            no = (ids < lo) | (ids > hi)
+            y = F.embedding((ids - lo).masked_fill(no, 0).clamp(max=3), mine).masked_fill(no[:, None], 0)
+        case "a row less":
+            no = (ids < lo) | (ids >= hi - 1)
+            y = F.embedding((ids - lo).masked_fill(no, 0), mine).masked_fill(no[:, None], 0)
+        case "without the start":
+            no = (ids < lo) | (ids >= hi)
+            y = F.embedding(ids.masked_fill(no, 0) % 4, mine).masked_fill(no[:, None], 0)
+        case "the start of another rank":
+            no = (ids < lo) | (ids >= hi)
+            y = F.embedding((ids - (4 - lo)).masked_fill(no, 0) % 4, mine).masked_fill(no[:, None], 0)
+        case "the rows of another rank":
+            no = (ids < 4 - lo) | (ids >= 8 - lo)
+            y = F.embedding((ids - (4 - lo)).masked_fill(no, 0), mine).masked_fill(no[:, None], 0)
+        case "ones":
+            no = (ids < lo) | (ids >= hi)
+            y = F.embedding((ids - lo).masked_fill(no, 0), mine).masked_fill(no[:, None], 1)
+        case "the zeros of other tokens":
+            no, other = (ids < lo) | (ids >= hi), (ids.flip(0) < lo) | (ids.flip(0) >= hi)
+            y = F.embedding((ids - lo).masked_fill(no, 0), mine).masked_fill(other[:, None], 0)
+        case _:
+            no = (ids < lo) | (ids >= hi)
+            at = ids - lo
+            at[no] = 0
+            y = F.embedding(at, mine)
+            y.masked_fill_(no.unsqueeze(-1), 0)
+            reduce = how != "no sum"
+    if reduce:
+        dist.all_reduce(y)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "new tensors",
+    "no zeros",
+    "zeros where the rows are",
+    "a row too many",
+    "a row less",
+    "without the start",
+    "the start of another rank",
+]:
+    case(f"rows/{how}", "rows", rows, how=how)
+for how in ["the rows of another rank", "ones", "the zeros of other tokens", "no sum"]:
+    case(f"rows/{how}", "rows", rows, how=how)
+
+
 # the examples in examples/reported-bugs. The system is always the right one
 
 

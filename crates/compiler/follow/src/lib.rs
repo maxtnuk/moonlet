@@ -15,6 +15,7 @@ mod log;
 mod norm;
 mod number;
 mod piece;
+mod rows;
 mod run;
 
 pub use inputs::{inputs, Input};

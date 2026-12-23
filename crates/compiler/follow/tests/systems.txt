@@ -180,3 +180,14 @@ program
   chip:m1: matmul at[hidden], w[vocab/chip, hidden] contract=hidden → y.s : {vocab:8/chip} f32  after(chip:e1, chip:ld2)
   nvswitch:ag1: all_gather y.s group=chip axis=vocab order=[0 1] → y : {vocab:8} f32 ^  after(chip:m1)
   return y
+=== rows
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load ids ← ext → ids : {tok:6} i32 ^
+  chip:ld2: load table ← ext → table : {vocab:8/chip, hidden:4} f32
+  chip:e1: lookup table[vocab/chip, hidden], ids[tok] axis=vocab → y.p : {tok:6, hidden:4} f32 +chip  after(chip:ld2, chip:ld1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:6, hidden:4} f32 ^  after(chip:e1)
+  return y

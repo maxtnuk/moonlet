@@ -1,11 +1,10 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
-use crate::compute::{elem, is_whole, joined, only_shapes, only_views, Computer, Known, Lost, Made};
+use crate::compute::{Computer, elem, is_whole, joined, Known, Lost, Made, only_shapes, only_views, Step};
 use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
-use crate::norm::Step;
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -645,7 +644,7 @@ impl Rank {
             Some(State::Is(all)) if all.iter().all(|p| p.shape() == t.shape) => Ok(all.clone()),
             Some(State::Is(all)) => Err(lost(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
             Some(State::Lost(e)) => Err(e.clone()),
-            Some(State::Step(_)) => Err(lost(false, "a part of an rmsnorm that is used for something else", place)),
+            Some(State::Step(s)) => Err(lost(false, s.what(), place)),
             Some(State::Waiting(k)) => {
                 let s = &self.started[*k];
                 Err(match &s.asked {

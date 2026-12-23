@@ -52,6 +52,7 @@ What is understood, of the operations that PyTorch does:
 | `lookup` | `F.embedding`, `table[ids]`, `index_select`, in a table that the rank has whole |
 | `scale`, `offset` | `x * 0.5`, `x / 2`, `x + 1`, `1 - x`. Two numbers are the same if they are so in the type of the cells: `1 / 3**0.5` and `3**-0.5` in `f32` |
 | `select` | `x[-1]`, `x[:, 3]`, `x.select`, and `x[-1:]` |
+| `lookup` in a divided table | `no = (ids < lo) \| (ids >= hi)`, `(ids - lo).masked_fill(no, 0)`, `F.embedding`, and `.masked_fill(no[:, None], 0)`. `at[no] = 0` is known from PyTorch 2.16 on; before, the log does not have the number |
 | `rmsnorm` | `F.rms_norm`, `nn.RMSNorm`, or `x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + eps)`, also with `x * x`, `sqrt` and a division. The mean must be over one whole axis, the eps the same and under the root, and every step in `f32` or `f64` |
 | an axis that only one operand has | `expand`, `repeat`, `repeat_interleave`, such as for keys that several heads share |
 | `matmul`, `scale`, `softmax`, `matmul` | `F.scaled_dot_product_attention` in `f32` or `f64`, without a mask or dropout. Seen on a CPU only |

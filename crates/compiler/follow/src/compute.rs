@@ -7,9 +7,10 @@
 
 use crate::ir::{full, Program};
 use crate::log::{Arg, Call, Tensor};
-use crate::norm::{self, Step};
+use crate::norm;
 use crate::number::{compared, Compared};
 use crate::piece::{aligned, merged, Digit, Dim, Fixed, Piece};
+use crate::rows;
 use moonlet_same::Expr;
 
 /// A tensor that is no value of the system.
@@ -54,6 +55,23 @@ const VIEWS: [&str; 19] = [
 /// Whether an operation only makes another tensor for cells, so that it does not matter when they are written.
 pub(crate) fn only_views(op: &str) -> bool {
     matches!(op, "view" | "_unsafe_view" | "t" | "transpose" | "permute" | "unsqueeze" | "squeeze" | "detach" | "alias" | "_reshape_alias" | "slice" | "select" | "split" | "split_with_sizes" | "unbind" | "expand")
+}
+
+/// No value of the system, but what a program makes on the way to one that takes several operations.
+#[derive(Debug, Clone)]
+pub(crate) enum Step {
+    Norm(norm::Step),
+    Rows(rows::Rows),
+}
+
+impl Step {
+    /// What it is, if anything else reads it.
+    pub(crate) fn what(&self) -> &'static str {
+        match self {
+            Step::Norm(_) => "a part of an rmsnorm that is used for something else",
+            Step::Rows(r) => r.what(),
+        }
+    }
 }
 
 /// Whether an operation changes the shape of its tensor. PyTorch says that it writes to it, but the cells stay.
@@ -105,7 +123,7 @@ impl Computer<'_> {
     pub(crate) fn results(&self, outs: &[&Tensor]) -> Vec<Made> {
         let values = self.values(outs);
         if let ([out], [Err(_)]) = (outs, &values[..])
-            && let Some(step) = norm::step(self, out)
+            && let Some(step) = norm::step(self, out).map(Step::Norm).or_else(|| rows::step(self, out).map(Step::Rows))
         {
             return vec![Made::Step(step)];
         }
@@ -133,7 +151,7 @@ impl Computer<'_> {
             return Ok(vec![self.viewed(self.read(x)?, outs[0])]);
         }
         let plain = op.strip_suffix('_').unwrap_or(op);
-        if let Some(done) = outs.first().and_then(|o| norm::last(self, o)) {
+        if let Some(done) = outs.first().and_then(|o| norm::last(self, o).or_else(|| rows::last(self, o))) {
             return Ok(vec![done]);
         }
         let one = Arg::Number(1.0);
@@ -346,7 +364,7 @@ impl Computer<'_> {
             e.sure &= !self.program.has_numbers && self.program.whole.all().iter().all(|e| e.op != name);
             return Err(e);
         };
-        let sure = self.program.understood && others.iter().all(|(_, c)| *c == Compared::Different);
+        let sure = self.program.understood && !is_whole(elem) && others.iter().all(|(_, c)| *c == Compared::Different);
         Err(self.lost(sure, format!("{name} of {} by={by:?}, and by={n:?} in the system", self.program.name(&all[0]))))
     }
 
@@ -526,11 +544,12 @@ impl Computer<'_> {
             Some(_) => "but the system does this along other axes".into(),
             None => "which the system does not compute".into(),
         };
+        // other numbers of tokens can be the same ones, counted from the end or in a piece of a table
         // a softmax can be written with exp, and a rotation in many ways
         let part = matches!(name, "exp" | "cos" | "sin") || norm::can_begin(self, name, reads);
         // the system can take one entry first, and a program last: x[-1] @ w and (x @ w)[-1]
         let later = |e: &Expr| e.op == "select" && e.attrs[0].strip_prefix("axis=").is_some_and(|a| reads.iter().any(|p| p.dims.iter().flatten().any(|d| d.axis == a)));
-        let sure = self.program.understood && !part && !self.program.whole.all().iter().any(later);
+        let sure = self.program.understood && !part && !is_whole(elem(&out.dtype)) && !self.program.whole.all().iter().any(later);
         self.lost(sure, format!("{name} of {}, {why}", names.join(" and ")))
     }
 }
@@ -724,6 +743,16 @@ aten::mv(self=%0, vec=%1) -> %2:float32[6]&2 @ f.py:1\n{run}finished\n", 2 * r);
         }
     }
 
+    /// A run can count the rows of a table from the end, and has the same rows.
+    #[test_case("", "add(self=%0, other=-8, alpha=1)" => "unclear: the result is not y: offset by=-8.0 of ids, which the system does not compute (f.py:1)"; "a number")]
+    #[test_case("", "add(self=%0, other=%0, alpha=1)" => "unclear: the result is not y: add of ids and ids, which the system does not compute (f.py:1)"; "numbers of the run")]
+    #[test_case("  chip:e2: offset ids[tok] by=1 → next : {tok:3} i64  after(chip:ld1)\n", "add(self=%0, other=-7, alpha=1)"
+        => "unclear: the result is not y: offset of ids by=-7.0, and by=1.0 in the system (f.py:1)"; "another number than in the system")]
+    fn numbers_of_rows(line: &str, op: &str) -> String {
+        rows_and("i64", line, &format!("input ids %0:int64[3]&0\ninput t %1:float32[8,4]&1\naten::{op} -> %2:int64[3]&2 @ f.py:1\n\
+aten::embedding(weight=%1, indices=%2) -> %3:float32[3,4]&3 @ f.py:2\nresult %3 @ f.py:3\n"))
+    }
+
     /// Both ranks do something with their part of a sum before it is added up. A factor can be there, and a number would be added twice.
     #[test_case("mul" => "matches"; "a factor")]
     #[test_case("add" => "different: all_reduce of something else than the system has: offset of c.p, before the ranks added up their parts (f.py:2)"; "a number that is added")]
@@ -742,9 +771,13 @@ begin 0 c10d::allreduce_(tensors=[%4]) group 0 [0,1] reduce sum @ f.py:4\naten::
 
     /// Rows of a table for numbers of the type `system`, and what a run with other numbers says.
     fn rows(system: &str, run: &str) -> String {
+        rows_and(system, "", run)
+    }
+
+    fn rows_and(system: &str, line: &str, run: &str) -> String {
         let text = format!("topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram
   chip:ld1: load ids ← ext → ids : {{tok:3}} {system}\n  chip:ld2: load t ← ext → t : {{v:8, h:4}} f32
-  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32  after(chip:ld1, chip:ld2)\n  return y\n");
+  chip:e1: lookup t[v, h], ids[tok] axis=v → y : {{tok:3, h:4}} f32  after(chip:ld1, chip:ld2)\n{line}  return y\n");
         let log = format!("moonlet log 1\ntorch 2.16.0\nrank 0 of 1\n{run}finished\n");
         said(&text, &[("r".into(), log)])
     }

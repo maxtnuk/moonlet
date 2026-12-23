@@ -13,7 +13,7 @@
 //! `a` to `d` are no values of the system. What is known of them is a [`Step`], and only the last operation asks the system for an
 //! expression. Anything else that reads one of them is not understood.
 
-use crate::compute::{elem, Computer, Known};
+use crate::compute::{self, elem, Computer, Known};
 use crate::log::{Arg, Tensor};
 use crate::number::{compared, Compared};
 use crate::piece::Piece;
@@ -48,6 +48,10 @@ pub(crate) fn can_begin(computer: &Computer, name: &str, reads: &[&Piece]) -> bo
     matches!(name, "mul" | "matmul" | "add" | "div" | "scale" | "convert") && reads.iter().all(|p| p.of == reads[0].of) && read_by_norm(computer, reads[0].of)
 }
 
+fn before(computer: &Computer, t: &Tensor) -> Option<Step> {
+    if let Some(compute::Step::Norm(s)) = (computer.step)(t) { Some(s) } else { None }
+}
+
 /// The step that this operation makes, if it is one.
 pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Step> {
     let (own, other) = (computer.call.arg("self"), computer.call.arg("other"));
@@ -69,7 +73,7 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Step> {
         all.retain(|p| p.sums.is_empty() && read_by_norm(computer, p.of));
         return (!all.is_empty()).then(|| Step { x: all.into_iter().map(|p| (p, String::new())).collect(), stage: Stage::Squares, eps: None });
     }
-    let mut s = (computer.step)(x)?;
+    let mut s = before(computer, x)?;
     s.stage = match (op, s.stage) {
         ("mean", Stage::Squares) => {
             let Arg::List(dims) = computer.call.arg("dim") else { return None };
@@ -100,12 +104,12 @@ pub(crate) fn step(computer: &Computer, out: &Tensor) -> Option<Step> {
 pub(crate) fn last(computer: &Computer, out: &Tensor) -> Option<Known> {
     let (a, b) = (computer.call.arg("self").tensor()?, computer.call.arg("other").tensor()?);
     let (x, step) = match computer.op().trim_end_matches('_') {
-        "mul" => match ((computer.step)(a), (computer.step)(b)) {
+        "mul" => match (before(computer, a), before(computer, b)) {
             (Some(s), None) => (b, s),
             (None, Some(s)) => (a, s),
             _ => return None,
         },
-        "div" if *computer.call.arg("rounding_mode") == Arg::None => (a, (computer.step)(b)?),
+        "div" if *computer.call.arg("rounding_mode") == Arg::None => (a, before(computer, b)?),
         _ => return None,
     };
     let needed = if computer.op().starts_with("div") { Stage::Root } else { Stage::InverseRoot };
