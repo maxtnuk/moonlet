@@ -1,7 +1,7 @@
 //! Instructions are found by name, so the compiler does not notice one that lacks an answer. These tests ask every instruction
 //! that is there for all of them.
 
-use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Fate, Instruction, Kind, Local, Party, Syntax};
+use moonlet::ops::{find, known, register, Instructions, AttrKind, Collective, Fate, ForTools, Instruction, Kind, Local, Party, Syntax};
 use moonlet::verify::{transfer, Expected, Levels, Rule, Transfer};
 use moonlet::{verify, Digit, Name, Op, OpDef, Placed, System, Type};
 
@@ -72,7 +72,6 @@ fn every_instruction_has_all_its_answers() {
         assert_eq!(op.def().output_rule() == Rule::Outside, ["scatter", "broadcast"].contains(&name), "{line}");
         match op.kind() {
             Kind::Compute(c) => {
-                c.muls();
                 for (k, t) in types.iter().enumerate() {
                     t.axes.iter().for_each(|a| drop(c.fate(op, k, &a.name)));
                 }
@@ -127,7 +126,7 @@ const NUMBERS: &[(&str, bool, Option<usize>)] = &[
 fn every_instruction_says_what_happens_to_the_numbers() {
     let all = Instructions::standard();
     let asked = all.names().into_iter().filter(|n| !["load", "send", "move", "loop"].contains(n));
-    let answers: Vec<_> = asked.map(|n| all.find(n).unwrap()).map(|d| (d.name(), d.exact(), d.cells_of())).collect();
+    let answers: Vec<_> = asked.map(|n| all.find(n).unwrap()).map(|d| (d.name(), d.for_tools().exact, d.for_tools().cells_of)).collect();
     assert_eq!(answers, NUMBERS);
 }
 
@@ -136,13 +135,13 @@ fn every_instruction_says_what_happens_to_the_numbers() {
 fn a_definition_can_say_what_happens_to_the_numbers() {
     let text = "test_reversed x{*, over} → {*, over} whole over";
     let plain: OpDef = text.parse().unwrap();
-    assert_eq!((plain.exact(), plain.cells_of()), (false, None));
-    assert_eq!((product("test_plain").exact(), product("test_plain").cells_of()), (false, None));
+    assert_eq!((plain.for_tools(), product("test_plain").for_tools()), (ForTools::default(), ForTools::default()));
+    let told = ForTools { exact: true, cells_of: Some(0), ..ForTools::default() };
     let mut known = Instructions::standard();
-    known.add(plain.clone().with_exact().with_cells_of(0)).unwrap();
+    known.add(plain.clone().with(told)).unwrap();
     let mut file = vec![];
     known.declare(&mut file, plain).unwrap();
-    assert_eq!((file[0].exact(), file[0].cells_of()), (true, Some(0)));
+    assert_eq!(file[0].for_tools(), told);
 }
 
 /// An instruction that is not a definition: every device gets the product of all pieces.

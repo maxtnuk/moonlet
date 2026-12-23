@@ -1,5 +1,6 @@
 //! The collectives that are always there.
 
+use super::for_tools::{ForTools, MOVED};
 use super::{AttrKind, Collective, Def, Instruction, Kind, Op, Party, Syntax};
 use crate::types::{BinaryName, Digit, Instr, Name, Type};
 use crate::rule::Rule;
@@ -273,12 +274,8 @@ impl Instruction for AllGather {
         Rule::AG2
     }
 
-    fn exact(&self) -> bool {
-        true
-    }
-
-    fn cells_of(&self) -> Option<usize> {
-        Some(0)
+    fn for_tools(&self) -> ForTools {
+        MOVED
     }
 }
 
@@ -352,12 +349,8 @@ impl Instruction for Scatter {
         Rule::Outside
     }
 
-    fn exact(&self) -> bool {
-        true
-    }
-
-    fn cells_of(&self) -> Option<usize> {
-        Some(0)
+    fn for_tools(&self) -> ForTools {
+        MOVED
     }
 }
 
@@ -388,12 +381,8 @@ impl Instruction for Broadcast {
         Rule::Outside
     }
 
-    fn exact(&self) -> bool {
-        true
-    }
-
-    fn cells_of(&self) -> Option<usize> {
-        Some(0)
+    fn for_tools(&self) -> ForTools {
+        MOVED
     }
 }
 

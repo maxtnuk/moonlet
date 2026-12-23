@@ -4,7 +4,7 @@ mod common;
 use common::changes::Random;
 use common::*;
 use moonlet::System;
-use moonlet::ops::{InParts, Instructions};
+use moonlet::ops::{ForTools, InParts, Instructions};
 use moonlet_compile::{Context, Failure, Flat, Ir, IrError, Pass, Pipeline, PipelineError, Mistake, Placement, Problem};
 use std::path::Path;
 use std::sync::Arc;
@@ -239,7 +239,7 @@ fn an_instruction_in_parts() {
         let def = |text: &str| text.parse::<moonlet::OpDef>().unwrap();
         let mut all = Instructions::standard();
         // the line of the model is the same definition, but only this one says how to do it in parts
-        all.add(def("sort x{*, over} → {*, over} whole over").with_parts(InParts { sum: "total", apply: "divide_by", suffix: "all", zeros })).unwrap();
+        all.add(def("sort x{*, over} → {*, over} whole over").with(ForTools { parts: Some(InParts { sum: "total", apply: "divide_by", suffix: "all", zeros }), ..ForTools::default() })).unwrap();
         all.add(def("total x{*, over} → {*} sum over")).unwrap();
         all.add(def("divide_by x{*, over}, all{*} n=number → {*, over} keep over")).unwrap();
         cx.instructions = Arc::new(all);

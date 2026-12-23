@@ -76,7 +76,7 @@ impl<'a> Divider<'a> {
     /// Builds the instruction with all that a device has of its operands, and asks its rules.
     fn ask(&self, w: &Work<'a>, call: &Call<'a>) -> Result<Asked, Refusal> {
         let def = self.definition(call)?;
-        let parts = def.in_parts();
+        let parts = def.for_tools().parts;
         let made = pad(call.reads.iter().map(|v| w.body.values[*v].shape.clone()).collect());
         let operands = call.reads.iter().zip(cut(made.clone())).map(|(v, s)| self.operand(w, *v, &s)).collect();
         let op = Op::of(def, operands, call.attrs.clone()).map_err(|e| Refusal::new(e.to_string()))?;
@@ -254,7 +254,7 @@ mod tests {
         let model = flat("f(x : {t:8, h:8}):\n  return rmsnorm(x, over=h)\n");
         let h = Name::new("h").unwrap();
         let known = moonlet::ops::Instructions::standard();
-        let parts = known.find("rmsnorm").unwrap().in_parts();
+        let parts = known.find("rmsnorm").unwrap().for_tools().parts;
         let of = |digits: &[usize], parts: Option<InParts>, part_of: Option<(&'static str, InParts)>| {
             let made = vec![shape(vec![extent(&p, "t", &[], None), extent(&p, "h", digits, None)])];
             let op = Op::of(known.find("softmax").unwrap(), vec![p.operand(&h, &made[0])], vec![Attr::Axis(h.clone())]).unwrap();

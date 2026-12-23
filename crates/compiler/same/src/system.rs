@@ -33,7 +33,7 @@ enum Failed {
 }
 
 pub(crate) fn compare(exprs: &mut Exprs, model: &Model, system: &System, known: &Instructions, trust: &[&str]) -> Result<Answer, Unclear> {
-    let parts = known.names().into_iter().filter_map(|n| known.find(n)?.in_parts().map(|p| (p.apply, (n, p)))).collect();
+    let parts = known.names().into_iter().filter_map(|n| known.find(n)?.for_tools().parts.map(|p| (p.apply, (n, p)))).collect();
     let standard = Instructions::standard().names().into_iter().map(String::from);
     let known: HashSet<String> = standard.chain(model.origins.keys().map(|id| exprs.get(*id).op.clone())).collect();
     for name in trust {

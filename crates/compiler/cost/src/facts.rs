@@ -71,10 +71,10 @@ impl Ctx<'_> {
             Kind::Move { .. } => return Err(Error::NamedPrograms),
             Kind::Loop { .. } => return Err(Error::Loop),
             Kind::Load { .. } => (0, Some(0)),
-            Kind::Compute(c) => {
+            Kind::Compute(_) => {
                 // a line can read values of different element types
                 let each = i.op.operands().iter().map(|o| Ok((cells(o)?, self.made[&o.value]))).collect::<Result<Vec<_>, Error>>()?;
-                let muls = match c.muls() {
+                let muls = match i.op.def().for_tools().muls {
                     Muls::Unknown => None,
                     Muls::None => Some(0),
                     Muls::PerCellRead => Some(each.iter().map(|(n, _)| n).sum()),

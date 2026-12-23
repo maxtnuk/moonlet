@@ -1,6 +1,6 @@
 //! What a definition consists of, and its text.
 
-use super::{known, rules, Attr, AttrKind, Fate, InParts, Instruction, Instructions, Kind, Local, Muls, Op, Syntax, REST};
+use super::{known, rules, Attr, AttrKind, Fate, ForTools, Instruction, Instructions, Kind, Local, Op, Syntax, REST};
 use crate::types::{Name, ReduceGroup, Type};
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DefinitionError, ParseReason};
@@ -26,10 +26,7 @@ pub struct OpDef {
     pub(crate) fate: Option<fn(&Op, usize, &Name) -> Fate>,
     pub(crate) partial: PartialInputs,
     pub(crate) elems: Elems,
-    pub(crate) parts: Option<InParts>,
-    pub(crate) muls: Muls,
-    pub(crate) exact: bool,
-    pub(crate) cells_of: Option<usize>,
+    pub(crate) for_tools: ForTools,
     /// The rules of SPEC to report: for the inputs, and for the results.
     pub(crate) broken: (Rule, Rule),
 }
@@ -202,25 +199,9 @@ impl OpDef {
         OpDef { fate: Some(fate), ..self }
     }
 
-    /// Adds what to do if the axis that must be whole is split. The text of a definition cannot say it.
-    pub fn with_parts(self, parts: InParts) -> OpDef {
-        OpDef { parts: Some(parts), ..self }
-    }
-
-    /// Says how many multiplications there are. Without this they are unknown.
-    pub fn with_muls(self, muls: Muls) -> OpDef {
-        OpDef { muls, ..self }
-    }
-
-    /// Says that no number is rounded ([`Instruction::exact`]). The text of a definition cannot say it.
-    pub fn with_exact(self) -> OpDef {
-        OpDef { exact: true, ..self }
-    }
-
-    /// Says that the cells of the result are those of this operand, counted from 0 ([`Instruction::cells_of`]). The text of a
-    /// definition cannot say it.
-    pub fn with_cells_of(self, operand: usize) -> OpDef {
-        OpDef { cells_of: Some(operand), ..self }
+    /// Tells tools more. The text of a definition cannot say it, and it does not change what is right.
+    pub fn with(self, for_tools: ForTools) -> OpDef {
+        OpDef { for_tools, ..self }
     }
 
     /// The rule for an axis on a line of this instruction: *sum* for `ffn` in `matmul … contract=ffn`. If there is code
@@ -283,12 +264,9 @@ impl OpDef {
             code: None,
             also: None,
             fate: None,
-            parts: None,
             partial: PartialInputs::Refused,
             elems: Elems::Computed,
-            muls: Muls::Unknown,
-            exact: false,
-            cells_of: None,
+            for_tools: ForTools::default(),
             broken: (Rule::OP1, Rule::OP2),
         };
         def.consistent(&vars, &new)?;
@@ -385,16 +363,8 @@ impl Instruction for OpDef {
         self.broken.1
     }
 
-    fn in_parts(&self) -> Option<InParts> {
-        self.parts
-    }
-
-    fn exact(&self) -> bool {
-        self.exact
-    }
-
-    fn cells_of(&self) -> Option<usize> {
-        self.cells_of
+    fn for_tools(&self) -> ForTools {
+        self.for_tools
     }
 
     fn definition(&self) -> Option<&OpDef> {
@@ -409,10 +379,6 @@ impl Local for OpDef {
             None if self.rule_of(op.key_of(axis)) == AxisRule::Sum => Fate::Summed,
             None => Fate::Stays(axis.clone()),
         }
-    }
-
-    fn muls(&self) -> Muls {
-        self.muls
     }
 }
 
@@ -494,10 +460,11 @@ mod tests {
     #[test]
     fn what_the_text_cannot_say_is_added() {
         let plain = def("halve x{*, over} → {*, over} whole over");
-        assert_eq!((plain.in_parts(), plain.muls()), (None, Muls::Unknown));
-        let parts = InParts { sum: "sum", apply: "halve_apply", suffix: "s", zeros: false };
-        let more = plain.with_parts(parts).with_muls(Muls::PerCellRead);
-        assert_eq!((more.in_parts(), more.muls()), (Some(parts), Muls::PerCellRead));
+        assert_eq!(plain.for_tools(), ForTools::default());
+        let told = ForTools { muls: crate::ops::Muls::PerCellRead, ..ForTools::default() };
+        let more = plain.clone().with(told);
+        // a file that repeats the line has the same instruction
+        assert_eq!((more.for_tools(), more == plain), (told, true));
     }
 
     #[test]
