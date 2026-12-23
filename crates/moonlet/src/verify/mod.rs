@@ -236,6 +236,11 @@ impl<'a> Checker<'a> {
     }
 
     fn bad(&mut self, i: usize, rule: Rule, detail: String) {
+        // these are of many instructions, so the number does not say which one it is
+        let detail = match rule {
+            Rule::OP1 | Rule::OP2 => format!("{}: {detail}", self.all[i].instr.op.mnemonic()),
+            _ => detail,
+        };
         let f = self.finding(i, rule, detail);
         self.report.violations.push(f);
     }

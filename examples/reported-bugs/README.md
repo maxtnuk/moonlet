@@ -31,11 +31,11 @@ $ moonlet check examples/reported-bugs/{scalar-added-too-often,token-from-a-piec
 examples/reported-bugs/scalar-added-too-often/wrong.system.moonlet: 6 instructions, 1 violations, 0 notes
   violation O3   chip:a1 (line 10): a partial sum must be reduced before it is read: {tok:4, c:3} f64 +chip, {c:3} f64
 examples/reported-bugs/token-from-a-piece/wrong.system.moonlet: 4 instructions, 1 violations, 1 notes
-  violation OP1  chip:t1 (line 11): axis vocab must exist and be neither split nor padded: {tok:4, vocab:6/chip} f64
+  violation OP1  chip:t1 (line 11): top_k: axis vocab must exist and be neither split nor padded: {tok:4, vocab:6/chip} f64
 examples/reported-bugs/mean-of-means/wrong.system.moonlet: 6 instructions, 3 violations, 0 notes
   violation O3   chip:d1 (line 12): sum.p is a partial sum and must be reduced before it is read: {} f64 +chip
   violation O3   chip:d1 (line 12): n.p is a partial sum and must be reduced before it is read: {} f64 +chip
-  violation OP2  chip:d1 (line 12): the output must be {} f64, found {} f64 +chip
+  violation OP2  chip:d1 (line 12): div: the output must be {} f64, found {} f64 +chip
 ```
 
 ## What only the values show

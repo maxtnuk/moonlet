@@ -77,12 +77,12 @@ examples/matmul-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
-{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"OP2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-- `MM2` 와 `AR1` 은 [명세](../../SPEC.md#3-rules) 의 규칙 이름이다.
+- `OP2` 와 `AR1` 은 [명세](../../SPEC.md#3-rules) 의 규칙 이름이다.
 - *note* 는 명세가 아직 정하지 않은 점이다.
 - 종료 코드는 어김이 없으면 0, 어김이 있거나 글을 못 읽으면 1, 쓰는 법이 틀리면 2 다.
 

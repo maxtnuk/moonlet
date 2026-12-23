@@ -393,7 +393,7 @@ program
   return x
 ";
 
-#[test_case(include_str!("../../../../examples/matmul-2-chips-broken.system.moonlet"), "2 violations; the first is MM2"; "a system with mistakes")]
+#[test_case(include_str!("../../../../examples/matmul-2-chips-broken.system.moonlet"), "2 violations; the first is OP2"; "a system with mistakes")]
 #[test_case("topology\n", "system.moonlet:1: missing line"; "text that cannot be read")]
 #[test_case(&PIPELINE.replace(UNEVEN.0, UNEVEN.1), "different sizes"; "groups of different sizes")]
 #[test_case(FROM_ONE_CHIP, "SPEC does not define all of it: outside chip:ld1"; "what the specification does not define")]

@@ -87,11 +87,11 @@ fn flatten(x: &str, op: &str, y: &str) -> String {
 }
 
 #[test_case("{a:4/chip, b:2} f64 ^node", "select x[a/chip, b] axis=b index=1", "{a:4/chip} f64 ^node" => ""; "another axis is split")]
-#[test_case("{a:4/chip, b:2} f64 ^node", "select x[a/chip, b] axis=a index=1", "{b:2} f64 ^" => "SL1"; "the axis is split")]
-#[test_case("{a:3▹4{0}, b:2} f64 ^", "select x[a, b] axis=a index=3", "{b:2} f64 ^" => "SL1"; "the axis is padded")]
-#[test_case("{a:4, b:2} f64 ^", "select x[a, b] axis=c index=0", "{a:4, b:2} f64 ^" => "SL1"; "no such axis")]
+#[test_case("{a:4/chip, b:2} f64 ^node", "select x[a/chip, b] axis=a index=1", "{b:2} f64 ^" => "OP1"; "the axis is split")]
+#[test_case("{a:3▹4{0}, b:2} f64 ^", "select x[a, b] axis=a index=3", "{b:2} f64 ^" => "OP1"; "the axis is padded")]
+#[test_case("{a:4, b:2} f64 ^", "select x[a, b] axis=c index=0", "{a:4, b:2} f64 ^" => "OP1"; "no such axis")]
 #[test_case("{a:3▹4{0}/chip, b:2} f64 ^node", "select x[a/chip, b] axis=b index=0", "{a:3▹4{0}/chip} f64 ^node" => ""; "another axis is padded")]
-#[test_case("{a:4, b:2} f64 +chip ^node", "select x[a, b] axis=b index=0", "{a:4} f64 +chip ^node" => "O3 SL2"; "a partial sum")]
+#[test_case("{a:4, b:2} f64 +chip ^node", "select x[a, b] axis=b index=0", "{a:4} f64 +chip ^node" => "O3 OP2"; "a partial sum")]
 #[test_case("{a:4, b:4} four(b) ^", "select x[a, b] axis=a index=1", "{b:4} four(b) ^" => ""; "groups along another axis")]
 fn select(x: &str, op: &str, y: &str) -> String {
     broken(x, op, y)

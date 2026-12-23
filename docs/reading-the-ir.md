@@ -77,12 +77,12 @@ In [`matmul-2-chips-broken.system.moonlet`](../examples/matmul-2-chips-broken.sy
 ```console
 $ moonlet check examples/matmul-2-chips-broken.system.moonlet
 examples/matmul-2-chips-broken.system.moonlet: 4 instructions, 2 violations, 0 notes
-  violation MM2  chip:m1 (line 8): the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
+  violation OP2  chip:m1 (line 8): matmul: the output must be {tok:8, ffn:16} f64 +chip, found {tok:8, ffn:16} f64 ^
   violation AR1  nvswitch:ar1 (line 9): the input must have +chip, the partial sum to reduce: {tok:8, ffn:16} f64
-{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"MM2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 2, "rules": {"OP2": 1, "AR1": 1}}, "notes": {"n": 0, "rules": {}}}
 ```
 
-- `MM2` and `AR1` are names of rules in the [specification](../SPEC.md#3-rules).
+- `OP2` and `AR1` are names of rules in the [specification](../SPEC.md#3-rules).
 - *Notes* are points on which the specification is undecided.
 - The exit code is 0 without violations, 1 with violations or text that cannot be read, and 2 for wrong usage.
 
