@@ -4,10 +4,12 @@
 //! Choosing communication stages from link bandwidth is not done here; that belongs to whatever generates the IR.
 
 mod graph;
+mod memory;
 pub mod route;
 mod text;
 
 pub use graph::{ElementId, Graph, GraphEdge, GraphLevel};
+pub use memory::{ComputeLine, From, MemoryLine};
 
 use crate::error::TopologyError;
 use crate::types::{BinaryName, Name};
@@ -24,6 +26,9 @@ pub struct Topology {
     pub inserts: Vec<InsertLine>,
     pub elements: Vec<ElementLine>,
     pub edges: Vec<EdgeLine>,
+    /// Empty if nothing is said about the memory of the devices.
+    pub memories: Vec<MemoryLine>,
+    pub computes: Vec<ComputeLine>,
 }
 
 /// Kind and bandwidth of a link: `nvswitch bw=900`. The kind is also the name of the binary of that link.

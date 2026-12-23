@@ -136,6 +136,7 @@ impl Topology {
         if let Some(k) = g.link_kinds().iter().map(binary).find(|k| g.elements.iter().any(|(e, _)| e.base == *k)) {
             return Err(TopologyError::LinkIsElement { kind: k.to_string() });
         }
+        self.memories_fit(&g)?;
         Ok(g)
     }
 

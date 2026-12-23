@@ -27,9 +27,9 @@
 
 use crate::error::DTypeError;
 use crate::parse::RULES;
+use crate::table::Table;
 use crate::types::Name;
 use std::any::TypeId;
-use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
@@ -190,13 +190,10 @@ pub fn i32() -> Elem {
     Elem { dtype: I32.clone(), along: None }
 }
 
-/// The Rust type of a format, and the format.
-type Known = (TypeId, DTypeRef);
-
 /// A table of element types: the standard ones, and those that somebody adds. It is a part of
 /// [`Instructions`](crate::ops::Instructions), so whatever reads text with a table of instructions knows them too.
 #[derive(Debug, Clone)]
-pub struct DTypes(BTreeMap<String, Known>);
+pub struct DTypes(Table<DTypeRef>);
 
 /// The standard ones.
 impl Default for DTypes {
@@ -215,17 +212,21 @@ impl DTypes {
             F32.clone(),
             number("i64", 8, Precision::Whole),
         ];
-        DTypes(others.into_iter().chain([F64.clone(), I32.clone()]).map(|d| (d.name().to_string(), (TypeId::of::<Number>(), d))).collect())
+        let mut all = Table::new();
+        for d in others.into_iter().chain([F64.clone(), I32.clone()]) {
+            all.add(d.name(), TypeId::of::<Number>(), d.clone());
+        }
+        DTypes(all)
     }
 
     /// The element type with this name.
     pub fn find(&self, name: &str) -> Option<DTypeRef> {
-        self.0.get(name).map(|k| k.1.clone())
+        self.0.find(name)
     }
 
     /// All names, sorted.
     pub fn names(&self) -> Vec<&str> {
-        self.0.keys().map(String::as_str).collect()
+        self.0.names()
     }
 
     /// Adds an element type. An error if the name is that of another one, or if its answers do not fit together. To add the same one
@@ -234,10 +235,8 @@ impl DTypes {
         if let Some(why) = refused(&new) {
             return Err(why);
         }
-        let new: Known = (TypeId::of::<T>(), new.into());
-        let old = self.0.entry(new.1.name().to_string()).or_insert_with(|| new.clone());
-        let same = old.0 == new.0 && *old.1 == *new.1;
-        if same { Ok(()) } else { Err(DTypeError::Other { name: new.1.name().to_string() }) }
+        let name = new.name().to_string();
+        if self.0.add(&name, TypeId::of::<T>(), new.into()) { Ok(()) } else { Err(DTypeError::Other { name }) }
     }
 }
 

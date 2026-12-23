@@ -60,6 +60,7 @@
 mod decimal;
 pub mod dtype;
 pub mod error;
+pub mod memory;
 pub mod ops;
 pub mod parse;
 pub mod print;
@@ -67,6 +68,7 @@ pub mod rule;
 pub mod sections;
 pub mod sizes;
 pub mod system;
+mod table;
 pub mod topology;
 pub mod types;
 pub mod unroll;

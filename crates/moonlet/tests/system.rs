@@ -292,7 +292,7 @@ fn shapes_that_are_refused(more: &str, why: &str) {
 // a line after two levels that are right
 #[test_case(&after_two("level pod = chip × 4  ib"), 0, "two levels group chip"; "two groups of the same")]
 #[test_case(&after_two("level chip = node × 4  ib"), 0, "single chain"; "levels in a circle")]
-#[test_case(&after_two("link a b"), 3, "level, insert, element or edge"; "an unknown line")]
+#[test_case(&after_two("link a b"), 3, "level, insert, element, edge, memory or compute"; "an unknown line")]
 #[test_case(&after_two("element nic[c] nic\nedge chip[c] — gpu[c] pcie"), 0, "connects no elements"; "an edge to nothing")]
 #[test_case(&after_two("element nic[c] nic\nedge chip[c] — nic[c] pcie replace pod"), 0, "no level pod"; "replace of an unknown level")]
 #[test_case(&after_two("element nic[c] nic\nelement nic[0..1] nic"), 0, "element nic[0] appears twice"; "an element twice")]

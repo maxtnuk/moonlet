@@ -1,9 +1,10 @@
 //! Reading and canonical output of topology text.
 
-use super::{EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, IndexStart, InsertLine, LevelLine, Link, OverrideLine, Shape, Topology};
+use super::{ComputeLine, EdgeLine, ElementIndex, ElementLine, EndIndex, Endpoint, From, IndexStart, InsertLine, LevelLine, Link, MemoryLine, OverrideLine, Shape, Topology};
 use crate::types::{BinaryName, Name};
-use crate::error::{ParseError, ParseReason, TopologyError};
-use crate::parse::{after, binary_name, list, name, not, num, read, text, Fail, Res, Why};
+use crate::error::{MemoryKindError, ParseError, ParseReason, TopologyError};
+use crate::ops::{self, Instructions};
+use crate::parse::{after, binary_name, list, name, not, num, read, refuse, text, Fail, Res, Why};
 use crate::rule::Rule;
 use std::fmt::{self, Display, Formatter};
 use winnow::combinator::{alt, cut_err, delimited, fail, opt, preceded, repeat, terminated};
@@ -18,21 +19,28 @@ enum Line {
     Insert(InsertLine),
     Element(ElementLine),
     Edge(EdgeLine),
+    Memory(MemoryLine),
+    Compute(ComputeLine),
 }
 
 impl Topology {
     /// Reads `.topo` text. People write it by hand, so spacing, comments and line order are free, but an unknown word is an error.
     /// Lines that are fine alone but do not fit together (no such level or element) are also an error, with line number 0.
     pub fn parse(file: &str, text: &str) -> Result<Topology, ParseError> {
+        Topology::parse_with(file, text, &ops::known())
+    }
+
+    /// Like [`Topology::parse`], with another table of kinds of memory and instructions than the default one.
+    pub fn parse_with(file: &str, text: &str, known: &Instructions) -> Result<Topology, ParseError> {
         let fail = |line, column, reason| ParseError { file: file.to_string(), line, column, reason, rule: Some(Rule::F1) };
         let mut device = None;
-        let mut t = Topology { device: Name::new("x").unwrap(), levels: vec![], overrides: vec![], inserts: vec![], elements: vec![], edges: vec![] };
+        let mut t = Topology { device: Name::new("x").unwrap(), levels: vec![], overrides: vec![], inserts: vec![], elements: vec![], edges: vec![], memories: vec![], computes: vec![] };
         for (i, raw) in text.lines().enumerate() {
             let words: Vec<_> = raw.split('#').next().unwrap_or("").split_whitespace().collect();
             if words.is_empty() {
                 continue;
             }
-            match read(&words.join(" "), line).map_err(|e| fail(i + 1, column(raw, e.column), e.reason))? {
+            match read(&words.join(" "), line(known)).map_err(|e| fail(i + 1, column(raw, e.column), e.reason))? {
                 Line::Device(n) => {
                     if device.replace(n).is_some() {
                         return Err(fail(i + 1, 0, ParseReason::Form("there are two device levels".to_string())));
@@ -43,6 +51,8 @@ impl Topology {
                 Line::Insert(l) => t.inserts.push(l),
                 Line::Element(l) => t.elements.push(l),
                 Line::Edge(l) => t.edges.push(l),
+                Line::Memory(l) => t.memories.push(l),
+                Line::Compute(l) => t.computes.push(l),
             }
         }
         t.device = device.ok_or_else(|| fail(0, 0, TopologyError::NoDevice.into()))?;
@@ -85,15 +95,19 @@ fn chain(t: &Topology) -> Result<Vec<LevelLine>, TopologyError> {
 }
 
 /// One line of text with runs of spaces collapsed.
-fn line(i: &mut &str) -> Res<Line> {
-    alt((
-        preceded("level ", cut_err(level)),
-        preceded("insert ", cut_err(insert)),
-        preceded("element ", cut_err(element)),
-        preceded("edge ", cut_err(edge)),
-        fail.context(Why::Item("a topology line, which starts with level, insert, element or edge")),
-    ))
-    .parse_next(i)
+fn line<'a>(known: &Instructions) -> impl Parser<&'a str, Line, ErrMode<Fail>> {
+    move |i: &mut &'a str| {
+        alt((
+            preceded("level ", cut_err(level)),
+            preceded("insert ", cut_err(insert)),
+            preceded("element ", cut_err(element)),
+            preceded("edge ", cut_err(edge)),
+            preceded("memory ", cut_err(|i: &mut _| memory(known, i))),
+            preceded("compute ", cut_err(compute)),
+            fail.context(Why::Item("a topology line, which starts with level, insert, element, edge, memory or compute")),
+        ))
+        .parse_next(i)
+    }
 }
 
 fn level(i: &mut &str) -> Res<Line> {
@@ -136,18 +150,58 @@ fn edge(i: &mut &str) -> Res<Line> {
     seq!(EdgeLine { a: endpoint, _: text(" — "), b: endpoint, _: text(" "), link: link, replace: after(" replace ", name("level name")) }).map(Line::Edge).parse_next(i)
 }
 
+/// ` scratch of core scratchpad size=512KiB align=64 from dram bw=32`, without the first space.
+fn memory(known: &Instructions, i: &mut &str) -> Res<Line> {
+    let (new, _, of, _) = (name("name of a memory"), text(" of "), name("level name"), text(" ")).parse_next(i)?;
+    let at = *i;
+    let kind = name("kind of memory").parse_next(i)?;
+    let Some(kind) = known.memories().find(kind.as_str()) else {
+        return refuse(at, Rule::F1, MemoryKindError::Unknown { name: kind.to_string(), known: known.memories().names().join(", ") });
+    };
+    let kib = preceded(text(" size="), size).parse_next(i)?;
+    let mut keys: Vec<(Name, u64)> = vec![];
+    while !i.is_empty() && !i.starts_with(" from ") {
+        let at = &i[1..];
+        let (_, key, _) = (text(" "), name("a key, or 'from' and a memory"), text("=")).parse_next(i)?;
+        if !kind.keys().contains(&key.as_str()) || keys.iter().any(|k| k.0 == key) {
+            let have = if kind.keys().is_empty() { "none".to_string() } else { kind.keys().join(", ") };
+            return not(at, Rule::F1, format!("a {} can have these keys after its size, each once: {have}; found {key}", kind.name()));
+        }
+        keys.push((key, positive("the value of a key must be 1 or more", i)?));
+    }
+    keys.sort_by_key(|(k, _)| kind.keys().iter().position(|x| *x == k.as_str()));
+    let from = after(" from ", seq!(From { memory: name("name of a memory"), bw: after(" bw=", num) })).parse_next(i)?;
+    Ok(Line::Memory(MemoryLine { name: new, of, kind, kib, keys, from }))
+}
+
+/// `512KiB`, in KiB.
+fn size(i: &mut &str) -> Res<u64> {
+    let at = *i;
+    let n: u64 = positive("a memory has a size of 1 or more", i)?;
+    let unit = alt(("KiB".value(0), "MiB".value(1), "GiB".value(2))).context(Why::Item("KiB, MiB or GiB")).parse_next(i)?;
+    // its bytes must be a number too
+    match n.checked_mul(1 << (10 * unit)).filter(|kib| kib.checked_mul(1024).is_some()) {
+        Some(kib) => Ok(kib),
+        None => not(at, Rule::F1, "the size is too large".to_string()),
+    }
+}
+
+/// `matmul, mul in scratch`. A file can define instructions, so a name that is not known here is not a mistake yet.
+fn compute(i: &mut &str) -> Res<Line> {
+    let names = |what| list(",", preceded(opt(" "), name(what)));
+    seq!(ComputeLine { ops: names("name of an instruction"), _: text(" in "), memories: names("name of a memory") }).map(Line::Compute).parse_next(i)
+}
+
 /// ` = chip × 8`.
 fn members(i: &mut &str) -> Res<(Name, usize)> {
     let (_, sub, _) = (text(" = "), name("level name"), text(" × ")).parse_next(i)?;
     Ok((sub, positive("a count must be 1 or more", i)?))
 }
 
-fn positive(why: &str, i: &mut &str) -> Res<usize> {
+fn positive<T: std::str::FromStr + Default + PartialEq>(why: &str, i: &mut &str) -> Res<T> {
     let at = *i;
-    match num(i)? {
-        0 => not(at, Rule::F1, why.to_string()),
-        n => Ok(n),
-    }
+    let n = num(i)?;
+    if n == T::default() { not(at, Rule::F1, why.to_string()) } else { Ok(n) }
 }
 
 fn link(i: &mut &str) -> Res<Link> {
@@ -170,7 +224,7 @@ fn endpoint(i: &mut &str) -> Res<Endpoint> {
             Some(v) => IndexStart::Var(v),
             None => IndexStart::Num(num(i)?),
         };
-        let divide = repeat(0.., preceded("/", cut_err(|i: &mut _| positive("division by 0", i)))).parse_next(i)?;
+        let divide = repeat(0.., preceded("/", cut_err(|i: &mut _| positive::<usize>("division by 0", i)))).parse_next(i)?;
         Ok(EndIndex { start, divide })
     };
     seq!(Endpoint { base: binary_name, index: index(one) }).parse_next(i)
@@ -185,7 +239,9 @@ impl Display for Topology {
         self.overrides.iter().try_for_each(|l| writeln!(f, "{l}"))?;
         self.inserts.iter().try_for_each(|l| writeln!(f, "{l}"))?;
         self.elements.iter().try_for_each(|l| writeln!(f, "{l}"))?;
-        self.edges.iter().try_for_each(|l| writeln!(f, "{l}"))
+        self.edges.iter().try_for_each(|l| writeln!(f, "{l}"))?;
+        self.memories.iter().try_for_each(|l| writeln!(f, "{l}"))?;
+        self.computes.iter().try_for_each(|l| writeln!(f, "{l}"))
     }
 }
 
@@ -260,6 +316,34 @@ impl Display for EndIndex {
             IndexStart::Var(v) => write!(f, "{v}")?,
         }
         self.divide.iter().try_for_each(|d| write!(f, "/{d}"))
+    }
+}
+
+/// The size is in the largest unit that needs no fraction.
+impl Display for MemoryLine {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "memory {} of {}  {} size={}", self.name, self.of, self.kind.name(), kib(self.kib))?;
+        self.keys.iter().try_for_each(|(k, n)| write!(f, " {k}={n}"))?;
+        let Some(from) = &self.from else { return Ok(()) };
+        write!(f, "  from {}", from.memory)?;
+        from.bw.map_or(Ok(()), |b| write!(f, " bw={b}"))
+    }
+}
+
+fn kib(n: u64) -> String {
+    match n {
+        n if n.is_multiple_of(1 << 20) => format!("{}GiB", n >> 20),
+        n if n.is_multiple_of(1 << 10) => format!("{}MiB", n >> 10),
+        n => format!("{n}KiB"),
+    }
+}
+
+impl Display for ComputeLine {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        f.write_str("compute ")?;
+        crate::print::list(f, &self.ops, ", ")?;
+        f.write_str(" in ")?;
+        crate::print::list(f, &self.memories, ", ")
     }
 }
 

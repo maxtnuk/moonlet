@@ -50,6 +50,8 @@ pub enum ParseReason {
     #[error(transparent)]
     DType(#[from] DTypeError),
     #[error(transparent)]
+    MemoryKind(#[from] MemoryKindError),
+    #[error(transparent)]
     Op(#[from] OpError),
     #[error(transparent)]
     Definition(#[from] DefinitionError),
@@ -85,6 +87,23 @@ pub enum DTypeError {
     Adds { name: String },
     /// The name is taken.
     #[error("there is already another element type {name}")]
+    Other { name: String },
+}
+
+/// Why a kind of memory cannot be read, or put into a table.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum MemoryKindError {
+    /// The table does not have it. `known` are the names that it has.
+    #[error("unknown kind of memory '{name}'; there are {known}. Another one has to be registered in the program that reads the file (moonlet::memory::register)")]
+    Unknown { name: String, known: String },
+    #[error("'{name}' cannot be the name of a kind of memory")]
+    Name { name: String },
+    /// It is not a name, there are two of them, or the line needs it for something else.
+    #[error("'{key}' cannot be a key of the kind of memory {name}")]
+    Key { name: String, key: String },
+    /// The name is taken.
+    #[error("there is already another kind of memory {name}")]
     Other { name: String },
 }
 
@@ -194,6 +213,9 @@ pub enum GroupError {
     /// Not supported yet.
     #[error("named programs are not supported yet if a level has no links of its own: {level}")]
     Inherited { level: Name },
+    /// Not supported yet: several programs can use a memory at the same time.
+    #[error("named programs are not supported yet if the topology has memory lines: {line}")]
+    Memories { line: String },
     #[error("{kind} is not a kind of device; the topology says so with 'element {kind}[…] device'")]
     NotDevices { kind: Name },
     #[error("a {kind} has {numbers} numbers, at most {most} are supported, found {found}: {group}")]

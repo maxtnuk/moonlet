@@ -50,6 +50,7 @@ pub(crate) use instruction::AttrDef;
 
 use crate::decimal::Decimal;
 use crate::dtype::DTypes;
+use crate::memory::MemoryKinds;
 use crate::error::{DefinitionError, OpError};
 use crate::types::{Carry, Coord, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
 use std::any::TypeId;
@@ -301,7 +302,7 @@ pub(crate) const REST: &str = "*";
 /// The Rust type of an instruction, and the instruction.
 type Known = (TypeId, Def);
 
-/// A table of what a text can name: the standard instructions and element types ([`DTypes`]), and those that somebody adds.
+/// A table of what a text can name: the standard instructions, element types ([`DTypes`]) and kinds of memory ([`MemoryKinds`]), and those that somebody adds.
 ///
 /// It is a plain value. Fill it, and then share it between threads by reference or in an [`Arc`]; nothing in it changes by itself.
 /// What reads text takes one: [`System::parse_with`](crate::System::parse_with), `moonlet_split::split_with` and others that end in `_with`.
@@ -322,6 +323,7 @@ type Known = (TypeId, Def);
 pub struct Instructions {
     all: BTreeMap<&'static str, Known>,
     dtypes: DTypes,
+    memories: MemoryKinds,
 }
 
 /// The standard ones.
@@ -336,7 +338,7 @@ impl Instructions {
     pub fn standard() -> Instructions {
         let computed = standard::all().into_iter().map(|d| (TypeId::of::<OpDef>(), d.into()));
         let others = collective::all().into_iter().chain(structure::all()).map(|d| (TypeId::of::<()>(), d));
-        Instructions { all: computed.chain(others).map(|k: Known| (k.1.name(), k)).collect(), dtypes: DTypes::standard() }
+        Instructions { all: computed.chain(others).map(|k: Known| (k.1.name(), k)).collect(), dtypes: DTypes::standard(), memories: MemoryKinds::standard() }
     }
 
     /// The element types.
@@ -347,6 +349,16 @@ impl Instructions {
     /// To add an element type: `known.dtypes_mut().add(…)`.
     pub fn dtypes_mut(&mut self) -> &mut DTypes {
         &mut self.dtypes
+    }
+
+    /// The kinds of memory.
+    pub fn memories(&self) -> &MemoryKinds {
+        &self.memories
+    }
+
+    /// To add a kind of memory: `known.memories_mut().add(…)`.
+    pub fn memories_mut(&mut self) -> &mut MemoryKinds {
+        &mut self.memories
     }
 
     /// The instruction with this name.

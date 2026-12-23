@@ -495,7 +495,7 @@ impl<'a> Reader<'a> {
             lines.push(l);
             self.at += 1;
         }
-        let t = Topology::parse(self.file, &lines.join("\n")).map_err(|mut e| {
+        let t = Topology::parse_with(self.file, &lines.join("\n"), self.known).map_err(|mut e| {
             e.line += first; // an error without a line (0) is reported at the 'topology' line
             if e.column > 0 {
                 e.column += 2; // the indentation
