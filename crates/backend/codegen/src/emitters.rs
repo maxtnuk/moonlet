@@ -2,13 +2,12 @@
 
 use crate::emit::Emit;
 use crate::Error;
-use moonlet::ops::{self, Instruction};
+use moonlet::ops::{self, Def};
 use moonlet::{DType, Op, Type};
 use moonlet_cpu::loops::{applied, contracted, halves, one, over, regrouped, renamed, rows, selected, summed, two};
 use moonlet_cpu::PlanError;
 use moonlet_runtime::{standard_codec, Backend, Codec, CodecError, Compute, EntryError, Exchange, Meeting, OpTable, Reason, Tensor, Transport};
 use moonlet_split::Step;
-use std::sync::Arc;
 
 /// What code for an instruction can know: the sizes on one device.
 pub struct Site<'a> {
@@ -91,17 +90,17 @@ impl Emitters {
     }
 
     /// Adds a compute instruction. An error if there is one with the same name.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, emitter: impl Emitter + 'static) -> Result<(), EntryError> {
+    pub fn add(&mut self, def: impl Into<Def>, emitter: impl Emitter + 'static) -> Result<(), EntryError> {
         self.computed.add(def, Writer::Given(Box::new(emitter)))
     }
 
     /// Like [`Emitters::add`], for a function that supports every line of the instruction.
-    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
+    pub fn add_fn(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, Function(write))
     }
 
     /// Adds a collective instruction. An error if there is one with the same name.
-    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
+    pub fn add_exchange(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.collective.add(def, Writer::Given(Box::new(Function(write))))
     }
 

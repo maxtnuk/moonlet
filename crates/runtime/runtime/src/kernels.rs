@@ -2,15 +2,14 @@
 
 use crate::codec::Codecs;
 use crate::{standard_codec, standard_exchange, Backend, Codec, CodecError, Compute, EntryError, Error, Exchange, Reason, Tensor};
-use moonlet::ops::Instruction;
+use moonlet::ops::Def;
 use moonlet::{DType, Op};
-use std::sync::Arc;
 
 /// Something for every instruction, found by its name.
 ///
 /// Each entry has the definition that it was written for. A file that defines the same name differently, for example with
 /// another rule for an axis, is refused, because the results could be wrong without anybody noticing.
-pub struct OpTable<T>(Vec<(Arc<dyn Instruction>, T)>);
+pub struct OpTable<T>(Vec<(Def, T)>);
 
 impl<T> Default for OpTable<T> {
     fn default() -> OpTable<T> {
@@ -20,7 +19,7 @@ impl<T> Default for OpTable<T> {
 
 impl<T> OpTable<T> {
     /// An error if there is an entry with the same name.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, item: T) -> Result<(), EntryError> {
+    pub fn add(&mut self, def: impl Into<Def>, item: T) -> Result<(), EntryError> {
         let def = def.into();
         if self.has(def.name()) {
             return Err(EntryError::Twice { name: def.name().to_string() });
@@ -83,25 +82,25 @@ impl Kernels {
     /// Adds a compute instruction. An error if there is one with the same name.
     ///
     /// The definition is an [`OpDef`](moonlet::OpDef), or what [`moonlet::ops::find`] gives.
-    pub fn add(&mut self, def: impl Into<Arc<dyn Instruction>>, kernel: impl Kernel + 'static) -> Result<(), EntryError> {
+    pub fn add(&mut self, def: impl Into<Def>, kernel: impl Kernel + 'static) -> Result<(), EntryError> {
         self.table.add(def, Box::new(kernel))
     }
 
     /// Like [`Kernels::add`], for a function that supports every line of the instruction. If it does not look at padding itself, it
     /// can end with [`Compute::fill_padding`].
-    pub fn add_fn(&mut self, def: impl Into<Arc<dyn Instruction>>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
+    pub fn add_fn(&mut self, def: impl Into<Def>, run: impl Fn(&Compute, &[&Tensor]) -> Result<Vec<Tensor>, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
         self.add(def, Function(run))
     }
 
     /// Adds a collective instruction. One with the name of a standard one takes its place.
-    pub fn add_exchange(&mut self, def: impl Into<Arc<dyn Instruction>>, exchange: impl Exchange + 'static) -> Result<(), EntryError> {
+    pub fn add_exchange(&mut self, def: impl Into<Def>, exchange: impl Exchange + 'static) -> Result<(), EntryError> {
         self.exchanges.add(def, Box::new(exchange))
     }
 
     /// Adds an element type. An error if there is one with the same name; the standard ones are there already.
     pub fn add_codec(&mut self, dtype: impl DType + 'static, codec: impl Codec + 'static) -> Result<(), CodecError> {
         match standard_codec(&dtype) {
-            Err(CodecError::Unknown { .. }) => self.codecs.add(Arc::new(dtype), Box::new(codec)),
+            Err(CodecError::Unknown { .. }) => self.codecs.add(dtype.into(), Box::new(codec)),
             _ => Err(CodecError::Twice { dtype: dtype.name().to_string() }),
         }
     }

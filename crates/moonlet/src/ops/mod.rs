@@ -43,7 +43,7 @@ mod standard;
 mod structure;
 
 pub use def::{AxisRule, Code, OpDef};
-pub use instruction::{AttrKind, Collective, Computation, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
+pub use instruction::{AttrKind, Collective, Computation, Def, Fate, InParts, Instruction, Kind, Muls, Party, Syntax};
 pub use regroup::{runs, NoRun};
 pub(crate) use def::{Clause, Elems, PartialInputs, Pattern, Slot, Var};
 pub(crate) use instruction::AttrDef;
@@ -59,14 +59,14 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 /// What a line does: an instruction with its operands and attributes, which always fit its [`Syntax`].
 #[derive(Debug, Clone)]
 pub struct Op {
-    def: Arc<dyn Instruction>,
+    def: Def,
     operands: Vec<Operand>,
     attrs: Vec<Attr>,
 }
 
 impl PartialEq for Op {
     fn eq(&self, o: &Op) -> bool {
-        (Arc::ptr_eq(&self.def, &o.def) || *self.def == *o.def) && self.operands == o.operands && self.attrs == o.attrs
+        self.def == o.def && self.operands == o.operands && self.attrs == o.attrs
     }
 }
 
@@ -121,7 +121,7 @@ impl Op {
     }
 
     /// Like [`Op::new`], for an instruction that a file defines.
-    pub fn of(def: Arc<dyn Instruction>, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
+    pub fn of(def: Def, operands: Vec<Operand>, attrs: Vec<Attr>) -> Result<Op, OpError> {
         let s = def.syntax();
         let fits = operands.len() == s.operands && attrs.len() == s.attrs.len() && attrs.iter().zip(&s.attrs).all(|(a, d)| d.kind.fits(a));
         let empty = attrs.iter().any(|a| matches!(a, Attr::Carry(all) if all.is_empty()));
@@ -137,7 +137,7 @@ impl Op {
     }
 
     /// The instruction.
-    pub fn def(&self) -> &Arc<dyn Instruction> {
+    pub fn def(&self) -> &Def {
         &self.def
     }
 
@@ -299,7 +299,7 @@ fn not(key: &str, value: &Attr, want: AttrKind) -> OpError {
 pub(crate) const REST: &str = "*";
 
 /// The Rust type of an instruction, and the instruction.
-type Known = (TypeId, Arc<dyn Instruction>);
+type Known = (TypeId, Def);
 
 /// A table of what a text can name: the standard instructions and element types ([`DTypes`]), and those that somebody adds.
 ///
@@ -350,7 +350,7 @@ impl Instructions {
     }
 
     /// The instruction with this name.
-    pub fn find(&self, name: &str) -> Option<Arc<dyn Instruction>> {
+    pub fn find(&self, name: &str) -> Option<Def> {
         self.all.get(name).map(|k| k.1.clone())
     }
 
@@ -367,7 +367,7 @@ impl Instructions {
         if let Some(why) = def.syntax().refused() {
             return Err(why);
         }
-        let new: Known = (TypeId::of::<T>(), Arc::new(def));
+        let new: Known = (TypeId::of::<T>(), def.into());
         let old = self.all.entry(new.1.name()).or_insert_with(|| new.clone());
         // what an instruction without a definition does is known only by its type
         let same = old.0 == new.0 && old.1.syntax() == new.1.syntax() && *old.1 == *new.1;
@@ -401,7 +401,7 @@ pub fn known() -> Arc<Instructions> {
 }
 
 /// [`Instructions::find`] in the default table.
-pub fn find(name: &str) -> Option<Arc<dyn Instruction>> {
+pub fn find(name: &str) -> Option<Def> {
     known().find(name)
 }
 

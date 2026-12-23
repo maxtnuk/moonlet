@@ -3,7 +3,7 @@
 use crate::decimal::Decimal;
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DTypeError, OpError, ParseReason};
-use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Instruction, Instructions, Kind, Op, OpDef, Pattern, Slot, Var, REST};
+use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Def, Instructions, Kind, Op, OpDef, Pattern, Slot, Var, REST};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::system::Placed;
@@ -353,7 +353,7 @@ fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op,
     move |i: &mut &'a str| {
         let at = *i;
         let (word, _) = (name("instruction"), text(" ")).parse_next(i)?;
-        let of_file = || file.iter().find(|d| d.name() == word.as_str()).map(|d| d.clone() as Arc<dyn Instruction>);
+        let of_file = || file.iter().find(|d| d.name() == word.as_str()).map(|d| Def::from(d.clone()));
         match known.find(word.as_str()).or_else(of_file) {
             Some(def) => fields(def, i),
             None => refuse(at, Rule::F2, OpError::Unknown { name: word.as_str().to_string() }),
@@ -362,7 +362,7 @@ fn op<'a>(known: &Instructions, file: &[Arc<OpDef>]) -> impl Parser<&'a str, Op,
 }
 
 /// The operands and attributes that the syntax of an instruction says.
-fn fields(def: Arc<dyn Instruction>, i: &mut &str) -> Res<Op> {
+fn fields(def: Def, i: &mut &str) -> Res<Op> {
     let (at, s) = (*i, def.syntax());
     let mut operands = vec![];
     for k in 0..s.operands {

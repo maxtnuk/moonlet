@@ -346,13 +346,6 @@ impl Computation for OpDef {
     }
 }
 
-/// So that tables take a definition as it is.
-impl From<OpDef> for Arc<dyn Instruction> {
-    fn from(def: OpDef) -> Arc<dyn Instruction> {
-        Arc::new(def)
-    }
-}
-
 impl std::str::FromStr for OpDef {
     type Err = ParseReason;
     /// Reads the text after `op `. Reading is strict, so the text prints back unchanged. Knows the default table, [`known`].
