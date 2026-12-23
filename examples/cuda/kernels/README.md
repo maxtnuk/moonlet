@@ -62,7 +62,7 @@ Say it wherever it can be true, also for the result, and put a second kernel wit
 | `size m` | how many cells the loop `m` has |
 | `step x0 m` | how many cells further the next one along `m` is. 0 if the operand does not have the axis |
 | `attr eps` | a number of the instruction |
-| `first y axis` | the number, in the whole value, of the first cell of the result that this device has, along the axis that the attribute `axis` names. Its loop can only be the first of the `grid` |
+| `first y axis` | the number, in the whole value, of the first cell of the result (or of an operand: `first x0 axis`) that this device has, along the axis that the attribute `axis` names. Its loop can only be the first of the `grid` |
 | `null` | 0 |
 
 **`loops`** says which axes of an instruction each loop goes over. The names of loops are small letters, and mean nothing by themselves.
@@ -94,4 +94,4 @@ Neighbouring axes become one loop if their steps allow it, in every operand. If 
 
 **`keeps`** is the operand, by number, whose cells the result has before the kernel starts, such as the table of `update`. The kernel does not get that operand, only the result. If nobody needs the operand later and `over` has it too, the result takes its place and nothing is copied. Otherwise the device copies it first.
 
-**`rows`** says that the cells of an operand are numbers of cells of the result along one axis: `{ "operand": 1, "axis": "axis" }` for `update E[…], ids[…], x[…] axis=…`. The device reads them before it starts the kernel and stops the run if one is not a row, or is there twice. For this it waits for the GPU, once for each such instruction.
+**`rows`** says that the cells of an operand are numbers of rows of another value: `{ "operand": 1, "of": "x0", "axis": "axis" }` for `lookup E[…], ids[…] axis=…`, and with `"of": "y"` for `update`. The device reads them before it starts the kernel and stops the run if one is not a row, or if a row of the result is there twice. For this it waits for the GPU, once for each such instruction.

@@ -4,7 +4,7 @@
 //! them once from Python (Gluon), and this program only starts them. `kernels/README.md` says how it knows what they expect.
 //!
 //! Nothing waits for the GPU but [`Store::read`]: kernels and copies are put into one stream, which does them in their order. An instruction
-//! whose operand has numbers of rows, such as `update`, reads these first, because a wrong one has to be an error.
+//! whose operand has numbers of rows, such as `lookup`, reads these first, because a wrong one has to be an error.
 
 pub mod driver;
 pub mod kernels;
@@ -14,7 +14,7 @@ use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowsOnce, Store, Tensor, View};
+use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowsOnce, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,7 +40,7 @@ pub enum CudaError {
     #[error("'{what}' is {value}, and the kernel '{kernel}' cannot take a number like that")]
     Large { kernel: String, what: String, value: usize },
     #[error("the {what} of '{instruction}' has no axis {axis}")]
-    NoAxis { instruction: String, what: &'static str, axis: Name },
+    NoAxis { instruction: String, what: String, axis: Name },
     #[error("the size of the axis {0} is not known")]
     NoSize(Name),
     #[error("no kernel for '{0}' takes values of these sizes: see `multiple` and `needs` in kernels.json")]
@@ -105,26 +105,39 @@ fn number(c: &Compute, key: &str) -> Result<f64, Reason> {
     Ok(c.op.decimal(key).or_else(|_| c.op.number(key).map(|n| n as f64))?)
 }
 
-/// The number, in the whole value, of the first cell of the result that is here, along the axis in an attribute.
-fn first(c: &Compute, key: &str) -> Result<usize, Reason> {
-    let axis = c.op.axis(key)?;
-    Ok(c.block(c.out)?[along(c, axis)?].start)
+/// The type of an operand or of the result, and the place of an axis in it.
+fn along<'a>(c: &Compute<'a>, of: Of, axis: &Name) -> Result<(&'a moonlet::Type, usize), CudaError> {
+    let (what, ty) = match of {
+        Of::X(k) => (format!("operand {k}"), &c.inputs[k].ty),
+        Of::Y => ("result".to_string(), c.out),
+    };
+    let none = || CudaError::NoAxis { instruction: c.op.to_string(), what, axis: axis.clone() };
+    ty.axes.iter().position(|a| a.name == *axis).map(|at| (ty, at)).ok_or_else(none)
 }
 
-/// The place of an axis in the result.
-fn along(c: &Compute, axis: &Name) -> Result<usize, CudaError> {
-    let none = || CudaError::NoAxis { instruction: c.op.to_string(), what: "result", axis: axis.clone() };
-    c.out.axes.iter().position(|a| a.name == *axis).ok_or_else(none)
+/// The number, in the whole value, of the first cell that an instruction reads or writes here, along every axis.
+fn starts(c: &Compute, of: Of) -> Result<Vec<usize>, Reason> {
+    Ok(match of {
+        Of::X(k) => c.block(&c.inputs[k].ty)?.iter().zip(c.reads(&c.op.operands()[k])?).map(|(held, read)| held.start + read.start).collect(),
+        Of::Y => c.block(c.out)?.iter().map(|r| r.start).collect(),
+    })
 }
 
-/// Whether all these numbers, the cells `ids` of an operand, are different rows of the result.
+/// The same along the axis in an attribute.
+fn first(c: &Compute, of: Of, key: &str) -> Result<usize, Reason> {
+    let (_, at) = along(c, of, c.op.axis(key)?)?;
+    Ok(starts(c, of)?[at])
+}
+
+/// Whether all these numbers, the cells `ids` of an operand, are rows of the value that `rows` names. Those of the result are written, so
+/// they have to be different.
 fn check_rows(c: &Compute, rows: &Rows, ids: &Tensor) -> Result<(), Reason> {
-    let (axis, k) = (c.op.axis(&rows.axis)?, rows.operand);
-    let count = c.out.axes[along(c, axis)?].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
-    let (value, reads) = (c.inputs[k], c.reads(&c.op.operands()[k])?);
-    let starts: Vec<usize> = c.block(&value.ty)?.iter().zip(reads).map(|(held, read)| held.start + read.start).collect();
-    // along an axis that the result has too, other numbers are for other rows
-    let beside: Vec<usize> = (0..starts.len()).filter(|i| c.out.axes.iter().any(|a| a.name == value.ty.axes[*i].name)).collect();
+    let axis = c.op.axis(&rows.axis)?;
+    let (table, at) = along(c, rows.of, axis)?;
+    let count = table.axes[at].size.actual().ok_or_else(|| CudaError::NoSize(axis.clone()))?;
+    let (value, starts) = (c.inputs[rows.operand], starts(c, Of::X(rows.operand))?);
+    // along an axis that the table has too, other numbers are for other rows
+    let beside: Vec<usize> = (0..starts.len()).filter(|i| table.axes.iter().any(|a| a.name == value.ty.axes[*i].name)).collect();
     let mut once = RowsOnce::default();
     for (mut at, id) in ids.data().iter().enumerate() {
         let mut cell = starts.clone();
@@ -132,8 +145,12 @@ fn check_rows(c: &Compute, rows: &Rows, ids: &Tensor) -> Result<(), Reason> {
             cell[i] += at % size;
             at /= size;
         }
-        let place: Vec<usize> = beside.iter().map(|i| cell[*i]).collect();
-        once.row(*id, count, &place, || format!("the cell {cell:?} of {}", value.name))?;
+        let name = || format!("the cell {cell:?} of {}", value.name);
+        if rows.of == Of::Y {
+            once.row(*id, count, &beside.iter().map(|i| cell[*i]).collect::<Vec<_>>(), name)?;
+        } else {
+            row(*id, count, name)?;
+        }
     }
     Ok(())
 }
@@ -184,7 +201,7 @@ impl Device for Cuda {
             for a in &self.kernels[k].args {
                 match &a.value {
                     Value::Attr(key) => drop(number(c, key)?),
-                    Value::First(key) => drop(first(c, key)?),
+                    Value::First(of, key) => drop(first(c, *of, key)?),
                     _ => {}
                 }
             }
@@ -306,8 +323,8 @@ impl Memory<'_> {
                 (Value::Size(at), _) => Arg::I32(small(&a.value, size(*at))?),
                 (Value::Step(of, at), Type::I64) => Arg::I64(step(*of, *at) as i64),
                 (Value::Step(of, at), _) => Arg::I32(small(&a.value, step(*of, *at))?),
-                (Value::First(key), Type::I64) => Arg::I64(first(c, key)? as i64),
-                (Value::First(key), _) => Arg::I32(small(&a.value, first(c, key)?)?),
+                (Value::First(of, key), Type::I64) => Arg::I64(first(c, *of, key)? as i64),
+                (Value::First(of, key), _) => Arg::I32(small(&a.value, first(c, *of, key)?)?),
                 (Value::Attr(key), Type::I32) => Arg::I32(small(&a.value, c.op.number(key)? as usize)?),
                 (Value::Attr(key), Type::I64) => Arg::I64(c.op.number(key)? as i64),
                 (Value::Attr(key), _) => Arg::F32(number(c, key)? as f32),
