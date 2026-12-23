@@ -170,38 +170,36 @@ impl Display for Bound {
     }
 }
 
-/// How strongly an expression holds together: sums, products, everything else.
-fn strength(e: &Expr) -> u8 {
-    match e.kind {
-        ExprKind::Add(..) | ExprKind::Sub(..) => 0,
-        ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Contract { .. } => 1,
-        _ => 2,
+impl Expr {
+    /// How strongly it holds together: sums, products, everything else.
+    fn strength(&self) -> u8 {
+        match self.kind {
+            ExprKind::Add(..) | ExprKind::Sub(..) => 0,
+            ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Contract { .. } => 1,
+            _ => 2,
+        }
     }
-}
 
-/// `e` as a part of something, in parentheses if it is weaker than `least`.
-struct Part<'a>(&'a Expr, u8);
-
-impl Display for Part<'_> {
-    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
-        if strength(self.0) < self.1 { write!(f, "({})", self.0) } else { write!(f, "{}", self.0) }
+    /// As a part of something, in parentheses if it is weaker than `least`.
+    fn within(&self, least: u8) -> impl Display {
+        fmt::from_fn(move |f| if self.strength() < least { write!(f, "({self})") } else { write!(f, "{self}") })
     }
 }
 
 impl Display for Expr {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         // `*` and `*[…]` are not mixed without parentheses
-        let left = |e, same: bool| Part(e, if same { 1 } else { 2 });
+        let left = |same: bool| if same { 1 } else { 2 };
         match &self.kind {
             ExprKind::Path(p) => write!(f, "{}", join(p, ".")),
             ExprKind::Contract { left: a, right: b, over } => {
-                write!(f, "{} *[{}] {}", left(a, matches!(a.kind, ExprKind::Contract { .. })), join(over, ", "), Part(b, 2))
+                write!(f, "{} *[{}] {}", a.within(left(matches!(a.kind, ExprKind::Contract { .. }))), join(over, ", "), b.within(2))
             }
-            ExprKind::Mul(a, b) => write!(f, "{} * {}", left(a, matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..))), Part(b, 2)),
-            ExprKind::Div(a, b) => write!(f, "{} / {}", left(a, matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..))), Part(b, 2)),
-            ExprKind::Sub(a, b) => write!(f, "{a} - {}", Part(b, 1)),
+            ExprKind::Mul(a, b) => write!(f, "{} * {}", a.within(left(matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..)))), b.within(2)),
+            ExprKind::Div(a, b) => write!(f, "{} / {}", a.within(left(matches!(a.kind, ExprKind::Mul(..) | ExprKind::Div(..)))), b.within(2)),
+            ExprKind::Sub(a, b) => write!(f, "{a} - {}", b.within(1)),
             ExprKind::Number(n) => write!(f, "{n}"),
-            ExprKind::Add(a, b) => write!(f, "{a} + {}", Part(b, 1)),
+            ExprKind::Add(a, b) => write!(f, "{a} + {}", b.within(1)),
             ExprKind::Call { function, args, named } => {
                 let all: Vec<_> = args.iter().map(|a| a.to_string()).chain(named.iter().map(|n| n.to_string())).collect();
                 write!(f, "{function}({})", all.join(", "))
@@ -217,14 +215,14 @@ impl Display for Expr {
                 write!(f, "rename({value}, {from} -> {to}")?;
                 write!(f, "{}{})", if all.is_empty() { "" } else { " where " }, all.join(" and "))
             }
-            ExprKind::Entry { value, axis, index } => write!(f, "{}[{axis}={index}]", Part(value, 2)),
+            ExprKind::Entry { value, axis, index } => write!(f, "{}[{axis}={index}]", value.within(2)),
             ExprKind::Lookup { table, axis, ids } => {
-                write!(f, "{}[", Part(table, 2))?;
+                write!(f, "{}[", table.within(2))?;
                 axis.iter().try_for_each(|a| write!(f, "{a}="))?;
                 write!(f, "{ids}]")
             }
             ExprKind::Update { table, axis, ids, value } => {
-                write!(f, "{}[", Part(table, 2))?;
+                write!(f, "{}[", table.within(2))?;
                 axis.iter().try_for_each(|a| write!(f, "{a}="))?;
                 write!(f, "{ids} <- {value}]")
             }

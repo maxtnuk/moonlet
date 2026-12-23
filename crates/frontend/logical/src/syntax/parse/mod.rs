@@ -170,14 +170,16 @@ fn op(text: &str, at: usize, known: &Instructions) -> Result<ItemKind, Problem> 
     Ok(ItemKind::Op(Pos::at(at), own.remove(0)))
 }
 
-/// Reads a whole line with `item`.
-fn read_line<'a, T>(text: &'a str, line: &Line, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
-    let whole = &text[line.start..line.end];
-    read(text, line.start, line.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
-        // where reading stopped says nothing about it
-        Some(word) => Problem::error(Pos::at(line.start), format!("there are no {word} lines: a model is one file")).help("write the functions and params of the other file here"),
-        None => p,
-    })
+impl Line {
+    /// Reads all of it with `item`.
+    fn read<'a, T>(&self, text: &'a str, item: impl FnMut(&mut In<'a>) -> Res<T>) -> Result<T, Problem> {
+        let whole = &text[self.start..self.end];
+        read(text, self.start, self.end, item, |rest| guess(rest, whole)).map_err(|p| match import(whole) {
+            // where reading stopped says nothing about it
+            Some(word) => Problem::error(Pos::at(self.start), format!("there are no {word} lines: a model is one file")).help("write the functions and params of the other file here"),
+            None => p,
+        })
+    }
 }
 
 /// The first word of a line that was meant to bring in another file. A function or a value can have such a name too.
@@ -234,7 +236,7 @@ impl File {
                     below = Below::Nothing;
                     continue;
                 }
-                let r = read_line(text, &line, head);
+                let r = line.read(text, head);
                 below = match &r {
                     Ok(ItemKind::Function(_)) => Below::Body,
                     Ok(ItemKind::Params(_)) => Below::Fields,
@@ -247,12 +249,12 @@ impl File {
             }
             match below {
                 Below::Nothing => add(Err(Problem::error(Pos::at(line.start), "this line is indented, but it is not below the head of a function or of params"))),
-                Below::Fields => add(read_line(text, &line, field).map(|f| {
+                Below::Fields => add(line.read(text, field).map(|f| {
                     if let Some(Item { kind: ItemKind::Params(p), .. }) = file.items.last_mut() {
                         p.fields.push(Field { comments: line.comments, ..f });
                     }
                 })),
-                Below::Body => add(read_line(text, &line, statement).map(|kind| {
+                Below::Body => add(line.read(text, statement).map(|kind| {
                     if let Some(Item { kind: ItemKind::Function(g), .. }) = file.items.last_mut() {
                         g.body.push(Statement { comments: line.comments, kind });
                     }

@@ -1,10 +1,10 @@
 //! Calls and repeats.
 
-use super::value::{leaves, map, Tensor, Val};
 use super::body::{led, Callee, Claim, Repeat, Scope, Wish, Work};
+use super::value::{Tensor, Val};
 use super::{Checker, Reported, Res, MAX_CALLS};
-use crate::flat::Compute;
 use crate::error::{shape, some, Problem};
+use crate::flat::Compute;
 use crate::syntax::{Expr, Function, Ident, Named, Pos, StatementKind};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -97,14 +97,14 @@ impl<'a> Checker<'a> {
         let from = first_layer;
         for (v, e) in others.iter().zip(rest) {
             let mut all = vec![];
-            leaves(v, "", &mut |_, t| all.push(t.clone()));
+            v.leaves("", &mut |_, t| all.push(t.clone()));
             all.iter().try_for_each(|t| self.can_divide(sc, e.pos, t, &axis))?;
         }
         // each layer needs its own entry of everything with this axis
         let mut plain = true;
         for (v, e) in others.iter().zip(rest) {
             let mut missing = None;
-            leaves(v, "", &mut |_, t| {
+            v.leaves("", &mut |_, t| {
                 let part = t.parts.iter().find(|p| p.0 == axis).map(|p| p.1);
                 missing = missing.or(part.filter(|p| from < p.0 || to > p.1));
                 plain &= t.parts.is_empty() && (!t.axes.contains(&axis) || w.body.input_of.contains_key(&t.id));
@@ -126,7 +126,7 @@ impl<'a> Checker<'a> {
             return self.keep(r, &callee, to, &cur[0], &others, w);
         }
         let mut weights = 1;
-        others.iter().for_each(|v| leaves(v, "", &mut |_, _| weights += 1));
+        others.iter().for_each(|v| v.leaves("", &mut |_, _| weights += 1));
         let (mut results, mut extra): (Vec<Val>, Vec<Vec<Val>>) = (vec![], vec![]);
         for l in from..=to {
             self.spend(weights, sc, pos)?;
@@ -134,7 +134,7 @@ impl<'a> Checker<'a> {
             for v in &others {
                 args.push(match v {
                     Val::Stacked(first, all) => all[l - first].clone(),
-                    v => map(v, "", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, w.body, t, &axis, l, pos) } else { Ok(t.clone()) })?,
+                    v => v.map("", &mut |_, t| if t.axes.contains(&axis) { self.entry(sc, w.body, t, &axis, l, pos) } else { Ok(t.clone()) })?,
                 });
             }
             let prefix = format!("{}{function}_l{l}", sc.prefix);
@@ -172,8 +172,8 @@ impl<'a> Checker<'a> {
         let Val::Tensor(first) = first else { return Err(Reported) };
         self.whole(sc, w.body, first, pos)?;
         let mut given = vec![];
-        others.iter().for_each(|v| leaves(v, "", &mut |_, t| given.push(t.clone())));
-        let one_layer = |v: &Val| map(v, "", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| **a != axis).cloned().collect(), ..t.clone() }));
+        others.iter().for_each(|v| v.leaves("", &mut |_, t| given.push(t.clone())));
+        let one_layer = |v: &Val| v.map("", &mut |_, t| Ok(Tensor { axes: t.axes.iter().filter(|a| **a != axis).cloned().collect(), ..t.clone() }));
         let mut args = vec![Val::Tensor(first.clone())];
         for v in others {
             args.push(one_layer(v)?);

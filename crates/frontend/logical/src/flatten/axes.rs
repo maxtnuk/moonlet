@@ -2,7 +2,6 @@
 
 use super::body::{Callee, Scope};
 use super::{Checker, Res};
-use crate::syntax::walk::{calls, expressions, walk};
 use crate::error::{some, Problem};
 use crate::syntax::{Elem, Expr, ExprKind, Function, Ident, Named, NamedValue, Pos, StatementKind, Type};
 use std::collections::HashSet;
@@ -20,7 +19,7 @@ impl<'a> Checker<'a> {
         while let Some(g) = todo.pop() {
             if seen.insert(g.name.as_str()) {
                 self.axes_of(g, &mut used);
-                todo.extend(calls(g).into_iter().filter_map(|c| self.functions.get(c).copied()));
+                todo.extend(g.calls().into_iter().filter_map(|c| self.functions.get(c).copied()));
             }
         }
         self.spend(seen.len(), sc, pos)?;
@@ -54,25 +53,23 @@ impl<'a> Checker<'a> {
                 StatementKind::Stack { axis, .. } => add(axis),
                 StatementKind::Return { .. } => {}
             }
-            for e in expressions(&s.kind) {
-                walk(e, &mut |e| match &e.kind {
-                    ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
-                    ExprKind::Unflatten { from, to, .. } | ExprKind::Cut { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
-                    ExprKind::Flatten { from, to, .. } | ExprKind::Join { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
-                    ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
-                    ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
-                    ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
-                    ExprKind::Call { function, args, .. } if self.is_size(function, args) || self.built_in(function, "position") => {
-                        if let [Expr { kind: ExprKind::Path(p), .. }] = &args[..] {
-                            p.iter().for_each(&mut add);
-                        }
-                    }
-                    ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),
-                    ExprKind::Repeat { layers, named, .. } => named.iter().filter_map(|n| n.axis()).chain([&layers.axis]).for_each(&mut add),
-                    _ => {}
-                });
-            }
         }
+        g.walk(&mut |e| match &e.kind {
+            ExprKind::Contract { over, .. } => over.iter().for_each(&mut add),
+            ExprKind::Unflatten { from, to, .. } | ExprKind::Cut { from, to, .. } => to.iter().map(|a| &a.axis).chain([from]).for_each(&mut add),
+            ExprKind::Flatten { from, to, .. } | ExprKind::Join { from, to, .. } => from.iter().chain([to]).for_each(&mut add),
+            ExprKind::Convert { to: Elem { along: Some(a), .. }, .. } => add(a),
+            ExprKind::Rename { from, to, .. } => [from, to].into_iter().for_each(&mut add),
+            ExprKind::Entry { axis, .. } | ExprKind::Lookup { axis: Some(axis), .. } | ExprKind::Update { axis: Some(axis), .. } => add(axis),
+            ExprKind::Call { function, args, .. } if self.is_size(function, args) || self.built_in(function, "position") => {
+                if let [Expr { kind: ExprKind::Path(p), .. }] = &args[..] {
+                    p.iter().for_each(&mut add);
+                }
+            }
+            ExprKind::Call { named, .. } => named.iter().filter_map(|n| n.axis()).for_each(&mut add),
+            ExprKind::Repeat { layers, named, .. } => named.iter().filter_map(|n| n.axis()).chain([&layers.axis]).for_each(&mut add),
+            _ => {}
+        });
         let mut seen = HashSet::new();
         while let Some(t) = types.pop() {
             match t {

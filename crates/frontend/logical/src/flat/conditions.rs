@@ -37,12 +37,12 @@ use std::collections::{HashMap, HashSet};
 
 /// `axis <= limit`, for a value with this axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Condition {
+struct Limit {
     axis: String,
     limit: Until,
 }
 
-impl Condition {
+impl Limit {
     /// The axis whose entries see different cells.
     fn seer(&self) -> &str {
         match &self.limit {
@@ -58,9 +58,6 @@ impl Condition {
     }
 }
 
-/// The conditions of a value, and whether the cells outside of each are 0 already.
-type Conditions = Vec<(Condition, bool)>;
-
 /// The number for cells that do not exist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fill {
@@ -69,7 +66,7 @@ enum Fill {
 }
 
 /// What a computation does with the cells of its operands.
-enum Work<'a> {
+enum Along<'a> {
     /// It adds them up along these axes.
     Sum(Vec<&'a str>),
     Softmax(Vec<&'a str>),
@@ -101,8 +98,8 @@ struct Rewriter<'a> {
     flat: &'a Flat,
     names: HashSet<String>,
     values: HashMap<String, Value>,
-    /// Only those that have some.
-    conditions: HashMap<String, Conditions>,
+    /// Those of each value that has some, and whether the cells outside of each are 0 already.
+    conditions: HashMap<String, Vec<(Limit, bool)>>,
     /// The positions that were made, by axis and layer: another layer can be on another device.
     positions: HashMap<(String, Vec<(String, usize)>), String>,
     steps: Vec<Step>,
@@ -127,7 +124,7 @@ impl<'a> Rewriter<'a> {
         Ok(FlatFunction { steps: self.steps, ..f.clone() })
     }
 
-    fn of(&self, value: &str) -> &[(Condition, bool)] {
+    fn of(&self, value: &str) -> &[(Limit, bool)] {
         self.conditions.get(value).map_or(&[], |c| c)
     }
 
@@ -157,7 +154,7 @@ impl<'a> Rewriter<'a> {
                 return Err(self.stop(&s, &why, "use another name"));
             }
             if let Some(limit) = until.take() {
-                all.push((Condition { axis: to.clone(), limit }, false));
+                all.push((Limit { axis: to.clone(), limit }, false));
             }
             self.keep(s, all);
             return Ok(());
@@ -167,7 +164,7 @@ impl<'a> Rewriter<'a> {
         Ok(())
     }
 
-    fn keep(&mut self, s: Step, all: Conditions) {
+    fn keep(&mut self, s: Step, all: Vec<(Limit, bool)>) {
         if !all.is_empty() {
             s.outputs.iter().for_each(|o| drop(self.conditions.insert(o.name.clone(), all.clone())));
         }
@@ -175,9 +172,9 @@ impl<'a> Rewriter<'a> {
     }
 
     /// Fills the cells that `s` must not see, and gives the conditions of its results.
-    fn meet(&mut self, s: &mut Step) -> Result<Conditions, Box<Problem>> {
+    fn meet(&mut self, s: &mut Step) -> Result<Vec<(Limit, bool)>, Box<Problem>> {
         // those of all operands, each once
-        let mut all: Conditions = vec![];
+        let mut all: Vec<(Limit, bool)> = vec![];
         let reads: Vec<String> = s.compute.reads().into_iter().map(|r| r.to_string()).collect();
         for (c, zero) in reads.iter().flat_map(|r| self.of(r)) {
             match all.iter_mut().find(|(d, _)| d == c) {
@@ -188,22 +185,22 @@ impl<'a> Rewriter<'a> {
         let mut left = vec![];
         for (c, zero) in all {
             let on = |axis: &str| axis == c.axis || axis == c.seer();
-            let fill = match work(&s.compute) {
-                Work::Sum(over) if over.iter().any(|a| on(a)) => Fill::Zero,
-                Work::Softmax(over) | Work::Amax(over) if over.iter().any(|a| on(a)) => Fill::Inf,
-                Work::Other(axes) if !axes.iter().any(|a| on(a)) => {
-                    left.push((c, zero && keeps_zero(&s.compute)));
+            let fill = match s.compute.along() {
+                Along::Sum(over) if over.iter().any(|a| on(a)) => Fill::Zero,
+                Along::Softmax(over) | Along::Amax(over) if over.iter().any(|a| on(a)) => Fill::Inf,
+                Along::Other(axes) if !axes.iter().any(|a| on(a)) => {
+                    left.push((c, zero && s.compute.keeps_zero()));
                     continue;
                 }
-                Work::Sum(_) | Work::Amax(_) => {
+                Along::Sum(_) | Along::Amax(_) => {
                     left.push((c, zero));
                     continue;
                 }
-                Work::Softmax(_) => {
+                Along::Softmax(_) => {
                     left.push((c, false));
                     continue;
                 }
-                Work::Other(_) | Work::Unknown => {
+                Along::Other(_) | Along::Unknown => {
                     let why = format!("not supported yet: {} leaves out cells here, and no number can stand for them", c.text());
                     return Err(self.stop(s, &why, "only a softmax, a sum and amax are possible over an axis with a condition"));
                 }
@@ -215,10 +212,10 @@ impl<'a> Rewriter<'a> {
                     return Err(self.stop(s, &why, &format!("compute a value with both axes first, such as the scores of an attention, and then what is done over {}", c.axis)));
                 };
                 let filled = self.fill(s, &c, fill, &value);
-                replace(&mut s.compute, &value, &filled);
+                s.compute.replace(&value, &filled);
             }
             // what adds up or takes the largest leaves no axis for the condition to be about
-            if matches!(work(&s.compute), Work::Softmax(_)) {
+            if matches!(s.compute.along(), Along::Softmax(_)) {
                 left.push((c, true));
             }
         }
@@ -226,7 +223,7 @@ impl<'a> Rewriter<'a> {
     }
 
     /// Adds the lines before `s` that fill the cells of `value` outside of the condition.
-    fn fill(&mut self, s: &Step, c: &Condition, fill: Fill, value: &str) -> String {
+    fn fill(&mut self, s: &Step, c: &Limit, fill: Fill, value: &str) -> String {
         let limit = match &c.limit {
             Until::Axis(a) => self.position(s, a),
             Until::Entry { value, .. } => value.clone(),
@@ -272,49 +269,52 @@ impl<'a> Rewriter<'a> {
     }
 }
 
-fn work(c: &Compute) -> Work<'_> {
-    match c {
-        Compute::Contract { over, .. } => Work::Sum(over.iter().map(|a| a.as_str()).collect()),
-        Compute::Mul(..) | Compute::Add(..) | Compute::Outer(..) | Compute::Convert { .. } | Compute::Position { .. } => Work::Other(vec![]),
-        Compute::Op { def, attrs, .. } => {
-            let axes = attrs.iter().flat_map(|a| match a {
-                Attr::Axis(a) => vec![a.as_str()],
-                Attr::Axes(all) => all.iter().map(|a| a.as_str()).collect(),
-                _ => vec![],
-            });
-            let is = |name: &str| crate::ops::standard().get(name).is_some_and(|d| d == def);
-            match def.rule_of_rest() {
-                _ if is("softmax") => Work::Softmax(axes.collect()),
-                _ if is("amax") => Work::Amax(axes.collect()),
-                _ if is("sum") => Work::Sum(axes.collect()),
-                AxisRule::Keep => Work::Other(axes.collect()),
-                _ => Work::Unknown,
+impl Compute {
+    /// What it does with the cells of its operands.
+    fn along(&self) -> Along<'_> {
+        match self {
+            Compute::Contract { over, .. } => Along::Sum(over.iter().map(|a| a.as_str()).collect()),
+            Compute::Mul(..) | Compute::Add(..) | Compute::Outer(..) | Compute::Convert { .. } | Compute::Position { .. } => Along::Other(vec![]),
+            Compute::Op { def, attrs, .. } => {
+                let axes = attrs.iter().flat_map(|a| match a {
+                    Attr::Axis(a) => vec![a.as_str()],
+                    Attr::Axes(all) => all.iter().map(|a| a.as_str()).collect(),
+                    _ => vec![],
+                });
+                let is = |name: &str| crate::ops::standard().get(name).is_some_and(|d| d == def);
+                match def.rule_of_rest() {
+                    _ if is("softmax") => Along::Softmax(axes.collect()),
+                    _ if is("amax") => Along::Amax(axes.collect()),
+                    _ if is("sum") => Along::Sum(axes.collect()),
+                    AxisRule::Keep => Along::Other(axes.collect()),
+                    _ => Along::Unknown,
+                }
             }
+            Compute::Unflatten { from, .. } | Compute::Cut { from, .. } => Along::Other(vec![from]),
+            Compute::Flatten { from, .. } => Along::Other(from.iter().map(|a| a.as_str()).collect()),
+            Compute::Entry { axis, .. } | Compute::Lookup { axis, .. } => Along::Other(vec![axis]),
+            // a rename is looked at before. The values of a join can leave out other cells
+            Compute::Join { .. } | Compute::Rename { .. } | Compute::Update { .. } | Compute::Repeat { .. } => Along::Unknown,
         }
-        Compute::Unflatten { from, .. } | Compute::Cut { from, .. } => Work::Other(vec![from]),
-        Compute::Flatten { from, .. } => Work::Other(from.iter().map(|a| a.as_str()).collect()),
-        Compute::Entry { axis, .. } | Compute::Lookup { axis, .. } => Work::Other(vec![axis]),
-        // a rename is looked at before. The values of a join can leave out other cells
-        Compute::Join { .. } | Compute::Rename { .. } | Compute::Update { .. } | Compute::Repeat { .. } => Work::Unknown,
     }
-}
 
-/// For a sum and an operation, which are all that needs cells filled.
-fn replace(c: &mut Compute, old: &str, new: &str) {
-    let reads = match c {
-        Compute::Contract { left, right, .. } => vec![left, right],
-        Compute::Op { inputs, .. } => inputs.iter_mut().collect(),
-        _ => vec![],
-    };
-    reads.into_iter().filter(|r| *r == old).for_each(|r| *r = new.to_string());
-}
+    /// For a sum and an operation, which are all that needs cells filled.
+    fn replace(&mut self, old: &str, new: &str) {
+        let reads = match self {
+            Compute::Contract { left, right, .. } => vec![left, right],
+            Compute::Op { inputs, .. } => inputs.iter_mut().collect(),
+            _ => vec![],
+        };
+        reads.into_iter().filter(|r| *r == old).for_each(|r| *r = new.to_string());
+    }
 
-/// Whether the result is 0 where one of the operands is.
-fn keeps_zero(c: &Compute) -> bool {
-    match c {
-        Compute::Add(..) | Compute::Lookup { .. } => false,
-        Compute::Op { def, .. } => def.name() == "scale",
-        _ => true,
+    /// Whether the result is 0 where one of the operands is.
+    fn keeps_zero(&self) -> bool {
+        match self {
+            Compute::Add(..) | Compute::Lookup { .. } => false,
+            Compute::Op { def, .. } => def.name() == "scale",
+            _ => true,
+        }
     }
 }
 
@@ -339,6 +339,7 @@ mod tests {
     #[test_case("  return softmax(s, over=t) *[t] k\n", &["causal_inf(s, tok_position, t_position)"]; "a softmax gives 0 to a sum")]
     #[test_case("  return (softmax(s, over=t) * 2) *[t] k\n", &["causal_inf(s, tok_position, t_position)"]; "also through a product")]
     #[test_case("  p = softmax(s, over=t)\n  return exp(p) *[t] k\n", &["causal_inf(s, tok_position, t_position)", "causal_zero(exp, tok_position, t_position)"]; "but not through what makes 1 of it")]
+    #[test_case("  return (softmax(s, over=t) + q *[hd] rename(x, tok -> t)) *[t] k\n", &["causal_inf(s, tok_position, t_position)", "causal_zero(add, tok_position, t_position)"]; "nor through a sum with other cells")]
     #[test_case("  v = rename(x, tok -> t where t <= slot[tok])\n  return softmax(s, over=t) *[t] v\n", &["causal_inf(s, tok_position, t_position)", "causal_zero(softmax, slot, t_position)"]; "two conditions on one axis")]
     #[test_case("  return rename(s, tok -> u) *[t] rename(a, tok -> t)\n", &["causal_zero(u, u_position, t_position)"]; "another name for the axis that sees")]
     #[test_case("  return s *[tok] a\n", &["causal_zero(s, tok_position, t_position)"]; "a sum over the axis that sees")]

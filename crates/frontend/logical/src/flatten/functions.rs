@@ -1,11 +1,10 @@
 //! Writing out functions, and their results.
 
-use super::value::{leaves, map, same_axes, Tensor, Val};
 use super::body::{Body, Claim, Part, Repeat, Scope, Slot, Weight, Wish, Work};
+use super::value::{same_axes, Tensor, Val};
 use super::{usual, Checker, Reported, Res};
-use crate::syntax::walk::calls;
-use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::error::{shape, some, Problem};
+use crate::flat::{Compute, FlatFunction, FlatInput, LineName, Site, Step, Value, Written};
 use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -13,7 +12,7 @@ impl<'a> Checker<'a> {
     pub(super) fn all(&mut self) {
         let file = self.file;
         let functions: Vec<&Function> = file.items.iter().filter_map(|i| if let ItemKind::Function(g) = &i.kind { Some(g) } else { None }).collect();
-        let mut below: HashMap<&str, Vec<&str>> = functions.iter().map(|g| (g.name.as_str(), calls(g))).collect();
+        let mut below: HashMap<&str, Vec<&str>> = functions.iter().map(|g| (g.name.as_str(), g.calls())).collect();
         let is_called: HashSet<&str> = below.iter().flat_map(|(g, all)| all.iter().filter(move |c| *c != g).copied()).collect();
         let typed = |g: &Function| g.inputs.iter().all(|x| x.ty.is_some());
         let (called, start): (Vec<&Function>, Vec<&Function>) = functions.iter().partition(|g| is_called.contains(g.name.as_str()));
@@ -29,8 +28,8 @@ impl<'a> Checker<'a> {
             let args: Res<Vec<Val>> = g.inputs.iter().filter_map(|x| x.ty.as_ref()).map(|t| self.val(t, &sc, 0)).collect();
             let Ok(args) = args else { continue };
             let mut open = false;
-            args.iter().for_each(|v| leaves(v, "", &mut |_, t| open |= t.elem.is_none()));
-            let args = args.iter().map(|v| map(v, "", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
+            args.iter().for_each(|v| v.leaves("", &mut |_, t| open |= t.elem.is_none()));
+            let args = args.iter().map(|v| v.map("", &mut |_, t| Ok(Tensor { elem: t.elem.clone().or(Some(usual())), ..t.clone() }))).collect::<Res<_>>();
             let Ok(args) = args else { continue };
             if n < alone || !open {
                 let _ = self.function(g, args, sc, false);
@@ -62,7 +61,7 @@ impl<'a> Checker<'a> {
     /// the inputs that it became.
     pub(super) fn function(&mut self, g: &'a Function, args: Vec<Val>, mut sc: Scope, repeated: bool) -> Res<(String, Vec<Tensor>, Vec<Vec<Part>>)> {
         let mut key = format!("{} {:?}", g.name, sc.axes.iter().collect::<BTreeMap<_, _>>());
-        args.iter().for_each(|a| leaves(a, "", &mut |n, t| key += &format!("{n}{:?}{:?}", t.axes, t.parts)));
+        args.iter().for_each(|a| a.leaves("", &mut |n, t| key += &format!("{n}{:?}{:?}", t.axes, t.parts)));
         if !repeated && self.done.contains(&key) {
             return Ok((String::new(), vec![], vec![]));
         }
@@ -70,9 +69,9 @@ impl<'a> Checker<'a> {
         for (x, v) in g.inputs.iter().zip(args) {
             let group = matches!(v, Val::Group(_));
             let mut n = 0;
-            leaves(&v, "", &mut |_, _| n += 1);
+            v.leaves("", &mut |_, _| n += 1);
             self.spend(n, &sc, x.name.pos)?;
-            let v = map(&v, x.name.as_str(), &mut |path, t| {
+            let v = v.map(x.name.as_str(), &mut |path, t| {
                 let id = b.values.len();
                 let wish = Wish { name: path.replace('.', "_"), claim: Claim::Input };
                 b.values.push(Slot { wish, pos: x.name.pos, axes: t.axes.clone(), elem: t.stored().clone(), used: false, named: true, written: vec![] });

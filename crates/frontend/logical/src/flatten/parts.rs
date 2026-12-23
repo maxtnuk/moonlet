@@ -1,11 +1,11 @@
 //! `cut` and `join`: one axis becomes several values, one after the other, or several values become one along an axis. What is checked
 //! here holds for every machine.
 
-use super::value::{Tensor, Val};
 use super::body::{Scope, Work};
+use super::value::{Tensor, Val};
 use super::{Checker, Res};
-use crate::flat::Compute;
 use crate::error::{shape, Problem};
+use crate::flat::Compute;
 use crate::syntax::{AxisSize, Expr, Ident, Pos};
 use moonlet::dtype::Elem as Stored;
 use moonlet::Name;
@@ -14,7 +14,8 @@ impl<'a> Checker<'a> {
     /// `cut(m, mix -> pre:4, post:4, rest)`. The parts are all of the axis, in this order, so one size can be left out.
     pub(super) fn cut(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], w: &mut Work) -> Res<Vec<Val>> {
         let sc = w.scope;
-        let (t, old, new) = self.apart(value, axis, to, "cut", w)?;
+        let (t, new) = self.apart(value, axis, to, "cut", w)?;
+        let old = sc.axis(axis);
         let sizes: Vec<Option<usize>> = new.iter().map(|(_, a)| self.sizes.get(a).copied()).collect();
         let open: Vec<usize> = (0..new.len()).filter(|k| sizes[*k].is_none()).collect();
         let written = || new.iter().zip(&sizes).map(|((_, a), n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect::<Vec<_>>().join(", ");

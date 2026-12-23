@@ -8,6 +8,7 @@ use moonlet::dtype::Elem as Stored;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::vec::IntoIter;
 
 /// Which names get their wish if several values want the same one. The others get `_2`, `_3`, ….
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -119,13 +120,10 @@ impl Scope {
     }
 }
 
-/// The values of the expressions in an expression, in the order of the text.
-pub(super) type Parts = std::vec::IntoIter<Res<Vec<Val>>>;
-
 /// An expression that is being written out.
 pub(super) struct Work<'w> {
-    /// The parts that have not been used yet.
-    pub(super) parts: Parts,
+    /// The values of the expressions in it that have not been used yet, in the order of the text.
+    pub(super) parts: IntoIter<Res<Vec<Val>>>,
     /// The function that its computations go to.
     pub(super) body: &'w mut Body,
     pub(super) scope: &'w Scope,
