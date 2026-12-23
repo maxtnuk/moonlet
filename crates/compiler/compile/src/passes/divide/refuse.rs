@@ -3,8 +3,10 @@
 use super::compute::{Asked, Call};
 use super::{Divider, Reported, Work};
 use crate::passes::blame::regrouped;
-use crate::passes::divided::Extent;
+use crate::error::LinkError;
+use crate::passes::divided::{Extent, Shape};
 use crate::placement::plan::Plan;
+use crate::table::AxisId;
 use moonlet::verify::{transfer, Remark, Transfer};
 use moonlet::{Attr, Name, Op, Placement, Size, Type};
 use thiserror::Error;
@@ -42,11 +44,9 @@ impl<'a> Divider<'a> {
     }
 }
 
-/// Which reason to tell if rules of the instruction are broken: the first of these that is true.
+/// Which reason to tell if rules of the instruction are broken, and gathering does not help:
 /// 1. It is not possible on one device either, so the placement is not the reason.
-/// 2. A divided axis is taken apart, or several are put together.
-/// 3. The instruction needs an axis whole that is divided.
-/// 4. The operands do not fit each other.
+/// 2. A divided axis is taken apart, or several are put together. Another division of them needs no communication, so that is asked for.
 pub(super) fn broken(plan: &Plan, call: &Call, asked: &Asked) -> Refusal {
     let name = call.name;
     let alone = undivided(&asked.op, &asked.types).broken;
@@ -55,17 +55,17 @@ pub(super) fn broken(plan: &Plan, call: &Call, asked: &Asked) -> Refusal {
         return Refusal::new(format!("{name} is not possible, however it is divided: {}", says(&alone)));
     }
     let r = Refusal::new(format!("the placement does not fit {name}: {}", says(&asked.done.broken)));
-    let moved = regrouped(plan, asked.op.attrs(), &asked.made);
-    if !moved.is_empty() {
-        return r.help(other_parts(asked.op.attrs())).divided(moved);
-    }
-    let any: Vec<Extent> = asked.made.iter().flat_map(|s| s.divided()).cloned().collect();
-    let named: Vec<&Name> = asked.op.named_attrs().filter_map(|(k, _)| asked.op.axes(k).ok()).flatten().collect();
-    let whole: Vec<Extent> = any.iter().filter(|x| named.contains(&&plan.axes[x.axis].name)).cloned().collect();
-    if whole.is_empty() {
-        return r.divided(any);
-    }
-    r.help("divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it").divided(whole)
+    r.help(other_parts(asked.op.attrs())).divided(taken_apart(plan, asked))
+}
+
+/// The divided axes that the instruction takes apart or puts together.
+pub(super) fn taken_apart(plan: &Plan, asked: &Asked) -> Vec<Extent> {
+    regrouped(plan, asked.op.attrs(), &asked.made)
+}
+
+/// These axes have to be gathered, but the devices are not joined.
+pub(super) fn no_link(why: &LinkError, had: &Shape, axes: &[AxisId]) -> Refusal {
+    Refusal::new(why.to_string()).divided(had.divided().filter(|x| axes.contains(&x.axis)).cloned().collect())
 }
 
 fn says(all: &[Remark]) -> String {
@@ -135,23 +135,15 @@ mod tests {
         Name::new(n).unwrap()
     }
 
-    #[test]
-    fn an_axis_that_has_to_be_whole() {
-        let (r, p) = reason("softmax(x, over=h)", "softmax", vec![Attr::Axis(name("h"))], &[0], false);
-        assert!(r.message.starts_with("the placement does not fit softmax: ") && r.help.starts_with("divide another axis. "), "{r:?}");
-        assert_eq!(r.axes, [extent(&p, "h", &[0], None)]);
-    }
-
     /// Then the lines of the placement are not the reason, unless it is a part, which nobody asks for on one device.
     #[test]
     fn not_possible_on_one_device() {
         let bad = || vec![Attr::Axis(name("nowhere"))];
         let (r, _) = reason("softmax(x, over=h)", "softmax", bad(), &[0], false);
         assert!(r.message.starts_with("softmax is not possible, however it is divided: ") && r.help.is_empty() && r.axes.is_empty(), "{r:?}");
-        let (r, p) = reason("softmax(x, over=h)", "softmax", bad(), &[0], true);
+        let (r, _) = reason("softmax(x, over=h)", "softmax", bad(), &[0], true);
         assert!(r.message.starts_with("the placement does not fit softmax: "), "{r:?}");
-        // no divided axis is the one that has to be whole, so all of them are named
-        assert_eq!((r.help.as_str(), &r.axes[..]), ("", &[extent(&p, "h", &[0], None)][..]));
+        assert!(r.help.is_empty() && r.axes.is_empty(), "{r:?}");
     }
 
     #[test_case(&[("a", 1), ("b", 2), ("c", 4)], "divides the 2 cells of b,"; "the first axis that can be divided")]

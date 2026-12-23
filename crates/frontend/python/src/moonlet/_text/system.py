@@ -9,12 +9,44 @@ from ..errors import Place, Problem, shown
 
 
 @dataclass(frozen=True)
+class Gathered:
+    """A value that every device gets all of, along some axes, because a step cannot read its pieces.
+
+    The placement does not say so, and `str` says it in a sentence."""
+
+    value: str
+    """As the program with one computation in each line calls it."""
+    axes: tuple[str, ...]
+    levels: tuple[str, ...]
+    """Over which it is gathered, in this order."""
+    received: int
+    """The bytes that one device gets from others."""
+    held: int
+    """The bytes that it has of the value after that."""
+    at_most: bool
+    """A size is known only when the program starts, so these are the most that it can be."""
+    repeated: bool
+    """Every layer of a `repeat` does this."""
+    note: Problem = field(repr=False)
+    """The same in words, at the step that needs it."""
+
+    @staticmethod
+    def of(g: _native.Gathered, note: Problem) -> Gathered:
+        return Gathered(g.value, tuple(g.axes), tuple(g.levels), g.received, g.held, g.at_most, g.repeated, note)
+
+    def __str__(self) -> str:
+        return str(self.note)
+
+
+@dataclass(frozen=True)
 class System:
     """A program for all devices: a system IR file."""
 
     text: str = field(repr=False)
     warnings: tuple[Problem, ...] = ()
     """What is probably a mistake in the model or the placement."""
+    gathers: tuple[Gathered, ...] = ()
+    """What is gathered in the middle of the program, although the placement does not say so."""
 
     def save(self, path: str | os.PathLike[str]) -> None:
         # the same bytes on every system

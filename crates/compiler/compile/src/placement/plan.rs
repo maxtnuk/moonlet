@@ -1,6 +1,7 @@
 //! How a program is divided over a topology: what [`crate::bind`] gives, and all that the steps after it look at.
 
 use crate::error::IrError;
+use crate::passes::divided::{Extent, Shape};
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, Table, ValueId};
 use moonlet::{dtype::Elem, Axis, Digit, Mark, MarkKind, Name, Placement as Tail, Size, Split, Type};
 use moonlet_logical::Pos;
@@ -120,6 +121,18 @@ impl Plan {
     /// How many pieces these digits tell apart.
     pub(crate) fn pieces<'d>(&self, digits: impl IntoIterator<Item = &'d DigitId>) -> usize {
         digits.into_iter().map(|d| self.digits[*d].count).product()
+    }
+
+    /// The bytes that a device has of a value, with padding. An axis that has only an upper bound is counted with that.
+    pub(crate) fn bytes(&self, s: &Shape) -> u64 {
+        let cells = |x: &Extent| {
+            let a = &self.axes[x.axis];
+            // without a size nothing is compiled, and until then such an axis is the largest
+            let Some(size) = a.size else { return u64::MAX };
+            let padded = x.padded.map_or(size, |p| if a.bounded { size.next_multiple_of(p) } else { p });
+            (padded / self.pieces(&x.digits)) as u64
+        };
+        s.elem.dtype.bytes(s.axes.iter().fold(1, |n, x| n.saturating_mul(cells(x))))
     }
 
     /// The names of the functions: first the one that is placed, and then those that it repeats.

@@ -1,0 +1,10 @@
+# Axes whose size is known only when the program starts.
+
+--- a softmax over the pieces
+  chip: t
+
+dim t: ..8, h:4
+
+f(x : {t, h}):
+  return softmax(x, over=t)
+#        ^ f: 'f = softmax over t (x)' cannot read the pieces of x, so t is gathered over chip. Each chip receives at most 96 bytes and holds at most 128

@@ -1,8 +1,9 @@
 //! The value that is returned: its name, and how it becomes whole.
 
+use super::gather::gathering;
 use super::{Divider, Res, Work};
 use crate::passes::divided::{Shape, Step};
-use crate::table::{AxisId, DigitId, Id, ValueId};
+use crate::table::{AxisId, Id, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::FlatFunction;
 use std::collections::HashMap;
@@ -20,20 +21,16 @@ impl<'a> Divider<'a> {
         if repeated {
             return Ok(shape);
         }
-        let axes: Vec<(AxisId, Vec<DigitId>)> = shape.divided().map(|x| (x.axis, x.digits.clone())).collect();
         let source = self.source(w, id);
-        if !axes.is_empty() && source.index() < f.inputs.len() {
+        if shape.divided().next().is_some() && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
             return self.fail(w.site, format!("not supported yet: {} returns its input {name}, which is divided. The gathered value would need another name", f.name), "");
         }
-        w.body.gathered = match self.links.gathering(self.plan, &axes) {
-            Ok(all) => all,
+        let all: Vec<AxisId> = shape.axes.iter().map(|x| x.axis).collect();
+        w.body.gathered = match gathering(self.plan, self.links, &shape, &all) {
+            Ok(how) => how,
             Err(why) => return self.fail(w.site, why.to_string(), ""),
         };
-        let mut padded: Vec<AxisId> = shape.axes.iter().filter(|x| x.padded.is_some()).map(|x| x.axis).collect();
-        // each is removed by itself, and any order gives the same values
-        padded.sort_by(|a, b| self.plan.axes[*a].name.as_str().cmp(self.plan.axes[*b].name.as_str()));
-        w.body.trimmed = padded;
         Ok(shape)
     }
 

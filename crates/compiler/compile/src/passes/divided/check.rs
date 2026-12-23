@@ -1,8 +1,8 @@
 //! Whether the parts of a divided program fit together.
 
-use super::{Body, Divided, Step, TOP};
+use super::{Body, Divided, Extent, Gathering, Shape, Step, TOP};
 use crate::error::IrError;
-use crate::table::{FunctionId, ValueId};
+use crate::table::{AxisId, FunctionId, ValueId};
 use moonlet::verify::Expected;
 use moonlet::{Op, Type};
 
@@ -25,6 +25,7 @@ impl Divided {
             for s in &b.steps {
                 match s {
                     Step::Pad { from, makes } => check_padding(b, name, *from, *makes)?,
+                    Step::Gather { from, makes, how } => check_gathering(b, name, *from, *makes, how)?,
                     Step::Compute { op, reads, makes, .. } => {
                         let all = reads.iter().chain(makes.iter().map(|(v, _)| v)).all(|v| b.values.has(*v));
                         good(all && makes.iter().flat_map(|(_, p)| p).all(|d| self.plan.digits.has(*d)), || format!("{name}: a value or digit of {op}"))?;
@@ -45,7 +46,7 @@ impl Divided {
             good(v.shape.partial.is_empty(), || format!("{name}: {} stays a partial sum", v.name))?;
             good(v.place.group.is_none_or(|g| g < groups), || format!("{name}: the devices of {}", v.name))?;
         }
-        let returned = b.values.has(b.returned) && b.gathered.iter().map(|(_, a)| a).chain(&b.trimmed).all(|a| b.values[b.returned].shape.axis(*a).is_some());
+        let returned = b.values.has(b.returned) && b.gathered.fits(&b.values[b.returned].shape);
         good(returned, || format!("{name}: the returned value"))
     }
 
@@ -77,6 +78,22 @@ impl Divided {
         let next = |l: usize, r: &super::Run| (r.first == l && r.count > 0 && groups.get(l..l + r.count)?.iter().all(|g| *g == r.group)).then_some(l + r.count);
         good(loops.is_empty() || loops.iter().try_fold(0, next) == Some(*layers), || format!("{name}: the loops of a repeat"))
     }
+}
+
+impl Gathering {
+    /// Whether the value has the axes.
+    fn fits(&self, shape: &Shape) -> bool {
+        self.levels.iter().map(|(_, a)| a).chain(&self.trimmed).all(|a| shape.axis(*a).is_some())
+    }
+}
+
+/// The axes that are gathered are whole after it, and the others stay as they are.
+fn check_gathering(b: &Body, name: &str, from: ValueId, makes: ValueId, how: &Gathering) -> Result<(), IrError> {
+    good(b.values.has(from) && b.values.has(makes), || format!("{name}: a value that is gathered"))?;
+    let (x, y) = (&b.values[from].shape, &b.values[makes].shape);
+    let over = |a: AxisId| how.levels.iter().filter(|(_, b)| *b == a).count();
+    let one = |(x, y): (&Extent, &Extent)| x.axis == y.axis && if x == y { over(x.axis) == 0 } else { y.digits.is_empty() && y.padded.is_none() && over(x.axis) > 0 && x.padded.is_some() == how.trimmed.contains(&x.axis) };
+    good(how.fits(x) && x.axes.len() == y.axes.len() && x.axes.iter().zip(&y.axes).all(one), || format!("{name}: how {} is gathered", b.values[from].name))
 }
 
 fn check_padding(b: &Body, name: &str, from: ValueId, makes: ValueId) -> Result<(), IrError> {
@@ -111,6 +128,29 @@ mod tests {
     fn loops(d: &mut Divided) -> &mut Vec<Run> {
         let Step::Repeat { loops, .. } = repeat(d) else { unreachable!() };
         loops
+    }
+
+    /// Two axes over two levels, of which one is gathered and loses its padding.
+    fn gathering() -> Divided {
+        crate::testing::divided(&context(2, 4, "  node: t\n  chip: h"), "f(x : {t:8, h:7}):\n  y = softmax(x, over=h)\n  return y\n")
+    }
+
+    fn gather(d: &mut Divided) -> (&mut ValueId, &mut ValueId, &mut Gathering) {
+        let Step::Gather { from, makes, how } = &mut d.bodies[TOP].steps[0] else { unreachable!() };
+        (from, makes, how)
+    }
+
+    #[test_case(|_| (), None; "as it is made")]
+    #[test_case(|d| *gather(d).0 = FAR, Some("a value that is gathered"); "no value")]
+    #[test_case(|d| *gather(d).1 = *gather(d).0, Some("how x is gathered"); "nothing changes")]
+    #[test_case(|d| gather(d).2.trimmed.clear(), Some("how x is gathered"); "padding is forgotten")]
+    #[test_case(|d| gather(d).2.levels.clear(), Some("how x is gathered"); "over no level")]
+    #[test_case(|d| gather(d).2.levels[0].1 = AxisId::FIRST, Some("how x is gathered"); "another axis")]
+    #[test_case(|d| gather(d).2.levels[0].1 = AxisId::FAR, Some("how x is gathered"); "no axis")]
+    fn broken_gathering(change: fn(&mut Divided), want: Option<&str>) {
+        let mut d = gathering();
+        change(&mut d);
+        assert_eq!(d.check().err().map(|e| e.to_string()), want.map(|w| format!("f: {w}")));
     }
 
     const FAR: ValueId = ValueId::FAR;

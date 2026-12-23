@@ -54,8 +54,8 @@ ALL = sorted(p.name.split(".")[0] for p in SYSTEMS.glob("*.system.moonlet"))
 def test_the_systems_of_the_compiler(name):
     place = SYSTEMS / f"{name}.place.moonlet"
     texts = [p.read_text(encoding="utf-8") for p in (used(place, "logical"), used(place, "topo"), place)]
-    text, *problems = _native.compile(*texts, True)
-    assert all(p.warning for found in problems for p in found)
+    text, *problems, gathers = _native.compile(*texts, True)
+    assert all(p.warning for found in problems for p in found) and not gathers
     assert text == (SYSTEMS / f"{name}.system.moonlet").read_text(encoding="utf-8")
 
 
@@ -127,6 +127,11 @@ def soft[tok, hidden](x: {tok, hidden}):
     return softmax(x, over=hidden)
 
 
+def turned[tok, hidden, outer, inner](x: {tok, hidden}):
+    y = unflatten(x, hidden, to=(outer, inner), sizes=(2, ...))
+    return flatten(y, (inner, outer), to=hidden)
+
+
 TOPOLOGY = "level chip device\nlevel node = chip x 2  nvswitch bw=900\n"
 IN_TOPOLOGY = """\
 <topology>:2:18: expected ' × ', found ' x 2 nvswitch bw=900'
@@ -163,6 +168,10 @@ def test_a_mistake_in_no_line():
 
 
 def scores[tok, hidden](x: {tok, hidden}):
+    return x + turned(silu(x))
+
+
+def gathers[tok, hidden](x: {tok, hidden}):
     return x + soft(silu(x))
 
 
@@ -180,14 +189,14 @@ def layered[tok, hidden, ffn, layer](x: {tok, hidden}, p: Net[hidden, ffn, layer
     return x
 
 
-HELP = "  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it"
+HELP = "  help: divide inner instead of outer"
 
 
 def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
     first, *lines = said(scores, CHIPS, "place scores on G:\n  # all of it\n  chip: hidden\n").split("\n")
-    assert re.match(r".*test_compile\.py:\d+:12: scores: the placement does not fit softmax: axis hidden must exist", first)
-    assert lines[:3] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23, HELP]
-    assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[3])
+    assert re.match(r".*test_compile\.py:\d+:12: scores: the placement does not fit flatten: outer is split, but inner counts more", first)
+    assert lines[:3] == ["  | return flatten(y, (inner, outer), to=hidden)", "  |        " + "^" * 37, HELP]
+    assert re.fullmatch(r"  in turned, called in .*test_compile\.py:\d+: return x \+ turned\(silu\(x\)\)", lines[3])
     assert lines[4:] == ["  divided in <placement>:3: chip: hidden"]
     # the placement is a file
     monkeypatch.chdir(tmp_path)
@@ -195,13 +204,30 @@ def test_a_computation_that_cannot_be_divided(tmp_path, monkeypatch):
     assert said(scores, CHIPS, tmp_path / "a.place.moonlet").endswith("\n  divided in a.place.moonlet:2: chip: x.hidden")
 
 
+def test_what_is_gathered():
+    system = model_of(gathers).compile(CHIPS, "place gathers on G:\n  chip: hidden\n")
+    (g,) = system.gathers
+    cells = SIZES["tok"] * SIZES["hidden"]
+    assert (g.axes, g.levels, g.at_most, g.repeated) == (("hidden",), ("chip",), False, False)
+    assert (g.received, g.held) == (cells * 4 // 2, cells * 4)
+    first, *lines = str(g).split("\n")
+    assert re.fullmatch(
+        rf".*test_compile\.py:\d+:12: note: gathers: '.*' cannot read the pieces of {g.value}, so .* and holds {g.held}", first
+    )
+    assert lines[:2] == ["  | return softmax(x, over=hidden)", "  |        " + "^" * 23]
+    assert re.fullmatch(r"  in soft, called in .*test_compile\.py:\d+: return x \+ soft\(silu\(x\)\)", lines[2])
+    # it is no warning, and not a part of the text
+    assert not system.warnings and "note" not in system.text
+    assert not model_of(gathers).compile(CHIPS, "place gathers on G:\n  chip: tok\n").gathers
+
+
 def test_a_computation_in_layers():
     with pytest.raises(ModelError) as e:
         model_of(layered).compile(CHIPS, "place layered on G:\n  chip: hidden\n")
     (p,) = e.value.problems
-    assert p.place.text.strip() == "return softmax(x, over=hidden)"
+    assert p.place.text.strip() == "return flatten(y, (inner, outer), to=hidden)"
     assert [(name, at.text.strip()) for name, at in p.calls] == [
-        ("soft", "return x + soft(silu(x))"),
+        ("turned", "return x + turned(silu(x))"),
         ("scores", "return scores(step(x, p))"),
         ("block", "x = block(x, q)"),
     ]
@@ -261,7 +287,7 @@ def test_deep_text_in_a_thread_with_a_small_stack():
     finally:
         threading.stack_size(before)
     t.join()
-    assert out[0][1:] == ([], [], [])
+    assert out[0][1:] == ([], [], [], [])
     assert out[0][0].count(": silu ") == 210
 
 

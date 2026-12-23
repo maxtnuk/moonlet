@@ -244,20 +244,18 @@ typo.place.moonlet:5:9: there is no axis fnn in mlp
   help: did you mean ffn?
 ```
 
-모델이 허락하지 않는 배치. `ffn` 을 따라 하는 `softmax` 는 `ffn` 전부가 필요한데 chip 마다 한 조각뿐이다.
+이것은 틀린 배치가 아니지만 값이 든다. `ffn` 을 따라 하는 `softmax` 는 `ffn` 전부가 필요한데 chip 마다 한 조각뿐이다. 그래서 컴파일러가 모으고, 몇 바이트인지 알려 준다.
 
 ```console
 $ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
 $ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
-$ moonlet compile softmax.place.moonlet
-softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip} f32, in 'wide = softmax over ffn (wide_dot)'
+$ moonlet compile softmax.place.moonlet -o softmax.system.moonlet
+softmax.logical.moonlet:2:10: note: mlp: 'wide = softmax over ffn (wide_dot)' cannot read the pieces of wide_dot, so ffn is gathered over chip. Each chip receives 256 bytes and holds 512
   | wide = softmax(x *[hidden] up, over=ffn)
   |        ^
-  help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
-  divided in softmax.place.moonlet:5: chip: ffn
 ```
 
-컴파일러는 배치를 고쳐 주지 않는다. 무엇이 틀렸는지 말하고 멈춘다.
+컴파일러는 더 나은 배치를 찾지 않는다. 너무 많으면 다른 축을 나눈다.
 
 ## 모든 명령
 

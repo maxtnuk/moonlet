@@ -23,6 +23,31 @@ class Problem:
         """If the mistake is in the model: the lines of the placement that divide what is computed there."""
 
 @final
+class Gathered:
+    @property
+    def message(self) -> str: ...
+    @property
+    def place(self) -> Place | None:
+        """The step that needs it, in the model."""
+    @property
+    def calls(self) -> list[tuple[str, Place | None]]:
+        """As in `Problem`."""
+    @property
+    def value(self) -> str: ...
+    @property
+    def axes(self) -> list[str]: ...
+    @property
+    def levels(self) -> list[str]: ...
+    @property
+    def received(self) -> int: ...
+    @property
+    def held(self) -> int: ...
+    @property
+    def at_most(self) -> bool: ...
+    @property
+    def repeated(self) -> bool: ...
+
+@final
 class Definition:
     """A definition of an operation."""
 
@@ -43,10 +68,13 @@ def flatten(text: str) -> tuple[str | None, list[Problem]]:
 def canonical(text: str) -> tuple[str | None, list[Problem]]:
     """The same program in canonical form, or `None` if it cannot be read; and all mistakes."""
 
-def compile(model: str, topology: str, placement: str, compare: bool) -> tuple[str | None, list[Problem], list[Problem], list[Problem]]:
+def compile(
+    model: str, topology: str, placement: str, compare: bool
+) -> tuple[str | None, list[Problem], list[Problem], list[Problem], list[Gathered]]:
     """Makes the text of a system from the texts of a logical program, a topology and a placement, or `None` if there are
     mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of them
     stand with the placement; what the model computes and the placement does not fit stands with the model. The `use` lines of the placement are not followed.
+    Last comes what is gathered in the middle of the program, which the placement does not say.
     With `compare`, the system is compared with the model, and `RuntimeError` is raised if it computes something else."""
 
 def operations() -> list[tuple[str, str | None, str | None, int, str | None]]:

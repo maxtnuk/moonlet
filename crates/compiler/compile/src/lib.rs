@@ -45,7 +45,7 @@ pub use moonlet_logical::{Flat, Problem, MAX_PROBLEMS};
 pub use error::{Failure, IrError, PipelineError};
 pub use mistake::{Mistake, Within};
 pub use pass::{Context, Ir, Pass, Pipeline};
-pub use passes::divided::Divided;
+pub use passes::divided::{Divided, Gathered};
 pub use placement::bind::bind;
 pub use placement::plan::{Blocks, Plan};
 pub use placement::Placement;

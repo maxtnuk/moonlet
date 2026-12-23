@@ -52,13 +52,13 @@ def test_values_in_order_and_numbers_by_name():
 
 
 def test_for_two_chips():
-    """The same line is in the system, and says that `hidden` cannot be divided."""
+    """The same line is in the system, and says that `hidden` has to be whole, so it is gathered."""
     m = build(best_of, SIZES, k=2)
     topology = "level chip device\nlevel node = chip × 2  nvswitch bw=900\n"
     system = m.compile(topology, "place best_of on G:\n  chip: tok\n").text
     assert "op top_k x{*, over} → {*, k}, {*, k} i32 whole over, k ≤ over" in system
-    with pytest.raises(Exception, match="hidden must exist and be neither split nor padded"):
-        m.compile(topology, "place best_of on G:\n  chip: hidden\n")
+    (g,) = m.compile(topology, "place best_of on G:\n  chip: hidden\n").gathers
+    assert g.axes == ("hidden",)
 
 
 @op("a{*}, b{*}, c{*} -> {*} linear (a, c), linear (b, c)")

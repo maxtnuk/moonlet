@@ -1,7 +1,7 @@
 //! `moonlet compile`.
 
 use crate::error::Error;
-use crate::logical::show;
+use crate::logical::{show, show_all};
 use crate::or_print;
 use crate::sources::Sources;
 use moonlet::System;
@@ -112,6 +112,9 @@ pub fn run() -> Result<bool, Error> {
         let Some(done) = or_print(done) else { return Ok(false) };
         if !done.warnings.is_empty() {
             eprintln!("{}", show(&done.warnings, file, text));
+        }
+        if !done.gathers.is_empty() {
+            eprintln!("{}", show_all(&done.gathers, |g| g.show(logical, logical_text)));
         }
         times.extend(done.times);
         if let (Ir::System(system), false) = (&done.ir, asked.no_same) {

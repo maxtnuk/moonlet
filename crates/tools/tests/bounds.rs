@@ -72,7 +72,8 @@ fn parts(name: &str, model: &str, topology: &str, lines: &str) -> PathBuf {
     std::fs::write(dir.join("f.place.moonlet"), format!("use f.logical.moonlet\nuse t.topo.moonlet\nplace f on G:\n{lines}")).unwrap();
     for args in [["compile", "f.place.moonlet", "f.system.moonlet"], ["split", "f.system.moonlet", "parts"]] {
         let (code, _, err) = moonlet(&[args[0], s(&dir.join(args[1])), "-o", s(&dir.join(args[2]))]);
-        assert_eq!((code, err.as_str()), (0, ""));
+        // the compiler can say that it gathers something
+        assert!(code == 0 && (err.is_empty() || err.contains(": note: ")), "{err}");
     }
     dir
 }
@@ -197,13 +198,14 @@ f(x : {tok, h}, w : {layer:3, h, k:4}, v : {layer, k, h}, o : {h, n:2}):
 #[test_case("k", LAYERS, FOUR, "  chip: k\n", "nvswitch:ar1@l: all_reduce"; "another axis is divided")]
 #[test_case("pipeline", LAYERS, NODES, "  node: layer\n  chip: k\n", "ib:sd1"; "a loop for each node")]
 #[test_case("tok", ROWS, FOUR, "  chip: tok\n", "@l : {tok:..8▹×4/chip, h:4} f32"; "divided")]
+#[test_case("gather", LAYERS, FOUR, "  chip: tok\n", "nvswitch:ag1@l: all_gather"; "gathered in every layer")]
 fn layers_in_a_loop(name: &str, model: &str, topology: &str, lines: &str, has: &str) {
     let dir = parts(&format!("loop-{name}"), model, topology, lines);
     let file = |name: &str| dir.join(name);
     for args in [&["compile", "--loops", "f.place.moonlet", "loop.system.moonlet"][..], &["split", "loop.system.moonlet", "loop-parts"]] {
         let (options, files) = args.split_at(args.len() - 2);
         let (code, _, err) = moonlet(&[options, &[s(&file(files[0])), "-o", s(&file(files[1]))]].concat());
-        assert_eq!((code, err.as_str()), (0, ""));
+        assert!(code == 0 && (err.is_empty() || err.contains(": note: ")), "{err}");
     }
     let text = std::fs::read_to_string(file("loop.system.moonlet")).unwrap();
     assert!(text.contains(": loop l:") && text.contains(has), "{text}");
@@ -280,6 +282,23 @@ fn two_axes(name: &str, topology: &str, lines: &str) {
             npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), cells(k, &shape)), &Format::standard("f32")).unwrap();
         }
         runs(&dir, &from, &format!("-{tok}-{lat}"));
+    }
+}
+
+/// `tok` is divided, but two steps need all of it. What they read has no padding, and neither has the result.
+#[test]
+fn gathered_at_every_size() {
+    let dirs = [("divided", FOUR, "  chip: tok\n"), ("alone", ONE, "")].map(|(name, topology, lines)| parts(&format!("gather-{name}"), TWO, topology, lines));
+    let text = std::fs::read_to_string(dirs[0].join("f.system.moonlet")).unwrap();
+    assert_eq!(text.matches(": trim ").count(), 3, "{text}");
+    dirs.iter().for_each(|d| build(d));
+    for (tok, lat) in [(1, 1), (4, 5), (5, 4), (10, 7)] {
+        let from = inputs(&dirs[0], &format!("in-{tok}-{lat}"), &[]);
+        for (k, (value, shape)) in [("x", [tok, 4]), ("y", [lat, 4]), ("z", [lat, tok])].into_iter().enumerate() {
+            npy::write(&from.join(format!("{value}.npy")), &Tensor::new(shape.to_vec(), cells(k, &shape)), &Format::standard("f32")).unwrap();
+        }
+        let [a, b] = dirs.each_ref().map(|d| npy::read(&runs(d, &from, &format!("-{tok}-{lat}")).join("f.npy"), &[lat, tok], &Format::standard("f32")).unwrap());
+        assert!(a.data().iter().zip(b.data()).all(|(a, b)| (a - b).abs() < 1e-5) && a.data().iter().any(|x| *x != 0.0), "{tok}, {lat}: {a:?}\n{b:?}");
     }
 }
 

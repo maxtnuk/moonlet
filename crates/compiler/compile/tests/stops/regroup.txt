@@ -65,16 +65,6 @@ f(h : {t:4, head:6, hd:3}, w : {hidden:18, o:2}):
 #                                       help: divide hidden into pieces of equal size, or divide another axis
 #                                       divided in: chip: head
 
---- a part of a divided axis against another division
-  node: hidden
-  chip: w.head
-
-f(x : {t:4, hidden:8}, w : {head:4}):
-  return unflatten(x, hidden -> head, hd) * w
-#                                         ^ f: the placement does not fit mul: axis head must have the same size and split in both inputs, found head:4/node and head:4/chip, in 'f = head_hd ⊙ w'
-#                                         divided in: node: hidden
-#                                         divided in: chip: w.head
-
 --- a size that is not known
   chip: t
 

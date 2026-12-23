@@ -24,6 +24,23 @@ struct Problem {
     divided: Vec<Place>,
 }
 
+/// A value that is gathered in the middle of the program, which the placement does not say.
+#[pyclass(frozen, get_all, module = "moonlet._native")]
+struct Gathered {
+    message: String,
+    /// The step that needs it, in the model.
+    place: Option<Place>,
+    /// As in `Problem`.
+    calls: Vec<(String, Option<Place>)>,
+    value: String,
+    axes: Vec<String>,
+    levels: Vec<String>,
+    received: u64,
+    held: u64,
+    at_most: bool,
+    repeated: bool,
+}
+
 /// A definition of an operation.
 #[pyclass(frozen, get_all, module = "moonlet._native")]
 struct Definition {
@@ -39,7 +56,7 @@ struct Definition {
 mod _native {
     use super::{Operation, Place};
     #[pymodule_export]
-    use super::{Definition, Problem};
+    use super::{Definition, Gathered, Problem};
     use moonlet::ops::{AttrKind, Instruction};
     use moonlet::{Attr, Axis, Name, OpDef, ParseError, Size, Topology, Type};
     use moonlet_compile::{Context, Failure, Ir, Mistake, Pipeline, Placement, Within};
@@ -74,6 +91,22 @@ mod _native {
     fn in_model(m: Mistake, model: &str, placement: &str) -> Problem {
         let divided = m.divided_in(placement).into_iter().filter_map(|p| place(p, placement)).collect();
         Problem { divided, ..value(m.problem, model) }
+    }
+
+    fn gathered(g: moonlet_compile::Gathered, model: &str) -> Gathered {
+        let names = |all: &[Name]| all.iter().map(|n| n.to_string()).collect();
+        Gathered {
+            message: g.to_string(),
+            place: place(g.site.pos, model),
+            calls: g.site.calls.iter().map(|(function, at)| (function.clone(), place(*at, model))).collect(),
+            axes: names(&g.axes),
+            levels: names(&g.levels),
+            value: g.value,
+            received: g.received,
+            held: g.held,
+            at_most: g.at_most,
+            repeated: g.repeated,
+        }
     }
 
     /// Enough for the deepest expressions that the checker accepts, which needs up to 1 MiB.
@@ -128,21 +161,23 @@ mod _native {
     /// mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of
     /// them stand with the placement; what the model computes and the placement does not fit stands with the model.
     ///
+    /// Last comes what is gathered in the middle of the program.
+    ///
     /// The system is compared with the model if `compare` is true. It is an error of Python if it computes something else, because
     /// that is a mistake of the compiler, and a warning if that cannot be told.
     ///
     /// The `use` lines of the placement are not followed.
     #[pyfunction]
     #[allow(clippy::type_complexity)]
-    fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>)> {
+    fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>, Vec<Gathered>)> {
         let done = work(py, || {
-            let (mut of_model, mut on_devices, mut in_placement) = (vec![], vec![], vec![]);
+            let (mut of_model, mut on_devices, mut in_placement, mut gathers) = (vec![], vec![], vec![], vec![]);
             // all three are read before the first mistake stops anything
             let flat = File::parse(model).and_then(|f| moonlet_logical::flatten(&f, Options::default())).map_err(|e| of_model = values(e, model));
             let devices = Topology::parse("", topology).map_err(|e| on_devices.push(in_topology(e, topology)));
             let placed = Placement::parse(placement).map_err(|e| in_placement = values(e, placement));
             let (Ok((flat, warnings)), Ok(devices), Ok(placed)) = (flat, devices, placed) else {
-                return Ok((None, of_model, on_devices, in_placement));
+                return Ok((None, of_model, on_devices, in_placement, gathers));
             };
             of_model = values(warnings, model);
             let function = placed.function.to_string();
@@ -150,6 +185,7 @@ mod _native {
             let system = match Pipeline::standard().run(&Context::new(placed, devices), flat.clone(), None) {
                 Ok(done) => {
                     in_placement = values(done.warnings, placement);
+                    gathers = done.gathers.into_iter().map(|g| gathered(g, model)).collect();
                     if let (Ir::System(system), true) = (&done.ir, compare) {
                         match same(&flat, &function, system, &moonlet::ops::known(), &[]) {
                             Ok(Answer::Same(_)) => {}
@@ -180,7 +216,7 @@ mod _native {
                 }
                 Err(other) => return Err(other.to_string()),
             };
-            Ok((system, of_model, on_devices, in_placement))
+            Ok((system, of_model, on_devices, in_placement, gathers))
         })?;
         done.map_err(PyRuntimeError::new_err)
     }

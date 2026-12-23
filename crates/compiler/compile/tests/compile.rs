@@ -210,8 +210,9 @@ program
 ";
     assert_eq!(system(four_chips(SORT, "  chip: tok\n")).to_string(), want);
     assert_eq!(system(with("sort x{*, over} → {*, over} whole over")).to_string(), want);
-    let why = refused(four_chips(&SORT.replace("hidden:6", "hidden:8"), "  chip: hidden\n"));
-    assert!(why.contains("does not fit sort") && why.contains("hidden"), "{why}");
+    // its line says that it needs all of the axis
+    let gathered = system(four_chips(&SORT.replace("hidden:6", "hidden:8"), "  chip: hidden\n")).to_string();
+    assert!(gathered.contains("chip:e1: sort x.whole1[tok, hidden] over=hidden"), "{gathered}");
     let why = refused(with("sort x{*} → {*}"));
     assert!(why.contains("the model defines sort x{*, over} → {*, over} whole over, but the compiler has another definition of sort: sort x{*} → {*}"), "{why}");
 }
@@ -300,8 +301,6 @@ fn topologies_that_are_not_supported(line: &str, model: &str, place: &str, want:
 }
 
 /// And here because of what the model does with a divided axis.
-// softmax needs all of t
-#[test_case("f(x : {t:8, h:4}):\n  y = softmax(x, over=t)\n  return y\n", "t", "f: the placement does not fit softmax: axis t must exist and be neither split nor padded: {t:8/chip, h:4} f32, in 'y = softmax over t (x)'"; "a function that needs the whole axis")]
 #[test_case(&PRODUCT.replace("return y", "return y, x"), "h", "not supported yet: f returns 2 values. The IR has one result"; "two results")]
 // only its gathered form could be returned
 #[test_case("f(x : {t:8, h:4}):\n  y = silu(x)\n  return x\n", "t", "not supported yet: f returns its input x, which is divided"; "a divided input is returned")]
@@ -346,12 +345,6 @@ fn what_no_placement_can_compile(axis: &str) {
     assert_eq!(refused(four_chips(ODD_HALVES, &format!("  chip: {axis}\n"))), want);
 }
 
-#[test]
-fn an_even_axis_does_not_fit_only_this_placement() {
-    let even = refused(four_chips(&ODD_HALVES.replace("h:5", "h:8"), "  chip: h\n"));
-    assert!(even.contains("the placement does not fit rotate_half"), "{even}");
-}
-
 /// Padded cells are 0 after every instruction, so they can be added up, whatever made the value.
 #[test]
 fn sums_over_padding() {
@@ -371,7 +364,7 @@ fn sums_over_padding() {
 /// One mistake does not hide another one, and what depends on it is not reported.
 #[test]
 fn several_mistakes() {
-    let model = "f(x : {t:8, h:4}):\n  a = softmax(x, over=t)\n  b = silu(a)\n  c = softmax(rmsnorm(x, over=h), over=t)\n  d = b + c\n  return d\n";
+    let model = "f(x : {t:8, h:4}):\n  a = unflatten(x, t -> p:2, r)\n  b = silu(a)\n  c = unflatten(rmsnorm(x, over=h), t -> p:2, r)\n  d = b + c\n  return d\n";
     let why = refused(four_chips(model, "  chip: t\n"));
     assert_eq!(why.lines().count(), 2, "{why}");
 }

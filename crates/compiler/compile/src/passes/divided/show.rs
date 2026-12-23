@@ -1,6 +1,6 @@
 //! A divided program as a text for people.
 
-use super::{Body, Divided, Run, Step, Why};
+use super::{Body, Divided, Gathering, Run, Step, Why};
 use crate::passes::links::Stage;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::{Name, Op, Operand, Size, Type};
@@ -138,6 +138,10 @@ impl Part<'_> {
                 self.pad(*from, *makes, f)?;
                 *makes
             }
+            Step::Gather { from, makes, how } => {
+                self.gather(*from, *makes, how, told, f)?;
+                *makes
+            }
             Step::Repeat { makes, .. } => {
                 self.repeat(s, f)?;
                 *makes
@@ -156,6 +160,21 @@ impl Part<'_> {
         writeln!(f, "  {} : {}", self.name(makes), self.ty(makes))?;
         writeln!(f, "      {} is whole on every device, but {} is divided with padding where it is used next:", self.name(from), axes.join(", "))?;
         writeln!(f, "      every device adds the same zeros and keeps its piece")
+    }
+
+    fn gather(&self, from: ValueId, makes: ValueId, how: &Gathering, told: &mut Told, f: &mut Formatter) -> fmt::Result {
+        told.levels.extend(how.levels.iter().map(|(l, _)| *l));
+        writeln!(f, "  {} : {}", self.name(makes), self.ty(makes))?;
+        writeln!(f, "      the next step cannot read the pieces of {}: all_gather of {}", self.name(from), self.levels(how))?;
+        how.trimmed.iter().try_for_each(|a| writeln!(f, "      {} is padded in it, and the added cells are not needed: trim", self.axis(*a)))
+    }
+
+    /// `tok over chip, then tok over node`, and why in this order.
+    fn levels(&self, how: &Gathering) -> String {
+        let steps: Vec<String> = how.levels.iter().map(|(l, a)| format!("{} over {}", self.axis(*a), self.level(*l))).collect();
+        let axes: BTreeSet<AxisId> = how.levels.iter().map(|(_, a)| *a).collect();
+        let why = if steps.len() > axes.len() { " (the digit that counts least first, so that neighbouring pieces are joined)" } else { "" };
+        format!("{}{why}", steps.join(", then "))
     }
 
     fn repeat(&self, s: &Step, f: &mut Formatter) -> fmt::Result {
@@ -232,14 +251,11 @@ impl Part<'_> {
             writeln!(f, "  {} is on {}, and {} reads it too: send", self.name(s.value), plan.group_name(s.from), plan.group_name(s.to))?;
         }
         told.levels.extend(b.sends.iter().map(|s| plan.crosses(s.from, s.to)));
-        told.levels.extend(b.gathered.iter().map(|(l, _)| *l));
-        if !b.gathered.is_empty() {
-            let steps: Vec<String> = b.gathered.iter().map(|(l, a)| format!("{} over {}", self.axis(*a), self.level(*l))).collect();
-            let axes: BTreeSet<AxisId> = b.gathered.iter().map(|(_, a)| *a).collect();
-            let why = if steps.len() > axes.len() { " (the digit that counts least first, so that neighbouring pieces are joined)" } else { "" };
-            writeln!(f, "  {} is returned, so it has to be whole: all_gather of {}{why}", self.name(b.returned), steps.join(", then "))?;
+        told.levels.extend(b.gathered.levels.iter().map(|(l, _)| *l));
+        if !b.gathered.levels.is_empty() {
+            writeln!(f, "  {} is returned, so it has to be whole: all_gather of {}", self.name(b.returned), self.levels(&b.gathered))?;
         }
-        for a in &b.trimmed {
+        for a in &b.gathered.trimmed {
             writeln!(f, "  {} is padded in it, and the added cells do not belong to the result: trim", self.axis(*a))?;
         }
         writeln!(f, "  return {}", self.name(b.returned))
@@ -259,9 +275,21 @@ fn stays(from: &[(String, Divisions)], a: &str, d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{context, divided};
+
     #[test]
     fn one_layer_or_several() {
         assert_eq!((layers_from(3, 1), layers_from(3, 2)), ("layer 3".to_string(), "layers 3 to 4".to_string()));
+    }
+
+    #[test]
+    fn what_is_gathered() {
+        let d = divided(&context(2, 4, "  node,chip: h"), "f(x : {t:8, h:7}):\n  y = softmax(x, over=h)\n  return y\n");
+        let want = "  x.whole1 : {t:8, h:7} f32 ^
+      the next step cannot read the pieces of x: all_gather of h over chip, then h over node (the digit that counts least first, so that neighbouring pieces are joined)
+      h is padded in it, and the added cells are not needed: trim
+";
+        assert!(d.to_string().contains(want), "{d}");
     }
 
     /// The operand that has the axis is named, and only if there is none one that has another axis over the same devices.
