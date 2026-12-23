@@ -4,11 +4,11 @@ use crate::error::Error;
 use crate::given::{folders, format, whole, Given, Work};
 use crate::imitated;
 use crate::json::{list, number, or_null, text};
-use crate::run::quietly;
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, Size, SystemFile, Type, ValueName};
-use moonlet_device::{Parts, Tensor};
+use moonlet_cpu::Cpu;
+use moonlet_device::{Parts, Start, Tensor};
 use moonlet_runtime::{assemble, npy, Reason, Watch};
 use moonlet_split::DeviceProgram;
 use std::collections::BTreeMap;
@@ -264,7 +264,8 @@ fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f6
         let one = |k: usize| {
             let (out, values) = (work.path(&format!("out-{k}-{set}-{keep}")), values(&work, k));
             let more = if keep { vec![VALUES.to_string(), values.to_str().ok_or(Error::NotUnicode)?.to_string()] } else { vec![] };
-            quietly(&sides[k].dir, &sides[k].parts, &folders(inputs, out), &more).map_err(|e| Error::DidNotRun { which: names[k], error: e.into() })
+            let run = sides[k].parts.run_all_with(&sides[k].dir, &folders(inputs, out), &Cpu, |_| Start::Myself(more.clone()), |_| ());
+            run.map_err(|e| Error::DidNotRun { which: names[k], error: Box::new(e.into()) })
         };
         Ok([one(0)?, one(1)?])
     };

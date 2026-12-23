@@ -4,6 +4,7 @@
 //!   what it receives, and writes its piece of the result.
 //! - [`Parts`] is a folder of `moonlet split`. [`Parts::run`] is one device that interprets its program; `moonlet run --device`
 //!   calls it with the backend of `moonlet-cpu`.
+//! - [`Parts::run_all`] runs all devices on this computer, as `moonlet run` does.
 //! - [`interpret`] is the whole `main` function of a program that does the same with another backend, for
 //!   `moonlet run --device-program`.
 //! - [`main`] is the whole `main` function of an executable made by `moonlet build`. It takes the options of
@@ -17,6 +18,7 @@
 #[doc(hidden)]
 pub mod output;
 
+mod all;
 mod error;
 mod interpret;
 mod options;
@@ -24,6 +26,7 @@ mod program;
 mod run;
 mod sizes;
 
+pub use all::Start;
 pub use error::{Error, OptionsError};
 pub use interpret::{interpret, interpret_with, read_folder, write_folder, Parts, Planned};
 pub use moonlet::ReduceOp;

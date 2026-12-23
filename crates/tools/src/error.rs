@@ -10,7 +10,6 @@ use moonlet_runtime::{AssembleError, CodecError, NpyError, PlaceError};
 use moonlet_split::MachineError;
 use std::io;
 use std::path::PathBuf;
-use std::process::ExitStatus;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -51,27 +50,8 @@ pub enum Error {
     // running a system
     #[error("no device of this run is a {kind}")]
     NoSuchKind { kind: Name },
-    #[error("cannot find this program: {error}")]
-    Myself { error: io::Error },
-    #[error("{} is missing; moonlet build writes it", .file.display())]
-    NotBuilt { file: PathBuf },
-    #[error("cannot start device {device} ({}): {error}", .file.display())]
-    Start { device: usize, file: PathBuf, error: io::Error },
-    #[error("device 0 has no output")]
-    NoOutput,
-    #[error("{error}")]
-    Output { error: io::Error },
-    #[error("device {device}: {error}")]
-    Wait { device: usize, error: io::Error },
-    /// Every device has said why on standard error.
-    #[error("the run failed: {}", .devices.iter().map(|(d, s)| format!("device {d} ({s})")).collect::<Vec<_>>().join(", "))]
-    Failed { devices: Vec<(usize, ExitStatus)> },
-    #[error("no device returns a value")]
-    NothingReturned,
     #[error("there is no such device; there are {devices}")]
     NoDevice { devices: usize },
-    #[error("{error} (devices counted within {program})")]
-    Within { program: Name, error: Box<AssembleError> },
 
     // comparing and measuring
     #[error("{name}: the input {input} is loaded as {one} and as {other}")]
