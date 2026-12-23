@@ -55,6 +55,27 @@ fn how_much_of_a_memory_is_used() {
     assert_eq!(run(&["check", "--memories", &at("valid/hidden-chip.system.moonlet")]).0, 2);
 }
 
+/// All values fit, but device 0 has more than half of what it shares. Only `--memory` says so, and it is no error.
+#[test]
+fn a_device_that_needs_more_than_its_part() {
+    let file = tmp().join("uneven.system.moonlet");
+    std::fs::write(&file, "topology
+  level core device
+  level chip = core × 2  noc bw=64
+  memory dram of chip  dram size=64KiB
+
+program
+  core:ld1: load x ← ext → x : {h:5000} f32 @core:0
+  core:e1: silu x[h] → y : {h:5000} f32 @core:0  after(core:ld1)
+  return y
+").unwrap();
+    let note = "  note ME4  core:e1 (line 8): this line needs 40000 bytes of dram on device 0 (core:0), but each of the 2 devices that share it has a part of 32 KiB: x 20000 bytes, y 20000 bytes; all values together fit\n";
+    let (code, out) = run(&["check", "--memory", file.to_str().unwrap()]);
+    assert!(code == 0 && out.contains(note) && out.contains("0 violations, 3 notes\n") && out.contains("\"ME4\": 1"), "{out}");
+    let (code, out) = run(&["check", file.to_str().unwrap()]);
+    assert!(code == 0 && !out.contains("ME4") && out.contains("0 violations, 2 notes\n"), "{out}");
+}
+
 /// The programs of the devices say in which memory a value is, and the CPU runs them, also the rounds of a loop.
 #[test_case("product", "f32 +core in scratch  after("; "one more memory")]
 #[test_case("layers", "f32 in l1  after("; "two more, and a loop")]

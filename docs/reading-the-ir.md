@@ -108,6 +108,12 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 
 If it is more than the memory has, that is a violation (ME4). [SPEC 3.10](../SPEC.md#310-memory-provisional) says what is counted. The CPU can run such a file, but only [imitates the memories](running.md#other-memories).
 
+All values together can fit although one device has more than its part, which is the size divided by the number of devices that share the memory. That is no violation, but a device that [keeps to its part](extending.md#a-backend-with-memory-of-its-own) can stop there. It may not, if it puts the result in the place of an operand. So `--memory` notes it, for the device that needs most of each memory:
+
+```text
+note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
+```
+
 ### Piece by piece
 
 A value can be too large for a small memory. A loop then goes through its pieces. [`matmul-4-cores-rounds.system.moonlet`](../examples/matmul-4-cores-rounds.system.moonlet) multiplies an `x` that is four times as long, with the same `scratch`:

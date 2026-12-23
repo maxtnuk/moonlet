@@ -289,7 +289,10 @@ fn check() -> Result<bool, Error> {
                 None => println!("{file}: prints back differently"),
             }
         }
-        let r = verify_file(&s)?;
+        let mut r = verify_file(&s)?;
+        if memory {
+            r.notes.append(&mut r.uneven);
+        }
         let n = s.sections.iter().map(|s| s.program.every().len()).sum::<usize>();
         instrs += n;
         println!("{file}: {n} instructions, {} violations, {} notes", r.violations.len(), r.notes.len());

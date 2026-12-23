@@ -74,20 +74,44 @@ fn bytes(n: u64) -> String {
 impl Peak {
     /// ME4.
     pub(super) fn too_much(&self) -> Option<SystemFinding> {
-        /// How many values a message names.
-        const NAMED: usize = 4;
         if self.bytes <= self.size {
             return None;
         }
         let of: String = self.of.iter().map(|c| format!(" {c}")).collect();
+        let (line, there) = (self.during(), self.named());
+        Some(self.finding(format!("{}{of} holds {}, but {line} needs {} there: {there}; only values are counted", self.memory, bytes(self.size), bytes(self.bytes))))
+    }
+
+    /// The same for what one of the `sharing` devices has, if `size` is its part of the memory and `of` says which device it is.
+    fn more_than_its_part(&self, device: usize, sharing: usize) -> Option<SystemFinding> {
+        if self.bytes <= self.size {
+            return None;
+        }
+        let of: Vec<String> = self.of.iter().map(Coord::to_string).collect();
+        let (line, there) = (self.during(), self.named());
+        let part = format!("each of the {sharing} devices that share it has a part of {}", bytes(self.size));
+        Some(self.finding(format!("{line} needs {} of {} on device {device} ({}), but {part}: {there}; all values together fit", bytes(self.bytes), self.memory, of.join(" "))))
+    }
+
+    fn finding(&self, detail: String) -> SystemFinding {
+        SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail }
+    }
+
+    /// The line, as a message about it names it.
+    fn during(&self) -> String {
+        if self.round == self.at { "this line".to_string() } else { self.round.to_string() }
+    }
+
+    /// The largest values, and how much the others are.
+    fn named(&self) -> String {
+        /// How many values a message names.
+        const NAMED: usize = 4;
         let named: Vec<String> = self.values.iter().take(NAMED).map(Held::to_string).collect();
         let more = self.values.len().checked_sub(NAMED + 1).map_or(String::new(), |n| {
             let rest = self.values[NAMED..].iter().fold(0u64, |a, v| a.saturating_add(v.bytes()));
             format!(", and {} more with {}", n + 1, bytes(rest))
         });
-        let line = if self.round == self.at { "this line".to_string() } else { self.round.to_string() };
-        let detail = format!("{}{of} holds {}, but {line} needs {} there: {}{more}; only values are counted", self.memory, bytes(self.size), bytes(self.bytes), named.join(", "));
-        Some(SystemFinding { rule: Rule::ME4, line: self.line, at: Some(self.at.clone()), detail })
+        named.join(", ") + &more
     }
 }
 
@@ -298,8 +322,9 @@ fn named(p: &Placed) -> InstrRef {
     InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
 }
 
-/// The peak of every memory that the program fills. The program has no other violations, and its first line is `first`.
-pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<Vec<Peak>, Failed> {
+/// The peak of every memory that the program fills, and for every memory with room for all its values the device that has most of it, if
+/// that is more than an equal part. The program has no other violations, and its first line is `first`.
+pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> Result<(Vec<Peak>, Vec<SystemFinding>), Failed> {
     let leaf = levels.leaf.as_str();
     // loops over layers that cannot be written out are gone through as they are
     let flat = unroll::flat(leaf, part.program, part.returns).unwrap_or_else(|_| {
@@ -317,23 +342,36 @@ pub(super) fn peaks(t: &Topology, part: Part, levels: &Levels, first: usize) -> 
     flat.lines.iter().try_for_each(|(at, p)| w.line(Step { line: at.line, text: at.of, round: p }))?;
     let (steps, spans) = w.end(&flat.returns);
 
-    let mut all = vec![];
-    for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
-        let sharing = sharing(levels, &memory.of, &spans.owners);
-        let alike = sharing.len() == 1;
-        // the first of the memories that need most, at the first line
-        let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
-        for (devices, k) in sharing {
-            let (i, bytes) = highest(&spans.during(m, &devices));
-            if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
-                most = Some((bytes, i, devices, k));
-            }
-        }
-        let Some((bytes, i, devices, k)) = most.filter(|_| !steps.is_empty()) else { continue };
-        let of = if alike { vec![] } else { coords(levels, &memory.of, k) };
-        all.push(Peak { memory: memory.name.clone(), size: memory.bytes(), bytes, line: start + steps[i].line, at: named(steps[i].text), round: named(steps[i].round), of, values: spans.at(m, &devices, i) });
+    let (mut all, mut uneven) = (vec![], vec![]);
+    if steps.is_empty() {
+        return Ok((all, uneven));
     }
-    Ok(all)
+    for (m, memory) in t.memories.iter().enumerate().filter(|(_, m)| m.kind.filled_by() == FilledBy::Program) {
+        // of those that share a memory `of` a level, or of single devices
+        let fullest = |of: &Name, size: u64| {
+            let sharing = sharing(levels, of, &spans.owners);
+            let alike = sharing.len() == 1;
+            // the first of those that need most, at the first line
+            let mut most: Option<(u64, usize, Vec<usize>, usize)> = None;
+            for (devices, k) in sharing {
+                let (i, bytes) = highest(&spans.during(m, &devices));
+                if most.as_ref().is_none_or(|(b, _, _, o)| (bytes, *o) > (*b, k)) {
+                    most = Some((bytes, i, devices, k));
+                }
+            }
+            let (bytes, i, devices, k) = most?;
+            let of = if alike { vec![] } else { coords(levels, of, k) };
+            let peak = Peak { memory: memory.name.clone(), size, bytes, line: start + steps[i].line, at: named(steps[i].text), round: named(steps[i].round), of, values: spans.at(m, &devices, i) };
+            Some((peak, k))
+        };
+        let Some((peak, _)) = fullest(&memory.of, memory.bytes()) else { continue };
+        let share = share(levels, &memory.of);
+        if peak.bytes <= peak.size && let Some((one, device)) = fullest(&t.device, memory.bytes() / share as u64) {
+            uneven.extend(one.more_than_its_part(device, share));
+        }
+        all.push(peak);
+    }
+    Ok((all, uneven))
 }
 
 /// What the devices of one program have in their memories during every line. Made by [`SystemFile::filled`].
@@ -587,6 +625,24 @@ program
 
     fn checked(program: &str) -> SystemReport {
         verify_file(&SystemFile::parse("x", &format!("{TOP}{program}")).unwrap_or_else(|e| panic!("{e}"))).unwrap()
+    }
+
+    /// Device 1 has `x` alone, and its part is a quarter of `dram` and half of `l2`.
+    #[test_case("h:256" => Vec::<String>::new(); "just its part")]
+    #[test_case("h:260" => vec!["ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit".to_string(), "ME4  core:cp1 (line 12): this line needs 1040 bytes of l2 on device 1 (chip:0 core:1), but each of the 2 devices that share it has a part of 1 KiB: x.l2 1040 bytes; all values together fit".to_string()]; "a little more of two memories")]
+    #[test_case("h:520" => vec!["ME4  core:cp3 (line 14): this line needs 4160 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 2080 bytes, y 2080 bytes; all values together fit".to_string()]; "too much of l2 for all, which is a violation instead")]
+    fn a_device_with_more_than_its_part(h: &str) -> Vec<String> {
+        let r = checked(&format!("  core:ld1: load x ← ext → x : {{{h}}} f32 @chip:0 @core:1
+  core:ld2: load z ← ext → z : {{o:4}} f32 @chip:0 @core:0
+  core:cp1: copy x[h] → x.l2 : {{{h}}} f32 @chip:0 @core:1 in l2  after(core:ld1)
+  core:cp2: copy z[o] → z.l2 : {{o:4}} f32 @chip:0 @core:0 in l2  after(core:ld2)
+  core:cp3: copy x.l2[h] → y : {{{h}}} f32 @chip:0 @core:1  after(core:cp1)
+  core:cp4: copy z.l2[o] → w : {{o:4}} f32 @chip:0 @core:0  after(core:cp2)
+  return x, y, w
+"));
+        assert_eq!(r.violations.len(), usize::from(h == "h:520"), "{:?}", r.violations);
+        assert!(r.notes.iter().all(|n| n.rule != Rule::ME4), "only who asks about memory hears of it");
+        r.uneven.iter().map(SystemFinding::to_string).collect()
     }
 
     fn shown(program: &str) -> Vec<String> {
