@@ -64,7 +64,7 @@ level chip device
 level node = chip × 2  nvswitch bw=900
 ```
 
-*level* 은 기계 안의 묶음 한 종류다. 첫 줄은 계산하는 것의 이름이 `chip` 이라는 말이다. 둘째 줄은 `node` 하나가 chip 둘이고, 한 방향 900 GB/s 인 `nvswitch` 연결로 이어진다는 말이다. 소수도 된다: 1 Gb/s 이더넷은 `eth bw=0.125` 다.
+*level* 은 기계 안의 묶음 한 종류다. 첫 줄은 계산하는 것의 이름이 `chip` 이라는 말이다. 둘째 줄은 `node` 하나가 chip 둘이고, 한 방향 900 GB/s 인 `nvswitch` 연결로 이어진다는 말이다. 소수도 된다: 1 Gb/s 이더넷은 `eth bw=0.125` 다. `×` 는 `x` 로 쳐도 된다.
 
 ### 이름은 당신 것
 

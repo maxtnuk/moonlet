@@ -2,7 +2,7 @@
 
 use crate::placement::{InputAxis, LevelRef, Line, LineKind, Part, Placement, Target, Use, Uses, ValueRef, What};
 use moonlet::Name;
-use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, space, yes, Fail, In, Res, Why};
+use moonlet_logical::reading::{arrow, blank, letters, need, not, read, separated, separated_by, space, t, yes, Fail, In, Res, Why};
 use moonlet_logical::syntax::Comments;
 use moonlet_logical::{Ident, Pos, Problem, MAX_PROBLEMS};
 use winnow::combinator::{alt, cut_err, opt, peek, repeat};
@@ -52,6 +52,11 @@ fn size(i: &mut In) -> Res<usize> {
     }
 }
 
+/// `·` or `*`, which mean the same.
+fn dot(i: &mut In) -> Res<()> {
+    alt((t("·"), t("*"))).parse_next(i)
+}
+
 // ---------------- lines ----------------
 
 /// `place model on G:`
@@ -74,7 +79,7 @@ fn line(i: &mut In) -> Res<LineKind> {
         let axis = name("an axis").parse_next(i)?;
         arrow(i)?;
         need("(").parse_next(i)?;
-        let levels = separated(i, "·", level)?;
+        let levels = separated_by(i, dot, level)?;
         need(")").parse_next(i)?;
         return Ok(LineKind::Order { axis, levels });
     }
@@ -96,7 +101,7 @@ fn change(i: &mut In) -> Res<LineKind> {
         return Ok(LineKind::Change { values, to: Target::Whole });
     }
     let mut levels = vec![LevelRef { name: Name::new(first).expect("both have the same letters"), pos: Pos::at(at) }];
-    if peek(opt(literal("·"))).parse_next(i)?.is_some() {
+    if peek(opt(dot)).parse_next(i)?.is_some() {
         return not(at, "an order of levels stands in parentheses", "as in ffn → (chip·node)");
     }
     while yes(i, ",")? {
@@ -110,13 +115,13 @@ fn change(i: &mut In) -> Res<LineKind> {
 
 fn what(i: &mut In) -> Res<What> {
     if yes(i, "(")? {
-        let parts = separated(i, "·", |i| Ok(Part { axis: name("an axis").parse_next(i)?, pieces: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
+        let parts = separated_by(i, dot, |i| Ok(Part { axis: name("an axis").parse_next(i)?, pieces: if yes(i, ":")? { Some(size(i)?) } else { None } }))?;
         need(")").parse_next(i)?;
         return Ok(What::Axes(parts));
     }
     let first = name("an axis").parse_next(i)?;
     if yes(i, "(")? {
-        let sizes = separated(i, "·", size)?;
+        let sizes = separated_by(i, dot, size)?;
         need(")").parse_next(i)?;
         return Ok(What::Blocks(first, sizes));
     }
@@ -144,8 +149,9 @@ fn what(i: &mut In) -> Res<What> {
 /// What someone probably wanted who wrote `rest` where it cannot be read.
 fn guess(rest: &str) -> &'static str {
     match rest {
-        r if r.starts_with('*') || r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·",
-        r if r.starts_with(',') => "parts in parentheses have · between them",
+        r if r.starts_with('×') || r.starts_with('⋅') => "the sign between the parts is ·, or * if that is easier to type",
+        r if r.starts_with('·') || r.starts_with('*') => "several parts stand in parentheses, as in (kv · g)",
+        r if r.starts_with(',') => "parts in parentheses have · or * between them",
         _ => "",
     }
 }
@@ -254,13 +260,16 @@ mod tests {
     use super::*;
     use test_case::test_case;
 
-    /// `->` can be typed everywhere, and `→` is printed.
+    /// `->` and `*` can be typed everywhere, and `→` and `·` are printed.
     #[test_case("ffn -> (chip·node)", "ffn → (chip·node)"; "an order")]
     #[test_case("k,g.v->whole", "k, g.v → whole"; "whole")]
     #[test_case("a -> chip: h", "a → chip: h"; "along another axis")]
+    #[test_case("ffn -> (chip*node)", "ffn → (chip·node)"; "an order with a star")]
+    #[test_case("chip: (kv * g:2)", "chip: (kv · g:2)"; "parts")]
+    #[test_case("node: n (12*10 * 10)", "node: n (12·10·10)"; "blocks")]
     #[test_case("use -> whole", "use → whole"; "a value with the name of a word")]
     #[test_case("place->chip: h", "place → chip: h"; "a word without a space")]
-    fn an_arrow_can_be_typed(typed: &str, printed: &str) {
+    fn signs_that_can_be_typed(typed: &str, printed: &str) {
         let text = |line| format!("place f on G:\n  {line}\n");
         assert_eq!(Placement::parse(&text(typed)).unwrap().to_string(), text(printed));
     }
