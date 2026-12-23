@@ -77,7 +77,8 @@ class System:
         result `k` and the input `kc`; `{}` is none. These inputs need a first value here.
 
         `device_programs` has the program to start for a kind of device, as in `{"chip": "./my-device"}`. It is the option
-        `--device-program` of `moonlet run`. If that program cannot compute an instruction, the first run says so.
+        `--device-program` of `moonlet run`. If it cannot compute an instruction, this raises
+        `RuntimeError`, or the first run does if the instruction has an axis that is `UpTo`.
 
         `limit` is how many seconds the devices may take to start. What is wrong with the inputs is found before that, and raises
         `ValueError` or `TypeError`."""

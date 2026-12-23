@@ -157,9 +157,10 @@ def test_the_other_program_says_what_it_cannot_do(f32_memory):
     system = build(silu_of_f64, {"a": 1}).compile(ONE)
     with system.start() as p:
         assert p.run(x=[0]).tolist() == [0]
-    p = system.start(device_programs={"chip": f32_memory})
-    with pytest.raises(RuntimeError, match="^device 0: the memory of this device has only f32, not f64"):
-        p.run(x=[0])
+    with pytest.raises(
+        RuntimeError, match="^device 0: 2 instructions cannot run on .*\n.*: the memory of this device has only f32, not f64"
+    ):
+        system.start(device_programs={"chip": f32_memory})
 
 
 def silu_of_f64[a](x: {a} @ f64):

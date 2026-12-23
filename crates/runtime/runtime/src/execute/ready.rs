@@ -35,7 +35,7 @@ impl<'a> Ready<'a> {
 
     /// The checks of [`Ready::new`]. The values `there` are on the device already when the program starts, so nothing loads them.
     pub(super) fn checked(self, there: &[&ValueName]) -> Result<Ready<'a>, Error> {
-        let refused = self.refused();
+        let refused = self.refused(true);
         if !refused.is_empty() {
             return Err(Error::Unsupported { backend: self.backend.name().to_string(), lines: refused });
         }

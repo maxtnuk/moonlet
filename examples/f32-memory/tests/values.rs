@@ -2,10 +2,13 @@
 
 use f32_memory::Single;
 use moonlet::Op;
+use moonlet_device::{read_folder, write_folder, Parts, Running, Start};
 use moonlet_runtime::{check_rules, npy, Call, Compute, Device, Format, Ready, Reason, Share, Store, Tensor, Transport, Unsupported};
 use moonlet_split::DeviceProgram;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 use test_case::test_case;
 
 #[test_case("matmul a[kv, t, hd, q], b[hd, s, kv, t] contract=hd,t", &["{kv:2, t:4, hd:6, q:3} f32", "{hd:6, s:2, kv:2, t:4} f32"]; "matmul")]
@@ -348,4 +351,73 @@ fn an_operand_in_the_wrong_memory_is_noticed_where_it_is() {
     let (p, device) = (alone(MIXED), Trusting(Single::with("scratch", 64)));
     let e = Ready::new(&p, 0, &device, &inputs).unwrap().run(&mut Nobody).unwrap_err();
     assert_eq!(e.to_string(), "core:e1: add got a value that is not in scratch");
+}
+
+/// Two chips, and an axis with an upper bound. The last line has none.
+const STAYS: &str = "topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {t:..5} f32 ^
+  chip:ld2: load w ← ext → w : {h:4} f32 ^
+  chip:e1: silu x[t] → y : {t:..5} f32 ^  after(chip:ld1)
+  chip:e2: silu w[h] → z : {h:4} f32 ^  after(chip:ld2)
+  return y, z
+";
+
+/// Starts the program of this example for all devices of a system.
+fn started<'a>(text: &str, device: &'a Single) -> Result<Running<'a>, moonlet_device::Error> {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(std::thread::current().name().unwrap().replace("::", "-"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir = dir.to_str().unwrap();
+    write_folder(dir, &moonlet_split::split(text).unwrap())?;
+    let parts = Parts::read(dir, &read_folder(dir)?)?;
+    parts.start(dir, device, |_| Start::Program(env!("CARGO_BIN_EXE_f32-memory").into()), BTreeMap::new(), vec![], Duration::from_secs(60))
+}
+
+/// Starts the devices once, and runs them with 2 and with 5 cells. Returns why it cannot, and whether that was at the start.
+#[test_case("", "" => None; "all that it can")]
+#[test_case("silu w[h]", "sqrt w[h]" => Some((true, "chip:e2: sqrt: this device has no 'sqrt'".into())); "a line whose sizes are known")]
+#[test_case("silu x[t]", "sqrt x[t]" => Some((false, "chip:e1: sqrt: this device has no 'sqrt'".into())); "a line whose size is not")]
+#[test_case("y : {t:..5} f32", "y : {t:..5} f64" => Some((true, "chip:e1: convert: the memory of this device has only f32, not f64".into())); "another type at any size")]
+fn what_a_device_that_stays_refuses(old: &str, new: &str) -> Option<(bool, String)> {
+    let mut text = STAYS.replacen(old, new, 1);
+    if new.contains("f64") {
+        text = text.replace("silu x[t]", "convert x[t]");
+    }
+    let last = |e: moonlet_device::Error| e.to_string().lines().last().unwrap().trim().to_string();
+    let device = Single::default();
+    let mut all = match started(&text, &device) {
+        Ok(all) => all,
+        Err(e) => return Some((true, last(e))),
+    };
+    for n in [2, 5] {
+        let given = [("x", input(&[n], 1)), ("w", input(&[4], 2))].map(|(name, x)| (name.to_string(), x));
+        match all.run(&given.into()) {
+            Ok(found) => assert_eq!(found[0].shape(), [n]),
+            Err(e) => return Some((false, last(e))),
+        }
+    }
+    None
+}
+
+/// Only device 1 cannot do its lines. Device 0 does not wait for it until the time is over.
+#[test]
+fn one_device_refuses_and_the_others_end() {
+    let text = "topology
+  level chip device
+  level node = chip × 2  nvswitch
+
+program
+  chip:ld1: load x ← ext → x : {t:4} f32 @chip:0
+  nvswitch:sd1: send x group=chip from=0 to=1 → x.to1 : {t:4} f32 @chip:1  after(chip:ld1)
+  chip:e1: sqrt x.to1[t] → y : {t:4} f32 @chip:1  after(nvswitch:sd1)
+  nvswitch:sd2: send y group=chip from=1 to=0 → y.to0 : {t:4} f32 @chip:0  after(chip:e1)
+  return y.to0
+";
+    let begin = Instant::now();
+    let said = started(text, &Single::default()).err().unwrap().to_string();
+    assert_eq!(said, "device 1: 1 instructions cannot run on the backend 'f32-memory':\n  chip:e1: sqrt: this device has no 'sqrt'");
+    assert!(begin.elapsed() < Duration::from_secs(30), "{:?}", begin.elapsed());
 }
