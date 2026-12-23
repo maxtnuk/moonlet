@@ -5,9 +5,9 @@ topology
   edge chip[2] — chip[3]  nvlink bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
-  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
-  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → product.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-  nvlink:ar1: all_reduce product.p group=chip[{0 1}{2 3}] op=sum → product.p1 : {tok:8, ffn:16} f64 +chip  after(chip:m1)
-  pcie:ar2: all_reduce product.p1 group=chip[{0 2}{1 3}] op=sum → product : {tok:8, ffn:16} f64 ^  after(nvlink:ar1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f32
+  chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f32
+  chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → product.p : {tok:8, ffn:16} f32 +chip  after(chip:ld1, chip:ld2)
+  nvlink:ar1: all_reduce product.p group=chip[{0 1}{2 3}] op=sum → product.p1 : {tok:8, ffn:16} f32 +chip  after(chip:m1)
+  pcie:ar2: all_reduce product.p1 group=chip[{0 2}{1 3}] op=sum → product : {tok:8, ffn:16} f32 ^  after(nvlink:ar1)
   return product

@@ -18,20 +18,20 @@ const SECOND: &str = "f(x : {t:8, hidden:4}):\n  return unflatten(x, t -> j, r:2
 const BOTH: &str = "f(x : {t:4, hidden:8}, w : {head:4}):\n  return unflatten(x, hidden -> head, hd) * w\n";
 
 /// The type on the first line with this instruction. The verifier, which looks at the text alone, must agree with the compiler.
-#[test_case(UNFLATTEN, "chip: hidden", "unflatten" => "{t:4, head:4/chip, hd:2} f64 ^node"; "the first axis")]
-#[test_case(UNFLATTEN, "node: hidden", "unflatten" => "{t:4, head:4/node, hd:2} f64 ^chip"; "the other level")]
-#[test_case(UNFLATTEN, "node: t\n  chip: hidden", "unflatten" => "{t:4/node, head:4/chip, hd:2} f64"; "another axis is divided too")]
-#[test_case(PADDED, "chip: hidden", "unflatten" => "{t:4, head:7▹8{0}/chip, hd:2} f64 ^node"; "padding of whole heads")]
-#[test_case(FIRST, "node,chip: hidden", "unflatten" => "{t:4, one:1, hd:8/(node·chip)} f64"; "an axis of one cell")]
-#[test_case(HALVES, "node,chip: hidden", "unflatten" => "{t:4, a:2/node, b:4/chip} f64"; "each level has its own axis")]
-#[test_case(FLATTEN, "chip: head", "flatten" => "{hidden:8/chip, t:4} f64 ^node"; "axes that are not neighbours")]
-#[test_case(SEVEN, "chip: head", "flatten" => "{t:4, hidden:14▹16{0}/chip} f64 ^node"; "padding stays at the end")]
-#[test_case(INNER, "node: head\n  chip: hd", "flatten" => "{t:4, hidden:16/(node·chip)} f64"; "both axes are divided")]
-#[test_case(BOTH, "chip: hidden", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "a whole operand is cut")]
-#[test_case(BOTH, "chip: head", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "a whole result is cut")]
-#[test_case(BOTH, "chip: x.hidden, w.head", "mul" => "{t:4, head:4/chip, hd:2} f64 ^node"; "both say the same")]
-#[test_case(SECOND, "chip: hidden", "select" => "{j:4, hidden:4/chip} f64 ^node"; "an entry, with another axis divided")]
-#[test_case(SECOND, "chip: t", "select" => "{j:4/chip, hidden:4} f64 ^node"; "every second entry of the divided axis")]
+#[test_case(UNFLATTEN, "chip: hidden", "unflatten" => "{t:4, head:4/chip, hd:2} f32 ^node"; "the first axis")]
+#[test_case(UNFLATTEN, "node: hidden", "unflatten" => "{t:4, head:4/node, hd:2} f32 ^chip"; "the other level")]
+#[test_case(UNFLATTEN, "node: t\n  chip: hidden", "unflatten" => "{t:4/node, head:4/chip, hd:2} f32"; "another axis is divided too")]
+#[test_case(PADDED, "chip: hidden", "unflatten" => "{t:4, head:7▹8{0}/chip, hd:2} f32 ^node"; "padding of whole heads")]
+#[test_case(FIRST, "node,chip: hidden", "unflatten" => "{t:4, one:1, hd:8/(node·chip)} f32"; "an axis of one cell")]
+#[test_case(HALVES, "node,chip: hidden", "unflatten" => "{t:4, a:2/node, b:4/chip} f32"; "each level has its own axis")]
+#[test_case(FLATTEN, "chip: head", "flatten" => "{hidden:8/chip, t:4} f32 ^node"; "axes that are not neighbours")]
+#[test_case(SEVEN, "chip: head", "flatten" => "{t:4, hidden:14▹16{0}/chip} f32 ^node"; "padding stays at the end")]
+#[test_case(INNER, "node: head\n  chip: hd", "flatten" => "{t:4, hidden:16/(node·chip)} f32"; "both axes are divided")]
+#[test_case(BOTH, "chip: hidden", "mul" => "{t:4, head:4/chip, hd:2} f32 ^node"; "a whole operand is cut")]
+#[test_case(BOTH, "chip: head", "mul" => "{t:4, head:4/chip, hd:2} f32 ^node"; "a whole result is cut")]
+#[test_case(BOTH, "chip: x.hidden, w.head", "mul" => "{t:4, head:4/chip, hd:2} f32 ^node"; "both say the same")]
+#[test_case(SECOND, "chip: hidden", "select" => "{j:4, hidden:4/chip} f32 ^node"; "an entry, with another axis divided")]
+#[test_case(SECOND, "chip: t", "select" => "{j:4/chip, hidden:4} f32 ^node"; "every second entry of the divided axis")]
 fn what_a_device_has(model: &str, lines: &str, name: &str) -> String {
     let cx = Context::new(format!("place f on G:\n  {lines}\n").parse().unwrap(), topology(TOPOLOGY));
     let Ir::System(s) = Pipeline::standard().run(&cx, flat(model), None).unwrap_or_else(|e| panic!("{e}")).ir else { panic!() };

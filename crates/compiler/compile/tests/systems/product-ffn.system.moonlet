@@ -3,8 +3,8 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
-  chip:ld2: load W ← ext → W : {hidden:4, ffn:16/chip} f64
-  chip:m1: matmul x[tok, hidden], W[hidden, ffn/chip] contract=hidden → product.s : {tok:8, ffn:16/chip} f64  after(chip:ld1, chip:ld2)
-  nvswitch:ag1: all_gather product.s group=chip axis=ffn order=[0 1] → product : {tok:8, ffn:16} f64 ^  after(chip:m1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f32 ^
+  chip:ld2: load W ← ext → W : {hidden:4, ffn:16/chip} f32
+  chip:m1: matmul x[tok, hidden], W[hidden, ffn/chip] contract=hidden → product.s : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
+  nvswitch:ag1: all_gather product.s group=chip axis=ffn order=[0 1] → product : {tok:8, ffn:16} f32 ^  after(chip:m1)
   return product

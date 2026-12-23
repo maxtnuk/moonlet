@@ -51,8 +51,8 @@ f(ids : {tok} bf16, table : {vocab, hidden}):
 --- numbers of rows that are also a factor
 f(ids : {tok} i32, table : {vocab, hidden}):
   return table[vocab=ids] * ids
-#                         ^ the left side is f64 and the right side is i32
-#                         help: nothing is converted by itself; write convert(…, to=f64) or convert(…, to=i32)
+#                         ^ the left side is f32 and the right side is i32
+#                         help: nothing is converted by itself; write convert(…, to=f32) or convert(…, to=i32)
 
 --- a written type that is another one
 f(x : {tok, hidden} bf16) -> {tok, hidden} f32:

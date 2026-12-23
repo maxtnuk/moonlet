@@ -190,9 +190,20 @@ pub enum NpyReason {
     Length { found: u64, expected: u64 },
     #[error(transparent)]
     Codec(#[from] CodecError),
-    /// A number in a file that the element type of the value does not have.
-    #[error("{0}; round the values before they are saved")]
-    NotRounded(CodecError),
+    /// A number in a file with `stored` elements that the element type of the value does not have. `numpy` is that type in NumPy, if it has it.
+    #[error("{cell}: the file has {} numbers, and reading rounds nothing. {}", stored.format().name(), not_rounded(cell, *stored, *numpy))]
+    NotRounded { cell: CodecError, stored: NumPy, numpy: Option<NumPy> },
+}
+
+/// What to do about numbers in a file that an element type does not have.
+fn not_rounded(cell: &CodecError, stored: NumPy, numpy: Option<NumPy>) -> String {
+    let in_model = format!("write {} for this input in the model", stored.format().name());
+    match (numpy, cell) {
+        (Some(k @ (NumPy::I4 | NumPy::I8)), _) => format!("Save only whole numbers that {} has", k.format().name()),
+        (Some(k), _) => format!("Save it with np.save(…, x.astype(np.{})), or {in_model}", k.name()),
+        (None, CodecError::Cell { dtype, .. }) => format!("Round them to {dtype} before you save them, or {in_model}, and there convert(…, to={dtype})"),
+        (None, _) => format!("Round them before you save them, or {in_model}, and there convert them"),
+    }
 }
 
 fn descrs() -> String {

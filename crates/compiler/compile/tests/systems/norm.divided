@@ -2,20 +2,20 @@ levels: node 2, chip 2
 divided: hidden:6▹8{0}/(node·chip)
 
 norm
-  x : {tok:8, hidden:6▹8{0}/(node·chip)} f64
+  x : {tok:8, hidden:6▹8{0}/(node·chip)} f32
       input: the placement divides hidden over node·chip
       6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
-  w : {hidden:6▹8{0}/(node·chip)} f64
+  w : {hidden:6▹8{0}/(node·chip)} f32
       input: the placement divides hidden over node·chip
       6 entries of hidden do not make 4 equal pieces: every device loads all of them, adds zeros up to 8, and keeps its piece
-  xn.ss : {tok:8} f64 ^
+  xn.ss : {tok:8} f32 ^
       sumsq x[tok, hidden/(node·chip)] over=hidden
       rmsnorm needs all of an axis that is divided. So it is done in parts, and this is the first: a sum over the piece of each device
       hidden is summed away but divided, so each device has a part of the sum (+node·chip): all_reduce over chip, then node (the inner level first)
-  xn : {tok:8, hidden:6▹8{0}/(node·chip)} f64
+  xn : {tok:8, hidden:6▹8{0}/(node·chip)} f32
       rmsnorm_apply x[tok, hidden/(node·chip)], xn.ss[tok] over=hidden n=6 eps=1e-5
       hidden stays divided over node·chip, as in x
-  norm : {tok:8, hidden:6▹8{0}/(node·chip)} f64
+  norm : {tok:8, hidden:6▹8{0}/(node·chip)} f32
       mul xn[tok, hidden/(node·chip)], w[hidden/(node·chip)]
       hidden stays divided over node·chip, as in xn
   norm is returned, so it has to be whole: all_gather of hidden over chip, then hidden over node (the digit that counts least first, so that neighbouring pieces are joined)

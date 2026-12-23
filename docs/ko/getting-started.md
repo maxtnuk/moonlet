@@ -45,7 +45,7 @@ mlp(x : {tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
 
 ```console
 $ moonlet logical mlp.logical.moonlet
-mlp(x : {tok:8, hidden:4} f64, up : {hidden:4, ffn:16} f64, down : {ffn:16, hidden:4} f64):
+mlp(x : {tok:8, hidden:4} f32, up : {hidden:4, ffn:16} f32, down : {ffn:16, hidden:4} f32):
   wide_dot = x ·[hidden] up
   wide = silu(wide_dot)
   y = wide ·[ffn] down
@@ -115,13 +115,13 @@ topology
   level node = chip × 2  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
-  chip:ld2: load up ← ext → up : {hidden:4, ffn:16/chip} f64
-  chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:4} f64
-  chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip} f64  after(chip:ld1, chip:ld2)
-  chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip} f64  after(chip:m1)
-  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f64 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f64 ^  after(chip:m2)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f32 ^
+  chip:ld2: load up ← ext → up : {hidden:4, ffn:16/chip} f32
+  chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:4} f32
+  chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
+  chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip} f32  after(chip:m1)
+  chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f32 +chip  after(chip:e1, chip:ld3)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
   return mlp
 ```
 
@@ -144,7 +144,7 @@ $ moonlet split split-ffn.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ moonlet run parts --inputs inputs --results out
 2 devices, one process each: 3209587 3209589
-mlp : {tok:8, hidden:4} f64 ^ → out/mlp.npy
+mlp : {tok:8, hidden:4} f32 ^ → out/mlp.npy
 ```
 
 입력은 모델의 입력마다 하나씩 있는 NumPy 파일이고 전체 값이 들어 있다. 프로세스는 저마다 제 조각을 읽는다. 결과를, 모델을 나누지 않고 NumPy 로 계산한 값과 맞댄다.
@@ -173,10 +173,10 @@ $ diff split-ffn.place.moonlet split-hidden.place.moonlet
 >   chip: hidden
 $ moonlet compile split-hidden.place.moonlet -o split-hidden.system.moonlet
 $ grep '  nvswitch:' split-ffn.system.moonlet
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f64 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 $ grep '  nvswitch:' split-hidden.system.moonlet
-  nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} f64 ^  after(chip:m1)
-  nvswitch:ag1: all_gather mlp.s group=chip axis=hidden order=[0 1] → mlp : {tok:8, hidden:4} f64 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} f32 ^  after(chip:m1)
+  nvswitch:ag1: all_gather mlp.s group=chip axis=hidden order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 ```
 
 이제 chip 들이 두 번 통신한다.
@@ -193,7 +193,7 @@ $ grep '  nvswitch:' split-hidden.system.moonlet
 ```console
 $ moonlet compare split-ffn.system.moonlet split-hidden.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 4.440892098500626e-16 at mlp[tok 1, hidden 0]: reference 2.438621910467083, changed 2.4386219104670834; allowed 2.7266894956905997e-10
+  largest difference 1.1920928955078125e-7 at mlp[tok 1, hidden 1]: reference 1.5240802764892578, changed 1.5240803956985474; allowed 8.078556622107296e-5
 ```
 
 더한 차례가 달라서 마지막 자리가 다를 수 있다. 잘못이 아니라 반올림이다. 무엇을 같다고 하는지는 [견주기](comparing.md) 에 있다.
@@ -207,11 +207,11 @@ place mlp on G:
   core: ffn
 $ moonlet compile rack.place.moonlet -o rack.system.moonlet
 $ grep -E '  (bus|cable):' rack.system.moonlet
-  bus:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/board, hidden:4} f64 ^core  after(core:m2)
-  cable:ag1: all_gather mlp.s group=board axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f64 ^  after(bus:ar1)
+  bus:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/board, hidden:4} f32 ^core  after(core:m2)
+  cable:ag1: all_gather mlp.s group=board axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(bus:ar1)
 $ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 0.0 at mlp[tok 0, hidden 0]: reference 0.4326473449989645, changed 0.4326473449989645; allowed 2.7266894956905997e-10, all bits are equal
+  largest difference 0.0 at mlp[tok 0, hidden 0]: reference 0.43264737725257874, changed 0.43264737725257874; allowed 8.078556622107296e-5, all bits are equal
 ```
 
 [격자](#스위치-없이-이어진-것) 에 같은 줄로: 줄마다 합하고, 두 줄에서 `tok` 의 반쪽씩을 모은다.
@@ -222,11 +222,11 @@ $ tail -n 2 grid.place.moonlet
   core: ffn
 $ moonlet compile grid.place.moonlet -o grid.system.moonlet
 $ grep -E '  wire:' grid.system.moonlet
-  wire:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/row, hidden:4} f64 ^core  after(core:m2)
-  wire:ag1: all_gather mlp.s group=row axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f64 ^  after(wire:ar1)
+  wire:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/row, hidden:4} f32 ^core  after(core:m2)
+  wire:ag1: all_gather mlp.s group=row axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(wire:ar1)
 $ moonlet compare split-ffn.system.moonlet grid.system.moonlet --inputs inputs | sed '$d'
 same
-  largest difference 4.440892098500626e-16 at mlp[tok 1, hidden 3]: reference 2.7266894956905996, changed 2.726689495690599; allowed 2.7266894956905997e-10
+  largest difference 1.1920928955078125e-7 at mlp[tok 1, hidden 1]: reference 1.5240802764892578, changed 1.5240803956985474; allowed 8.078556622107296e-5
 ```
 
 ## 8. 틀린 배치
@@ -248,7 +248,7 @@ typo.place.moonlet:5:9: there is no axis fnn in mlp
 $ sed 's/silu(x \*\[hidden\] up)/softmax(x *[hidden] up, over=ffn)/' mlp.logical.moonlet > softmax.logical.moonlet
 $ sed 's/mlp.logical/softmax.logical/' split-ffn.place.moonlet > softmax.place.moonlet
 $ moonlet compile softmax.place.moonlet
-softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip} f64, in 'wide = softmax over ffn (wide_dot)'
+softmax.logical.moonlet:2:10: mlp: the placement does not fit softmax: axis ffn must exist and be neither split nor padded: {tok:8, ffn:16/chip} f32, in 'wide = softmax over ffn (wide_dot)'
   | wide = softmax(x *[hidden] up, over=ffn)
   |        ^
   help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it

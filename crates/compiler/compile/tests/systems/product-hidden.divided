@@ -2,11 +2,11 @@ levels: chip 2
 divided: hidden:4/chip
 
 product
-  x : {tok:8, hidden:4/chip} f64
+  x : {tok:8, hidden:4/chip} f32
       input: the placement divides hidden over chip
-  W : {hidden:4/chip, ffn:16} f64
+  W : {hidden:4/chip, ffn:16} f32
       input: the placement divides hidden over chip
-  product : {tok:8, ffn:16} f64 ^
+  product : {tok:8, ffn:16} f32 ^
       matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden
       hidden is summed away but divided, so each device has a part of the sum (+chip): all_reduce over chip
   return product

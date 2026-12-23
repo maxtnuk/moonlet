@@ -310,10 +310,10 @@ fn another_eps_is_different(a: &str, b: &str, result: &str) {
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f64 ^
-  chip:ld2: load w ← ext → w : {hidden:6} f64 ^
-  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} f64 ^  after(chip:ld1)
-  chip:e2: mul xn[tok, hidden], w[hidden] → norm : {tok:8, hidden:6} f64 ^  after(chip:e1, chip:ld2)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:6} f32 ^
+  chip:ld2: load w ← ext → w : {hidden:6} f32 ^
+  chip:e1: rmsnorm x[tok, hidden] over=hidden eps=1e-5 → xn : {tok:8, hidden:6} f32 ^  after(chip:ld1)
+  chip:e2: mul xn[tok, hidden], w[hidden] → norm : {tok:8, hidden:6} f32 ^  after(chip:e1, chip:ld2)
   return norm
 ";
     let with = |text: &str, eps: &str| (assert!(text.contains("eps=1e-5")), text.replace("eps=1e-5", &format!("eps={eps}"))).1;

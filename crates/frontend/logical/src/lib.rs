@@ -23,7 +23,7 @@
 //! let (flat, warnings) = flatten(&file, Options::default()).unwrap();
 //! assert!(warnings.is_empty());
 //! assert_eq!(flat.to_string(), "\
-//! mlp(x : {tok:8, hidden:4} f64, p_up : {hidden:4, ffn:16} f64, p_down : {ffn:16, hidden:4} f64):
+//! mlp(x : {tok:8, hidden:4} f32, p_up : {hidden:4, ffn:16} f32, p_down : {ffn:16, hidden:4} f32):
 //!   up = x ·[hidden] p_up
 //!   silu = silu(up)
 //!   mlp = silu ·[ffn] p_down

@@ -5,14 +5,14 @@ topology
   level rack = pod × 3  ib bw=25
 
 program
-  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f64 ^
-  chip:pd1: pad x axis=hidden 4→6 value=0 → x.pd : {tok:8, hidden:4▹6{0}/(node·chip)} f64 ^pod  after(chip:ld1)
-  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} f64 ^
-  chip:pd2: pad W axis=hidden 4→6 value=0 → W.pd1 : {hidden:4▹6{0}, ffn:16} f64 ^  after(chip:ld2)
-  chip:pd3: pad W.pd1 axis=ffn 16→18 value=0 → W.pd : {hidden:4▹6{0}/(node·chip), ffn:16▹18{0}/pod} f64  after(chip:pd2)
-  chip:m1: matmul x.pd[tok, hidden/(node·chip)], W.pd[hidden/(node·chip), ffn/pod] contract=hidden → product.p : {tok:8, ffn:16▹18{0}/pod} f64 +node +chip  after(chip:pd1, chip:pd3)
-  nvswitch:ar1: all_reduce product.p group=chip op=sum → product.c1 : {tok:8, ffn:16▹18{0}/pod} f64 +node ^chip  after(chip:m1)
-  ib:ar2: all_reduce product.c1 group=node op=sum → product.s : {tok:8, ffn:16▹18{0}/pod} f64 ^node ^chip  after(nvswitch:ar1)
-  ib:ag1: all_gather product.s group=pod axis=ffn order=[0 1 2] → product.g1 : {tok:8, ffn:16▹18{0}} f64 ^  after(ib:ar2)
-  chip:tr1: trim product.g1 axis=ffn → product : {tok:8, ffn:16} f64 ^  after(ib:ag1)
+  chip:ld1: load x ← ext → x : {tok:8, hidden:4} f32 ^
+  chip:pd1: pad x axis=hidden 4→6 value=0 → x.pd : {tok:8, hidden:4▹6{0}/(node·chip)} f32 ^pod  after(chip:ld1)
+  chip:ld2: load W ← ext → W : {hidden:4, ffn:16} f32 ^
+  chip:pd2: pad W axis=hidden 4→6 value=0 → W.pd1 : {hidden:4▹6{0}, ffn:16} f32 ^  after(chip:ld2)
+  chip:pd3: pad W.pd1 axis=ffn 16→18 value=0 → W.pd : {hidden:4▹6{0}/(node·chip), ffn:16▹18{0}/pod} f32  after(chip:pd2)
+  chip:m1: matmul x.pd[tok, hidden/(node·chip)], W.pd[hidden/(node·chip), ffn/pod] contract=hidden → product.p : {tok:8, ffn:16▹18{0}/pod} f32 +node +chip  after(chip:pd1, chip:pd3)
+  nvswitch:ar1: all_reduce product.p group=chip op=sum → product.c1 : {tok:8, ffn:16▹18{0}/pod} f32 +node ^chip  after(chip:m1)
+  ib:ar2: all_reduce product.c1 group=node op=sum → product.s : {tok:8, ffn:16▹18{0}/pod} f32 ^node ^chip  after(nvswitch:ar1)
+  ib:ag1: all_gather product.s group=pod axis=ffn order=[0 1 2] → product.g1 : {tok:8, ffn:16▹18{0}} f32 ^  after(ib:ar2)
+  chip:tr1: trim product.g1 axis=ffn → product : {tok:8, ffn:16} f32 ^  after(ib:ag1)
   return product
