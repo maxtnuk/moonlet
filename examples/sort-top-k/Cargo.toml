@@ -19,3 +19,7 @@ moonlet-split = { path = "../../crates/compiler/split" }
 
 # not a part of the workspace around it, like a crate somewhere else
 [workspace]
+
+[lints.clippy]
+wildcard_imports = "warn"
+enum_glob_use = "warn"

@@ -17,6 +17,11 @@ license = "Apache-2.0"
 # Guard against publishing by accident; remove it for the first release.
 publish = false
 
+[workspace.lints.clippy]
+# a use says the names it brings. Test modules and preludes are allowed by the lint itself
+wildcard_imports = "warn"
+enum_glob_use = "warn"
+
 [workspace.dependencies]
 thiserror = "2.0.21"
 moonlet = { path = "crates/moonlet", version = "0.1.0" }

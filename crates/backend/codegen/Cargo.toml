@@ -16,3 +16,6 @@ moonlet.workspace = true
 moonlet-split.workspace = true
 moonlet-runtime.workspace = true
 moonlet-cpu.workspace = true
+
+[lints]
+workspace = true
