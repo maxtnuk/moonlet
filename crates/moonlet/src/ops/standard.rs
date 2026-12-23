@@ -1,8 +1,9 @@
 //! The compute instructions that are always there.
 
 use super::rules::append;
-use super::*;
-use crate::dtype::Precision;
+use super::{regroup, Attr, AttrKind, Elems, Fate, InParts, Muls, Op, OpDef, PartialInputs, Syntax};
+use crate::types::{Axis, Name, Size, Type};
+use crate::dtype::{DTypes, Precision};
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Stored, Transfer};
 
@@ -18,7 +19,10 @@ fn and(mut d: OpDef, key: &'static str, kind: AttrKind) -> OpDef {
 }
 
 pub(super) fn all() -> Vec<OpDef> {
-    use Rule::*;
+    use Rule::{
+        AP1, CV1, EW1, EW2, FL1, FL2, LK1, LK2, MM1, MM2, NM1, NM2, PD1, PD2, PM1, PM2, RA1, RA2, RN1, RN2, SL1, SL2, SS1, SS2, TR1, TR2,
+        UF1, UF2,
+    };
     let two = |d: OpDef, partial| OpDef { partial, ..d };
     let elems = |d: OpDef, elems| OpDef { elems, ..d };
     let bare = |d: OpDef| OpDef { syntax: Syntax { bare: true, ..d.syntax }, ..d };

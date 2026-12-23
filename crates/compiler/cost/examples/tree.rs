@@ -5,7 +5,7 @@
 //! ```
 
 use moonlet_cost::models::{slowest, Ring};
-use moonlet_cost::*;
+use moonlet_cost::{facts, table, CommFacts, ComputeFacts, CostModel, NoTime, Seconds};
 use moonlet::System;
 
 /// Latency of one step, in seconds.

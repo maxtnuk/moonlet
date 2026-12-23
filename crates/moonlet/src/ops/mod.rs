@@ -51,7 +51,7 @@ pub(crate) use instruction::AttrDef;
 use crate::decimal::Decimal;
 use crate::dtype::DTypes;
 use crate::error::{DefinitionError, OpError};
-use crate::types::*;
+use crate::types::{Carry, Coord, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
@@ -162,7 +162,7 @@ impl Op {
     }
 
     /// The values of the same program that are read. Empty for `load`, which reads from outside, and `move`, which reads from another program.
-    /// Those that lines inside of a `loop` read are only in [`Instr::reads`].
+    /// Those that lines inside of a `loop` read are only in [`Instr::reads`](crate::Instr::reads).
     pub fn inputs(&self) -> Vec<&ValueName> {
         match self.kind() {
             Kind::Load { .. } | Kind::Move { .. } => vec![],

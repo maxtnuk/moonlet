@@ -6,7 +6,7 @@ mod common;
 use moonlet::dtype::{self, DTypes, Precision};
 use moonlet::ops::Instructions;
 use moonlet::verify::{verify_file, verify_system};
-use moonlet::*;
+use moonlet::{DType, System, SystemFile, Type};
 
 /// `block` neighbouring cells share a scale, and with `whole` so do all cells.
 struct Shared {

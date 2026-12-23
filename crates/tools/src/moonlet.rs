@@ -50,7 +50,7 @@ use error::Error;
 use std::collections::BTreeMap;
 use std::path::Path;
 use moonlet::verify::{verify_file, Rule, SystemFinding};
-use moonlet::*;
+use moonlet::{Name, SystemFile, Topology};
 use moonlet_cpu::Cpu;
 use moonlet_device::{read_folder, Folders, Others, Parts};
 

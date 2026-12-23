@@ -3,8 +3,8 @@
 mod common;
 
 use common::{system, valid};
-use moonlet::verify::*;
-use moonlet::*;
+use moonlet::{topology, ParseError, System, Topology};
+use moonlet::verify::{verify_system, Rule, SystemFinding, SystemReport};
 use std::collections::BTreeSet;
 use test_case::test_case;
 

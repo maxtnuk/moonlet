@@ -3,8 +3,8 @@
 mod common;
 
 use common::text;
-use moonlet::verify::*;
-use moonlet::*;
+use moonlet::{Name, Section, System, SystemFile};
+use moonlet::verify::{verify_file, verify_system, Rule};
 use test_case::test_case;
 
 fn sample(name: &str) -> SystemFile {

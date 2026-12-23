@@ -1,6 +1,6 @@
 //! Coordinates, pieces, shapes and groups, compared with values worked out by hand.
 
-use moonlet::*;
+use moonlet::{Digit, Name, Placed, Type};
 use moonlet_split::{DeviceProgram, Machine};
 
 fn name(s: &str) -> Name {

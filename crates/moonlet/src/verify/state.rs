@@ -5,7 +5,7 @@
 use crate::dtype::Elem;
 use crate::ops::Op;
 use crate::rule::Rule;
-use crate::types::*;
+use crate::types::{Axis, Coord, Digit, MarkKind, Name, Operand, Placement, Size, Type};
 use std::fmt;
 
 /// The distribution state of a value: a [`Type`] without the replication mark `^`. When `^d` must be written is undecided (SPEC 6.1),

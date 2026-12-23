@@ -1,6 +1,14 @@
 //! Expressions that make one value.
 
-use super::*;
+use super::{
+    map, parts, same_axes, Body, Checker, Claim, Draft, Made, Parts, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Wish, Work, MAX_AXES,
+    MAX_DEPTH,
+};
+use crate::flat::{Compute, Until};
+use crate::problem::{near, shape, some, Problem};
+use crate::syntax::{Bound, Condition, Elem, Expr, ExprKind, Ident, Pos};
+use moonlet::Name;
+use std::rc::Rc;
 
 impl<'a> Checker<'a> {
     /// Makes a value. `label` is what to call it if it has no name of its own.

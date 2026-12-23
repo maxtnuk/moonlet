@@ -5,7 +5,7 @@
 //! which adds nothing. A backend sees only these programs, so it has to know nothing of bounds.
 
 use crate::ops::{Attr, Kind};
-use crate::types::*;
+use crate::types::{Axis, Instr, Name, Size, Type, Value};
 use std::collections::BTreeMap;
 
 /// The size of every axis that has a bound.

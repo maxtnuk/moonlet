@@ -1,7 +1,7 @@
 //! The devices as numbers: which coordinates a device has, which piece it holds, and who is in its group.
 
 use crate::MachineError;
-use moonlet::*;
+use moonlet::{Coord, Digit, Hop, Name, Size, Split, System, Type};
 use std::fmt;
 
 /// The levels of a system, all groups of a level being equally large.

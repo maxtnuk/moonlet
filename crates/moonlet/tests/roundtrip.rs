@@ -1,6 +1,6 @@
 //! Text that is read and printed again is the same to the character.
 
-use moonlet::*;
+use moonlet::{ops, Decimal, Instr, Layer, MarkKind, Placement, Size};
 
 /// At least one line for each instruction, and for each kind of type and tail.
 const LINES: &[&str] = &[

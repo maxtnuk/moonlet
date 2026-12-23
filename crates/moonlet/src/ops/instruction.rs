@@ -3,7 +3,7 @@
 use super::{keep, Op, OpDef};
 use crate::error::DefinitionError;
 use crate::rule::Rule;
-use crate::types::*;
+use crate::types::{BinaryName, Carry, Coord, Digit, Hop, Name, Rounds, Type, ValueName};
 use crate::verify::{Expected, Levels, Line, Transfer};
 use std::fmt;
 use std::ops::Deref;
@@ -81,7 +81,7 @@ pub enum Kind<'a> {
     Send { x: &'a ValueName, hops: &'a [Hop] },
     /// Gets the value `x` of another program of the file, and splits it as the output type says. **Provisional** (SPEC 1.4).
     Move { x: &'a ValueName, from: &'a Name },
-    /// Does the lines of its [`Body`] several times. **Provisional** (SPEC 1.7). [`crate::unroll`] writes them out.
+    /// Does the lines of its [`Body`](crate::Body) several times. **Provisional** (SPEC 1.7). [`crate::unroll`] writes them out.
     Loop { rounds: &'a Rounds, carry: &'a [Carry] },
 }
 

@@ -2,7 +2,7 @@
 
 use crate::error::Error;
 use crate::given::format;
-use moonlet::*;
+use moonlet::Name;
 use moonlet_cpu::Cpu;
 use moonlet_device::{piece, Folders, Parts, Planned, Tensor, LISTENS, SOURCE, STOP_ON_EOF};
 use moonlet_runtime::{assemble, npy, prepare, Backend, Compute, Device, Reason};

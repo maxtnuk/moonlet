@@ -1,7 +1,7 @@
 //! One line and its surroundings, for instructions with conditions of their own.
 
 use super::{join, Checker, Levels, Rule, State, Transfer};
-use crate::types::*;
+use crate::types::{BinaryName, Instr, Name, Type, ValueName};
 
 /// A line of the program that is being checked.
 pub struct Line<'a> {

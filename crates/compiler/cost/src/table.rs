@@ -1,6 +1,6 @@
 //! Tables for people (markdown). All times are estimates.
 
-use crate::*;
+use crate::{CostModel, Fact, LinkUse, NoTime, Seconds, Work};
 use std::collections::BTreeMap;
 
 /// Models to show side by side, each with a name for the table header.

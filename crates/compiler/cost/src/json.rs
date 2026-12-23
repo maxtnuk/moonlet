@@ -1,6 +1,6 @@
 //! Facts as JSON. Field names are those of the Rust types.
 
-use crate::*;
+use crate::{Fact, LinkUse, Work};
 
 /// `{"files": [{"file": …, "instrs": [{"at": …, "binary": …, "compute"|"comm": {…}}]}]}`
 pub fn facts(files: &[(String, Vec<Fact>)]) -> String {

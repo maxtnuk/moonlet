@@ -1,6 +1,13 @@
 //! Calls and repeats.
 
-use super::*;
+use super::{calls, expressions, leaves, led, map, walk, Callee, Checker, Claim, Repeat, Reported, Res, Scope, Tensor, Val, Wish, Work, MAX_CALLS};
+use crate::ops;
+use crate::flat::Compute;
+use crate::problem::{near, shape, some, Problem};
+use crate::syntax::{Elem, Expr, ExprKind, Function, Ident, Named, NamedValue, Pos, StatementKind, Type};
+use moonlet::dtype;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 impl<'a> Checker<'a> {
     pub(super) fn call(&mut self, name: &'a Ident, args: &'a [Expr], named: &[Named], w: &mut Work) -> Res<Vec<Val>> {

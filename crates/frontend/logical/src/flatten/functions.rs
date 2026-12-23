@@ -1,6 +1,10 @@
 //! Writing out functions, and their results.
 
-use super::*;
+use super::{calls, leaves, map, same_axes, usual, Body, Checker, Claim, Part, Repeat, Reported, Res, Scope, Slot, Tensor, Val, Weight, Wish, Work};
+use crate::flat::{FlatFunction, FlatInput, Site, Step, Value};
+use crate::problem::{shape, some, Problem};
+use crate::syntax::{Function, ItemKind, Layers, Pos, StatementKind, RESERVED};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 impl<'a> Checker<'a> {
     pub(super) fn all(&mut self) {

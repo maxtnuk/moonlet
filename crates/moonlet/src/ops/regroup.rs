@@ -4,7 +4,8 @@
 //! Both work without communication as long as every device keeps **one run** of the cells of the single axis. That depends on how many
 //! devices there are, so [`Expected::Regrouped`] leaves it to those who know the topology: [`runs`] and [`State::regrouped`].
 
-use super::*;
+use super::{Attr, Fate, Op};
+use crate::types::{Axis, Digit, Name, Size, Type};
 use crate::dtype::Elem;
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Stored, Transfer};

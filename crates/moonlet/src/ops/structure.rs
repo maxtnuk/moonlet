@@ -1,6 +1,7 @@
 //! `load`, `send`, `move` and `loop`. [`Kind`] says why they are not like the others.
 
-use super::*;
+use super::{Attr, AttrKind, Def, Instruction, Kind, Op, Syntax};
+use crate::types::{Type, ValueName};
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Transfer};
 

@@ -1,6 +1,7 @@
 //! The collectives that are always there.
 
-use super::*;
+use super::{AttrKind, Collective, Def, Instruction, Kind, Op, Party, Syntax};
+use crate::types::{BinaryName, Digit, Instr, Name, Type};
 use crate::rule::Rule;
 use crate::verify::{join, same_set, Expected, Levels, Line, State, Transfer};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -12,7 +13,7 @@ struct Scatter(Syntax);
 struct Broadcast(Syntax);
 
 pub(super) fn all() -> Vec<Def> {
-    use AttrKind::*;
+    use AttrKind::{Axis, Level, LevelOrStage, Number, Order, ReduceOp};
     let on = |name| Syntax::names(name, 1).attr("group", Level);
     vec![
         AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp)).into(),

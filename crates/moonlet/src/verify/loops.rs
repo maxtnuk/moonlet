@@ -4,8 +4,11 @@
 //! [`Checker`] of its own for them, which also knows the values around it. For the lines around it, a loop is one instruction that
 //! reads whatever the lines inside read from outside ([`Instr::reads`]).
 
-use super::*;
-use crate::system::in_block;
+use super::{join, same_set, Checker, Marks, Rule, State, SystemReport};
+use crate::ops::Kind;
+use crate::types::{BinaryName, Body, Coord, Instr, InstrId, InstrRef, Layer, Name, Type, ValueName};
+use crate::system::{in_block, Part, Placed};
+use std::collections::{HashMap, HashSet};
 
 /// What the lines inside of a loop know about the loop and what is around it.
 pub(super) struct Inside<'a> {

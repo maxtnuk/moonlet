@@ -1,7 +1,10 @@
 //! Canonical output. There is exactly one form and no settings: it is the `Display` of every type.
 
 use crate::ops::{Attr, Op};
-use crate::types::*;
+use crate::types::{
+    Axis, Bound, Cond, Coord, Digit, Instr, InstrId, InstrRef, Layer, Mark, MarkKind, Operand, OperandAxis, Placement, Range, ReduceGroup,
+    ReduceOp, Rounds, Size, Type, Value, ValueName,
+};
 use std::fmt::{Display, Formatter, Result};
 
 /// Joins items with `sep` between them.
@@ -41,7 +44,7 @@ impl Display for Layer {
     }
 }
 
-/// The first line only, if it has a [`Body`]: [`crate::Placed`] knows the binary, on which the order of the lines depends.
+/// The first line only, if it has a [`Body`](crate::Body): [`crate::Placed`] knows the binary, on which the order of the lines depends.
 impl Display for Instr {
     fn fmt(&self, f: &mut Formatter) -> Result {
         write!(f, "{}: {} → {}", self.id, self.op, self.out)?;

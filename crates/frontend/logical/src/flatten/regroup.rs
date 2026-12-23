@@ -1,6 +1,11 @@
 //! `unflatten` and `flatten`: one axis becomes several, or several become one. What is checked here holds for every machine.
 
-use super::*;
+use super::{Checker, Res, Scope, Tensor, Val, Work};
+use crate::flat::Compute;
+use crate::problem::{shape, Problem};
+use crate::syntax::{AxisSize, Expr, Ident, Pos};
+use moonlet::Name;
+use moonlet::dtype::Elem as Stored;
 
 impl<'a> Checker<'a> {
     /// The new axes must be at least two, all different, and not in the value.

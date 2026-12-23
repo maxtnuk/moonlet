@@ -1,7 +1,7 @@
 //! The devices of all programs of a system together.
 
 use crate::{Error, Machine};
-use moonlet::*;
+use moonlet::{Coord, Name, Section, System, SystemFile};
 
 /// The devices of one named program. **Provisional**, as named programs are (`SPEC.md` 1.4).
 #[derive(Debug, Clone, PartialEq, Eq)]

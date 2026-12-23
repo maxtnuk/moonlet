@@ -10,7 +10,7 @@ mod text;
 pub use graph::{ElementId, Graph, GraphEdge, GraphLevel};
 
 use crate::error::TopologyError;
-use crate::types::*;
+use crate::types::{BinaryName, Name};
 use crate::verify::{Level, Levels};
 
 /// Comments (`#`) are not kept. The order of the fields is the order of lines in canonical form.
