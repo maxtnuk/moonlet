@@ -1,8 +1,7 @@
 //! What a system computes, to compare something else than a model with it, such as what a run did.
 
-use crate::expr::{Expr, Exprs, Id};
-use crate::lines::Lines;
-use crate::model::input;
+use super::lines::Lines;
+use super::{Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{Instructions, Kind};
 use moonlet::{System, ValueName};
@@ -21,7 +20,7 @@ impl Whole {
         let (mut exprs, mut lines) = (Exprs::default(), Lines::new(known));
         for p in &system.program.instrs {
             if let Kind::Load { source, at: [] } = p.instr.op.kind() {
-                let id = exprs.add(input(&source.to_string(), p.instr.out.ty.elem.to_string()));
+                let id = exprs.add(Expr::input(&source.to_string(), p.instr.out.ty.elem.to_string()));
                 lines.values.insert(p.instr.out.name.clone(), id);
             } else {
                 lines.step(&mut exprs, p)?;

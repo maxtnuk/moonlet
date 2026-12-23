@@ -1,0 +1,164 @@
+//! Expressions over the inputs of a program, equal ones once. `model` writes a model as such expressions, and `lines` the lines of a system, for
+//! the comparison and for `whole`, which others use.
+
+mod lines;
+mod model;
+mod whole;
+
+pub(crate) use lines::{Lines, MOVES};
+pub(crate) use model::{Made, Model, Origin};
+pub use whole::Whole;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// The number of an expression.
+pub type Id = usize;
+
+/// One computation. Two are equal if they do the same with the same.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Expr {
+    /// The name of the instruction, or `input`.
+    pub op: String,
+    /// In a form that does not depend on how either side writes them: `over=h`, but only the axes of a `matmul`, a `rename`, an
+    /// `unflatten` (`f`, `a:2`, `b:4`) and a `flatten`.
+    pub attrs: Vec<String>,
+    pub reads: Vec<Id>,
+    /// Which one, of an instruction with several results.
+    pub result: usize,
+    pub elem: String,
+}
+
+impl Expr {
+    /// The instruction of an expression that is an input.
+    const INPUT: &str = "input";
+
+    pub(crate) fn input(name: &str, elem: String) -> Expr {
+        Expr { op: Expr::INPUT.into(), attrs: vec![name.into()], reads: vec![], result: 0, elem }
+    }
+
+    /// One entry of an axis. The entry of a layer is this too, whoever takes it.
+    pub(crate) fn select(of: Id, axis: &str, index: usize, elem: String) -> Expr {
+        Expr { op: "select".into(), attrs: vec![format!("axis={axis}"), format!("index={index}")], reads: vec![of], result: 0, elem }
+    }
+
+    /// Axes have names, so the order of the factors of a product, of two values of which one is the larger, and of the axes that are summed, does not matter.
+    fn ordered(mut self) -> Expr {
+        if matches!(self.op.as_str(), "matmul" | "mul" | "add" | "maximum" | "minimum") {
+            self.reads.sort_unstable();
+            self.attrs.sort_unstable();
+        }
+        self
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Exprs {
+    all: Vec<Expr>,
+    ids: HashMap<Expr, Id>,
+}
+
+impl Exprs {
+    pub(crate) fn add(&mut self, e: Expr) -> Id {
+        *self.ids.entry(e.ordered()).or_insert_with_key(|e| {
+            self.all.push(e.clone());
+            self.all.len() - 1
+        })
+    }
+
+    /// The number of an expression that is there.
+    pub(crate) fn find(&self, e: Expr) -> Option<Id> {
+        self.ids.get(&e.ordered()).copied()
+    }
+
+    pub(crate) fn get(&self, id: Id) -> &Expr {
+        &self.all[id]
+    }
+
+    pub(crate) fn all(&self) -> &[Expr] {
+        &self.all
+    }
+
+    /// What is computed for `made`, without what is only needed for `given`. In the order of the computation.
+    pub(crate) fn between(&self, given: &HashSet<Id>, made: &[Id]) -> BTreeSet<Id> {
+        let (mut all, mut next) = (BTreeSet::new(), made.to_vec());
+        while let Some(id) = next.pop() {
+            if all.insert(id) && !given.contains(&id) {
+                next.extend(&self.get(id).reads);
+            }
+        }
+        all
+    }
+
+    /// If `made` does not follow from what is given: the value nearest to that which is missing, or `made` itself if nothing is there.
+    pub(crate) fn missing(&self, given: &HashSet<Id>, made: Id, between: &BTreeSet<Id>) -> Option<Id> {
+        let mut follows = given.clone();
+        for id in between {
+            let e = self.get(*id);
+            // an input follows from nothing, but `position` reads nothing either
+            if e.op != Expr::INPUT && e.reads.iter().all(|r| follows.contains(r)) {
+                follows.insert(*id);
+            }
+        }
+        if follows.contains(&made) {
+            return None;
+        }
+        // down as long as the other inputs of the computation are there
+        let (mut at, mut missing) = (made, made);
+        loop {
+            let (there, not): (Vec<Id>, Vec<Id>) = self.get(at).reads.iter().partition(|r| follows.contains(r));
+            match not[..] {
+                [only] if there.is_empty() => at = only,
+                [first, ..] if !there.is_empty() => (at, missing) = (first, first),
+                _ => return Some(missing),
+            }
+        }
+    }
+}
+
+pub(crate) fn text(all: &[impl ToString]) -> Vec<String> {
+    all.iter().map(|x| x.to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn e(op: &str, attrs: &[&str], reads: &[Id]) -> Expr {
+        Expr { op: op.into(), attrs: text(attrs), reads: reads.to_vec(), result: 0, elem: "f32".into() }
+    }
+
+    #[test]
+    fn when_the_order_matters() {
+        let mut all = Exprs::default();
+        let (x, y) = (all.add(e("input", &["x"], &[])), all.add(e("input", &["y"], &[])));
+        assert_eq!(all.add(e("add", &[], &[x, y])), all.add(e("add", &[], &[y, x])));
+        assert_eq!(all.add(e("maximum", &[], &[x, y])), all.add(e("maximum", &[], &[y, x])));
+        assert_eq!(all.add(e("minimum", &[], &[x, y])), all.add(e("minimum", &[], &[y, x])));
+        assert_ne!(all.add(e("sub", &[], &[x, y])), all.add(e("sub", &[], &[y, x])));
+        assert_eq!(all.add(e("matmul", &["a", "b"], &[x, y])), all.add(e("matmul", &["b", "a"], &[y, x])));
+        assert_eq!(all.find(e("add", &[], &[y, x])), Some(all.add(e("add", &[], &[x, y]))));
+        assert_eq!(all.find(e("add", &[], &[x, x])), None);
+        // these are not symmetric: the table and the row numbers, and the axis that counts most
+        assert_ne!(all.add(e("lookup", &["a"], &[x, y])), all.add(e("lookup", &["a"], &[y, x])));
+        assert_ne!(all.add(e("flatten", &["a", "b", "c"], &[x])), all.add(e("flatten", &["b", "a", "c"], &[x])));
+    }
+    /// `y = silu(x)`, `z = y * w`, `v = z + position`: what is missing is as near to the result as what is there allows.
+    #[test_case(&["x", "w"], "v" => (vec!["x", "w", "y", "z", "p", "v"], None); "all inputs")]
+    #[test_case(&["y", "w"], "z" => (vec!["w", "y", "z"], None); "nothing before what is given")]
+    #[test_case(&["y"], "z" => (vec!["w", "y", "z"], Some("w")); "an input")]
+    #[test_case(&["w"], "z" => (vec!["x", "w", "y", "z"], Some("y")); "a value, not the input behind it")]
+    #[test_case(&["w"], "y" => (vec!["x", "y"], Some("y")); "nothing that it is computed from")]
+    #[test_case(&[], "p" => (vec!["p"], None); "the numbers of an axis need nothing")]
+    fn what_a_value_needs(given: &[&str], made: &str) -> (Vec<&'static str>, Option<&'static str>) {
+        const NAMES: [&str; 6] = ["x", "w", "y", "z", "p", "v"];
+        let mut all = Exprs::default();
+        for (op, reads) in [("x", vec![]), ("w", vec![]), ("silu", vec![0]), ("mul", vec![2, 1]), ("position", vec![]), ("add", vec![3, 4])] {
+            all.add(if op.len() == 1 { Expr::input(op, "f32".into()) } else { e(op, &[], &reads) });
+        }
+        let id = |n: &str| NAMES.iter().position(|m| *m == n).unwrap();
+        let (given, made) = (given.iter().map(|n| id(n)).collect(), id(made));
+        let between = all.between(&given, &[made]);
+        (between.iter().map(|k| NAMES[*k]).collect(), all.missing(&given, made, &between).map(|k| NAMES[k]))
+    }
+}

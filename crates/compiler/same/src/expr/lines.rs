@@ -1,6 +1,6 @@
 //! The lines of a system as expressions, whoever asks.
 
-use crate::expr::{text, Expr, Exprs, Id};
+use super::{text, Expr, Exprs, Id};
 use crate::Unclear;
 use moonlet::ops::{InParts, Instructions, Kind, Regroup};
 use moonlet::{Attr, Instr, Op, Placed, Size, ValueName};
@@ -28,7 +28,7 @@ impl Lines {
     /// Notes what a line makes that computes, or that moves pieces. An error for every other line.
     pub(crate) fn step(&mut self, exprs: &mut Exprs, p: &Placed) -> Result<(), Unclear> {
         let i = &p.instr;
-        let unknown = |what: String| Unclear::Unknown { at: p.at().to_string(), what };
+        let unknown = |what: String| Unclear::unknown(p.at(), what);
         match i.op.kind() {
             _ if MOVES.contains(&i.op.mnemonic()) => {
                 let id = self.read(p.at(), &i.op.operands()[0].value)?;
@@ -58,7 +58,7 @@ impl Lines {
     }
 }
 
-/// Without the padding, as [`crate::model`] writes it.
+/// Without the padding, as [`super::model`] writes it.
 fn size(s: Size) -> Option<String> {
     match s {
         Size::Exact(n) | Size::Padded { actual: n, .. } => Some(n.to_string()),
@@ -67,7 +67,7 @@ fn size(s: Size) -> Option<String> {
     }
 }
 
-/// The attributes as [`crate::model`] writes them. `None` for a rename with a condition.
+/// The attributes as [`super::model`] writes them. `None` for a rename with a condition.
 fn attrs(i: &Instr) -> Option<Vec<String>> {
     let op = &i.op;
     Some(match op.attrs() {
