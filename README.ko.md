@@ -89,6 +89,22 @@ cargo install --locked --path crates/tools   # puts moonlet on your PATH
 | 도구의 파일과 옵션 찾기 | [도구 참고 (영어)](docs/tools-reference.md) |
 | IR 의 정확한 규칙 찾기 | [명세 (영어)](SPEC.md) |
 
+## 다른 도구
+
+Moonlet 의 생각은 대부분 새것이 아니다. [Shardy](https://github.com/openxla/shardy/blob/main/docs/sharding_representation.md#unreduced-axes) 와 [DTensor](https://github.com/pytorch/pytorch/blob/main/torch/distributed/tensor/README.md#placement-restrictions) 는 부분합을 표시하고, [PartIR](https://arxiv.org/abs/2401.11202) 은 배치를 모델과 따로 두며, [Shardy](https://github.com/openxla/shardy/blob/main/docs/compiler_api.md#explicit-reshards-collectives-and-unreduced-axes) 와 [DistIR](https://arxiv.org/abs/2111.05426) 의 IR 에는 통신이 보인다. 어느 도구가 맞는지는 하려는 일에 달렸다.
+
+| 하려는 것 | 볼 것 |
+|---|---|
+| JAX 나 PyTorch 로 쓴 프로그램을 나누기 | JAX 의 기본인 [Shardy](https://github.com/openxla/shardy#status), PyTorch 의 [DTensor](https://github.com/pytorch/pytorch/blob/main/torch/distributed/tensor/README.md) |
+| PyTorch 학습 코드를 gradient 까지 검사하기 | [spmd_types](https://github.com/meta-pytorch/spmd_types) |
+| 나눈 모델이 원래 모델과 같은 것을 계산하는지 검증하기 | [TrainVerify](https://arxiv.org/abs/2506.15961), [Scalify](https://arxiv.org/abs/2509.10694) |
+| 좋은 배치를 찾아 주기를 바랄 때 | [PartIR](https://arxiv.org/abs/2401.11202), [DistIR](https://arxiv.org/abs/2111.05426) |
+| 나뉜 프로그램 자체를 짧은 글로 읽고, 고치고, 검사하기 | Moonlet |
+
+Moonlet 은 기계와 프로그램을 글 파일 하나에 둔다. level, 연결, 메모리가 있고, 모든 단계가 통신까지 적혀 있다. `moonlet check` 에는 이 파일만 있으면 된다. 부분합 말고도 덧댐, 통신이 맞는 연결에 있는지, 값이 메모리에 들어가는지를 본다. 틀린 것이 있으면 규칙과 줄을 말하고, 아무것도 고치지 않는다.
+
+두 프로그램이 같다고 증명하지는 않는다. `moonlet compare` 는 고른 입력으로 둘을 돌려 견준다. 학습은 없고, 이미 있는 PyTorch 나 JAX 코드를 읽지 않는다.
+
 ## 상태
 
 초기 버전이고 형식은 바뀔 수 있다.

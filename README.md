@@ -89,6 +89,22 @@ Without installing, write `cargo run -q --bin moonlet --` in place of `moonlet`.
 | look up the files and options of the tools | [Tools reference](docs/tools-reference.md) |
 | look up the exact rules of the IR | [Specification](SPEC.md) |
 
+## Other tools
+
+Most ideas in Moonlet are not new. [Shardy](https://github.com/openxla/shardy/blob/main/docs/sharding_representation.md#unreduced-axes) and [DTensor](https://github.com/pytorch/pytorch/blob/main/torch/distributed/tensor/README.md#placement-restrictions) mark partial sums, [PartIR](https://arxiv.org/abs/2401.11202) keeps the placement apart from the model, and the IRs of [Shardy](https://github.com/openxla/shardy/blob/main/docs/compiler_api.md#explicit-reshards-collectives-and-unreduced-axes) and [DistIR](https://arxiv.org/abs/2111.05426) show communication. Which tool fits depends on what you want to do:
+
+| You want to | Look at |
+|---|---|
+| divide a program in JAX or PyTorch | [Shardy](https://github.com/openxla/shardy#status), the default in JAX, or [DTensor](https://github.com/pytorch/pytorch/blob/main/torch/distributed/tensor/README.md) in PyTorch |
+| check PyTorch training code, with its gradients | [spmd_types](https://github.com/meta-pytorch/spmd_types) |
+| verify that a divided model computes the same as the original | [TrainVerify](https://arxiv.org/abs/2506.15961), [Scalify](https://arxiv.org/abs/2509.10694) |
+| have a good placement found for you | [PartIR](https://arxiv.org/abs/2401.11202), [DistIR](https://arxiv.org/abs/2111.05426) |
+| read, change and check the divided program itself, as a short text | Moonlet |
+
+Moonlet puts the machine and the program into one text file: levels, links and memories, and every step with its communication. `moonlet check` needs only this file. Besides partial sums, it checks padding, whether each communication is on the right link, and whether the values fit into a memory. If something is wrong, it names the rule and the line, and changes nothing.
+
+It does not prove that two programs are equal: `moonlet compare` runs both on inputs that you choose. There is no training, and it does not read existing PyTorch or JAX code.
+
 ## Status
 
 This is an early version, and the format may change.
