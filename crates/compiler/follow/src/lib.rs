@@ -11,9 +11,12 @@ mod compute;
 mod count;
 mod inputs;
 mod ir;
+mod linear;
 mod log;
 mod norm;
+mod number;
 mod piece;
+mod rows;
 mod run;
 
 pub use inputs::{inputs, Input};

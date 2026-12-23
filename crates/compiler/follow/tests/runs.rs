@@ -65,7 +65,7 @@ const NOT_SEEN: [&str; 1] = ["scales/wrong"];
 fn nothing_wrong_matches() {
     let matching = |right: bool| RUNS.iter().filter(move |(n, r)| r.right == right && said(n, None).starts_with("matches")).map(|(n, _)| n.as_str());
     assert_eq!(matching(false).collect::<Vec<_>>(), NOT_SEEN);
-    assert_eq!((RUNS.len(), matching(true).count()), (105, 36));
+    assert_eq!((RUNS.len(), matching(true).count()), (170, 57));
 }
 
 /// The system is the one of the run, or the one given.
@@ -104,7 +104,20 @@ fn all_that_is_said(run: &str, system: Option<&str>) -> String {
 #[test_case("norm in bf16/all in bf16", "unclear: rank 0 1, torch_runs.py:"; "rounded at every step")]
 #[test_case("embedding/one table twice", " and y_lookup, which the system does not compute"; "the wrong table")]
 #[test_case("attention/repeat", "matmul of q and k, but the system does this along other axes"; "repeated in another order")]
-#[test_case("attention/sdpa with its own scale", "with its own scale 1/√d, which is not understood here"; "a scale that the system does not have")]
+#[test_case("attention/sdpa with its own scale", "scale by=0.5773502691896258 of p_dot, which the system does not compute"; "a scale that the system does not have")]
+#[test_case("chains/twice as much", "scale of b_mul by=0.6, and by=0.3 in the system"; "a wrong factor before a softmax")]
+#[test_case("chains/no factor", "softmax of b_mul, which the system does not compute"; "no factor before a softmax")]
+#[test_case("chains/the factor over all", "sub · 0.7 - 1.4, and sub · 0.7 - 2.0 in the system"; "a wrong number before an exchange")]
+#[test_case("chains/a number less after", "the result is mul, and f in the system"; "a number that does not come after the exchange")]
+#[test_case("chains/large numbers in between", "unclear: rank 0 1, torch_runs.py:"; "digits that are lost")]
+#[test_case("rows/no zeros", "rows of a table, with some row for each token whose row is on another rank"; "rows that are not 0")]
+#[test_case("rows/no sum", "the result is y.p, before the ranks added up their parts"; "rows that are not added up")]
+#[test_case("rows/a row less", "unclear: rank 0 1, torch_runs.py:"; "a row less than the table has")]
+#[test_case("last/the one before", "matmul of x and w, which the system does not compute"; "another entry")]
+#[test_case("last/after the product", "unclear: rank 0 1, torch_runs.py:"; "an entry that is taken later")]
+#[test_case("scaled/by the square root of t", "scale of p_dot by=0.5, and by=0.5773502691896258 in the system"; "another number")]
+#[test_case("scaled/before the product", "unclear: rank 0 1, torch_runs.py:"; "a factor in another place")]
+#[test_case("numbers/the other way round", "sub of y_div and y_mul, but the system has them the other way round"; "a difference the other way round")]
 #[test_case("softmax/by hand", "unclear: rank 0 1, torch_runs.py:"; "written out by hand")]
 #[test_case("softmax/over the other axis", "softmax of x, but the system does this along other axes"; "along another axis")]
 #[test_case("scalar-added-too-often/wrong", "add of s.p and b, before the ranks added up their parts"; "a number added on every rank")]
@@ -136,6 +149,14 @@ fn the_line_of_the_result() {
 fn a_system_without_an_order(run: &str, want: &str) {
     let said = said(&format!("gathers-without-order/{run}"), Some("gathers-without-order/wrong"));
     assert!(if want == "matches" { said == want } else { said.starts_with("different: ") && said.contains(want) }, "{said}");
+}
+
+/// A run that has the right numbers in another way is never called wrong.
+#[test]
+fn numbers_in_another_way() {
+    for (name, _) in RUNS.iter().filter(|(n, r)| n.starts_with("chains/") && r.right) {
+        assert!(!said(name, None).starts_with("different"), "{name}");
+    }
 }
 
 /// The runs that match, once more with one mistake in the system: in one line, whatever `moonlet check` lets through.
@@ -221,7 +242,8 @@ fn a_mistake_in_a_log() {
         for (k, line) in log.iter().enumerate().filter(|(k, l)| *k > after || l.starts_with("input ")) {
             // a tensor that holds nothing yet is the same without the line that makes it. What c10d writes to is already in the line that begins
             let nothing = line.starts_with("aten::empty") || line.starts_with("began ") && log[k - 1].contains(" c10d::");
-            if !nothing {
+            // the cells that are sent stay the same, and nothing else uses this tensor
+            if !nothing && !(line.starts_with("aten::squeeze_(") && name.ends_with("while it is sent")) {
                 one(format!("without {line}"), without(&log, k, 1));
             }
             if line.starts_with("begin ") {

@@ -1,11 +1,11 @@
 //! All ranks of a run together. Each is followed until it waits for others; then the calls that met are compared with the system.
 
-use crate::compute::{elem, joined, only_views, Computer, Known, Lost, Made};
+use crate::compute::{Computer, elem, is_whole, joined, Known, Lost, Made, only_shapes, only_views, Step};
 use crate::count::{all_is_shown, counted, Sent};
 use crate::inputs::order;
 use crate::ir::{Exchange, Moves, Program};
+use crate::linear::Reader;
 use crate::log::{Arg, Call, Event, Group, Log, Tensor};
-use crate::norm::Step;
 use crate::piece::{Digit, Piece, Unreduced};
 use crate::{Answer, Error, Finding};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -209,7 +209,7 @@ impl<'a> Run<'a> {
             let want: Vec<usize> = order.iter().map(|k| cells[*k]).collect();
             if piece.shape() != t.shape {
                 self.say(true, r, "", format!("the input {name} has the shape {:?}, and {:?} in the system", t.shape, piece.shape()));
-            } else if elem(&t.dtype) != ty.elem.to_string() {
+            } else if elem(&t.dtype) != ty.elem.to_string() && !(is_whole(elem(&t.dtype)) && is_whole(&ty.elem.to_string())) {
                 self.say(true, r, "", format!("the input {name} is {}, and {} in the system", elem(&t.dtype), ty.elem));
             } else if start.as_ref().is_some_and(|s| *s != want) {
                 self.say(true, r, "", format!("its piece of {name} begins at {:?}, and at {want:?} in the system", start.as_ref().expect("it was there")));
@@ -233,14 +233,16 @@ impl<'a> Run<'a> {
         let rank = &mut self.ranks[r];
         let of = call.args.first().and_then(|a| a.1.tensor()).and_then(|t| rank.states.get(&t.id)).cloned();
         if let Some(State::Waiting(k)) = of
-            && call.op.split_once("::").is_some_and(|(_, op)| only_views(op))
+            && let Some((_, op)) = call.op.split_once("::")
+            && (only_views(op) || only_shapes(op))
         {
-            // nothing is read yet
-            out.tensors().into_iter().for_each(|(t, _)| rank.put(t, State::Waiting(k)));
+            // nothing is read yet, and what will come has the shape from before
+            let state = if only_views(op) { State::Waiting(k) } else { State::Lost(lost(false, format!("{} before it is waited for", call.op), &call.place)) };
+            out.tensors().into_iter().for_each(|(t, _)| rank.put(t, state.clone()));
             return;
         }
         let rank = &self.ranks[r];
-        let get = |t: &Tensor| rank.read(t, &call.place, self.program);
+        let get = |t: &Tensor| rank.read(t, &call.place, self.program, Reader::Other);
         let outs: Vec<(Rc<Tensor>, bool)> = out.tensors().into_iter().map(|(t, w)| (t.clone(), w)).collect();
         let results = Computer { program: self.program, call, get: &get, step: &|t| rank.step(t) }.results(&outs.iter().map(|(t, _)| &**t).collect::<Vec<_>>());
         if call.op.starts_with("torch::") {
@@ -251,7 +253,7 @@ impl<'a> Run<'a> {
             return;
         }
         let written: Vec<Rc<Tensor>> = call.written().into_iter().cloned().collect();
-        for t in &written {
+        for t in written.iter().filter(|_| !only_shapes(call.op.strip_prefix("aten::").unwrap_or(&call.op))) {
             for s in self.ranks[r].started.iter().filter(|s| !s.waited && s.asked.is_none()) {
                 if s.moves.is_some() && s.sent.iter().chain(&s.targets).any(|x| x.memory == t.memory) {
                     let text = format!("writes to a tensor of the {} at {}, for which it has not waited", s.name(), s.call.place);
@@ -277,7 +279,7 @@ impl<'a> Run<'a> {
         let number = rank.started.iter().filter(|s| s.group == group && !two(&s.call)).count();
         let mut s = Started { work, group: group.clone(), number, reduce, moves: None, sent: None, given: Err(lost(false, "", &call.place)), targets: vec![], made: None, waited: false, asked: None, call };
         if let Some((moves, sent, targets)) = understood(&s.call) {
-            s.given = rank.read(&sent, &s.call.place, self.program);
+            s.given = rank.read(&sent, &s.call.place, self.program, Reader::Exchange(moves));
             (s.moves, s.sent, s.targets) = (Some(moves), Some(sent), targets);
         } else if s.call.op != "c10d::send" {
             // it could write to any of them
@@ -415,7 +417,13 @@ impl<'a> Run<'a> {
         let group = |x: &Exchange| ranks.iter().all(|r| sorted(&x.groups[*r]) == sorted(&ranks));
         let pieces = |x: &Exchange| ranks.iter().zip(given).all(|(r, g)| g.iter().any(|a| a.of == x.of && a.fixed == x.pieces[*r]));
         let line = open.iter().find(|(_, x)| group(x) && pieces(x)).or_else(|| open.iter().find(|(_, x)| group(x))).or(open.first());
+        // the numbers can come after the exchange, and what comes then is compared
+
+        let later = |x: &Exchange| x.moves == moves && all.iter().any(|a| p.chains.alike(a.of, x.of)) && ranks.iter().zip(given).all(|(r, g)| g[0].fixed == x.pieces[*r]) && group(x);
+        let later = if line.is_none() && lines().next().is_none() { p.exchanges.iter().enumerate().find(|(k, x)| later(x) && !self.ranks[ranks[0]].done.contains(k)) } else { None };
+        let line = line.or(later.as_ref());
         let text = match line {
+            Some((_, x)) if later.is_some() => Some(format!("{} of {}, and of {} in the system, which has other numbers", moves.name(), p.name(&given[0][0]), x.reads)),
             None if lines().next().is_some() => Some(format!("{} of {} once more than in the system", moves.name(), p.name(&given[0][0]))),
             None => Some(format!("{} of {}, which the system does not do", moves.name(), p.name(&given[0][0]))),
             Some((_, x)) if !group(x) => Some(format!("{} is over the ranks {ranks:?}, and over {:?} in the system", x.line, x.groups[ranks[0]])),
@@ -429,7 +437,7 @@ impl<'a> Run<'a> {
             }
         }
         if let Some(text) = text {
-            ranks.iter().zip(places).for_each(|(r, place)| self.say(true, *r, place, text.clone()));
+            ranks.iter().zip(places).for_each(|(r, place)| self.say(later.is_none(), *r, place, text.clone()));
         }
     }
 
@@ -462,12 +470,14 @@ impl<'a> Run<'a> {
     fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
         let (id, name, ty) = &self.program.returns;
         self.ranks[r].results += 1;
-        let known = self.ranks[r].read(t, place, self.program);
+        let known = self.ranks[r].read(t, place, self.program, Reader::Result);
         let want = self.program.piece(*id, ty, r)?;
         match known {
             Err(e) if e.told => {}
             Err(e) => self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place))),
-            Ok(all) if all.contains(&want) => {}
+            Ok(all) if all.iter().any(|p| p.same_but_for_single_cells(&want)) => {}
+            // `flatten` and `view` keep the order, and a system has names for axes and not a shape
+            Ok(all) if all.iter().any(|p| p.same_in_a_row(&want)) => self.say(false, r, place, format!("the result is {name} in another shape")),
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
                     Some(p) if !p.sums.is_empty() => format!("the result is {}, before the ranks added up their parts", self.program.name(p)),
@@ -476,7 +486,10 @@ impl<'a> Run<'a> {
                     Some(_) => format!("the result is {name} with its cells in another order"),
                     None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
                 };
-                self.say(true, r, place, text);
+                // (x · 2) ⊙ w and (x ⊙ w) · 2 are two values of the system, and the same
+                let chains = &self.program.chains;
+                let same = all.iter().any(|p| p.of != *id && chains.alike(p.of, *id) && chains.from(p.of).0 != chains.from(*id).0);
+                self.say(!same, r, place, text);
             }
         }
         Ok(())
@@ -633,17 +646,15 @@ impl Rank {
         self.started.iter().any(|s| s.call.op != "c10d::barrier" && (s.given.is_err() || s.made.iter().flatten().any(|m| m.is_err())))
     }
 
-    fn read(&self, t: &Tensor, place: &str, program: &Program) -> Known {
+    fn read(&self, t: &Tensor, place: &str, program: &Program, reader: Reader) -> Known {
         if let Some(e) = self.shared.get(&t.memory) {
             return Err(e.clone());
         }
         match self.states.get(&t.id) {
-            Some(State::Is(all)) => {
-                debug_assert!(all.iter().all(|p| p.shape() == t.shape), "{} {t:?}", program.name(&all[0]));
-                Ok(all.clone())
-            }
+            Some(State::Is(all)) if all.iter().all(|p| p.shape() == t.shape) => Ok(all.clone()),
+            Some(State::Is(all)) => Err(lost(false, format!("{} in the shape {:?}, which the log does not explain", program.name(&all[0]), t.shape), place)),
             Some(State::Lost(e)) => Err(e.clone()),
-            Some(State::Step(_)) => Err(lost(false, "a part of an rmsnorm that is used for something else", place)),
+            Some(State::Step(s)) => Err(s.lost(program, reader, place)),
             Some(State::Waiting(k)) => {
                 let s = &self.started[*k];
                 Err(match &s.asked {

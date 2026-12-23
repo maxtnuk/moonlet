@@ -250,6 +250,32 @@ impl Piece {
         Ok(Piece { sums, ..first.clone() })
     }
 
+    /// Whether this is `other`, but for axes that have one cell. They say nothing of a value: `[1, 64]` is `[64]`.
+    pub(crate) fn same_but_for_single_cells(&self, other: &Piece) -> bool {
+        fn long(p: &Piece) -> Vec<&Vec<Digit>> {
+            p.dims.iter().filter(|d| !d.is_empty()).collect()
+        }
+        self.same_in_a_row(other) && long(self) == long(other)
+    }
+
+    /// Whether this has the cells of `other` in the same order, in any shape.
+    pub(crate) fn same_in_a_row(&self, other: &Piece) -> bool {
+        self.of == other.of && self.fixed == other.fixed && self.sums == other.sums && self.dims.iter().flatten().eq(other.dims.iter().flatten())
+    }
+
+    /// Without an axis that it has only this number of. `None` if it has other cells, or adds them up.
+    pub(crate) fn without(&self, all: &Digit, k: usize) -> Option<Piece> {
+        let mut p = self.clone();
+        // an axis with one cell has no digits
+        let fits = if all.count == 1 { k == 0 } else { p.fixed.remove(all) == Some(k) };
+        (fits && !p.sums.iter().flat_map(|s| s.keys()).any(|d| d.axis == all.axis)).then_some(p)
+    }
+
+    /// As the piece with this number of a value that has one axis more.
+    pub(crate) fn with(&self, all: &Digit, k: usize) -> Piece {
+        Piece { fixed: merged_fixed(self.fixed.clone().into_iter().chain([(all.clone(), k)])), ..self.clone() }
+    }
+
     /// With the axes that `table` gives for each digit. `None` if a digit does not fit.
     pub(crate) fn renamed(&self, of: moonlet_same::Id, table: &[(Digit, Digit)]) -> Option<Piece> {
         let digit = |d: &Digit| translate(d, table);
@@ -370,6 +396,26 @@ mod tests {
     fn terms_added(numbers: &[usize], of: usize, whole: Result<bool, Unreduced>) {
         let parts: Vec<Piece> = numbers.iter().map(|k| term(*k, of)).collect();
         assert_eq!(Piece::reduced(&parts.iter().collect::<Vec<_>>()).map(|p| p.sums.is_empty()), whole);
+    }
+
+    #[test_case(&[(d("a", 1, 4), 3)], 3 => true; "this entry")]
+    #[test_case(&[(d("a", 1, 4), 2)], 3 => false; "another entry")]
+    #[test_case(&[(d("a", 2, 2), 1)], 1 => false; "two entries")]
+    #[test_case(&[], 0 => false; "all entries")]
+    fn one_entry(fixed: &[(Digit, usize)], k: usize) -> bool {
+        let piece = p(&[&[d("b", 1, 6)]], fixed);
+        let without = piece.without(&d("a", 1, 4), k);
+        without.is_some_and(|w| w.fixed.is_empty() && w.with(&d("a", 1, 4), k) == piece)
+    }
+
+    #[test_case(&[&[], &[d("a", 1, 4)], &[d("b", 1, 6)]] => (true, true); "one cell more at the start")]
+    #[test_case(&[&[d("a", 1, 4)], &[], &[d("b", 1, 6)], &[]] => (true, true); "one cell in between and at the end")]
+    #[test_case(&[&[d("a", 1, 4), d("b", 1, 6)]] => (false, true); "one axis for two")]
+    #[test_case(&[&[d("b", 1, 6)], &[d("a", 1, 4)]] => (false, false); "the other order")]
+    #[test_case(&[&[], &[d("a", 1, 4)]] => (false, false); "an axis is missing")]
+    fn shapes(dims: &[&[Digit]]) -> (bool, bool) {
+        let (one, whole) = (p(dims, &[]), p(&[&[d("a", 1, 4)], &[d("b", 1, 6)]], &[]));
+        (one.same_but_for_single_cells(&whole), one.same_in_a_row(&whole))
     }
 
     #[test]
