@@ -34,6 +34,21 @@ program
   return y
 ";
 
+/// Every chip does its part of each round, and `s0` is read again after the loop, so it stays when `s` is another value.
+const ROUNDS: &str = "
+program
+  chip:ld1: load x ← ext → x : {a:8, h:4} f64 ^
+  chip:ld2: load s0 ← ext → s0 : {h:4} f64 ^
+  chip:lp1: loop i:4 carry s=s0 → s4 : {h:4} f64 ^, y : {a:8, h:4} f64 ^  after(chip:ld1, chip:ld2)
+    chip:ld3: load w@i ← ext → w@i : {h:4} f64 ^
+    chip:e1: mul x[a/i, h/chip], s[h/chip] → p : {a:8/i, h:4/chip} f64
+    nvswitch:ag1: all_gather p group=chip axis=h order=[0 1 2 3] → y.i : {a:8/i, h:4} f64 ^chip  after(chip:e1)
+    chip:e2: mul s[h], w@i[h] → s.n : {h:4} f64 ^  after(chip:ld3)
+    yield s.n, y.i
+  chip:e3: mul y[a, h], s0[h] → z : {a:8, h:4} f64 ^  after(chip:lp1)
+  return z
+";
+
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet/tests/corpus")
 }
@@ -107,6 +122,63 @@ sd1@1  send        e2@1          r@1    tok:8 hidden:4       256   288
        └ to 2, over ib
 most held: 928, at m1@0: x 256, n@0 256, u@0 192, W@0 96, V@0 96, and 1 more
 "; "layers")]
+#[test_case("loop", &format!("{CHIPS}{ROUNDS}"), "2", "\
+device 2  chip:2      19 steps, the same on devices 0-3
+its cells: h 2..2 of 4
+step               from     makes  shape here(whole)  bytes  held
+ld1    load                 x      a:8 h:4              256   256
+ld2    load                 s0     h:4                   32   288
+lp1    loop        ld2 ld1  s4     h:4                   32
+                            y      a:8 h:4              256
+       └ s is s0 in the first round, then the s.n of the round before
+       └ s4 is the s.n of the last round
+       └ y is the y.i of all rounds, one after the other along a
+       └ most held: 672 in round 0, 704 in rounds 1-3
+-- i = 0..3: these 4 steps 4 times, with the bytes of round 0 ------------------
+  ld3  load                 w@i    h:4                   32   576
+  e1   mul         ld1 lp1  p      a:2(8) h:1(4)         16   616
+       └ reads only a:2(8) h:1(4) of x, another piece in every round of i
+       └ reads only h:1(4) of s
+  ag1  all_gather  e1       y.i    a:2(8) h:4            64   656
+       └ with 0 1 3, over nvswitch, gives 16 and gets 64
+  e2   mul         lp1 ld3  s.n    h:4                   32   672
+--------------------------------------------------------------------------------
+e3     mul         lp1 ld2  z      a:8 h:4              256   544
+returns z
+most held: 704, at e2 in round 1 of i: x 256, y 256, y.i 64, s0 32, s.n 32,
+    and 1 more
+"; "a loop over pieces")]
+#[test_case("loops", include_str!("../../moonlet/tests/corpus/pieces/nested.system.moonlet"), "1", "\
+device 1  core:1      48 steps, the same on devices 0-3
+its cells: tok 64..127 of 256
+step              from        makes     shape here(whole)    bytes     held
+ld1    load                   x         tok:64(256) h:512  128 KiB  128 KiB
+ld2    load                   W         h:512 o:512       1024 KiB 1152 KiB
+ld3    load                   c         o:512                2 KiB 1154 KiB
+lp1    loop       ld1 ld2 ld3 product   tok:64(256) o:512  128 KiB
+       └ product is the twice.i of all rounds, one after the other along tok
+-- i = 0..3: these 11 steps 4 times, the same bytes each time ------------------
+  lp2  loop       ld1 ld2     product.i tok:16(256) o:512   32 KiB
+       └ product.i is the sum of the product.j of all rounds
+-- j = 0..7: this step 8 times, the same bytes each time -----------------------
+    m1 matmul     ld1 ld2     product.j tok:16(256) o:512   32 KiB 1478 KiB
+       └ reads only tok:16(256) h:64(512) of x, another piece in every round of
+         i and j
+       └ reads only h:64(512) of W, another piece in every round of j
+-- i = 0..3, continued ---------------------------------------------------------
+  e1   mul        lp2 ld3     scaled.i  tok:16(256) o:512   32 KiB 1346 KiB
+  lp3  loop       e1          twice.i   tok:16(256) o:512   32 KiB
+       └ a is scaled.i in the first round, then the b of the round before
+       └ twice.i is the b of the last round
+-- j = 0..1: this step 2 times, the same bytes each time -----------------------
+    e2 silu       lp3         b         tok:16(256) o:512   32 KiB 1346 KiB
+--------------------------------------------------------------------------------
+ag1    all_gather lp1         y         tok:256 o:512      512 KiB  640 KiB
+       └ with 0 2 3, over noc, gives 128 KiB and gets 512 KiB
+returns y
+most held: 1478 KiB, at m1 in round 0 of i and 0 of j: W 1 MiB, x 128 KiB,
+    product 128 KiB, the part read of W 128 KiB, product.i 32 KiB, and 3 more
+"; "loops in a loop")]
 fn one_device(name: &str, text: &str, device: &str, want: &str) {
     assert_eq!(shown(name, text, &["--device", device]), want);
 }
@@ -152,6 +224,40 @@ mv1      move x  tok:..12(..10▹×4) h:4, 384  4→0-3
 in all   pcie ×1, gives 384, gets 0
 held     704, at pd1
 "; "one below the other")]
+#[test_case("loop", &format!("{CHIPS}{ROUNDS}"), "80", ": 4 devices, all do the same
+
+           devices 0-3
+load       2 values, 288
+i = 0..3   4 times, for s4, y:
+  load     1 value, 32
+  compute  1: mul
+  ag1      all_gather y.i  a:2(8) h:4, gives 16, gets 64  among 0-3
+  compute  1: mul
+compute    1: mul
+return     z
+
+in all     nvswitch ×4, gives 64, gets 256
+held       704, at e2 in round 1 of i
+"; "a loop over pieces")]
+#[test_case("loops", include_str!("../../moonlet/tests/corpus/memory/two-memories.system.moonlet"), "80", ": 4 devices, all do the same
+
+             devices 0-3
+load         2 values, 20096
+compute      2: copy ×2
+i = 0..3     4 times, for product.p:
+  compute    1: pad
+  j = 0..7   8 times, for product.l2:
+    compute  3: copy ×2, matmul
+  compute    1: copy
+ar1          all_reduce product.w  tok:256(250▹256) o:64, 64 KiB  among 0-3
+compute      1: trim
+return       product
+
+in all       noc ×1, gives 64 KiB, gets 64 KiB
+dram         512 KiB of 16 GiB, at ar1, for 4 devices
+l2           88 KiB of 512 KiB, at cp4 in round 0 of i and 0 of j, for 4 devices
+l1           6656 of 16 KiB, at m1 in round 0 of i and 0 of j
+"; "loops in a loop")]
 fn all_devices(name: &str, text: &str, width: &str, want: &str) {
     let out = shown(&format!("all-{name}"), text, &["--width", width]);
     assert_eq!(out.split_once(".system.moonlet").unwrap().1, want);
@@ -160,7 +266,7 @@ fn all_devices(name: &str, text: &str, width: &str, want: &str) {
 /// Everything that can be split can be shown, and is not wider than it has to be.
 #[test]
 fn whatever_can_be_split() {
-    let mut files: Vec<PathBuf> = ["valid", "loops/layers.system.moonlet", "memory", "sections"].iter().flat_map(|d| {
+    let mut files: Vec<PathBuf> = ["valid", "loops/layers.system.moonlet", "memory", "pieces", "sections"].iter().flat_map(|d| {
         let p = corpus().join(d);
         if p.is_dir() { std::fs::read_dir(p).unwrap().map(|e| e.unwrap().path()).collect() } else { vec![p] }
     }).collect();
@@ -168,10 +274,6 @@ fn whatever_can_be_split() {
     assert!(files.len() > 20, "{files:?}");
     for f in &files {
         let parts = moonlet_split::split(&std::fs::read_to_string(f).unwrap()).unwrap();
-        if parts["system.moonlet"].contains(": loop ") {
-            assert_eq!(moonlet(&["show", s(f)]).0, 1, "{}", f.display());
-            continue;
-        }
         let mut seen = vec![];
         let first = RunPlan::parse("run.plan", &parts["run.plan"]).unwrap().devices.into_iter().filter(|d| {
             let new = !seen.contains(&d.program);
@@ -210,13 +312,6 @@ fn no_such_device(device: &str, code: i32, says: &str) {
     std::fs::write(&file, format!("{CHIPS}{PIECES}")).unwrap();
     let (found, out, err) = moonlet(&["show", s(&file), "--device", device]);
     assert!(found == code && out.is_empty() && err.contains(says), "{found}: {err}");
-}
-
-/// Rounds over the pieces of a value stay in the device programs.
-#[test]
-fn a_loop_over_pieces() {
-    let (code, out, err) = moonlet(&["show", s(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/matmul-4-cores-rounds.system.moonlet"))]);
-    assert!(code == 1 && out.is_empty() && err.contains("a loop goes through the pieces of a value"), "{err}");
 }
 
 /// A program with a mistake is not shown as if it were right.

@@ -1,13 +1,12 @@
 //! All devices: a column for every program that differs, with every communication and what is computed between two of them.
 
 use super::fold::Fold;
-use super::row::{Device, Row};
+use super::row::{rounds, Device, Inside, Row};
 use super::text::{at, listed, ranges, size, value, width, wrap};
-use super::{name, Plan};
+use super::{moment, name, Plan};
 use crate::error::Error;
 use moonlet::ops::Kind;
-use moonlet::{BinaryName, InstrRef};
-use moonlet_split::Step;
+use moonlet::{BinaryName, InstrRef, Name, Placed};
 
 /// A column is not made narrower than this; more columns go below.
 const COLUMN: usize = 30;
@@ -119,40 +118,25 @@ fn column(plan: &Plan, program: &str) -> Result<Col, Error> {
     let head = format!("{} {}{}", if numbers.len() == 1 { "device" } else { "devices" }, ranges(&numbers), if what.is_empty() { what } else { format!(" ({what})") });
 
     let fold = Fold::new(p);
-    let mut c = Lines { rows: vec![], run: vec![], loads: 0, indent: "" };
+    let mut c = Lines { rows: vec![], run: vec![], loads: 0, indent: String::new(), path: String::new(), section: p.section.as_ref() };
     for part in fold.parts() {
         let round = fold.round(&part);
         // loads of all layers are one row
-        let alone = part.lines == 1 && loads(&p.steps[part.start]);
+        let alone = part.lines == 1 && loads(&p.steps[part.start].placed);
         if let Some(r) = round.filter(|_| !alone) {
             c.flush();
-            c.lines(&p.steps[part.start], format!("l = {r}..{}", r + part.times - 1), vec![vec![format!("{} times:", part.times)]]);
-            c.indent = "  ";
+            c.lines(p.steps[part.start].id(), format!("l = {r}..{}", r + part.times - 1), vec![vec![format!("{} times:", part.times)]]);
+            c.indent = "  ".to_string();
         }
         let steps = part.start..part.start + part.lines * if alone { part.times } else { 1 };
         for step in &p.steps[steps] {
-            let row = first.row(step)?;
-            if row.group.is_none() {
-                c.add(row);
-                continue;
-            }
-            c.flush();
-            let mut groups: Vec<Vec<usize>> = vec![];
-            for d in &devices {
-                let g = d.row(step)?.group.unwrap_or_default();
-                if !groups.contains(&g) {
-                    groups.push(g);
-                }
-            }
-            let id = &step.placed.instr.id;
-            let values = row.values.iter().map(|v| value(&v.value.name, round)).collect::<Vec<_>>().join(", ");
-            let bytes = if row.message() || row.gives == row.gets { vec![size(row.gives.max(row.gets))] } else { vec![format!("gives {}", size(row.gives)), format!("gets {}", size(row.gets))] };
-            let shapes = row.values.iter().map(|v| v.shape.clone());
-            c.lines(step, format!("{}{}", id.name, at(&id.layer, round)), vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), partners(&groups, row.message())]);
+            let groups = devices.iter().map(|d| Ok(d.row(step)?.group.unwrap_or_default())).collect::<Result<_, Error>>()?;
+            c.row_of(step.id(), &first.row(step)?, groups, round);
+            c.body(&devices, &step.placed, None)?;
         }
         if round.is_some() && !alone {
             c.flush();
-            c.indent = "";
+            c.indent.clear();
         }
     }
     c.flush();
@@ -167,49 +151,108 @@ fn column(plan: &Plan, program: &str) -> Result<Col, Error> {
         let most = others.iter().chain([u]).max_by_key(|u| u.bytes.get(u.most)).expect("there is one");
         let bytes = size(most.bytes.get(most.most).copied().unwrap_or(0));
         let bytes = u.memory.map_or(bytes.clone(), |l| format!("{bytes} of {}", size(l.bytes())));
-        let at = filled.lines().get(most.most).map_or(vec![], |l| vec![format!("at {}", l.id)]);
+        let at = moment(&filled, most.most).map_or(vec![], |l| vec![format!("at {l}")]);
         let of = if u.devices > 1 { vec![format!("for {} devices", u.devices)] } else { vec![] };
         c.rows.push(Entry { about: About::Memory(m), label: u.memory.map_or("held".to_string(), |l| l.name.to_string()), texts: vec![listed([vec![bytes], at, of].concat())], apart: false });
     }
     Ok(Col { head, rows: c.rows })
 }
 
-fn loads(s: &Step) -> bool {
-    matches!(s.placed.instr.op.kind(), Kind::Load { .. })
+fn loads(p: &Placed) -> bool {
+    matches!(p.instr.op.kind(), Kind::Load { .. })
+}
+
+/// A line that communicates with nobody.
+struct Alone {
+    id: InstrRef,
+    op: String,
+    loads: bool,
+    bytes: Vec<u64>,
 }
 
 /// The rows of a column so far, and the lines after them that communicate with nobody.
 struct Lines<'a> {
     rows: Vec<Entry>,
-    run: Vec<Row<'a>>,
+    run: Vec<Alone>,
     /// How many rows with loads there are.
     loads: usize,
-    indent: &'static str,
+    indent: String,
+    /// The loops that the lines are in. Lines of two loops can have the same name.
+    path: String,
+    section: Option<&'a Name>,
 }
 
-impl<'a> Lines<'a> {
+impl Lines<'_> {
     fn row(&mut self, about: About, label: String, texts: Vec<Vec<String>>) {
         self.rows.push(Entry { about, label: format!("{}{label}", self.indent), texts, apart: false });
     }
 
     /// A row about lines of which this is the first.
-    fn lines(&mut self, first: &Step, label: String, texts: Vec<Vec<String>>) {
-        self.row(About::Lines(first.id(), label.clone()), label, texts);
+    fn lines(&mut self, first: InstrRef, label: String, texts: Vec<Vec<String>>) {
+        self.row(About::Lines(first, format!("{}{label}", self.path)), label, texts);
     }
 
-    fn add(&mut self, row: Row<'a>) {
-        if self.run.first().is_some_and(|r| loads(r.step) != loads(row.step)) {
+    /// The line of a device. `groups` are those of all devices in the column.
+    fn row_of(&mut self, id: InstrRef, row: &Row, groups: Vec<Vec<usize>>, round: Option<usize>) {
+        if rounds(row.placed).is_some() {
+            return; // its lines have rows
+        }
+        if row.group.is_none() {
+            return self.add(id, row);
+        }
+        self.flush();
+        let mut different: Vec<Vec<usize>> = vec![];
+        for g in groups {
+            if !different.contains(&g) {
+                different.push(g);
+            }
+        }
+        let name = format!("{}{}", id.id.name, at(&id.id.layer, round));
+        let values = row.values.iter().map(|v| value(&v.value.name, round)).collect::<Vec<_>>().join(", ");
+        let bytes = if row.message() || row.gives == row.gets { vec![size(row.gives.max(row.gets))] } else { vec![format!("gives {}", size(row.gives)), format!("gets {}", size(row.gets))] };
+        let shapes = row.values.iter().map(|v| v.shape.clone());
+        self.lines(id, name, vec![vec![row.op.to_string(), values], listed(shapes.chain(bytes).collect()), partners(&different, row.message())]);
+    }
+
+    /// The lines of the loop `p`, if it is one. `around` is what is around it: `None` for the program.
+    fn body(&mut self, devices: &[Device], p: &Placed, around: Option<&Inside>) -> Result<(), Error> {
+        let Some((rounds, body)) = rounds(p) else { return Ok(()) };
+        let name = |p: &Placed| InstrRef { section: self.section.cloned(), binary: p.binary.clone(), id: p.instr.id.clone() };
+        let ids: Vec<InstrRef> = body.lines.iter().map(name).collect();
+        let id = name(p);
+        self.flush();
+        let makes = p.instr.outs().map(|o| value(&o.name, None)).collect::<Vec<_>>().join(", ");
+        self.lines(id, format!("{} = 0..{}", rounds.name, rounds.count - 1), vec![vec![format!("{} times,", rounds.count), format!("for {makes}:")]]);
+        let (indent, path) = (self.indent.clone(), self.path.clone());
+        self.indent += "  ";
+        self.path += &format!("{}/", p.instr.id);
+        devices[0].round(p, around, |inside| {
+            for (l, id) in body.lines.iter().zip(ids) {
+                let groups = devices.iter().map(|d| Ok(d.inner(l, inside)?.group.unwrap_or_default())).collect::<Result<_, Error>>()?;
+                self.row_of(id, &devices[0].inner(l, inside)?, groups, None);
+                self.body(devices, l, Some(inside))?;
+            }
+            Ok::<_, Error>(())
+        }).unwrap_or(Ok(()))?;
+        self.flush();
+        (self.indent, self.path) = (indent, path);
+        Ok(())
+    }
+
+    fn add(&mut self, id: InstrRef, row: &Row) {
+        let loads = loads(row.placed);
+        if self.run.first().is_some_and(|r| r.loads != loads) {
             self.flush();
         }
-        self.run.push(row);
+        self.run.push(Alone { id, op: row.op.to_string(), loads, bytes: row.values.iter().map(|v| v.bytes).collect() });
     }
 
     /// Writes the lines that communicate with nobody as one row.
     fn flush(&mut self) {
         let run = std::mem::take(&mut self.run);
         let Some(first) = run.first() else { return };
-        if loads(first.step) {
-            let bytes = run.iter().flat_map(|r| &r.values).map(|v| v.bytes).fold(0u64, u64::saturating_add);
+        if first.loads {
+            let bytes = run.iter().flat_map(|r| &r.bytes).copied().fold(0u64, u64::saturating_add);
             let values = format!("{} value{}", run.len(), if run.len() == 1 { "" } else { "s" });
             self.row(About::Loads(self.loads), "load".to_string(), vec![listed(vec![values, size(bytes)])]);
             self.loads += 1;
@@ -219,11 +262,11 @@ impl<'a> Lines<'a> {
         for r in &run {
             match ops.iter_mut().find(|o| o.0 == r.op) {
                 Some((_, n)) => *n += 1,
-                None => ops.push((r.op, 1)),
+                None => ops.push((&r.op, 1)),
             }
         }
         let ops: Vec<_> = ops.into_iter().map(|(op, n)| if n > 1 { format!("{op} ×{n}") } else { op.to_string() }).collect();
-        self.lines(first.step, "compute".to_string(), vec![[vec![format!("{}:", run.len())], listed(ops)].concat()]);
+        self.lines(first.id.clone(), "compute".to_string(), vec![[vec![format!("{}:", run.len())], listed(ops)].concat()]);
     }
 }
 
@@ -239,20 +282,21 @@ fn partners(groups: &[Vec<usize>], message: bool) -> Vec<String> {
 
 /// For each kind of link, what a device puts into all communication over it, and what it gets.
 fn totals(d: &Device) -> Result<Vec<Vec<String>>, Error> {
-    let mut all: Vec<(&BinaryName, usize, u64, u64)> = vec![];
-    for s in &d.program.steps {
-        let row = d.row(s)?;
+    let mut all: Vec<(BinaryName, usize, u64, u64)> = vec![];
+    d.every(|row, times| {
         if row.group.is_none() {
-            continue;
+            return;
         }
-        let k = all.iter().position(|a| *a.0 == s.placed.binary).unwrap_or(all.len());
+        let link = &row.placed.binary;
+        let k = all.iter().position(|a| a.0 == *link).unwrap_or(all.len());
         if k == all.len() {
-            all.push((&s.placed.binary, 0, 0, 0));
+            all.push((link.clone(), 0, 0, 0));
         }
+        let bytes = |all: u64, one: u64| all.saturating_add(one.saturating_mul(times as u64));
         let (_, n, gives, gets) = &mut all[k];
-        (*n, *gives, *gets) = (*n + 1, gives.saturating_add(row.gives), gets.saturating_add(row.gets));
-    }
-    let line = |(link, n, gives, gets): (&BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("gets {}", size(gets))]);
+        (*n, *gives, *gets) = (*n + times, bytes(*gives, row.gives), bytes(*gets, row.gets));
+    })?;
+    let line = |(link, n, gives, gets): (BinaryName, usize, u64, u64)| listed(vec![format!("{link} ×{n}"), format!("gives {}", size(gives)), format!("gets {}", size(gets))]);
     Ok(if all.is_empty() { vec![vec!["no communication".to_string()]] } else { all.into_iter().map(line).collect() })
 }
 

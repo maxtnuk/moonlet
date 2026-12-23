@@ -29,8 +29,6 @@ pub enum Error {
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
-    #[error("a loop goes through the pieces of a value, and `moonlet show` cannot show such rounds yet; `moonlet check --memory` says what they need")]
-    ShowPieces,
     #[error("the system has {count} violations, so nobody can say what a line is for; the first is {first}")]
     WhyBroken { count: usize, first: Box<SystemFinding> },
     #[error("there is no line {id}; the lines that communicate are {}", if .known.is_empty() { "none" } else { .known })]

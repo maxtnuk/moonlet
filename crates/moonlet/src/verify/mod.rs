@@ -16,7 +16,7 @@ mod topology;
 
 pub use crate::rule::Rule;
 pub use levels::{Level, Levels, Switch};
-pub use peak::{Filled, Held, Peak, Use};
+pub use peak::{Filled, FilledLine, FilledLoop, Held, Peak, Use};
 pub use line::Line;
 pub(crate) use state::{join, overlap, same_set};
 pub use state::{transfer, Expected, Remark, State, Stored, Transfer};
