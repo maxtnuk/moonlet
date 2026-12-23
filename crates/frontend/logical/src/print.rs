@@ -104,16 +104,27 @@ impl Display for Layers {
     }
 }
 
+impl Display for Elem {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}", self.dtype)?;
+        self.along.iter().try_for_each(|a| write!(f, "({a})"))
+    }
+}
+
 impl Display for Type {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         match self {
-            Type::Shape(_, axes) => write!(f, "{{{}}}", join(axes, ", ")),
-            Type::Params { name, axes, over } => {
+            Type::Shape(_, axes, elem) => {
+                write!(f, "{{{}}}", join(axes, ", "))?;
+                elem.iter().try_for_each(|e| write!(f, " {e}"))
+            }
+            Type::Params { name, axes, elem, over } => {
                 write!(f, "{name}")?;
                 if !axes.is_empty() {
                     let each: Vec<_> = axes.iter().map(|(a, b)| format!("{a}={b}")).collect();
                     write!(f, "({})", each.join(", "))?;
                 }
+                elem.iter().try_for_each(|e| write!(f, " {e}"))?;
                 over.iter().try_for_each(|l| write!(f, " over {l}"))
             }
         }
@@ -193,6 +204,7 @@ impl Display for Expr {
             }
             ExprKind::Unflatten { value, from, to } => write!(f, "unflatten({value}, {from} -> {})", join(to, ", ")),
             ExprKind::Flatten { value, from, to } => write!(f, "flatten({value}, {} -> {to})", join(from, ", ")),
+            ExprKind::Convert { value, to } => write!(f, "convert({value}, to={to})"),
             ExprKind::Rename { value, from, to, only } => {
                 let same = only.same.iter().map(|d| format!("same {d}({from}, {to})"));
                 let all: Vec<_> = same.chain(only.until.iter().map(|b| format!("{to} <= {b}"))).collect();

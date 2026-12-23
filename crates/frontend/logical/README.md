@@ -25,10 +25,10 @@ mlp(x : {tok, hidden}, p : Mlp):
 
 ```console
 $ moonlet logical examples/mlp.logical.moonlet
-mlp(x : {tok:8, hidden:4},
-    p_gate : {hidden:4, ffn:16},
-    p_up : {hidden:4, ffn:16},
-    p_down : {ffn:16, hidden:4}):
+mlp(x : {tok:8, hidden:4} f64,
+    p_gate : {hidden:4, ffn:16} f64,
+    p_up : {hidden:4, ffn:16} f64,
+    p_down : {ffn:16, hidden:4} f64):
   gate_gate = x ·[hidden] p_gate
   gate = silu(gate_gate)
   up = x ·[hidden] p_up
@@ -49,6 +49,7 @@ The names of the values come from the text around them, so they stay when you ad
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
+| `convert(x, to=bf16)` | The same values, with another [element type](#element-types). |
 | `rename(k, tok -> t)` | The same values, with another name for an axis. |
 | `rename(k, tok -> t where t <= tok)` | The same, but each `tok` sees only the `t` up to itself. Also `t <= slot[tok]` and `same doc(tok, t)`, joined with `and`. |
 | `unflatten(x, hidden -> head:4, hd)` | One axis becomes several, the first of which counts most: entry i of `hidden` is entry i / 2 of `head` and i % 2 of `hd`. One size can be left out. |
@@ -57,6 +58,28 @@ The names of the values come from the text around them, so they stay when you ad
 `*[…]` and `*` in one line need parentheses, because it would be easy to read them wrongly. Everything else goes from left to right, `+` last.
 
 An axis has one size in the whole file. It can be left out, in a file without `dim` lines, for functions that you only want to look at: `moonlet logical` then gives a warning. `moonlet compile` needs the size of every axis in the function that it places, and stops without it. If a value needs the same axis twice, as in attention, rename one of them.
+
+### Element types
+
+The element type says how the cells of a value are stored. It stands after the shape:
+
+```text
+params Net:
+  embed : {vocab, hidden}
+  mlp   : Mlp
+
+net(ids : {tok} i32, p : Net bf16):
+  x = mlp(p.embed[vocab=ids], p.mlp)
+  y = rmsnorm(convert(x, to=f32), over=hidden)
+  return convert(y, to=bf16)
+```
+
+- There are `f64`, `f32`, `f16`, `bf16`, `i64` and `i32`. A program in Rust can add others. If cells along an axis share a scale, the type names that axis: `nvfp4(hidden)`.
+- `Net bf16` is for all weights in the group that do not say their own. With layers, write `Mlp bf16 over layer`.
+- An input or weight that says nothing is `f64`.
+- A function that is called takes what it is given, as `mlp` does here. If it says an element type, it must be given that one.
+- **Nothing is converted by itself.** `a * b` needs the same type on both sides, and the result has it too. Only a type whose values cannot be added, such as `nvfp4`, can meet another one: the result has the other one.
+- The numbers in `table[vocab=ids]` have to be whole numbers, such as `i32`.
 
 ### Functions and layers
 
@@ -113,7 +136,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 - **Constants, subtraction and division.** The only number in a formula is the `eps` of `rmsnorm`, so a factor such as `1/sqrt(hd)` in attention cannot be written.
 - **Training.** There are no gradients, losses or optimizers.
 - **Convolution**, pooling, and anything else where neighbours along an axis matter.
-- **Shapes from data**, conditions, loops other than `repeat`, random numbers, and types of numbers such as `f16`.
+- **Shapes from data**, conditions, loops other than `repeat`, and random numbers.
 - **Reshaping in general.** `unflatten` and `flatten` always say which axis goes where. A part of an axis cannot be cut out, and two values cannot be joined along an axis.
 - **Other files.** A model is one file. Reuse is meant to happen in the program that writes it.
 - Operations not in the table above. The list is [`src/ops.rs`](src/ops.rs), and will later come from the IR.
@@ -123,7 +146,7 @@ The exit code is 0, or 1 if there are mistakes. `moonlet logical --format <file>
 
 A program can write text, or, in Rust, build a `File` and call `flatten`; all types are public. The text is easy to write, one line for each step, with these things to know:
 
-- **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
+- **Names** have only letters, digits and `_`, do not start with a digit, and are at most 128 characters. `layers.0.attn` is not possible. These words are taken: `and`, `convert`, `dim`, `flatten`, `over`, `params`, `rename`, `repeat`, `return`, `same`, `shift`, `unflatten`, `where`.
 - **Long formulas:** a line can have at most 96 operators and 32 brackets in brackets. Give the parts names. Expressions and calls together can be at most 250 deep, and calls 48.
 - **Layers:** a loop in the program gives one call per layer. For one function for all layers, the program has to notice that they are equal, stack their weights (`Mlp over layer`) and write `repeat`.
 - **Axes** need names. A program that knows only positions and sizes has to invent them, and has to see when an axis occurs twice in a value.
@@ -140,7 +163,7 @@ let file = File::parse(text).unwrap();
 let (flat, _warnings) = flatten(&file, Options::default()).unwrap();
 let f = &flat.functions[0];
 assert_eq!(f.steps.len(), 2);
-assert_eq!(f.steps[0].outputs[0].to_string(), "silu : {t:8, h:4}");
+assert_eq!(f.steps[0].outputs[0].to_string(), "silu : {t:8, h:4} f64");
 ```
 
 With `Options { unroll: true }` all layers are written out one by one.

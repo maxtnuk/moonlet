@@ -220,12 +220,17 @@ impl<'a> Divider<'a> {
             let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
             let _ = self.add(&mut w, &i.value.name, shape);
         }
+        if given.is_none() {
+            let _ = self.whole_groups(&w, 0);
+        }
         for s in &f.steps {
             if self.problems.len() >= MAX_PROBLEMS {
                 return None;
             }
             w.site = &s.site;
-            if self.step(&mut w, s, given.is_some()).is_err() {
+            let made = w.body.values.ids().count();
+            let done = self.step(&mut w, s, given.is_some()).and_then(|()| self.whole_groups(&w, made));
+            if done.is_err() {
                 w.known.extend(s.outputs.iter().map(|o| (o.name.as_str(), None)));
             }
             // padding that a step needs comes before it, and others can read it too
@@ -248,6 +253,22 @@ impl<'a> Divider<'a> {
         }
         self.bodies.push((id, w.body));
         Some(shape)
+    }
+
+    /// Cells that share a scale have to stay together on one device. Looks at the values from number `from` on.
+    fn whole_groups(&mut self, w: &Work<'a>, from: usize) -> Res<()> {
+        for v in w.body.values.iter().skip(from) {
+            let Some(along) = &v.shape.elem.along else { continue };
+            let Some(x) = v.shape.axes.iter().find(|x| self.plan.axes[x.axis].name == *along) else { continue };
+            let pieces: usize = x.digits.iter().map(|d| self.plan.digits[*d].count).product();
+            let (block, name) = (v.shape.elem.dtype.block(), v.shape.elem.dtype.name());
+            let Some(size) = x.padded.map(|p| p.to).or(self.plan.axes[x.axis].size) else { continue };
+            if !(size / pieces).is_multiple_of(block) {
+                let message = format!("{}: {block} neighbouring cells of {name} share a scale, but {pieces} pieces of {along} in {} have {} each", w.function.name, v.name, size / pieces);
+                return self.fail_divided(w.site, message, &format!("divide {along} into fewer pieces, or divide another axis"), std::slice::from_ref(x));
+            }
+        }
+        Ok(())
     }
 
     /// The layer that a step was written out for, if the layers of this axis are divided.
@@ -332,7 +353,7 @@ impl<'a> Divider<'a> {
         let meaning = match &s.compute {
             Compute::Contract { .. } | Compute::Mul(..) => Meaning::Product,
             Compute::Add(..) => Meaning::Sum,
-            Compute::Rename { .. } | Compute::Unflatten { .. } | Compute::Flatten { .. } | Compute::Lookup { .. } => Meaning::Moved,
+            Compute::Convert { .. } | Compute::Rename { .. } | Compute::Unflatten { .. } | Compute::Flatten { .. } | Compute::Lookup { .. } => Meaning::Moved,
             _ => Meaning::Any,
         };
         let (name, reads, attrs): (&str, Vec<&str>, Vec<Attr>) = match &s.compute {
@@ -343,6 +364,7 @@ impl<'a> Divider<'a> {
             Compute::Rename { until: Some(_), .. } | Compute::Rename { same: Some(_), .. } => {
                 return self.fail(w.site, no("a rename with a condition. The IR has no rule for what a device needs of it"), "");
             }
+            Compute::Convert { input, .. } => ("convert", vec![input], vec![]),
             Compute::Rename { input, from, to, .. } => {
                 let (Some(from), Some(to)) = (Name::new(from), Name::new(to)) else { return self.fail(w.site, no("the name of an axis"), "") };
                 ("rename", vec![input], vec![Attr::Renaming { from, to, range: None }])
@@ -374,6 +396,13 @@ impl<'a> Divider<'a> {
         };
         let reads: Vec<Res<ValueId>> = reads.into_iter().map(|n| self.read(w, n)).collect();
         let reads: Vec<ValueId> = reads.into_iter().collect::<Res<_>>()?;
+        if let Compute::Convert { to, .. } = &s.compute && to.dtype.whole_scale() {
+            let axes: Vec<Extent> = w.body.values[reads[0]].shape.axes.iter().filter(|x| !x.digits.is_empty()).cloned().collect();
+            if !axes.is_empty() {
+                let message = format!("{}: all cells of {to} share a scale, but every device has only a piece of the value and would choose its own, in '{s}'", w.function.name);
+                return self.fail_divided(w.site, message, "divide another axis, or convert to another element type", &axes);
+            }
+        }
         self.compute(w, s, name, reads, attrs, meaning, None).map(|_| ())
     }
 
@@ -443,7 +472,8 @@ impl<'a> Divider<'a> {
             Some(Expected::Outside(what)) => return self.fail(w.site, at(format!("not supported yet: {what}, for which the IR has no rule")), ""),
             _ => return self.fail(w.site, at(format!("not supported yet: {name} does not say what its result is")), ""),
         };
-        let results: Vec<_> = results.map(|s| self.plan.shape_of(&s)).collect();
+        let said = |k: usize| &s.outputs.get(k).unwrap_or(&s.outputs[0]).elem;
+        let results: Vec<_> = results.enumerate().map(|(k, x)| self.plan.shape_of(&x, said(k))).collect();
         if sum.is_none() && results.len() != s.outputs.len() {
             return self.fail(w.site, at(format!("{name} has {} results", results.len())), "");
         }
@@ -479,7 +509,7 @@ impl<'a> Divider<'a> {
         let mut makes = vec![];
         for (o, shape) in s.outputs.iter().zip(results) {
             let names = |s: &Shape| s.axes.iter().map(|x| self.plan.axes[x.axis].name.to_string()).collect::<Vec<_>>();
-            let shape = shape.filter(|s| names(s).iter().eq(o.axes.iter().map(|(a, _)| a)));
+            let shape = shape.filter(|s| names(s).iter().eq(o.axes.iter().map(|(a, _)| a)) && s.elem == o.elem);
             let Some(mut shape) = shape else {
                 return self.fail(w.site, at(format!("{name} gives another shape than {o}")), "");
             };

@@ -6,7 +6,7 @@ attn(q : {tok, kv, g, hd},
      v : {tok, kv, hd},
      kc : {ctx, kv, hd},
      vc : {ctx, kv, hd},
-     slot : {tok}):
+     slot : {tok} i32):
   kc = kc[ctx=slot <- k]
   vc = vc[ctx=slot <- v]
   scores = q *[hd] rename(kc, ctx -> t where t <= slot[tok])

@@ -23,7 +23,7 @@
 //! let (flat, warnings) = flatten(&file, Options::default()).unwrap();
 //! assert!(warnings.is_empty());
 //! assert_eq!(flat.to_string(), "\
-//! mlp(x : {tok:8, hidden:4}, p_up : {hidden:4, ffn:16}, p_down : {ffn:16, hidden:4}):
+//! mlp(x : {tok:8, hidden:4} f64, p_up : {hidden:4, ffn:16} f64, p_down : {ffn:16, hidden:4} f64):
 //!   up = x ·[hidden] p_up
 //!   silu = silu(up)
 //!   mlp = silu ·[ffn] p_down
@@ -35,7 +35,7 @@
 //! A program that generates models can write text, or build a [`File`] and call [`flatten()`] directly. All types are
 //! public for this. Names are [`Ident`]s, which can only be built if they can also be read.
 //!
-//! This crate does not depend on the rest of Moonlet and executes nothing. The operations that a file can call are in
+//! This crate executes nothing. The element types, such as `bf16`, are those of the IR ([`moonlet::dtype`]). The operations that a file can call are in
 //! one small table, [`ops`], until the IR has a registry of them.
 
 mod decimal;
@@ -51,7 +51,7 @@ pub mod syntax;
 
 pub use decimal::{Decimal, DecimalError};
 pub use flat::Flat;
-pub use flatten::{flatten, Options};
+pub use flatten::{flatten, flatten_with, usual, Options};
 pub use problem::{near, Place, Problem, MAX_PROBLEMS};
 pub use syntax::{File, Ident, Pos};
 

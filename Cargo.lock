@@ -124,6 +124,7 @@ dependencies = [
 name = "moonlet-logical"
 version = "0.1.0"
 dependencies = [
+ "moonlet",
  "test-case",
  "thiserror",
  "winnow",

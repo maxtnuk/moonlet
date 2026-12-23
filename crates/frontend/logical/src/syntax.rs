@@ -28,7 +28,7 @@ impl PartialEq for Pos {
 impl Eq for Pos {}
 
 /// Words with a meaning in the grammar. They cannot be names.
-pub const RESERVED: [&str; 12] = ["and", "dim", "flatten", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
+pub const RESERVED: [&str; 13] = ["and", "convert", "dim", "flatten", "over", "params", "rename", "repeat", "return", "same", "shift", "unflatten", "where"];
 
 /// The longest name, in characters.
 pub const MAX_NAME: usize = 128;
@@ -132,16 +132,26 @@ pub struct Field {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Type {
-    /// `{tok, hidden:4}`: a tensor. The order of the axes has no meaning.
-    Shape(Pos, Vec<AxisSize>),
-    /// `Mlp(ffn=wide) over layer[0..3]`: weights.
+    /// `{tok, hidden:4} bf16`: a tensor. The order of the axes has no meaning.
+    Shape(Pos, Vec<AxisSize>, Option<Elem>),
+    /// `Mlp(ffn=wide) bf16 over layer[0..3]`: weights.
     Params {
         name: Ident,
         /// `ffn=wide`: the axis `ffn` of the group is `wide` here.
         axes: Vec<(Ident, Ident)>,
+        /// Of the weights in the group that do not say their own.
+        elem: Option<Elem>,
         /// One such group for each entry of an axis.
         over: Option<Layers>,
     },
+}
+
+/// An element type: `bf16`, or `nvfp4(hidden)` if cells along an axis share a scale. Which ones there are is not a part of the
+/// grammar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Elem {
+    pub dtype: Ident,
+    pub along: Option<Ident>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,6 +224,8 @@ pub enum ExprKind {
     Unflatten { value: Box<Expr>, from: Ident, to: Vec<AxisSize> },
     /// `flatten(h, head, hd -> hidden)`: the other way round.
     Flatten { value: Box<Expr>, from: Vec<Ident>, to: Ident },
+    /// `convert(x, to=bf16)`: the same values, stored with another element type.
+    Convert { value: Box<Expr>, to: Elem },
     /// `rename(k, tok -> t where t <= tok)`
     Rename { value: Box<Expr>, from: Ident, to: Ident, only: Condition },
     /// `x[layer=3]`: one entry of an axis.

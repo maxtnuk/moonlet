@@ -67,7 +67,7 @@ f(x : {t:8, h:4}):
 --- a table that is written
   chip: h
 
-f(x : {t:8, h:4}, ids : {k:2}, v : {k, h}):
+f(x : {t:8, h:4}, ids : {k:2} i32, v : {k, h}):
   return x[t=ids <- v]
 #         ^ not supported yet: f: writing entries of a table. The IR has no instruction for it, in 'f = x[t = ids ← v]'
 
@@ -109,19 +109,3 @@ f(x : {t:8, h:4}):
 #     help: divide another axis. The compiler does not gather in the middle of a program, because the placement does not ask for it
 #     divided in: chip: t
   return b + c
-
---- ids that are computed
-  chip: h
-
-f(ids : {t:4}, E : {vocab:8, h:8}):
-  j = silu(ids)
-  return E[vocab=j]
-#         ^ f: lookup is not possible, however it is divided: ids are row numbers, so their element type must be one of whole numbers, such as i32, but j is f64, in 'f = E[vocab = j]'
-
---- ids that are also a factor
-  chip: h
-
-f(ids : {t:4}, E : {vocab:8, h:8}):
-  a = E[vocab=ids]
-  return a * ids
-#          ^ f: mul is not possible, however it is divided: the operands must have one element type, but a is f64 and ids is i32; convert one of them before, in 'f = a ⊙ ids'

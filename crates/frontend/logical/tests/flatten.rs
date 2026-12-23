@@ -1,7 +1,7 @@
 //! What flattening gives: names, layers, axes under another name, and files built without text.
 
 use moonlet_logical::syntax::*;
-use moonlet_logical::{flat, flatten, Flat, Options};
+use moonlet_logical::{flat, flatten, flatten_with, Flat, Options};
 use test_case::test_case;
 
 fn read(text: &str) -> File {
@@ -71,7 +71,7 @@ f(x : {t, h}, y_2 : {t, f}, p : Two):
   return y + silu(same_as)
 ";
     let want = "\
-f(x : {t:8, h:4}, y_2 : {t:8, f:16}, p_a : {h:4, f:16}, p_b : {h:4, f:16}):
+f(x : {t:8, h:4} f64, y_2 : {t:8, f:16} f64, p_a : {h:4, f:16} f64, p_b : {h:4, f:16} f64):
   inner_y_a = x ·[h] p_a
   inner_y = silu(inner_y_a)
   inner = inner_y ⊙ inner_y
@@ -123,8 +123,8 @@ net(x : {t:4, h:2}, v : {m:3, h}, u : {n:2, m, h}, g : {n, m}):
     let f = flat(text, false);
     for (f, n) in f.functions.iter().zip(["", "n:2, "]) {
         let inputs: Vec<String> = f.inputs.iter().map(|i| i.value.to_string()).collect();
-        let entry = |v: &str, n: &str| format!("{v} : {{{n}h:2}}");
-        let of_u = [format!("u : {{{n}m:3, h:2}}"), entry("u_l1", n), entry("u_l2", n), format!("g : {{{n}m:3}}")];
+        let entry = |v: &str, n: &str| format!("{v} : {{{n}h:2}} f64");
+        let of_u = [format!("u : {{{n}m:3, h:2}} f64"), entry("u_l1", n), entry("u_l2", n), format!("g : {{{n}m:3}} f64")];
         assert_eq!(inputs[1..], [&[entry("v_l0", ""), entry("v_l1", ""), entry("v_l2", "")][..], &of_u].concat());
     }
     let once = f.to_string();
@@ -218,7 +218,7 @@ fn built_by_hand() {
     let id = |s: &str| Ident::new(s).unwrap();
     let size = |a: &str, n: usize| AxisSize { axis: id(a), size: Some(n) };
     let path = |s: &str| Expr::new(ExprKind::Path(s.split('.').map(id).collect()));
-    let shape = |axes| Type::Shape(Pos::NONE, axes);
+    let shape = |axes| Type::Shape(Pos::NONE, axes, None);
     let item = |kind| Item { comments: Comments::default(), kind };
     let params = Params { name: id("P"), fields: vec![Field { comments: Comments::default(), names: vec![id("w")], ty: shape(vec![size("h", 4), size("f", 16)]) }] };
     let product = Expr::new(ExprKind::Contract { left: Box::new(path("x")), right: Box::new(path("p.w")), over: vec![id("h")] });
@@ -226,7 +226,7 @@ fn built_by_hand() {
         name: id("f"),
         inputs: vec![
             Input { name: id("x"), ty: Some(shape(vec![size("t", 8), size("h", 4)])) },
-            Input { name: id("p"), ty: Some(Type::Params { name: id("P"), axes: vec![], over: None }) },
+            Input { name: id("p"), ty: Some(Type::Params { name: id("P"), axes: vec![], elem: None, over: None }) },
         ],
         returns: vec![],
         body: vec![Statement { comments: Comments::default(), kind: StatementKind::Return { pos: Pos::NONE, values: vec![product] } }],
@@ -245,6 +245,108 @@ fn built_by_hand() {
     assert_eq!(problems.len(), 2, "{problems:?}");
     assert_eq!(problems[0].show("model.py", ""), "model.py: p has no weight v. It has w\n");
     assert!(["", "2x", "a b", "over", "x-y", "a.b"].iter().all(|s| Ident::new(s).is_none()));
+}
+
+/// The element type of the inputs, and of every value that is computed.
+fn stored(f: &Flat, function: &str) -> Vec<String> {
+    let f = f.functions.iter().find(|g| g.name == function).unwrap();
+    let all = f.inputs.iter().map(|i| &i.value).chain(f.steps.iter().flat_map(|s| &s.outputs));
+    all.map(|v| format!("{} {}", v.name, v.elem)).collect()
+}
+
+const PART: &str = "\
+dim t:8, h:4, f:16, v:32, layer:2
+params Mlp:
+  up   : {h, f}
+  down : {f, h} f16
+";
+
+const MLP: &str = "mlp(x, p):\n  return x *[h] p.up\n";
+
+#[test_case("f(x : {t, h}):\n  return silu(x)", &["x f64", "f f64"]; "nothing is written")]
+#[test_case("f(x : {t, h} bf16):\n  return silu(x)", &["x bf16", "f bf16"]; "an input")]
+#[test_case("f(x : {t, h} bf16, p : Mlp bf16):\n  return mlp(x, p)", &["x bf16", "p_up bf16", "p_down f16", "f bf16"]; "a group, and a function that takes what it is given")]
+#[test_case("f(x : {t, h} f64, p : Mlp):\n  return mlp(x, p)", &["x f64", "p_up f64", "p_down f16", "f f64"]; "a weight that says its own")]
+#[test_case("f(x : {t, h} bf16, p : Mlp bf16 over layer):\n  y = mlp(x, p[layer=1])\n  return y", &["x bf16", "p_up_l1 bf16", "p_down_l1 f16", "y bf16"]; "one entry of a group")]
+#[test_case("f(x : {t, h} bf16):\n  y = silu(convert(x, to=f32))\n  return convert(y, to=bf16)", &["x bf16", "y_f32 f32", "y f32", "f bf16"]; "convert")]
+#[test_case("f(i : {t} i32, e : {v, h} f16):\n  return e[v=i]", &["i i32", "e f16", "f f16"]; "a lookup has the type of the table")]
+#[test_case("f(x : {t, h} f16):\n  a, b = top_k(x, over=h, k=n:2)\n  return a", &["x f16", "a f16", "b i32"]; "positions")]
+#[test_case("g(x, w):\n  return x * w\nf(x : {t, h} bf16, w : {layer, h} bf16):\n  return repeat g over layer (x, w)", &["x bf16", "w bf16", "f_layers bf16", "f bf16"]; "layers")]
+#[test_case("f(x : {t, h} bf16):\n  y = unflatten(x, h -> a:2, b)\n  z = y[a=1]\n  return flatten(z, t, b -> all)", &["x bf16", "y bf16", "z bf16", "f bf16"]; "axes that are taken apart, and one entry")]
+fn element_types(function: &str, want: &[&str]) {
+    let mlp = if function.contains("mlp(") { MLP } else { "" };
+    let text = format!("{PART}{mlp}{function}\n");
+    let f = flat(&text, false);
+    assert_eq!(stored(&f, "f"), want, "{f}");
+    // the flat text says all of it
+    assert_eq!(flat(&f.to_string(), false).to_string(), f.to_string());
+    let file = read(&text);
+    assert_eq!(read(&file.to_string()), file);
+}
+
+/// A called function whose inputs have shapes is also given by itself, unless that needs element types that it does not say.
+#[test_case("ids : {t}", &["f"]; "it cannot be given by itself")]
+#[test_case("ids : {t} i32", &["f", "g"]; "it says enough")]
+fn called_functions(ids: &str, want: &[&str]) {
+    let f = flat(&format!("dim t:8, h:4, v:32\ng({ids}, e : {{v, h}}):\n  return e[v=ids]\nf(ids : {{t}} i32, e : {{v, h}} bf16):\n  return g(ids, e)\n"), false);
+    let names: Vec<&str> = f.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, want);
+}
+
+/// Sixteen cells share a scale.
+struct Grouped;
+
+impl moonlet::DType for Grouped {
+    fn name(&self) -> &str {
+        "grouped4"
+    }
+    fn bytes(&self, cells: u64) -> u64 {
+        cells / 16 * 9
+    }
+    fn block(&self) -> usize {
+        16
+    }
+    fn adds(&self) -> bool {
+        false
+    }
+    fn precision(&self) -> moonlet::dtype::Precision {
+        moonlet::dtype::Precision::Digits(2)
+    }
+}
+
+fn grouped(function: &str) -> Result<Flat, String> {
+    let mut dtypes = moonlet::dtype::DTypes::standard();
+    dtypes.add(Grouped).unwrap();
+    let text = format!("{PART}{function}\n");
+    flatten_with(&read(&text), Options::default(), &dtypes).map(|f| f.0).map_err(|all| all.iter().map(|p| p.show("x", &text)).collect())
+}
+
+/// An element type from outside needs no change here.
+#[test_case("f(x : {t, h} bf16, w : {h, f} grouped4(f)):\n  return x *[h] w", &["x bf16", "w grouped4(f)", "f bf16"]; "the sum has the type that can be added")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return rename(w, f -> g)", &["w grouped4(f)", "f grouped4(g)"]; "the axis gets another name")]
+#[test_case("f(w : {h, f}):\n  return convert(w, to=grouped4(f))", &["w f64", "f grouped4(f)"]; "convert to it")]
+#[test_case("g(w : {h, k} grouped4(k)):\n  return convert(w, to=f32)\nf(w : {h, f} grouped4(f)):\n  return g(w, k=f)", &["w grouped4(f)", "f f32"]; "a function with another axis")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, h, f -> all)", &["w grouped4(f)", "f grouped4(all)"]; "whole groups in a longer axis")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, f -> a, b:16)", &["w grouped4(f)", "f grouped4(b)"]; "whole groups in the last axis")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, f -> a:16, b)", &["w grouped4(f)", "f grouped4(a)"]; "the last axis has one entry")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, h -> a, b:2)[a=1]", &["w grouped4(f)", "a_b grouped4(f)", "f grouped4(f)"]; "other axes")]
+fn types_from_outside(function: &str, want: &[&str]) {
+    // in a function with another axis, k is only a name for it
+    let f = grouped(&format!("dim k:16\n{function}")).unwrap();
+    assert_eq!(stored(&f, "f"), want, "{f}");
+}
+
+#[test_case("f(w : {h, f} grouped4):\n  return w", "16 cells of grouped4 share a scale, so it has to say along which axis: grouped4(<axis>)"; "no axis")]
+#[test_case("f(w : {h, f} grouped4(t)):\n  return w", "this is {h, f}, without the axis t, along which cells of grouped4 share a scale"; "an axis of another value")]
+#[test_case("f(w : {h, f} grouped4(h)):\n  return w", "16 neighbouring cells of grouped4 share a scale, and the 4 entries of h do not make whole groups"; "a group that is not complete")]
+#[test_case("f(p : Mlp grouped4(t)):\n  return p.down", "Mlp.up is {h, f}, without the axis t, along which cells of grouped4 share a scale"; "a weight in a group without the axis")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return silu(w)", "the values of grouped4(f) cannot be added, so nothing says which element type the result has"; "nothing to add")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return w[f=3]", "one entry of f cannot be read by itself, because cells of grouped4 share a scale along it"; "a part of a group")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return flatten(w, f, h -> all)", "16 neighbouring cells of grouped4 along f share a scale, and they have to stay together"; "another axis comes between them")]
+#[test_case("f(w : {h, f} grouped4(f)):\n  return unflatten(w, f -> a:2, b)", "the last of the axes has to hold a multiple of 16 of them"; "groups that are taken apart")]
+fn types_from_outside_that_do_not_fit(function: &str, want: &str) {
+    let e = grouped(function).unwrap_err();
+    assert!(e.contains(want), "{e}");
 }
 
 /// The conditions of `rename`, and `repeat`, can name an axis that no value has. The flat text says its size, so it can be read again.

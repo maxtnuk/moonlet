@@ -551,7 +551,7 @@ fn ids_are_whole_numbers() {
 layer(x, W, table, ids, more):
   return x * W * table[vocab=ids] * table[vocab=more]
 
-f(x : {t:4, h:8}, W : {n:2, h}, E : {vocab:8, h}, ids : {s:4}, more : {n, t}, w : {t}):
+f(x : {t:4, h:8}, W : {n:2, h}, E : {vocab:8, h}, ids : {s:4} i32, more : {n, t} i32, w : {t}):
   a = E[vocab=rename(ids, s -> t)] * w
   return repeat layer over n (x * a ; W, E, rename(ids, s -> t), more)
 ";
@@ -561,4 +561,72 @@ f(x : {t:4, h:8}, W : {n:2, h}, E : {vocab:8, h}, ids : {s:4}, more : {n, t}, w 
     let names: Vec<String> = outs().filter(whole).map(|v| v.name.to_string()).collect();
     assert_eq!(names, ["ids", "more@0", "more@1", "a_t", "t"], "{s}");
     assert!(outs().filter(|v| !whole(v)).all(|v| v.ty.elem == moonlet::dtype::f64()), "{s}");
+}
+
+/// The lines of a system without the topology, ids and order.
+fn made(s: &System) -> Vec<String> {
+    s.program.instrs.iter().map(|p| p.instr.outs().map(|v| format!("{} {}", v.name, v.ty.elem)).collect::<Vec<_>>().join(", ")).collect()
+}
+
+/// Every line has the element type that the model says.
+#[test]
+fn element_types() {
+    let model = "f(x : {t:4, h:8} bf16, w : {h, k:8} bf16):\n  y = silu(convert(x *[h] w, to=f32))\n  return convert(y, to=bf16)\n";
+    let s = system(four_chips(model, "  chip: h\n"));
+    assert_eq!(made(&s), ["x bf16", "w bf16", "y_dot.p bf16", "y_dot bf16", "y_f32 f32", "y f32", "f bf16"], "{s}");
+}
+
+/// Cells that share a scale: `block` along an axis, or all of them.
+struct Scaled {
+    name: &'static str,
+    block: usize,
+    whole: bool,
+}
+
+impl moonlet::DType for Scaled {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn bytes(&self, cells: u64) -> u64 {
+        cells
+    }
+    fn block(&self) -> usize {
+        self.block
+    }
+    fn adds(&self) -> bool {
+        false
+    }
+    fn whole_scale(&self) -> bool {
+        self.whole
+    }
+    fn precision(&self) -> moonlet::dtype::Precision {
+        moonlet::dtype::Precision::Digits(2)
+    }
+}
+
+/// A model with element types from outside of this crate, for four chips.
+fn scaled(model: &str, lines: &str) -> (Context, Flat) {
+    let (mut cx, _) = four_chips("f(x : {t:4}):\n  return silu(x)\n", lines);
+    let mut known = moonlet::ops::Instructions::standard();
+    known.dtypes_mut().add(Scaled { name: "grouped", block: 4, whole: false }).unwrap();
+    known.dtypes_mut().add(Scaled { name: "one_scale", block: 1, whole: true }).unwrap();
+    let flat = moonlet_logical::flatten_with(&moonlet_logical::File::parse(model).unwrap(), Default::default(), known.dtypes()).unwrap().0;
+    cx.instructions = Arc::new(known);
+    (cx, flat)
+}
+
+#[test_case("f(x : {t:4, h:8} bf16, w : {h, k:16} grouped(k)):\n  return x *[h] w\n", &["x bf16", "w grouped(k)", "f.s bf16"]; "a weight")]
+#[test_case("f(w : {h:8, k:32} grouped(k)):\n  return flatten(unflatten(w, k -> a:8, b), a, b -> all)\n", &["w grouped(k)", "a_b grouped(b)", "f.s grouped(all)"]; "axes that are taken apart and put together")]
+#[test_case("f(w : {h:8, k:16} grouped(k)):\n  return w[h=3]\n", &["w grouped(k)", "f.s grouped(k)"]; "one entry of another axis")]
+fn an_element_type_from_outside(model: &str, want: &[&str]) {
+    let s = system(scaled(model, "  chip: k\n"));
+    assert_eq!(made(&s)[..want.len()], *want, "{s}");
+}
+
+#[test_case("f(x : {t:4, h:8} bf16, w : {h, k:8} grouped(k)):\n  return x *[h] w\n", "  chip: k\n", "4 neighbouring cells of grouped share a scale, but 4 pieces of k in w have 2 each"; "a weight")]
+#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=grouped(k))\n", "  chip: k\n", "4 pieces of k in f have 2 each"; "a value that is converted")]
+#[test_case("f(w : {h:8, k:8}):\n  return convert(w, to=one_scale)\n", "  chip: k\n", "f: all cells of one_scale share a scale, but every device has only a piece of the value"; "a scale for all cells")]
+fn cells_that_share_a_scale_stay_together(model: &str, lines: &str, want: &str) {
+    let e = refused(scaled(model, lines));
+    assert!(e.contains(want), "{e}");
 }

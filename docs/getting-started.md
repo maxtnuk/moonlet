@@ -45,7 +45,7 @@ mlp(x : {tok:8, hidden:4}, up : {hidden, ffn:16}, down : {ffn, hidden}):
 
 ```console
 $ moonlet logical mlp.logical.moonlet
-mlp(x : {tok:8, hidden:4}, up : {hidden:4, ffn:16}, down : {ffn:16, hidden:4}):
+mlp(x : {tok:8, hidden:4} f64, up : {hidden:4, ffn:16} f64, down : {ffn:16, hidden:4} f64):
   wide_dot = x ·[hidden] up
   wide = silu(wide_dot)
   y = wide ·[ffn] down

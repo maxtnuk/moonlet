@@ -316,8 +316,8 @@ impl Plan {
     }
 
     /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. A type does not say what is in
-    /// padded cells, so they are not known to be 0.
-    pub(crate) fn shape_of(&self, s: &State) -> Option<Shape> {
+    /// padded cells, so they are not known to be 0. `said` is the element type in the model, for instructions that take it from there.
+    pub(crate) fn shape_of(&self, s: &State, said: &Elem) -> Option<Shape> {
         let digit = |d: &moonlet::Digit| self.digits.ids().find(|i| self.names(&[*i])[0] == *d);
         let digits = |all: &[moonlet::Digit]| all.iter().map(digit).collect::<Option<Vec<_>>>();
         let axis = |a: &Axis| {
@@ -329,8 +329,7 @@ impl Plan {
             };
             (size == self.axes[id].size).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
         };
-        // without an operand that can be added, the line would have to say it, and a model does not
-        let Stored::As(elem) = s.elem.clone() else { return None };
+        let elem = if let Stored::As(elem) = &s.elem { elem.clone() } else { said.clone() };
         let mut partial = digits(&s.partial)?;
         partial.sort();
         s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial, elem })

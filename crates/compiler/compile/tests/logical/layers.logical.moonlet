@@ -40,7 +40,7 @@ block(x : {tok:4, hidden:16},
   residual2 = residual1 + down_proj
   return residual2
 
-model(ids : {tok},
+model(ids : {tok} i32,
       E : {vocab:32, hidden},
       w1 : {layer:3, hidden},
       w2 : {layer, hidden},

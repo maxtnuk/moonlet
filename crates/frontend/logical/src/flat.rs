@@ -4,6 +4,7 @@
 use crate::decimal::Decimal;
 use crate::print::head;
 use crate::syntax::Pos;
+use moonlet::dtype::Elem;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;
@@ -53,6 +54,7 @@ pub struct Value {
     pub name: String,
     /// The axes and their sizes. `None` if the size is not known.
     pub axes: Vec<(String, Option<usize>)>,
+    pub elem: Elem,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +87,7 @@ pub enum Compute {
     Add(String, String),
     /// An operation of [`crate::ops`]. `decimal` is the name of the argument and its value, also if the call did not say it.
     Op { name: String, input: String, axis: Option<String>, new_axis: Option<(String, usize)>, decimal: Option<(String, Decimal)> },
+    Convert { input: String, to: Elem },
     Rename { input: String, from: String, to: String, until: Option<Until>, same: Option<String> },
     /// The first of the new axes counts most. A size is `None` if it is not known.
     Unflatten { input: String, from: String, to: Vec<(String, Option<usize>)> },
@@ -153,11 +156,11 @@ impl Display for FlatFunction {
     }
 }
 
-/// `x : {tok:8, hidden:4}`
+/// `x : {tok:8, hidden:4} bf16`
 impl Display for Value {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         let axes: Vec<_> = self.axes.iter().map(|(a, n)| n.map_or(a.clone(), |n| format!("{a}:{n}"))).collect();
-        write!(f, "{} : {{{}}}", self.name, axes.join(", "))
+        write!(f, "{} : {{{}}} {}", self.name, axes.join(", "), self.elem)
     }
 }
 
@@ -179,6 +182,7 @@ impl Display for Step {
                 decimal.iter().try_for_each(|(k, n)| write!(f, ", {k}={n}"))?;
                 write!(f, ")")?;
             }
+            Compute::Convert { input, to } => write!(f, "convert({input}, to={to})")?,
             Compute::Rename { input, from, to, until, same } => {
                 let until = until.as_ref().map(|u| match u {
                     Until::Axis(a) => a.clone(),

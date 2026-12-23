@@ -18,6 +18,24 @@ impl<'a> Checker<'a> {
         Ok(())
     }
 
+    /// The element type after one axis became several, or several became one. Cells that share a scale must still be neighbours along one axis.
+    fn still_together(&mut self, sc: &Scope, pos: Pos, t: &Tensor, old: &[String], new: &[String]) -> Res<Stored> {
+        let mut elem = t.stored().clone();
+        let Some(along) = elem.along.as_ref().map(|a| a.to_string()).filter(|a| old.contains(a)) else { return Ok(elem) };
+        let (block, kind) = (elem.dtype.block(), elem.dtype.name().to_string());
+        // of several axes, neighbours are along the last one that has more than one entry
+        let least = |all: &[String]| all.iter().rev().find(|a| self.sizes.get(*a) != Some(&1)).or(all.last()).cloned();
+        let several = if old.len() > 1 { old } else { new };
+        let last = least(several).unwrap_or_default();
+        if (old.len() > 1 && last != along) || self.sizes.get(&last).is_some_and(|n| !n.is_multiple_of(block)) {
+            let p = Problem::error(pos, format!("{block} neighbouring cells of {kind} along {along} share a scale, and they have to stay together"));
+            return Err(self.report(p.help(format!("the last of the axes has to hold a multiple of {block} of them; or write convert(…, to=…) before")), &sc.calls));
+        }
+        let to = if old.len() > 1 { &new[0] } else { &last };
+        elem.along = Some(Name::new(to).expect("the names of axes are names in the IR too"));
+        Ok(elem)
+    }
+
     /// `unflatten(x, hidden -> head:4, hd)`
     #[allow(clippy::too_many_arguments, reason = "the parts of the expression")]
     pub(super) fn unflatten(&mut self, e: &Expr, value: &Expr, axis: &Ident, to: &[AxisSize], from: &mut Parts, b: &mut Body, sc: &Scope, wish: Option<Wish>) -> Res<Val> {
@@ -65,7 +83,8 @@ impl<'a> Checker<'a> {
         let names: Vec<String> = new.into_iter().map(|(_, a)| a).collect();
         let axes = t.axes.iter().flat_map(|a| if *a == old { names.clone() } else { vec![a.clone()] }).collect();
         let to: Vec<_> = names.iter().map(|a| (a.clone(), self.sizes.get(a).copied())).collect();
-        self.make(b, sc, wish, &names.join("_"), e.pos, axes, vec![t.id], move |_, r| Compute::Unflatten { input: r[0].clone(), from: old.clone(), to: to.clone() })
+        let elem = self.still_together(sc, axis.pos, &t, std::slice::from_ref(&old), &names)?;
+        self.make(b, sc, wish, &names.join("_"), e.pos, (axes, elem), vec![t.id], move |_, r| Compute::Unflatten { input: r[0].clone(), from: old.clone(), to: to.clone() })
     }
 
     /// `flatten(h, head, hd -> hidden)`. The new axis is where the first of the old ones was.
@@ -99,7 +118,8 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
-        let axes = t.axes.iter().filter(|a| !old[1..].contains(a)).map(|a| if *a == old[0] { new.clone() } else { a.clone() }).collect();
-        self.make(b, sc, wish, &new.clone(), e.pos, axes, vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
+        let made = t.axes.iter().filter(|a| !old[1..].contains(a)).map(|a| if *a == old[0] { new.clone() } else { a.clone() }).collect();
+        let elem = self.still_together(sc, axes[0].pos, &t, &old, std::slice::from_ref(&new))?;
+        self.make(b, sc, wish, &new.clone(), e.pos, (made, elem), vec![t.id], move |_, r| Compute::Flatten { input: r[0].clone(), from: old.clone(), to: new.clone() })
     }
 }

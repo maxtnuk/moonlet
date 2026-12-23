@@ -42,7 +42,7 @@ block(x : {tok, hidden}, p : Block, cos : {tok, hd}, sin : {tok, hd}):
   x = x + attn(norm(x, p.norm1), p.attn, cos, sin)
   return x + mlp(norm(x, p.norm2), p.mlp)
 
-model(ids : {tok}, p : Llama, cos : {tok, hd}, sin : {tok, hd}):
+model(ids : {tok} i32, p : Llama, cos : {tok, hd}, sin : {tok, hd}):
   x = p.embed[vocab=ids]
   x = repeat block over layer (x, p.layers, cos, sin)
   return norm(x, p.norm) *[hidden] p.lm_head

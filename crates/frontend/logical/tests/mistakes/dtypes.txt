@@ -1,0 +1,105 @@
+# Element types that do not exist or do not fit each other.
+
+dim tok:8, hidden:4, ffn:16, vocab:32, layer:2
+params Mlp:
+  up   : {hidden, ffn}
+  down : {ffn, hidden}
+
+--- an unknown element type
+f(x : {tok, hidden} bf61):
+#                   ^ there is no element type bf61. There are bf16, f16, f32, f64, i32, i64
+#                   help: did you mean bf16?
+  return x
+
+--- an unknown element type in convert
+f(x : {tok, hidden}):
+  return convert(x, to=float)
+#                      ^ there is no element type float. There are bf16, f16, f32, f64, i32, i64
+
+--- convert without an element type
+f(x : {tok, hidden}):
+  y = convert(x)
+#              ^ expected ',', found ')'
+  return convert(x, bf16)
+#                   ^ expected to=<element type>, found 'bf16)'
+
+--- a comma that is missing
+f(x : {tok} y : {tok}):
+#           ^ expected ')', found 'y : {tok}):'
+  return x + y
+
+--- an axis for a type that stores every cell by itself
+f(x : {tok, hidden} bf16(hidden)):
+#                        ^ every cell of bf16 is stored by itself, so it is written without (hidden)
+  return x
+
+--- two element types in one computation
+f(x : {tok, hidden} bf16, p : Mlp f16):
+  y = x *[hidden] p.up
+#       ^ the left side is bf16 and the right side is f16
+#       help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f16)
+  return x + convert(x, to=f32)
+#          ^ the left side is bf16 and the right side is f32
+#          help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f32)
+
+--- numbers that are not whole
+f(ids : {tok} bf16, table : {vocab, hidden}):
+  return table[vocab=ids]
+#             ^ these are numbers of entries of vocab, so they have to be whole numbers, but are bf16
+#             help: write the element type where they come in, as in ids : {tok} i32
+
+--- numbers of rows that are also a factor
+f(ids : {tok} i32, table : {vocab, hidden}):
+  return table[vocab=ids] * ids
+#                         ^ the left side is f64 and the right side is i32
+#                         help: nothing is converted by itself; write convert(…, to=f64) or convert(…, to=i32)
+
+--- a written type that is another one
+f(x : {tok, hidden} bf16) -> {tok, hidden} f32:
+  y : {tok, hidden} f16 = silu(x)
+# ^ y should be f16, but is bf16
+# help: nothing is converted by itself; write convert(…, to=f16)
+  return x
+
+--- the type of a result
+f(x : {tok, hidden} bf16) -> {tok, hidden} f32:
+  return x
+#        ^ the result of f should be f32, but is bf16
+#        help: nothing is converted by itself; write convert(…, to=f32)
+
+--- a function that says another type than it is given
+g(x : {tok, hidden} f32):
+  return silu(x)
+f(x : {tok, hidden} bf16):
+  return g(x)
+#        ^ the input x of g should be f32, but is bf16
+#        help: nothing is converted by itself; write convert(…, to=f32)
+
+--- a mistake that shows only with what a call gives
+g(x, w : {hidden} f32):
+  return x * w
+#          ^ the left side is bf16 and the right side is f32
+#          help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f32)
+#          in g, called in: return g(x, w)
+f(x : {tok, hidden} bf16, w : {hidden} f32):
+  return g(x, w)
+
+--- a layer that gives another type than it gets
+g(x):
+  return convert(x, to=f32)
+f(x : {tok, hidden} bf16):
+  return repeat g over layer (x)
+#        ^ what g returns for the next layer should be bf16, but is f32
+#        help: nothing is converted by itself; write convert(…, to=bf16)
+
+--- entries of another type than the table
+f(x : {tok, hidden} bf16, slot : {ffn} i32, new : {ffn, hidden} f32):
+  return x[tok=slot <- new]
+#         ^ the left side is bf16 and the right side is f32
+#         help: nothing is converted by itself; write convert(…, to=bf16) or convert(…, to=f32)
+
+--- convert is a word of the grammar
+convert(x : {tok}):
+#^ 'convert' cannot be a name, because it is a word of the grammar
+#help: choose another name
+  return x
