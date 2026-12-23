@@ -6,7 +6,7 @@ use common::*;
 use moonlet::System;
 use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::io::{BufRead, BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -18,24 +18,8 @@ fn alone() -> MutexGuard<'static, ()> {
     GATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Exit code, standard output, standard error.
-fn moonlet(args: &[&str]) -> (i32, String, String) {
-    let o = Command::new(MOONLET).args(args).output().unwrap();
-    (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap())
-}
-
-/// A system that is split, with random inputs.
-struct Case {
-    dir: PathBuf,
-    parts: PathBuf,
-    inputs: PathBuf,
-    matrices: Vec<(String, Tensor)>,
-}
-
 fn case(name: &str, text: &str, seed: u64) -> Case {
-    let dir = folder(&format!("run-{name}-{seed}"));
-    let (inputs, matrices) = inputs(&dir, text, seed);
-    Case { parts: split(&dir, text), inputs, matrices, dir }
+    Case::new(&format!("run-{name}-{seed}"), text, seed)
 }
 
 impl Case {
@@ -381,8 +365,7 @@ fn output_that_nobody_reads_is_no_error() {
         (&[], 2),
     ];
     let run = |args: &[&str], out: Stdio, err: Stdio| {
-        let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs");
-        let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work).env("CARGO_NET_OFFLINE", "true").stdout(out).stderr(err).output().unwrap();
+        let o = Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true").stdout(out).stderr(err).output().unwrap();
         (o.status.code(), String::from_utf8(o.stderr).unwrap())
     };
     for (args, code) in commands {

@@ -6,7 +6,6 @@ mod common;
 use common::*;
 use moonlet_runtime::{npy, Format, Tensor};
 use std::path::Path;
-use std::process::Command;
 use test_case::test_case;
 
 const NODES: &str = "level chip device\nlevel node = chip × 2  nvswitch bw=900\nlevel pod = node × 2  ib bw=50\n";
@@ -34,9 +33,9 @@ const EVERY_SECOND: &str = "f(x : {t:8, a:3, h:4} f64):
   return unflatten(x, t -> j, r:2)[r=1][a=2]
 ";
 
-fn moonlet(args: &[&str]) {
-    let o = Command::new(MOONLET).args(args).env("CARGO_NET_OFFLINE", "true").env("CARGO_TARGET_DIR", Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")).output().unwrap();
-    assert!(o.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+fn succeeds(args: &[&str]) {
+    let (code, out, err) = moonlet(args);
+    assert_eq!(code, 0, "{args:?}: {out}{err}");
 }
 
 fn silu(x: f64) -> f64 {
@@ -84,7 +83,7 @@ fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64
     std::fs::write(dir.join("f.logical.moonlet"), model).unwrap();
     std::fs::write(dir.join("f.topo.moonlet"), topology).unwrap();
     std::fs::write(&place, format!("use f.logical.moonlet\nuse f.topo.moonlet\nplace f on G:\n  {lines}\n")).unwrap();
-    moonlet(&["compile", s(&place), "-o", s(&system)]);
+    succeeds(&["compile", s(&place), "-o", s(&system)]);
     let text = std::fs::read_to_string(&system).unwrap();
     let parts = split(&dir, &text);
     let (inputs, made) = inputs(&dir, &text, 7);
@@ -96,12 +95,12 @@ fn values(name: &str, model: &str, topology: &str, lines: &str, want: fn(&[&[f64
         let y = npy::read(&folder.join("f.npy"), shape, &Format::f64()).unwrap();
         assert!(y.data().len() == want.len() && y.data().iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-12), "{:?} {:?}, not {want:?}\n{text}", y.shape(), y.data());
     };
-    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
+    succeeds(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
     check(&results);
     if build {
         let (built, again) = (dir.join("built"), dir.join("again"));
-        moonlet(&["build", s(&parts), "-o", s(&built)]);
-        moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
+        succeeds(&["build", s(&parts), "-o", s(&built)]);
+        succeeds(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
         check(&again);
         // both compute the same in the same order
         assert_eq!(std::fs::read(results.join("f.npy")).unwrap(), std::fs::read(again.join("f.npy")).unwrap());
@@ -132,9 +131,9 @@ fn cells_of_bf16() {
     let want = format.round(Tensor::new(vec![3, 8], made[0].1.data().iter().map(|x| silu(*x)).collect())).unwrap();
     assert!(want.data().iter().zip(made[0].1.data()).any(|(y, x)| *y != silu(*x)), "nothing is rounded, so this shows nothing");
     let [results, built, again] = ["results", "built", "again"].map(|n| dir.join(n));
-    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
-    moonlet(&["build", s(&parts), "-o", s(&built)]);
-    moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
+    succeeds(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&results)]);
+    succeeds(&["build", s(&parts), "-o", s(&built)]);
+    succeeds(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&again), "--built", s(&built)]);
     for folder in [results, again] {
         assert_eq!(npy::read(&folder.join("z.npy"), &[3, 8], &format).unwrap().data(), want.data(), "{}", folder.display());
     }

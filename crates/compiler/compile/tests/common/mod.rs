@@ -1,6 +1,9 @@
 //! What all test files need.
 #![allow(dead_code)]
 
+#[path = "../../../../frontend/logical/tests/common/changes.rs"]
+pub mod changes;
+
 use moonlet::Topology;
 use moonlet_compile::{bind, Placement, Plan, Problem};
 use moonlet_logical::{flatten, File, Flat, Options};
@@ -66,16 +69,4 @@ pub fn files(dir: &Path, end: &str) -> Vec<PathBuf> {
     let mut all: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(end)).collect();
     all.sort();
     all
-}
-
-pub struct Random(pub u64);
-
-impl Random {
-    pub fn below(&mut self, n: usize) -> usize {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-        ((z ^ (z >> 31)) % n.max(1) as u64) as usize
-    }
 }

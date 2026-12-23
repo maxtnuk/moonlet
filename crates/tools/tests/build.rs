@@ -9,28 +9,13 @@ use moonlet_runtime::{npy, whole_shape, Format, Tensor};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard};
 
 /// One test at a time, because of the processes of a run.
 fn alone() -> MutexGuard<'static, ()> {
     static GATE: Mutex<()> = Mutex::new(());
     GATE.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Where cargo works for all tests, so that it compiles Moonlet for the executables only once.
-fn work() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")
-}
-
-fn output(c: &mut Command) -> (i32, String, String) {
-    let Output { status, stdout, stderr } = c.output().unwrap();
-    (status.code().unwrap(), String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
-}
-
-fn moonlet(args: &[&str]) -> (i32, String, String) {
-    // nothing may be downloaded
-    output(Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true"))
 }
 
 /// Stage by stage with devices that a stage does not list: they keep their value.

@@ -1,6 +1,7 @@
 //! What a placement means: which piece of an axis every device has.
 
 mod common;
+use common::changes::Random;
 use common::*;
 use moonlet::{Digit, Size};
 use moonlet_compile::{bind, Placement, Plan};

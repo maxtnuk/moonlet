@@ -4,27 +4,12 @@ mod common;
 
 use common::*;
 use moonlet_runtime::{npy, Format};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use test_case::test_case;
 
-/// Exit code, standard output, standard error.
-fn moonlet(args: &[&str]) -> (i32, String, String) {
-    let o = Command::new(MOONLET).args(args).output().unwrap();
-    (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap(), String::from_utf8(o.stderr).unwrap())
-}
-
-struct Case {
-    dir: PathBuf,
-    parts: PathBuf,
-    inputs: PathBuf,
-    matrices: Vec<(String, moonlet_runtime::Tensor)>,
-}
-
 fn case(name: &str, text: &str, seed: u64) -> Case {
-    let dir = folder(&format!("sections-{name}"));
-    let (inputs, matrices) = inputs(&dir, text, seed);
-    Case { parts: split(&dir, text), inputs, matrices, dir }
+    Case::new(&format!("sections-{name}"), text, seed)
 }
 
 impl Case {

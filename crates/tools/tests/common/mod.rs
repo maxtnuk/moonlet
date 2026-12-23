@@ -7,9 +7,42 @@ use moonlet_runtime::{assemble, npy, prepare, Device, Format, Reason, Tensor, Tr
 use moonlet_split::{DeviceProgram, RunPlan};
 use moonlet_tcp::{join, Host, Run, Tcp};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::time::Duration;
 
 pub const MOONLET: &str = env!("CARGO_BIN_EXE_moonlet");
+
+/// Where cargo works for all tests, so that it compiles Moonlet for the executables only once.
+pub fn work() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("programs")
+}
+
+/// Runs the tool until it ends: exit code, standard output, standard error. For `moonlet build`, nothing may be downloaded.
+pub fn moonlet(args: &[&str]) -> (i32, String, String) {
+    output(Command::new(MOONLET).args(args).env("CARGO_TARGET_DIR", work()).env("CARGO_NET_OFFLINE", "true"))
+}
+
+pub fn output(c: &mut Command) -> (i32, String, String) {
+    let Output { status, stdout, stderr } = c.output().unwrap();
+    (status.code().unwrap(), String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
+}
+
+/// A system that is split, with random inputs.
+pub struct Case {
+    pub dir: PathBuf,
+    pub parts: PathBuf,
+    pub inputs: PathBuf,
+    pub matrices: Vec<(String, Tensor)>,
+}
+
+impl Case {
+    /// In a new folder with this name.
+    pub fn new(name: &str, text: &str, seed: u64) -> Case {
+        let dir = folder(name);
+        let (inputs, matrices) = inputs(&dir, text, seed);
+        Case { parts: split(&dir, text), inputs, matrices, dir }
+    }
+}
 
 /// Cases that compute y = x · W, from 2 to 18 devices.
 pub const PRODUCTS: [&str; 15] = [
