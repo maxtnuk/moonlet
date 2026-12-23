@@ -3,7 +3,7 @@ topology
   level node = chip × 4  nvswitch bw=900
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld1: load ids ← ext → ids : {tok:4} i32 ^
   chip:ld2: load E ← ext → E : {vocab:32, hidden:16} f64 ^
   chip:ld1@0: load w1@0 ← ext → w1@0 : {hidden:16} f64 ^
   chip:ld1@1: load w1@1 ← ext → w1@1 : {hidden:16} f64 ^

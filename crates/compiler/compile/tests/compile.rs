@@ -542,3 +542,22 @@ fn everything_can_go_to_other_threads() {
     fn both<T: Send + Sync + 'static>() {}
     both::<(Context, Pipeline, Ir, Failure, moonlet_compile::Divided)>();
 }
+
+/// Row numbers are `i32`, also if they get to the lookup under another name or through layers. All else is `f64`.
+#[test]
+fn ids_are_whole_numbers() {
+    let model = "\
+layer(x, W, table, ids, more):
+  return x * W * table[vocab=ids] * table[vocab=more]
+
+f(x : {t:4, h:8}, W : {n:2, h}, E : {vocab:8, h}, ids : {s:4}, more : {n, t}, w : {t}):
+  a = E[vocab=rename(ids, s -> t)] * w
+  return repeat layer over n (x * a ; W, E, rename(ids, s -> t), more)
+";
+    let s = system(four_chips(model, "  chip: h\n"));
+    let whole = |v: &&moonlet::Value| v.ty.elem == moonlet::dtype::i32();
+    let outs = || s.program.instrs.iter().flat_map(|p| p.instr.outs());
+    let names: Vec<String> = outs().filter(whole).map(|v| v.name.to_string()).collect();
+    assert_eq!(names, ["ids", "more@0", "more@1", "a_t", "t"], "{s}");
+    assert!(outs().filter(|v| !whole(v)).all(|v| v.ty.elem == moonlet::dtype::f64()), "{s}");
+}

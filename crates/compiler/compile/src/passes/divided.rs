@@ -3,9 +3,9 @@
 use crate::passes::links::{Links, Stage};
 use crate::placement::plan::Plan;
 use crate::table::*;
-use moonlet::verify::State;
+use moonlet::verify::{State, Stored};
 use moonlet_logical::flat::Site;
-use moonlet::{dtype, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
+use moonlet::{dtype::Elem, Axis, Mark, MarkKind, Name, Op, Operand, OperandAxis, Placement as Tail, Size, Type, ValueName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 
@@ -84,11 +84,12 @@ pub(crate) struct Value {
 }
 
 /// What a device has of a value.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Shape {
     pub(crate) axes: Vec<Extent>,
     /// Digits over which it is a partial sum.
     pub(crate) partial: Vec<DigitId>,
+    pub(crate) elem: Elem,
 }
 
 /// An axis of a value.
@@ -135,7 +136,7 @@ impl Shape {
     /// The same without padding. Axes that had some are whole.
     pub(crate) fn unpadded(&self) -> Shape {
         let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };
-        Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone() }
+        Shape { axes: self.axes.iter().map(axis).collect(), partial: self.partial.clone(), elem: self.elem.clone() }
     }
 
     /// The axes to pad, one after the other, to get from this to `to`; and what a device has after each. Only the last
@@ -161,7 +162,7 @@ impl Shape {
         }
         let size = |x: &Extent| x.padded.map(|p| p.to);
         let equal = |x: &Extent, y: &Extent| x.axis == y.axis && x.digits == y.digits && size(x) == size(y);
-        let same = o.axes.len() == s.axes.len() && o.partial == s.partial && o.axes.iter().zip(&s.axes).all(|(x, y)| equal(x, y));
+        let same = o.axes.len() == s.axes.len() && o.partial == s.partial && o.elem == s.elem && o.axes.iter().zip(&s.axes).all(|(x, y)| equal(x, y));
         same.then_some(s)
     }
 }
@@ -306,8 +307,7 @@ impl Plan {
             let marks = self.digits.ids().filter(|d| !split.contains(d));
             Tail::Marks(marks.map(|d| Mark { kind: kind(&d), digit: self.names(&[d]).remove(0) }).collect())
         };
-        // a model does not say an element type yet
-        Type { axes: s.axes.iter().map(axis).collect(), elem: dtype::f64(), placement, owner: vec![] }
+        Type { axes: s.axes.iter().map(axis).collect(), elem: s.elem.clone(), placement, owner: vec![] }
     }
 
     /// The other way round. `None` if it has an axis, a digit or a size that the plan does not know. A type does not say what is in
@@ -324,9 +324,11 @@ impl Plan {
             };
             (size == self.axes[id].size).then_some(Extent { axis: id, digits: digits(&a.split)?, padded })
         };
+        // without an operand that can be added, the line would have to say it, and a model does not
+        let Stored::As(elem) = s.elem.clone() else { return None };
         let mut partial = digits(&s.partial)?;
         partial.sort();
-        s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial })
+        s.owner.is_empty().then_some(Shape { axes: s.axes.iter().map(axis).collect::<Option<_>>()?, partial, elem })
     }
 
     /// An operand that is read as `s` says.

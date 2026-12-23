@@ -3,10 +3,10 @@
 use crate::placement::*;
 use crate::placement::plan::*;
 use crate::table::*;
-use moonlet::{Name, Topology};
+use moonlet::{dtype, Name, Topology};
 use moonlet_logical::flat::{Compute, FlatFunction};
 use moonlet_logical::{near, Flat, Ident, Pos, Problem, MAX_PROBLEMS};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Checks a placement and says how every axis is divided. The second part of the result are warnings.
 ///
@@ -101,6 +101,31 @@ fn even_blocks(n: usize, blocks: usize) -> Vec<usize> {
     (0..blocks).map(|k| n / blocks + (k + 1 < blocks && k + 1 + more >= blocks) as usize).collect()
 }
 
+/// For every function, the values that are row numbers of a table: what a lookup reads, and what that is only a renamed copy, an
+/// entry or an argument of.
+fn ids(flat: &Flat) -> HashMap<&str, HashSet<&str>> {
+    let mut all: HashMap<&str, HashSet<&str>> = HashMap::new();
+    // a function comes after those that it repeats, and a value after those that it is made from
+    for f in &flat.functions {
+        let mut ids: HashSet<&str> = HashSet::new();
+        for s in f.steps.iter().rev() {
+            let made = s.outputs.iter().any(|o| ids.contains(o.name.as_str()));
+            match &s.compute {
+                Compute::Lookup { ids: x, .. } => _ = ids.insert(x),
+                Compute::Rename { input, .. } | Compute::Entry { input, .. } if made => _ = ids.insert(input),
+                Compute::Repeat { function, first, args, .. } => {
+                    let inner = flat.functions.iter().find(|g| g.name == *function).into_iter().flat_map(|g| &g.inputs);
+                    let read = inner.zip([first].into_iter().chain(args)).filter(|(i, _)| all[function.as_str()].contains(i.value.name.as_str()));
+                    ids.extend(read.map(|(_, x)| x.as_str()));
+                }
+                _ => {}
+            }
+        }
+        all.insert(&f.name, ids);
+    }
+    all
+}
+
 impl<'a> Binder<'a> {
     fn new(placement: &'a Placement, flat: &'a Flat, topology: &'a Topology) -> Result<Binder<'a>, Problem> {
         let wanted = placement.function.as_str();
@@ -139,15 +164,19 @@ impl<'a> Binder<'a> {
     /// Fills the tables of axes and functions.
     fn program(&mut self, flat: &'a Flat) -> Result<(), Problem> {
         let sizes: HashMap<&str, usize> = flat.sizes.iter().map(|(a, n)| (a.as_str(), *n)).collect();
+        let ids = ids(flat);
         for f in self.reached.clone() {
             let mut values = Table::new();
+            let ids = &ids[f.name.as_str()];
             for i in &f.inputs {
                 let axes = i.value.axes.iter().map(|(a, n)| self.axis(a, n.or(sizes.get(a.as_str()).copied()))).collect::<Result<_, _>>()?;
                 let entry = match &i.entry {
                     Some((a, n)) => Some((self.axis(a, sizes.get(a.as_str()).copied())?, *n)),
                     None => None,
                 };
-                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), entry, axes, own: vec![] });
+                // a model does not say an element type yet
+                let elem = if ids.contains(i.value.name.as_str()) { dtype::i32() } else { dtype::f64() };
+                let _: ValueId = values.add(ValueInfo { name: i.value.name.clone(), path: i.path.clone(), entry, axes, elem, own: vec![] });
             }
             for s in &f.steps {
                 let repeated = if let Compute::Repeat { axis, .. } = &s.compute { Some(axis) } else { None };

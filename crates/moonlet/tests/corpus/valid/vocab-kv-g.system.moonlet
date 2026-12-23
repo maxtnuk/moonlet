@@ -5,7 +5,7 @@ topology
 
 program
   split chip = chip⟨4⟩ × chip⟨2⟩
-  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld1: load ids ← ext → ids : {tok:4} i32 ^
   chip:ld2: load E ← ext → E : {vocab:16/(node·chip⟨4⟩·chip⟨2⟩), hidden:4} f64
   chip:ld3: load W ← ext → W : {hidden:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩} f64
   chip:ld4: load O ← ext → O : {kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hidden:4} f64

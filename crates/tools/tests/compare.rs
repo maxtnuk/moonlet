@@ -34,7 +34,7 @@ fn random_ids() {
   level node = chip × 1  nvswitch bw=900
 
 program
-  chip:ld1: load ids ← ext → ids : {tok:4} f64 ^
+  chip:ld1: load ids ← ext → ids : {tok:4} i32 ^
   chip:ld2: load E ← ext → E : {vocab:16, hidden:4} f64 ^
   chip:ld3: load W_lm ← ext → W_lm : {hidden:4, vocab:16} f64 ^
   chip:e1: lookup E[vocab, hidden], ids[tok] axis=vocab → embed : {tok:4, hidden:4} f64 ^  after(chip:ld1, chip:ld2)
@@ -47,11 +47,11 @@ program
     compare("ids-order", one, &other, &["--random", "1,2,3"]).is(0, "same");
     let wrong = one.replace("ids[tok] axis=vocab → embed :", "ids[tok] axis=vocab → e :").replace("  chip:m1: matmul", "  chip:e2: silu e[tok, hidden] → embed : {tok:4, hidden:4} f64 ^  after(chip:e1)\n  chip:m1: matmul").replace("after(chip:e1, chip:ld3)", "after(chip:e2, chip:ld3)");
     compare("ids-wrong", one, &wrong, &["--random", "1"]).is(1, "different");
-    // ids that no input is: the first one stops the run
-    let computed = one.replace("  chip:e1: lookup E[vocab, hidden], ids[tok]", "  chip:s1: silu ids[tok] → j : {tok:4} f64 ^  after(chip:ld1)\n  chip:e1: lookup E[vocab, hidden], j[tok]").replace("after(chip:ld1, chip:ld2)", "after(chip:ld2, chip:s1)");
+    // ids that no input is: the first fraction stops the run
+    let computed = one.replace("  chip:e1: lookup E[vocab, hidden], ids[tok]", "  chip:s1: silu ids[tok] → j : {tok:4} i32 ^  after(chip:ld1)\n  chip:e1: lookup E[vocab, hidden], j[tok]").replace("after(chip:ld1, chip:ld2)", "after(chip:ld2, chip:s1)");
     let a = compare("ids-computed", &computed, &computed, &["--random", "1"]);
     a.is(1, "not compared");
-    assert!(a.err.contains("of j is") && a.err.contains("not an integer"), "{}", a.err);
+    assert!(a.err.contains("chip:s1: the cell [0] is") && a.err.contains("which i32 cannot hold"), "{}", a.err);
 }
 
 /// The ids go to another program, and only the changed file reads a table with them.
@@ -66,10 +66,10 @@ fn random_ids_of_one_side() {
   edge cpu[0] — chip[c]  pcie bw=64
 
 program prep on cpu[0]
-  cpu:ld1: load ids ← ext → ids : {{tok:4}} f64 ^
+  cpu:ld1: load ids ← ext → ids : {{tok:4}} i32 ^
 
 program train on chip[0]
-  pcie:mv1: move ids from=prep → ids : {{tok:4}} f64 ^  after(prep/cpu:ld1)
+  pcie:mv1: move ids from=prep → ids : {{tok:4}} i32 ^  after(prep/cpu:ld1)
   chip:ld1: load E ← ext → E : {{row:3, hidden:4}} f64 ^
   chip:ld2: load W ← ext → W : {{tok:4, hidden:4}} f64 ^
   chip:e1: {line} → y : {{tok:4, hidden:4}} f64 ^  after(pcie:mv1, chip:ld1, chip:ld2)
@@ -80,7 +80,7 @@ program train on chip[0]
     let lookup = file("lookup E[row, hidden], ids[tok] axis=row");
     compare("ids-move", &lookup, &lookup, &["--random", "1,2"]).is(0, "same");
     // here the reference only computes with them, but the changed file must be able to run
-    let product = file("mul W[tok, hidden], ids[tok]");
+    let product = file("mul W[tok, hidden], n[tok]").replace("  chip:e1:", "  chip:c1: convert ids[tok] → n : {tok:4} f64 ^  after(pcie:mv1)\n  chip:e1:").replace("after(pcie:mv1, chip:ld1", "after(chip:c1, chip:ld1");
     compare("ids-changed", &product, &lookup, &["--random", "1,2"]).is(1, "different");
     compare("ids-reference", &lookup, &product, &["--random", "1,2"]).is(1, "different");
 }

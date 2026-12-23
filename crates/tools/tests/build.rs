@@ -58,7 +58,7 @@ topology
 program
   chip:ld1: load table ← ext → table : {row:5, h:4} f64 ^
   chip:pd1: pad table axis=row 5→6 value=0 → table.pd : {row:5▹6{0}/chip, h:4} f64  after(chip:ld1)
-  chip:ld2: load ids ← ext → ids : {z:3, t:4} f64 ^
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} i32 ^
   chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} f64 +chip  after(chip:ld2, chip:pd1)
   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} f64 ^  after(chip:e1)
   return y
@@ -72,8 +72,8 @@ topology
 
 program
   chip:ld1: load table ← ext → table : {h:4, row:5} f64 ^
-  chip:ld2: load ids ← ext → ids : {z:3, t:4} f64 ^
-  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4} f64  after(chip:ld2)
+  chip:ld2: load ids ← ext → ids : {z:3, t:4} i32 ^
+  chip:pd1: pad ids axis=z 3→4 value=0 → ids.pd : {z:3▹4{0}/chip, t:4} i32  after(chip:ld2)
   chip:e1: lookup table[h, row], ids.pd[z/chip, t] axis=row → a : {z:3▹4{0}/chip, t:4, h:4} f64  after(chip:ld1, chip:pd1)
   chip:e2: rename a[z/chip, t, h] t→u → b : {z:3▹4{0}/chip, u:4, h:4} f64  after(chip:e1)
   chip:m1: matmul a[z/chip, t, h], b[z/chip, u, h] contract=h → y.s : {z:3▹4{0}/chip, t:4, u:4} f64  after(chip:e1, chip:e2)

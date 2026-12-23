@@ -2,6 +2,7 @@
 
 use super::rules::append;
 use super::*;
+use crate::dtype::Precision;
 use crate::rule::Rule;
 use crate::verify::{Expected, State, Stored, Transfer};
 
@@ -105,6 +106,10 @@ fn renamed(c: &Op, _: usize, axis: &Name) -> Fate {
 
 fn lookup(c: &Op, made: &[&Type], t: &mut Transfer) -> Option<Expected> {
     let axis = c.axis("axis").ok()?;
+    let numbers = &made[1].elem;
+    if numbers.dtype.precision() != Precision::Whole {
+        t.bad(Rule::LK3, format!("ids are row numbers, so their element type must be one of whole numbers, such as i32, but {} is {numbers}", c.operands[1].value));
+    }
     let (table, ids) = (t.whole(&c.operands[0], made[0]), t.whole(&c.operands[1], made[1]));
     let (mut table, ids) = (table?, ids?);
     let Some(i) = table.axes.iter().position(|a| a.name == *axis) else {
