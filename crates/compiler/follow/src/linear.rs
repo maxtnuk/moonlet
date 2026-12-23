@@ -175,10 +175,11 @@ impl Numbers {
             Reader::Result => vec![program.returns.0],
         };
         let pairs: Vec<(Linear, Linear)> = self.all.iter().flat_map(|(p, l)| there.iter().map(|of| chains.from(*of)).filter(|(from, _)| *from == p.of).map(|(_, own)| (*l, own))).collect();
-        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by
+        // softmax(x + 1) is softmax(x), cos(-x) is cos(x), and exp(-x) can be what is divided by. sqrt((x + 1) · 4) is sqrt(x + 1) · 2
         let undone = |a: &Linear, b: &Linear| match reader {
             Reader::Line("softmax") => Linear { plus: b.plus, ..*a }.compared(&self.elem, b) != Compared::Different,
             Reader::Line("exp" | "cos" | "sin") => compared(&self.elem, a.by.abs(), b.by.abs()) != Compared::Different,
+            Reader::Line("sqrt") if a.by / b.by > 0.0 => a.compared(&self.elem, &b.scaled(a.by / b.by)) != Compared::Different,
             _ => a.compared(&self.elem, b) != Compared::Different,
         };
         let known = match reader {
@@ -275,6 +276,18 @@ program
         let (before, rest) = SYSTEM.split_once("  chip:e3").unwrap();
         let system = format!("{before}{}", &rest[rest.find("  return").unwrap()..]);
         assert_eq!(said(&system, &["0"], "aten::mul(self=%0, other=%1) -> %2:float32[6]&2 @ f.py:1\naten::mul(self=%2, other=0.5) -> %3:float32[6]&3 @ f.py:1\n"), "unclear");
+    }
+
+    /// The system has `sqrt(x + 0.25) ⊙ w`. A factor of all that a root reads can be taken out behind it.
+    #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=1, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "unclear"; "all of it times 4")]
+    #[test_case("aten::add(self=%0, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a wrong factor behind the root")]
+    #[test_case("aten::mul(self=%0, other=4) -> %2:float32[6]&2 @ f.py:1\naten::add(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "a part of it times 4")]
+    #[test_case("aten::mul(self=%0, other=-1) -> %2:float32[6]&2 @ f.py:1\naten::sub(self=%2, other=0.25, alpha=1) -> %3:float32[6]&3 @ f.py:1" => "different"; "another sign")]
+    fn numbers_before_a_root(before: &str) -> &'static str {
+        let (head, _) = SYSTEM.split_once("  chip:e1").unwrap();
+        let system = format!("{head}  chip:e1: offset x[t] by=0.25 → a : {{t:6}} f32  after(chip:ld1)\n  chip:e2: sqrt a[t] → b : {{t:6}} f32  after(chip:e1)\n  chip:e3: mul b[t], w[t] → c : {{t:6}} f32  after(chip:e2, chip:ld2)\n  return c\n");
+        let after = "aten::sqrt(self=%3) -> %4:float32[6]&4 @ f.py:2\naten::mul(self=%4, other=%1) -> %5:float32[6]&5 @ f.py:2\naten::div(self=%5, other=2) -> %3:float32[6]&6 @ f.py:2\n";
+        said(&system, &["0"], &format!("{before}\n{after}"))
     }
 
     /// Half of each part is added up, and the sum doubled. The system adds up the parts.
