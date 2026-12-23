@@ -71,6 +71,33 @@ A backend that does not have an instruction refuses the program before the run, 
 
 A [model](../crates/frontend/logical/README.md#operations-of-your-own) can have the same line, and then call `sort(x, over=…)`. `moonlet compile` places it by its definition and writes the line into the system file ([`strongest.logical.moonlet`](../examples/sort-top-k/models/strongest.logical.moonlet)). In Python, the definition stands [above a function](../crates/frontend/python/README.md#operations-of-your-own): `@op("x{*, over} -> {*, over} whole over")`.
 
+### Say only what happens to the axes
+
+A definition does not say what is computed, so the verifier can check an instruction that nothing here can compute. This is a convolution of images `x` with filters `f` ([`conv-2-chips.system.moonlet`](../examples/conv-2-chips.system.moonlet)):
+
+```
+op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, whole h, whole w, whole a, whole b, oh ≤ h, ow ≤ w
+```
+
+```console
+$ moonlet check examples/conv-2-chips.system.moonlet
+examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+| Split axis | Is it allowed? |
+|---|---|
+| the images (`*`), or the filters, `out` | yes, and the result is split the same way |
+| the channels, `in` | yes, and the result is a partial sum, so an `all_reduce` follows, as in this file |
+| the rows, `h` | no: `conv: axis row must exist and be neither split nor padded` |
+
+The [standard instructions](../SPEC.md#33-compute-instructions-input-state--output-state) such as `matmul` and `softmax` are written in the same way, and checked with the same rules, OP1 and OP2. What a definition cannot say:
+
+- **Neighbours.** A device with some of the rows would need a few rows of the next one. There is no rule for that, so `h` is whole.
+- **Exact sizes.** `oh ≤ h` only says that the result is not larger. 8 rows and a filter of 3 give 6, but 7 is accepted too.
+- **The order of the axes.** The result has the axes of `x`, then the new ones of `f`, however the definition lists them. A new axis is where the old one was.
+- **Whether it is true.** The rules are a claim of whoever writes them. `check_rules` tests them if there is an implementation (step 3 above).
+
 ## An element type
 
 The parser, the verifier, `split` and `join` know an element type such as `bf16` only by its answers to a few questions ([SPEC 3.8](../SPEC.md#38-element-types)), so a new one is one type with the trait `DType` ([`element_type.rs`](../crates/moonlet/examples/element_type.rs)):

@@ -70,6 +70,33 @@ True
 
 [모델](../../crates/frontend/logical/README.md#operations-of-your-own)에도 같은 줄을 적고 `sort(x, over=…)` 로 부를 수 있다. `moonlet compile` 은 정의대로 배치하고 그 줄을 시스템 파일에 적는다 ([`strongest.logical.moonlet`](../../examples/sort-top-k/models/strongest.logical.moonlet)). Python 에서는 [함수 위에](../../crates/frontend/python/README.md#operations-of-your-own) 정의를 적는다: `@op("x{*, over} -> {*, over} whole over")`.
 
+### 축을 어떻게 다루는지만 적는다
+
+정의는 무엇을 계산하는지 말하지 않는다. 그래서 여기의 무엇도 계산할 줄 모르는 명령도 검증기는 검사할 수 있다. 다음은 그림 `x` 와 필터 `f` 의 합성곱이다 ([`conv-2-chips.system.moonlet`](../../examples/conv-2-chips.system.moonlet)):
+
+```
+op conv x{*, in, h, w}, f{in, out, a, b} → {*, out, oh, ow} keep out, sum in, whole h, whole w, whole a, whole b, oh ≤ h, ow ≤ w
+```
+
+```console
+$ moonlet check examples/conv-2-chips.system.moonlet
+examples/conv-2-chips.system.moonlet: 4 instructions, 0 violations, 0 notes
+{"files": 1, "instrs": 4, "parse_errors": 0, "differ": 0, "violations": {"n": 0, "rules": {}}, "notes": {"n": 0, "rules": {}}}
+```
+
+| 나눈 축 | 되는가 |
+|---|---|
+| 그림 (`*`) 이나 필터 `out` | 된다. 결과도 똑같이 나뉜다 |
+| 채널 `in` | 된다. 결과는 부분합이라, 이 파일처럼 `all_reduce` 가 뒤따른다 |
+| 줄 `h` | 안 된다: `conv: axis row must exist and be neither split nor padded` |
+
+`matmul`, `softmax` 같은 [표준 명령](../../SPEC.md#33-compute-instructions-input-state--output-state) 도 같은 식으로 적혀 있고, 같은 규칙 OP1 과 OP2 로 검사한다. 정의가 말하지 못하는 것:
+
+- **이웃 칸.** 줄을 나누어 가진 장치는 옆 장치의 줄 몇 개가 필요하다. 그런 규칙은 없어서 `h` 는 통째다.
+- **정확한 크기.** `oh ≤ h` 는 결과가 더 크지 않다는 것만 말한다. 8 줄에 크기 3 의 필터면 6 인데, 7 도 받아들인다.
+- **축의 차례.** 정의에 어떤 차례로 적었든 결과의 축은 `x` 의 것, 그다음 `f` 에만 있는 것이다. 새 축은 옛 축의 자리에 온다.
+- **맞는 말인지.** 규칙은 적은 사람의 주장이다. 구현이 있으면 `check_rules` 로 시험한다 (위의 3).
+
 ## 원소 타입 더하기
 
 파서, 검증기, `split`, `join` 은 `bf16` 같은 원소 타입을 몇 가지 물음의 답으로만 안다 ([SPEC 3.8](../../SPEC.md#38-element-types)). 그래서 새 형식은 trait `DType` 을 구현한 타입 하나면 된다 ([`element_type.rs`](../../crates/moonlet/examples/element_type.rs)).

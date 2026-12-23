@@ -148,6 +148,27 @@ fn axes_that_are_summed_away_leave_partial_sums() {
     assert_eq!(e, ["OP2  chip:s1 (line 9): total: the output must be {tok:8} f64 +chip, found {tok:8} f64 ^"]);
 }
 
+/// A convolution, of which no program knows more than the line in the example. Each case divides another axis.
+#[test_case("batch:4/chip, ch:4, row:8, col:8", "ch:4, kind:6, up:3, left:3", "batch:4/chip, y:6, z:6, kind:6} f64", None; "each device has some of the images")]
+#[test_case("batch:4, ch:4, row:8, col:8", "ch:4, kind:6/chip, up:3, left:3", "batch:4, y:6, z:6, kind:6/chip} f64", None; "each device has some of the filters")]
+#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 +chip", None; "each device sums up some of the channels")]
+#[test_case("batch:4, ch:4/chip, row:8, col:8", "ch:4/chip, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP2  chip:c1 (line 10): conv: the output must be {batch:4, y:6, z:6, kind:6} f64 +chip, found"); "without a partial sum")]
+#[test_case("batch:4, ch:4, row:8/chip, col:8", "ch:4, kind:6, up:3, left:3", "batch:4, y:6, z:6, kind:6} f64 ^", Some("OP1  chip:c1 (line 10): conv: axis row must exist and be neither split nor padded: {batch:4, ch:4, row:8/chip, col:8} f64"); "cells need their neighbours")]
+fn a_convolution(x: &str, f: &str, out: &str, wrong: Option<&str>) {
+    let example = include_str!("../../../examples/conv-2-chips.system.moonlet");
+    let conv = example.lines().find(|l| l.starts_with("op conv ")).unwrap();
+    let load = |id: &str, v: &str, axes: &str| format!("  chip:{id}: load {v} ← ext → {v} : {{{axes}}} f64{}\n", if axes.contains('/') { "" } else { " ^" });
+    let read = |axes: &str| axes.split(", ").map(|a| a.split_once(':').unwrap()).map(|(n, s)| n.to_string() + s.trim_start_matches(char::is_numeric)).collect::<Vec<_>>().join(", ");
+    let line = format!("  chip:c1: conv x[{}], f[{}] in=ch h=row w=col out=kind a=up b=left oh=y:6 ow=z:6 → r : {{{out}  after(chip:ld1, chip:ld2)\n", read(x), read(f));
+    // a partial sum cannot be returned
+    let whole = out.replace("+chip", "^");
+    let end = if out.ends_with("+chip") { format!("  nvswitch:ar1: all_reduce r group=chip op=sum → y : {{{whole}  after(chip:c1)\n  return y\n") } else { "  return r\n".to_string() };
+    let text = format!("{HEAD}{conv}\n\nprogram\n{}{}{line}{end}", load("ld1", "x", x), load("ld2", "f", f));
+    let found = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap().violations;
+    assert_eq!(found.len(), wrong.iter().len(), "{found:?}");
+    assert!(found.iter().zip(wrong).all(|(f, w)| f.to_string().starts_with(w)), "{found:?}");
+}
+
 #[test]
 fn axes_without_a_rule_are_whole() {
     let e = broken(&["op sort x{*, over} → {*, over}"], "{tok:8, hidden:6/chip} f64", "sort x[tok, hidden/chip] over=hidden → y : {tok:8, hidden:6/chip} f64");
