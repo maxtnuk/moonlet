@@ -65,6 +65,9 @@ pub struct SystemReport {
     /// When most of each memory is used (ME4), in the order of the `memory` lines. Empty without such lines, or if another rule is
     /// broken.
     pub peaks: Vec<Peak>,
+    /// Memories with room for all values, of which one device needs more than an equal part: the size divided by the number of devices that
+    /// share it. A device with memory of its own can stop there. Not among the `notes`, because the program keeps ME4.
+    pub uneven: Vec<SystemFinding>,
 }
 
 /// Checks a system file.
@@ -124,9 +127,9 @@ fn verify_parts(t: &Topology, ops: &[Arc<OpDef>], parts: &[Part], levels: Option
     if report.violations.is_empty() && !t.memories.is_empty() {
         let (part, levels) = counted;
         match peak::peaks(t, part, levels, titles[0] + 1) {
-            Ok(all) => {
+            Ok((all, uneven)) => {
                 report.violations.extend(all.iter().filter_map(Peak::too_much));
-                report.peaks = all;
+                (report.peaks, report.uneven) = (all, uneven);
             }
             Err(f) => report.violations.push(*f),
         }

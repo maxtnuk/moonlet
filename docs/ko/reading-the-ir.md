@@ -108,6 +108,12 @@ examples/matmul-4-cores.system.moonlet: 7 instructions, 0 violations, 0 notes
 
 메모리의 크기보다 많으면 어김이다 (ME4). 무엇을 세는지는 [SPEC 3.10](../../SPEC.md#310-memory-provisional) 에 있다. CPU 로 이런 파일을 돌릴 수 있지만, [메모리는 흉내만 낸다](running.md#다른-메모리).
 
+값을 모두 더하면 들어가는데 한 장치만 제 몫보다 많이 가질 때가 있다. 몫은 크기를 그 메모리를 함께 쓰는 장치의 수로 나눈 것이다. 어김은 아니지만, [제 몫을 지키는 장치](extending.md#backend-가-제-메모리를-가질-때) 는 거기서 멈출 수 있다. 결과를 피연산자의 자리에 쓰면 멈추지 않기도 한다. 그래서 `--memory` 를 주면 메모리마다 가장 많이 쓰는 장치를 note 로 알려 준다:
+
+```text
+note ME4  core:cp3 (line 14): this line needs 2080 bytes of dram on device 1 (chip:0 core:1), but each of the 4 devices that share it has a part of 2 KiB: x 1040 bytes, y 1040 bytes; all values together fit
+```
+
 ### 조각씩 차례로
 
 값이 작은 메모리에 다 들어가지 않을 수 있다. 그러면 반복이 조각을 하나씩 돈다. [`matmul-4-cores-rounds.system.moonlet`](../../examples/matmul-4-cores-rounds.system.moonlet) 은 네 배 긴 `x` 를 같은 `scratch` 로 곱한다.
