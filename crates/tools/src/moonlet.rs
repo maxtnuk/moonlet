@@ -4,7 +4,7 @@
 //! moonlet check [--memory] <system file> …
 //! moonlet topo <.topo.moonlet file> …
 //! moonlet logical [--format] <logical file>
-//! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
+//! moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
 //! moonlet compile --check <placement>
 //! moonlet compile --list-passes
 //! moonlet same <placement> <system file> [--assume <instruction>] …
@@ -22,7 +22,8 @@
 //! logical: checks a logical file and prints it with one computation per line; with `--format`, prints it in canonical form.
 //! compile: makes a system file from a placement and the logical file and topology that it names.
 //! With `--check`, it only prints how every axis is divided. `--print-after` shows the program on the way, on standard error;
-//! `--stop-after` gives it as the result.
+//! `--stop-after` gives it as the result. The system is compared with the model as `moonlet same` does: if it computes something
+//! else, it is not written, and if that cannot be told, there is a warning. `--no-same` leaves this out.
 //! same: says without running anything whether a system file computes what the model of a placement says: `same`, `different` or
 //! `unclear`, with the reason. Exit code 0 only if it is the same. `--assume` takes the result of an instruction that the model does not
 //! have for the value of the model with the same name, and prints what the instruction must compute for that.
@@ -65,7 +66,7 @@ const USAGE: &str = "usage:
   moonlet check <system file> …
   moonlet topo <.topo.moonlet file> …
   moonlet logical [--format] <logical file>
-  moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>]
+  moonlet compile <placement> [-o <new system file>] [--print-after <pass>|all] … [--stop-after <pass>] [--loops] [--times] [--threads <number>] [--no-same]
   moonlet compile --check <placement>
   moonlet compile --list-passes
   moonlet same <placement> <system file> [--assume <instruction>] …

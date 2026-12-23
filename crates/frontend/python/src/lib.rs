@@ -42,9 +42,10 @@ mod _native {
     use super::{Definition, Problem};
     use moonlet::ops::{AttrKind, Instruction};
     use moonlet::{Attr, Axis, Name, OpDef, ParseError, Size, Topology, Type};
-    use moonlet_compile::{Context, Failure, Mistake, Pipeline, Placement, Within};
+    use moonlet_compile::{Context, Failure, Ir, Mistake, Pipeline, Placement, Within};
     use moonlet_logical::syntax::{ItemKind, MAX_NAME, RESERVED};
     use moonlet_logical::{Decimal, File, Options, Pos, ops};
+    use moonlet_same::{Answer, same};
     use pyo3::exceptions::PyRuntimeError;
     use pyo3::prelude::*;
     use std::sync::Arc;
@@ -127,10 +128,13 @@ mod _native {
     /// mistakes. Then come the mistakes or warnings in each of the three. Those without a place that are about two of
     /// them stand with the placement; what the model computes and the placement does not fit stands with the model.
     ///
+    /// The system is compared with the model if `compare` is true. It is an error of Python if it computes something else, because
+    /// that is a mistake of the compiler, and a warning if that cannot be told.
+    ///
     /// The `use` lines of the placement are not followed.
     #[pyfunction]
     #[allow(clippy::type_complexity)]
-    fn compile(py: Python, model: &str, topology: &str, placement: &str) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>)> {
+    fn compile(py: Python, model: &str, topology: &str, placement: &str, compare: bool) -> PyResult<(Option<String>, Vec<Problem>, Vec<Problem>, Vec<Problem>)> {
         let done = work(py, || {
             let (mut of_model, mut on_devices, mut in_placement) = (vec![], vec![], vec![]);
             // all three are read before the first mistake stops anything
@@ -141,9 +145,28 @@ mod _native {
                 return Ok((None, of_model, on_devices, in_placement));
             };
             of_model = values(warnings, model);
-            let system = match Pipeline::standard().run(&Context::new(placed, devices), flat, None) {
+            let function = placed.function.to_string();
+            let wrong = |shown| format!("the result does not compute what the model says, which is a mistake of the compiler and not of the input\n{shown}");
+            let system = match Pipeline::standard().run(&Context::new(placed, devices), flat.clone(), None) {
                 Ok(done) => {
                     in_placement = values(done.warnings, placement);
+                    if let (Ir::System(system), true) = (&done.ir, compare) {
+                        match same(&flat, &function, system, &moonlet::ops::known(), &[]) {
+                            Ok(Answer::Same(_)) => {}
+                            Ok(Answer::Different(d)) => {
+                                return Err(wrong(d.problem.show("the model", model)));
+                            }
+                            Err(why) if why.is_broken() => return Err(wrong(why.to_string())),
+                            Err(why) => in_placement.push(Problem {
+                                warning: true,
+                                message: format!("the result was not compared with the model: {why}"),
+                                place: None,
+                                help: vec![],
+                                calls: vec![],
+                                divided: vec![],
+                            }),
+                        }
+                    }
                     Some(done.ir.to_string())
                 }
                 Err(Failure::Problems { problems, .. }) => {

@@ -47,6 +47,10 @@ pub enum Error {
     #[error("{shown}")]
     Mistakes { shown: String },
 
+    /// Found by comparing the result with the model.
+    #[error("the result does not compute what the model says, which is a mistake of the compiler and not of the input. It is not written; --no-same writes it\n{shown}")]
+    Miscompiled { shown: String },
+
     // running a system
     #[error("no device of this run is a {kind}")]
     NoSuchKind { kind: Name },
