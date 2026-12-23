@@ -2,18 +2,18 @@
 
 use crate::{or_print, read};
 use crate::error::Error;
-use super::args;
+use super::Args;
 use moonlet_device::{read_folder, write_folder, Parts};
 use std::path::Path;
 
 pub fn split() -> Result<bool, Error> {
-    let a = args(&["-o"])?;
+    let a = Args::read(&["-o"])?;
     let ([file], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {
         return Err(moonlet_device::Error::NotWritten { path: out.into() }.into());
     }
-    let Some(files) = or_print(moonlet_split::split(&read(Path::new(file))?).map_err(Error::file(file))) else { return Ok(false) };
+    let Some(files) = or_print(moonlet_split::split(&read(file)?).map_err(Error::file(file))) else { return Ok(false) };
     write_folder(out, &files)?;
     let names: Vec<_> = files.keys().map(|n| n.as_str()).collect();
     println!("{}: {}", out.display(), names.join(" "));
@@ -21,7 +21,7 @@ pub fn split() -> Result<bool, Error> {
 }
 
 pub fn join() -> Result<bool, Error> {
-    let a = args(&[])?;
+    let a = Args::read(&[])?;
     let [dir] = &a.rest[..] else { return Err(Error::Usage) };
     let files = read_folder(dir)?;
     let joined = or_print(moonlet_split::join(&files).map_err(Error::file(dir)));
@@ -30,7 +30,7 @@ pub fn join() -> Result<bool, Error> {
 }
 
 pub fn build() -> Result<bool, Error> {
-    let a = args(&["-o", "--moonlet"])?;
+    let a = Args::read(&["-o", "--moonlet"])?;
     let ([dir], Some(out)) = (&a.rest[..], a.named.get("-o")) else { return Err(Error::Usage) };
     let out = Path::new(out);
     if out.exists() {

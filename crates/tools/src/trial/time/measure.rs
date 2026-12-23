@@ -16,7 +16,7 @@ const TITLE: &str = "moonlet times (provisional)";
 /// Turns the times of this process into nanoseconds since 1970, which mean the same in all processes of a computer.
 pub struct Clock {
     pub wall: u64,
-    pub at: Instant,
+    at: Instant,
 }
 
 impl Clock {
@@ -30,16 +30,16 @@ impl Clock {
         Clock { wall: wall.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64), at }
     }
 
-    pub fn read(&self, t: Instant) -> u64 {
+    fn read(&self, t: Instant) -> u64 {
         self.wall + (t - self.at).as_nanos() as u64
     }
 }
 
 /// When every line began and ended.
 struct Laps {
-    pub began: Instant,
+    began: Instant,
     /// The line, and whether it made a value on this device.
-    pub laps: Vec<(Instant, Instant, bool)>,
+    laps: Vec<(Instant, Instant, bool)>,
 }
 
 impl Watch for Laps {

@@ -3,7 +3,7 @@
 use crate::{or_print, USAGE};
 use crate::error::Error;
 use crate::trial::{compare, time};
-use super::args;
+use super::Args;
 use moonlet::Name;
 use moonlet_cpu::Cpu;
 use moonlet_device::{output, read_folder, Folders, Others, Parts, Planned, Start};
@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub fn run() -> Result<bool, Error> {
-    let a = args(&[&moonlet_device::DEVICE[..], &["--built", "--device-program", compare::VALUES, time::TIMES, time::REPEAT]].concat())?;
+    let a = Args::read(&[&moonlet_device::DEVICE[..], &["--built", "--device-program", compare::VALUES, time::TIMES, time::REPEAT]].concat())?;
     let [dir] = &a.rest[..] else { return Err(Error::Usage) };
     let watched = [compare::VALUES, time::TIMES, time::REPEAT].iter().any(|o| a.named.contains_key(*o));
     let mut others = DevicePrograms::new();

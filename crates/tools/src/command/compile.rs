@@ -1,13 +1,12 @@
 //! `moonlet compile`.
 
 use crate::error::Error;
-use crate::model::{show, show_all};
 use crate::or_print;
-use crate::model::Sources;
+use crate::model::{show_all, Sources};
 use moonlet::System;
 use moonlet_compile::{Context, Failure, Ir, Pipeline};
 use moonlet_logical::Flat;
-use moonlet_same::{same, Answer};
+use moonlet_same::Answer;
 use std::path::Path;
 
 /// Reading the logical file and calling its functions, before any pass. It can be named like a pass.
@@ -74,19 +73,19 @@ pub fn run() -> Result<bool, Error> {
     let start = std::time::Instant::now();
     let flat = sources.flat();
     let flattened = start.elapsed();
-    let Sources { placement, file, text, logical, logical_text, .. } = &sources;
+    let Sources { placement, file, logical, .. } = &sources;
     let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(sources.topology())) else { return Ok(false) };
     // before the warnings, which would say it again
     if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(sources.check_sizes(&flat)).is_none() {
         return Ok(false);
     }
     if !warnings.is_empty() {
-        eprintln!("{}", show(&warnings, logical, logical_text));
+        eprintln!("{}", logical.show(&warnings));
     }
     if asked.check {
         let Some((plan, warnings)) = or_print(sources.plan(&flat, &topology)) else { return Ok(false) };
         if !warnings.is_empty() {
-            eprintln!("{}", show(&warnings, file, text));
+            eprintln!("{}", file.show(&warnings));
         }
         print!("{plan}");
         return Ok(true);
@@ -107,23 +106,23 @@ pub fn run() -> Result<bool, Error> {
         let done = pipeline.watch(&cx, flat.clone(), asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
             Failure::Problems { problems, .. } => sources.mistakes(&problems),
-            other => Error::file(file)(other),
+            other => Error::file(&file.name)(other),
         });
         let Some(done) = or_print(done) else { return Ok(false) };
         if !done.warnings.is_empty() {
-            eprintln!("{}", show(&done.warnings, file, text));
+            eprintln!("{}", file.show(&done.warnings));
         }
         if !done.gathers.is_empty() {
-            eprintln!("{}", show_all(&done.gathers, |g| g.show(logical, logical_text)));
+            eprintln!("{}", show_all(&done.gathers, |g| g.show(&logical.name, &logical.text)));
         }
         times.extend(done.times);
         if let (Ir::System(system), false) = (&done.ir, asked.no_same) {
             let start = std::time::Instant::now();
-            let fits = or_print(fits_model(&sources, &flat, system));
+            let fits = or_print(sources.fits(&flat, system));
             times.push(("same".to_string(), start.elapsed()));
             match fits {
                 Some(None) => {}
-                Some(Some(why)) => eprintln!("{file}: warning: {why}"),
+                Some(Some(why)) => eprintln!("{}: warning: {why}", file.name),
                 None => return Ok(false),
             }
         }
@@ -140,13 +139,15 @@ pub fn run() -> Result<bool, Error> {
     Ok(true)
 }
 
-/// Compares what the compiler made with the model. An error if it computes something else, and a text if that cannot be told.
-fn fits_model(sources: &Sources, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
-    match same(flat, sources.placement.function.as_str(), system, &moonlet::ops::known(), &[]) {
-        Ok(Answer::Same(_)) => Ok(None),
-        Ok(Answer::Different(d)) => Err(Error::Miscompiled { shown: d.problem.show(&sources.logical, &sources.logical_text).trim_end().to_string() }),
-        Err(why) if why.is_broken() => Err(Error::Miscompiled { shown: why.to_string() }),
-        Err(why) => Ok(Some(format!("the result was not compared with the model: {why}"))),
+impl Sources {
+    /// Compares what the compiler made with the model. An error if it computes something else, and a text if that cannot be told.
+    fn fits(&self, flat: &Flat, system: &System) -> Result<Option<String>, Error> {
+        match self.same(flat, system, &[]) {
+            Ok(Answer::Same(_)) => Ok(None),
+            Ok(Answer::Different(d)) => Err(Error::Miscompiled { shown: d.problem.show(&self.logical.name, &self.logical.text).trim_end().to_string() }),
+            Err(why) if why.is_broken() => Err(Error::Miscompiled { shown: why.to_string() }),
+            Err(why) => Ok(Some(format!("the result was not compared with the model: {why}"))),
+        }
     }
 }
 
@@ -163,7 +164,7 @@ mod tests {
         let at = |file: &str| format!("{}/../../examples/{file}", env!("CARGO_MANIFEST_DIR"));
         let sources = Sources::read(&at("two-products.place.moonlet")).unwrap().unwrap();
         let system = System::parse(name, &std::fs::read_to_string(at(&format!("{name}.system.moonlet"))).unwrap()).unwrap();
-        match fits_model(&sources, &sources.flat().unwrap().0, &system) {
+        match sources.fits(&sources.flat().unwrap().0, &system) {
             Ok(why) => why.map_or(String::new(), |w| format!("Ok: {w}")),
             Err(e) => format!("Err: {}", e.to_string().lines().next().unwrap()),
         }

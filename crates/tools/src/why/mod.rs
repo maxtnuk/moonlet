@@ -11,9 +11,8 @@ use moonlet::{Axis, Digit, Hop, Layer, Name, Placed, SystemFile, Type, ValueName
 use moonlet::ops::Kind;
 use moonlet::verify::{verify_file, State};
 use origin::Origin;
-use trace::{held, undone, At, End, Held, Lines, Made, Needed, Other, Start, Way};
-use written::{every, find};
-use std::path::Path;
+use trace::{held, undone, At, End, Held, Lines, Made, Needed, Start, Way};
+use written::Written;
 
 mod origin;
 mod trace;
@@ -31,7 +30,7 @@ const LABEL: usize = 13;
 /// The answer about the line `id`, as `bus:ar1`, in lines that are at most `w` wide if the names allow it. `placement` is the one that
 /// the system was made from.
 pub fn run(file: &str, id: &str, w: usize, placement: Option<&Sources>) -> Result<String, Error> {
-    let system = SystemFile::parse(file, &crate::read(Path::new(file))?)?;
+    let system = SystemFile::parse(file, &crate::read(file)?)?;
     sound(&system).map_err(Error::file(file))?;
     let origin = placement.map(|p| Origin::of(p, file, &system)).transpose()?;
     origin.iter().flat_map(|(_, warnings)| warnings).for_each(|w| eprintln!("{w}"));
@@ -46,15 +45,15 @@ fn sound(system: &SystemFile) -> Result<(), Error> {
 }
 
 fn answer(system: SystemFile, id: &str, w: usize, origin: Option<Origin>) -> Result<Vec<String>, Error> {
-    let looped = every(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
+    let looped = Written::all(&system).into_iter().find(|l| matches!(l.at.id.layer, Some(Layer::Loop(_))) && l.called(id)).map(|l| l.at);
     let system = if system.has_layers() { system.unroll_layers()? } else { system };
-    let (section, line) = find(&system, id, looped)?;
+    let (section, line) = Written::find(&system, id, looped)?;
     let s = &system.sections[section];
     let levels = system.levels(section)?;
     let order = system.order().into_iter().filter(|(k, _)| *k == section).map(|(_, i)| &s.program.instrs[i]);
     let lines = Lines::new(order, &s.returns, &levels);
     let at = lines.all.iter().position(|l| std::ptr::eq(l.placed, line)).expect("it is one of them");
-    let asked = Asked { section: s.name(), lines, at, w, origin };
+    let asked = Question { section: s.name(), lines, at, w, origin };
     match line.instr.op.kind() {
         Kind::Send { hops, .. } => Ok(asked.sent(hops)),
         Kind::Move { x, from } => Ok(asked.moved(&system, x, from)),
@@ -69,7 +68,7 @@ fn alone(p: &Placed) -> Error {
 }
 
 /// A line of communication and its program.
-struct Asked<'a> {
+struct Question<'a> {
     /// The name of the program, if it has one.
     section: Option<&'a Name>,
     lines: Lines<'a>,
@@ -100,7 +99,7 @@ fn digits(ds: &[Digit], before: &str) -> String {
     ds.iter().map(|d| format!("{before}{d}")).collect::<Vec<_>>().join(" ")
 }
 
-impl<'a> Asked<'a> {
+impl<'a> Question<'a> {
     /// `m1 matmul`, or `m1 matmul in lp2` if the line in question is not in that loop.
     fn line(&self, k: usize) -> String {
         let l = &self.lines.all[k];
@@ -186,8 +185,8 @@ impl<'a> Asked<'a> {
         states.extend(rounds);
         lines.extend(self.part("state", states));
         lines.extend(self.part("adds", self.adds().into_iter().collect()));
-        lines.extend(self.part("made by", self.each(&made, Asked::made)));
-        lines.extend(self.part("needed by", self.each(&needed, Asked::needed)));
+        lines.extend(self.part("made by", self.each(&made, Question::made)));
+        lines.extend(self.part("needed by", self.each(&needed, Question::needed)));
         if let Some(o) = &self.origin {
             let mut begins: Answers<Vec<String>> = vec![];
             made.iter().for_each(|(ds, m)| ds.iter().for_each(|d| group(&mut begins, d, self.begins(o, m))));
@@ -316,11 +315,8 @@ impl<'a> Asked<'a> {
                 End::OwnPiece(k, a, v) => (self.line(*k), format!("reads only the device's piece of {a} of {v}"), format!("read only the device's piece of {a} of {v}")),
                 End::Refused(k, a, why) => (self.line(*k), format!("does not work with pieces of {a}: {why}"), String::new()),
                 End::OtherPiece(k, piece, v) => (self.line(*k), format!("reads other pieces of {v} than those that the device had: {piece}"), String::new()),
-                End::Carries(k, c, v) => {
-                    let (what, v) = match v {
-                        Other::First(v) => ("begins with", v),
-                        Other::Yields(v) => ("goes on with", v),
-                    };
+                End::BeginsWith(k, c, v) | End::GoesOnWith(k, c, v) => {
+                    let what = if let End::BeginsWith(..) = e { "begins with" } else { "goes on with" };
                     let whole = if part { "is the complete sum" } else { "is whole" };
                     (self.line(*k), format!("carries it from round to round as {c}, and {what} {v}, which {whole}"), String::new())
                 }

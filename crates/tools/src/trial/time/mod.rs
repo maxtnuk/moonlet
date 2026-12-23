@@ -4,13 +4,13 @@
 //! so these times can be compared, and [`rows`] uses that to tell waiting from moving.
 
 use crate::error::Error;
-use crate::trial::{folders, Given, Inputs, Work};
+use crate::trial::{Given, Inputs, Work};
 use held::held;
 use measure::{file, Clock, Times};
 use moonlet_cpu::Cpu;
 use moonlet_device::{read_folder, Start};
 use moonlet_utils::json::{list, or_null, text};
-use rows::{lines, micros, rows, Does, Row, Spread};
+use rows::{micros, Does, TimeRow, Spread};
 use std::path::Path;
 
 mod held;
@@ -45,7 +45,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
     let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
     moonlet_device::output::say_imitated(&given.parts.devices);
     let start = Clock::new();
-    given.parts.run_all_with(&given.dir, &folders(&folder, work.path("results")), &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
+    given.parts.run_all_with(&given.dir, &work.folders(&folder, "results"), &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
     let devices = &given.parts.devices;
     let read = |device: usize| {
         let file = file(&out, device);
@@ -54,11 +54,11 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
         t.filter(|t| t.plain.len() == repeat && t.watched.len() == repeat && t.watched.iter().all(|w| w.2.len() == steps)).ok_or(Error::NotComplete { file })
     };
     let times: Vec<_> = (0..devices.len()).map(read).collect::<Result<_, _>>()?;
-    let lines: Vec<_> = devices.iter().enumerate().map(|(k, d)| lines(&d.program, k, &times[k])).collect::<Result<_, _>>()?;
-    report(&given, &times, &rows(&lines, &times)?, start.wall, repeat)
+    let lines: Vec<_> = devices.iter().enumerate().map(|(k, d)| times[k].lines(&d.program, k)).collect::<Result<_, _>>()?;
+    report(&given, &times, &TimeRow::all(&lines, &times)?, start.wall, repeat)
 }
 
-fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usize) -> Result<(), Error> {
+fn report(given: &Given, times: &[Times], rows: &[TimeRow], start: u64, repeat: usize) -> Result<(), Error> {
     // from the moment when the first device begins until the last one has finished
     let whole = |runs: &dyn Fn(&Times, usize) -> (u64, u64)| {
         Spread::of((0..repeat).map(|r| {
@@ -88,7 +88,7 @@ fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usiz
         let mine: Vec<_> = rows.iter().filter(|r| r.device == device).collect();
         let all = Spread::of(t.watched.iter().map(|w| w.1 - w.0));
         // medians of the lines, so the parts need not add up exactly
-        let sum = |f: &dyn Fn(&Row) -> f64| mine.iter().map(|r| f(r)).sum::<f64>();
+        let sum = |f: &dyn Fn(&TimeRow) -> f64| mine.iter().map(|r| f(r)).sum::<f64>();
         let files = sum(&|r| if r.line.does == Does::ReadsFile { r.time.median } else { 0.0 });
         let compute = sum(&|r| if r.line.does == Does::Computes { r.time.median } else { 0.0 });
         let waiting = sum(&|r| r.wait.median);
@@ -120,7 +120,7 @@ fn report(given: &Given, times: &[Times], rows: &[Row], start: u64, repeat: usiz
         micros(plain.median, 1), micros(plain.low, 1), micros(plain.high, 1), micros(reads, 1)
     );
     println!("not in it: {} µs to start the processes, to check the programs, and to connect", micros(met, 1));
-    let row = |r: &Row| {
+    let row = |r: &TimeRow| {
         format!(
             "{{\"device\": {}, \"instruction\": {}, \"op\": \"{}\", \"does\": \"{}\", \"time_us\": {}, \"waiting_us\": {}, \"own_us\": {}, \"waits_for\": {}}}",
             r.device, text(&r.line.id), r.line.op, r.line.does.name(), r.time.json(), r.wait.json(), r.own.json(), or_null(r.waits_for)

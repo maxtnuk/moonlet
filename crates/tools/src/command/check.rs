@@ -2,11 +2,10 @@
 
 use crate::read;
 use crate::error::Error;
-use super::args;
+use super::Args;
 use moonlet::{SystemFile, Topology};
 use moonlet::verify::{verify_file, Peak, Rule, SystemFinding};
 use std::collections::BTreeMap;
-use std::path::Path;
 
 fn json(m: &BTreeMap<Rule, usize>) -> String {
     let each: Vec<_> = m.iter().map(|(r, n)| format!("\"{r}\": {n}")).collect();
@@ -22,7 +21,7 @@ pub fn check() -> Result<bool, Error> {
     let (mut instrs, mut differ, mut errors, mut bad, mut notes) = (0, 0, 0, BTreeMap::new(), BTreeMap::new());
     let count = |to: &mut BTreeMap<Rule, usize>, found: &[SystemFinding]| found.iter().for_each(|f| *to.entry(f.rule).or_default() += 1);
     for file in &files {
-        let text = read(Path::new(file))?;
+        let text = read(file)?;
         let s = match SystemFile::parse(file, &text) {
             Ok(s) => s,
             Err(e) => {
@@ -81,7 +80,7 @@ fn used(p: &Peak) -> String {
 }
 
 pub fn topo() -> Result<bool, Error> {
-    let a = args(&[])?;
+    let a = Args::read(&[])?;
     if a.rest.is_empty() {
         return Err(Error::Usage);
     }
@@ -107,5 +106,5 @@ pub fn topo() -> Result<bool, Error> {
 }
 
 fn topology(p: &str) -> Result<Topology, Error> {
-    Ok(Topology::parse(p, &read(Path::new(p))?)?)
+    Ok(Topology::parse(p, &read(p)?)?)
 }

@@ -5,13 +5,14 @@ use moonlet::Type;
 use moonlet::dtype::Precision;
 use moonlet::ops::Kind;
 use moonlet_device::Tensor;
+use moonlet_utils::json::{number, text};
 
 /// How far a cell may be off, as a part of the largest absolute value of the reference, if nothing else is asked for and all
 /// results are `f64`. For other element types see [`Rounding::of`].
 ///
 /// Rounding in another order changes a sum of n products by about √n·ε of its size, at most n·ε, with ε = 1.1e-16. A mistake
 /// changes random inputs' results by about their own size. This is far from both.
-pub const TOLERANCE: f64 = 1e-10;
+const TOLERANCE: f64 = 1e-10;
 
 /// What rounding explains.
 #[derive(Debug, Clone, Copy)]
@@ -19,9 +20,9 @@ pub struct Rounding {
     /// How far a cell may be off, as a part of the largest one.
     pub tolerance: f64,
     /// The rounding of one number, as a part of its size: 2⁻⁵³ for `f64`.
-    pub unit: f64,
+    unit: f64,
     /// Whether somebody asked for this tolerance.
-    pub asked: bool,
+    asked: bool,
 }
 
 /// The most that one cell is expected to be off, in roundings of a typical cell.
@@ -49,6 +50,50 @@ impl Rounding {
     pub fn within(self, ty: &Type) -> Rounding {
         let whole = !self.asked && ty.elem.dtype.precision() == Precision::Whole;
         Rounding { tolerance: if whole { 0.0 } else { self.tolerance }, ..self }
+    }
+
+    /// Compares two values of the same shape, cell by cell.
+    pub fn compare(self, reference: &Tensor, changed: &Tensor) -> Comparison {
+        let Rounding { tolerance, unit, .. } = self;
+        let (a, b) = (reference.data(), changed.data());
+        let largest = a.iter().filter(|x| x.is_finite()).fold(0.0f64, |m, x| m.max(x.abs()));
+        let allowed = tolerance * largest;
+        let cell = |k: usize| Cell { at: place(reference.shape(), k), reference: a[k], changed: b[k] };
+        // no number, or the same infinity, on both sides: nobody can say whether they are equal
+        let blind = |k: &usize| !a[*k].is_finite() && (a[*k] == b[*k] || a[*k].is_nan() && b[*k].is_nan());
+        let mut worst: Option<(usize, f64)> = None;
+        for k in (0..a.len()).filter(|k| !blind(k)) {
+            let d = difference(a[k], b[k]);
+            if worst.is_none_or(|w| d > w.1) {
+                worst = Some((k, d));
+            }
+        }
+        let off = |k: &usize| difference(a[*k], b[*k]);
+        // a small cell can be the sum of large ones, and is then off by the rounding of those
+        let noise = ROUNDINGS * unit * median(a);
+        let hidden = (0..a.len()).filter(|k| !blind(k) && off(k) <= allowed && off(k) > (tolerance * a[*k].abs().max(b[*k].abs())).max(noise)).count();
+        let first = (0..a.len()).find(blind);
+        let why = if worst.is_some_and(|w| w.1 > allowed) {
+            None
+        } else if let Some(k) = first {
+            Some(format!("both results have {} at the same place, {:?}, so what was computed there is lost", a[k], cell(k).at))
+        } else if a.is_empty() {
+            Some("the result has no cells".to_string())
+        } else if largest == 0.0 {
+            Some("every cell of the result is 0, which many wrong programs give too".to_string())
+        } else if a.len() > 1 && a.iter().all(|x| *x == a[0]) {
+            Some(format!("every cell of the result is {}, so cells in the wrong place would not show", a[0]))
+        } else if hidden * HIDDEN > a.len() {
+            Some(format!("{hidden} of {} cells are only within the tolerance because the largest cell is so much larger ({largest:?})", a.len()))
+        } else {
+            None
+        };
+        let verdict = match &why {
+            Some(_) => Verdict::NothingProven,
+            None if worst.is_some_and(|w| w.1 > allowed) => Verdict::Different,
+            None => Verdict::Same,
+        };
+        Comparison { verdict, why, worst: worst.map(|w| cell(w.0)), allowed, same_bits: reference.same_bits(changed), hidden }
     }
 }
 
@@ -79,7 +124,7 @@ impl Verdict {
 /// One cell of both results.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
-    pub at: Vec<usize>,
+    at: Vec<usize>,
     pub reference: f64,
     pub changed: f64,
 }
@@ -88,6 +133,17 @@ impl Cell {
     /// Infinite if only one of the two is a finite number.
     pub fn difference(&self) -> f64 {
         difference(self.reference, self.changed)
+    }
+
+    /// `y[tok 3, ffn 5]`.
+    pub fn name(&self, value: impl std::fmt::Display, ty: &Type) -> String {
+        let axes: Vec<_> = ty.axes.iter().zip(&self.at).map(|(a, k)| format!("{} {k}", a.name)).collect();
+        format!("{value}[{}]", axes.join(", "))
+    }
+
+    pub fn json(&self, ty: &Type) -> String {
+        let axes: Vec<_> = ty.axes.iter().zip(&self.at).map(|(a, k)| format!("{}: {k}", text(a.name.as_str()))).collect();
+        format!("\"cell\": {{{}}}, \"reference\": {}, \"changed\": {}", axes.join(", "), number(self.reference), number(self.changed))
     }
 }
 
@@ -109,49 +165,6 @@ pub struct Comparison {
     /// Cells that differ by more than the tolerance of their own size and than the rounding of a typical cell, but not by more
     /// than the tolerance of the largest one.
     pub hidden: usize,
-}
-
-/// Compares two values of the same shape, cell by cell.
-pub fn compare(reference: &Tensor, changed: &Tensor, Rounding { tolerance, unit, .. }: Rounding) -> Comparison {
-    let (a, b) = (reference.data(), changed.data());
-    let largest = a.iter().filter(|x| x.is_finite()).fold(0.0f64, |m, x| m.max(x.abs()));
-    let allowed = tolerance * largest;
-    let cell = |k: usize| Cell { at: place(reference.shape(), k), reference: a[k], changed: b[k] };
-    // no number, or the same infinity, on both sides: nobody can say whether they are equal
-    let blind = |k: &usize| !a[*k].is_finite() && (a[*k] == b[*k] || a[*k].is_nan() && b[*k].is_nan());
-    let mut worst: Option<(usize, f64)> = None;
-    for k in (0..a.len()).filter(|k| !blind(k)) {
-        let d = difference(a[k], b[k]);
-        if worst.is_none_or(|w| d > w.1) {
-            worst = Some((k, d));
-        }
-    }
-    let off = |k: &usize| difference(a[*k], b[*k]);
-    // a small cell can be the sum of large ones, and is then off by the rounding of those
-    let noise = ROUNDINGS * unit * median(a);
-    let hidden = (0..a.len()).filter(|k| !blind(k) && off(k) <= allowed && off(k) > (tolerance * a[*k].abs().max(b[*k].abs())).max(noise)).count();
-    let first = (0..a.len()).find(blind);
-    let why = if worst.is_some_and(|w| w.1 > allowed) {
-        None
-    } else if let Some(k) = first {
-        Some(format!("both results have {} at the same place, {:?}, so what was computed there is lost", a[k], cell(k).at))
-    } else if a.is_empty() {
-        Some("the result has no cells".to_string())
-    } else if largest == 0.0 {
-        Some("every cell of the result is 0, which many wrong programs give too".to_string())
-    } else if a.len() > 1 && a.iter().all(|x| *x == a[0]) {
-        Some(format!("every cell of the result is {}, so cells in the wrong place would not show", a[0]))
-    } else if hidden * HIDDEN > a.len() {
-        Some(format!("{hidden} of {} cells are only within the tolerance because the largest cell is so much larger ({largest:?})", a.len()))
-    } else {
-        None
-    };
-    let verdict = match &why {
-        Some(_) => Verdict::NothingProven,
-        None if worst.is_some_and(|w| w.1 > allowed) => Verdict::Different,
-        None => Verdict::Same,
-    };
-    Comparison { verdict, why, worst: worst.map(|w| cell(w.0)), allowed, same_bits: reference.same_bits(changed), hidden }
 }
 
 /// The absolute value that half of the finite cells do not reach; the lower one of two.
@@ -180,7 +193,7 @@ mod tests {
     const F64: Rounding = Rounding { tolerance: TOLERANCE, unit: f64::EPSILON / 2.0, asked: false };
 
     fn verdict(a: &[f64], b: &[f64]) -> (Verdict, Option<String>) {
-        let c = compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()), F64);
+        let c = F64.compare(&Tensor::new(vec![a.len()], a.to_vec()), &Tensor::new(vec![b.len()], b.to_vec()));
         (c.verdict, c.why)
     }
 
@@ -225,7 +238,7 @@ program
     fn rounding_is_the_same_and_more_is_not() {
         assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-15, -2.0]), (Verdict::Same, None));
         assert_eq!(verdict(&[1.0, -2.0], &[1.0 + 1e-9, -2.0]), (Verdict::Different, None));
-        let c = compare(&Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]), &Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.5, 4.1]), F64);
+        let c = F64.compare(&Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.0, 4.0]), &Tensor::new(vec![2, 2], vec![1.0, 2.0, 3.5, 4.1]));
         assert_eq!(c.worst, Some(Cell { at: vec![1, 0], reference: 3.0, changed: 3.5 }));
         assert_eq!(c.allowed, 4e-10);
     }
@@ -262,7 +275,7 @@ program
         (a[0], b[0], a[1]) = (1e-12, -3e-12, 2.0);
         b[1] = 2.0;
         let hidden = |a: &[f64], b: &[f64]| {
-            let c = compare(&Tensor::new(vec![1000], a.to_vec()), &Tensor::new(vec![1000], b.to_vec()), F64);
+            let c = F64.compare(&Tensor::new(vec![1000], a.to_vec()), &Tensor::new(vec![1000], b.to_vec()));
             (c.verdict, c.hidden)
         };
         assert_eq!(hidden(&a, &b), (Verdict::Same, 1));

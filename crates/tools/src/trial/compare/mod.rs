@@ -1,16 +1,16 @@
 //! `moonlet compare`: whether a changed system still computes the values of a reference.
 
 use crate::error::Error;
-use crate::trial::{folders, format, whole, Given, Inputs, Work};
-use cells::{compare, Cell, Comparison, Rounding, Verdict};
-use moonlet::{ReduceOrder, SystemFile, Type, Value};
+use crate::trial::{format, whole, Given, Inputs, Work};
+use cells::{Comparison, Rounding, Verdict};
+use moonlet::{ReduceOrder, SystemFile, Value};
 use moonlet_cpu::Cpu;
 use moonlet_device::{Start, Tensor};
 use moonlet_runtime::npy;
 use moonlet_utils::json::{list, number, or_null, text};
-use values::{suspect, values, Suspect};
+use values::Suspect;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 mod cells;
 mod values;
@@ -38,6 +38,60 @@ struct Found {
     tolerance: f64,
 }
 
+impl Found {
+    /// Prints everything. `true` if the results are the same.
+    fn report(&self, head: &str) -> bool {
+        for Pair { seed, result, comparison: c, .. } in &self.each {
+            let of = &self.returns[*result];
+            let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
+            let name = if self.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
+            println!("{seed}{name}{}", c.verdict.name());
+            if let Some(why) = &c.why {
+                println!("  {why}");
+            }
+            if let Some(w) = &c.worst {
+                let bits = if c.same_bits { ", all bits are equal" } else { "" };
+                println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), w.name(&of.name, &of.ty), w.reference, w.changed, c.allowed);
+            }
+            if c.hidden > 0 && c.verdict == Verdict::Same {
+                println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
+            }
+        }
+        // the worst verdict, and of those the one that is furthest off
+        let part = |c: &Comparison| c.worst.as_ref().map_or(0.0, |w| if w.difference() == 0.0 { 0.0 } else { w.difference() / c.allowed });
+        let last = self.each.iter().max_by(|a, b| a.comparison.verdict.cmp(&b.comparison.verdict).then(part(&a.comparison).total_cmp(&part(&b.comparison))));
+        let Pair { seed, result, comparison: c, .. } = last.expect("there is at least one set of inputs");
+        let of = &self.returns[*result];
+        let first = match &self.suspect {
+            None => "null".to_string(),
+            Some(s) => {
+                let w = s.comparison.worst.as_ref().expect("a different value has a cell that differs");
+                println!("first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
+                println!("  largest difference {:?} at {}; allowed {:?}", w.difference(), w.name(&s.name, &s.ty), s.comparison.allowed);
+                format!("{{\"value\": {}, \"reference_by\": {}, \"changed_by\": {}, {}}}", text(&s.name), text(&s.by[0]), text(&s.by[1]), w.json(&s.ty))
+            }
+        };
+        if c.verdict == Verdict::Different {
+            let besides = if self.returns.len() > 1 { "results" } else { "result" };
+            println!("  compared by name: {} values besides the {besides}; the same name is taken to mean the same value", self.shared);
+        }
+        self.notes.iter().for_each(|n| println!("note: {n}"));
+        let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), w.json(&of.ty))));
+        println!(
+            "{{\"result\": \"{}\", \"why\": {}, \"value\": {}, \"largest_difference\": {}, \"at\": {at}, \"allowed\": {}, \"same_bits\": {}, \"hidden_cells\": {}, \"first_different\": {first}, \"notes\": {}, {head}}}",
+            c.verdict.name(),
+            or_null(c.why.as_ref().map(|w| text(w))),
+            text(&of.name.to_string()),
+            or_null(c.worst.as_ref().map(|w| number(w.difference()))),
+            number(c.allowed),
+            self.each.iter().all(|e| e.comparison.same_bits),
+            self.each.iter().map(|e| e.comparison.hidden).sum::<usize>(),
+            list(self.notes.iter().map(|n| text(n))),
+        );
+        c.verdict == Verdict::Same
+    }
+}
+
 /// Compares two system files and prints what it found; the last line is JSON. `true` if the results are the same. An error is a
 /// file that cannot be read.
 pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<bool, Error> {
@@ -48,78 +102,133 @@ pub fn run(files: [&str; 2], inputs: &Inputs, tolerance: Option<f64>) -> Result<
         Inputs::Folder(_) => vec![],
     };
     let head = |tolerance: Option<f64>| format!("\"tolerance\": {}, \"seeds\": {}", or_null(tolerance.map(number)), list(seeds.iter().map(|s| s.to_string())));
-    match both(files, &texts, inputs, tolerance) {
+    match Sides::new(files, &texts, tolerance).and_then(|sides| sides.compare(inputs)) {
         Err(why) => {
             println!("not compared: {why}");
             println!("{{\"result\": \"not compared\", \"why\": {}, {}}}", text(&why.to_string()), head(tolerance));
             Ok(false)
         }
-        Ok(found) => Ok(report(&found, &head(Some(found.tolerance)))),
+        Ok(found) => Ok(found.report(&head(Some(found.tolerance)))),
     }
 }
 
-fn both(files: [&str; 2], texts: &[String; 2], inputs: &Inputs, asked: Option<f64>) -> Result<Found, Error> {
-    let work = Work::new("compare")?;
-    let reference = Given::split(files[0], &texts[0], &work.path("reference"))?;
-    let changed = Given::split(files[1], &texts[1], &work.path("changed"))?;
-    comparable(&reference, &changed)?;
-    let rounding = Rounding::of([&reference, &changed], asked);
-    let mut notes = vec![];
-    if texts[0] == texts[1] {
-        notes.push("the two files are the same text, so this only shows that a run can be repeated".to_string());
+/// The two systems next to each other: first the reference, then the changed one.
+struct Sides<'a> {
+    files: [&'a str; 2],
+    texts: &'a [String; 2],
+    given: [Given; 2],
+    work: Work,
+    rounding: Rounding,
+}
+
+impl<'a> Sides<'a> {
+    /// `asked` is the tolerance that somebody asked for.
+    fn new(files: [&'a str; 2], texts: &'a [String; 2], asked: Option<f64>) -> Result<Sides<'a>, Error> {
+        let work = Work::new("compare")?;
+        let reference = Given::split(files[0], &texts[0], &work.path("reference"))?;
+        let changed = Given::split(files[1], &texts[1], &work.path("changed"))?;
+        let rounding = Rounding::of([&reference, &changed], asked);
+        let sides = Sides { files, texts, given: [reference, changed], work, rounding };
+        sides.comparable()?;
+        Ok(sides)
     }
-    let sets = match inputs {
-        Inputs::Folder(f) => {
-            for (name, ty) in &reference.inputs {
-                let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
-                if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
-                    notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
+
+    /// An error if the systems do not have the same inputs and the same kind of results.
+    fn comparable(&self) -> Result<(), Error> {
+        let [reference, changed] = &self.given;
+        let mut wrong = vec![];
+        for (name, ty) in &reference.inputs {
+            let ty = whole(ty)?;
+            match changed.inputs.get(name).map(whole).transpose()? {
+                None => wrong.push(format!("the input {name} : {ty} is only in the reference")),
+                Some(other) if other != ty => wrong.push(format!("the input {name} is {ty} in the reference and {other} in the changed file")),
+                Some(_) => {}
+            }
+        }
+        let new = changed.inputs.iter().filter(|(name, _)| !reference.inputs.contains_key(*name));
+        for (name, ty) in new {
+            wrong.push(format!("the input {name} : {} is only in the changed file", whole(ty)?));
+        }
+        let results = |g: &Given| g.parts.returns.iter().map(|v| Ok(format!("{} : {}", v.name, whole(&v.ty)?))).collect::<Result<Vec<_>, Error>>();
+        let (a, b) = (results(reference)?, results(changed)?);
+        if a != b {
+            let is = if a.len() == 1 && b.len() == 1 { "result is" } else { "results are" };
+            wrong.push(format!("the {is} {} in the reference and {} in the changed file", a.join(", "), b.join(", ")));
+        }
+        if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
+    }
+
+    /// The folder for the values of the reference (0) or the changed file (1).
+    fn values(&self, side: usize) -> PathBuf {
+        self.work.path(&format!("values-{side}"))
+    }
+
+    /// The folders with inputs, and their seeds if they have one. `notes` gets what to know about inputs that show little.
+    fn sets(&self, inputs: &Inputs, notes: &mut Vec<String>) -> Result<Vec<(Option<u64>, PathBuf)>, Error> {
+        let [reference, changed] = &self.given;
+        let seeds = match inputs {
+            Inputs::Folder(f) => {
+                for (name, ty) in &reference.inputs {
+                    let x = npy::read(&moonlet_runtime::input(f, name), &moonlet_runtime::whole_shape(ty)?, &format(ty)?)?;
+                    if x.data().len() > 1 && x.data().iter().all(|c| c.to_bits() == x.data()[0].to_bits()) {
+                        notes.push(format!("every cell of the input {name} is {}, so cells taken from the wrong place would not show", x.data()[0]));
+                    }
                 }
+                return Ok(vec![(None, f.clone())]);
             }
-            vec![(None, f.clone())]
+            Inputs::Seeds(seeds) => seeds,
+        };
+        // a row number that both systems can read, also if only one of them uses the input as ids
+        let mut ids = reference.ids.clone();
+        for (name, other) in &changed.ids {
+            ids.entry(name.clone()).and_modify(|n| *n = n.and(*other)).or_insert(*other);
         }
-        Inputs::Seeds(seeds) => {
-            // a row number that both systems can read, also if only one of them uses the input as ids
-            let mut ids = reference.ids.clone();
-            for (name, other) in &changed.ids {
-                ids.entry(name.clone()).and_modify(|n| *n = n.and(*other)).or_insert(*other);
-            }
-            let set = |s: &u64| {
-                let folder = work.path(&format!("inputs-{s}"));
-                reference.random(*s, &ids, &folder).map(|_| (Some(*s), folder))
-            };
-            seeds.iter().map(set).collect::<Result<_, _>>()?
-        }
-    };
-    moonlet_device::output::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
-    let names = ["the reference", "the changed file"];
-    let sides = [&reference, &changed];
-    let results = |set: usize, inputs: &Path, keep: bool| -> Result<[Vec<Tensor>; 2], Error> {
+        let set = |s: &u64| {
+            let folder = self.work.path(&format!("inputs-{s}"));
+            reference.random(*s, &ids, &folder).map(|_| (Some(*s), folder))
+        };
+        seeds.iter().map(set).collect()
+    }
+
+    /// Runs both with the inputs in a folder, which are those of set number `set`. With `keep`, the devices write all values that they make.
+    fn results(&self, set: usize, inputs: &Path, keep: bool) -> Result<[Vec<Tensor>; 2], Error> {
+        let names = ["the reference", "the changed file"];
         let one = |k: usize| {
-            let (out, values) = (work.path(&format!("out-{k}-{set}-{keep}")), values(&work, k));
+            let values = self.values(k);
             let more = if keep { vec![VALUES.to_string(), values.to_str().ok_or(Error::NotUnicode)?.to_string()] } else { vec![] };
-            let run = sides[k].parts.run_all_with(&sides[k].dir, &folders(inputs, out), &Cpu, |_| Start::Myself(more.clone()), |_| ());
+            let folders = self.work.folders(inputs, &format!("out-{k}-{set}-{keep}"));
+            let run = self.given[k].parts.run_all_with(&self.given[k].dir, &folders, &Cpu, |_| Start::Myself(more.clone()), |_| ());
             run.map_err(|e| Error::DidNotRun { which: names[k], error: Box::new(e.into()) })
         };
         Ok([one(0)?, one(1)?])
-    };
-    let mut each = vec![];
-    for (k, (seed, inputs)) in sets.iter().enumerate() {
-        let [a, b] = results(k, inputs, false)?;
-        for (result, (v, (a, b))) in reference.parts.returns.iter().zip(a.iter().zip(&b)).enumerate() {
-            each.push(Pair { set: k, seed: *seed, result, comparison: compare(a, b, rounding.within(&v.ty)) });
+    }
+
+    fn compare(&self, inputs: &Inputs) -> Result<Found, Error> {
+        let mut notes = vec![];
+        if self.texts[0] == self.texts[1] {
+            notes.push("the two files are the same text, so this only shows that a run can be repeated".to_string());
         }
+        let sets = self.sets(inputs, &mut notes)?;
+        let [reference, changed] = &self.given;
+        moonlet_device::output::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
+        let mut each = vec![];
+        for (k, (seed, inputs)) in sets.iter().enumerate() {
+            let [a, b] = self.results(k, inputs, false)?;
+            for (result, (v, (a, b))) in reference.parts.returns.iter().zip(a.iter().zip(&b)).enumerate() {
+                each.push(Pair { set: k, seed: *seed, result, comparison: self.rounding.within(&v.ty).compare(a, b) });
+            }
+        }
+        if each.iter().any(|e| !e.comparison.same_bits) {
+            notes.extend(orders([(self.files[0], &self.texts[0]), (self.files[1], &self.texts[1])])?);
+        }
+        let mut found = Found { each, returns: reference.parts.returns.clone(), suspect: None, shared: 0, notes, tolerance: self.rounding.tolerance };
+        if let Some(k) = found.each.iter().find(|e| e.comparison.verdict == Verdict::Different).map(|e| e.set) {
+            // the same run again, which gives the same bits, and now the devices keep all values
+            self.results(k, &sets[k].1, true)?;
+            (found.suspect, found.shared) = self.suspect()?;
+        }
+        Ok(found)
     }
-    if each.iter().any(|e| !e.comparison.same_bits) {
-        notes.extend(orders([(files[0], &texts[0]), (files[1], &texts[1])])?);
-    }
-    let mut found = Found { each, returns: reference.parts.returns.clone(), suspect: None, shared: 0, notes, tolerance: rounding.tolerance };
-    if let Some(k) = found.each.iter().find(|e| e.comparison.verdict == Verdict::Different).map(|e| e.set) {
-        // the same run again, which gives the same bits, and now the devices keep all values
-        results(k, &sets[k].1, true)?;
-        (found.suspect, found.shared) = suspect(&work, texts, sides, rounding)?;
-    }
-    Ok(found)
 }
 
 /// The sums that have the same name in both files and add in another order. That explains last digits.
@@ -141,93 +250,6 @@ fn orders(files: [(&str, &str); 2]) -> Result<Vec<String>, Error> {
     // two devices add in only one way
     let other = both.filter(|(_, a, b)| a != b && [a, b].iter().any(|o| o.list().is_some() && o.places().is_some_and(|p| p.len() > 2)));
     Ok(other.map(|(at, a, b)| format!("{at} has order={a} in the reference and order={b} in the changed file, so the last digits can differ")).collect())
-}
-
-/// An error if the systems do not have the same inputs and the same kind of results.
-fn comparable(reference: &Given, changed: &Given) -> Result<(), Error> {
-    let mut wrong = vec![];
-    for (name, ty) in &reference.inputs {
-        let ty = whole(ty)?;
-        match changed.inputs.get(name).map(whole).transpose()? {
-            None => wrong.push(format!("the input {name} : {ty} is only in the reference")),
-            Some(other) if other != ty => wrong.push(format!("the input {name} is {ty} in the reference and {other} in the changed file")),
-            Some(_) => {}
-        }
-    }
-    let new = changed.inputs.iter().filter(|(name, _)| !reference.inputs.contains_key(*name));
-    for (name, ty) in new {
-        wrong.push(format!("the input {name} : {} is only in the changed file", whole(ty)?));
-    }
-    let results = |g: &Given| g.parts.returns.iter().map(|v| Ok(format!("{} : {}", v.name, whole(&v.ty)?))).collect::<Result<Vec<_>, Error>>();
-    let (a, b) = (results(reference)?, results(changed)?);
-    if a != b {
-        let is = if a.len() == 1 && b.len() == 1 { "result is" } else { "results are" };
-        wrong.push(format!("the {is} {} in the reference and {} in the changed file", a.join(", "), b.join(", ")));
-    }
-    if wrong.is_empty() { Ok(()) } else { Err(Error::NotComparable { wrong }) }
-}
-
-/// `y[tok 3, ffn 5]`.
-fn cell_name(name: impl std::fmt::Display, ty: &Type, at: &[usize]) -> String {
-    let axes: Vec<_> = ty.axes.iter().zip(at).map(|(a, k)| format!("{} {k}", a.name)).collect();
-    format!("{name}[{}]", axes.join(", "))
-}
-
-fn cell_json(ty: &Type, c: &Cell) -> String {
-    let axes: Vec<_> = ty.axes.iter().zip(&c.at).map(|(a, k)| format!("{}: {k}", text(a.name.as_str()))).collect();
-    format!("\"cell\": {{{}}}, \"reference\": {}, \"changed\": {}", axes.join(", "), number(c.reference), number(c.changed))
-}
-
-/// Prints everything. `true` if the results are the same.
-fn report(f: &Found, head: &str) -> bool {
-    for Pair { seed, result, comparison: c, .. } in &f.each {
-        let of = &f.returns[*result];
-        let seed = seed.map_or(String::new(), |s| format!("seed {s}: "));
-        let name = if f.returns.len() > 1 { format!("{}: ", of.name) } else { String::new() };
-        println!("{seed}{name}{}", c.verdict.name());
-        if let Some(why) = &c.why {
-            println!("  {why}");
-        }
-        if let Some(w) = &c.worst {
-            let bits = if c.same_bits { ", all bits are equal" } else { "" };
-            println!("  largest difference {:?} at {}: reference {}, changed {}; allowed {:?}{bits}", w.difference(), cell_name(&of.name, &of.ty, &w.at), w.reference, w.changed, c.allowed);
-        }
-        if c.hidden > 0 && c.verdict == Verdict::Same {
-            println!("  {} cells are off by more than the tolerance of their own size, and only within that of the largest cell", c.hidden);
-        }
-    }
-    // the worst verdict, and of those the one that is furthest off
-    let part = |c: &Comparison| c.worst.as_ref().map_or(0.0, |w| if w.difference() == 0.0 { 0.0 } else { w.difference() / c.allowed });
-    let last = f.each.iter().max_by(|a, b| a.comparison.verdict.cmp(&b.comparison.verdict).then(part(&a.comparison).total_cmp(&part(&b.comparison))));
-    let Pair { seed, result, comparison: c, .. } = last.expect("there is at least one set of inputs");
-    let of = &f.returns[*result];
-    let first = match &f.suspect {
-        None => "null".to_string(),
-        Some(s) => {
-            let w = s.comparison.worst.as_ref().expect("a different value has a cell that differs");
-            println!("first value of the same name that differs: {}, made by {} in the reference and {} in the changed file", s.name, s.by[0], s.by[1]);
-            println!("  largest difference {:?} at {}; allowed {:?}", w.difference(), cell_name(&s.name, &s.ty, &w.at), s.comparison.allowed);
-            format!("{{\"value\": {}, \"reference_by\": {}, \"changed_by\": {}, {}}}", text(&s.name), text(&s.by[0]), text(&s.by[1]), cell_json(&s.ty, w))
-        }
-    };
-    if c.verdict == Verdict::Different {
-        let besides = if f.returns.len() > 1 { "results" } else { "result" };
-        println!("  compared by name: {} values besides the {besides}; the same name is taken to mean the same value", f.shared);
-    }
-    f.notes.iter().for_each(|n| println!("note: {n}"));
-    let at = or_null(c.worst.as_ref().map(|w| format!("{{\"seed\": {}, {}}}", or_null(*seed), cell_json(&of.ty, w))));
-    println!(
-        "{{\"result\": \"{}\", \"why\": {}, \"value\": {}, \"largest_difference\": {}, \"at\": {at}, \"allowed\": {}, \"same_bits\": {}, \"hidden_cells\": {}, \"first_different\": {first}, \"notes\": {}, {head}}}",
-        c.verdict.name(),
-        or_null(c.why.as_ref().map(|w| text(w))),
-        text(&of.name.to_string()),
-        or_null(c.worst.as_ref().map(|w| number(w.difference()))),
-        number(c.allowed),
-        f.each.iter().all(|e| e.comparison.same_bits),
-        f.each.iter().map(|e| e.comparison.hidden).sum::<usize>(),
-        list(f.notes.iter().map(|n| text(n))),
-    );
-    c.verdict == Verdict::Same
 }
 
 #[cfg(test)]

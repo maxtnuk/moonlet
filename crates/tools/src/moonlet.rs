@@ -85,8 +85,8 @@ const USAGE: &str = "usage:
   moonlet compare <reference system file> <changed system file> (--inputs <folder> | --random <seed>[,<seed>…]) [--tolerance <number>]
   moonlet time <folder or system file> (--inputs <folder> | --random <seed>) [--repeat <number>]";
 
-fn read(p: &Path) -> Result<String, Error> {
-    std::fs::read_to_string(p).map_err(Error::io(p))
+fn read(p: impl AsRef<Path>) -> Result<String, Error> {
+    std::fs::read_to_string(&p).map_err(Error::io(p.as_ref()))
 }
 
 /// A mistake in the content is printed and gives exit code 1.

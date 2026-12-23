@@ -2,9 +2,8 @@
 
 use crate::error::Error;
 use crate::trial::format;
-use super::args;
+use super::{sound, Args};
 use crate::{or_print, read};
-use moonlet::verify::verify_system;
 use moonlet::System;
 use moonlet_follow::{follow, inputs, Answer, Finding, Input};
 use moonlet_runtime::{input, npy, whole_shape, Tensor};
@@ -15,12 +14,10 @@ use std::path::Path;
 const LOG: &str = ".log";
 
 pub fn run() -> Result<bool, Error> {
-    let a = args(&["--inputs"])?;
+    let a = Args::read(&["--inputs"])?;
     let [file, folder] = &a.rest[..] else { return Err(Error::Usage) };
-    let Some(system) = or_print(System::parse(file, &read(Path::new(file))?).map_err(Error::from)) else { return Ok(false) };
-    let broken = verify_system(&system)?.violations;
-    if let Some(first) = broken.first() {
-        println!("unclear\n{file}: {} violations, so its types say nothing. The first is {first}", broken.len());
+    let Some(system) = or_print(System::parse(file, &read(file)?).map_err(Error::from)) else { return Ok(false) };
+    if !sound(file, &system)? {
         return Ok(false);
     }
     let (logs, known) = (logs(Path::new(folder))?, moonlet::ops::known());

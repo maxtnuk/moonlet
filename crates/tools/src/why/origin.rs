@@ -10,24 +10,23 @@
 //! ([`Plan::divided_by`]). Everything else is said to have no line, and there is a warning if any input is divided in
 //! another way.
 
-use super::written::{every, Written};
-use super::Asked;
+use super::written::Written;
+use super::Question;
 use crate::error::Error;
 use crate::text::{listed, some};
-use crate::model::Sources;
+use crate::model::{Sources, TextFile};
 use crate::why::trace::{Made, Start};
 use crate::why::NAMED;
 use moonlet::ops::Kind;
 use moonlet::{Digit, Hop, Layer, Name, Section, System, SystemFile, Topology, Value, ValueName};
 use moonlet_compile::Plan;
 use moonlet_logical::Pos;
-use moonlet_same::{same, Answer};
+use moonlet_same::Answer;
 use std::collections::BTreeMap;
 
 /// A placement that fits the system: the model computes the same, and the devices are the same.
 pub struct Origin<'a> {
-    file: &'a str,
-    text: &'a str,
+    file: &'a TextFile,
     plan: Plan,
 }
 
@@ -37,23 +36,23 @@ impl<'a> Origin<'a> {
         let written_out = if system.has_layers() { Some(system.clone().unroll_layers()?) } else { None };
         let system = written_out.as_ref().unwrap_or(system);
         let [Section { head: None, program, returns }] = &system.sections[..] else { return Err(Error::WhyPrograms) };
-        let lines = every(system);
+        let lines = Written::all(system);
         let system = System { topology: system.topology.clone(), ops: system.ops.clone(), program: program.clone(), returns: returns.clone() };
         let (flat, _) = sources.flat()?;
         let topology = sources.topology()?;
         let (plan, _) = sources.plan(&flat, &topology)?;
         let (here, there) = (levels(&system.topology)?, levels(&topology)?);
         if here != there {
-            return Err(Error::WhyDevices { file: file.to_string(), here, topology: sources.topology.clone(), there });
+            return Err(Error::WhyDevices { file: file.to_string(), here, topology: sources.topology.name.clone(), there });
         }
-        let other = |why: String| Error::WhyOther { file: file.to_string(), placement: sources.file.clone(), why };
-        let origin = Origin { file: &sources.file, text: &sources.text, plan };
-        let differs = origin.differs(&lines).map(|d| format!("{file}: warning: this is not what {} makes: {d}", sources.file));
-        let unclear = match same(&flat, sources.placement.function.as_str(), &system, &moonlet::ops::known(), &[]) {
+        let other = |why: String| Error::WhyOther { file: file.to_string(), placement: sources.file.name.clone(), why };
+        let origin = Origin { file: &sources.file, plan };
+        let differs = origin.differs(&lines).map(|d| format!("{file}: warning: this is not what {} makes: {d}", sources.file.name));
+        let unclear = match sources.same(&flat, &system, &[]) {
             Ok(Answer::Same(_)) => None,
-            Ok(Answer::Different(d)) => return Err(other(d.problem.show(&sources.logical, &sources.logical_text).trim_end().to_string())),
+            Ok(Answer::Different(d)) => return Err(other(d.problem.show(&sources.logical.name, &sources.logical.text).trim_end().to_string())),
             Err(why) if why.is_broken() => return Err(other(why.to_string())),
-            Err(why) => Some(format!("{file}: warning: this was not compared with the model of {}: {why}", sources.file)),
+            Err(why) => Some(format!("{file}: warning: this was not compared with the model of {}: {why}", sources.file.name)),
         };
         Ok((origin, differs.into_iter().chain(unclear).collect()))
     }
@@ -106,7 +105,7 @@ impl<'a> Origin<'a> {
 
     /// As in the errors of the compiler. `None` if the placement was not read from a text.
     fn line(&self, at: Pos) -> Option<String> {
-        at.line(self.text).map(|(n, line)| format!("{}:{n}: {line}", self.file))
+        at.line(&self.file.text).map(|(n, line)| format!("{}:{n}: {line}", self.file.name))
     }
 }
 
@@ -131,7 +130,7 @@ fn add<T: PartialEq>(all: &mut Vec<T>, x: T) {
     }
 }
 
-impl Asked<'_> {
+impl Question<'_> {
     /// The lines that divide what a digit was followed back to, in the order of the placement, and then what has none.
     pub(super) fn begins(&self, o: &Origin, made: &Made) -> Vec<String> {
         let (mut lines, mut other) = (BTreeMap::new(), vec![]);
@@ -156,7 +155,7 @@ impl Asked<'_> {
                 },
             }
         }
-        let none = none.into_iter().map(|(a, all)| format!("no line of {} divides {a} of {}", o.file, listed(some(all, NAMED)).join(" ")));
+        let none = none.into_iter().map(|(a, all)| format!("no line of {} divides {a} of {}", o.file.name, listed(some(all, NAMED)).join(" ")));
         lines.into_values().filter_map(|at| o.line(at)).chain(none).chain(other).collect()
     }
 
@@ -173,7 +172,7 @@ impl Asked<'_> {
 
     /// The line that gives layers to groups of devices, if that is why these devices send something to each other.
     pub(super) fn groups(&self, o: &Origin, hops: &[Hop]) -> String {
-        let Some(b) = o.plan.blocks() else { return format!("no line of {} divides layers", o.file) };
+        let Some(b) = o.plan.blocks() else { return format!("no line of {} divides layers", o.file.name) };
         let line = o.line(b.line).unwrap_or_default();
         if let Some(h) = hops.iter().find(|h| !b.over.contains(&h.digit)) {
             return format!("no line: the placement divides {} over {}, and not over {}, in {line}", b.axis, over(&b.over), h.digit);
@@ -207,8 +206,8 @@ mod tests {
 
     fn sources(lines: &str) -> Sources {
         let text = format!("place m on G:\n{lines}");
-        let [file, logical, topology] = ["p", "m", "t"].map(String::from);
-        Sources { placement: Placement::parse(&text).unwrap(), file, text, logical, logical_text: MODEL.into(), topology, topology_text: TOPOLOGY.into() }
+        let file = |name: &str, text: &str| TextFile { name: name.into(), text: text.into() };
+        Sources { placement: Placement::parse(&text).unwrap(), file: file("p", &text), logical: file("m", MODEL), topology: file("t", TOPOLOGY) }
     }
 
     fn compiled(lines: &str, loops: bool) -> SystemFile {

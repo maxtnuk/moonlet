@@ -1,9 +1,11 @@
 //! The values that two systems have under the same name: the first one that differs is close to the mistake.
 
 use crate::error::Error;
-use crate::trial::{format, Given, Work};
-use super::cells::{compare, Comparison, Rounding, Verdict};
-use moonlet::{Digit, InstrRef, MarkKind, Name, Placement, Size, SystemFile, Type, ValueName};
+use crate::trial::format;
+use super::cells::{Comparison, Verdict};
+use super::Sides;
+use moonlet::verify::State;
+use moonlet::{InstrRef, Name, Placement, Size, SystemFile, Type, ValueName};
 use moonlet_device::{Parts, Tensor};
 use moonlet_runtime::{assemble, npy, Reason, Watch};
 use moonlet_split::DeviceProgram;
@@ -13,15 +15,10 @@ use std::path::{Path, PathBuf};
 /// The option of a device that keeps its values. Only this module gives it.
 pub const VALUES: &str = "--values";
 
-/// The folder for the values of the reference (0) or the changed file (1).
-pub fn values(work: &Work, side: usize) -> PathBuf {
-    work.path(&format!("values-{side}"))
-}
-
 /// Keeps every value that a device makes.
 pub struct Keep<'a> {
     pub program: &'a DeviceProgram,
-    pub folder: PathBuf,
+    folder: PathBuf,
 }
 
 impl Keep<'_> {
@@ -50,48 +47,36 @@ pub struct Suspect {
     pub ty: Type,
 }
 
-fn partial(ty: &Type) -> Vec<&Digit> {
-    match &ty.placement {
-        Placement::Full => vec![],
-        Placement::Marks(marks) => marks.iter().filter(|m| m.kind == MarkKind::Partial).map(|m| &m.digit).collect(),
+impl Sides<'_> {
+    /// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
+    /// Also says how many values have the same name and could be compared, the results not counted.
+    pub fn suspect(&self) -> Result<(Option<Suspect>, usize), Error> {
+        let system = SystemFile::parse("reference", &self.texts[0])?.unroll_layers()?;
+        let names = |ty: &Type| ty.axes.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+        let mut shared = 0;
+        let mut first = None;
+        let order = system.order();
+        let made = order.iter().map(|(section, at)| (&system.sections[*section], *at));
+        for (section, name) in made.flat_map(|(s, at)| s.program.instrs[at].instr.outs().map(move |o| (s, &o.name))) {
+            let side = |k: usize| value(&self.given[k].parts, section.name(), name, &self.values(k));
+            let (Some((a, ty, by)), Some((b, other, by_other))) = (side(0)?, side(1)?) else { continue };
+            if a.shape() != b.shape() || names(&ty) != names(&other) {
+                continue; // the name means something else
+            }
+            shared += usize::from(!section.returns.contains(name));
+            let comparison = self.rounding.compare(&a, &b);
+            if first.is_none() && comparison.verdict == Verdict::Different {
+                let name = section.name().map_or(name.to_string(), |s| format!("{s}/{name}"));
+                first = Some(Suspect { name, by: [by.to_string(), by_other.to_string()], comparison, ty });
+            }
+        }
+        Ok((first, shared))
     }
 }
 
-/// The first value of the reference, in the order of its file, that has another value under the same name in the changed file.
-/// Also says how many values have the same name and could be compared, the results not counted.
-pub fn suspect(work: &Work, texts: &[String; 2], sides: [&Given; 2], rounding: Rounding) -> Result<(Option<Suspect>, usize), Error> {
-    let system = SystemFile::parse("reference", &texts[0])?.unroll_layers()?;
-    let mut shared = 0;
-    let mut first = None;
-    let order = system.order();
-    let made = order.iter().map(|(section, at)| (&system.sections[*section], *at));
-    for (section, name) in made.flat_map(|(s, at)| s.program.instrs[at].instr.outs().map(move |o| (s, &o.name))) {
-        let side = |k: usize| value(&sides[k].parts, section.name(), name, &values(work, k));
-        let (Some(a), Some(b)) = (side(0)?, side(1)?) else { continue };
-        if a.axes != b.axes {
-            continue; // the name means something else
-        }
-        shared += usize::from(!section.returns.contains(name));
-        let comparison = compare(&a.value, &b.value, rounding);
-        if first.is_none() && comparison.verdict == Verdict::Different {
-            let name = section.name().map_or(name.to_string(), |s| format!("{s}/{name}"));
-            first = Some(Suspect { name, by: [a.by.to_string(), b.by.to_string()], comparison, ty: a.ty });
-        }
-    }
-    Ok((first, shared))
-}
-
-/// A whole value without its padding, put together from the pieces of all devices.
-struct Whole {
-    pub value: Tensor,
-    /// Names and sizes without padding.
-    pub axes: Vec<(Name, usize)>,
-    pub ty: Type,
-    pub by: InstrRef,
-}
-
-/// `None` if no device has the value, or if its type does not say what the whole value is.
-fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<Whole>, Error> {
+/// A whole value without its padding, put together from the pieces of all devices, with its type and the line that makes it. `None` if no
+/// device has the value, or if its type does not say what the whole value is.
+fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path) -> Result<Option<(Tensor, Type, InstrRef)>, Error> {
     let mut found = None;
     // the numbers along the digits of a partial sum → the pieces of that summand
     let mut summands: BTreeMap<Vec<usize>, Vec<(usize, Tensor)>> = BTreeMap::new();
@@ -101,12 +86,13 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         let mut made = p.steps.iter().filter(|s| s.section == p.section).flat_map(|s| s.placed.instr.outs().map(move |o| (s, o)));
         let Some((s, out)) = made.find(|(_, o)| o.name == *name).filter(|_| file.exists()) else { continue };
         let ty = &out.ty;
+        let partial = State::of(ty).partial;
         // between the stages of a reduction, the devices of a group already have the same sum, and adding them would count it twice
-        if !partial(ty).is_empty() && p.members(s, device)?.is_some() {
+        if !partial.is_empty() && p.members(s, device)?.is_some() {
             return Ok(None);
         }
         let local = p.local(device)?;
-        let key = partial(ty).iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>()?;
+        let key = partial.iter().map(|d| p.machine.index(local, d)).collect::<Result<_, _>>()?;
         summands.entry(key).or_default().push((local, npy::read(&file, &p.machine.local_shape(ty)?, &format(ty)?)?));
         found.get_or_insert((p, ty, s.id()));
     }
@@ -121,7 +107,6 @@ fn value(parts: &Parts, section: Option<&Name>, name: &ValueName, values: &Path)
         }
     }
     let none = |s: Size| if s.bound().is_some() { Error::SizeAtStart { ty: ty.clone().into() } } else { Error::NoSize { ty: ty.clone().into() } };
-    let axes = ty.axes.iter().map(|a| Ok((a.name.clone(), a.size.actual().ok_or_else(|| none(a.size))?))).collect::<Result<Vec<_>, Error>>()?;
-    let block: Vec<_> = axes.iter().map(|(_, n)| 0..*n).collect();
-    Ok(sum.map(|x| Whole { value: x.block(&block), axes, ty: ty.clone(), by }))
+    let block = ty.axes.iter().map(|a| Ok(0..a.size.actual().ok_or_else(|| none(a.size))?)).collect::<Result<Vec<_>, Error>>()?;
+    Ok(sum.map(|x| (x.block(&block), ty.clone(), by)))
 }

@@ -28,7 +28,7 @@ pub fn spans(all: &[usize]) -> Vec<(usize, usize)> {
 }
 
 /// Numbers below this are easier to read as they are.
-pub const SMALL: u64 = 10 << 10;
+const SMALL: u64 = 10 << 10;
 
 /// Exact: in a larger unit only if that needs no fraction.
 pub fn size(bytes: u64) -> String {

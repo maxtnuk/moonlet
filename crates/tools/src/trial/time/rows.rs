@@ -33,7 +33,7 @@ impl Does {
 }
 
 /// One line of one device: what does not change from run to run.
-pub struct Line {
+pub struct Timed {
     pub id: String,
     pub op: &'static str,
     pub does: Does,
@@ -41,23 +41,25 @@ pub struct Line {
     pub group: Vec<usize>,
 }
 
-/// How long a device waited in a line of communication, and for whom it waited last.
-///
-/// `began` are the times at which the devices that it needs came to the same instruction, by device. Until the last of them is
-/// there, the device waits; what is left of its time counts as moving data. A sender does not need the receiver if the message
-/// fits into the buffers on the way, so it waited only if it was still sending when the last receiver came.
-fn waits(lap: Lap, does: Does, began: impl Iterator<Item = (usize, u64)>) -> Result<(u64, Option<usize>), Error> {
-    let Some((device, last)) = began.max_by_key(|b| b.1) else { return Ok((0, None)) };
-    if last > lap.ended {
-        if does == Does::Sends {
-            return Ok((0, None));
+impl Lap {
+    /// How long a device waited in a line of communication, and for whom it waited last.
+    ///
+    /// `began` are the times at which the devices that it needs came to the same instruction, by device. Until the last of them is
+    /// there, the device waits; what is left of its time counts as moving data. A sender does not need the receiver if the message
+    /// fits into the buffers on the way, so it waited only if it was still sending when the last receiver came.
+    fn waits(self, does: Does, began: impl Iterator<Item = (usize, u64)>) -> Result<(u64, Option<usize>), Error> {
+        let Some((device, last)) = began.max_by_key(|b| b.1) else { return Ok((0, None)) };
+        if last > self.ended {
+            if does == Does::Sends {
+                return Ok((0, None));
+            }
+            if last - self.ended > SKEW {
+                return Err(Error::Clocks { device, late: last - self.ended });
+            }
         }
-        if last - lap.ended > SKEW {
-            return Err(Error::Clocks { device, late: last - lap.ended });
-        }
+        let wait = last.min(self.ended).saturating_sub(self.began);
+        Ok((wait, (wait > 0).then_some(device)))
     }
-    let wait = last.min(lap.ended).saturating_sub(lap.began);
-    Ok((wait, (wait > 0).then_some(device)))
 }
 
 /// Median, quartiles and extremes of some times in nanoseconds.
@@ -66,8 +68,8 @@ pub struct Spread {
     pub median: f64,
     pub low: f64,
     pub high: f64,
-    pub min: f64,
-    pub max: f64,
+    min: f64,
+    max: f64,
 }
 
 impl Spread {
@@ -95,9 +97,9 @@ pub fn micros(ns: f64, digits: usize) -> String {
 }
 
 /// The times of one line over all runs.
-pub struct Row<'a> {
+pub struct TimeRow<'a> {
     pub device: usize,
-    pub line: &'a Line,
+    pub line: &'a Timed,
     pub time: Spread,
     pub wait: Spread,
     /// Without waiting: the work itself, or moving data.
@@ -106,56 +108,61 @@ pub struct Row<'a> {
     pub waits_for: Option<usize>,
 }
 
-pub fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, Error> {
-    let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
-    let values = p.values();
-    let line = |(k, s): (usize, &moonlet_split::Step)| {
-        let group = p.members_with(s, device, &values)?.unwrap_or_default();
-        let made = t.watched.iter().all(|w| w.2[k].made);
-        let does = match (group.is_empty(), files.contains(&k) && s.placed.instr.bodies.is_empty()) {
-            (true, true) => Does::ReadsFile,
-            (true, false) => Does::Computes,
-            _ if s.receives => Does::Receives,
-            _ if made => Does::Combines,
-            _ => Does::Sends,
+impl Times {
+    /// The lines of the program `p` on the device that wrote this.
+    pub fn lines(&self, p: &DeviceProgram, device: usize) -> Result<Vec<Timed>, Error> {
+        let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
+        let values = p.values();
+        let line = |(k, s): (usize, &moonlet_split::Step)| {
+            let group = p.members_with(s, device, &values)?.unwrap_or_default();
+            let made = self.watched.iter().all(|w| w.2[k].made);
+            let does = match (group.is_empty(), files.contains(&k) && s.placed.instr.bodies.is_empty()) {
+                (true, true) => Does::ReadsFile,
+                (true, false) => Does::Computes,
+                _ if s.receives => Does::Receives,
+                _ if made => Does::Combines,
+                _ => Does::Sends,
+            };
+            Ok(Timed { id: s.id().to_string(), op: s.placed.instr.op.mnemonic(), does, group })
         };
-        Ok(Line { id: s.id().to_string(), op: s.placed.instr.op.mnemonic(), does, group })
-    };
-    p.steps.iter().enumerate().map(line).collect()
+        p.steps.iter().enumerate().map(line).collect()
+    }
 }
 
-/// `lines` and `times` per device.
-pub fn rows<'a>(lines: &'a [Vec<Line>], times: &[Times]) -> Result<Vec<Row<'a>>, Error> {
-    let place: Vec<HashMap<&str, usize>> = lines.iter().map(|l| l.iter().enumerate().map(|(k, l)| (l.id.as_str(), k)).collect()).collect();
-    let mut rows = vec![];
-    for (device, own) in lines.iter().enumerate() {
-        for (k, line) in own.iter().enumerate() {
-            let needs: &[usize] = match line.does {
-                Does::ReadsFile | Does::Computes => &[],
-                Does::Combines => &line.group,
-                Does::Sends => &line.group[1..],
-                Does::Receives => &line.group[..1],
-            };
-            let needs: Vec<_> = needs.iter().filter(|d| **d != device).map(|d| place[*d].get(line.id.as_str()).map(|at| (*d, *at)).ok_or_else(|| Error::NoLine { device: *d, line: line.id.to_string() })).collect::<Result<_, _>>()?;
-            let (mut time, mut wait, mut late) = (vec![], vec![], BTreeMap::<usize, usize>::new());
-            for (run, (_, _, laps)) in times[device].watched.iter().enumerate() {
-                let (w, last) = waits(laps[k], line.does, needs.iter().map(|(d, at)| (*d, times[*d].watched[run].2[*at].began))).map_err(|e| Error::Line { line: line.id.to_string(), error: e.into() })?;
-                time.push(laps[k].ended - laps[k].began);
-                wait.push(w);
-                last.iter().for_each(|d| *late.entry(*d).or_default() += 1);
+impl<'a> TimeRow<'a> {
+    /// `lines` and `times` per device.
+    pub fn all(lines: &'a [Vec<Timed>], times: &[Times]) -> Result<Vec<TimeRow<'a>>, Error> {
+        let place: Vec<HashMap<&str, usize>> = lines.iter().map(|l| l.iter().enumerate().map(|(k, l)| (l.id.as_str(), k)).collect()).collect();
+        let mut rows = vec![];
+        for (device, own) in lines.iter().enumerate() {
+            for (k, line) in own.iter().enumerate() {
+                let needs: &[usize] = match line.does {
+                    Does::ReadsFile | Does::Computes => &[],
+                    Does::Combines => &line.group,
+                    Does::Sends => &line.group[1..],
+                    Does::Receives => &line.group[..1],
+                };
+                let needs: Vec<_> = needs.iter().filter(|d| **d != device).map(|d| place[*d].get(line.id.as_str()).map(|at| (*d, *at)).ok_or_else(|| Error::NoLine { device: *d, line: line.id.to_string() })).collect::<Result<_, _>>()?;
+                let (mut time, mut wait, mut late) = (vec![], vec![], BTreeMap::<usize, usize>::new());
+                for (run, (_, _, laps)) in times[device].watched.iter().enumerate() {
+                    let (w, last) = laps[k].waits(line.does, needs.iter().map(|(d, at)| (*d, times[*d].watched[run].2[*at].began))).map_err(|e| Error::Line { line: line.id.to_string(), error: e.into() })?;
+                    time.push(laps[k].ended - laps[k].began);
+                    wait.push(w);
+                    last.iter().for_each(|d| *late.entry(*d).or_default() += 1);
+                }
+                let often = late.values().sum::<usize>() * 2 >= time.len();
+                rows.push(TimeRow {
+                    device,
+                    line,
+                    own: Spread::of(time.iter().zip(&wait).map(|(t, w)| t - w)),
+                    time: Spread::of(time),
+                    wait: Spread::of(wait),
+                    waits_for: late.iter().max_by_key(|l| l.1).filter(|_| often).map(|l| *l.0),
+                });
             }
-            let often = late.values().sum::<usize>() * 2 >= time.len();
-            rows.push(Row {
-                device,
-                line,
-                own: Spread::of(time.iter().zip(&wait).map(|(t, w)| t - w)),
-                time: Spread::of(time),
-                wait: Spread::of(wait),
-                waits_for: late.iter().max_by_key(|l| l.1).filter(|_| often).map(|l| *l.0),
-            });
         }
+        Ok(rows)
     }
-    Ok(rows)
 }
 
 #[cfg(test)]
@@ -165,7 +172,7 @@ mod tests {
     #[test]
     fn waiting_ends_when_the_last_device_comes() {
         let lap = |began, ended| Lap { began, ended, made: true };
-        let w = |lap, does, began: &[(usize, u64)]| waits(lap, does, began.iter().copied()).unwrap();
+        let w = |lap: Lap, does, began: &[(usize, u64)]| lap.waits(does, began.iter().copied()).unwrap();
         assert_eq!(w(lap(100, 900), Does::Combines, &[(1, 50), (2, 700)]), (600, Some(2)));
         assert_eq!(w(lap(100, 900), Does::Combines, &[(1, 50), (2, 80)]), (0, None));
         assert_eq!(w(lap(100, 900), Does::Receives, &[(1, 300)]), (200, Some(1)));
@@ -175,7 +182,7 @@ mod tests {
         assert_eq!(w(lap(100, 900), Does::Computes, &[]), (0, None));
         // nobody can receive before the other one has begun to send, but for what the clocks are off
         assert_eq!(w(lap(100, 900), Does::Receives, &[(1, 950)]), (800, Some(1)));
-        assert!(waits(lap(100, 900), Does::Receives, [(1, 90_000)].into_iter()).unwrap_err().to_string().contains("the clocks of the devices disagree"));
+        assert!(lap(100, 900).waits(Does::Receives, [(1, 90_000)].into_iter()).unwrap_err().to_string().contains("the clocks of the devices disagree"));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use crate::error::Error;
 use super::{format, whole};
-use super::ids::{ids, numbers, Ids};
+use super::ids::{Ids, Origins};
 use moonlet::Type;
 use moonlet::dtype::Precision;
 use moonlet_device::{write_folder, Parts};
@@ -18,7 +18,7 @@ pub struct Given {
     pub dir: String,
     /// The inputs that it reads, by name.
     pub inputs: BTreeMap<String, Type>,
-    /// See [`ids`].
+    /// See [`Origins::ids`].
     pub ids: BTreeMap<String, Ids>,
 }
 
@@ -40,7 +40,7 @@ impl Given {
                 return Err(Error::TwoTypes { name: name.to_string(), one: whole(first)?, other: whole(ty)?, input });
             }
         }
-        let ids = ids(parts.devices.iter().map(|d| &d.program));
+        let ids = Origins::of(parts.devices.iter().map(|d| &d.program)).ids();
         Ok(Given { ids, parts, dir: dir.to_str().ok_or(Error::FolderName)?.to_string(), inputs })
     }
 
@@ -54,7 +54,7 @@ impl Given {
             let integer = ty.elem.dtype.precision() == Precision::Whole;
             let drawn: Vec<f64> = (0..shape.iter().product()).map(|_| random.number()).collect();
             let cells = match ids.get(name) {
-                Some(ids) => numbers(&drawn, *ids),
+                Some(ids) => ids.numbers(&drawn),
                 None => drawn.into_iter().map(|x| if integer { (x * 128.0).floor() } else { x }).collect(),
             };
             let format = format(ty)?;
@@ -72,7 +72,7 @@ impl Given {
 struct Random(u64);
 
 impl Random {
-    pub fn number(&mut self) -> f64 {
+    fn number(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -153,7 +153,7 @@ mod tests {
     #[test]
     fn numbers_that_differ() {
         let drawn = [-1.0, 0.9999999999999999, 0.0, -0.5, 0.5, -1.0, -1.0];
-        let all = |once, n: usize| numbers(&drawn[..n], Ids { rows: 5, once });
+        let all = |once, n: usize| Ids { rows: 5, once }.numbers(&drawn[..n]);
         assert_eq!(all(false, 4), [0.0, 4.0, 2.0, 1.0]);
         let mut five = all(true, 5);
         five.sort_by(f64::total_cmp);

@@ -23,6 +23,17 @@ pub enum Inputs {
     Seeds(Vec<u64>),
 }
 
+impl Inputs {
+    /// The seeds of `--random 1,2,3`.
+    pub fn seeds(text: &str) -> Result<Inputs, Error> {
+        let seeds = text.split(',').map(|s| s.parse()).collect::<Result<Vec<u64>, _>>().map_err(|_| Error::Random { given: text.to_string() })?;
+        if seeds.iter().enumerate().any(|(k, s)| seeds[..k].contains(s)) {
+            return Err(Error::SeedTwice { given: text.to_string() });
+        }
+        Ok(Inputs::Seeds(seeds))
+    }
+}
+
 /// How long the devices may take to meet.
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -42,10 +53,6 @@ pub fn shape(ty: &Type) -> Result<String, Error> {
     Ok(format!("{{{}}}", axes.join(", ")))
 }
 
-pub fn folders(inputs: &Path, results: PathBuf) -> Folders {
-    Folders { inputs: inputs.to_path_buf(), results, record: None, limit: LIMIT }
-}
-
 /// A new folder in that of the system for temporary files (`TMPDIR`). It is removed when this is dropped.
 pub struct Work(PathBuf);
 
@@ -59,10 +66,34 @@ impl Work {
     pub fn path(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
+
+    /// For a run with these inputs, whose results go to the new folder `results` in this one.
+    fn folders(&self, inputs: &Path, results: &str) -> Folders {
+        Folders { inputs: inputs.to_path_buf(), results: self.path(results), record: None, limit: LIMIT }
+    }
 }
 
 impl Drop for Work {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    #[test_case("7" => "[7]"; "one")]
+    #[test_case("3,1,2" => "[3, 1, 2]"; "in the order in which they are given")]
+    #[test_case("1,2,1" => "--random has a seed twice: 1,2,1"; "one is there twice")]
+    #[test_case("1,,2" => "--random needs numbers, such as 1 or 1,2,3: 1,,2"; "one is missing")]
+    #[test_case("-1" => "--random needs numbers, such as 1 or 1,2,3: -1"; "no seed is negative")]
+    fn seeds(text: &str) -> String {
+        match Inputs::seeds(text) {
+            Ok(Inputs::Seeds(s)) => format!("{s:?}"),
+            Ok(Inputs::Folder(f)) => panic!("{f:?}"),
+            Err(e) => e.to_string(),
+        }
     }
 }

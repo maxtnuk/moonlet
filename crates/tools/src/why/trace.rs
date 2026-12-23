@@ -109,21 +109,17 @@ pub enum End {
     OtherPiece(usize, String, ValueName),
     /// It does not work with pieces of the axis, and this is what the verifier would say.
     Refused(usize, Name, String),
-    /// A loop carries it from round to round under the first name, and this other value too, which is not split or partial. They must be alike.
-    Carries(usize, ValueName, Other),
+    /// A loop carries it from round to round under the first name, and begins with this other value, which is not split or partial. They must
+    /// be alike.
+    BeginsWith(usize, ValueName, Box<ValueName>),
+    /// The same, but the other value is what its rounds yield.
+    GoesOnWith(usize, ValueName, Box<ValueName>),
     /// A loop puts its rounds together along this axis, which it can only do if the pieces of the devices are not inside of a round.
     Joins(usize, Name),
     /// The rules do not say what it does with pieces.
     Unknown(usize),
     Returned(ValueName),
     Unread(ValueName),
-}
-
-/// The value with which a loop begins, or what its rounds yield.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Other {
-    First(Box<ValueName>),
-    Yields(Box<ValueName>),
 }
 
 /// Where the digit `d` is.
@@ -392,11 +388,11 @@ impl<'a> Lines<'a> {
             if let Some(c) = carry.get(n) {
                 let first = self.read_by(k, &c.first).and_then(|v| all.get(&v)).cloned();
                 let differs = match (&first, &yields, next) {
-                    (None, Some(_), _) => Some(Other::First(c.first.clone().into())),
-                    (Some(_), None, Some(v)) => Some(Other::Yields(self.name(v).clone().into())),
+                    (None, Some(_), _) => Some(End::BeginsWith(k, c.name.clone(), c.first.clone().into())),
+                    (Some(_), None, Some(v)) => Some(End::GoesOnWith(k, c.name.clone(), self.name(v).clone().into())),
                     _ => None,
                 };
-                out.ends.extend(differs.map(|o| End::Carries(k, c.name.clone(), o)));
+                out.ends.extend(differs);
                 if let Some(x) = first.or(yields.clone()) {
                     all.insert(At { line: k, of: Of::Carried(n) }, undone(&o.ty, &x, d));
                 }
@@ -538,8 +534,8 @@ mod tests {
         match e {
             End::OwnPiece(k, ..) => format!("OwnPiece({k})"),
             End::OtherPiece(k, piece, _) => format!("OtherPiece({k}, {piece})"),
-            End::Carries(k, c, Other::First(v)) => format!("Carries({k}, {c}, begins with {v})"),
-            End::Carries(k, c, Other::Yields(v)) => format!("Carries({k}, {c}, yields {v})"),
+            End::BeginsWith(k, c, v) => format!("Carries({k}, {c}, begins with {v})"),
+            End::GoesOnWith(k, c, v) => format!("Carries({k}, {c}, yields {v})"),
             End::Joins(k, a) => format!("Joins({k}, {a})"),
             End::Refused(k, ..) => format!("Refused({k})"),
             End::Returned(v) => format!("Returned({v})"),

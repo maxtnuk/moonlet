@@ -23,7 +23,7 @@ pub const WIDTH: usize = 80;
 const NAMED: usize = 5;
 
 /// A system and its device programs.
-struct Plan {
+struct Shown {
     /// The file that was given.
     file: String,
     system: SystemFile,
@@ -38,7 +38,7 @@ pub fn run(file: &str, device: Option<usize>, w: usize) -> Result<String, Error>
         moonlet_split::join(&files).map_err(Error::file(file))?;
         files
     } else {
-        moonlet_split::split(&crate::read(Path::new(file))?).map_err(Error::file(file))?
+        moonlet_split::split(&crate::read(file)?).map_err(Error::file(file))?
     };
     let devices = RunPlan::parse(PLAN, &files[PLAN])?.devices;
     let mut programs = BTreeMap::new();
@@ -48,20 +48,19 @@ pub fn run(file: &str, device: Option<usize>, w: usize) -> Result<String, Error>
             programs.insert(d.program.clone(), DeviceProgram::parse(&file, &files[&file])?);
         }
     }
-    let plan = Plan { file: file.to_string(), system: SystemFile::parse(SYSTEM, &files[SYSTEM])?, devices, programs };
+    let shown = Shown { file: file.to_string(), system: SystemFile::parse(SYSTEM, &files[SYSTEM])?, devices, programs };
     let lines = match device {
-        Some(d) => device::show(&plan, d, w),
-        None => all::show(&plan, w),
+        Some(d) => shown.device(d, w),
+        None => shown.all(w),
     };
     Ok(lines.map_err(|e| Error::file(file)(e))?.into_iter().map(|l| l + "\n").collect())
 }
 
-impl Plan {
+impl Shown {
     fn filled(&self, p: &DeviceProgram) -> Result<Filled<'_>, Error> {
         let section = p.section.as_ref().and_then(|n| self.system.section(n)).unwrap_or(0);
         Ok(self.system.filled(section)?)
     }
-
 }
 
 /// When the lines of a program are done: the loops that a line is in and the line itself, the outermost first, with the step at which it
