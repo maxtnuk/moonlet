@@ -277,7 +277,7 @@ $ cmp scattered/results/y.npy scattered-again/y.npy
 무엇을 어디에 둘지는 실행기가 정한다. 자리는 [`View`](../../crates/runtime/runtime/src/store.rs) 로 받는다: buffer, 첫 칸, 그리고 축마다 크기와 이웃 칸까지의 거리. 장치가 보지 않는 것:
 
 - **덧댄 칸**: view 에는 실제 칸만 있고, 0 은 실행기가 쓴다.
-- **칸을 옮기기만 하는 명령**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `pad`, `trim` 은 같은 칸을 다르게 본다. 결과에 덧댄 칸이 있거나 칸의 순서가 달라지면 베낀다.
+- **칸을 옮기기만 하는 명령**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `pad`, `trim` 은 같은 칸을 다르게 본다. 결과에 덧댄 칸이 있거나 칸의 순서가 달라지면 베낀다. `join` 은 피연산자마다 한 번씩 베낀다.
 - **통신**: 다른 장치로 가는 값은 읽어서 보내고, 받은 쪽에서 쓴다.
 
 [`f32-memory`](../../examples/f32-memory) 가 그런 장치다. 메모리가 값마다 `Vec<f32>` 하나라서 어느 컴퓨터에서나 돈다. 아래는 그 `add` 다. 피연산자에 없는 축에서는 `over` 가 같은 칸을 다시 쓴다:

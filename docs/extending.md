@@ -279,7 +279,7 @@ A `Backend` gets its inputs from the memory of the host and returns its results 
 The executor decides what is where. A place is a [`View`](../crates/runtime/runtime/src/store.rs): a buffer, the first cell, and for each axis its size and how far apart neighbours are. The device never sees:
 
 - **padding**: the views have only the actual cells, and the executor writes the 0s with `clear`;
-- **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order;
+- **instructions that only move cells**: `copy`, `rename`, `unflatten`, `flatten`, `select`, `cut`, `pad`, `trim` give another view of the same cells, or a copy if the result has padding or needs another order. `join` is a copy for each operand;
 - **communication**: values that go to another device are read, sent, and written there.
 
 Before a run starts, `Device::supports` is asked about every instruction. If the answer depends on sizes, `Compute::shapes` gives those that `run` will get. Where the cells will be, and how far apart, is known only in `run`.

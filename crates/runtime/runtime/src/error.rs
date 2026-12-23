@@ -106,6 +106,8 @@ pub enum Error {
     NoEntry { axis: Name, entries: usize, index: usize },
     #[error("{axis} and the axes that it is made of are not the same cells on this device")]
     Regrouped { axis: Name },
+    #[error("{axis} has {cells} cells, but the operands have {together} together")]
+    Together { axis: Name, cells: usize, together: usize },
     /// See [`View::over`](crate::View::over).
     #[error("{axis} has {size} cells, which does not fit {}", .loops.join(", "))]
     Loops { axis: Name, size: usize, loops: Vec<String> },
