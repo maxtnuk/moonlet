@@ -37,16 +37,6 @@ pub(crate) fn actual(ty: &Type, block: &[Range<usize>]) -> Block {
     ty.axes.iter().zip(block).map(|(a, r)| 0..end(&a.size).clamp(r.start, r.end) - r.start).collect()
 }
 
-/// The number that is in the padded cells of a value; 0 if there are none.
-pub fn fill_value(ty: &Type) -> Result<f64, PlaceError> {
-    let mut all = ty.axes.iter().filter_map(|a| a.size.fill());
-    let first = all.next().unwrap_or(0);
-    if all.any(|v| v != first) {
-        return Err(PlaceError::Padding { ty: ty.clone().into() });
-    }
-    Ok(first as f64)
-}
-
 /// The part of an axis with `size` cells that `device` has if the axis is split over `split`.
 pub(crate) fn cells(machine: &Machine, size: usize, split: &[Digit], device: usize) -> Result<Range<usize>, PlaceError> {
     let (pieces, k) = (machine.pieces(split)?, machine.piece(split, device)?);

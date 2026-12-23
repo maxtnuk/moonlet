@@ -111,7 +111,7 @@ impl State {
         all.iter().enumerate().find(|(i, d)| all[..*i].iter().any(|e| overlap(e, d))).map(|(_, d)| *d)
     }
 
-    /// Whether axis names, order, sizes, splits and partial sums are equal. Element types, padding values and owners are compared elsewhere.
+    /// Whether axis names, order, sizes, splits and partial sums are equal. Element types and owners are compared elsewhere.
     pub(crate) fn same_shape(&self, o: &State) -> bool {
         self.axes.len() == o.axes.len()
             && self.axes.iter().zip(&o.axes).all(|(a, b)| a.name == b.name && same_axis(a, b))

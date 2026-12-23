@@ -83,6 +83,18 @@ program
   return y
 ";
 
+/// What `pad` writes is returned as it is.
+const ONLY_PADDED: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {h:3} f64 ^
+  chip:pd1: pad x axis=h 3→4 value=0 → y : {h:3▹4{0}/chip} f64  after(chip:ld1)
+  return y
+";
+
 /// Cells by themselves, and lines of them. `h` is split, and `t` is padded, so devices have different numbers of cells.
 const CELLS: &str = "f(x : {t:5, h:4}, w : {h, k:6}, b : {k}):
   a = silu(x *[h] w)
@@ -227,6 +239,7 @@ fn every_instruction_gives_the_same_bits_as_the_interpreter() {
         case("table", TABLE),
         case("ids", IDS),
         case("padded", PADDED),
+        case("only-padded", ONLY_PADDED),
         compiled("cells", CELLS, "  node: t\n  chip: h\n"),
         compiled("regroup", REGROUP, "  node: t\n  chip: h\n"),
         compiled("cells-t", CELLS, "  node,chip: t\n"),

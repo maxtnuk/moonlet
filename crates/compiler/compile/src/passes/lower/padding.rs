@@ -21,12 +21,12 @@ pub(super) fn paddings(plan: &Plan, from: &Shape, to: &Shape, suffix: &str) -> V
     let one = |(k, (a, shape)): (usize, (AxisId, Shape))| {
         let ty = plan.shape_type(&shape);
         let sizes = ty.axes.iter().find(|x| x.name == plan.axes[a].name).map(|x| x.size);
-        let (resize, value) = match sizes {
-            Some(Size::Padded { actual, to, value }) => (Attr::Resize { from: actual, to }, value),
-            Some(Size::PaddedUpTo { max, parts, value }) => (Attr::ResizeUpTo { max, parts }, value),
+        let resize = match sizes {
+            Some(Size::Padded { actual, to }) => Attr::Resize { from: actual, to },
+            Some(Size::PaddedUpTo { max, parts }) => Attr::ResizeUpTo { max, parts },
             _ => unreachable!("the axis is padded now"),
         };
-        let attrs = vec![Attr::Axis(plan.axes[a].name.clone()), resize, Attr::Number(value)];
+        let attrs = vec![Attr::Axis(plan.axes[a].name.clone()), resize];
         let between = if suffix == PADDED { format!("{suffix}{}", k + 1) } else { format!("{suffix}_{}", k + 1) };
         Padding { attrs, suffix: if k + 1 == last { suffix.to_string() } else { between }, ty }
     };

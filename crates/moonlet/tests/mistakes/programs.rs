@@ -45,13 +45,6 @@ use test_case::test_case;
 #[test_case("prep-train", "MV2", &[change("train/pcie:mv1", "tok:8", "tok:4")]; "the size changes")]
 #[test_case("prep-train", "MV2", &[change("train/pcie:mv1", "{tok:8, hidden:4/chip}", "{hidden:4/chip, tok:8}")]; "the order of axes changes")]
 #[test_case("prep-train", "MV3", &[change("train/pcie:mv1", "hidden:4/chip} f64", "hidden:4} f64 +chip")]; "the moved value becomes a partial sum")]
-#[test_case("prep-train", "PD4", &[
-    change("prep/cpu:ld2", "hidden:4", "hidden:3"),
-    change("prep/cpu:m1", "x : {tok:8, hidden:4}", "x.n : {tok:8, hidden:3}"),
-    add("prep/cpu:pd1: pad x.n axis=hidden 3→4 value=1 → x : {tok:8, hidden:3▹4{1}} f64 ^  after(cpu:m1)"),
-    change("train/pcie:mv1", "hidden:4", "hidden:3▹4{1}"),
-    change("train/pcie:mv1", "prep/cpu:m1", "prep/cpu:pd1"),
-]; "padding that is not 0 goes to another program")]
 // the way
 #[test_case("prep-train", "MV4", &[
     change("train/pcie:mv1", "pcie:mv1:", "nvswitch:mv1:"),

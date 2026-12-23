@@ -2,7 +2,7 @@
 
 use crate::moves::{moves, operand, Move};
 use crate::store::{sum, Buffer, Device, Room, Store, View};
-use crate::{fill_value, Backend, Block, Compute, Error, Format, Reason, Tensor};
+use crate::{Backend, Block, Compute, Error, Format, Reason, Tensor};
 use moonlet::{Name, Type, Value, ValueName};
 use moonlet_split::Machine;
 use std::collections::HashMap;
@@ -246,14 +246,14 @@ impl<'a> Stored<'a> {
         Ok(View::whole(buffer, x.axes.iter().map(|a| (a.name.clone(), a.size))))
     }
 
-    /// Writes into the padded cells of a result what its type says.
+    /// Writes into the padded cells of a result 0.
     fn pad(&mut self, c: &Compute, ty: &Type, y: &View) -> Result<(), Reason> {
         let mut block: Vec<_> = y.axes.iter().map(|a| 0..a.size).collect();
         for (k, r) in c.actual(ty)?.into_iter().enumerate() {
             if r.end < y.axes[k].size {
                 block[k] = r.end..y.axes[k].size;
                 let padded = y.part(&block);
-                self.store.write(&padded, &Tensor::full(padded.shape(), fill_value(ty)?))?;
+                self.store.write(&padded, &Tensor::full(padded.shape(), 0.0))?;
             }
             // the padding of the axes before is done
             block[k] = r;

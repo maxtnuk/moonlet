@@ -122,15 +122,6 @@ fn numbers_that_a_type_cannot_hold(from: &str, to: &str, x: f64, why: &str) {
     assert!(code == 1 && err.contains(why), "{err}");
 }
 
-#[test]
-fn padding_that_a_type_cannot_hold_is_refused_before_the_start() {
-    let text = "topology\n  level chip device\n  level node = chip × 1  nvswitch bw=900\n\nprogram\n  chip:ld1: load x ← ext → x : {t:3} bf16 ^\n  chip:pd1: pad x axis=t 3→4 value=257 → y : {t:3▹4{257}} bf16 ^  after(chip:ld1)\n  return y\n";
-    let dir = folder("types-padding");
-    let ((inputs, _), parts) = (inputs(&dir, text, 1), split(&dir, text));
-    let (code, _, err) = moonlet(&["run", s(&parts), "--inputs", s(&inputs), "--results", s(&dir.join("out"))]);
-    assert!(code == 1 && err.contains("chip:pd1: pad: y is padded with 257, which bf16 cannot hold"), "{err}");
-}
-
 /// The undivided system and a split one: rounding is no difference, and a mistake is one.
 #[test_case("f32"; "f32")]
 #[test_case("f16"; "f16")]

@@ -1,9 +1,8 @@
 //! What an instruction makes, compared with its rules.
 
 use super::{join, same_set, transfer, Checker, Expected, Line, Rule, State, Stored, Transfer};
-use crate::ops::{runs, Fate, Kind};
-use crate::types::{Axis, Name, Type, Value};
-use std::collections::HashSet;
+use crate::ops::{runs, Kind};
+use crate::types::{Axis, Type, Value};
 
 impl<'a> Checker<'a> {
     /// DT2 · DT4.
@@ -104,7 +103,6 @@ impl<'a> Checker<'a> {
             self.ask(i, |line, t| c.check(line, t));
         }
         self.cut_loads(i);
-        self.pad_values(i, &made, &got);
         if let Some(want) = want {
             self.owner(i, &want, &got);
             self.elem(i, &want, &ins.out);
@@ -118,7 +116,6 @@ impl<'a> Checker<'a> {
                 }
                 self.elem(i, want, o);
             }
-            self.pad_values(i, &made, &other);
             if !same_set(&got.owner, &other.owner) {
                 self.bad(i, Rule::O4, format!("all results of an instruction must be on the same devices: {} : {}, {} : {}", ins.out.name, ins.out.ty, o.name, o.ty));
             }
@@ -194,78 +191,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// N6 · PD3 · PD4. `pad` is the only instruction that makes padding.
-    fn pad_values(&mut self, i: usize, made: &[&Type], got: &State) {
-        let op = &self.all[i].instr.op;
-        let pads = op.computes("pad").and_then(|c| Some((c.axis("axis").ok()?, c.number("value").ok()?)));
-        for a in &got.axes {
-            let Some(value) = a.size.fill() else { continue };
-            if let Some((_, v)) = pads.filter(|(axis, _)| a.name == **axis) {
-                if v != value {
-                    self.bad(i, Rule::PD3, format!("the padding value in the type must equal value={v}, found {a}"));
-                }
-                continue;
-            }
-            let regroup = if let [attr] = op.attrs() { attr.regroup() } else { None };
-            let regroup = regroup.filter(|r| r.to.iter().any(|t| *t.0 == a.name));
-            let from = regroup.map_or(vec![&a.name], |r| r.from);
-            let read: Vec<u64> = made
-                .iter()
-                .flat_map(|t| &t.axes)
-                .filter(|b| from.contains(&&b.name))
-                .filter_map(|b| b.size.fill())
-                .collect();
-            if !read.is_empty() && !read.contains(&value) {
-                self.bad(i, Rule::N6, format!("the padding value must stay {{{}}} as in the value read, found {a}", read[0]));
-            }
-        }
-        if let Some((axis, value)) = pads && value != 0 {
-            if let Some(why) = self.summed(i, axis) {
-                self.bad(i, Rule::PD4, format!("axis {axis} {why}, so its padding value must be 0, the identity of the sum, found {value}"));
-            } else {
-                self.note(i, Rule::PD4, format!("the padding value of axis {axis} is {value}, and the axis is never summed; whether cells that are thrown away must also be 0 is undecided (SPEC 6.5)"));
-            }
-        }
-    }
-
-    /// Whether an axis of the value made by `i` is summed away somewhere (following renames). What other programs do with it is not followed.
-    fn summed(&self, i: usize, axis: &Name) -> Option<&'static str> {
-        let mut stack = vec![(i, axis.clone())];
-        let mut seen: HashSet<_> = stack.iter().cloned().collect();
-        while let Some((m, axis)) = stack.pop() {
-            let outs = self.all[m].instr.outs().map(|o| &o.name);
-            if outs.clone().any(|v| self.sent.contains(v)) {
-                return Some("goes to another program, where it may be summed");
-            }
-            if outs.clone().any(|v| self.yields().contains(v)) {
-                return Some("is yielded by a loop, after which it may be summed");
-            }
-            for (v, &r) in outs.flat_map(|v| self.readers.get(v).into_iter().flatten().map(move |r| (v, r))) {
-                let mut next = vec![];
-                let op = &self.all[r].instr.op;
-                match op.kind() {
-                    Kind::Compute(c) => {
-                        for k in op.operands().iter().enumerate().filter(|(_, o)| o.value == *v).map(|(k, _)| k) {
-                            match c.fate(op, k, &axis) {
-                                Fate::Summed => return Some("is summed later"),
-                                Fate::Dropped => {}
-                                Fate::Stays(name) => next.push(name),
-                            }
-                        }
-                    }
-                    Kind::Loop { .. } => return Some("goes into a loop, where it may be summed"),
-                    _ => next.push(axis.clone()),
-                }
-                for next in next {
-                    if seen.insert((r, next.clone())) {
-                        stack.push((r, next));
-                    }
-                }
-            }
-        }
-        None
-    }
-
     /// O4 and SD1. What is computed from a value with an owner can be held only by that owner.
     fn owner(&mut self, i: usize, want: &State, got: &State) {
         let op = &self.all[i].instr.op;
@@ -304,22 +229,6 @@ mod tests {
     #[test_case("  chip:ld1: load w ← ext → w : {t:4} f64 ^\n  chip:ld2: load x ← ext → x : {t:4} f64 ^  after(chip:ld1)" => "LD2"; "after another")]
     fn a_load(lines: &str) -> String {
         broken(lines)
-    }
-
-    /// `x` has two padded axes, filled with 1 and 2. What becomes of `h` has the 1, whatever its name is now.
-    #[test_case("rename x[h, b, c] h→a", "{a:14▹16{1}, b:2, c:3▹4{2}}" => ""; "renamed")]
-    #[test_case("rename x[h, b, c] h→a", "{a:14▹16{2}, b:2, c:3▹4{2}}" => "N6"; "renamed, with the number of the other")]
-    #[test_case("unflatten x[h, b, c] h→a:7,d:2", "{a:7▹8{1}, d:2, b:2, c:3▹4{2}}" => ""; "taken apart")]
-    #[test_case("unflatten x[h, b, c] h→a:7,d:2", "{a:7▹8{2}, d:2, b:2, c:3▹4{2}}" => "N6"; "taken apart, with the number of the other")]
-    #[test_case("flatten x[h, b, c] h,b→a", "{a:28▹32{1}, c:3▹4{2}}" => ""; "put together")]
-    #[test_case("flatten x[h, b, c] h,b→a", "{a:28▹32{2}, c:3▹4{2}}" => "N6"; "put together, with the number of the other")]
-    fn padding_keeps_its_number(op: &str, ty: &str) -> String {
-        broken(&format!(
-            "  chip:ld1: load w ← ext → w : {{h:14, b:2, c:3}} f64 ^
-  chip:pd1: pad w axis=h 14→16 value=1 → v : {{h:14▹16{{1}}, b:2, c:3}} f64 ^  after(chip:ld1)
-  chip:pd2: pad v axis=c 3→4 value=2 → x : {{h:14▹16{{1}}, b:2, c:3▹4{{2}}}} f64 ^  after(chip:pd1)
-  chip:e1: {op} → y : {ty} f64 ^  after(chip:pd2)"
-        ))
     }
 
     #[test_case("@node:1" => ""; "where it was sent")]

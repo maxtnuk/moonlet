@@ -2,7 +2,7 @@
 
 use crate::backend::format;
 use crate::held::{self, Held};
-use crate::{block, fill_value, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
+use crate::{block, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
 use moonlet::ops::Kind;
 use crate::rounds::{self, source, Around, Round, Uses};
 use moonlet::{Instr, InstrRef, Placed, Type, Value, ValueName};
@@ -119,11 +119,14 @@ fn reachable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
     Err(if known.is_empty() { Error::Memory { value, memory } } else { Error::OtherMemory { value: value.into(), memory, known: known.into() } })
 }
 
-/// Whether the backend knows the element type of a value, and that has the number in the padded cells.
+/// Whether the backend knows the element type of a value, and that has a 0 if there are padded cells.
 fn storable(v: &Value, backend: &dyn Device) -> Result<(), Error> {
     let format = format(backend, &v.ty)?;
-    if let Some(fill) = fill_value(&v.ty).ok().filter(|f| *f != 0.0) {
-        format.check(&Tensor::full(vec![1; v.ty.axes.len()], fill)).map_err(|_| Error::Fill { value: v.name.clone(), fill, dtype: v.ty.elem.to_string() })?;
+    if v.ty.axes.iter().any(|a| a.size.is_padded()) {
+        // one group of cells that share a scale
+        let block = v.ty.elem.dtype.block();
+        let cells = v.ty.axes.iter().map(|a| if v.ty.elem.along.as_ref() == Some(&a.name) { block } else { 1 }).collect();
+        format.check(&Tensor::full(cells, 0.0)).map_err(|_| Error::NoZero { value: v.name.clone(), dtype: v.ty.elem.to_string() })?;
     }
     Ok(())
 }

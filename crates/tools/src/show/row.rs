@@ -183,7 +183,7 @@ fn axis(a: &Axis, here: u64) -> String {
     if here == whole { format!("{}:{here}", a.name) } else { format!("{}:{here}({whole})", a.name) }
 }
 
-/// The size as the IR writes it, without the value of the padding.
+/// The size as the IR writes it, without the `{0}` of padding.
 fn whole(s: Size) -> String {
     match s {
         Size::Unknown => "?".to_string(),

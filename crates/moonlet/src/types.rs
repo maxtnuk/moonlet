@@ -167,25 +167,19 @@ pub enum Size {
     Unknown,
     /// `ffn:16`.
     Exact(usize),
-    /// `ffn:16▹18{0}`: the actual size 16 padded to 18 with the value 0.
-    Padded { actual: usize, to: usize, value: u64 },
+    /// `ffn:16▹18{0}`: the actual size 16 padded to 18. Padded cells are always 0.
+    Padded { actual: usize, to: usize },
     /// `tok:..4096`: known when the program starts, and at most 4096.
     UpTo(usize),
     /// `tok:..4096▹×8{0}`: like [`Size::UpTo`], padded to the smallest multiple of 8 that fits.
-    PaddedUpTo { max: usize, parts: usize, value: u64 },
+    PaddedUpTo { max: usize, parts: usize },
 }
 
 impl Size {
     pub fn is_padded(self) -> bool {
-        self.fill().is_some()
+        matches!(self, Size::Padded { .. } | Size::PaddedUpTo { .. })
     }
-    /// The value in the padded cells, if there is padding.
-    pub fn fill(self) -> Option<u64> {
-        match self {
-            Size::Padded { value, .. } | Size::PaddedUpTo { value, .. } => Some(value),
-            Size::Unknown | Size::Exact(_) | Size::UpTo(_) => None,
-        }
-    }
+
     /// The upper bound, if the size is known only when the program starts.
     pub fn bound(self) -> Option<usize> {
         match self {
@@ -380,9 +374,9 @@ mod tests {
 
     /// With padding, and without.
     #[test_case(Size::Exact(7) => (Some(7), Some(7)); "exact")]
-    #[test_case(Size::Padded { actual: 5, to: 8, value: 0 } => (Some(8), Some(5)); "padded")]
+    #[test_case(Size::Padded { actual: 5, to: 8 } => (Some(8), Some(5)); "padded")]
     #[test_case(Size::UpTo(10) => (None, None); "a bound is not a size")]
-    #[test_case(Size::PaddedUpTo { max: 10, parts: 4, value: 0 } => (None, None); "a padded bound is not a size")]
+    #[test_case(Size::PaddedUpTo { max: 10, parts: 4 } => (None, None); "a padded bound is not a size")]
     #[test_case(Size::Unknown => (None, None); "not said")]
     fn cells_and_actual_cells(size: Size) -> (Option<usize>, Option<usize>) {
         (size.cells(), size.actual())
@@ -390,11 +384,11 @@ mod tests {
 
     #[test_case(Size::Unknown => None; "no size")]
     #[test_case(Size::Exact(7) => Some(7); "exact")]
-    #[test_case(Size::Padded { actual: 5, to: 8, value: 0 } => Some(8); "padding counts")]
+    #[test_case(Size::Padded { actual: 5, to: 8 } => Some(8); "padding counts")]
     #[test_case(Size::UpTo(10) => Some(10); "an upper bound")]
-    #[test_case(Size::PaddedUpTo { max: 10, parts: 4, value: 0 } => Some(12); "the next multiple")]
-    #[test_case(Size::PaddedUpTo { max: 8, parts: 4, value: 0 } => Some(8); "already a multiple")]
-    #[test_case(Size::PaddedUpTo { max: usize::MAX, parts: 2, value: 0 } => None; "too large")]
+    #[test_case(Size::PaddedUpTo { max: 10, parts: 4 } => Some(12); "the next multiple")]
+    #[test_case(Size::PaddedUpTo { max: 8, parts: 4 } => Some(8); "already a multiple")]
+    #[test_case(Size::PaddedUpTo { max: usize::MAX, parts: 2 } => None; "too large")]
     fn the_most_cells(size: Size) -> Option<usize> {
         size.most()
     }

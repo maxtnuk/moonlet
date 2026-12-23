@@ -1,6 +1,6 @@
 //! Compares the axis rules of a definition with what is computed.
 
-use crate::place::{block, fill_value, whole_shape};
+use crate::place::{block, whole_shape};
 use crate::{held, Compute, Device, Error, PlaceError, RuleError, Tensor};
 use moonlet::verify::{transfer, Expected, State, Stored};
 use moonlet::ops::Kind;
@@ -88,7 +88,7 @@ pub fn check_rules(op: &Op, inputs: &[(Type, Tensor)], backend: &dyn Device) -> 
                 for a in ty.axes.iter_mut().filter(|a| a.name == *axis) {
                     a.split = vec![digit.clone()];
                     if let Some(to) = padded {
-                        a.size = Size::Padded { actual: size, to, value: 0 };
+                        a.size = Size::Padded { actual: size, to };
                     }
                 }
                 *x = extended(x, ty)?;
@@ -146,7 +146,7 @@ fn extended(x: &Tensor, ty: &Type) -> Result<Tensor, PlaceError> {
     if x.shape() == shape {
         return Ok(x.clone());
     }
-    let mut y = Tensor::full(shape, fill_value(ty)?);
+    let mut y = Tensor::full(shape, 0.0);
     y.put(&vec![0; x.shape().len()], x);
     Ok(y)
 }
@@ -189,11 +189,10 @@ fn compute(op: &Op, inputs: &[(Type, Tensor)], types: &[Type], outs: &[Type], ma
             return Err(Error::ResultShape { found: x.shape().to_vec(), expected: shape, ty: ty.clone().into() }.into());
         }
         // what is left if the cells that are not padding are taken away
-        let (cells, fill) = (c.actual(ty)?, fill_value(ty)?);
         let mut rest = x.clone();
-        rest.put(&vec![0; shape.len()], &Tensor::full(cells.iter().map(|r| r.len()).collect(), fill));
-        if let Some((cell, v)) = rest.data().iter().enumerate().find(|(_, v)| **v != fill) {
-            return Err(RuleError::Padding { device, cell, result: k, fill, found: *v });
+        rest.put(&vec![0; shape.len()], &Tensor::full(c.actual(ty)?.iter().map(|r| r.len()).collect(), 0.0));
+        if let Some((cell, v)) = rest.data().iter().enumerate().find(|(_, v)| **v != 0.0) {
+            return Err(RuleError::Padding { device, cell, result: k, found: *v });
         }
     }
     Ok(made)

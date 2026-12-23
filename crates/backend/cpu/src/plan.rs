@@ -20,7 +20,6 @@ pub(crate) fn axes(c: &Compute, ty: &Type) -> Result<Vec<Axis>, PlanError> {
     let mut all: Vec<Axis> = vec![];
     for (a, cells) in ty.axes.iter().zip(c.block(ty)?) {
         let actual = match a.size {
-            Size::Padded { value: 1.., .. } => return Err(PlanError::Padding { axis: a.to_string() }),
             Size::Padded { actual, .. } => actual.clamp(cells.start, cells.end) - cells.start,
             _ => cells.len(),
         };
@@ -137,18 +136,14 @@ mod tests {
     use moonlet_split::DeviceProgram;
     use test_case::test_case;
 
-    /// Padding is left out of the loops, and the cells of a result start as 0. So padding with another number would come out wrong.
-    #[test_case("{t:3▹4{0}/chip} f64" => Ok(1); "with 0")]
-    #[test_case("{t:3▹4{1}/chip} f64" => Err("t:3▹4{1}/chip".to_string()); "with 1")]
-    fn padding(ty: &str) -> Result<usize, String> {
+    /// Padding is left out of the loops, and the cells of a result start as 0.
+    #[test]
+    fn padding() {
+        let ty = "{t:3▹4{0}/chip} f64";
         let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  chip:e1: silu x[t/chip] → y : {ty}  after(chip:ld1)\n");
         let p = DeviceProgram::parse("t", &text).unwrap();
         // chip 1 has cells 2 and 3, and only the first is no padding
-        match axes(&Compute::new(&p, &p.steps[1], 1).unwrap(), &ty.parse().unwrap()) {
-            Ok(all) => Ok(all[0].actual),
-            Err(PlanError::Padding { axis }) => Err(axis),
-            Err(e) => panic!("{e}"),
-        }
+        assert_eq!(axes(&Compute::new(&p, &p.steps[1], 1).unwrap(), &ty.parse().unwrap()).unwrap()[0].actual, 1);
     }
 
     /// Each loop as its count and its steps in the operand and in the result.

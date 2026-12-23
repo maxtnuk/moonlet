@@ -34,6 +34,7 @@ pub enum CodecError {
 /// How the cells of one [`DType`] are stored. `along` is the position of the axis whose cells share a scale, `None` if they do not.
 ///
 /// To store what [`decode`](Codec::decode) gave must change nothing: every device that rounds a value again has to keep the same bits.
+/// A value with padding needs a type that has 0, exactly.
 pub trait Codec: Send + Sync {
     /// The bytes of a value. Every number becomes the nearest one that the type has; of two that are equally near, the one with
     /// an even last digit. An error if there is none, such as a number that is too large for an integer.

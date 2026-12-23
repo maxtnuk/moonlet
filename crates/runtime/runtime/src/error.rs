@@ -71,8 +71,8 @@ pub enum Error {
     NothingRead,
     #[error("no order=")]
     NoOrder,
-    #[error("{value} is padded with {fill}, which {dtype} cannot hold")]
-    Fill { value: ValueName, fill: f64, dtype: String },
+    #[error("{value} is padded with 0, which {dtype} cannot hold")]
+    NoZero { value: ValueName, dtype: String },
 
     #[error("{value} is in {memory}, and this device has only the default memory")]
     Memory { value: ValueName, memory: Name },
@@ -148,8 +148,6 @@ pub enum PlaceError {
     SizeAtStart { ty: Box<Type> },
     #[error("{cells} cells do not divide into {pieces} pieces")]
     Pieces { cells: usize, pieces: usize },
-    #[error("two axes are padded with different values: {ty}")]
-    Padding { ty: Box<Type> },
 }
 
 /// A number in a value that is not a row of the table it is read from.
@@ -268,8 +266,8 @@ pub enum RuleError {
     /// pieces that differs.
     #[error("the result {result} should be {ty}, but {}cell {cell} is {found}, and {expected} if nothing is split", .device.map(|d| format!("on device {d} ")).unwrap_or_default())]
     Different { result: usize, ty: Box<Type>, device: Option<usize>, cell: usize, found: f64, expected: f64 },
-    #[error("on device {device} cell {cell} of the result {result} is padding, which must be {fill}, but it is {found}")]
-    Padding { device: usize, cell: usize, result: usize, fill: f64, found: f64 },
+    #[error("on device {device} cell {cell} of the result {result} is padding, which must be 0, but it is {found}")]
+    Padding { device: usize, cell: usize, result: usize, found: f64 },
     /// The backend does not support the instruction, or failed.
     #[error(transparent)]
     Backend(Reason),
