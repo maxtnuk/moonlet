@@ -288,3 +288,42 @@ impl Transfer {
         Some(s)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    fn state(ty: &str) -> State {
+        State::of(&ty.parse().unwrap())
+    }
+
+    fn reasons(t: Transfer) -> String {
+        join(t.broken.into_iter().map(|r| format!("{} {}", r.rule, r.detail)))
+    }
+
+    #[test_case(&[] => ""; "none")]
+    #[test_case(&[1] => "1"; "one")]
+    #[test_case(&[1, 2] => "1 · 2"; "two")]
+    fn joined(numbers: &[usize]) -> String {
+        join(numbers)
+    }
+
+    #[test_case("{a:4/chip, b:4} f64", "{a:4/chip, c:4} f64" => ""; "the same axis")]
+    #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/node} f64" => ""; "another digit")]
+    #[test_case("{a:4/chip, b:4} f64", "{b:4, c:4/chip} f64" => "OP1 digit chip splits a in one input and c in the other"; "another axis")]
+    fn a_digit_in_two_inputs_splits(a: &str, b: &str) -> String {
+        let mut t = Transfer::default();
+        t.no_clash(&state(a), &state(b), Rule::OP1);
+        reasons(t)
+    }
+
+    #[test_case("{} f64 @node:0", "{} f64 @chip:1" => ("@node:0 · @chip:1".to_string(), String::new()); "of both")]
+    #[test_case("{} f64 @node:0", "{} f64 @node:0" => ("@node:0".to_string(), String::new()); "the same")]
+    #[test_case("{} f64 @node:0", "{} f64 @node:1" => ("@node:0".to_string(), "O4 the inputs are owned by @node:0 and @node:1, so no device can read both".to_string()); "none, if they differ")]
+    fn owners(a: &str, b: &str) -> (String, String) {
+        let mut t = Transfer::default();
+        let all = t.owners(&state(a), &state(b));
+        (join(all.iter().map(|c| format!("@{c}"))), reasons(t))
+    }
+}

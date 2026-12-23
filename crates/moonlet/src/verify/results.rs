@@ -259,3 +259,57 @@ impl<'a> Checker<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::verify::verify_system;
+    use crate::System;
+    use test_case::test_case;
+
+    /// The rules that these lines break on 2 nodes of 2 chips. The last one makes the result.
+    fn broken(lines: &str) -> String {
+        let last = lines.lines().last().unwrap();
+        let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{lines}\n  return {result}\n");
+        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        r.violations.iter().map(|f| f.rule.to_string()).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test_case("  chip:ld1: load x ← ext → x : {t:3} f64 ^" => ""; "with nothing special")]
+    #[test_case("  chip:ld1: load x ← ext → x : {t:3▹4{0}} f64 ^" => "LD2"; "with padding")]
+    #[test_case("  chip:ld1: load x ← ext → x : {t:4} f64 +chip" => "LD2"; "as a partial sum")]
+    #[test_case("  chip:ld1: load w ← ext → w : {t:4} f64 ^\n  chip:ld2: load x ← ext → x : {t:4} f64 ^  after(chip:ld1)" => "LD2"; "after another")]
+    fn a_load(lines: &str) -> String {
+        broken(lines)
+    }
+
+    /// `x` has two padded axes, filled with 1 and 2. What becomes of `h` has the 1, whatever its name is now.
+    #[test_case("rename x[h, b, c] h→a", "{a:14▹16{1}, b:2, c:3▹4{2}}" => ""; "renamed")]
+    #[test_case("rename x[h, b, c] h→a", "{a:14▹16{2}, b:2, c:3▹4{2}}" => "N6"; "renamed, with the number of the other")]
+    #[test_case("unflatten x[h, b, c] h→a:7,d:2", "{a:7▹8{1}, d:2, b:2, c:3▹4{2}}" => ""; "taken apart")]
+    #[test_case("unflatten x[h, b, c] h→a:7,d:2", "{a:7▹8{2}, d:2, b:2, c:3▹4{2}}" => "N6"; "taken apart, with the number of the other")]
+    #[test_case("flatten x[h, b, c] h,b→a", "{a:28▹32{1}, c:3▹4{2}}" => ""; "put together")]
+    #[test_case("flatten x[h, b, c] h,b→a", "{a:28▹32{2}, c:3▹4{2}}" => "N6"; "put together, with the number of the other")]
+    fn padding_keeps_its_number(op: &str, ty: &str) -> String {
+        broken(&format!(
+            "  chip:ld1: load w ← ext → w : {{h:14, b:2, c:3}} f64 ^
+  chip:pd1: pad w axis=h 14→16 value=1 → v : {{h:14▹16{{1}}, b:2, c:3}} f64 ^  after(chip:ld1)
+  chip:pd2: pad v axis=c 3→4 value=2 → x : {{h:14▹16{{1}}, b:2, c:3▹4{{2}}}} f64 ^  after(chip:pd1)
+  chip:e1: {op} → y : {ty} f64 ^  after(chip:pd2)"
+        ))
+    }
+
+    #[test_case("@node:1" => ""; "where it was sent")]
+    #[test_case("@node:0" => "SD1"; "where it was")]
+    #[test_case("@node:1 @chip:0" => "SD1"; "on fewer devices")]
+    fn what_is_sent_is_then(owner: &str) -> String {
+        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4}} f64 @node:0\n  ib:sd1: send x group=node from=0 to=1 → y : {{t:4}} f64 {owner}  after(chip:ld1)"))
+    }
+
+    #[test_case("@node:0" => ""; "the devices that did it")]
+    #[test_case("^" => "O4"; "all")]
+    #[test_case("@node:0 @chip:1" => "AR2"; "fewer")]
+    fn a_reduced_sum_is_on(owner: &str) -> String {
+        broken(&format!("  chip:ld1: load x ← ext → x : {{t:4/chip}} f64 @node:0\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip @node:0  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip op=sum → s : {{}} f64 {owner}  after(chip:e1)"))
+    }
+}

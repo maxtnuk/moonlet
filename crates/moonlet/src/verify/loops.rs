@@ -177,3 +177,39 @@ fn same(a: &Type, b: &Type) -> bool {
     let fills = a.axes.iter().map(|x| x.size).eq(b.axes.iter().map(|x| x.size));
     a.elem == b.elem && fills && State::of(a).same_shape(&State::of(b))
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::verify::verify_system;
+    use crate::System;
+    use test_case::test_case;
+
+    /// Two loops, and a line that waits for them and for `also`.
+    #[test_case("chip:e1@l" => "chip:e1@l is inside of a loop; wait for the loop, chip:lp1"; "a line of the first loop")]
+    #[test_case("chip:e2@m" => "chip:e2@m is inside of a loop; wait for the loop, chip:lp2"; "a line of the second loop")]
+    #[test_case("nvswitch:e2@m" => "nothing about loops"; "a line of another binary")]
+    #[test_case("chip:e9@m" => "nothing about loops"; "a line that is not there")]
+    fn waiting_for(also: &str) -> String {
+        let ty = "{t:4} f64 ^";
+        let text = format!(
+            "topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+program
+  chip:ld1: load x ← ext → x : {ty}
+  chip:lp1: loop l:2 carry h=x → y : {ty}  after(chip:ld1)
+    chip:e1@l: silu h[t] → b@l : {ty}
+    yield b@l
+  chip:lp2: loop m:2 carry g=x → z : {ty}  after(chip:ld1)
+    chip:e2@m: silu g[t] → d@m : {ty}
+    yield d@m
+  chip:e3: add y[t], z[t] → w : {ty}  after(chip:lp1, chip:lp2, {also})
+  return w
+"
+        );
+        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap();
+        assert!(!r.violations.is_empty());
+        r.violations.into_iter().map(|v| v.detail).find(|d| d.contains("loop")).unwrap_or("nothing about loops".to_string())
+    }
+}

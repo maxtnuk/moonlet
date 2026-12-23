@@ -368,3 +368,42 @@ impl<'a> Marks<'a> {
 pub(crate) fn first_program(t: &Topology, ops: usize) -> usize {
     t.to_string().lines().count() + 3 + if ops > 0 { ops + 1 } else { 0 }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use test_case::test_case;
+
+    /// Two programs with a `split` line each, which no named program can have yet, and with a `return` each.
+    #[test]
+    fn findings_after_the_first_program_are_on_their_lines() {
+        let program = |name: &str| format!("\nprogram {name}\n  split chip = chip⟨2⟩ × chip⟨1⟩\n  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n  return x\n");
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n{}{}", program("a on chip[0]"), program("b on chip[1]"));
+        let r = verify_file(&SystemFile::parse("t", &text).unwrap()).unwrap();
+        let line = |n: usize| text.lines().nth(n - 1).unwrap();
+        let found: Vec<_> = r.violations.iter().map(|f| (f.rule, f.line, line(f.line).trim())).collect();
+        assert_eq!(found, [(Rule::SP1, 6, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::SP1, 11, "split chip = chip⟨2⟩ × chip⟨1⟩"), (Rule::RT3, 13, "return x")]);
+    }
+
+    /// The lines of a program on 2 nodes of 4 chips: those of its violations, with the rules.
+    #[test_case("  split chip = chip⟨2⟩ × chip⟨1⟩\n  return y" => "SP1 7, RT3 9"; "a digit too few, and a value that is not there")]
+    #[test_case("  split node = node⟨2⟩ × node⟨1⟩\n  split chip = chip⟨3⟩ × chip⟨2⟩\n  return x" => "SP1 8"; "in the second split")]
+    #[test_case("  split node = node⟨2⟩ × node⟨1⟩\n  split chip = chip⟨4⟩ × chip⟨1⟩\n  return x" => ""; "two levels")]
+    #[test_case("  split chip = chip⟨4⟩ × chip⟨1⟩\n  split chip = chip⟨1⟩ × chip⟨4⟩\n  return x" => "SP1 8"; "one level twice")]
+    fn split_and_return_lines(lines: &str) -> String {
+        let (splits, end) = lines.split_at(lines.find("  return").unwrap());
+        report(&format!("{splits}  chip:ld1: load x ← ext → x : {{tok:8}} f64 ^\n{end}\n"))
+    }
+
+    #[test_case(1 => "N3 8"; "of every number")]
+    #[test_case(2 => ""; "of 2")]
+    fn padding_is_to_a_multiple(of: usize) -> String {
+        report(&format!("  chip:ld1: load x ← ext → x : {{tok:..8}} f64 ^\n  chip:pd1: pad x axis=tok ..8→×{of} value=0 → y : {{tok:..8▹×{of}{{0}}}} f64 ^  after(chip:ld1)\n  return y\n"))
+    }
+
+    fn report(program: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n  level pod = node × 2  ib bw=50\n\nprogram\n{program}");
+        let r = verify_file(&SystemFile::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        r.violations.iter().map(|f| format!("{} {}", f.rule, f.line)).collect::<Vec<_>>().join(", ")
+    }
+}

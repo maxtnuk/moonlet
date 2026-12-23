@@ -232,3 +232,128 @@ impl Line<'_> {
             .find(|(_, devices)| !joins.among(devices, binary))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::types::BinaryName;
+    use crate::dtype::Precision;
+    use crate::ops::Instructions;
+    use crate::verify::{verify_file, verify_system};
+    use crate::{DType, System, SystemFile, Topology};
+    use test_case::test_case;
+
+    const TOP: &str = "level chip device\n  level node = chip × 2  nvswitch bw=900\n  level pod = node × 4  ib bw=50  ring";
+
+    /// What the verifier says about this program, notes too: the rule and the reason, without the place.
+    fn said(top: &str, lines: &str) -> Vec<String> {
+        let last = lines.trim_end().lines().last().unwrap();
+        let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
+        let text = format!("topology\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
+        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        r.violations.iter().chain(&r.notes).map(|f| format!("{} {}", f.rule, f.detail)).collect()
+    }
+
+    /// The rules that are broken, once for each time.
+    fn rules(lines: &str) -> String {
+        said(TOP, lines).iter().map(|f| f.split_once(' ').unwrap().0).collect::<Vec<_>>().join(" ")
+    }
+
+    const X: &str = "  chip:ld1: load x ← ext → x : ";
+
+    #[test]
+    fn an_axis_that_is_cut_where_it_is_read_must_divide() {
+        let sum = "{} f64 +chip  after(chip:ld1)";
+        assert_eq!(rules(&format!("{X}{{tok:4}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "LD3 RT2");
+        assert_eq!(rules(&format!("{X}{{tok:3}} f64 ^\n  chip:e1: sumsq x[tok/chip] over=tok → s : {sum}")), "L2 LD3 RT2");
+    }
+
+    #[test_case("  chip:ld1: load x ← ext at=rack:0 → x : {tok:4} f64 ^"; "the place of a load")]
+    #[test_case("  chip:ld1: load x ← ext → x : {tok:4} f64 ^\n  ib:sd1: send x group=rack from=0 to=1 → y : {tok:4} f64 ^  after(chip:ld1)"; "a hop")]
+    fn a_level_that_only_an_attribute_names(lines: &str) {
+        let said = said(TOP, lines);
+        assert!(said.iter().any(|s| s == "L1 rack must be a level of the topology, which has node · chip"), "{said:?}");
+    }
+
+    #[test_case("chip[0]" => "L1 node must be a number that chip[0] gives as a range, and there is none"; "one device")]
+    #[test_case("chip[0..1]" => "L1 node must be a number that chip[0..1] gives as a range, which is chip"; "several devices")]
+    fn a_level_that_a_named_program_does_not_have(on: &str) -> String {
+        let text = format!("topology\n  level chip device\n  level node = chip × 2  nvswitch\n\nprogram p on {on}\n  chip:ld1: load x ← ext → x : {{tok:4/node}} f64\n  return x\n");
+        let r = verify_file(&SystemFile::parse("t", &text).unwrap()).unwrap();
+        r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect::<Vec<_>>().join(", ")
+    }
+
+    /// 4 cells share a scale.
+    struct Four;
+
+    impl DType for Four {
+        fn name(&self) -> &str {
+            "four"
+        }
+        fn bytes(&self, cells: u64) -> u64 {
+            cells
+        }
+        fn block(&self) -> usize {
+            4
+        }
+        fn adds(&self) -> bool {
+            false
+        }
+        fn precision(&self) -> Precision {
+            Precision::Digits(2)
+        }
+    }
+
+    /// The rules about how an axis is split over chips ⟨3⟩ and ⟨0⟩ and about the cells that share a scale.
+    #[test_case("{tok:24/chip⟨3⟩} four(tok)" => ""; "whole groups")]
+    #[test_case("{tok:18/chip⟨3⟩} four(tok)" => "DT3"; "parts of groups")]
+    #[test_case("{tok:8/chip⟨3⟩} four(tok)" => "L2"; "pieces that differ, about which only L2 speaks")]
+    #[test_case("{tok:8/chip⟨0⟩} four(tok)" => "L2"; "no pieces")]
+    #[test_case("{tok:..8} four(tok)" => "DT3"; "a size that is known later")]
+    #[test_case("{tok:..8} f64(tok)" => "DT2"; "every cell by itself")]
+    fn cells_that_share_a_scale(ty: &str) -> String {
+        let mut known = Instructions::standard();
+        known.dtypes_mut().add(Four).unwrap();
+        let text = format!("topology\n  {TOP}\n\nprogram\n  split chip = chip⟨3⟩ × chip⟨0⟩\n{X}{ty}\n  return x\n");
+        let r = verify_system(&System::parse_with("t", &text, &known).unwrap()).unwrap();
+        // the split itself does not fit, which is not the question here
+        r.violations.iter().map(|f| f.rule.to_string()).filter(|r| ["L2", "DT2", "DT3"].contains(&r.as_str())).collect::<Vec<_>>().join(" ")
+    }
+
+    /// Nothing is divided by the count.
+    #[test_case("{tok:4/chip⟨0⟩} f64"; "of a size")]
+    #[test_case("{tok:4▹6{0}/chip⟨0⟩} f64"; "of a padded size")]
+    #[test_case("{tok:..4▹×2{0}/chip⟨0⟩} f64"; "of a size that is known later")]
+    fn a_digit_of_which_there_are_none(ty: &str) {
+        let said = said(TOP, &format!("  split chip = chip⟨0⟩ × chip⟨2⟩\n{X}{ty}"));
+        assert!(said.iter().any(|s| s.starts_with("L2 ")), "{said:?}");
+    }
+
+    #[test]
+    fn the_first_number_that_changes_says_which_link_sends() {
+        let send = |link: &str| rules(&format!("{X}{{tok:4}} f64 @node:1 @chip:0\n  {link}:sd1: send x group=node·chip from=1·0 to=1·1 → y : {{tok:4}} f64 @node:1 @chip:1  after(chip:ld1)"));
+        assert_eq!([send("nvswitch"), send("ib")], ["N5 N5", "L5 N5 N5"]);
+    }
+
+    /// The devices of a group over an outer level are as far from each other as the inner levels are large.
+    #[test_case("[{0 1}{2 3}]" => ""; "neighbours")]
+    #[test_case("[{0 2}{1 3}]" => "ib links do not join the group {0 2} of node among themselves (on the devices 0 · 4): what it sends goes through other devices"; "not neighbours")]
+    #[test_case("[{0 1}{2 9}]" => ""; "a number that is too large, about which L7 speaks")]
+    fn a_stage_over_an_outer_level(sets: &str) -> String {
+        let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum → s : {{}} f64 +node  after(chip:e1)");
+        said(TOP, &lines).iter().find_map(|s| s.strip_prefix("L10 ")).unwrap_or_default().to_string()
+    }
+
+    const PAIRS: &str = "level chip device\nlevel node = chip × 4  pcie\nelement nv[0..1] nvswitch\nedge chip[c] — nv[c/2]  nvlink\n";
+    const RING: &str = "level chip device\nlevel node = chip × 4  pcie  ring\n";
+
+    #[test_case(PAIRS, "nvlink", &[0, 1] => true; "through a switch")]
+    #[test_case(PAIRS, "nvlink", &[0, 2] => false; "links of another kind do not count")]
+    #[test_case(PAIRS, "pcie", &[0, 2] => true; "links of that kind")]
+    #[test_case(RING, "pcie", &[0, 1, 2] => true; "device by device")]
+    #[test_case(RING, "pcie", &[0, 2] => false; "through another device")]
+    #[test_case(RING, "pcie", &[3] => true; "one device")]
+    #[test_case(RING, "pcie", &[] => true; "no device")]
+    fn joined(topology: &str, kind: &str, devices: &[usize]) -> bool {
+        super::Joins::of(&Topology::parse("t", topology).unwrap()).unwrap().among(devices, &BinaryName::new(kind).unwrap())
+    }
+}

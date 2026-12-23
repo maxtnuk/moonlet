@@ -382,3 +382,72 @@ impl Collective for Broadcast {
         op.number("root").ok().map(|r| r as usize)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::ops::{Kind, Op};
+    use crate::verify::verify_system;
+    use crate::System;
+    use test_case::test_case;
+
+    /// The rules that these lines break, each with its reason.
+    fn broken(top: &str, lines: &str) -> Vec<String> {
+        let last = lines.trim_end().lines().last().unwrap();
+        let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
+        let text = format!("topology\n  level chip device\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
+        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
+        r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect()
+    }
+
+    /// A sum over some digits of the chips, reduced in one stage.
+    fn stage(split: &str, chips: usize, value: &str, sum: &str, sets: &str, out: &str) -> Vec<String> {
+        let lines = format!(
+            "  split chip = {split}\n  chip:ld1: load x ← ext → x : {value}\n  chip:e1: sumsq x[{}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip[{sets}] op=sum → s : {{}} f64 {out}  after(chip:e1)",
+            value[1..value.find('}').unwrap()].replace(":12", ""),
+        );
+        broken(&format!("level node = chip × {chips}  nvswitch"), &lines)
+    }
+
+    /// The part that a device holds is counted over two digits: 6 parts, and not 3 twice.
+    #[test]
+    fn a_stage_counts_parts_over_several_digits() {
+        assert_eq!(stage("chip⟨2⟩ × chip⟨3⟩ × chip⟨1⟩", 6, "{t:12/(chip⟨2⟩·chip⟨3⟩)} f64 ^chip⟨1⟩", "+chip⟨2⟩ +chip⟨3⟩ ^chip⟨1⟩", "{0 1 2 3 4 5}", "^"), [""; 0]);
+    }
+
+    /// Only the even chips hold the value.
+    #[test_case("{0 2 4 6}{1}{3}{5}{7}" => Vec::<String>::new(); "those that hold it, among themselves")]
+    #[test_case("{0 1 2 4}{3}{5}{6}{7}" => vec!["L9 chip is partial only over chip⟨4⟩, so devices that differ in chip⟨2⟩ hold the same one of its 4 parts. After all stages every device must have each part exactly once, but device 0 has part 0 × 1 · part 1 × 1 · part 2 × 1 · 1 × nothing, from devices without the value".to_string()]; "one that does not hold it in the place of one that does")]
+    fn a_stage_of_a_value_with_an_owner(sets: &str) -> Vec<String> {
+        stage("chip⟨4⟩ × chip⟨2⟩", 8, "{t:12/chip⟨4⟩} f64 @chip⟨2⟩:0", "+chip⟨4⟩ @chip⟨2⟩:0", sets, "^chip⟨4⟩ @chip⟨2⟩:0")
+    }
+
+    #[test]
+    fn parts_are_not_counted_with_digits_that_do_not_fit() {
+        let found = stage("chip⟨3⟩ × chip⟨2⟩", 8, "{t:12/chip⟨3⟩} f64 ^chip⟨2⟩", "+chip⟨3⟩ ^chip⟨2⟩", "{0 1 2 3 4 5 6 7}", "^");
+        assert!(matches!(&found[..], [one] if one.starts_with("SP1 ")), "{found:?}");
+    }
+
+    #[test]
+    fn a_switch_too_reduces_the_inner_level_first() {
+        let lines = "  chip:ld1: load x ← ext → x : {t:12/(node·chip)} f64\n  chip:e1: sumsq x[t/(node·chip)] over=t → s.p : {} f64 +node +chip  after(chip:ld1)\n  sw.pod:nr1: switch_reduce s.p group=node op=sum → s : {} f64 ^node +chip  after(chip:e1)";
+        let found = broken("level node = chip × 2  nvswitch\n  level pod = node × 2  ib", lines);
+        assert_eq!(found, ["L8 +chip is an inner level and must be reduced before node"]);
+    }
+
+    #[test_case("chip⟨2⟩", "[1 0]" => "AG5"; "one digit")]
+    #[test_case("chip⟨3⟩·chip⟨2⟩", "[0 0 1 2 3 4]" => "AG4"; "a device twice")]
+    fn a_wrong_order_is_said_once(split: &str, order: &str) -> String {
+        let (rest, out) = if split == "chip⟨2⟩" { (" ^chip⟨3⟩", "^") } else { ("", "^") };
+        let lines = format!("  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {{t:12/{}}} f64{rest}\n  nvswitch:ag1: all_gather x group=chip axis=t order={order} → y : {{t:12}} f64 {out}  after(chip:ld1)", if split.contains('·') { format!("({split})") } else { split.to_string() });
+        broken("level node = chip × 6  nvswitch", &lines).iter().map(|f| f.split_once(' ').unwrap().0).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test_case("scatter x group=chip root=2 axis=t order=[0 1 2]" => Some(2); "scatter")]
+    #[test_case("broadcast x group=chip root=2" => Some(2); "broadcast")]
+    #[test_case("all_reduce x group=chip op=sum" => None; "all have the value")]
+    fn root(op: &str) -> Option<usize> {
+        let op: Op = op.parse().unwrap();
+        let Kind::Collective(c) = op.kind() else { panic!("{op:?}") };
+        c.root(&op)
+    }
+}

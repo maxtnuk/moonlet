@@ -234,3 +234,37 @@ impl Lines {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOOP: &str = "\
+topology
+  level chip device
+  level node = chip × 2  nvswitch bw=900
+
+op twice x{*} → {*}
+
+program
+  chip:ld1: load x ← ext → x : {h:4} f64 ^
+  chip:lp1: loop l:2 carry a=x → y : {h:4} f64 ^  after(chip:ld1)
+    chip:e1@l: twice a[h] → b@l : {h:4} f64 ^
+    yield b@l
+  return y
+";
+
+    #[test]
+    fn definitions_stay() {
+        let file = SystemFile::parse("x", LOOP).unwrap();
+        assert_eq!((file.ops.len(), &file.clone().unroll().unwrap().ops), (1, &file.ops));
+        assert_eq!(System::parse("x", LOOP).unwrap().unroll().unwrap().ops, file.ops);
+    }
+
+    #[test]
+    fn has_loops_until_they_are_written_out() {
+        let file = SystemFile::parse("x", LOOP).unwrap();
+        assert!(file.has_loops());
+        assert!(!file.unroll().unwrap().has_loops());
+    }
+}
