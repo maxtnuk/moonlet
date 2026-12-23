@@ -236,7 +236,7 @@ fn a_table_that_is_split() {
   chip:pd1: pad table axis=row 3→4 → table.pd : {row:3▹4/chip} f64  after(chip:ld1)
   chip:ld2: load ids ← ext → ids : {t:4} i32 ^
   chip:e1: lookup table.pd[row/chip], ids[t] axis=row → y.p : {t:4} f64 +chip  after(chip:ld2, chip:pd1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:4} f64 ^  after(chip:e1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:4} f64 ^  after(chip:e1)
   return y
 ";
     let table = Tensor::new(vec![3], vec![5.0, 6.0, 7.0]);
@@ -264,10 +264,10 @@ fn operands_that_are_cut_when_they_are_read() {
 fn sumsq() {
     let x = Tensor::new(vec![2, 4], vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
     let sum = |lines: &str, devices| run(devices, lines, &[("x", &x)]).unwrap();
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y.p : {t:2} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:2} f64 ^  after(chip:e1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2, h:4/chip} f64\n  chip:e1: sumsq x[t, h/chip] over=h → y.p : {t:2} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:2} f64 ^  after(chip:e1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[5.0, 61.0][..], &[25.0, 113.0][..]));
     // the first axis
-    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y.p : {h:4} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {h:4} f64 ^  after(chip:e1)\n  return y\n", 2);
+    let y = sum("  chip:ld1: load x ← ext → x : {t:2/chip, h:4} f64\n  chip:e1: sumsq x[t/chip, h] over=t → y.p : {h:4} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {h:4} f64 ^  after(chip:e1)\n  return y\n", 2);
     assert_eq!((y[0].data(), y[1].data()), (&[1.0, 4.0, 9.0, 16.0][..], &[25.0, 36.0, 49.0, 64.0][..]));
 }
 

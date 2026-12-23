@@ -27,7 +27,7 @@ program
   chip:e10: silu a[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] → b : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2} f64  after(chip:m4)
   chip:e11: add a[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], b[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd] → j : {tok:4, kv:8/(node·chip⟨4⟩), g:2/chip⟨2⟩, hd:2} f64  after(chip:m4, chip:e10)
   chip:m5: matmul j[tok, kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd], O[kv/(node·chip⟨4⟩), g/chip⟨2⟩, hd, hidden] contract=kv,g,hd → o.p : {tok:4, hidden:4} f64 +node +chip⟨4⟩ +chip⟨2⟩  after(chip:e11, chip:ld5)
-  sw.node:nr1: switch_reduce o.p group=chip op=sum → o.c1 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m5)
-  sw.pod:nr2: switch_reduce o.c1 group=node op=sum → o : {tok:4, hidden:4} f64 ^  after(sw.node:nr1)
+  sw.node:nr1: switch_reduce o.p group=chip op=sum order=[0 1 2 3 4 5 6 7] → o.c1 : {tok:4, hidden:4} f64 +node ^chip⟨4⟩ ^chip⟨2⟩  after(chip:m5)
+  sw.pod:nr2: switch_reduce o.c1 group=node op=sum order=[0 1] → o : {tok:4, hidden:4} f64 ^  after(sw.node:nr1)
   chip:e12: add x[tok, hidden], o[tok, hidden] → y : {tok:4, hidden:4} f64 ^  after(chip:ld1, sw.pod:nr2)
   return y

@@ -138,7 +138,7 @@ fn every_way_to_split_gives_the_same_values() {
         .replace("W : {hidden:4/chip, ffn:16} f64", "W : {hidden:4, ffn:16/chip} f64")
         .replace("x[tok, hidden/chip], W[hidden/chip, ffn]", "x[tok, hidden], W[hidden, ffn/chip]")
         .replace("y.p : {tok:8, ffn:16} f64 +chip", "y.p : {tok:8, ffn:16/chip} f64")
-        .replace("all_reduce y.p group=chip op=sum", "all_gather y.p group=chip axis=ffn order=[0 1]");
+        .replace("all_reduce y.p group=chip op=sum order=[0 1]", "all_gather y.p group=chip axis=ffn order=[0 1]");
     assert_ne!(other, PREP_TRAIN);
     compare("sections", PREP_TRAIN, &other, &["--random", "4"]).is(0, "same");
 }
@@ -156,13 +156,13 @@ const SPLIT_OTHERWISE: [(&str, &str); 4] = [
     ("V : {a:4/chip, b:6} f64", "V : {a:4, b:6/chip} f64"),
     ("x : {tok:8, a:4/chip} f64", "x : {tok:8, a:4} f64 ^"),
     ("x[tok, a/chip], V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip", "x[tok, a], V[a, b/chip] contract=a → u.p : {tok:8, b:6/chip} f64"),
-    ("all_reduce u.p group=chip op=sum", "all_gather u.p group=chip axis=b order=[0 1]"),
+    ("all_reduce u.p group=chip op=sum order=[0 1]", "all_gather u.p group=chip axis=b order=[0 1]"),
 ];
 const STALE: (&str, &str) = ("matmul u[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar1)", "matmul v[tok, b], W[b, c] contract=b → y : {tok:8, c:5} f64 ^  after(chip:ld4, nvswitch:ar2)");
 
 /// All of these pass `moonlet check`, because the types are right.
 #[test_case(&[("V[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld2)", "V2[a/chip, b] contract=a → u.p : {tok:8, b:6} f64 +chip  after(chip:ld1, chip:ld3)")], "u.p"; "another matrix of the same type")]
-#[test_case(&[("all_reduce u.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m1)", "all_reduce v.p group=chip op=sum → u : {tok:8, b:6} f64 ^  after(chip:m2)")], "u"; "the sum of something else")]
+#[test_case(&[("all_reduce u.p group=chip op=sum order=[0 1] → u : {tok:8, b:6} f64 ^  after(chip:m1)", "all_reduce v.p group=chip op=sum order=[0 1] → u : {tok:8, b:6} f64 ^  after(chip:m2)")], "u"; "the sum of something else")]
 #[test_case(&[STALE], "y"; "another value of the same type")]
 #[test_case(&[&SPLIT_OTHERWISE[..], &[STALE]].concat(), "y"; "the same but split in another way")]
 fn wrong_programs_that_the_verifier_accepts_are_different(changes: &[(&str, &str)], first: &str) {

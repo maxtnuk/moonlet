@@ -158,7 +158,7 @@ fn broken(line: &str, all: &[&str]) -> Vec<String> {
     let mut new: Vec<String> = [
         ("order=[0 1]", "order=[1 0]"), (" silu ", " softmax "), (" add ", " mul "), (" mul ", " add "), (" div ", " add "), ("over=k ", "over=tok "), ("k=best:1", "k=best:2"), ("best:1", "best:2"),
         ("f,two→g", "two,f→g"), ("g→f:4,two:2", "g→two:2,f:4"), ("f32", "f64"), ("f64", "f32"), ("group=core", "group=board"), ("group=board", "group=core"),
-    ].iter().map(|(a, b)| line.replace(a, b)).collect();
+    ].iter().filter(|(a, _)| !(a.starts_with("order=") && line.contains("op=sum"))).map(|(a, b)| line.replace(a, b)).collect(); // a + b is b + a
     let made: Vec<&str> = all.iter().filter_map(|l| l.rsplit_once(" → ")?.1.split_once(" : ")).map(|x| x.0).collect();
     let Some((left, rest)) = line.split_once(" → ") else { return made.iter().map(|m| format!("  return {m}")).collect() };
     // every value that is read, as every other one

@@ -16,7 +16,7 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -27,7 +27,7 @@ program
 | `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64` | Every chip reads its own piece of `x` from outside. `x` has 8 × 4 cells in total. `/chip` means that `hidden` is split over the chips, so each chip holds 8 × 2 cells. |
 | `chip:ld2: load W …` | The same for `W`: each chip holds 2 of the 4 rows. |
 | `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | Every chip multiplies its pieces and sums over the part of `hidden` that it has. The result has the full shape, but it is only a part of the sum. `+chip` says so: adding over the chips gives the real value. `after(…)` says that both loads must have finished. |
-| `nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
+| `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {…} ^` | The nvswitch links add the parts of the two chips. `^` means that every chip now has the same whole value. |
 | `return y` | The result of the program. |
 
 ## The parts of a line

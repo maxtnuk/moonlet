@@ -28,9 +28,9 @@ program
   chip:ld1: load x ← ext → x : {tok:3, hidden:4/chip} f64
   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:5} f64
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:3, ffn:5} f64 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip[{0 1}] op=sum → y.p1 : {tok:3, ffn:5} f64 +chip  after(chip:m1)
-  nvswitch:ar2: all_reduce y.p1 group=chip[{2 3}] op=sum → y.p2 : {tok:3, ffn:5} f64 +chip  after(nvswitch:ar1)
-  nvswitch:ar3: all_reduce y.p2 group=chip[{0 2}{1 3}] op=sum → y : {tok:3, ffn:5} f64 ^  after(nvswitch:ar2)
+  nvswitch:ar1: all_reduce y.p group=chip[{0 1}] op=sum order=[0 1] → y.p1 : {tok:3, ffn:5} f64 +chip  after(chip:m1)
+  nvswitch:ar2: all_reduce y.p1 group=chip[{2 3}] op=sum order=[0 1] → y.p2 : {tok:3, ffn:5} f64 +chip  after(nvswitch:ar1)
+  nvswitch:ar3: all_reduce y.p2 group=chip[{0 2}{1 3}] op=sum order=[0 1] → y : {tok:3, ffn:5} f64 ^  after(nvswitch:ar2)
   return y
 ";
 
@@ -45,7 +45,7 @@ program
   chip:pd1: pad table axis=row 5→6 → table.pd : {row:5▹6/chip, h:4} f64  after(chip:ld1)
   chip:ld2: load ids ← ext → ids : {z:3, t:4} i32 ^
   chip:e1: lookup table.pd[row/chip, h], ids[z, t] axis=row → y.p : {z:3, t:4, h:4} f64 +chip  after(chip:ld2, chip:pd1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {z:3, t:4, h:4} f64 ^  after(chip:e1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {z:3, t:4, h:4} f64 ^  after(chip:e1)
   return y
 ";
 
@@ -442,6 +442,27 @@ fn what_cannot_be_built_is_refused_before_cargo_starts() {
     assert!(code == 1 && e.contains("cannot run /nowhere/cargo, which is needed to build") && !good.dir.join("built").exists(), "{e}");
     let (code, _, e) = moonlet(&["build", s(&good.parts), "-o", s(&good.inputs)]);
     assert!(code == 2 && e.contains("already exists"), "{e}");
+}
+
+/// The devices add from left to right. Another order would silently give other digits than the text says.
+#[test]
+fn an_order_that_is_not_kept_is_refused_before_anything_starts() {
+    let _g = alone();
+    let start = UNLISTED.split_once("  nvswitch:ar1").unwrap().0;
+    for (name, order, kept) in [("up", "[0 1 2 3]", true), ("any", "any", true), ("pairs", "[[0 1] [2 3]]", false), ("down", "[3 2 1 0]", false)] {
+        let c = case(&format!("order-{name}"), &format!("{start}  nvswitch:ar1: all_reduce y.p group=chip op=sum order={order} → y : {{tok:3, ffn:5}} f64 ^  after(chip:m1)\n  return y\n"));
+        // to find out whether it can be built, no cargo is needed
+        let (_, _, built) = output(Command::new(MOONLET).args(["build", s(&c.parts), "-o", &c.path("built")]).env("CARGO", "/nowhere/cargo"));
+        let ran = c.run("out", &[]).err();
+        if kept {
+            assert!(built.contains("cannot run /nowhere/cargo") && ran.is_none(), "{built}\n{ran:?}");
+            continue;
+        }
+        for e in [built, ran.unwrap()] {
+            assert!(e.contains("nvswitch:ar1: ") && e.contains("the devices cannot add in the order [") && e.contains("or order=any if the last digits do not matter"), "{e}");
+        }
+        assert!(!c.dir.join("out").exists() && !c.dir.join("built").exists());
+    }
 }
 
 /// Interpreted, built, compared and timed on the CPU, whose memory stands for the two others. That is said once, apart from the results,

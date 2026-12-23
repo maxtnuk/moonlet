@@ -15,7 +15,7 @@ fn cannot_be_read(base: &str, rule: &str, edits: &[Edit]) {
     change("chip:m1", ", chip:ld2", ""),
 ]; "two instructions of a binary have the same name")]
 #[test_case("hidden-chip", "F4", &[
-    add("nvswitch:ar2: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)"),
+    add("nvswitch:ar2: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)"),
 ]; "two instructions make the same value")]
 #[test_case("hidden-chip", "F5", &[
     change("nvswitch:ar1", "after(chip:m1)", "after(chip:m1, chip:m2)"),

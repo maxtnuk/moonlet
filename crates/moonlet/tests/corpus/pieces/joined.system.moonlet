@@ -8,5 +8,5 @@ program
   core:lp1: loop i:4 → product.p : {tok:256, o:512} f32 +core  after(core:ld1, core:ld2)
     core:m1: matmul x[tok/i, h/core], W[h/core, o] contract=h → product.i : {tok:256/i, o:512} f32 +core
     yield product.i
-  noc:ar1: all_reduce product.p group=core op=sum → product : {tok:256, o:512} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product : {tok:256, o:512} f32 ^  after(core:lp1)
   return product

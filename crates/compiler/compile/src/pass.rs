@@ -363,7 +363,7 @@ impl Pipeline {
     /// assert!(divided == located && located == loops);
     /// assert_eq!(last, "lower");
     /// assert!(system.contains("contract=ffn → mlp.p : {tok:8, hidden:6} f32 +chip"));
-    /// assert!(system.contains("nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:6} f32 ^"));
+    /// assert!(system.contains("nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:6} f32 ^"));
     /// ```
     pub fn standard() -> Pipeline {
         let mut p = Pipeline::new();

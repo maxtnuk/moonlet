@@ -11,7 +11,7 @@ use crate::placement::plan::Plan;
 use crate::table::{AxisId, DigitId, FunctionId, LevelId, ValueId};
 use moonlet::ops::{Instructions, Kind};
 use moonlet::verify::Levels;
-use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, Type, ValueName};
+use moonlet::{Attr, BinaryName, Name, Op, Operand, ReduceGroup, ReduceOp, ReduceOrder, Type, ValueName};
 use std::collections::HashMap;
 
 /// Where a value of a function comes from.
@@ -187,7 +187,12 @@ impl<'a> Draft<'a> {
                 if k + 1 < last { Some(format!("c{first}")) } else { self.gathered(v).then(|| "s".to_string()) }
             };
             let makes = (named_as(value, suffix.as_deref()), self.plan.shape_type(&shape));
-            self.exchange(v, One { name: "all_reduce", attrs: vec![Attr::Group(r.group), Attr::ReduceOp(ReduceOp::Sum)], id, makes }, r.link)?;
+            let devices = match &r.group {
+                ReduceGroup::Stage { sets, .. } => sets.iter().map(Vec::len).max().unwrap_or(1),
+                ReduceGroup::Level(_) => self.plan.pieces(partial.iter().filter(|d| self.plan.digits[**d].level == r.level)),
+            };
+            let attrs = vec![Attr::Group(r.group), Attr::ReduceOp(ReduceOp::Sum), Attr::ReduceOrder(ReduceOrder::up(devices))];
+            self.exchange(v, One { name: "all_reduce", attrs, id, makes }, r.link)?;
         }
         Ok(())
     }

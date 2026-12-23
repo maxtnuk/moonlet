@@ -16,7 +16,7 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -27,7 +27,7 @@ program
 | `chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64` | chip 마다 `x` 의 제 조각을 바깥에서 읽는다. `x` 는 모두 8 × 4 칸이다. `/chip` 은 `hidden` 이 chip 으로 나뉘었다는 뜻이라, chip 하나는 8 × 2 칸을 갖는다. |
 | `chip:ld2: load W …` | `W` 도 같다. chip 마다 4 줄 가운데 2 줄을 갖는다. |
 | `chip:m1: matmul … contract=hidden → y.p : {…} +chip` | chip 마다 제 조각끼리 곱하고, 가진 만큼의 `hidden` 을 따라 더한다. 결과의 모양은 온전하지만 합의 일부일 뿐이다. `+chip` 이 그것을 말한다: chip 끼리 더해야 진짜 값이 된다. `after(…)` 는 두 load 가 먼저 끝나야 한다는 뜻이다. |
-| `nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {…} ^` | nvswitch 연결이 두 chip 의 몫을 더한다. `^` 는 이제 모든 chip 이 온전한 같은 값을 갖는다는 뜻이다. |
+| `nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {…} ^` | nvswitch 연결이 두 chip 의 몫을 더한다. `^` 는 이제 모든 chip 이 온전한 같은 값을 갖는다는 뜻이다. |
 | `return y` | 프로그램의 결과. |
 
 ## 한 줄의 부분들

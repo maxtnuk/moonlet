@@ -86,7 +86,7 @@ program
   chip:m2: matmul x[tok, hidden], up[ffn/chip, hidden] contract=hidden → wide_dot_2 : {tok:6, ffn:16/chip} f32  after(chip:ld1, chip:ld3)
   chip:e2: mul wide_silu[tok, ffn/chip], wide_dot_2[tok, ffn/chip] → wide : {tok:6, ffn:16/chip} f32  after(chip:e1, chip:m2)
   chip:m3: matmul wide[tok, ffn/chip], down[hidden, ffn/chip] contract=ffn → mlp.p : {tok:6, hidden:4} f32 +chip  after(chip:e2, chip:ld4)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:6, hidden:4} f32 ^  after(chip:m3)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:6, hidden:4} f32 ^  after(chip:m3)
   return mlp
 ```
 

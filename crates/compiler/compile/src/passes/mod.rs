@@ -63,7 +63,7 @@
 //!   chip:ld3: load down ← ext → down : {ffn:16/chip, hidden:6} f32
 //!   chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → h : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
 //!   chip:m2: matmul h[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:6} f32 +chip  after(chip:m1, chip:ld3)
-//!   nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:6} f32 ^  after(chip:m2)
+//!   nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:6} f32 ^  after(chip:m2)
 //!   return mlp
 //! ```
 //!

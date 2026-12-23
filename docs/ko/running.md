@@ -11,18 +11,18 @@ $ moonlet split examples/matmul-2-chips.system.moonlet -o parts
 parts: p0.prog run.plan system.moonlet
 $ cat parts/p0.prog
 moonlet device program (provisional)
-source fnv1a64:0a85bc202d6bfa5f
+source fnv1a64:07bca1330a6790a1
 levels chip × 2
 
 program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 $ cat parts/run.plan
 moonlet run plan (provisional)
-source fnv1a64:0a85bc202d6bfa5f
+source fnv1a64:07bca1330a6790a1
 device 0 chip:0 runs p0
 device 1 chip:1 runs p0
 ```

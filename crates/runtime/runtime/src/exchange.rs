@@ -102,7 +102,7 @@ mod tests {
     #[test_case("{t:8/(chip·i)} f64" => vec![2..4, 6..8]; "pieces of what each one has")]
     #[test_case("{t:8/i} f64 ^chip" => vec![4..8, 4..8]; "the same piece")]
     fn blocks_in_a_round(ty: &str) -> Vec<std::ops::Range<usize>> {
-        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvswitch:ar1: all_reduce x group=chip op=sum → y : {t:8/chip} f64\n";
+        let text = "moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\n\nprogram\n  chip:ld1: load x ← ext → x : {t:8/chip} f64\n  nvswitch:ar1: all_reduce x group=chip op=sum order=[0 1] → y : {t:8/chip} f64\n";
         let p = DeviceProgram::parse("test", text).unwrap();
         let (machine, backend, values) = (p.machine.in_round(&Name::new("i").unwrap(), 2, 1), Kernels::new("test"), p.values());
         let id = p.steps[1].id();

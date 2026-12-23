@@ -12,7 +12,7 @@ const TOP: &str = "topology\n  level core device\n  level chip = core × 4  noc 
 const PRODUCT: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   core:m1: matmul x[t, h/core], W[h/core, o] contract=h → p : {t:8, o:4} f32 +core  after(core:ld1, core:ld2)
-  noc:ar1: all_reduce p group=core op=sum → y : {t:8, o:4} f32 ^  after(core:m1)
+  noc:ar1: all_reduce p group=core op=sum order=[0 1 2 3] → y : {t:8, o:4} f32 ^  after(core:m1)
   return y
 ";
 
@@ -22,7 +22,7 @@ const ROWS: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:lp1: loop i:4 → p : {t:8, o:4} f32 +core  after(core:ld1, core:ld2)
     core:m1: matmul x[t/i, h/core], W[h/core, o] contract=h → p.i : {t:8/i, o:4} f32 +core
     yield p.i
-  noc:ar1: all_reduce p group=core op=sum → y : {t:8, o:4} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce p group=core op=sum order=[0 1 2 3] → y : {t:8, o:4} f32 ^  after(core:lp1)
   return y
 ";
 
@@ -31,7 +31,7 @@ const REDUCED: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:ld2: load W ← ext → W : {h:32/core, o:4} f32
   core:lp1: loop i:4 → y : {t:8, o:4} f32 ^  after(core:ld1, core:ld2)
     core:m1: matmul x[t/i, h/core], W[h/core, o] contract=h → p.i : {t:8/i, o:4} f32 +core
-    noc:ar1: all_reduce p.i group=core op=sum → y.i : {t:8/i, o:4} f32 ^core  after(core:m1)
+    noc:ar1: all_reduce p.i group=core op=sum order=[0 1 2 3] → y.i : {t:8/i, o:4} f32 ^core  after(core:m1)
     yield y.i
   return y
 ";
@@ -42,7 +42,7 @@ const PARTS: &str = "  core:ld1: load x ← ext → x : {t:8, h:32/core} f32
   core:lp1: loop i:4 → p : {t:8, o:4} f32 +core  after(core:ld1, core:ld2)
     core:m1: matmul x[t, h/(core·i)], W[h/(core·i), o] contract=h → p.i : {t:8, o:4} f32 +core +i
     yield p.i
-  noc:ar1: all_reduce p group=core op=sum → y : {t:8, o:4} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce p group=core op=sum order=[0 1 2 3] → y : {t:8, o:4} f32 ^  after(core:lp1)
   return y
 ";
 
@@ -138,7 +138,7 @@ const FILES: &str = "  core:ld2: load W ← ext → W : {h:32/core, o:4} f32
     core:ld1: load x ← ext → x : {t:8/i, h:32/core} f32
     core:m1: matmul x[t/i, h/core], W[h/core, o] contract=h → p.i : {t:8/i, o:4} f32 +core  after(core:ld1)
     yield p.i
-  noc:ar1: all_reduce p group=core op=sum → y : {t:8, o:4} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce p group=core op=sum order=[0 1 2 3] → y : {t:8, o:4} f32 ^  after(core:lp1)
   return y
 ";
 

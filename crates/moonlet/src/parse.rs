@@ -4,6 +4,7 @@ use crate::decimal::Decimal;
 use crate::dtype::{DTypes, Elem};
 use crate::error::{DTypeError, OpError, ParseReason};
 use crate::ops::{self, Attr, AttrDef, AttrKind, AxisRule, Clause, Def, Instructions, Kind, Op, OpDef, Pattern, Slot, Var, REST};
+use crate::order::{Addend, ReduceOrder};
 use crate::rule::Rule;
 use crate::sections::{Group, Head, Span};
 use crate::system::Placed;
@@ -87,6 +88,8 @@ pub(crate) enum Why {
     Field(&'static str),
     /// Like `Field`, for a number that some instruction cannot do without.
     Decimal(&'static str),
+    /// Like `Field`, for the order of a sum.
+    ReduceOrder(&'static str),
     /// The arrow after the fields of this instruction.
     Arrow(&'static str),
     /// Well formed, but not allowed.
@@ -146,6 +149,7 @@ pub(crate) fn read<'a, T>(line: &'a str, item: impl Parser<&'a str, T, ErrMode<F
             Why::Item(t) => format!("expected {t}, found {found}"),
             Why::Field(key) => format!("missing field {key} (before {found})"),
             Why::Decimal(key) => format!("missing field {key} (before {found}); add the number, for example {key}1e-5"),
+            Why::ReduceOrder(key) => format!("missing field {key} (before {found}); add the order in which the devices of the group are added, for example {key}[0 1] for two, or {key}any if it does not matter"),
             Why::Arrow(op) => format!("after the fields of {op}: expected ' → ', found {found}"),
             Why::Not(reason) => return Broken { rule, column, reason },
         };
@@ -419,6 +423,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         }
         _ if a.key.is_empty() => text(a.text).void().parse_next(i)?,
         AttrKind::Decimal => a.text.context(Why::Decimal(a.text.trim_start())).void().parse_next(i)?,
+        AttrKind::ReduceOrder => a.text.context(Why::ReduceOrder(a.text.trim_start())).void().parse_next(i)?,
         _ => field(a.text, winnow::combinator::empty).parse_next(i)?,
     }
     match a.kind {
@@ -442,6 +447,7 @@ fn attr(a: &AttrDef, i: &mut &str) -> Res<Attr> {
         AttrKind::LevelOrStage => level_or_stage(a.key, i).map(Attr::Group),
         AttrKind::Order => delimited(text("["), list(" ", num), text("]")).map(Attr::Order).parse_next(i),
         AttrKind::ReduceOp => reduce_op(i).map(Attr::ReduceOp),
+        AttrKind::ReduceOrder => reduce_order(i).map(Attr::ReduceOrder),
         AttrKind::Program => name("the name of a program").map(Attr::Program).parse_next(i),
         AttrKind::Rounds => rounds(i).map(Attr::Rounds),
         AttrKind::Coords | AttrKind::Hops | AttrKind::Carry => unreachable!("read above"),
@@ -575,6 +581,31 @@ fn linear(i: &mut &str) -> Res<Clause> {
         return not(at, Rule::F1, format!("write one operand without parentheses: linear {one}"));
     }
     Ok(Clause::Linear(all))
+}
+
+/// `any`, `[0 1 2 3]` or `[[0 1] [2 3]]`.
+fn reduce_order(i: &mut &str) -> Res<ReduceOrder> {
+    /// As many as anybody writes, and few enough for the stack.
+    const DEEP: usize = 64;
+    fn items(deep: usize, i: &mut &str) -> Res<Vec<Addend>> {
+        let at = *i;
+        if deep > DEEP {
+            return not(at, Rule::F1, format!("an order has more than {DEEP} brackets inside one another"));
+        }
+        let one = |i: &mut &str| if i.starts_with('[') { items(deep + 1, i).map(Addend::Sum) } else { num(i).map(Addend::Place) };
+        let all: Vec<Addend> = delimited(text("["), list(" ", one), text("]")).parse_next(i)?;
+        let alone = matches!(all[..], [Addend::Sum(_)]) || deep > 1 && all.len() == 1;
+        if alone { not(at, Rule::F1, "brackets around a single summand: leave them out".to_string()) } else { Ok(all) }
+    }
+    if opt("any").parse_next(i)?.is_some() {
+        return Ok(ReduceOrder::any());
+    }
+    let at = *i;
+    if !i.starts_with('[') {
+        return not(at, Rule::F1, "order= must be a list, such as [0 1 2 3] or [[0 1] [2 3]], or any".to_string());
+    }
+    let all = items(1, i)?;
+    ReduceOrder::of(all).map_or_else(|| not(at, Rule::F1, "an empty list".to_string()), Ok)
 }
 
 fn level_or_stage(key: &'static str, i: &mut &str) -> Res<ReduceGroup> {

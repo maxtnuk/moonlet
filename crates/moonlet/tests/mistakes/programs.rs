@@ -68,7 +68,7 @@ use test_case::test_case;
     change("prep/cpu:ld1", "feat:6} f64 ^", "feat:6/cpu} f64"),
     change("prep/cpu:ld2", "feat:6, hidden:4} f64 ^", "feat:6/cpu, hidden:4} f64"),
     line("prep/cpu:m1: matmul raw[tok, feat/cpu], P[feat/cpu, hidden] contract=feat → x.p : {tok:8, hidden:4} f64 +cpu  after(cpu:ld1, cpu:ld2)"),
-    add("prep/pcie:ar1: all_reduce x.p group=cpu op=sum → x : {tok:8, hidden:4} f64 ^  after(cpu:m1)"),
+    add("prep/pcie:ar1: all_reduce x.p group=cpu op=sum order=[0 1] → x : {tok:8, hidden:4} f64 ^  after(cpu:m1)"),
 ]; "communication between cpus")]
 fn breaks(base: &str, rule: &str, edits: &[Edit]) {
     let text = edited(&format!("sections/{base}"), edits);

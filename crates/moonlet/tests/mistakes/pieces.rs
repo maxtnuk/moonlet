@@ -25,7 +25,7 @@ const AFTER: &str = "product : {tok:256, o:512} f32 ^";
 #[test_case("joined", "LP2", &[(WHOLE, "product.p : {tok:256/i, o:512} f32 +core")], "/i names a loop"; "the result is still a piece")]
 #[test_case("joined", "LP2", &[(PIECE, "product.i : {tok:256/i, o:512} f32 ^i +core")], "whose rounds are not devices"; "the same in every round")]
 #[test_case("joined", "LP2", &[(PIECE, "product.i : {tok:256/i, o:512} f32 +core @i:0")], "whose rounds are not devices"; "a round is an owner")]
-#[test_case("summed", "LP2", &[("+core +i\n    yield product.i", "+core +i\n    noc:ar2: all_reduce product.i group=i op=sum → q : {tok:256, o:512} f32 +core  after(core:m1)\n    yield q")], "whose rounds are not devices"; "rounds communicate")]
+#[test_case("summed", "LP2", &[("+core +i\n    yield product.i", "+core +i\n    noc:ar2: all_reduce product.i group=i op=sum order=[0 1 2 3] → q : {tok:256, o:512} f32 +core  after(core:m1)\n    yield q")], "whose rounds are not devices"; "rounds communicate")]
 #[test_case("joined", "L1", &[(PIECE, "product.i : {tok:256/k, o:512} f32 +core")], "k must be a level"; "a name that is nowhere")]
 #[test_case("joined", "LP2", &[("x[tok/i,", "x[tok/i⟨2⟩,"), ("tok:256/i,", "tok:256/i⟨2⟩,")], "a loop has only one digit"; "a part of the rounds")]
 #[test_case("summed", "L2", &[("loop i:4", "loop i:3")], "512 must divide by core · i"; "pieces of different lengths that no result shows")]
@@ -101,8 +101,8 @@ fn padding_for_rounds(actual: usize, to: usize, split: &str, i: usize, j: usize,
 fn communication_in_every_round() {
     let text = changed("pieces/joined", &[
         (WHOLE, "product : {tok:256, o:512} f32 ^"),
-        ("    yield product.i", "    noc:ar1: all_reduce product.i group=core op=sum → q : {tok:256/i, o:512} f32 ^core  after(core:m1)\n    yield q"),
-        ("  noc:ar1: all_reduce product.p group=core op=sum → product : {tok:256, o:512} f32 ^  after(core:lp1)\n", ""),
+        ("    yield product.i", "    noc:ar1: all_reduce product.i group=core op=sum order=[0 1 2 3] → q : {tok:256/i, o:512} f32 ^core  after(core:m1)\n    yield q"),
+        ("  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product : {tok:256, o:512} f32 ^  after(core:lp1)\n", ""),
     ]);
     let r = verify_system(&System::parse("x", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap();
     assert_eq!((shown(&r.violations), shown(&r.notes)), (String::new(), String::new()));

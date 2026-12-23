@@ -7,5 +7,5 @@ program
   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} bf16
   chip:e1: convert W[hidden/chip, ffn] → W.f : {hidden:4/chip, ffn:16} f32  after(chip:ld2)
   chip:m1: matmul x[tok, hidden/chip], W.f[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f32 +chip  after(chip:ld1, chip:e1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f32 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f32 ^  after(chip:m1)
   return y

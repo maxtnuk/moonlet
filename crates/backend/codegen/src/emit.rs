@@ -472,6 +472,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     pub(crate) fn all_reduce(&mut self, s: &Step) -> Result<(), Error> {
         let (op, (id, shape)) = (&s.placed.instr.op, self.site(s)?);
         let (x, ReduceOp::Sum) = (&op.operands()[0].value, op.reduce_op()?);
+        moonlet_runtime::order_is_kept(op)?;
         fits(&id, &self.shape_of(x)?, &shape)?;
         self.collective(s, x, |call, x| format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"))
     }

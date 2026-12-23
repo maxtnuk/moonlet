@@ -11,7 +11,7 @@ program
   chip:e3: offset b[tok, ffn] by=-1 → c : {tok:4, ffn:4} f64 ^  after(chip:ld3)
   chip:e4: div s.p[tok, ffn], c[tok, ffn] → d.p : {tok:4, ffn:4} f64 +chip  after(chip:e2, chip:e3)
   chip:e5: sub d.p[tok, ffn], a.p[tok, ffn] → y.p : {tok:4, ffn:4} f64 +chip  after(chip:e4, chip:e1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:4, ffn:4} f64 ^  after(chip:e5)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:4, ffn:4} f64 ^  after(chip:e5)
   chip:e6: exp y[tok, ffn] → r : {tok:4, ffn:4} f64 ^  after(nvswitch:ar1)
   chip:e7: cos r[tok, ffn] → s : {tok:4, ffn:4} f64 ^  after(chip:e6)
   chip:e8: sin s[tok, ffn] → t : {tok:4, ffn:4} f64 ^  after(chip:e7)

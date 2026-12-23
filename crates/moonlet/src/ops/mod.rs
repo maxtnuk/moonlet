@@ -54,6 +54,7 @@ use crate::decimal::Decimal;
 use crate::dtype::DTypes;
 use crate::memory::MemoryKinds;
 use crate::error::{DefinitionError, OpError};
+use crate::order::ReduceOrder;
 use crate::types::{Carry, Coord, Hop, Name, Operand, Range, ReduceGroup, ReduceOp, Rounds, ValueName};
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -104,6 +105,8 @@ pub enum Attr {
     Order(Vec<usize>),
     /// `op=sum`.
     ReduceOp(ReduceOp),
+    /// `order=[0 1 2 3]` of a sum.
+    ReduceOrder(ReduceOrder),
     /// `at=node:0,chip:0`. Not written if it is empty. Only in `load`.
     Coords(Vec<Coord>),
     /// `group=pod·node from=0·1 to=1·0`. Only in `send`.
@@ -277,7 +280,12 @@ impl Op {
         found.ok_or(OpError::NoReduceOp { op: self.mnemonic() })
     }
 
-    /// `order=[0 1]`.
+    /// In which order a sum is made: the `order=` of `all_reduce` and `switch_reduce`.
+    pub fn reduce_order(&self) -> Option<&ReduceOrder> {
+        self.attrs.iter().find_map(|a| if let Attr::ReduceOrder(o) = a { Some(o) } else { None })
+    }
+
+    /// The `order=[0 1]` of pieces, as in `all_gather`.
     pub fn order(&self) -> Option<&[usize]> {
         self.attrs.iter().find_map(|a| if let Attr::Order(o) = a { Some(&o[..]) } else { None })
     }

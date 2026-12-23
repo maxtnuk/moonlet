@@ -274,7 +274,7 @@ RING = "level core device\nlevel board = core × 4  wire bw=100  ring\n"
 def test_links_without_a_switch(shape):
     system = model_of(product).compile(RING.replace("ring", shape), "place product on G:\n  core: hidden\n")
     assert f"  level board = core × 4  wire bw=100  {shape}\n" in system.text
-    assert "  wire:ar1: all_reduce product.p group=core op=sum" in system.text
+    assert "  wire:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3]" in system.text
 
 
 def test_an_edge_ring_with_the_kind_of_its_level():

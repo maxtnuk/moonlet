@@ -20,7 +20,7 @@
 //!   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f64
 //!   chip:ld2: load W ← ext → W : {hidden:4/chip, ffn:16} f64
 //!   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(chip:ld1, chip:ld2)
-//!   nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
+//!   nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
 //!   return y
 //! ";
 //! let system = System::parse("example.system.moonlet", text).unwrap();
@@ -63,6 +63,7 @@ pub mod error;
 pub mod memory;
 mod near;
 pub mod ops;
+mod order;
 pub mod parse;
 mod pieces;
 pub mod print;
@@ -81,6 +82,7 @@ pub use dtype::{DType, Elem};
 pub use ops::{Attr, Op, OpDef};
 pub use error::{ParseError, ParseReason};
 pub use near::near;
+pub use order::{Addend, ReduceOrder};
 pub use sections::{Group, Head, Section, Span, SystemFile};
 pub use sizes::{Sizes, SizesError};
 pub use system::{Placed, Program, Split, System};

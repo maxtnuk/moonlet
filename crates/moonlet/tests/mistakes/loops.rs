@@ -67,8 +67,8 @@ fn a_loop_does_not_carry_a_value_between_stages() {
     let ty = "{t:3} f64 +chip";
     let text = format!(
         "topology\n  level chip device\n  level node = chip × 4  pcie bw=64\n\nprogram\n  chip:ld1: load x ← ext → x : {ty}\n  \
-         chip:lp1: loop l:2 carry a=x → y : {ty}  after(chip:ld1)\n    pcie:ar1: all_reduce a group=chip[{{0 1}}{{2 3}}] op=sum → b : {ty}\n    \
-         pcie:ar2: all_reduce b group=chip[{{0 2}}{{1 3}}] op=sum → c : {{t:3}} f64 ^  after(pcie:ar1)\n    yield b\n  return y\n"
+         chip:lp1: loop l:2 carry a=x → y : {ty}  after(chip:ld1)\n    pcie:ar1: all_reduce a group=chip[{{0 1}}{{2 3}}] op=sum order=[0 1] → b : {ty}\n    \
+         pcie:ar2: all_reduce b group=chip[{{0 2}}{{1 3}}] op=sum order=[0 1] → c : {{t:3}} f64 ^  after(pcie:ar1)\n    yield b\n  return y\n"
     );
     let found = verify_system(&System::parse("stage", &text).unwrap_or_else(|e| panic!("{e}"))).unwrap().violations;
     assert!(rules(&found).contains("AR4"), "{}", shown(&found));

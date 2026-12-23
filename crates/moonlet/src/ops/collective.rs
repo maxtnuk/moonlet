@@ -2,8 +2,9 @@
 
 use super::for_tools::{ForTools, MOVED};
 use super::{AttrKind, Collective, Def, Instruction, Kind, Op, Party, Syntax};
-use crate::types::{BinaryName, Digit, Instr, Name, Type};
+use crate::types::{BinaryName, Digit, Instr, MarkKind, Name, Placement, Type};
 use crate::dtype::Precision;
+use crate::order::ReduceOrder;
 use crate::rule::Rule;
 use crate::verify::{join, same_set, Expected, Levels, Line, State, Transfer};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -15,11 +16,11 @@ struct Scatter(Syntax);
 struct Broadcast(Syntax);
 
 pub(super) fn all() -> Vec<Def> {
-    use AttrKind::{Axis, Level, LevelOrStage, Number, Order, ReduceOp};
+    use AttrKind::{Axis, Level, LevelOrStage, Number, Order, ReduceOp, ReduceOrder};
     let on = |name| Syntax::names(name, 1).attr("group", Level);
     vec![
-        AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp)).into(),
-        SwitchReduce(on("switch_reduce").attr("op", ReduceOp)).into(),
+        AllReduce(Syntax::names("all_reduce", 1).attr("group", LevelOrStage).attr("op", ReduceOp).attr("order", ReduceOrder)).into(),
+        SwitchReduce(on("switch_reduce").attr("op", ReduceOp).attr("order", ReduceOrder)).into(),
         AllGather(on("all_gather").attr("axis", Axis).attr_under(Some(Rule::AG4), "order", Order)).into(),
         Scatter(on("scatter").attr("root", Number).attr("axis", Axis).attr("order", Order)).into(),
         Broadcast(on("broadcast").attr("root", Number)).into(),
@@ -95,7 +96,7 @@ impl Collective for AllReduce {
             return; // L9
         }
         let chain = stages(line);
-        let have = shares(&chain, chain.iter().copied().flatten().flatten().map(|d| (*d, *d)));
+        let have = shares(&chain, chain.iter().flat_map(|s| s.sets).flatten().map(|d| (*d, *d)));
         let mut wrong: Vec<_> = have.iter().filter(|(_, h)| h.len() != have.len() || h.values().any(|n| *n != 1)).map(|(d, _)| *d).collect();
         wrong.sort_unstable();
         if let Some(d) = wrong.first() {
@@ -111,6 +112,7 @@ impl Collective for AllReduce {
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         let op = &line.instr().op;
         op.level().into_iter().for_each(|l| line.inner_first(l, t));
+        order_fits(line, t);
         let Some((level, sets)) = op.stage() else { return };
         let last = State::of(&line.instr().out.ty).partial.iter().all(|d| d.level != *level);
         let n = line.levels().level(level).map_or(0, |l| l.count);
@@ -123,7 +125,7 @@ impl Collective for AllReduce {
             t.open(Rule::L10, format!("{} links do not join the group {{{set}}} of {level} among themselves{on}: what it sends goes through other devices", line.binary()));
         }
         if last {
-            let seen: HashSet<usize> = stages(line).into_iter().flatten().flatten().copied().collect();
+            let seen: HashSet<usize> = stages(line).iter().flat_map(|s| s.sets).flatten().copied().collect();
             let missing: Vec<_> = (0..n).filter(|d| !seen.contains(d)).collect();
             if missing.is_empty() {
                 parts_once(line, level, n, t);
@@ -177,6 +179,54 @@ fn parts_once(line: &Line, level: &Name, n: usize, t: &mut Transfer) {
     same_sums(x, &stages(line), &held, "parts", Rule::L9, t);
 }
 
+/// AR6: `order` fits the groups. It is noted if `any` leaves open whether `^` is true to the last digit.
+fn order_fits(line: &Line, t: &mut Transfer) {
+    let op = &line.instr().op;
+    let (Some(order), Some(x), Some(level)) = (op.reduce_order(), line.input(0), op.level()) else { return };
+    let whole: Vec<usize>;
+    let sets: Vec<&[usize]> = match op.stage() {
+        // a device that is alone adds nothing
+        Some((_, sets)) => {
+            if let Some(s) = sets.first().filter(|s| !s.is_sorted()) {
+                let show = |s: &[usize]| s.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(" ");
+                let mut up = s.clone();
+                up.sort_unstable();
+                t.bad(Rule::AR6, format!("the first group of a stage must have its devices in number order, {{{}}} and not {{{}}}; order= says in which order they are added", show(&up), show(s)));
+            }
+            let several: Vec<&[usize]> = sets.iter().map(|s| &s[..]).filter(|s| s.len() > 1).collect();
+            if several.is_empty() { sets.iter().map(|s| &s[..]).take(1).collect() } else { several }
+        }
+        None => {
+            let partial = State::of(x).partial_over(level);
+            if partial.is_empty() {
+                return; // AR1
+            }
+            let Some(n) = line.levels().product(&partial) else { return };
+            whole = (0..n).collect();
+            vec![&whole]
+        }
+    };
+    if let Some(mut places) = order.places() {
+        places.sort_unstable();
+        if let Some(s) = sets.iter().find(|s| !places.iter().copied().eq(0..s.len())) {
+            let other = if sets.iter().any(|o| o.len() != s.len()) { "; groups of different sizes need lines of their own, or order=any" } else { "" };
+            t.bad(Rule::AR6, format!("order must have each of the {} devices of a group once, {}, found {order}{other}", s.len(), if s.len() == 1 { "[0]".to_string() } else { format!("0 … {}", s.len() - 1) }));
+        }
+    } else if sets.iter().any(|s| s.len() > 2) && !exact(x) {
+        let Placement::Marks(marks) = &x.placement else { return };
+        // those of the level of a stage are looked at with all its stages
+        let copies: Vec<Digit> = marks.iter().filter(|m| m.kind == MarkKind::Replicated && (op.stage().is_none() || m.digit.level != *level)).map(|m| m.digit.clone()).collect();
+        if line.levels().product(&copies).is_some_and(|n| n > 1) {
+            t.open(Rule::AR6, format!("devices that differ in {} add the same in groups of their own, and with order=any their copies can differ in the last digits", join(&copies)));
+        }
+    }
+}
+
+/// Whether every order gives the same sum.
+fn exact(x: &Type) -> bool {
+    x.elem.dtype.precision() == Precision::Whole
+}
+
 /// How a device has made what it holds. The numbers are those of other steps in [`Sums`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Step {
@@ -184,6 +234,8 @@ enum Step {
     Share(usize),
     /// The smaller number is first, because `a + b` has the bits of `b + a`.
     Add(usize, usize),
+    /// What a group makes with `order=any`, by the numbers of the stage and of the group.
+    Open(usize, usize),
     /// After every stage.
     Rounded(usize),
 }
@@ -203,10 +255,15 @@ impl Sums {
         })
     }
 
-    /// What the devices of a set have together: the first and the second, then the third, and so on.
-    fn sum(&mut self, set: &[usize]) -> Option<usize> {
-        let whole = set.iter().copied().reduce(|a, b| self.number(Step::Add(a.min(b), a.max(b))))?;
-        Some(if set.len() > 1 { self.number(Step::Rounded(whole)) } else { whole })
+    /// What the devices of a group have together. `None` if `order` does not fit (AR6).
+    fn sum(&mut self, group: &[usize], order: &ReduceOrder) -> Option<usize> {
+        let mut places = order.places()?;
+        places.sort_unstable();
+        if !places.iter().copied().eq(0..group.len()) {
+            return None;
+        }
+        let whole = order.fold(&mut |k| group[k], &mut |a, b| self.number(Step::Add(a.min(b), a.max(b))))?;
+        Some(self.number(Step::Rounded(whole)))
     }
 
     /// `(0 + 5) + (1 + 2)`.
@@ -218,6 +275,7 @@ impl Sums {
         };
         match self.steps[k] {
             Step::Share(d) => d.to_string(),
+            Step::Open(..) => "?".to_string(),
             Step::Rounded(s) => self.show(s),
             // what is added up so far comes first
             Step::Add(a, b) if matches!(self.steps[b], Step::Add(..)) => format!("{} + {}", inner(b), inner(a)),
@@ -231,28 +289,37 @@ const SHOWN: usize = 8;
 
 /// AR5 · L9: the devices make copies of one sum. They have the same bits only if all devices add in the same order. `share` is the
 /// share of each device before the first stage, and every device must have each share once after the last one.
-fn same_sums(x: &Type, chain: &[&[Vec<usize>]], share: &BTreeMap<usize, usize>, shares: &str, rule: Rule, t: &mut Transfer) {
-    if x.elem.dtype.precision() == Precision::Whole {
-        return; // no order changes a sum of whole numbers
+fn same_sums(x: &Type, chain: &[Stage], share: &BTreeMap<usize, usize>, shares: &str, rule: Rule, t: &mut Transfer) {
+    if exact(x) {
+        return;
     }
     let mut sums = Sums::default();
     let mut have: BTreeMap<usize, usize> = share.iter().map(|(d, s)| (*d, sums.number(Step::Share(*s)))).collect();
     let mut before = have.clone();
-    for sets in chain {
+    for (k, stage) in chain.iter().enumerate() {
         before = have.clone();
-        for set in *sets {
+        for (g, set) in stage.sets.iter().enumerate() {
             let parts: Vec<usize> = set.iter().filter_map(|d| before.get(d).copied()).collect();
-            let Some(sum) = sums.sum(&parts) else { continue };
+            let sum = match parts.len() {
+                0 | 1 => continue,
+                2 => sums.sum(&parts, &ReduceOrder::up(2)),
+                _ if stage.order.list().is_none() => Some(sums.number(Step::Open(k, g))),
+                _ => sums.sum(&parts, stage.order),
+            };
+            let Some(sum) = sum else { return };
             have.extend(set.iter().map(|d| (*d, sum)));
         }
     }
     let Some((a, first)) = have.first_key_value() else { return };
     let Some((b, other)) = have.iter().find(|(_, s)| *s != first) else { return };
+    if chain.iter().any(|s| s.order.list().is_none() && s.sets.iter().any(|s| s.len() > 2)) {
+        return t.open(Rule::AR6, format!("devices {a} and {b} do not get their copies from one group, and with order=any the copies can differ in the last digits"));
+    }
     let mut why = format!("all devices must add in the same order, or their copies differ in the last digits, but device {b} adds in another order than device {a}");
     if share.values().collect::<HashSet<_>>().len() <= SHOWN {
         why += &format!(": {} on device {b}, and {} on device {a} (the numbers are {shares})", sums.show(*other), sums.show(*first));
     }
-    let last = |d: &usize| chain.last()?.iter().find(|s| s.contains(d));
+    let last = |d: &usize| chain.last()?.sets.iter().find(|s| s.contains(d));
     if let (Some(like), Some(set)) = (last(a), last(b)) {
         // the devices of the set in the order in which those of the other one have the same
         let to: Option<Vec<usize>> = like.iter().map(|d| set.iter().find(|e| before.get(e) == before.get(d)).copied()).collect();
@@ -265,11 +332,11 @@ fn same_sums(x: &Type, chain: &[&[Vec<usize>]], share: &BTreeMap<usize, usize>, 
 }
 
 /// What every device has after the stages of `chain`: how many times it has each share. `start` is the share of each device.
-fn shares(chain: &[&[Vec<usize>]], start: impl Iterator<Item = (usize, usize)>) -> HashMap<usize, BTreeMap<usize, u64>> {
+fn shares(chain: &[Stage], start: impl Iterator<Item = (usize, usize)>) -> HashMap<usize, BTreeMap<usize, u64>> {
     let mut have: HashMap<_, _> = start.map(|(d, share)| (d, BTreeMap::from([(share, 1u64)]))).collect();
-    for sets in chain {
+    for stage in chain {
         let old = have.clone();
-        for set in *sets {
+        for set in stage.sets {
             let mut sum = BTreeMap::new();
             for (share, n) in set.iter().filter_map(|d| old.get(d)).flatten() {
                 let s: &mut u64 = sum.entry(*share).or_default();
@@ -283,15 +350,21 @@ fn shares(chain: &[&[Vec<usize>]], start: impl Iterator<Item = (usize, usize)>) 
     have
 }
 
+/// One stage within a level.
+struct Stage<'a> {
+    sets: &'a [Vec<usize>],
+    order: &'a ReduceOrder,
+}
+
 /// The groups of the stages within a level that lead up to a line, first stage first.
-fn stages<'a>(line: &Line<'a>) -> Vec<&'a [Vec<usize>]> {
+fn stages<'a>(line: &Line<'a>) -> Vec<Stage<'a>> {
     let (mut chain, mut seen, mut at, mut of) = (vec![], HashSet::new(), Some(line.instr()), None);
     while let Some(i) = at.filter(|i| seen.insert(std::ptr::from_ref(*i))) {
-        let Some((level, sets)) = i.op.stage() else { break };
+        let (Some((level, sets)), Some(order)) = (i.op.stage(), i.op.reduce_order()) else { break };
         if *of.get_or_insert(level) != level {
             break;
         }
-        chain.push(sets);
+        chain.push(Stage { sets, order });
         at = line.maker(&i.op.operands[0].value);
     }
     chain.reverse();
@@ -328,6 +401,7 @@ impl Collective for SwitchReduce {
     /// L8.
     fn check_topology(&self, line: &Line, t: &mut Transfer) {
         line.instr().op.level().into_iter().for_each(|l| line.inner_first(l, t));
+        order_fits(line, t);
     }
 }
 
@@ -493,24 +567,39 @@ impl Collective for Broadcast {
 #[cfg(test)]
 mod tests {
     use crate::ops::{Kind, Op};
-    use crate::verify::verify_system;
-    use crate::System;
+    use crate::verify::{verify_system, SystemFinding, SystemReport};
+    use crate::{ReduceOrder, System};
     use test_case::test_case;
 
     /// The rules that these lines break, each with its reason.
     fn broken(top: &str, lines: &str) -> Vec<String> {
+        report(top, lines).violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect()
+    }
+
+    /// Those that they break, and then those that leave something open.
+    fn rules(top: &str, lines: &str) -> String {
+        let (r, all) = (report(top, lines), |f: &[SystemFinding]| f.iter().map(|f| f.rule.to_string()).collect::<Vec<_>>().join(" "));
+        format!("{} / {}", all(&r.violations), all(&r.notes))
+    }
+
+    /// `[0 1 … n-1]` for the largest of these groups.
+    fn up(sets: &str) -> ReduceOrder {
+        ReduceOrder::up(sets.split('}').map(|s| s.split_whitespace().count()).max().unwrap())
+    }
+
+    fn report(top: &str, lines: &str) -> SystemReport {
         let last = lines.trim_end().lines().last().unwrap();
         let result = last.split_once(" → ").unwrap().1.split_once(" : ").unwrap().0;
         let text = format!("topology\n  level chip device\n  {top}\n\nprogram\n{lines}\n  return {result}\n");
-        let r = verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap();
-        r.violations.iter().map(|f| format!("{} {}", f.rule, f.detail)).collect()
+        verify_system(&System::parse("t", &text).unwrap_or_else(|e| panic!("{e}\n{text}"))).unwrap()
     }
 
     /// A sum over some digits of the chips, reduced in one stage.
     fn stage(split: &str, chips: usize, value: &str, sum: &str, sets: &str, out: &str) -> Vec<String> {
         let lines = format!(
-            "  split chip = {split}\n  chip:ld1: load x ← ext → x : {value}\n  chip:e1: sumsq x[{}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip[{sets}] op=sum → s : {{}} f64 {out}  after(chip:e1)",
+            "  split chip = {split}\n  chip:ld1: load x ← ext → x : {value}\n  chip:e1: sumsq x[{}] over=t → s.p : {{}} f64 {sum}  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip[{sets}] op=sum order={} → s : {{}} f64 {out}  after(chip:e1)",
             value[1..value.find('}').unwrap()].replace(":12", "").replace(":18", ""),
+            up(sets),
         );
         broken(&format!("level node = chip × {chips}  nvswitch"), &lines)
     }
@@ -537,7 +626,7 @@ mod tests {
     fn all_devices_add_in_the_same_order(ty: &str, one: &str, two: &str) -> Vec<String> {
         broken("level node = chip × 6  nvswitch", &format!(
             "  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}\n  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)\n  \
-             nvswitch:ar1: all_reduce s.p group=chip[{one}] op=sum → s.p1 : {{}} {ty} +chip  after(chip:m1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{two}] op=sum → s : {{}} {ty} ^  after(nvswitch:ar1)"
+             nvswitch:ar1: all_reduce s.p group=chip[{one}] op=sum order=[0 1] → s.p1 : {{}} {ty} +chip  after(chip:m1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{two}] op=sum order=[0 1 2] → s : {{}} {ty} ^  after(nvswitch:ar1)"
         ))
     }
 
@@ -553,7 +642,7 @@ mod tests {
     #[test]
     fn a_device_that_is_alone_keeps_its_value() {
         let lines = "  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {t:12/chip⟨3⟩} f64 ^chip⟨2⟩\n  chip:e1: sumsq x[t/chip⟨3⟩] over=t → s.p : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:ld1)\n  \
-                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum → s.p1 : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:e1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum → s : {} f64 ^  after(nvswitch:ar1)";
+                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1}{3}{5}] op=sum order=[0 1 2] → s.p1 : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:e1)\n  nvswitch:ar2: all_reduce s.p1 group=chip[{0}{2}{4}{1 3 5}] op=sum order=[0 1 2] → s : {} f64 ^  after(nvswitch:ar1)";
         assert_eq!(broken("level node = chip × 6  nvswitch", lines), [""; 0]);
     }
 
@@ -562,6 +651,68 @@ mod tests {
     fn only_devices_that_hold_the_value_are_compared() {
         let sets = |odd: &str| stage("chip⟨3⟩ × chip⟨2⟩", 6, "{t:12/chip⟨3⟩} f64 @chip⟨2⟩:0", "+chip⟨3⟩ @chip⟨2⟩:0", &format!("{{0 2 4}}{odd}"), "^chip⟨3⟩ @chip⟨2⟩:0");
         assert_eq!((sets("{1 3 5}"), sets("{1}{3}{5}")), (vec![], vec![]));
+    }
+
+    /// 6 chips add in one line, or in two stages.
+    #[test_case("", "[0 1 2 3 4 5]" => ""; "from left to right")]
+    #[test_case("", "[[0 1 2] [3 4 5]]" => ""; "in two halves")]
+    #[test_case("", "any" => ""; "not promised, but there is one group")]
+    #[test_case("", "[0 1 2 3 4]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [0 1 2 3 4]"; "a device too few")]
+    #[test_case("", "[0 1 2 3 4 6]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [0 1 2 3 4 6]"; "a device that is not there")]
+    #[test_case("", "[0 1 2 3 [4 4]]" => "AR6 order must have each of the 6 devices of a group once, 0 … 5, found [[0 1 2 3] [4 4]]"; "a device twice")]
+    #[test_case("[{0 1 2 3 4 5}]", "[5 4 3 2 1 0]" => ""; "one stage")]
+    #[test_case("[{0 2 1 3 4 5}]", "[0 1 2 3 4 5]" => "AR6 the first group of a stage must have its devices in number order, {0 1 2 3 4 5} and not {0 2 1 3 4 5}; order= says in which order they are added"; "the order in the group and not in the list")]
+    fn an_order_has_every_device_once(sets: &str, order: &str) -> String {
+        let lines = format!("  chip:ld1: load x ← ext → x : {{t:12/chip}} f64\n  chip:e1: sumsq x[t/chip] over=t → s.p : {{}} f64 +chip  after(chip:ld1)\n  nvswitch:ar1: all_reduce s.p group=chip{sets} op=sum order={order} → s : {{}} f64 ^  after(chip:e1)");
+        broken("level node = chip × 6  nvswitch", &lines).join(", ")
+    }
+
+    /// Two groups of a stage make copies of one sum of three.
+    #[test_case("[{0 5}{1 2}{3 4}]", "[{0 1 3}{5 2 4}]", "[0 1 2]", "f64" => " / "; "the same order")]
+    #[test_case("[{0 5}{1 2}{3 4}]", "[{0 1 3}{5 2 4}]", "[1 2 0]", "f64" => " / "; "the same other order")]
+    #[test_case("[{0 5}{1 2}{3 4}]", "[{0 1 3}{2 4 5}]", "[1 2 0]", "f64" => "AR5 / "; "groups that are listed differently")]
+    #[test_case("[{0 5}{1 2}{3 4}]", "[{0 1 3}{5 2 4}]", "any", "f64" => " / AR6"; "it cannot be known")]
+    #[test_case("[{0 5}{1 2}{3 4}]", "[{0 1 3}{5 2 4}]", "any", "i32" => " / "; "whole numbers")]
+    #[test_case("[{0 1 2}{3 4 5}]", "[{0 3}{1 4}{2 5}]", "any", "f64" => " / "; "pairs add in only one way")]
+    fn stages_with_an_order(one: &str, two: &str, order: &str, ty: &str) -> String {
+        rules("level node = chip × 6  nvswitch", &format!(
+            "  chip:ld1: load x ← ext → x : {{t:12/chip}} {ty}\n  chip:ld2: load w ← ext → w : {{t:12/chip}} {ty}\n  chip:m1: matmul x[t/chip], w[t/chip] contract=t → s.p : {{}} {ty} +chip  after(chip:ld1, chip:ld2)\n  \
+             nvswitch:ar1: all_reduce s.p group=chip{one} op=sum order={} → s.p1 : {{}} {ty} +chip  after(chip:m1)\n  nvswitch:ar2: all_reduce s.p1 group=chip{two} op=sum order={order} → s : {{}} {ty} ^  after(nvswitch:ar1)", up(one)
+        ))
+    }
+
+    /// The even and the odd chips make copies of one sum. That is said once.
+    #[test]
+    fn copies_in_one_level_are_noted_once() {
+        let lines = "  split chip = chip⟨3⟩ × chip⟨2⟩\n  chip:ld1: load x ← ext → x : {t:12/chip⟨3⟩} f64 ^chip⟨2⟩\n  chip:e1: sumsq x[t/chip⟨3⟩] over=t → s.p : {} f64 +chip⟨3⟩ ^chip⟨2⟩  after(chip:ld1)\n  \
+                     nvswitch:ar1: all_reduce s.p group=chip[{0 2 4}{1 3 5}] op=sum order=any → s : {} f64 ^  after(chip:e1)";
+        assert_eq!(rules("level node = chip × 6  nvswitch", lines), " / AR6");
+    }
+
+    /// The three nodes add for every chip by itself. The chips of a node have the same part.
+    #[test_case("all_reduce", 3, "[0 1 2]" => " / "; "one order for all")]
+    #[test_case("all_reduce", 3, "any" => " / AR6"; "every chip may have its own order")]
+    #[test_case("switch_reduce", 3, "any" => " / AR6"; "in a switch")]
+    #[test_case("switch_reduce", 3, "[0 1]" => "AR6 / "; "a node too few, in a switch")]
+    #[test_case("all_reduce", 2, "any" => " / "; "two nodes add in only one way")]
+    fn copies_that_add_by_themselves(op: &str, nodes: usize, order: &str) -> String {
+        let binary = if op == "all_reduce" { "ib" } else { "sw.pod" };
+        rules(&format!("level node = chip × 2  nvswitch\n  level pod = node × {nodes}  ib"), &format!(
+            "  chip:ld1: load x ← ext → x : {{t:12/node}} f64 ^chip\n  chip:e1: sumsq x[t/node] over=t → s.p : {{}} f64 +node ^chip  after(chip:ld1)\n  {binary}:ar1: {op} s.p group=node op=sum order={order} → s : {{}} f64 ^  after(chip:e1)"
+        ))
+    }
+
+    /// AR1 says it, and nobody knows how many devices would add.
+    #[test]
+    fn the_order_of_what_is_no_sum() {
+        let lines = "  chip:ld1: load x ← ext → x : {t:12} f64 ^\n  nvswitch:ar1: all_reduce x group=chip op=sum order=[0 1] → y : {t:12} f64 ^  after(chip:ld1)";
+        assert_eq!(rules("level node = chip × 2  nvswitch", lines), "AR1 / ");
+    }
+
+    #[test]
+    fn groups_of_different_sizes_have_no_common_order() {
+        let found = stage("chip⟨6⟩ × chip⟨1⟩", 6, "{t:12/chip⟨6⟩} f64 ^chip⟨1⟩", "+chip⟨6⟩ ^chip⟨1⟩", "{0 1 2 3}{4 5}", "^");
+        assert!(found.iter().any(|f| f == "AR6 order must have each of the 2 devices of a group once, 0 … 1, found [0 1 2 3]; groups of different sizes need lines of their own, or order=any"), "{found:?}");
     }
 
     /// The sum is not written out if it is long.
@@ -580,7 +731,7 @@ mod tests {
 
     #[test]
     fn a_switch_too_reduces_the_inner_level_first() {
-        let lines = "  chip:ld1: load x ← ext → x : {t:12/(node·chip)} f64\n  chip:e1: sumsq x[t/(node·chip)] over=t → s.p : {} f64 +node +chip  after(chip:ld1)\n  sw.pod:nr1: switch_reduce s.p group=node op=sum → s : {} f64 ^node +chip  after(chip:e1)";
+        let lines = "  chip:ld1: load x ← ext → x : {t:12/(node·chip)} f64\n  chip:e1: sumsq x[t/(node·chip)] over=t → s.p : {} f64 +node +chip  after(chip:ld1)\n  sw.pod:nr1: switch_reduce s.p group=node op=sum order=[0 1] → s : {} f64 ^node +chip  after(chip:e1)";
         let found = broken("level node = chip × 2  nvswitch\n  level pod = node × 2  ib", lines);
         assert_eq!(found[0], "L8 +chip is an inner level and must be reduced before node");
         assert!(matches!(&found[1..], [one] if one.starts_with("RT4 ")), "{found:?}");
@@ -596,7 +747,7 @@ mod tests {
 
     #[test_case("scatter x group=chip root=2 axis=t order=[0 1 2]" => Some(2); "scatter")]
     #[test_case("broadcast x group=chip root=2" => Some(2); "broadcast")]
-    #[test_case("all_reduce x group=chip op=sum" => None; "all have the value")]
+    #[test_case("all_reduce x group=chip op=sum order=[0 1 2 3 4 5]" => None; "all have the value")]
     fn root(op: &str) -> Option<usize> {
         let op: Op = op.parse().unwrap();
         let Kind::Collective(c) = op.kind() else { panic!("{op:?}") };

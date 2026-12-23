@@ -61,7 +61,7 @@ program
   chip:ld1: load x@1 ← ext → x : {t:4, h:4/chip} f32
   chip:ld2: load w ← ext → w : {h:4/chip, f:2} f32
   chip:m1: matmul x[t, h/chip], w[h/chip, f] contract=h → y.p : {t:4, f:2} f32 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {t:4, f:2} f32 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {t:4, f:2} f32 ^  after(chip:m1)
   chip:e1: silu y[t, f] → z : {t:4, f:2} f32 ^  after(nvswitch:ar1)
   return z
 ";

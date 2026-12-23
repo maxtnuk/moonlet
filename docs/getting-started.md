@@ -123,7 +123,7 @@ program
   chip:m1: matmul x[tok, hidden], up[hidden, ffn/chip] contract=hidden → wide_dot : {tok:8, ffn:16/chip} f32  after(chip:ld1, chip:ld2)
   chip:e1: silu wide_dot[tok, ffn/chip] → wide : {tok:8, ffn:16/chip} f32  after(chip:m1)
   chip:m2: matmul wide[tok, ffn/chip], down[ffn/chip, hidden] contract=ffn → mlp.p : {tok:8, hidden:4} f32 +chip  after(chip:e1, chip:ld3)
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
   return mlp
 ```
 
@@ -175,9 +175,9 @@ $ diff split-ffn.place.moonlet split-hidden.place.moonlet
 >   chip: hidden
 $ moonlet compile split-hidden.place.moonlet -o split-hidden.system.moonlet
 $ grep '  nvswitch:' split-ffn.system.moonlet
-  nvswitch:ar1: all_reduce mlp.p group=chip op=sum → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
+  nvswitch:ar1: all_reduce mlp.p group=chip op=sum order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 $ grep '  nvswitch:' split-hidden.system.moonlet
-  nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum → wide_dot : {tok:8, ffn:16} f32 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce wide_dot.p group=chip op=sum order=[0 1] → wide_dot : {tok:8, ffn:16} f32 ^  after(chip:m1)
   nvswitch:ag1: all_gather mlp.s group=chip axis=hidden order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(chip:m2)
 ```
 
@@ -209,7 +209,7 @@ place mlp on G:
   core: ffn
 $ moonlet compile rack.place.moonlet -o rack.system.moonlet
 $ grep -E '  (bus|cable):' rack.system.moonlet
-  bus:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/board, hidden:4} f32 ^core  after(core:m2)
+  bus:ar1: all_reduce mlp.p group=core op=sum order=[0 1] → mlp.s : {tok:8/board, hidden:4} f32 ^core  after(core:m2)
   cable:ag1: all_gather mlp.s group=board axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(bus:ar1)
 $ moonlet compare split-ffn.system.moonlet rack.system.moonlet --inputs inputs | sed '$d'
 same
@@ -224,7 +224,7 @@ $ tail -n 2 grid.place.moonlet
   core: ffn
 $ moonlet compile grid.place.moonlet -o grid.system.moonlet
 $ grep -E '  wire:' grid.system.moonlet
-  wire:ar1: all_reduce mlp.p group=core op=sum → mlp.s : {tok:8/row, hidden:4} f32 ^core  after(core:m2)
+  wire:ar1: all_reduce mlp.p group=core op=sum order=[0 1 2 3] → mlp.s : {tok:8/row, hidden:4} f32 ^core  after(core:m2)
   wire:ag1: all_gather mlp.s group=row axis=tok order=[0 1] → mlp : {tok:8, hidden:4} f32 ^  after(wire:ar1)
 $ moonlet compare split-ffn.system.moonlet grid.system.moonlet --inputs inputs | sed '$d'
 same

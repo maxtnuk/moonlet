@@ -9,6 +9,6 @@ program
     core:pd1: pad x axis=tok 250→256 → x.i : {tok:250▹256/i, h:512/core} f32
     core:m1: matmul x.i[tok/i, h/core], W[h/core, o] contract=h → product.i : {tok:250▹256/i, o:512} f32 +core  after(core:pd1)
     yield product.i
-  noc:ar1: all_reduce product.p group=core op=sum → product.w : {tok:250▹256, o:512} f32 ^  after(core:lp1)
+  noc:ar1: all_reduce product.p group=core op=sum order=[0 1 2 3] → product.w : {tok:250▹256, o:512} f32 ^  after(core:lp1)
   core:tr1: trim product.w axis=tok → product : {tok:250, o:512} f32 ^  after(noc:ar1)
   return product

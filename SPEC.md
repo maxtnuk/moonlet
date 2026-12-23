@@ -48,10 +48,10 @@ The core instructions:
 | leaf | `sumsq A[…] over=<axis>`; `rmsnorm_apply A[…], SS[…] over=<axis> eps=<decimal>` |
 | leaf | `convert A[…]`: the same values in the element type that the result has (3.8) |
 | leaf | `pad X axis=<axis> <actual>→<padded>`, with an upper bound `..<bound>→×<parts>` (1.6); `trim X axis=<axis>` |
-| link | `all_reduce X group=<level> op=sum`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
+| link | `all_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any`; one stage within a level: `group=<level>[{0 1}{2 3}]` |
 | link | `all_gather X group=<level> axis=<axis> order=[0 1 …]` |
 | link | `send X group=<digit>[·<digit>…] from=<k>[·<k>…] to=<k>[·<k>…]` |
-| switch element | `switch_reduce X group=<level> op=sum` |
+| switch element | `switch_reduce X group=<level> op=sum order=[0 1 …]`, or `order=any` |
 
 Only compute instructions write operands with brackets. `load`, `pad`, `trim` and communication write just the name of the value.
 
@@ -88,7 +88,7 @@ Symbols not defined here are those of 1.1.
 ```
 file         = "topology" newline ("  " topology line)+ blank line
                "program" newline ("  " split line)* ("  " program line)* "  return " value newline
-program line = binary ":" line                    e.g. nvswitch:ar1: all_reduce y.p group=chip op=sum → y : … after(chip:m1)
+program line = binary ":" line                    e.g. nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : … after(chip:m1)
 split line   = see 1.3
 
 topology line (in this order; levels from the inside out):
@@ -131,7 +131,7 @@ end          = binary "[" index (", " index)* "]"                  index = (numb
 - If the order within a binary contradicts `after` so that every first instruction is blocked, an instruction that is not blocked is moved forward by the same rule. The canonical order is the result of running the procedure once more on that order.
 - A cycle in `after` (F6) cannot be resolved, so the first instruction of the first binary by the same rule is simply written. An `after` that names a missing instruction (F5) is not waited for. The verifier reports both mistakes.
 
-Reading is strict. A single space or line out of canonical form is an error (F1), so text that is read and printed again is the same byte for byte. The one exception are decimals (1.1), of which other forms can be read. `moonlet check` reports such a line, with its canonical form.
+Reading is strict. A single space or line out of canonical form is an error (F1), so text that is read and printed again is the same byte for byte. The exceptions are decimals (1.1) and the order of a sum (3.4), of which other forms can be read. `moonlet check` reports such a line, with its canonical form.
 
 ### 1.3 One level used as several digits (provisional)
 
@@ -175,7 +175,7 @@ program train on chip[0..1]
   pcie:mv1: move x from=prep → x : {tok:8, hidden:4/chip} f64  after(prep/cpu:m1)
   chip:ld1: load W ← ext → W : {hidden:4/chip, ffn:16} f64
   chip:m1: matmul x[tok, hidden/chip], W[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +chip  after(pcie:mv1, chip:ld1)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(chip:m1)
   return y
 ```
 
@@ -440,12 +440,28 @@ The digits of level L are those named `L` or `L⟨n⟩`.
 | Instruction | Input condition | Output | Rules | Class |
 |---|---|---|---|---|
 | all_reduce, switch_reduce group=L | `+` contains a digit of L; op=sum | **all `+` of L become replicated** (`+chip` → `^chip`), the rest is kept | AR1 AR2 AR3 | T |
-| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; all these devices have added in the same order: see below. If only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
+| all_reduce, stage `L[{…}{…}]` | as above | values between stages keep `+`, the last stage resolves it. A value between stages is read by the next stage and by nothing else. A stage lists each device once. After all stages, every device listed has contributed exactly once; all these devices have added in the same order (see below). If only some digits of L are `+`, L9 says this instead | AR4 AR5 | T |
+| all_reduce, switch_reduce order | a list that has every place of the group once, or `any`; the first group of a stage is in number order | — | AR6 | L |
 | all_gather group=L axis=a | a is split over L, and those digits are the **last** (least significant) ones in the parentheses | the digits of L disappear from a, the rest is kept (also `+` of other levels) | AG1 AG2 AG3 | T |
 | all_gather order | contains each of 0 … n−1 once, and the device order[k] of the group is the one that holds piece k (section 2) | — | AG4 AG5 | T |
 | send group=d from=i to=j | the owner of the input is `@d:i`; i ≠ j | only the owner changes, to `@d:j`. With several digits, field by field | SD1 SD2 SD3 | T |
 
-**The order of a sum** (AR5, L9). A group adds what its devices have from left to right: `(x₀ + x₁) + x₂` and so on, in the order of the device numbers, and in a stage in the order in which `{…}` lists the devices. `(a + b) + c` and `a + (b + c)` can differ in the last digits. So devices that make copies of one sum in different groups must add the same shares in the same order, after all stages. `a + b` and `b + a` have the same bits (those of a NaN do not count), so the first two can be exchanged. After `chip[{0 5}{1 2}{3 4}]`, `chip[{0 1 3}{5 2 4}]` is right: all add (0 + 5) + (1 + 2) first and then 3 + 4. `chip[{0 1 3}{2 4 5}]` is not. Sums of whole numbers are the same in every order, so this is not asked of them.
+**The order of a sum** (AR5, AR6, L9). `(a + b) + c` and `a + (b + c)` can differ in the last digits, so `order=` says how a group adds what its devices have. A number is a place in the group: devices count in the order of their numbers, and in a stage in the order in which `{…}` lists them.
+
+| Written | Sum |
+|---|---|
+| `order=[0 1 2 3]` | ((0 + 1) + 2) + 3 |
+| `order=[[0 1] [2 3]]` | (0 + 1) + (2 + 3) |
+| `order=any` | in any order, which can be another one for every cell. All devices of the group get the same bits, and nothing more is promised |
+
+- **Rounding.** With a list, the sum is made in `f64` and rounded once at the end (3.8). What cannot do that can only have `any`.
+- **Always written.** Without `order=`, the line is an error that says what to add. The compiler writes `[0 1 …]`.
+- **One sum has one text.** `a + b` and `b + a` have the same bits (those of a NaN do not count). Of two summands, the one with more brackets inside one another comes first, else the one with the smallest number, and brackets that say nothing are left out. So `[1 0 2]` and `[[0 1] 2]` are `[0 1 2]`, and `[0 1 [2 3]]` is `[[0 1] [2 3]]`. Other forms can be read and are printed in this one. In a stage, the first group lists its devices in number order (AR6).
+- **Groups in a stage** all have the same order. A device that is alone in a group adds nothing. Groups of different sizes need lines of their own, or `any`.
+- **Copies.** Devices that make copies of one sum in different groups must add the same shares in the same order, after all stages. After `chip[{0 5}{1 2}{3 4}]`, `chip[{0 1 3}{5 2 4}]` with `order=[0 1 2]` is right: all add (0 + 5) + (1 + 2) first and then 3 + 4. `chip[{0 1 3}{2 4 5}]` is not. If `any` leaves it open whether copies have the same bits, that is noted: three or more devices in a group, and copies in different groups.
+- **Whole numbers** have the same sum in every order, so AR5, L9 and the note do not ask this of them.
+
+`all_gather` has an `order=` too. There it says which piece comes where, so another order gives another value. Here it changes only the last digits.
 
 `order[k]` is the number, within the group, of the device that contributed piece k. The group are the devices that differ only in the digits that are gathered, counted in the order of their device numbers, so by these digits in the order of the `split` line. The pieces are numbered by the same digits in the order written in the type. So a single digit always has number order, and so have several digits that the type has in the order of the `split` line. With `split chip = chip⟨3⟩ × chip⟨2⟩`, gathering `/(chip⟨2⟩·chip⟨3⟩)` needs `order=[0 2 4 1 3 5]`: piece 1 is on chip 2. Places count and not values: two pieces that hold only padding cannot be exchanged either.
 

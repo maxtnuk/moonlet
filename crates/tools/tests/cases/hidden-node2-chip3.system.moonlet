@@ -9,6 +9,6 @@ program
   chip:ld2: load W ← ext → W : {hidden:4, ffn:16} f64 ^
   chip:pd2: pad W axis=hidden 4→6 → W.pd : {hidden:4▹6/(node·chip), ffn:16} f64  after(chip:ld2)
   chip:m1: matmul x.pd[tok, hidden/(node·chip)], W.pd[hidden/(node·chip), ffn] contract=hidden → y.p : {tok:8, ffn:16} f64 +node +chip  after(chip:pd1, chip:pd2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y.c1 : {tok:8, ffn:16} f64 +node  after(chip:m1)
-  ib:ar2: all_reduce y.c1 group=node op=sum → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1 2] → y.c1 : {tok:8, ffn:16} f64 +node  after(chip:m1)
+  ib:ar2: all_reduce y.c1 group=node op=sum order=[0 1] → y : {tok:8, ffn:16} f64 ^  after(nvswitch:ar1)
   return y

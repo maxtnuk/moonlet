@@ -18,7 +18,7 @@ program
   chip:ld1: load x ← ext → x : {tok:8, hidden:4/chip} f32
   chip:ld2: load w ← ext → w : {hidden:4/chip, ffn:16} f32
   chip:m1: matmul x[tok, hidden/chip], w[hidden/chip, ffn] contract=hidden → y.p : {tok:8, ffn:16} f32 +chip  after(chip:ld1, chip:ld2)
-  nvswitch:ar1: all_reduce y.p group=chip op=sum → y : {tok:8, ffn:16} f32 ^  after(chip:m1)
+  nvswitch:ar1: all_reduce y.p group=chip op=sum order=[0 1] → y : {tok:8, ffn:16} f32 ^  after(chip:m1)
   return y
 ";
 let system = moonlet::System::parse("f", system).unwrap();

@@ -368,7 +368,7 @@ mod tests {
     #[test_case("[{0 2}{1 3}]" => "ib links do not join the group {0 2} of node among themselves (on the devices 0 · 4): what it sends goes through other devices"; "not neighbours")]
     #[test_case("[{0 1}{2 9}]" => ""; "a number that is too large, about which L7 speaks")]
     fn a_stage_over_an_outer_level(sets: &str) -> String {
-        let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum → s : {{}} f64 +node  after(chip:e1)");
+        let lines = format!("{X}{{tok:4/node}} f64\n  chip:e1: sumsq x[tok/node] over=tok → s.p : {{}} f64 +node  after(chip:ld1)\n  ib:ar1: all_reduce s.p group=node{sets} op=sum order=[0 1] → s : {{}} f64 +node  after(chip:e1)");
         said(TOP, &lines).iter().find_map(|s| s.strip_prefix("L10 ")).unwrap_or_default().to_string()
     }
 

@@ -128,7 +128,7 @@ program
     yield s.n, y.i
   chip:lp2: loop i:8 → z : {h:16} f64 ^  after(chip:lp1)
     chip:e1: sumsq y[a/(i·chip), h] over=a → p : {h:16} f64 +chip +i
-    nvswitch:ar1: all_reduce p group=chip op=sum → q : {h:16} f64 ^chip +i  after(chip:e1)
+    nvswitch:ar1: all_reduce p group=chip op=sum order=[0 1 2 3] → q : {h:16} f64 ^chip +i  after(chip:e1)
     yield q
   return z
 ";
@@ -305,7 +305,7 @@ program
     chip:m1: matmul x[tok/i, hidden], W[hidden, ffn/chip] contract=hidden → dot : {tok:8/i, ffn:12/chip} f32 ^node
     chip:e1: silu dot[tok/i, ffn/chip] → silu : {tok:8/i, ffn:12/chip} f32 ^node  after(chip:m1)
     chip:m2: matmul silu[tok/i, ffn/chip], V[ffn/chip, hidden] contract=ffn → f.p : {tok:8/i, hidden:6} f32 ^node +chip  after(chip:e1)
-    nvswitch:ar1: all_reduce f.p group=chip op=sum → f.i : {tok:8/i, hidden:6} f32 ^node ^chip  after(chip:m2)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {tok:8/i, hidden:6} f32 ^node ^chip  after(chip:m2)
     yield f.i
   return f
 ";
@@ -335,7 +335,7 @@ fn rounds_that_cut_the_same_axis() {
     chip:m1: matmul x[tok, hidden], W[hidden, ffn/(chip·i)] contract=hidden → dot : {{tok:8, ffn:12/(chip·i)}} f32 ^node
     chip:e1: silu dot[tok, ffn/(chip·i)] → silu : {{tok:8, ffn:12/(chip·i)}} f32 ^node  after(chip:m1)
     chip:m2: matmul silu[tok, ffn/(chip·i)], V.r[ffn/(chip·i), hidden] contract=ffn → f.p : {{tok:8, hidden:6}} f32 ^node +chip +i  after(chip:c1, chip:e1)
-    nvswitch:ar1: all_reduce f.p group=chip op=sum → f.i : {{tok:8, hidden:6}} f32 ^node ^chip +i  after(chip:m2)
+    nvswitch:ar1: all_reduce f.p group=chip op=sum order=[0 1 2 3] → f.i : {{tok:8, hidden:6}} f32 ^node ^chip +i  after(chip:m2)
     yield f.i
   return f
 ")).unwrap();
