@@ -69,7 +69,7 @@ fn own_program(files: &mut Files) {
 
 #[track_caller]
 fn rejected(files: &Files, why: &str) {
-    let e = join(files).unwrap_err();
+    let e = join(files).unwrap_err().to_string();
     assert!(e.contains(why), "{e}");
 }
 
@@ -219,7 +219,7 @@ program
 #[test_case(FROM_ONE_CHIP, "SPEC does not define all of it: outside chip:ld1"; "what the specification does not define")]
 fn split_stops_at_what_it_cannot_do(text: &str, why: &str) {
     let e = split(text).unwrap_err();
-    assert!(e.contains(why), "{e}");
+    assert!(e.to_string().contains(why), "{e}");
 }
 
 /// The same size with another bandwidth is fine.
@@ -349,7 +349,7 @@ fn programs_have_the_definitions_of_the_system() {
     let mut other = files;
     let p = other.get_mut("p0.prog").unwrap();
     *p = p.replace("whole over, k", "whole over, whole *, k");
-    assert!(join(&other).unwrap_err().contains("does not have the definitions (op) of system.moonlet"));
+    assert!(join(&other).unwrap_err().to_string().contains("does not have the definitions (op) of system.moonlet"));
 }
 
 /// 4 cells share a scale.
@@ -394,8 +394,8 @@ program
     assert!(files["p0.prog"].contains("W : {hidden:8/chip, ffn:16} four(hidden)"), "{}", files["p0.prog"]);
     assert_eq!(join_with(&files, &known).unwrap(), text);
 
-    assert!(split(text).unwrap_err().contains("unknown element type 'four'"));
-    let cut = split_with(&text.replace("hidden:8/chip", "hidden:4/chip"), &known).unwrap_err();
+    assert!(split(text).unwrap_err().to_string().contains("unknown element type 'four'"));
+    let cut = split_with(&text.replace("hidden:8/chip", "hidden:4/chip"), &known).unwrap_err().to_string();
     assert!(cut.contains("DT3"), "{cut}");
     // a program with another element type is not a part of the system
     let mut other = files;

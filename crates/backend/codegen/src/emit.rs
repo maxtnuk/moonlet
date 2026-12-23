@@ -32,7 +32,7 @@ pub fn sources_with(files: &Files, emitters: &Emitters) -> Result<Sources, Strin
 
 /// Like [`sources_with`], with another table of instructions than the default one.
 pub fn sources_from(files: &Files, emitters: &Emitters, known: &Instructions) -> Result<Sources, String> {
-    let text = moonlet_split::join_with(files, known)?;
+    let text = moonlet_split::join_with(files, known).map_err(|e| e.to_string())?;
     let system = SystemFile::parse_with(moonlet_split::SYSTEM, &text, known).map_err(|e| e.to_string())?;
     // one program returns a value (RT3)
     let made = |s: &moonlet::Section| s.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|v| Some(&v.name) == s.returns.as_ref()).cloned();
@@ -199,7 +199,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
     }
 
     fn local(&self, ty: &Type) -> Result<Vec<usize>, String> {
-        self.program.machine.local_shape(ty)
+        self.program.machine.local_shape(ty).map_err(|e| e.to_string())
     }
 
     fn shape_of(&self, v: &ValueName) -> Result<Vec<usize>, String> {
@@ -215,7 +215,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
         let fits = |made: &[usize]| fits(&id.to_string(), made, &shape);
         match op.kind() {
             Kind::Load { source, .. } => {
-                let cases = self.cases(|d| block(&self.program.machine, &out.ty, self.program.local(d)?))?;
+                let cases = self.cases(|d| block(&self.program.machine, &out.ty, self.program.local(d).map_err(|e| e.to_string())?))?;
                 for (_, b) in &cases {
                     fits(&lens(b))?;
                 }
@@ -283,7 +283,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, String> {{
     /// The devices that communicate in a line; for a `move` that is received, the two ends of the message.
     fn groups(&self, s: &Step) -> Result<Cases<Vec<usize>>, String> {
         self.cases(|d| {
-            let all = self.program.members(s, d)?.ok_or_else(|| format!("{}: no group", s.id()))?;
+            let all = self.program.members(s, d).map_err(|e| e.to_string())?.ok_or_else(|| format!("{}: no group", s.id()))?;
             Ok(if matches!(s.placed.instr.op.kind(), Kind::Move { .. }) { vec![all[0], d] } else { all })
         })
     }

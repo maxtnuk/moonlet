@@ -65,6 +65,7 @@ name = "moonlet-split"
 version = "0.1.0"
 dependencies = [
  "moonlet",
+ "thiserror",
 ]
 
 [[package]]

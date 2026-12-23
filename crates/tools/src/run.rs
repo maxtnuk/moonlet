@@ -102,8 +102,8 @@ fn result(parts: &Parts, results: &Path) -> Result<Tensor, String> {
     let first = &returning().next().ok_or("no device returns a value")?.1.program;
     let mut pieces: Vec<(usize, Tensor)> = vec![];
     for (device, Planned { program: p, .. }) in returning() {
-        let shape = p.machine.local_shape(&parts.returns.ty)?;
-        pieces.push((p.local(device)?, npy::read(&piece(results, &parts.returns.name, device), &shape, &format(&parts.returns.ty)?)?));
+        let shape = p.machine.local_shape(&parts.returns.ty).map_err(|e| e.to_string())?;
+        pieces.push((p.local(device).map_err(|e| e.to_string())?, npy::read(&piece(results, &parts.returns.name, device), &shape, &format(&parts.returns.ty)?)?));
     }
     let whole = assemble(&first.machine, &parts.returns.ty, &pieces);
     whole.map_err(|e| first.section.as_ref().map_or(e.clone(), |name| format!("{e} (devices counted within {name})")))

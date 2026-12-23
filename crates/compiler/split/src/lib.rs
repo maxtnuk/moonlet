@@ -38,12 +38,14 @@
 //! `after` is kept, so a later runtime may overlap work instead of following the lines one by one. It must then keep
 //! the order of communication in some other way.
 
+mod error;
 mod join;
 mod layout;
 mod machine;
 mod program;
 mod split;
 
+pub use error::{Error, MachineError};
 pub use join::{join, join_with};
 pub use layout::Crew;
 pub use machine::Machine;
@@ -87,9 +89,9 @@ impl fmt::Display for Fingerprint {
 }
 
 impl std::str::FromStr for Fingerprint {
-    type Err = String;
-    fn from_str(s: &str) -> Result<Fingerprint, String> {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Fingerprint, Error> {
         let hex = s.strip_prefix("fnv1a64:").and_then(|x| u64::from_str_radix(x, 16).ok());
-        hex.map(Fingerprint).ok_or_else(|| format!("not a fingerprint: '{s}'"))
+        hex.map(Fingerprint).ok_or_else(|| Error::Fingerprint { text: s.to_string() })
     }
 }

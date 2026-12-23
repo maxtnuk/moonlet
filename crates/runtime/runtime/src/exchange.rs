@@ -39,7 +39,7 @@ impl<'a> Meeting<'a> {
 
     /// The block of a whole value that member `k` of the group holds, padding included.
     pub fn block(&self, ty: &Type, k: usize) -> Result<Block, String> {
-        block(&self.program.machine, ty, self.program.local(self.call.group[k])?)
+        block(&self.program.machine, ty, self.program.local(self.call.group[k]).map_err(|e| e.to_string())?)
     }
 
     /// The position of an axis in the result.

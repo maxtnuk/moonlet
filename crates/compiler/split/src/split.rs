@@ -9,12 +9,12 @@ use moonlet::*;
 /// Splits the text of a system IR into the files of a run folder.
 ///
 /// An error if the text cannot be read, breaks a rule of the specification, or uses something that cannot be split yet.
-pub fn split(text: &str) -> Result<Files, String> {
+pub fn split(text: &str) -> Result<Files, Error> {
     split_with(text, &ops::known())
 }
 
 /// Like [`split`], with another table of instructions than the default one.
-pub fn split_with(text: &str, known: &Instructions) -> Result<Files, String> {
+pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
     let (system, layout) = load(text, known)?;
     let source = Fingerprint::of(text);
     let order = system.order();
@@ -36,7 +36,7 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, String> {
         let returns = match &section.returns {
             None => None,
             Some(v) => {
-                let made = section.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).ok_or("nothing makes the returned value")?;
+                let made = section.program.instrs.iter().flat_map(|p| p.instr.outs()).find(|o| o.name == *v).expect("rule RT3 holds");
                 machine.holds(&made.ty.owner, local)?.then(|| v.clone())
             }
         };
@@ -56,14 +56,14 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, String> {
 }
 
 /// Reads and verifies a system. An error if it cannot be split.
-pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), String> {
-    let system = SystemFile::parse_with(SYSTEM, text, known).map_err(|e| e.to_string())?;
-    let report = verify_file(&system).map_err(|e| e.to_string())?;
+pub(crate) fn load(text: &str, known: &Instructions) -> Result<(SystemFile, Layout), Error> {
+    let system = SystemFile::parse_with(SYSTEM, text, known)?;
+    let report = verify_file(&system)?;
     if let Some(v) = report.violations.first() {
-        return Err(format!("{SYSTEM} has {} violations; the first is {v}", report.violations.len()));
+        return Err(Error::Violations { count: report.violations.len(), first: v.clone().into() });
     }
     if let Some(n) = report.notes.iter().find(|n| n.rule == Rule::Outside) {
-        return Err(format!("{SYSTEM} cannot be split yet, because SPEC does not define all of it: {n}"));
+        return Err(Error::Undefined { note: n.clone().into() });
     }
     let layout = Layout::of(&system)?;
     Ok((system, layout))
@@ -76,7 +76,7 @@ pub(crate) fn sends(own: Option<&Name>, placed: &Placed) -> bool {
 }
 
 /// What `device` does for one instruction of its own program.
-fn step(machine: &Machine, section: Option<&Name>, placed: &Placed, device: usize) -> Result<Option<Step>, String> {
+fn step(machine: &Machine, section: Option<&Name>, placed: &Placed, device: usize) -> Result<Option<Step>, Error> {
     let owner = &placed.instr.out.ty.owner;
     let has = machine.holds(owner, device)?;
     let (runs, receives) = match placed.instr.op.kind() {
