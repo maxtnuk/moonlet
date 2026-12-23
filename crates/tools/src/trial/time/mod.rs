@@ -43,7 +43,7 @@ pub fn run(system: &str, inputs: &Inputs, repeat: usize) -> Result<(), Error> {
     };
     let out = work.path("times");
     let more = [TIMES.to_string(), out.to_str().ok_or(Error::NotUnicode)?.to_string(), REPEAT.to_string(), repeat.to_string()];
-    moonlet_device::output::say_imitated(&given.parts.devices);
+    moonlet_device::Planned::say_imitated(&given.parts.devices);
     let start = Clock::new();
     given.parts.run_all_with(&given.dir, &work.folders(&folder, "results"), &Cpu, |_| Start::Myself(more.to_vec()), |_| ())?;
     let devices = &given.parts.devices;

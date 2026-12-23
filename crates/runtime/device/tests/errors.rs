@@ -1,6 +1,6 @@
 //! What is wrong with a run can be matched, without a look at the text.
 
-use moonlet_device::{options, Error, OptionsError, Parts};
+use moonlet_device::{Error, Options, OptionsError, Parts};
 use moonlet_runtime::{npy, prepare, Compute, Format, Kernels, NpyReason, Reason, Tensor, Transport};
 use moonlet_split::{split, DeviceProgram, Files, Fingerprint};
 use moonlet_tcp::{Host, Run, Tcp, TcpError};
@@ -79,7 +79,7 @@ fn errors_of_folders_and_options() {
     some.remove("p0.prog");
     assert!(matches!(Parts::read("dir", &some), Err(Error::Files { dir, .. }) if dir == "dir"));
 
-    let given = |all: &[(&str, &str)]| options(&all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>(), "usage").err();
+    let given = |all: &[(&str, &str)]| Options::read(&all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>(), "usage").err();
     assert_eq!(given(&[]), Some(OptionsError::Usage("usage".to_string())));
     let device = [("--inputs", "i"), ("--results", "r"), ("--device", "one"), ("--join", "127.0.0.1:1")];
     assert_eq!(given(&device), Some(OptionsError::Device { text: "one".to_string() }));

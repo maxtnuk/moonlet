@@ -1,6 +1,6 @@
 //! The process of one Moonlet device: everything around the program that it runs.
 //!
-//! - [`run`] checks the results folder, meets the other devices (or opens a recording), lets a program communicate, records
+//! - [`Part::run`] checks the results folder, meets the other devices (or opens a recording), lets a program communicate, records
 //!   what it receives, and writes its piece of the result.
 //! - [`Parts`] is a folder of `moonlet split`. [`Parts::run`] is one device that interprets its program; `moonlet run --device`
 //!   calls it with the backend of `moonlet-cpu`.
@@ -11,7 +11,7 @@
 //!   `moonlet run --device-program`.
 //! - [`main`] is the whole `main` function of an executable made by `moonlet build`. It takes the options of
 //!   `moonlet run --device`, so such an executable and an interpreted device can take part in one run.
-//! - [`options`] reads these options for all of them.
+//! - [`Options::read`] reads these options for all of them.
 //!
 //! The names re-exported here are those that generated source uses. It depends on no other crate.
 
@@ -20,28 +20,21 @@
 #[doc(hidden)]
 pub mod output;
 
-mod all;
 mod error;
-mod interpret;
-mod options;
-mod program;
-mod run;
-mod running;
-mod serve;
-mod sizes;
-mod slot;
+mod generated;
+mod launch;
+mod one;
+mod parts;
+mod stay;
 
-pub use all::Start;
 pub use error::{Error, OptionsError};
-pub use interpret::{interpret, interpret_args, interpret_with, read_folder, write_folder, Parts, Planned};
+pub use generated::{at, id, main, main_sized, round, Device, Program, Slot};
+pub use launch::Start;
 pub use moonlet::{Addend, ReduceOp, ReduceOrder};
 pub use moonlet_runtime::{largest, maximum, minimum, row, Call, Format, Reason, RowsOnce, Carry, Tensor, Transport};
-pub use options::{options, Options, CALLER, DEVICE, SOURCE};
-pub use program::{at, id, main, main_sized, round, Device, Program};
-pub use run::{piece, run, Folders, Others, Part, Returned};
-pub use running::{Running, StepsError, Stopper};
-pub use sizes::Bounds;
-pub use slot::Slot;
+pub use one::{interpret, interpret_args, interpret_with, Folders, Options, Others, Part, CALLER, DEVICE, SOURCE};
+pub use parts::{read_folder, write_folder, Bounds, Parts, Planned};
+pub use stay::{Running, StepsError, Stopper};
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]

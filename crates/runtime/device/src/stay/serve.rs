@@ -1,86 +1,25 @@
 //! One device that runs its program whenever the program that started it says so.
-//!
-//! What the two tell each other, after the device has shown the key:
-//!
-//! ```text
-//! caller                                      device
-//! start    carry <input> <result>  stay <input>  …one line each
-//!                                             listens <address>          device 0
-//! join     <address>                                                     to all others
-//!                                             ready
-//! run      <input> <size> <size> …            one line for each input with an upper bound
-//! a value for every block that pieces() names, in that order
-//!                                             a value for everything that it returns, then: done
-//! read     <input>
-//!                                             a value, or none
-//! ```
-//!
-//! If the device cannot go on, it says why in the place of any answer. When the caller closes the connection, the device ends.
 
-use crate::interpret::read_folder;
-use crate::options::Ended;
-use crate::run::{stop_on_eof, STOP_ON_EOF};
-use crate::{Error, OptionsError, Parts};
+use super::words::{read_kept, read_shapes, say, DONE, JOIN, LISTENS, NONE, READ, READY, RUN, START};
+use crate::one::{stop_on_eof, Ended, STOP_ON_EOF};
+use crate::{read_folder, Error, OptionsError, Parts};
 use moonlet::ops::Instructions;
 use moonlet::{Sizes, Type};
-use moonlet_runtime::{loads, pieces, Carry, Device, Format, Inputs, Piece, Steps, Tensor, Transport};
+use moonlet_runtime::{loads, pieces, Device, Format, Inputs, Piece, Steps, Tensor, Transport};
 use moonlet_split::DeviceProgram;
 use moonlet_tcp::{Host, Key, Message, Run, Talk, Tcp, TcpError};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::io::BufRead;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-pub(crate) const START: &str = "start";
-pub(crate) const LISTENS: &str = "listens";
-pub(crate) const JOIN: &str = "join";
-pub(crate) const READY: &str = "ready";
-pub(crate) const RUN: &str = "run";
-pub(crate) const DONE: &str = "done";
-pub(crate) const READ: &str = "read";
-pub(crate) const NONE: &str = "none";
-
-pub(crate) fn say(what: &str, text: String) -> Message {
-    Message::Say { what: what.to_string(), text }
-}
-
-/// The text of [`START`].
-pub(crate) fn kept(carry: &[Carry], stay: &[String]) -> String {
-    let carry = carry.iter().map(|c| format!("carry {} {}\n", c.input, c.result));
-    carry.chain(stay.iter().map(|s| format!("stay {s}\n"))).collect()
-}
-
-fn read_kept(text: &str) -> Result<(Vec<Carry>, Vec<String>), TcpError> {
-    let (mut carry, mut stay) = (vec![], vec![]);
-    for line in text.lines() {
-        match line.split(' ').collect::<Vec<_>>()[..] {
-            ["carry", input, result] => carry.push(Carry { input: input.to_string(), result: result.to_string() }),
-            ["stay", input] => stay.push(input.to_string()),
-            _ => return Err(TcpError::FromCaller { what: "a line that says what is kept" }),
-        }
-    }
-    Ok((carry, stay))
-}
-
-/// The text of [`RUN`].
-pub(crate) fn shapes<'a>(all: impl IntoIterator<Item = (&'a String, &'a [usize])>) -> String {
-    all.into_iter().map(|(name, shape)| format!("{name}{}\n", shape.iter().map(|n| format!(" {n}")).collect::<String>())).collect()
-}
-
-fn read_shapes(text: &str) -> Result<BTreeMap<String, Vec<usize>>, TcpError> {
-    let line = |l: &str| {
-        let mut words = l.split(' ');
-        Some((words.next()?.to_string(), words.map(|n| n.parse().ok()).collect::<Option<_>>()?))
-    };
-    text.lines().map(line).collect::<Option<_>>().ok_or(TcpError::FromCaller { what: "a line with a shape" })
-}
-
 /// The bytes of the block of a value that a device gets or gives.
-pub(crate) fn encoded(name: &str, ty: &Type, x: &Tensor, backend: &(impl Device + ?Sized)) -> Result<Message, Error> {
+pub(super) fn encoded(name: &str, ty: &Type, x: &Tensor, backend: &(impl Device + ?Sized)) -> Result<Message, Error> {
     Ok(Message::Value { name: name.to_string(), bytes: format(ty, backend)?.encode(x)? })
 }
 
-pub(crate) fn format<'a>(ty: &'a Type, backend: &'a (impl Device + ?Sized)) -> Result<Format<'a>, Error> {
+pub(super) fn format<'a>(ty: &'a Type, backend: &'a (impl Device + ?Sized)) -> Result<Format<'a>, Error> {
     Ok(Format::new(ty, backend.codec(&*ty.elem.dtype)?))
 }
 
@@ -102,26 +41,14 @@ pub(crate) fn start(dir: &str, caller: &str, named: &BTreeMap<String, String>, b
             // the caller has closed the connection, because it needs nothing more
             Err(Error::Tcp(TcpError::CallerGone)) => Ok(()),
             // who starts devices also says what went wrong
-            Err(e) => Ok(talk.tell(&Message::Failed { own: !heard(&e), why: e.to_string() })?),
+            Err(e) => Ok(talk.tell(&Message::Failed { own: !e.is_from_another(), why: e.to_string() })?),
             Ok(never) => match never {},
         }
     };
     Ok(served().map_err(|e: Error| format!("device {device}: {e}")))
 }
 
-/// Whether a device only fails because another one has said that it failed.
-fn heard(e: &Error) -> bool {
-    let stopped = |e: &TcpError| matches!(e, TcpError::Stopped { .. });
-    match e {
-        Error::Tcp(e) => stopped(e),
-        Error::Runtime(moonlet_runtime::Error::Line { reason, .. }) => reason.downcast_ref().is_some_and(stopped),
-        _ => false,
-    }
-}
-
-enum Never {}
-
-fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &dyn Device, known: &Instructions) -> Result<Never, Error> {
+fn serve(talk: &mut Talk, dir: &str, device: usize, limit: Duration, backend: &dyn Device, known: &Instructions) -> Result<Infallible, Error> {
     let (carry, stay) = read_kept(&asked(talk, START)?)?;
     let parts = Parts::read_with(dir, &read_folder(dir)?, known)?;
     let mine = parts.devices.get(device).ok_or(Error::NoDevice { devices: parts.devices.len() })?;

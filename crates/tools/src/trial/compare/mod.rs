@@ -210,7 +210,7 @@ impl<'a> Sides<'a> {
         }
         let sets = self.sets(inputs, &mut notes)?;
         let [reference, changed] = &self.given;
-        moonlet_device::output::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
+        moonlet_device::Planned::say_imitated(reference.parts.devices.iter().chain(&changed.parts.devices));
         let mut each = vec![];
         for (k, (seed, inputs)) in sets.iter().enumerate() {
             let [a, b] = self.results(k, inputs, false)?;

@@ -108,3 +108,15 @@ pub enum Error {
     #[error("this process was started as one device, so it cannot start all of them: its main function has to call moonlet_device::interpret or interpret_with")]
     StartedAsDevice,
 }
+
+impl Error {
+    /// Whether a device only fails because another one has said that it failed.
+    pub(crate) fn is_from_another(&self) -> bool {
+        let stopped = |e: &TcpError| matches!(e, TcpError::Stopped { .. });
+        match self {
+            Error::Tcp(e) => stopped(e),
+            Error::Runtime(moonlet_runtime::Error::Line { reason, .. }) => reason.downcast_ref().is_some_and(stopped),
+            _ => false,
+        }
+    }
+}

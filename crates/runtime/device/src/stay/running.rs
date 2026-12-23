@@ -1,19 +1,17 @@
 //! All devices of a system, which stay and run their programs again and again.
 
-use crate::all::{process, Process, Started, GRACE};
-use crate::options::CALLER;
-use crate::run::STOP_ON_EOF;
-use crate::serve::{encoded, format, kept, say, shapes, DONE, JOIN, LISTENS, NONE, READ, READY, RUN, START};
+use super::serve::{encoded, format};
+use super::words::{kept, say, shapes, DONE, READ, RUN};
+use crate::launch::Started;
+use crate::one::STOP_ON_EOF;
 use crate::{Error, Parts, Planned, Start};
 use moonlet::{Sizes, Type, Value};
 use moonlet_runtime::{loads, pieces, unsupported, whole_shape, Carry, CodecError, Device, Steps, Tensor};
-use moonlet_tcp::{Caller, Message, Talk, TcpError};
+use moonlet_tcp::Talk;
 use std::collections::BTreeMap;
-use std::io::Write;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use thiserror::Error;
 
 /// Devices that wait for inputs. Made by [`Parts::start`]. No process outlives this value, or this program if it is killed.
@@ -29,25 +27,11 @@ pub struct Running<'a> {
     first: Option<BTreeMap<String, Tensor>>,
     kept: Vec<String>,
     // the connections are closed before the processes are ended
-    talks: Vec<Talk>,
-    started: Started,
-    processes: Vec<u32>,
+    pub(super) talks: Vec<Talk>,
+    pub(super) started: Started,
+    pub(super) processes: Vec<u32>,
+    pub(super) stopped: Arc<AtomicBool>,
     over: Option<String>,
-    stopped: Arc<AtomicBool>,
-}
-
-/// Stops the devices from another thread, also while [`Running::run`] waits for them. Made by [`Running::stopper`].
-pub struct Stopper {
-    talks: Vec<Talk>,
-    stopped: Arc<AtomicBool>,
-}
-
-impl Stopper {
-    /// What waits returns [`StepsError::Stopped`], and so does everything after that. What the devices have kept is lost.
-    pub fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-        self.talks.iter().for_each(|t| t.close());
-    }
 }
 
 /// What is wrong with a [`Running`], or with what it is given. Only after [`StepsError::Failed`] can it not go on.
@@ -148,11 +132,12 @@ impl Parts {
         }
         // none of these has an axis with an upper bound, which was checked for every device
         first.iter().try_for_each(|(name, x)| fits(name, &inputs[name], x, backend))?;
-        let processes = self.devices.iter().zip(starts).map(|(d, start)| process(d, start)).collect::<Result<Vec<_>, _>>()?;
-        let (talks, started) = meet(dir, &processes, limit, &kept(&carry, &stay))?;
-        let processes = started.0.iter().map(|(_, c)| c.id()).collect();
-        let kept = first.keys().cloned().collect();
-        Ok(Running { parts: self, backend, carry, inputs, first: Some(first), kept, talks, started, processes, over: None, stopped: Arc::default() })
+        let processes = self.devices.iter().zip(starts).map(|(d, start)| d.process(start, dir, self.source)).collect::<Result<Vec<_>, _>>()?;
+        let (start, kept) = (kept(&carry, &stay), first.keys().cloned().collect());
+        let (talks, started, stopped) = (vec![], Started(vec![]), Arc::default());
+        let mut all = Running { parts: self, backend, carry, inputs, first: Some(first), kept, talks, started, processes: vec![], stopped, over: None };
+        all.meet(&processes, limit, &start)?;
+        Ok(all)
     }
 }
 
@@ -169,89 +154,6 @@ fn fits(name: &str, ty: &Type, x: &Tensor, backend: &(dyn Device + Sync)) -> Res
     Ok(format(ty, backend)?.check(x).map_err(|error| StepsError::Value { input: name.to_string(), error })?)
 }
 
-/// Starts the processes, and waits until all have met.
-fn meet(dir: &str, processes: &[Process], limit: Duration, kept: &str) -> Result<(Vec<Talk>, Started), Error> {
-    let caller = Caller::bind()?;
-    let (at, key) = (caller.address()?.to_string(), caller.key());
-    let mut started = Started(vec![]);
-    for (device, p) in processes.iter().enumerate() {
-        let Process::Interpreter { file, before, more } = p else { return Err(StepsError::Built.into()) };
-        let mut c = Command::new(file);
-        c.args(before).args(["run", dir, "--device", &device.to_string(), CALLER, &at, "--timeout", &limit.as_secs().max(1).to_string()]).args(more);
-        let failed = |error| Error::Start { device, file: file.clone(), error };
-        let mut child = c.env(STOP_ON_EOF, "1").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().map_err(failed)?;
-        // the pipe stays open: a device ends when it closes. If the device is gone already, that is found below
-        let _ = child.stdin.as_mut().ok_or(Error::NoOutput)?.write_all(format!("{key}\n").as_bytes());
-        started.0.push((device, child));
-    }
-    let mut talks = caller.wait(processes.len(), limit, || {
-        started.0.iter_mut().try_for_each(|(device, c)| match c.try_wait() {
-            Ok(None) => Ok(()),
-            _ => Err(Error::from(StepsError::Failed { device: *device, why: ended(c) })),
-        })
-    })?;
-    let mut all = |what: &str, text: &str, from: usize| talks[from..].iter_mut().try_for_each(|t| t.tell(&say(what, text.to_string())));
-    // a device that does not take this has failed, and its answer says why
-    let _ = all(START, kept, 0);
-    let at = heard(&mut talks, &mut started, 0, LISTENS)?;
-    let mut all = |what: &str, text: &str, from: usize| talks[from..].iter_mut().try_for_each(|t| t.tell(&say(what, text.to_string())));
-    let _ = all(JOIN, &at, 1);
-    for device in 0..processes.len() {
-        heard(&mut talks, &mut started, device, READY)?;
-    }
-    Ok((talks, started))
-}
-
-/// The text of the next message of a device, which must be this one.
-fn heard(talks: &mut [Talk], started: &mut Started, device: usize, what: &str) -> Result<String, Error> {
-    match talks[device].hear(None) {
-        Ok(Message::Say { what: found, text }) if found == what => Ok(text),
-        other => Err(why(talks, started, device, other, &AtomicBool::new(false)).into()),
-    }
-}
-
-/// Why the run fails, if a device gives this instead of its answer. A device often fails only because another one has, so this asks the
-/// others too, and gives them a moment to say it.
-fn why(talks: &mut [Talk], started: &mut Started, device: usize, said: Result<Message, TcpError>, stopped: &AtomicBool) -> StepsError {
-    if stopped.load(Ordering::SeqCst) {
-        return StepsError::Stopped;
-    }
-    let deadline = Instant::now() + GRACE;
-    let mut said = Some(said);
-    let mut found: Vec<(u8, usize, String)> = vec![];
-    let order = std::iter::once(device).chain((0..talks.len()).filter(|d| *d != device)).collect::<Vec<_>>();
-    for d in order {
-        let mut next = said.take();
-        loop {
-            match next.take().unwrap_or_else(|| talks[d].hear(Some(deadline))) {
-                Ok(Message::Failed { own, why }) => found.push((if own { 1 } else { 2 }, d, why)),
-                // what it has answered before
-                Ok(_) if d != device => continue,
-                Ok(_) => found.push((3, d, "it sent something else than its answer".to_string())),
-                Err(TcpError::Late { .. }) => {}
-                Err(TcpError::Closed { .. }) => found.push((0, d, started.0.iter_mut().find(|(k, _)| *k == d).map_or(String::new(), |(_, c)| ended(c)))),
-                Err(e) => found.push((3, d, e.to_string())),
-            }
-            break;
-        }
-    }
-    let (_, device, why) = found.into_iter().min().unwrap_or((3, device, "it does not answer".to_string()));
-    StepsError::Failed { device, why }
-}
-
-/// How a process ended that has closed its connection.
-fn ended(c: &mut Child) -> String {
-    let deadline = Instant::now() + GRACE;
-    while Instant::now() < deadline {
-        match c.try_wait() {
-            Ok(Some(status)) => return format!("its process has ended ({status})"),
-            Ok(None) => std::thread::sleep(Duration::from_millis(2)),
-            Err(e) => return e.to_string(),
-        }
-    }
-    "it closed its connection".to_string()
-}
-
 impl Running<'_> {
     /// The values that a run returns, in this order: all results but those that stay on the devices.
     pub fn returns(&self) -> impl Iterator<Item = &Value> {
@@ -261,10 +163,6 @@ impl Running<'_> {
     /// The type of every input, by name, also of those that stay on the devices.
     pub fn inputs(&self) -> &BTreeMap<String, Type> {
         &self.inputs
-    }
-
-    pub fn stopper(&self) -> Result<Stopper, Error> {
-        Ok(Stopper { talks: self.talks.iter().map(|t| t.again()).collect::<Result<_, _>>()?, stopped: self.stopped.clone() })
     }
 
     /// The numbers of the processes, in the order of the devices.
@@ -320,28 +218,16 @@ impl Running<'_> {
     fn results(&mut self, sizes: &Sizes) -> Result<Vec<Tensor>, Error> {
         let returns = self.returns().map(|v| Ok(Value { name: v.name.clone(), ty: sizes.ty(&v.ty)? })).collect::<Result<Vec<_>, Error>>()?;
         let mut found: Vec<Vec<(usize, Vec<u8>)>> = returns.iter().map(|_| vec![]).collect();
-        for device in 0..self.talks.len() {
+        for device in 0..self.parts.devices.len() {
             for (k, v) in returns.iter().enumerate() {
                 if !self.parts.devices[device].program.returns.contains(&v.name) {
                     continue;
                 }
                 found[k].push((device, self.value(device, &v.name.to_string())?.ok_or(Error::NothingReturned)?));
             }
-            match self.talks[device].hear(None) {
-                Ok(Message::Say { what, .. }) if what == DONE => {}
-                other => return Err(why(&mut self.talks, &mut self.started, device, other, &self.stopped).into()),
-            }
+            self.heard(device, DONE)?;
         }
         returns.iter().zip(found).map(|(v, found)| self.whole(&v.ty, found)).collect()
-    }
-
-    /// The bytes of the value that a device sends next. `None` if it does not have it.
-    fn value(&mut self, device: usize, name: &str) -> Result<Option<Vec<u8>>, Error> {
-        match self.talks[device].hear(None) {
-            Ok(Message::Value { name: found, bytes }) if found == name => Ok(Some(bytes)),
-            Ok(Message::Say { what, .. }) if what == NONE => Ok(None),
-            other => Err(why(&mut self.talks, &mut self.started, device, other, &self.stopped).into()),
-        }
     }
 
     /// Puts what some devices have together.
@@ -370,14 +256,14 @@ impl Running<'_> {
             let _ = t.tell(&say(READ, input.to_string()));
         }
         let mut found = vec![];
-        for device in 0..self.talks.len() {
+        for device in 0..self.parts.devices.len() {
             found.extend(self.value(device, input)?.map(|bytes| (device, bytes)));
         }
         self.whole(&self.inputs[input], found)
     }
 
     fn alive(&self) -> Result<(), StepsError> {
-        if self.stopped.load(Ordering::SeqCst) {
+        if self.are_stopped() {
             return Err(StepsError::Stopped);
         }
         self.over.as_ref().map_or(Ok(()), |why| Err(StepsError::Over { why: why.clone() }))
@@ -387,8 +273,7 @@ impl Running<'_> {
     fn noted<T>(&mut self, done: Result<T, Error>) -> Result<T, Error> {
         done.inspect_err(|e| {
             self.over = Some(e.to_string());
-            self.talks.clear();
-            self.started = Started(vec![]);
+            self.end();
         })
     }
 }
