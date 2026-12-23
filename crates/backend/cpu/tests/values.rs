@@ -137,10 +137,32 @@ fn position() {
 
 #[test_case("scale x[t] by=-0.5", "f64", &[1.0, -3.0], &[-0.5, 1.5]; "scale")]
 #[test_case("offset x[t] by=-0.5", "f64", &[1.0, -3.0], &[0.5, -3.5]; "offset")]
+#[test_case("clamp_min x[t] by=-0.5", "f64", &[1.0, -3.0], &[1.0, -0.5]; "clamp_min")]
+#[test_case("clamp_max x[t] by=0", "i32", &[1, -3].map(f64::from), &[0.0, -3.0]; "clamp_max of whole numbers")]
 #[test_case("scale x[t] by=3", "i32", &[3.0, -1.0], &[9.0, -3.0]; "whole numbers")]
 fn with_a_number(op: &str, elem: &str, x: &[f64], want: &[f64]) {
     let ty = format!("{{t:2}} {elem}");
     assert_eq!(alone(op, &[("x", &ty, x)], &ty).unwrap(), want);
+}
+
+/// At the end, one of the two is NaN.
+#[test_case("maximum x[t], w[t]", [1.0, 7.0, 0.0]; "maximum")]
+#[test_case("minimum x[t], w[t]", [-2.0, 3.0, -0.0]; "minimum")]
+#[test_case("clamp_min x[t] by=2", [2.0, 3.0, 2.0]; "clamp_min")]
+#[test_case("clamp_max x[t] by=2", [1.0, 2.0, 0.0]; "clamp_max")]
+fn not_a_number_stays(op: &str, want: [f64; 3]) {
+    let x = ("x", "{t:5} f64", &[1.0, 3.0, 0.0, 5.0, f64::NAN][..]);
+    let w = ("w", "{t:5} f64", &[-2.0, 7.0, -0.0, f64::NAN, 5.0][..]);
+    let two = op.contains('w');
+    let y = alone(op, &[x, w][..if two { 2 } else { 1 }], "{t:5} f64").unwrap();
+    assert_eq!(y[..3].iter().map(|v| v.to_bits()).collect::<Vec<_>>(), want.map(f64::to_bits), "{y:?}");
+    assert!(y[3].is_nan() == two && y[4].is_nan(), "{y:?}");
+}
+
+#[test]
+fn sqrt() {
+    let y = alone("sqrt x[t]", &[("x", "{t:3} f64", &[2.25, 0.0, -1.0])], "{t:3} f64").unwrap();
+    assert!(y[..2] == [1.5, 0.0] && y[2].is_nan(), "{y:?}");
 }
 
 #[test]
@@ -342,6 +364,11 @@ fn sumsq() {
 #[test_case("div x.pd[t, h/chip], b[t]"; "div")]
 #[test_case("scale x.pd[t, h/chip] by=3"; "scale")]
 #[test_case("offset x.pd[t, h/chip] by=3"; "offset")] // would be 3
+#[test_case("maximum x.pd[t, h/chip], b[t]"; "maximum")] // would be b if it is above 0
+#[test_case("minimum x.pd[t, h/chip], b[t]"; "minimum")]
+#[test_case("clamp_min x.pd[t, h/chip] by=1"; "clamp_min")] // would be 1
+#[test_case("clamp_max x.pd[t, h/chip] by=-1"; "clamp_max")] // would be -1
+#[test_case("sqrt x.pd[t, h/chip]"; "sqrt")]
 #[test_case("softmax x.pd[t, h/chip] over=t"; "softmax")] // would be 1/2
 #[test_case("silu x.pd[t, h/chip]"; "silu")]
 #[test_case("exp x.pd[t, h/chip]"; "exp")] // would be 1
@@ -358,7 +385,11 @@ fn padded_cells_stay_0(op: &str) {
         _ => random(&[2], 2),
     };
     let ids = Tensor::new(vec![2, 5], vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
-    let x = if op.starts_with("lookup") { ids } else { random(&[2, 5], 1) };
+    let x = match op.split(' ').next().unwrap() {
+        "lookup" => ids,
+        "sqrt" => Tensor::new(vec![2, 5], random(&[2, 5], 1).data().iter().map(|v| v.abs()).collect()),
+        _ => random(&[2, 5], 1),
+    };
     let (z, f) = if op.starts_with("lookup") { ("z", "i32") } else { ("t", "f64") };
     let lines = |devices: &str, op: &str, pad: bool| {
         let load = format!("  chip:ld1: load b ← ext → b : {{t:2}} f64 ^\n  chip:ld2: load x ← ext → x : {{{z}:2, h:5}} {f} ^\n");

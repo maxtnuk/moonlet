@@ -86,10 +86,10 @@ impl<'a> Emit<'a> {
         })
     }
 
-    /// `scale` and `offset`.
-    pub(crate) fn with_number(&mut self, s: &Step, sign: char) -> Result<(), Error> {
+    /// A cell and the number on the line, such as for `scale`. `of` writes what is made of the two.
+    pub(crate) fn with_number(&mut self, s: &Step, of: fn(&str, &str) -> String) -> Result<(), Error> {
         let by = s.placed.instr.op.decimal("by")?;
-        self.cells(s, one, &format!("{{y}} = {{a}} {sign} {by:?};"))
+        self.cells(s, one, &format!("{{y}} = {};", of("{a}", &format!("{by:?}"))))
     }
 
     pub(crate) fn rmsnorm_apply(&mut self, s: &Step) -> Result<(), Error> {

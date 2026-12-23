@@ -242,6 +242,8 @@ impl<'a> Emit<'a> {
             .chain(has("map_err(at(").then_some("at"))
             .chain(has("id: &id(").then_some("id"))
             .chain(has(".set(round(").then_some("round"))
+            .chain(has("= maximum(").then_some("maximum"))
+            .chain(has("= minimum(").then_some("minimum"))
             .chain(has("= row(").then_some("row"))
             .chain(has("RowsOnce::").then_some("RowsOnce"))
             .collect();

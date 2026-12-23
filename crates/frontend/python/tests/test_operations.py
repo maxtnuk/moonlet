@@ -17,6 +17,8 @@ from moonlet.ops import (
     dot,
     exp,
     flatten,
+    maximum,
+    minimum,
     outer,
     position,
     put,
@@ -27,6 +29,7 @@ from moonlet.ops import (
     sin,
     softmax,
     sort,
+    sqrt,
     top_k,
     unflatten,
 )
@@ -48,7 +51,8 @@ def test_same_names():
 def test_same_arguments_and_results(name, axis, new_axis, results, decimal):
     s = inspect.signature(getattr(ops, name))
     # Python has the size of a new axis and its name in two arguments
-    want = ["x", *([axis] if axis else []), *([new_axis, "to"] if new_axis else []), *([decimal] if decimal else [])]
+    values = ["a", "b"] if name in ("maximum", "minimum") else ["x"]
+    want = [*values, *([axis] if axis else []), *([new_axis, "to"] if new_axis else []), *([decimal] if decimal else [])]
     assert list(s.parameters) == want
     out = s.return_annotation
     assert (1 if out is ops.Tensor else len(out.__args__)) == results
@@ -200,6 +204,17 @@ def test_numbers():
     assert "= x ⊙ 0.25" in _native.flatten(text)[0]
 
 
+def extremes[tok, hidden](x: {tok, hidden}, w: {hidden}, *, least: float):
+    return minimum(2, sqrt(maximum(x, w)) + maximum(x * 2, least))
+
+
+def test_extremes():
+    text = text_of(extremes, least=1e-6)
+    assert "return minimum(2, sqrt(maximum(x, w)) + maximum(x * 2, 1e-6))" in text
+    flat = _native.flatten(text)[0]
+    assert "clamp_min(mul, by=1e-6)" in flat and "clamp_max(add, by=2)" in flat
+
+
 @pytest.mark.parametrize("eps", [-1e-5, math.nan, math.inf, 10**400, True, "1e-5", None])
 def test_what_is_no_such_number(eps):
     fails("eps has to be a number that is at least 0, such as 1e-5, not ", f=normed, eps=eps)
@@ -258,6 +273,16 @@ def formulas[tok, hidden, ffn](x: {tok, hidden}, p: Mlp[hidden, ffn]):
     e = x + p
 #           ^ a tensor is needed here, but this is the weights Mlp
 #           help: it has gate, up, down
+    g = maximum(x, p.gate)
+#       ^^^^^^^^^^^^^^^^^^ maximum needs one side to have all axes of the other. Left is {tok, hidden}, right is {hidden, ffn}
+    g = minimum(x, p)
+#                  ^ a tensor is needed here, but this is the weights Mlp
+#                  help: it has gate, up, down
+    g = maximum(1, 2)
+#       ^^^^^^^^^^^^^ maximum needs a tensor, but both are numbers
+#       help: for numbers, Python has max
+    g = maximum(x, "2")
+#                  ^^^ a tensor or a number is needed here, but this is '2'
     g = -p
 #        ^ a number has to be known when the text is written, but this is the weights Mlp
 #        help: it can depend on settings, but not on tensors or weights

@@ -20,6 +20,7 @@ fn read(text: &str) -> OpDef {
 fn with_the_rest(d: OpDef) -> OpDef {
     match d.name() {
         "rotate_half" => OpDef { also: Some(even), ..d },
+        "sqrt" => OpDef { also: Some(no_whole_numbers), ..d },
         "convert" => OpDef { elems: Elems::Written, ..d },
         "select" => OpDef { also: Some(has_entry), elems: Elems::Kept, ..d },
         _ => d,
@@ -33,9 +34,9 @@ fn for_tools(name: &str) -> ForTools {
         "matmul" => computed(Muls::PerCombination),
         "mul" | "scale" => computed(Muls::PerCellWritten),
         "sumsq" => computed(Muls::PerCellRead),
-        "add" | "sub" | "offset" => computed(Muls::None),
+        "add" | "sub" | "offset" | "clamp_min" | "clamp_max" => computed(Muls::None),
         "rmsnorm" => ForTools { parts: Some(InParts { sum: "sumsq", apply: "rmsnorm_apply", suffix: "ss" }), ..ForTools::default() },
-        "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" => ForTools { exact: true, ..computed(Muls::None) },
+        "rotate_half" | "lookup" | "update" | "causal_inf" | "causal_zero" | "maximum" | "minimum" => ForTools { exact: true, ..computed(Muls::None) },
         "convert" => ForTools { cells_of: Some(0), ..computed(Muls::None) },
         "copy" | "rename" | "unflatten" | "flatten" | "select" | "pad" | "trim" => MOVED,
         _ => ForTools::default(),
@@ -88,6 +89,14 @@ fn even(c: &Op, made: &[&Type], t: &mut Transfer) {
         Some(Size::Exact(n)) if n % 2 == 1 => t.bad(Rule::PM3, format!("{axis} has {n} cells, but only an even number can be cut into two halves")),
         Some(size @ Size::UpTo(_)) => t.bad(Rule::PM3, format!("{} can have an odd number of cells, and only an even number can be cut into two halves", Axis { name: axis.clone(), size, split: vec![] })),
         _ => {}
+    }
+}
+
+/// A root need not be whole, and nothing rounds to a whole number.
+fn no_whole_numbers(c: &Op, made: &[&Type], t: &mut Transfer) {
+    let elem = &made[0].elem;
+    if elem.dtype.precision() == Precision::Whole {
+        t.bad(Rule::DT5, format!("the root of a whole number need not be one, and {} is {elem}; convert it before", c.operands[0].value));
     }
 }
 

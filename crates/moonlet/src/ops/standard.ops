@@ -5,6 +5,11 @@ op sub a{*}, b{*} → {*} linear (a, b)
 op div a{*}, b{*} → {*} linear a
 op scale x{*} by=decimal → {*} linear x
 op offset x{*} by=decimal → {*}
+op maximum a{*}, b{*} → {*}
+op minimum a{*}, b{*} → {*}
+op clamp_min x{*} by=decimal → {*}
+op clamp_max x{*} by=decimal → {*}
+op sqrt x{*} → {*}
 op silu x{*} → {*}
 op exp x{*} → {*}
 op cos x{*} → {*}

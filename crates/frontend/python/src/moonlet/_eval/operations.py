@@ -11,7 +11,7 @@ from .._source import Param, Reported
 from .._text import Axis, Mark, Text, UpTo, concat, join
 from ..dtypes import DType
 from .part import Part
-from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, shape, what
+from .values import NOTHING, UNKNOWN, Expr, Frame, Setting, Several, Stacked, Tensor, apart, one_side, shape, what
 
 DECIMALS = frozenset(decimal for *_, decimal in _native.operations() if decimal)
 """The arguments that are numbers and not axes."""
@@ -78,6 +78,30 @@ class Operations(Part):
     def op_position(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         a = self.b.names.axis(f, args["axis"])
         return Expr(Tensor((a,)), concat("position(", Mark(f.d.file, args["axis"], a), ")"))
+
+    def extreme(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
+        """`maximum` or `minimum` of two tensors, or of a tensor and a number."""
+        nodes = [args["a"], args["b"]]
+        both = [self.b.expressions.eval(f, n) for n in nodes]
+        if any(e.value is UNKNOWN for e in both):
+            return NOTHING
+        numbers = [isinstance(e.value, Setting) for e in both]
+        if all(numbers):
+            return self.wrong(f, node, f"{name} needs a tensor, but both are numbers", f"for numbers, Python has {name[:3]}")
+        if not any(numbers):
+            x, _, y, _ = self.b.expressions.two(f, *nodes)
+            if apart(x, y):
+                return self.wrong(f, node, one_side(name, x, y))
+            v = Tensor(tuple(dict.fromkeys(x.axes + y.axes)))
+        else:
+            v, _ = self.b.expressions.tensor(f, nodes[numbers.index(False)])
+        text = [
+            self.b.expressions.written(f, n, e.value.value).text if isinstance(e.value, Setting) else e.text
+            for n, e in zip(nodes, both, strict=True)
+        ]
+        return Expr(v, concat(name, "(", join(", ", text), ")"))
+
+    op_maximum = op_minimum = extreme
 
     def op_convert(self, f: Frame, node: ast.Call, args: dict[str, ast.expr], name: str) -> Expr:
         t, x = self.b.expressions.tensor(f, args["x"])

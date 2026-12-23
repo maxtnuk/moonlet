@@ -13,6 +13,13 @@ use moonlet::dtype::Precision;
 use moonlet::Name;
 use std::rc::Rc;
 
+/// What to say if neither of two values has all axes of the other. It would be all pairs of cells, which is mostly a forgotten axis.
+pub(super) fn apart(what: &str, pos: Pos, x: &Tensor, y: &Tensor) -> Option<Problem> {
+    let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
+    let message = || format!("{what} needs one side to have all axes of the other. Left is {}, right is {}", shape(&x.axes), shape(&y.axes));
+    (!within(x, y) && !within(y, x)).then(|| Problem::error(pos, message()))
+}
+
 impl<'a> Checker<'a> {
     /// Makes a value. `label` is what to call it if it has no name of its own.
     pub(super) fn make(&mut self, w: &mut Work, label: &str, pos: Pos, made: Made, reads: Vec<usize>, make: impl Fn(&[String], &[String]) -> Compute + 'static) -> Res<Val> {
@@ -113,7 +120,7 @@ impl<'a> Checker<'a> {
         }
         // all of them, so that mistakes in each are found
         let of_axis = matches!(&e.kind, ExprKind::Call { function, .. } if self.built_in(function, "position"));
-        let values = parts(e).into_iter().filter(|x| !of_axis && (!e.kind.arithmetic() || !self.numeric(x))).collect();
+        let values = parts(e).into_iter().filter(|x| !of_axis && (!self.takes_number(e) || !self.numeric(x))).collect();
         let parts = self.parts(values, b, sc);
         let r = self.apply(e, &mut Work { parts, body: b, scope: sc, wish });
         self.depth -= 1;
@@ -205,10 +212,8 @@ impl<'a> Checker<'a> {
     fn matching(&mut self, e: &Expr, left: &'a Expr, right: &'a Expr, w: &mut Work) -> Res<Val> {
         let sc = w.scope;
         let (x, y) = self.two(left, right, w)?;
-        let within = |p: &Tensor, q: &Tensor| p.axes.iter().all(|a| q.axes.contains(a));
         let (sign, label) = e.kind.sign();
-        if !within(&x, &y) && !within(&y, &x) {
-            let mut p = Problem::error(e.pos, format!("{sign} needs one side to have all axes of the other. Left is {}, right is {}", shape(&x.axes), shape(&y.axes)));
+        if let Some(mut p) = apart(&sign.to_string(), e.pos, &x, &y) {
             let both: Vec<&str> = x.axes.iter().filter(|a| y.axes.contains(a)).map(|a| a.as_str()).collect();
             if sign == '*' && !both.is_empty() {
                 p = p.help(format!("to multiply matrices, write *[{0}]. To multiply without a sum, matching along {0}, write outer(a, b)", both.join(", ")));

@@ -2,18 +2,20 @@
 //!
 //! A number is what is written as one, the size of an axis, the root of a number, and what the four signs make of two numbers. Everything
 //! else is a value.
+//!
+//! Two operations take a number in place of a value: `maximum(x, 0)` is the instruction `clamp_min`, and `minimum(x, 0)` is `clamp_max`.
 
 use super::{Checker, Reported, Res, Scope, Tensor, Val, Work};
 use crate::flat::Compute;
 use crate::ops::signs;
 use crate::problem::Problem;
-use crate::syntax::{Expr, ExprKind, Pos};
+use crate::syntax::{Expr, ExprKind, Ident, Pos};
 use moonlet::dtype::Precision;
 use moonlet::{Attr, Decimal};
 
 impl ExprKind {
-    /// Whether it is one of the four signs that a number can stand next to.
-    pub(super) fn arithmetic(&self) -> bool {
+    /// Whether it is one of the four signs.
+    fn arithmetic(&self) -> bool {
         matches!(self, ExprKind::Mul(..) | ExprKind::Div(..) | ExprKind::Add(..) | ExprKind::Sub(..))
     }
 
@@ -29,14 +31,25 @@ impl ExprKind {
 }
 
 impl<'a> Checker<'a> {
-    /// Whether an expression is a number. A function of the file or an operation can be called `size` or `sqrt` too.
+    /// Whether a part of an expression can be a number: next to a sign, and in `maximum(x, 0)`.
+    pub(super) fn takes_number(&self, e: &Expr) -> bool {
+        e.kind.arithmetic() || matches!(&e.kind, ExprKind::Call { function, args, named } if args.len() == 2 && named.is_empty() && self.is_extreme(function))
+    }
+
+    /// Whether a call is of `maximum` or `minimum`, and not of a function that the file calls so.
+    pub(super) fn is_extreme(&self, name: &Ident) -> bool {
+        matches!(name.as_str(), "maximum" | "minimum") && !self.functions.contains_key(name.as_str())
+    }
+
+    /// Whether an expression is a number. A function of the file can be called `size` or `sqrt` too, and an operation `size`. The root of a
+    /// value is an operation.
     pub(super) fn numeric(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Number(_) => true,
             ExprKind::Mul(a, b) | ExprKind::Div(a, b) | ExprKind::Add(a, b) | ExprKind::Sub(a, b) => self.numeric(a) && self.numeric(b),
-            ExprKind::Call { function, args, named } if named.is_empty() && !self.functions.contains_key(function.as_str()) && !self.operations.contains_key(function.as_str()) => {
+            ExprKind::Call { function, args, named } if named.is_empty() && !self.functions.contains_key(function.as_str()) => {
                 match (function.as_str(), &args[..]) {
-                    ("size", [Expr { kind: ExprKind::Path(p), .. }]) => p.len() == 1,
+                    ("size", [Expr { kind: ExprKind::Path(p), .. }]) => p.len() == 1 && !self.operations.contains_key("size"),
                     ("sqrt", [x]) => self.numeric(x),
                     _ => false,
                 }
@@ -47,7 +60,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn only_number(&mut self, e: &Expr, sc: &Scope) -> Reported {
         let p = Problem::error(e.pos, format!("a value is needed here, but {e} is a number"));
-        self.report(p.help("a number can stand next to a value and *, /, + or -"), &sc.calls)
+        self.report(p.help("a number can stand next to a value and *, /, + or -, and in maximum and minimum"), &sc.calls)
     }
 
     /// The number that a [numeric](Checker::numeric) expression is.
@@ -97,6 +110,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `maximum(x, 0)` or `minimum(x, 0)`, in any order. `None` if both are values.
+    pub(super) fn clamped(&mut self, name: &Ident, args: &[Expr], w: &mut Work) -> Res<Option<Val>> {
+        let [a, b] = args else { return Ok(None) };
+        let (value, number) = match (self.numeric(a), self.numeric(b)) {
+            (false, false) => return Ok(None),
+            (true, true) => return Err(self.only_number(a, w.scope)),
+            (true, false) => (b, a),
+            (false, true) => (a, b),
+        };
+        let (x, n) = (self.one(value, w)?, self.number(number, w.scope)?);
+        let instruction = if name.as_str() == "maximum" { "clamp_min" } else { "clamp_max" };
+        self.by(w, instruction, name.as_str(), name.pos, &x, n).map(Some)
+    }
+
     fn by(&mut self, w: &mut Work, name: &'static str, label: &str, pos: Pos, x: &Tensor, n: f64) -> Res<Val> {
         let elem = self.computed(w.scope, pos, &[x])?;
         let Some(by) = Decimal::new(n) else { return Err(self.fail(w.scope, pos, "this number is too large")) };
@@ -135,6 +162,11 @@ mod tests {
     #[test_case("x - w" => "x - w"; "two values")]
     #[test_case("w / x" => "w / x"; "a quotient")]
     #[test_case("i * 3 - 1" => "i ⊙ 3; mul + -1"; "whole numbers")]
+    #[test_case("maximum(x, 0)" => "clamp_min(x, by=0)"; "at least")]
+    #[test_case("minimum(sqrt(size(h)) * 2, x)" => "clamp_max(x, by=4)"; "at most, with a number that is computed")]
+    #[test_case("maximum(i, 1)" => "clamp_min(i, by=1)"; "at least, of whole numbers")]
+    #[test_case("maximum(x, w)" => "maximum(x, w)"; "the larger one of two values")]
+    #[test_case("sqrt(x)" => "sqrt(x)"; "the root of a value")]
     fn is_written(text: &str) -> String {
         lines(text).unwrap()
     }
@@ -154,6 +186,11 @@ mod tests {
     #[test_case("1 / x", "a number divided by a value"; "one over a value")]
     #[test_case("i * 0.5", "need not be a whole number"; "half of whole numbers")]
     #[test_case("i / i", "need not be a whole number"; "a quotient of whole numbers")]
+    #[test_case("maximum(i, 0.5)", "need not be a whole number"; "whole numbers that are at least a half")]
+    #[test_case("maximum(1, 2)", "1 is a number"; "the larger one of two numbers")]
+    #[test_case("maximum(x, 0, 1)", "0 is a number"; "three")]
+    #[test_case("sqrt(i)", "the root of a whole number"; "the root of whole numbers")]
+    #[test_case("maximum(z, x)", "maximum needs one side to have all axes of the other. Left is {b, h}, right is {t, h}"; "axes that only one has")]
     #[test_case("2 * 3", "is a number"; "no value")]
     #[test_case("silu(size(h))", "is a number"; "in a call")]
     #[test_case("z * size(b)", "known only when the program starts"; "a bound")]
@@ -161,6 +198,14 @@ mod tests {
     fn refused(text: &str, why: &str) {
         let said = lines(text).unwrap_err();
         assert!(said.contains(why), "{said}");
+    }
+
+    /// Here the number is no part that can be left out: the function of the file gets it.
+    #[test]
+    fn a_number_for_a_function_of_the_file() {
+        let text = "dim t:8\n\nmaximum(a, b):\n  return a * b\n\nf(x : {t}):\n  return maximum(x, 2)\n";
+        let said = flatten(&File::parse(text).unwrap(), Options::default()).unwrap_err();
+        assert!(said.iter().any(|p| p.message.contains("2 is a number")), "{said:?}");
     }
 
     /// The axis is that of the call.
@@ -174,6 +219,7 @@ mod tests {
     /// What the file defines comes first.
     #[test_case("size", "x * size(x)"; "size")]
     #[test_case("sqrt", "x * sqrt(x)"; "sqrt")]
+    #[test_case("maximum", "x * maximum(x)"; "maximum")]
     #[test_case("outer", "x * outer(x)"; "outer")]
     #[test_case("position", "x * position(x)"; "position")]
     fn a_function_of_the_file(name: &str, text: &str) {

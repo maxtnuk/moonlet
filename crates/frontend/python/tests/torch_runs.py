@@ -1092,6 +1092,49 @@ for order in ["one order", "two orders", "b first"]:
         )
 
 
+# cells within bounds, some of which are the cells of another tensor
+
+
+def extremes(log: Log, k: int, how: str) -> tuple[torch.Tensor, torch.Tensor]:
+    x, w = rand(1, 4, 6), rand(2, 6)
+    right = torch.maximum(x, w).clamp(0, 1).sqrt() + torch.minimum(x, w)
+    a, sa = piece(x, 0, k, 2)
+    log.input("x", a, sa)
+    log.input("w", w, [0])
+    y = torch.minimum(a, w) if how == "the smaller one" else torch.maximum(w, a)
+    match how:
+        case "relu":
+            y = F.relu(y).clamp_max(1)
+        case "upper bound first":
+            y = y.clamp_max(1).clamp_min(0)
+        case "another bound":
+            y = y.clamp(0, 0.5)
+        case "only one bound":
+            y = y.clamp(min=0)
+        case "bounds that are tensors":
+            y = y.clamp(torch.zeros(6), torch.ones(6))
+        case _:
+            y = y.clamp(0, 1)
+    if how != "no root":
+        y = y.sqrt()
+    y = gather(y + torch.minimum(a, w), 0)
+    log.result(y)
+    return y, right
+
+
+for how in [
+    "right",
+    "relu",
+    "upper bound first",
+    "the smaller one",
+    "another bound",
+    "only one bound",
+    "bounds that are tensors",
+    "no root",
+]:
+    case(f"extremes/{how}", "extremes", extremes, how=how)
+
+
 def one_rank(rank: int, name: str, folder: str) -> None:
     warnings.simplefilter("ignore")
     torch.set_num_threads(1)

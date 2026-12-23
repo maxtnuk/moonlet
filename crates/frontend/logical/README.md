@@ -46,9 +46,10 @@ The names of the values come from the text around them, so they stay when you ad
 | `a *[hidden] b` | Multiplies and sums over `hidden`. This is the matrix product; several axes are possible. |
 | `a * b`, `a / b`, `a + b`, `a - b` | For each cell. One side has to have all axes of the other. |
 | `x * 0.5`, `x / sqrt(size(hd))`, `1 - x` | One side can be a [number](#numbers). |
+| `maximum(a, b)`, `minimum(a, b)` | The larger and the smaller one, for each cell. One side has to have all axes of the other, or be a number: `maximum(x, 0)` is what is often called relu. |
 | `outer(a, b)` | Each cell of `a` with each of `b`: `{tok}` and `{j}` give `{tok, j}`. Along an axis that both have, only matching cells: `{i, x}` and `{i, y}` give `{i, x, y}`. The axes of `a` come first. |
 | `position(tok)` | The number of each entry of `tok`, from 0: a value `{tok}` of `i32`. If `tok` is divided, every device gets the numbers of its own entries. |
-| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
+| `softmax(x, over=t)` | An operation. The others are `rmsnorm(x, over=…)`, which can also have `eps=1e-6` (without it, `eps` is 1e-5), `rotate_half(x, axis=…)`, which makes (−b, a) of the halves (a, b), `silu(x)`, `exp(x)`, `sqrt(x)`, `cos(x)` and `sin(x)`, and those that [the file defines](#operations-of-your-own). |
 | `table[vocab=ids]` | For each number in `ids`, that entry of `vocab`. An axis that both have pairs, as in `a * b`: with `ids : {b, tok}`, each `b` reads its own part of a table `{b, vocab, hidden}`. |
 | `cache[ctx=slot <- k]` | `cache` with the entries `slot` replaced by `k`. An axis that `cache` and `slot` both have pairs here too. |
 | `x[layer=3]` | One entry, counted from 0. Every second entry of `tok` is `y[r=0]` after `y = unflatten(x, tok -> j, r:2)`. |
@@ -66,12 +67,12 @@ An axis has one size in the whole file. It can be left out, in a file without `d
 
 ### Numbers
 
-A number is one that is written (`2`, `0.5`, `1e-5`), the size of an axis (`size(hd)`), `sqrt(…)` of a number, or what `*`, `/`, `+` and `-` make of two of them. It stands next to a value and one of these four signs.
+A number is one that is written (`2`, `0.5`, `1e-5`), the size of an axis (`size(hd)`), `sqrt(…)` of a number, or what `*`, `/`, `+` and `-` make of two of them. It stands next to a value and one of these four signs, or with a value in `maximum` and `minimum`.
 
 - **It is computed when the file is read**, as an `f64`. The flat program has only the result: `x / sqrt(size(hd))` with `hd:4` is `x ⊙ 0.5`. So `x / 3` is `x` times the `f64` that is nearest to 1/3.
 - **`size(hd)` is the whole size**, also if `hd` is divided over devices. An axis whose size is [known only when the program starts](#sizes-that-differ-from-run-to-run) has none.
-- **A function of the file** that is called `size` or `sqrt` comes first. The same goes for `outer` and `position`.
-- **Whole numbers** cannot be divided, or have a factor such as `0.5`. Convert them first.
+- **A function of the file** that is called `size` or `sqrt` comes first. The same goes for `position` and the operations.
+- **Whole numbers** cannot be divided, have a factor such as `0.5`, or a root. Convert them first.
 
 ### Element types
 

@@ -39,7 +39,7 @@ impl Device for Strict {
         "strict"
     }
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
-        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
+        let known = ["matmul", "mul", "add", "sub", "div", "scale", "offset", "maximum", "minimum", "clamp_min", "clamp_max", "sqrt", "silu", "exp", "cos", "sin", "convert", "softmax", "rmsnorm", "rotate_half", "sumsq", "rmsnorm_apply", "lookup", "update", "position", "causal_inf", "causal_zero"];
         if known.contains(&c.op.mnemonic()) { Ok(()) } else { Err("unknown".into()) }
     }
     fn memories(&self) -> &[Name] {
@@ -142,6 +142,14 @@ impl Store for Memory<'_> {
             "add" => zip(|a, b| a + b)?,
             "sub" => zip(|a, b| a - b)?,
             "div" => zip(|a, b| a / b)?,
+            // here no cell is NaN
+            "maximum" => zip(f64::max)?,
+            "minimum" => zip(f64::min)?,
+            "clamp_min" | "clamp_max" => {
+                let by = c.op.decimal("by")?;
+                over(0, &y.axes)?.iter().map(|x| if c.op.mnemonic() == "clamp_min" { x.max(by) } else { x.min(by) }).collect()
+            }
+            "sqrt" => over(0, &y.axes)?.iter().map(|x| x.sqrt()).collect(),
             "scale" => {
                 let by = c.op.decimal("by")?;
                 over(0, &y.axes)?.iter().map(|x| x * by).collect()

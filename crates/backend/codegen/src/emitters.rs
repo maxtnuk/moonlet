@@ -71,8 +71,13 @@ impl Emitters {
         add(&mut computed, "add", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} + {b};")));
         add(&mut computed, "sub", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} - {b};")));
         add(&mut computed, "div", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = {a} / {b};")));
-        add(&mut computed, "scale", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, '*')));
-        add(&mut computed, "offset", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, '+')));
+        add(&mut computed, "scale", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("{x} * {by}"))));
+        add(&mut computed, "offset", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("{x} + {by}"))));
+        add(&mut computed, "maximum", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = maximum({a}, {b});")));
+        add(&mut computed, "minimum", Writer::Own(|c| two(c).map(drop), |e, s| e.cells(s, two, "{y} = minimum({a}, {b});")));
+        add(&mut computed, "clamp_min", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("maximum({x}, {by})"))));
+        add(&mut computed, "clamp_max", Writer::Own(|c| one(c).map(drop), |e, s| e.with_number(s, |x, by| format!("minimum({x}, {by})"))));
+        add(&mut computed, "sqrt", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sqrt();")));
         add(&mut computed, "exp", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.exp();")));
         add(&mut computed, "cos", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.cos();")));
         add(&mut computed, "sin", Writer::Own(|c| one(c).map(drop), |e, s| e.cells(s, one, "{y} = {a}.sin();")));

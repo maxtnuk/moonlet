@@ -1,5 +1,6 @@
 //! The instructions of `standard.ops` are not special: a file that defines the same ones under other names is judged the same.
 
+use moonlet::dtype::Precision;
 use moonlet::ops::Instructions;
 use moonlet::verify::{verify_file, Rule, SystemFinding};
 use moonlet::{Op, Placed, SystemFile, Type};
@@ -23,11 +24,13 @@ pub enum Differs {
     NoSuchEntry,
     /// `convert` changes the element type.
     Converts,
+    /// `sqrt` refuses whole numbers (DT5).
+    WholeNumbers,
     /// `select` keeps an element type whose values cannot be added.
     CannotBeAdded,
 }
 
-pub const ALL: [Differs; 4] = [Differs::OddSize, Differs::NoSuchEntry, Differs::Converts, Differs::CannotBeAdded];
+pub const ALL: [Differs; 5] = [Differs::OddSize, Differs::NoSuchEntry, Differs::Converts, Differs::WholeNumbers, Differs::CannotBeAdded];
 
 /// The text with every instruction of `standard.ops` under another name, which it defines.
 fn twin(text: &str) -> String {
@@ -84,6 +87,7 @@ fn reason(op: &Op, made: &[&Type], out: &Type, said: &[(bool, Rule, String)]) ->
         "rotate_half" if has(Rule::PM3) => Some(Differs::OddSize),
         "select" if has(Rule::SL1) => Some(Differs::NoSuchEntry),
         "convert" if made[0].elem != out.elem || !out.elem.dtype.adds() => Some(Differs::Converts),
+        "sqrt" if made[0].elem.dtype.precision() == Precision::Whole => Some(Differs::WholeNumbers),
         "select" if !made[0].elem.dtype.adds() => Some(Differs::CannotBeAdded),
         _ => None,
     }
