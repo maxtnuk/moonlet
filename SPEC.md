@@ -212,7 +212,7 @@ program
 
 - **Axes.** A name in braces is an attribute of the instruction, and its value is the axis: `over=expert`. With `...` it is a list of axes, `contract=a,b`. `*` stands for all other axes. An axis in several operands must have the same size and split in all of them.
 - **What happens to an axis that is split.** `keep`: the pieces are computed alone, and the results are split the same way. `sum`: the axis is not in the results, and a digit d that splits it becomes `+d`. `whole`: the axis must be neither split nor padded. `*` is kept if nothing else is said. **A named axis without a clause is whole**, which can cost communication but never gives wrong values.
-- **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. The size is not larger than that of `over`, which must be whole.
+- **New axes.** `k ≤ over`: the results have a new axis in the place of `over`. The instruction gives its name and size, `k=best:2`. No operand has an axis of that name. The size is not larger than that of `over`, which must be whole.
 - **Numbers.** `low=number` is an attribute that is a whole number, and `eps=decimal` one that need not be whole (1.1). They have no effect on types.
 - **Element types.** A result can have one, as the numbers of `top_k` above: `{*, k} i32`. It is one whose values can be added. A result without one follows the rule for all instructions that compute (3.8). If all results have one, the operands need not have the same.
 - **On a line**, the attributes follow the operands in this order: axes of operands, new axes, numbers, each in the order in which the definition first names them. There are as many results as the definition has.
@@ -369,7 +369,7 @@ They are checked like the ones that a file defines, and with the same rules. A v
 
 | Rule | Content | Class |
 |---|---|---|
-| OP1 | The axes that the attributes name are in the inputs that the definition gives them. A `whole` axis is neither split nor padded. Axes in several inputs have the same size and split. A new axis is not longer than the one it replaces | T |
+| OP1 | The axes that the attributes name are in the inputs that the definition gives them. A `whole` axis is neither split nor padded. Axes in several inputs have the same size and split. A new axis has a name that no input has, and is not longer than the one it replaces | T |
 | OP2 | Every result has the axes of the first input, then the new ones of the next, without those that the definition leaves out. Splits and partial sums are those that `keep` and `sum` give. All results have the same owners (O4) | T |
 | PM3 | The axis of `rotate_half` has an even size | T |
 | SL1 | The `index` of `select`, counted from 0, is smaller than the size of the axis | T |

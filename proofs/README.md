@@ -70,8 +70,7 @@ The definitions had to be exact where SPEC is not. Each point is a choice made h
 6. **The same axis twice in a type (6.13)** is refused here. Cells are found by the names of the axes, so such a type has no meaning in this model.
 7. **Partial sums as operands (6.4, 6.11).** These are proved right: adding two values with the same `+`; multiplying by a value that is replicated over the digits of the `+`; `all_gather` of a value with `+`. O3 as written allows none of them.
 8. **Additive is not in an `op` line.** SPEC 1.5 refuses partial sums for instructions that a file defines, which is safe. For `add`, `mul` and `matmul`, 6.4 needs the additive property above.
-9. **The name of a new axis** (`k ≤ over`) must not be the name of another axis of the operands. SPEC does not say so; `moonlet check` refuses it. That `k` is not longer than `over` is not needed for this theorem.
-10. **Not needed for right values:** AR1, and the sentence in 3.3 about one digit that splits different axes of two inputs, because N1 for the operands and the result already refuses that.
+9. **Not needed for right values:** AR1, and the sentence in 3.3 about one digit that splits different axes of two inputs, because N1 for the operands and the result already refuses that.
 
 ## Check the proofs
 
