@@ -17,7 +17,7 @@ use driver::{Arg, Block, DriverError, Gpu};
 use kernels::{Kernel, KernelError, Of, Rows, Type, Value};
 use loops::{At, Loops, Shape};
 use moonlet::{DType, Elem, Name};
-use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Store, Tensor, View};
+use moonlet_runtime::{row, standard_codec, Along, Buffer, Codec, CodecError, Compute, Device, Reason, Room, RowError, RowsOnce, Shapes, Store, Tensor, View};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -178,19 +178,11 @@ impl Numbers {
     }
 }
 
-/// The cells that an instruction reads and writes, as if every value was in a place of its own. For questions before the run.
+/// Views of the sizes that an instruction gets, as if every value was in a place of its own. The steps are not those of the run.
 fn views(c: &Compute) -> Result<(Vec<View>, View), Reason> {
-    let whole = |ty: &moonlet::Type, sizes: Vec<usize>| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes));
-    let y = whole(c.out, c.actual(c.out)?.iter().map(|r| r.len()).collect());
-    let mut x = vec![];
-    for (v, o) in c.inputs.iter().zip(c.op.operands()) {
-        let cells = c.reads(o)?.into_iter().zip(c.actual(&v.ty)?).zip(&v.ty.axes).map(|((read, actual), a)| {
-            let same = y.axes.iter().find(|b| b.name == a.name);
-            same.map_or_else(|| read.end.min(actual.end).saturating_sub(read.start), |b| b.size)
-        });
-        x.push(whole(&v.ty, cells.collect()));
-    }
-    Ok((x, y))
+    let Shapes { inputs, results, .. } = c.shapes()?;
+    let own = |ty: &moonlet::Type, sizes: &[usize]| View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(sizes.iter().copied()));
+    Ok((c.inputs.iter().zip(&inputs).map(|(v, sizes)| own(&v.ty, sizes)).collect(), own(c.out, &results[0])))
 }
 
 /// Whether a kernel takes an instruction of these sizes when all cells are copied to where it needs them, and whether with zeros.

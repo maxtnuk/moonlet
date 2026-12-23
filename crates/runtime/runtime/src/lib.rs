@@ -46,7 +46,7 @@ mod transport;
 mod watch;
 
 pub use axis_lines::AxisLines;
-pub use backend::{Backend, Compute};
+pub use backend::{Backend, Compute, Shapes};
 pub use codec::{standard_codec, Codec, CodecError, Format, NumPy};
 pub use error::{AssembleError, EntryError, Error, NpyError, NpyReason, PlaceError, Reason, RowError, RuleError, Unsupported};
 pub use exchange::{standard_exchange, Exchange, Meeting};

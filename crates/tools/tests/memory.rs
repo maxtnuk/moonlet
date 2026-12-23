@@ -93,6 +93,10 @@ impl Store for Memory<'_> {
     }
     fn run(&mut self, c: &Compute, x: &[View], y: &[View]) -> Result<(), Reason> {
         assert!(self.0.strided || x.iter().chain(y).all(|v| v.is_dense()), "{}", c.op);
+        // what a device could ask before the run
+        let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
+        let said = c.shapes()?;
+        assert_eq!((said.inputs, said.results), (shapes(x), shapes(y)), "{}", c.op);
         let y = &y[0];
         // a cell of another type has another size
         assert_eq!(self.2[y.buffer.0 as usize].0, c.out.elem, "{}", c.op);

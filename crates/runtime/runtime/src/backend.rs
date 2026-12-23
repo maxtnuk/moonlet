@@ -1,5 +1,7 @@
 //! The interface for kinds of devices.
 
+use crate::held::whole;
+use crate::moves::operand;
 use crate::place::{actual, block, cells, Block};
 use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
@@ -121,6 +123,14 @@ pub struct Compute<'a> {
     pub(crate) device: usize,
 }
 
+/// The sizes that a device with memory of its own gets for one instruction, see [`Compute::shapes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Shapes {
+    pub inputs: Vec<Vec<usize>>,
+    pub results: Vec<Vec<usize>>,
+}
+
 impl<'a> Compute<'a> {
     /// A line of `program` as `device` sees it; the number is that of the run. An error if it is not a compute instruction, or if
     /// the program does not make a value that it reads.
@@ -151,6 +161,18 @@ impl<'a> Compute<'a> {
     /// The cells of the local piece of a value that are not padding, one range per axis: everything if the type has no padding.
     pub fn actual(&self, ty: &Type) -> Result<Block, PlaceError> {
         Ok(actual(ty, &self.block(ty)?))
+    }
+
+    /// How many cells [`Store::run`](crate::Store::run) gets along the axes of every operand, and of every result: only those that this
+    /// device reads or writes, without padding. The axes are in the order of the types.
+    ///
+    /// For a device that has to know before the run whether it can do this. There is nothing here about where the cells will be, or how far
+    /// apart: that is known only in `run`. And in a loop over pieces, a round can have fewer cells than the first one, which is the only one
+    /// that [`Device::supports`](crate::Device::supports) is asked about.
+    pub fn shapes(&self) -> Result<Shapes, Error> {
+        let inputs = self.inputs.iter().enumerate().map(|(k, v)| Ok(operand(self, k, &whole(self.machine, &v.ty)?)?.shape()));
+        let results = [self.out].into_iter().chain(self.more.iter().copied()).map(|ty| Ok(self.actual(ty)?.iter().map(|r| r.len()).collect()));
+        Ok(Shapes { inputs: inputs.collect::<Result<_, Error>>()?, results: results.collect::<Result<_, Error>>()? })
     }
 
     /// Writes into the padded cells of all results 0. Most kernels end with this, so it gives the
@@ -245,6 +267,25 @@ program
         let held = &line.instr.out;
         let c = Compute { id: InstrRef { section: None, binary: line.binary.clone(), id: line.instr.id.clone() }, op: &x, inputs: vec![held], out: &held.ty, more: vec![], machine: &machine, device: 2 };
         c.reads(&x.operands()[0]).map(|r| r[0].clone()).map_err(|e| if matches!(e, Error::AlreadySplit { .. }) { "h is already split" } else { "another error" })
+    }
+
+    /// Chip 1 of 2. It cuts its piece out of a whole value, and padding does not count.
+    #[test_case("silu x[a, h/chip] → y : {a:3, h:4/chip} f64" => (vec![vec![3, 2]], vec![vec![3, 2]]); "a piece of a whole value")]
+    #[test_case("silu z[a, h/chip] → y : {a:3, h:5▹8/chip} f64" => (vec![vec![3, 1]], vec![vec![3, 1]]); "a piece with padding")]
+    #[test_case("sumsq z[a, h/chip] over=h → y : {a:3} f64 +chip" => (vec![vec![3, 1]], vec![vec![3]]); "a result without the axis")]
+    #[test_case("lookup x[a, h], i[n] axis=a → y : {n:7, h:4} f64 ^" => (vec![vec![3, 4], vec![7]], vec![vec![7, 4]]); "operands with other axes")]
+    #[test_case("position axis=h → y : {h:5▹8/chip} i32" => (vec![], vec![vec![1]]); "no operand")]
+    #[test_case("top_k x[a, h] over=h k=best:2 → y : {a:3, best:2} f64 ^, j : {a:3, best:2} i32 ^" => (vec![vec![3, 4]], vec![vec![3, 2], vec![3, 2]]); "several results")]
+    fn sizes_before_the_run(line: &str) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+        let text = format!("moonlet device program (provisional)\nsource fnv1a64:0000000000000000\nlevels chip × 2\nop top_k x{{*, over}} → {{*, k}}, {{*, k}} i32 whole over, k ≤ over\n\nprogram
+  chip:l1: load x ← ext → x : {{a:3, h:4}} f64 ^
+  chip:l2: load z ← ext → z : {{a:3, h:5▹8/chip}} f64
+  chip:l3: load i ← ext → i : {{n:7}} i32 ^
+  chip:e1: {line}  after(chip:l1, chip:l2, chip:l3)
+");
+        let p = DeviceProgram::parse("test", &text).unwrap();
+        let s = Compute::new(&p, p.steps.last().unwrap(), 1).unwrap().shapes().unwrap();
+        (s.inputs, s.results)
     }
 
     /// With a table of the values, a line is the same, also what is wrong with it.

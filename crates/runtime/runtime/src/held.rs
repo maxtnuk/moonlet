@@ -272,7 +272,7 @@ fn shares(operand: &Type, held: &View, result: &Type, from: &View) -> bool {
 }
 
 /// All that a device has of a value, in a buffer that does not exist yet.
-fn whole(machine: &Machine, ty: &Type) -> Result<View, Error> {
+pub(crate) fn whole(machine: &Machine, ty: &Type) -> Result<View, Error> {
     Ok(View::whole(Buffer(u32::MAX), ty.axes.iter().map(|a| a.name.clone()).zip(machine.local_shape(ty)?)))
 }
 
@@ -369,7 +369,11 @@ mod tests {
             self.set(to, &self.cells(from));
             Ok(())
         }
-        fn run(&mut self, _: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason> {
+        fn run(&mut self, c: &Compute, inputs: &[View], outputs: &[View]) -> Result<(), Reason> {
+            // what a device could ask before the run
+            let shapes = |all: &[View]| all.iter().map(View::shape).collect::<Vec<_>>();
+            let said = c.shapes()?;
+            assert_eq!((said.inputs, said.results), (shapes(inputs), shapes(outputs)));
             self.log(format!("run {} → {}", names(inputs), names(outputs)));
             let x: Vec<_> = inputs.iter().map(|x| self.cells(x)).collect();
             let y: Vec<_> = (0..outputs[0].cells()).map(|k| 1.0 + x.iter().map(|x| x[k % x.len()]).sum::<f64>()).collect();
