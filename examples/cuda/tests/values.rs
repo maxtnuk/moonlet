@@ -166,6 +166,12 @@ fn same_bits(own: &Tensor, cpu: &Tensor) {
 #[test_case("clamp_max a[t, n] by=0"; "clamp_max")]
 #[test_case("clamp_max a[t, n] by=0.3"; "a number that no type has")]
 #[test_case("sqrt a[t, n]"; "sqrt")]
+#[test_case("clamp_min a[t, n] by=-inf"; "clamp_min that changes nothing")]
+#[test_case("clamp_min a[t, n] by=inf"; "clamp_min to infinity")]
+#[test_case("clamp_max a[t, n] by=inf"; "clamp_max that changes nothing")]
+#[test_case("clamp_max a[t, n] by=-inf"; "clamp_max to minus infinity")]
+#[test_case("offset a[t, n] by=inf"; "offset by infinity")]
+#[test_case("offset a[t, n] by=-inf"; "offset by minus infinity")]
 fn to_the_last_bit(op: &str) {
     let Some(device) = device() else { return };
     // the kernels for long lines, for short ones, and for all others
@@ -184,6 +190,49 @@ fn to_the_last_bit(op: &str) {
             same_bits(&run(&device, "gpu"), &run(&moonlet_cpu::kernels(), "cpu"));
         }
     }
+}
+
+/// 0 and −0 give −∞, numbers below 0 NaN, and the smallest numbers of a type are not 0. Near 1 the result is small, and has all its digits.
+#[test_case(3, 1040; "a multiple of 16")]
+#[test_case(13, 169; "any size")]
+fn logarithms(t: usize, n: usize) {
+    let Some(device) = device() else { return };
+    for (dtype, digits, least) in [("bf16", 8, -133), ("f16", 11, -24), ("f32", 24, -149)] {
+        let ty = format!("{{t:{t}, n:{n}}} {dtype}");
+        let (small, one) = (2f64.powi(least), 2f64.powi(1 - digits));
+        let mut odd = vec![0.0, -0.0, 1.0, -1.0, -small, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+        odd.extend((0..-least).flat_map(|k| [small * 2f64.powi(k), small * 2f64.powi(k) * 3.0]));
+        odd.extend((1..40).flat_map(|k| [1.0 + k as f64 * one, 1.0 - k as f64 * one / 2.0]));
+        let a = Tensor::new(vec![t, n], (0..t * n).map(|k| odd[k % odd.len()]).collect());
+        let line = format!("  chip:e1: log a[t, n] → y : {ty} ^  after(chip:la)\n");
+        let run = |d: &dyn Device, on: &str| with(d, &format!("log {n} {dtype} {on}"), &[&ty], &line, &[("a", a.clone())]).unwrap();
+        let (own, cpu) = (run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
+        for (k, (a, b)) in own.data().iter().zip(cpu.data()).enumerate() {
+            let near = (a - b).abs() <= b.abs() * 2f64.powi(2 - digits);
+            assert!(near || a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(), "{dtype}: log of {:e} is {a:?}, and {b:?} on the CPU", odd[k % odd.len()]);
+        }
+        assert!([f64::INFINITY, f64::NEG_INFINITY].iter().all(|x| cpu.data().contains(x)) && cpu.data().iter().any(|x| x.is_nan()));
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
+}
+
+/// Every line can write over what it reads, and infinite numbers go on to the next one.
+#[test]
+fn logarithms_among_others() {
+    let Some(device) = device() else { return };
+    for (dtype, digits) in [("bf16", 8), ("f16", 11), ("f32", 24)] {
+        let ty = format!("{{t:13, n:1040}} {dtype}");
+        let lines: String = ["exp a[t, n]", "offset v0[t, n] by=-1", "log v1[t, n]", "clamp_max v2[t, n] by=inf", "clamp_min v3[t, n] by=-inf", "exp v4[t, n]"].iter().enumerate()
+            .map(|(k, op)| format!("  chip:e{k}: {op} → {} : {ty} ^  after(chip:{})\n", if k == 5 { "y".into() } else { format!("v{k}") }, if k == 0 { "la".into() } else { format!("e{}", k - 1) })).collect();
+        // exp(log(exp(a) − 1)), where 0 comes back by way of −∞, and what is below 0 is NaN
+        let a = Tensor::new(vec![13, 1040], (0..13 * 1040).map(|k| (k % 9) as f64 / 2.0 - 1.0).collect());
+        let run = |d: &dyn Device, on: &str| with(d, &format!("among {dtype} {on}"), &[&ty], &lines, &[("a", a.clone())]).unwrap();
+        let (own, cpu) = (run(&device, "gpu"), run(&moonlet_cpu::kernels(), "cpu"));
+        let known = |x: &Tensor| Tensor::new(x.shape().to_vec(), x.data().iter().map(|v| if v.is_nan() { -1.0 } else { *v }).collect());
+        same(&known(&own), &known(&cpu), digits - 2);
+        assert_eq!((own.data()[0].is_nan(), own.data()[2]), (true, 0.0));
+    }
+    assert_eq!(device.allocated(), 0, "memory is left");
 }
 
 /// Lines with one odd cell at any place among smaller ones: the first, the last, and those next to where the kernel starts another round.
@@ -432,6 +481,8 @@ fn a_sum_that_is_too_large_for_64_bits() {
 /// Before anything runs.
 #[test_case("i32", "0.5"; "a fraction")]
 #[test_case("i32", "3e9"; "more than the type has")]
+#[test_case("i32", "inf"; "infinity")]
+#[test_case("i32", "-inf"; "minus infinity")]
 fn a_limit_that_the_type_does_not_have(dtype: &str, by: &str) {
     let Some(device) = device() else { return };
     let line = format!("  chip:e1: clamp_min a[t] by={by} → y : {{t:4}} {dtype} ^  after(chip:la)\n");
@@ -743,6 +794,7 @@ fn a_size_that_was_a_constant() {
 #[test_case("scale a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "scale")]
 #[test_case("offset a[tok, hidden] by=0.3", &["{tok:4, hidden:6}"]; "offset")]
 #[test_case("exp a[tok, hidden]", &["{tok:4, hidden:6}"]; "exp")]
+#[test_case("log a[tok, hidden]", &["{tok:4, hidden:6}"]; "log")]
 #[test_case("cos a[tok, hidden]", &["{tok:4, hidden:6}"]; "cos")]
 #[test_case("sin a[tok, hidden]", &["{tok:4, hidden:6}"]; "sin")]
 #[test_case("softmax a[tok, hidden, z] over=hidden", &["{tok:4, hidden:6, z:2}"]; "softmax")]

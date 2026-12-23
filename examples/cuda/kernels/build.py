@@ -163,8 +163,8 @@ def main() -> None:
             add(f"{op} {t} tiles", kernels.tile_kernel, op, t, tile, 4, CELLS, [("n", 64), ("m", 16), ("g", 1)], dense, short, over=(0, 1))
             add(f"{op} {t} lines", kernels.cells_kernel, op, t, {**long, "san": 1, "sbn": 1}, 4, CELLS, cells, dense, True, over=(0, 1))
             add(f"{op} {t}", kernels.cells_kernel, op, t, long, 4, CELLS, cells, {"step y n": 1}, over=(0, 1))
-        for op in ("silu", "exp", "cos", "sin", "sqrt", "scale", "offset", "clamp_min", "clamp_max"):
-            each = {"OP": op, "NAN": nan, "BN": 1024, **({"by": 0.0} if op in ("silu", "exp", "cos", "sin", "sqrt") else {})}
+        for op in ("silu", "exp", "log", "cos", "sin", "sqrt", "scale", "offset", "clamp_min", "clamp_max"):
+            each = {"OP": op, "NAN": nan, "BN": 1024, **({"by": 0.0} if op in ("silu", "exp", "log", "cos", "sin", "sqrt") else {})}
             add(f"{op} {t} lines", kernels.each_kernel, op, t, {**each, "san": 1}, 4, CELLS, cells, line, True, over=(0,))
             add(f"{op} {t}", kernels.each_kernel, op, t, each, 4, CELLS, cells, {"step y n": 1}, over=(0,))
         for fill in ("inf", "zero"):

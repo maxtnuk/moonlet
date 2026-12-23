@@ -185,6 +185,8 @@ def each_kernel(a, c, by, N, sag, sam, san, scg, scm, OP: gl.constexpr, NAN: gl.
         z = x / (1.0 + gl.exp(-x))
     elif OP == "exp":
         z = gl.exp(x)
+    elif OP == "log":
+        z = gl.log(x)
     elif OP == "cos":
         z = gl.cos(x)
     elif OP == "sin":
