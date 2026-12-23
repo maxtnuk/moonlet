@@ -138,6 +138,11 @@ impl Shape {
         self.axes.iter().find(|x| x.axis == a)
     }
 
+    /// The axes that a device has only a piece of.
+    pub(crate) fn divided(&self) -> impl Iterator<Item = &Extent> {
+        self.axes.iter().filter(|x| !x.digits.is_empty())
+    }
+
     /// The same without padding. Axes that had some are whole.
     pub(crate) fn unpadded(&self) -> Shape {
         let axis = |x: &Extent| if x.padded.is_some() { Extent { axis: x.axis, digits: vec![], padded: None } } else { x.clone() };

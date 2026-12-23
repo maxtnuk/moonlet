@@ -71,54 +71,12 @@ pub(super) struct Linker<'a> {
 
 impl<'a> Linker<'a> {
     pub(super) fn new(ir: &'a Divided, templates: Table<FunctionId, Template>, leaf: &'a BinaryName, known: &'a Instructions) -> Linker<'a> {
-        let mut calls = HashMap::new();
-        let mut entries: HashMap<ValueId, usize> = HashMap::new();
-        for s in &ir.bodies[TOP].steps {
-            let Step::Repeat { function, layers, first, others, loops, .. } = s else { continue };
-            calls.insert(*function, Call { first: *first, others, layers: *layers, groups: ir.groups(s), loops });
-            others.iter().for_each(|a| if let Argument::Entry(v) = a { entries.insert(*v, *layers); });
-        }
-        // values with and without a layer are counted by themselves
-        let mut numbers = [0, 0];
-        let mut padded = [0, 0];
-        let mut pads = HashMap::new();
-        for (v, x) in ir.plan.functions[TOP].values.ids().map(|v| (v, &ir.bodies[TOP].values[v])) {
-            let n = &mut padded[entries.contains_key(&v) as usize];
-            let axes = x.shape.axes.iter().filter(|x| x.padded.is_some()).count();
-            if axes > 0 {
-                pads.insert(v, (*n + 1, axes));
-            }
-            *n += axes;
-        }
-        let loads = ir.plan.functions[TOP].values.ids().map(|v| {
-            let layers = entries.get(&v).copied();
-            let n = &mut numbers[layers.is_some() as usize];
-            *n += 1;
-            (v, (*n, layers))
-        });
-        let loads = loads.collect();
-        let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
-        let mut sum = HashMap::from([(Series::Pad, padded[1])]);
-        for (_, f) in &templates[TOP].calls {
-            for l in &templates[*f].lines {
-                let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
-                sum.insert(l.id.0, start + l.id.1);
-            }
-        }
-        // the name of a loop must not be that of a level
-        let round = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(|n| ir.plan.levels.ids().all(|l| ir.plan.levels[l].name.as_str() != n));
-        let round = Name::new(&round.expect("there are more names than levels")).expect("letters and digits");
-        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None, round };
+        let calls = calls(ir);
+        let (loads, pads, padded) = inputs::numbers(ir, &calls);
+        let before = before(&templates, padded);
+        let mut l = Linker { ir, templates, leaf, known, calls, loads, pads, before, sent: HashMap::new(), result: None, round: round(ir) };
         l.result = l.origin(l.templates[TOP].returned);
-        for (k, s) in ir.bodies[TOP].sends.iter().enumerate() {
-            let (name, _) = l.source(s);
-            let id = InstrId { name: Series::Send.id(k + 1), layer: name.layer.clone() };
-            let level = ir.plan.crosses(s.from, s.to);
-            let binary = BinaryName::new(ir.links.joint(level).link.kind.as_str()).expect("the kind of a link is a name");
-            let mut to = name.clone();
-            to.suffix.push(Name::new(&format!("to{}", s.to)).expect("letters and digits"));
-            l.sent.insert((name, s.to), (to, InstrRef { section: None, binary, id }));
-        }
+        l.find_sent();
         l
     }
 
@@ -272,4 +230,33 @@ impl<'a> Linker<'a> {
             s => self.inner(s, f, Which::Layer(layers - 1)),
         }
     }
+}
+
+fn calls<'a>(ir: &'a Divided) -> HashMap<FunctionId, Call<'a>> {
+    let one = |s: &'a Step| {
+        let Step::Repeat { function, layers, first, others, loops, .. } = s else { return None };
+        Some((*function, Call { first: *first, others, layers: *layers, groups: ir.groups(s), loops }))
+    };
+    ir.bodies[TOP].steps.iter().filter_map(one).collect()
+}
+
+/// How many instructions of each series come before those of a function: names are counted through the program, but by themselves for
+/// those with and without a layer. `padded` is the number of `pad` instructions for inputs without and with a layer.
+fn before(templates: &Table<FunctionId, Template>, padded: [usize; 2]) -> HashMap<(FunctionId, Series), usize> {
+    let mut before = HashMap::from([((TOP, Series::Pad), padded[0])]);
+    let mut sum = HashMap::from([(Series::Pad, padded[1])]);
+    for (_, f) in &templates[TOP].calls {
+        for l in &templates[*f].lines {
+            let start = *before.entry((*f, l.id.0)).or_insert_with(|| sum.get(&l.id.0).copied().unwrap_or(0));
+            sum.insert(l.id.0, start + l.id.1);
+        }
+    }
+    before
+}
+
+/// `l`, unless a level has this name.
+fn round(ir: &Divided) -> Name {
+    let free = |n: &String| ir.plan.levels.iter().all(|l| l.name.as_str() != n);
+    let name = (1..).map(|k| if k == 1 { "l".to_string() } else { format!("l_{k}") }).find(free);
+    Name::new(&name.expect("there are more names than levels")).expect("letters and digits")
 }

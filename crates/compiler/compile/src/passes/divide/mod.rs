@@ -7,6 +7,7 @@
 mod compute;
 mod layers;
 mod padding;
+mod refuse;
 mod result;
 mod step;
 
@@ -16,7 +17,7 @@ use crate::passes::blame::lines;
 use crate::passes::divided::{Body, Divided, Extent, Padded, Place, Shape, Value, TOP};
 use crate::passes::links::Links;
 use crate::placement::plan::{AxisInfo, Plan, ValueInfo};
-use crate::table::{AxisId, FunctionId, Id, Table, ValueId};
+use crate::table::{AxisId, FunctionId, Table, ValueId};
 use moonlet::Name;
 use moonlet_logical::flat::{Flat, FlatFunction, Site};
 use moonlet_logical::{Pos, Problem, MAX_PROBLEMS};
@@ -111,7 +112,12 @@ struct Work<'a> {
     copies: Vec<(ValueId, ValueId)>,
 }
 
-impl Work<'_> {
+impl<'a> Work<'a> {
+    fn new(function: &'a FlatFunction, renamed: HashMap<&'a str, Name>) -> Work<'a> {
+        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::FIRST, gathered: vec![], trimmed: vec![], sends: vec![] };
+        Work { function, site: &function.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed, copies: vec![] }
+    }
+
     /// The name in the IR of a value of the flat program.
     fn name(&self, name: &str) -> Option<Name> {
         self.renamed.get(name).cloned().or_else(|| Name::new(name))
@@ -120,15 +126,15 @@ impl Work<'_> {
 
 impl<'a> Divider<'a> {
     fn fail<T>(&mut self, site: &Site, message: String, help: &str) -> Res<T> {
-        self.fail_divided(site, message, help, &[])
+        Err(self.mistake(site, message, help, &[]))
     }
 
     /// `axes`: it would be possible if these were not divided, or in another way.
-    fn fail_divided<T>(&mut self, site: &Site, message: String, help: &str, axes: &[Extent]) -> Res<T> {
+    fn mistake(&mut self, site: &Site, message: String, help: &str, axes: &[Extent]) -> Reported {
         let m = Mistake::at(site, message);
         let m = if help.is_empty() { m } else { m.help(help) };
         self.problems.push(Mistake { divided: lines(&self.cx.placement, self.plan, axes), ..m });
-        Err(Reported)
+        Reported
     }
 
     /// Looks at a function, and gives what a device has of its result. `given` is what it has of the inputs, if the function
@@ -136,13 +142,13 @@ impl<'a> Divider<'a> {
     fn function(&mut self, id: FunctionId, given: Option<Vec<Shape>>) -> Option<Shape> {
         let info = &self.plan.functions[id];
         let f = self.flat.functions.iter().find(|f| f.name == info.name).expect("the plan has functions of this program");
-        let body = Body { values: Table::new(), steps: vec![], origins: vec![], returned: ValueId::new(0), gathered: vec![], trimmed: vec![], sends: vec![] };
-        let mut w = Work { function: f, site: &f.site, body, known: HashMap::new(), stacks: HashMap::new(), whole: vec![], entries: vec![], renamed: if given.is_none() { result_names(f) } else { HashMap::new() }, copies: vec![] };
-        for (k, (v, i)) in info.values.iter().zip(&f.inputs).enumerate() {
-            let shape = given.as_ref().map_or_else(|| self.plan.input(v), |g| g[k].clone());
+        let repeated = given.is_some();
+        let mut w = Work::new(f, if repeated { HashMap::new() } else { result_names(f) });
+        let inputs = given.unwrap_or_else(|| info.values.iter().map(|v| self.plan.input(v)).collect());
+        for (i, shape) in f.inputs.iter().zip(inputs) {
             let _ = self.add(&mut w, &i.value.name, shape);
         }
-        if given.is_none() {
+        if !repeated {
             let _ = self.whole_groups(&w, 0);
         }
         for (k, s) in f.steps.iter().enumerate() {
@@ -151,14 +157,14 @@ impl<'a> Divider<'a> {
             }
             w.site = &s.site;
             let made = w.body.values.ids().count();
-            let done = self.step(&mut w, s, given.is_some()).and_then(|()| self.whole_groups(&w, made));
+            let done = self.step(&mut w, s, repeated).and_then(|()| self.whole_groups(&w, made));
             if done.is_err() {
                 w.known.extend(s.outputs.iter().map(|o| (o.name.as_str(), None)));
             }
             w.body.origins.resize(w.body.steps.len(), k);
         }
         w.site = &f.site;
-        let shape = self.returned(&mut w, given.is_some()).ok()?;
+        let shape = self.returned(&mut w, repeated).ok()?;
         if let Some((v, site)) = w.whole.iter().find(|(v, _)| w.entries.contains(v)) {
             let name = w.body.values[*v].name.clone();
             return self.fail(site, format!("not supported yet: {}: {name} is read by the layers one by one, and also as a whole", f.name), "").ok();
@@ -172,12 +178,12 @@ impl<'a> Divider<'a> {
         for v in w.body.values.iter().skip(from) {
             let Some(along) = &v.shape.elem.along else { continue };
             let Some(x) = v.shape.axes.iter().find(|x| self.plan.axes[x.axis].name == *along) else { continue };
-            let pieces: usize = x.digits.iter().map(|d| self.plan.digits[*d].count).product();
+            let pieces: usize = self.plan.pieces(&x.digits);
             let (block, name) = (v.shape.elem.dtype.block(), v.shape.elem.dtype.name());
             let Some(size) = x.padded.map(|p| p.to).or(self.plan.axes[x.axis].size) else { continue };
             if !(size / pieces).is_multiple_of(block) {
                 let message = format!("{}: {block} neighbouring cells of {name} share a scale, but {pieces} pieces of {along} in {} have {} each", w.function.name, v.name, size / pieces);
-                return self.fail_divided(w.site, message, &format!("divide {along} into fewer pieces, or divide another axis"), std::slice::from_ref(x));
+                return Err(self.mistake(w.site, message, &format!("divide {along} into fewer pieces, or divide another axis"), std::slice::from_ref(x)));
             }
         }
         Ok(())
@@ -198,7 +204,7 @@ impl<'a> Divider<'a> {
         let id = w.known.get(name).copied().flatten().ok_or(Reported)?;
         if let Some(l) = self.plan.layers.as_ref().filter(|l| w.body.values[id].shape.axis(l.axis).is_some()) {
             let message = format!("not supported yet: {}: {name} is read as a whole, but the layers of {} are divided", w.function.name, self.plan.axes[l.axis].name);
-            return self.fail_divided(w.site, message, "only a repeat can read it, one entry for each layer", &[l.extent()]);
+            return Err(self.mistake(w.site, message, "only a repeat can read it, one entry for each layer", &[l.extent()]));
         }
         w.whole.push((id, w.site));
         Ok(id)

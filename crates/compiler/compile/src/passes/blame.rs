@@ -38,5 +38,5 @@ pub(crate) fn regrouped(plan: &Plan, attrs: &[Attr], made: &[Shape]) -> Vec<Exte
         [Attr::Flatten { from, .. }] => from,
         _ => return vec![],
     };
-    made.iter().flat_map(|s| &s.axes).filter(|x| !x.digits.is_empty() && old.contains(&plan.axes[x.axis].name)).cloned().collect()
+    made.iter().flat_map(|s| s.divided()).filter(|x| old.contains(&plan.axes[x.axis].name)).cloned().collect()
 }

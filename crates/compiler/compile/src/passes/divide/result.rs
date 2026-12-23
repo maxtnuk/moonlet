@@ -8,6 +8,7 @@ use moonlet_logical::flat::FlatFunction;
 use std::collections::HashMap;
 
 impl<'a> Divider<'a> {
+    /// Notes what makes the result whole. `repeated`: it is that of a layer, which the next one reads as it is.
     pub(super) fn returned(&mut self, w: &mut Work<'a>, repeated: bool) -> Res<Shape> {
         let f = w.function;
         let [name] = &f.returns[..] else {
@@ -19,7 +20,7 @@ impl<'a> Divider<'a> {
         if repeated {
             return Ok(shape);
         }
-        let axes: Vec<(AxisId, Vec<DigitId>)> = shape.axes.iter().filter(|x| !x.digits.is_empty()).map(|x| (x.axis, x.digits.clone())).collect();
+        let axes: Vec<(AxisId, Vec<DigitId>)> = shape.divided().map(|x| (x.axis, x.digits.clone())).collect();
         let source = self.source(w, id);
         if !axes.is_empty() && source.index() < f.inputs.len() {
             let name = &w.body.values[source].name;
@@ -30,7 +31,7 @@ impl<'a> Divider<'a> {
             Err(why) => return self.fail(w.site, why.to_string(), ""),
         };
         let mut padded: Vec<AxisId> = shape.axes.iter().filter(|x| x.padded.is_some()).map(|x| x.axis).collect();
-        // any order gives the same values
+        // each is removed by itself, and any order gives the same values
         padded.sort_by(|a, b| self.plan.axes[*a].name.as_str().cmp(self.plan.axes[*b].name.as_str()));
         w.body.trimmed = padded;
         Ok(shape)

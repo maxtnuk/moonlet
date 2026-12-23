@@ -51,6 +51,7 @@ struct Range {
 }
 
 /// What a line divides, before the digits are known.
+#[derive(Clone)]
 struct Divided {
     axis: AxisId,
     /// Only in this input of the first function.
@@ -305,11 +306,10 @@ impl<'a> Binder<'a> {
                 let all: Vec<Res<(Share, Vec<ValueId>)>> = all.iter().map(|x| self.input_share(x)).collect();
                 let (over, devices) = over?;
                 for (share, inputs) in all.into_iter().flatten() {
-                    let pos = share.pos;
                     let Ok(made) = self.give(vec![share], &over, devices, levels) else { continue };
-                    for (axis, range, padded, _) in made {
+                    for d in made {
                         for v in &inputs {
-                            let _ = self.add(Divided { axis, input: Some(*v), range: range.clone(), padded, blocks: None, pos }, levels);
+                            let _ = self.add(Divided { input: Some(*v), ..d.clone() }, levels);
                         }
                     }
                 }
@@ -318,9 +318,8 @@ impl<'a> Binder<'a> {
         };
         let shares: Vec<Share> = shares.into_iter().collect::<Res<_>>()?;
         let (over, devices) = over?;
-        let places: Vec<Pos> = shares.iter().map(|s| s.pos).collect();
-        for ((axis, range, padded, blocks), pos) in self.give(shares, &over, devices, levels)?.into_iter().zip(places) {
-            let _ = self.add(Divided { axis, input: None, range, padded, blocks, pos }, levels);
+        for d in self.give(shares, &over, devices, levels)? {
+            let _ = self.add(d, levels);
         }
         Ok(())
     }
@@ -361,8 +360,7 @@ impl<'a> Binder<'a> {
 
     /// Divides `devices` among the axes. The first one gets the outer part. Numbers that are written down are kept, and the
     /// others get as many pieces as they have entries or as there are devices left.
-    #[allow(clippy::type_complexity)]
-    fn give(&mut self, shares: Vec<Share>, over: &[LevelId], devices: usize, levels: &[LevelRef]) -> Res<Vec<(AxisId, Range, Option<usize>, Option<Vec<usize>>)>> {
+    fn give(&mut self, shares: Vec<Share>, over: &[LevelId], devices: usize, levels: &[LevelRef]) -> Res<Vec<Divided>> {
         let name = |b: &Self, s: &Share| b.plan.axes[s.axis].name.clone();
         let written: Vec<usize> = shares.iter().filter_map(|s| s.pieces).collect();
         let product = written.iter().try_fold(1usize, |n, p| n.checked_mul(*p));
@@ -374,6 +372,7 @@ impl<'a> Binder<'a> {
         }
         let mut left = devices / product.unwrap_or(1);
         let last = shares.iter().rposition(|s| s.pieces.is_none());
+        let mut step = devices;
         let mut all = vec![];
         for (k, s) in shares.iter().enumerate() {
             let (n, axis) = (s.size, name(self, s));
@@ -411,13 +410,10 @@ impl<'a> Binder<'a> {
                 self.warn(s.pos, format!("{axis} has {n} entries. {empty} of the {pieces} pieces have only padding"));
             }
             let blocks = layers.then(|| even_blocks(n, pieces));
-            all.push((s.axis, pieces, padded.flatten(), blocks));
-        }
-        let mut step = devices;
-        Ok(all.into_iter().map(|(axis, pieces, padded, blocks)| {
             step /= pieces;
-            (axis, Range { levels: over.to_vec(), step, pieces }, padded, blocks)
-        }).collect())
+            all.push(Divided { axis: s.axis, input: None, range: Range { levels: over.to_vec(), step, pieces }, padded: padded.flatten(), blocks, pos: s.pos });
+        }
+        Ok(all)
     }
 
     /// Adds a division, and cuts the levels where it needs it.
