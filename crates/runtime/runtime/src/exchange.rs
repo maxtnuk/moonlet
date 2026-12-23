@@ -3,7 +3,7 @@
 use crate::backend::format;
 use crate::{block, Device, Block, Call, Error, OpTable, Reason, Tensor, Transport};
 use moonlet::{ops, Instr, InstrRef, Op, Type, ValueName};
-use moonlet_split::DeviceProgram;
+use moonlet_split::{DeviceProgram, Values};
 use std::sync::LazyLock;
 
 /// How a collective instruction is executed: what every device sends and receives.
@@ -30,8 +30,8 @@ pub struct Meeting<'a> {
 }
 
 impl<'a> Meeting<'a> {
-    pub(crate) fn new(program: &'a DeviceProgram, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
-        let made = |v: &ValueName| program.type_of(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
+    pub(crate) fn new(program: &'a DeviceProgram, values: &Values<'a>, i: &'a Instr, id: &'a InstrRef, group: &'a [usize], device: usize, backend: &'a dyn Device) -> Result<Meeting<'a>, Error> {
+        let made = |v: &ValueName| values.get(v).map(|v| &v.ty).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
         let inputs = i.op.inputs().into_iter().map(made).collect::<Result<Vec<_>, _>>()?;
         let format = format(backend, inputs.first().ok_or(Error::NothingRead)?)?;
         Ok(Meeting { op: &i.op, call: Call { id, group, device, format }, inputs, out: &i.out.ty, program })

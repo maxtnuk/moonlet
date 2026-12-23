@@ -276,8 +276,9 @@ struct Row<'a> {
 
 fn lines(p: &DeviceProgram, device: usize, t: &Times) -> Result<Vec<Line>, Error> {
     let files: Vec<_> = loads(p).into_iter().map(|l| l.0).collect();
+    let values = p.values();
     let line = |(k, s): (usize, &moonlet_split::Step)| {
-        let group = p.members(s, device)?.unwrap_or_default();
+        let group = p.members_with(s, device, &values)?.unwrap_or_default();
         let made = t.watched.iter().all(|w| w.2[k].made);
         let does = match (group.is_empty(), files.contains(&k)) {
             (true, true) => Does::ReadsFile,

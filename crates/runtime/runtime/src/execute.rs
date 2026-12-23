@@ -4,14 +4,15 @@ use crate::backend::format;
 use crate::held::{self, Held};
 use crate::{block, fill_value, npy, whole_shape, Block, Call, Compute, Device, Error, Format, Meeting, PlaceError, Reason, Tensor, Transport, Unsupported, Watch};
 use moonlet::ops::Kind;
-use moonlet::{InstrRef, Name, Type, Value, ValueName};
-use moonlet_split::{DeviceProgram, Step};
+use moonlet::{InstrRef, Type, Value, ValueName};
+use moonlet_split::{DeviceProgram, Step, Values};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// A device program that has passed all checks that are possible before it starts.
 pub struct Ready<'a> {
     program: &'a DeviceProgram,
+    values: Values<'a>,
     device: usize,
     backend: &'a dyn Device,
     inputs: &'a Path,
@@ -20,13 +21,14 @@ pub struct Ready<'a> {
 /// Checks a program before anything starts: that every instruction is supported (see [`unsupported`]), and that `inputs` has a
 /// file of the right shape for every `load` (see [`input_name`]). The error lists everything that is wrong.
 pub fn prepare<'a>(program: &'a DeviceProgram, device: usize, backend: &'a dyn Device, inputs: &'a Path) -> Result<Ready<'a>, Error> {
-    let refused = unsupported(program, device, backend);
+    let values = program.values();
+    let refused = refused(program, &values, device, backend);
     if !refused.is_empty() {
         return Err(Error::Unsupported { backend: backend.name().to_string(), lines: refused });
     }
     let loads: Vec<_> = loads(program).into_iter().map(|(_, v, ty)| Ok((v, whole_shape(ty)?))).collect::<Result<_, PlaceError>>()?;
     check_inputs(inputs, loads.iter().map(|(v, shape)| (v.as_str(), &shape[..])))?;
-    Ok(Ready { program, device, backend, inputs })
+    Ok(Ready { program, values, device, backend, inputs })
 }
 
 /// The inputs that a program reads: the place of the `load` in its steps, the name of the input (see [`input_name`]), and the type.
@@ -41,13 +43,15 @@ pub fn loads(program: &DeviceProgram) -> Vec<(usize, String, &Type)> {
 /// The instructions that `device` cannot execute, each with the reason. The backend decides about those that are computed and
 /// about collectives.
 pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
-    let outs = program.steps.iter().flat_map(|s| s.placed.instr.outs());
-    let elsewhere: HashMap<&ValueName, &Name> = outs.filter_map(|o| Some((&o.name, o.ty.memory.as_ref()?))).collect();
+    refused(program, &program.values(), device, backend)
+}
+
+fn refused(program: &DeviceProgram, values: &Values, device: usize, backend: &dyn Device) -> Vec<Unsupported> {
     let refused = |s: &Step| {
         let i = &s.placed.instr;
         let supported = || -> Result<(), Reason> {
-            if let Some((value, memory)) = i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).find_map(|v| elsewhere.get_key_value(v)) {
-                return Err(Error::Memory { value: (*value).clone(), memory: (*memory).clone() }.into());
+            if let Some((value, memory)) = i.op.inputs().into_iter().chain(i.outs().map(|o| &o.name)).find_map(|v| Some((v, values.get(v)?.ty.memory.as_ref()?))) {
+                return Err(Error::Memory { value: value.clone(), memory: memory.clone() }.into());
             }
             i.outs().try_for_each(|v| storable(v, backend))?;
             match i.op.kind() {
@@ -56,13 +60,13 @@ pub fn unsupported(program: &DeviceProgram, device: usize, backend: &dyn Device)
                     program.machine.local_shape(&i.out.ty)?;
                 }
                 // a loop has no group, so this refuses it
-                Kind::Send { .. } | Kind::Move { .. } | Kind::Loop { .. } => drop(program.members(s, device)?),
+                Kind::Send { .. } | Kind::Move { .. } | Kind::Loop { .. } => drop(program.members_with(s, device, values)?),
                 Kind::Collective(_) => {
                     backend.exchange(&i.op)?;
-                    program.members(s, device)?;
+                    program.members_with(s, device, values)?;
                 }
                 Kind::Compute(_) => {
-                    let c = Compute::new(program, s, device)?;
+                    let c = Compute::with(program, s, device, values)?;
                     if backend.backend().is_some() { backend.supports(&c)? } else { held::supports(backend, &c)? }
                 }
             }
@@ -162,7 +166,7 @@ impl<'a> Ready<'a> {
             // the only place where computed numbers are rounded
             s.placed.instr.outs().zip(made).map(|(o, x)| Ok(form(&o.ty)?.round(x)?)).collect::<Result<Vec<_>, Reason>>().map(Some)
         };
-        let group = self.program.members(s, self.device)?.unwrap_or_default();
+        let group = self.program.members_with(s, self.device, &self.values)?.unwrap_or_default();
         let id = s.id();
         let call = Call { id: &id, group: &group, device: self.device, format: form(&out.ty)? };
         match op.kind() {
@@ -171,7 +175,7 @@ impl<'a> Ready<'a> {
                 Ok(npy::read_block(&input(self.inputs, &input_name(self.program, source)), &whole_shape(&out.ty)?, &block, &call.format)?)
             }
             Kind::Compute(_) => {
-                let c = Compute::new(self.program, s, self.device)?;
+                let c = Compute::with(self.program, s, self.device, &self.values)?;
                 let (backend, all) = match values {
                     Held::Host(backend, all) => (backend, all),
                     Held::Device(stored) => return stored.run(&c, s.placed.instr.outs(), |v| last[v] == k).map(|()| None),
@@ -181,7 +185,7 @@ impl<'a> Ready<'a> {
                 return results(backend.run_all(&c, &inputs)?);
             }
             Kind::Collective(_) => {
-                let m = Meeting::new(self.program, &s.placed.instr, &id, &group, self.device, self.backend)?;
+                let m = Meeting::new(self.program, &self.values, &s.placed.instr, &id, &group, self.device, self.backend)?;
                 let inputs = op.inputs().into_iter().map(|v| values.get(v)).collect::<Result<Vec<_>, _>>()?;
                 return results(self.backend.exchange(op)?.run(&m, &inputs.iter().collect::<Vec<_>>(), transport)?);
             }
@@ -286,7 +290,7 @@ program train on chip[0..1, 0..1]
         let mut held = Held::new(&backend, &p.machine).unwrap();
         held.put(&p.steps[0].placed.instr.out, Tensor::new(vec![4], vec![0.0, 1.0, 2.0, 3.0])).unwrap();
         let mut net = Together::default();
-        let ready = Ready { program: &p, device: 4, backend: &backend, inputs: Path::new("") };
+        let ready = Ready { program: &p, values: p.values(), device: 4, backend: &backend, inputs: Path::new("") };
         ready.step((1, &p.steps[1]), &last_uses(&p), &mut held, &mut net).unwrap();
         assert_eq!(net.0, want.iter().map(|(d, x)| (d.to_vec(), x.to_vec())).collect::<Vec<_>>());
     }

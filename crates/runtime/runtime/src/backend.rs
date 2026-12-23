@@ -4,7 +4,7 @@ use crate::place::{actual, block, cells, fill_value, Block};
 use crate::{standard_codec, standard_exchange, Codec, CodecError, Device, Error, Exchange, Format, PlaceError, Reason, Tensor};
 use moonlet::ops::Kind;
 use moonlet::{DType, InstrRef, Op, Operand, Type, Value, ValueName};
-use moonlet_split::{DeviceProgram, Machine, Step};
+use moonlet_split::{DeviceProgram, Machine, Step, Values};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -103,11 +103,20 @@ impl<'a> Compute<'a> {
     /// A line of `program` as `device` sees it; the number is that of the run. An error if it is not a compute instruction, or if
     /// the program does not make a value that it reads.
     pub fn new(program: &'a DeviceProgram, step: &'a Step, device: usize) -> Result<Compute<'a>, Error> {
+        let made = |v: &ValueName| program.steps.iter().filter(|s| s.section == program.section).flat_map(|s| s.placed.instr.outs()).find(|o| o.name == *v);
+        Compute::line(program, step, device, made)
+    }
+
+    /// Like [`Compute::new`], for whoever does this for many lines. `values` are those of `program`.
+    pub fn with(program: &'a DeviceProgram, step: &'a Step, device: usize, values: &Values<'a>) -> Result<Compute<'a>, Error> {
+        Compute::line(program, step, device, |v| values.get(v))
+    }
+
+    fn line(program: &'a DeviceProgram, step: &'a Step, device: usize, made: impl Fn(&ValueName) -> Option<&'a Value>) -> Result<Compute<'a>, Error> {
         let i = &step.placed.instr;
         let (op, Kind::Compute(_)) = (&i.op, i.op.kind()) else { return Err(Error::NotCompute { op: i.op.to_string() }) };
-        let outputs = program.steps.iter().filter(|s| s.section == program.section).flat_map(|s| s.placed.instr.outs());
-        let made = |v: &ValueName| outputs.clone().find(|o| o.name == *v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
-        let inputs = i.op.inputs().into_iter().map(made).collect::<Result<_, _>>()?;
+        let input = |v: &ValueName| made(v).ok_or_else(|| moonlet_split::Error::NotMade { value: v.clone() });
+        let inputs = i.op.inputs().into_iter().map(input).collect::<Result<_, _>>()?;
         let more = i.more.iter().map(|o| &o.ty).collect();
         Ok(Compute { id: step.id(), op, inputs, out: &i.out.ty, more, machine: &program.machine, device: program.local(device)? })
     }
@@ -198,5 +207,19 @@ program
         // the value is split already, so the piece is read as it is
         let piece = x.block(&[0..3, 0..2]);
         assert!(matches!(line("z", 1).read(0, &[&piece]).unwrap(), Cow::Borrowed(y) if std::ptr::eq(y, &piece)));
+    }
+
+    /// With a table of the values, a line is the same, also what is wrong with it.
+    #[test]
+    fn a_line_with_the_table_of_values() {
+        let files = moonlet_split::split(CUT).unwrap();
+        let mut p = DeviceProgram::parse("test", &files["p0.prog"]).unwrap();
+        for s in &p.steps[1..] {
+            let (one, two) = (Compute::new(&p, s, 1).unwrap(), Compute::with(&p, s, 1, &p.values()).unwrap());
+            assert_eq!((&one.id, &one.inputs, one.out, one.device), (&two.id, &two.inputs, two.out, two.device));
+        }
+        p.steps.remove(0);
+        let e = Compute::with(&p, &p.steps[0], 0, &p.values()).err().unwrap();
+        assert_eq!(e.to_string(), Compute::new(&p, &p.steps[0], 0).err().unwrap().to_string());
     }
 }

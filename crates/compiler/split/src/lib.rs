@@ -50,7 +50,7 @@ pub use error::{Error, MachineError};
 pub use join::{join, join_with};
 pub use layout::Crew;
 pub use machine::Machine;
-pub use program::{DeviceProgram, PlanLine, RunPlan, Step};
+pub use program::{DeviceProgram, PlanLine, RunPlan, Step, Values};
 pub use split::{split, split_with};
 
 /// Runs the Rust example of the README.
