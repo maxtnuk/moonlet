@@ -380,6 +380,8 @@ fn the_largest_of_nothing() {
 /// There is no kernel for these: the cells are where they were, or are copied. Every type has numbers here that only it has.
 #[test_case("cut a[t, h] h→p:700 from=5", "{t:6, p:700}"; "cut of every line")]
 #[test_case("cut a[t, h] t→p:2 from=3", "{p:2, h:1040}"; "cut of some lines")]
+#[test_case("select a[t, h] axis=h index=1039", "{t:6}"; "select the last of every line")]
+#[test_case("select a[t, h] axis=t index=3", "{h:1040}"; "select a line")]
 #[test_case("join a[t, h], b[k, t] h,k→at", "{t:6, at:1047}"; "join along the lines")]
 #[test_case("join b[k, t], a[t, h] k,h→at", "{at:1047, t:6}"; "join of columns")]
 #[test_case("join a[t, h], c[t, h], a[t, h], c[t, h], a[t, h] t,t,t,t,t→at", "{at:30, h:1040}"; "join of five")]
