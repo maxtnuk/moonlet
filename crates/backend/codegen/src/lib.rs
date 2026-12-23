@@ -1,7 +1,8 @@
 //! Turns device programs into Rust source, and builds one executable per program.
 //!
 //! [`sources`] gives one source file per program. It is meant to be read: every instruction is preceded by its line of the
-//! IR, computation is written out as loops, and nothing interprets the program any more. The device
+//! IR, computation is written out as loops, and nothing interprets the program any more. Instructions with the same loops share
+//! a function, and no function has more than 32 lines of the IR, because `rustc` is slow with long ones. The device
 //! number is only known when the executable starts, so whatever depends on it (the cells of a piece, the members of a group)
 //! is a `match` over the devices that run the program.
 //!

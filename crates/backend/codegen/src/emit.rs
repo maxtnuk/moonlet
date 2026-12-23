@@ -1,6 +1,6 @@
 //! Device program → Rust source.
 
-use crate::bounds::{nums, spans, Bounded, Formulas, Num, Span};
+use crate::bounds::{nums, spans, Bounded, Formulas, Num, Span, Used};
 use crate::emitters::{Emitter, Emitters, Site, Writer};
 use crate::{Error, Refused, Sources};
 use moonlet::ops::{self, Instructions, Kind};
@@ -11,11 +11,11 @@ use moonlet_split::{DeviceProgram, Files, Fingerprint, RunPlan, Step, Values, PL
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 
-/// Names that a value cannot have in the source: what the source uses itself, and the keywords of Rust. Inside the block of an
-/// instruction there are more names, but there all values are read before the first of them is defined.
-const TAKEN: &str = "at block d device drop group id main lines \
-    round row Call Device Err Error Format None Ok Option PROGRAM Program Reason ReduceOp Result Some String Tensor Transport \
-    Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
+/// How many lines of the IR a function calls. `rustc` needs more than twice the time for a function that is twice as long.
+const LINES: usize = 32;
+
+/// The keywords of Rust, which cannot be the names of values.
+const KEYWORDS: &str = "Self abstract as async await become box break const continue crate do dyn else enum extern false final fn for gen if impl in let loop macro \
     match mod move mut override priv pub ref return self static struct super trait true try type typeof union unsafe unsized use \
     virtual where while yield";
 
@@ -127,39 +127,97 @@ pub(crate) struct Emit<'a> {
     /// The devices that run the program.
     runs: &'a [usize],
     names: HashMap<&'a ValueName, String>,
+    /// The values that the source sets.
+    set: HashSet<String>,
+    functions: Functions,
+    /// The function that is written.
     text: String,
-    /// Whether the source uses the number of the device.
+    /// Whether it uses the number of the device.
     numbered: bool,
+}
+
+/// The functions that compute. Lines of the IR with the same code share one, such as those of the layers of a model.
+#[derive(Default)]
+struct Functions {
+    /// The names, by the mnemonic and everything after the name.
+    names: HashMap<(String, String), String>,
+    text: String,
+}
+
+impl Functions {
+    fn name(&mut self, mnemonic: &str, code: String) -> String {
+        let key = (plain(mnemonic), code);
+        if let Some(name) = self.names.get(&key) {
+            return name.clone();
+        }
+        let name = format!("{}_{}", key.0, self.names.keys().filter(|k| k.0 == key.0).count() + 1);
+        self.text.push_str(&format!("\nfn {name}{}", key.1));
+        self.names.insert(key, name.clone());
+        name
+    }
+}
+
+/// Something that is written by itself.
+struct Aside {
+    text: String,
+    numbered: bool,
+    sizes: Used,
 }
 
 impl<'a> Emit<'a> {
     fn new(program: &'a DeviceProgram, versions: &'a [DeviceProgram], bounded: &'a Bounded, runs: &'a [usize], emitters: &'a Emitters) -> Emit<'a> {
         // the output of a line of another program is not on this device
         let own = program.steps.iter().filter(|s| s.section == program.section);
-        let names = names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name), bounded.names());
-        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, text: String::new(), numbered: false }
+        let names = names(own.flat_map(|s| s.placed.instr.outs()).map(|o| &o.name));
+        Emit { program, values: program.values(), versions: versions.iter().map(Version::new).collect(), bounded, formulas: Formulas::new(bounded), at: 0, emitters, runs, names, set: HashSet::new(), functions: Functions::default(), text: String::new(), numbered: false }
     }
 
     fn file(mut self, name: &str, devices: usize, returns: &Value) -> Result<String, Error> {
         let p = self.program;
         let mut last: HashMap<usize, Vec<&ValueName>> = HashMap::new();
         last_uses(p).into_iter().for_each(|(v, k)| last.entry(k).or_default().push(v));
-        for (k, s) in p.steps.iter().enumerate() {
-            self.at = k;
-            let of = s.section.iter().filter(|_| s.section != p.section).map(|n| format!("{n}/")).collect::<String>();
-            self.line(1, &format!("// {of}{s}"));
-            self.step(s)?;
-            // in the order of the program, so that the source is always the same
-            let mut done: Vec<_> = last.get(&k).into_iter().flatten().filter_map(|v| self.names.get(*v)).cloned().collect();
-            if matches!(s.placed.instr.op.kind(), Kind::Send { .. }) && !s.receives {
-                done.retain(|v| *v != self.names[&s.placed.instr.out.name]); // the sender does not have what it sends under the new name
-            }
-            done.sort();
-            done.iter().for_each(|v| self.line(1, &format!("drop({v});")));
-            self.text.push('\n');
+        let (mut calls, mut code) = (String::new(), String::new());
+        for (n, steps) in p.steps.chunks(LINES).enumerate() {
+            let part = self.aside(|e| {
+                for (k, s) in steps.iter().enumerate() {
+                    e.at = n * LINES + k;
+                    let of = s.section.iter().filter(|_| s.section != p.section).map(|n| format!("{n}/")).collect::<String>();
+                    e.line(1, &format!("// {of}{s}"));
+                    e.step(s)?;
+                    // in the order of the program, so that the source is always the same
+                    let mut done: Vec<_> = last.get(&e.at).into_iter().flatten().filter_map(|v| e.names.get(*v)).cloned().collect();
+                    if matches!(s.placed.instr.op.kind(), Kind::Send { .. }) && !s.receives {
+                        done.retain(|v| *v != e.names[&s.placed.instr.out.name]); // the sender does not have what it sends under the new name
+                    }
+                    done.sort();
+                    done.iter().for_each(|v| e.line(1, &format!("v.{v}.clear();")));
+                    e.text.push('\n');
+                }
+                Ok(())
+            })?;
+            let number = if part.numbered { "    let device = d.number;\n\n" } else { "" };
+            let start = format!("{number}{}", self.formulas.definitions(part.sizes));
+            let uses = |what: &str| start.contains(what) || part.text.contains(what);
+            let d = if ["d.number", "d.size(", "d.load(", "d.net"].into_iter().any(uses) { "d" } else { "_" };
+            let name = format!("lines{}", n + 1); // the other functions have a _ before the number
+            calls.push_str(&format!("    {name}(d, &mut v)?;\n"));
+            code.push_str(&format!("\nfn {name}({d}: &mut Device, v: &mut Values) -> Result<(), Error> {{\n{start}{}    Ok(())\n}}\n", part.text));
         }
-        let result = p.returns.as_ref().map_or("None".to_string(), |v| format!("Some({})", self.names[v]));
-        self.line(1, &format!("Ok({result})"));
+        code.push_str(&self.functions.text);
+        let result = p.returns.as_ref().map_or("None".to_string(), |v| format!("Some(v.{}.take())", self.names[v]));
+        let mut fields = String::new();
+        for v in p.steps.iter().flat_map(|s| s.placed.instr.outs()).filter_map(|o| self.names.get(&o.name)) {
+            if self.set.remove(v) {
+                fields.push_str(&format!("    {v}: Slot,\n"));
+            }
+        }
+        let (d, values) = match p.steps.is_empty() {
+            true => ("_", String::new()),
+            false => {
+                calls.insert_str(0, "    let mut v = Values::default();\n");
+                ("d", format!("\n/// The values of the IR, with their names.\n#[derive(Default)]\nstruct Values {{\n{fields}}}\n"))
+            }
+        };
 
         let mut loads = vec![];
         for s in &p.steps {
@@ -167,24 +225,22 @@ impl<'a> Emit<'a> {
                 loads.push(format!("({:?}, &{:?})", input_name(p, source), most(&s.placed.instr.out.ty)?));
             }
         }
-        let has = |what: &str| self.text.contains(what);
-        let uses: Vec<_> = [("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("Tensor", true), ("Transport", has("dyn Transport"))]
+        let has = |what: &str| code.contains(what);
+        let uses: Vec<_> = [("Bounds", !self.bounded.is_empty()), ("Call", has("&Call {")), ("Device", true), ("Error", true), ("Format", has("Format::")), ("Program", true), ("Reason", has(", Reason> {")), ("ReduceOp", has("ReduceOp::")), ("Slot", !p.steps.is_empty()), ("Tensor", true), ("Transport", has("dyn Transport"))]
             .into_iter()
             .filter(|u| u.1)
             .map(|u| u.0)
             .chain(has("map_err(at(").then_some("at"))
             .chain(has("id: &id(").then_some("id"))
-            .chain(has(" = round(").then_some("round"))
+            .chain(has(".set(round(").then_some("round"))
             .chain(has("= row(").then_some("row"))
             .collect();
-        let number = if self.numbered { "    let device = d.number;\n\n" } else { "" };
-        let sizes = self.formulas.definitions();
         let (main, table) = if self.bounded.is_empty() { ("main(&PROGRAM, lines)", String::new()) } else { ("main_sized(&PROGRAM, &SIZES, lines)", format!("\n{}", self.bounded.table())) };
-        let d = if p.steps.is_empty() { "_" } else { "d" };
         Ok(format!(
             "//! {name}{PROGRAM}, for {} of {devices} devices. Generated by moonlet build; not meant to be edited.
 //!
-//! A comment with a line of the IR precedes the code for it. Values are dense arrays in row-major order.
+//! A comment with a line of the IR precedes the code for it. `lines` goes through all of them, {LINES} in each function. What
+//! computes is in the functions after that, and lines that compute the same share one. Values are dense arrays in row-major order.
 
 // values keep their names from the IR
 #![allow(non_snake_case)]
@@ -201,14 +257,16 @@ static PROGRAM: Program = Program {{
     returns: \"{}\",
     stored: \"{}\",
 }};
-{table}
+{table}{values}
 fn main() -> std::process::ExitCode {{
     moonlet_device::{main}
 }}
 
 fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
-{number}{sizes}{}}}
-",
+{calls}    Ok({result})
+}}
+{code}",
+
             self.runs.len(),
             uses.join(", "),
             p.source,
@@ -216,8 +274,57 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             loads.join(", "),
             returns.name,
             returns.ty.elem,
-            self.text,
         ))
+    }
+
+    /// Writes something, but not into the function that is written now.
+    fn aside(&mut self, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<Aside, Error> {
+        let (text, numbered, sizes) = (std::mem::take(&mut self.text), std::mem::take(&mut self.numbered), self.formulas.swap(Used::new()));
+        write(self)?;
+        let text = std::mem::replace(&mut self.text, text);
+        let sizes = self.formulas.within(self.formulas.swap(sizes), &text);
+        Ok(Aside { text, numbered: std::mem::replace(&mut self.numbered, numbered), sizes })
+    }
+
+    /// The call of a function with the body that `write` writes. The operands are there as `in0`, `in1`, …, and a collective also
+    /// has `net` and `call`.
+    pub(crate) fn function(&mut self, s: &Step, returns: &str, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<String, Error> {
+        let op = &s.placed.instr.op;
+        let body = self.aside(write)?;
+        let mut inputs: Vec<(String, String)> = vec![];
+        if matches!(op.kind(), Kind::Collective(_)) {
+            inputs.push(("net: &mut dyn Transport".to_string(), "&mut *d.net".to_string()));
+            inputs.push(("call: &Call".to_string(), self.call(s)));
+        }
+        inputs.extend(op.operands().iter().enumerate().map(|(k, o)| (format!("in{k}: &Tensor"), format!("&v.{}", self.names[&o.value]))));
+        if body.numbered {
+            self.numbered = true;
+            inputs.push(("device: usize".to_string(), "device".to_string()));
+        }
+        inputs.extend(self.formulas.mention(body.sizes).into_iter().map(|n| (format!("{n}: usize"), n)));
+        let (takes, given): (Vec<_>, Vec<_>) = inputs.into_iter().unzip();
+        let name = self.functions.name(op.mnemonic(), format!("({}) -> {returns} {{\n{}}}\n", takes.join(", "), body.text));
+        Ok(format!("{name}({})", given.join(", ")))
+    }
+
+    /// Keeps a value.
+    fn keep(&mut self, v: &ValueName, made: &str) {
+        let y = self.names[v].clone();
+        self.line(1, &format!("v.{y}.set({made});"));
+        self.set.insert(y);
+    }
+
+    /// Rounds a result to its element type, as the interpreter does, and keeps it.
+    fn rounded(&mut self, s: &Step, o: &Value, made: &str) {
+        match o.ty.elem == dtype::f64() {
+            true => self.keep(&o.name, made),
+            false => self.keep(&o.name, &format!("round({made}, \"{}\").map_err(at(\"{}\"))?", o.ty.elem, s.id())),
+        }
+    }
+
+    /// Keeps what a line computed that has one result.
+    pub(crate) fn put(&mut self, s: &Step, made: &str) {
+        self.rounded(s, &s.placed.instr.out, made);
     }
 
     pub(crate) fn line(&mut self, indent: usize, text: &str) {
@@ -280,7 +387,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         if let (Kind::Move { x, .. }, false) = (op.kind(), s.receives) {
             return self.give(s, x);
         }
-        let (id, y, shape) = (s.id(), self.names[&out.name].clone(), self.made()?.swap_remove(0));
+        let (id, shape) = (s.id(), self.made()?.swap_remove(0));
         let fits = |made: &[Num]| fits(&id, made, &shape);
         match op.kind() {
             Kind::Load { source, .. } => {
@@ -290,21 +397,15 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 }
                 self.choose(1, "block", &self.texts(cases, |f, b| f.block(b))?);
                 let whole = self.formulas.list(&nums(&self.versions(|_, s| Ok(whole_shape(&s.placed.instr.out.ty)?))?))?;
-                self.line(1, &format!("let {y} = d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?;", input_name(self.program, source), out.ty.elem));
+                self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", input_name(self.program, source), out.ty.elem));
             }
-            Kind::Compute(_) => {
-                match self.emitters.computed(op)? {
-                    Writer::Own(_, write) => write(self, s)?,
-                    Writer::Given(e) => self.given(s, &**e)?,
-                }
-                self.round(s);
-            }
+            Kind::Compute(_) => match self.emitters.computed(op)? {
+                Writer::Own(_, write) => write(self, s)?,
+                Writer::Given(e) => self.given(s, &**e)?,
+            },
             Kind::Collective(_) => match self.emitters.collective(op)? {
                 Writer::Own(_, write) => write(self, s)?, // the transport rounds sums
-                Writer::Given(e) => {
-                    self.given(s, &**e)?;
-                    self.round(s);
-                }
+                Writer::Given(e) => self.given(s, &**e)?,
             },
             Kind::Loop { .. } => return Err(moonlet_split::Error::Unsupported { what: "not supported yet".to_string(), line: op.to_string() }.into()),
             Kind::Send { x, .. } | Kind::Move { x, .. } => {
@@ -313,20 +414,12 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
                 self.choose(1, "group", &strings(ends, |g| format!("{g:?}")));
                 let (call, shape) = (self.call(s), self.formulas.list(&shape)?);
                 match s.receives {
-                    true => self.line(1, &format!("let {y} = d.net.recv({call}, &{shape}).map_err(at(\"{id}\"))?;")),
-                    false => self.line(1, &format!("d.net.send({call}, &{}).map_err(at(\"{id}\"))?;", self.names[x])),
+                    true => self.keep(&out.name, &format!("d.net.recv({call}, &{shape}).map_err(at(\"{id}\"))?")),
+                    false => self.line(1, &format!("d.net.send({call}, &v.{}).map_err(at(\"{id}\"))?;", self.names[x])),
                 }
             }
         }
         Ok(())
-    }
-
-    /// Rounds the results to their element types, as the interpreter does.
-    fn round(&mut self, s: &Step) {
-        for o in s.placed.instr.outs().filter(|o| o.ty.elem != dtype::f64()) {
-            let y = self.names[&o.name].clone();
-            self.line(1, &format!("let {y} = round({y}, \"{}\").map_err(at(\"{}\"))?;", o.ty.elem, s.id()));
-        }
     }
 
     /// The type of what a line sends.
@@ -352,7 +445,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             self.numbered = true;
             let call = format!("&Call {{ id: &id(\"{id}\"), group: &[device, {to}], device, format: {} }}", form(&s.placed.instr.out.ty));
             let part = if lens(&cells) == held { String::new() } else { format!(".block(&{})", self.formulas.block(&cells)?) };
-            self.line(1, &format!("d.net.send({call}, &{}{part}).map_err(at(\"{id}\"))?;", self.names[x]));
+            self.line(1, &format!("d.net.send({call}, &v.{}{part}).map_err(at(\"{id}\"))?;", self.names[x]));
         }
         Ok(())
     }
@@ -371,45 +464,41 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
     }
 
     pub(crate) fn all_reduce(&mut self, s: &Step) -> Result<(), Error> {
-        let (op, (id, y, shape)) = (&s.placed.instr.op, self.site(s)?);
+        let (op, (id, shape)) = (&s.placed.instr.op, self.site(s)?);
         let (x, ReduceOp::Sum) = (&op.operands()[0].value, op.reduce_op()?);
         fits(&id, &self.shape_of(x)?, &shape)?;
-        self.collective(s, x, &y, |call, x| format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"))
+        self.collective(s, x, |call, x| format!("d.net.all_reduce({call}, ReduceOp::Sum, &{x})"))
     }
 
     pub(crate) fn all_gather(&mut self, s: &Step) -> Result<(), Error> {
-        let (op, (id, y, shape)) = (&s.placed.instr.op, self.site(s)?);
+        let (op, (id, shape)) = (&s.placed.instr.op, self.site(s)?);
         let (x, axis, order) = (&op.operands()[0].value, op.axis("axis")?, op.order().ok_or(moonlet_runtime::Error::NoOrder)?);
         let k = s.placed.instr.out.ty.axes.iter().position(|a| a.name == *axis).ok_or_else(|| moonlet_runtime::Error::NoAxis { axis: axis.clone() })?;
         let mut made = self.shape_of(x)?;
         made[k] = made[k].times(order.len());
         fits(&id, &made, &shape)?;
-        self.collective(s, x, &y, |call, x| format!("d.net.all_gather({call}, {k}, &{order:?}, &{x})"))
+        self.collective(s, x, |call, x| format!("d.net.all_gather({call}, {k}, &{order:?}, &{x})"))
     }
 
     /// A standard collective. A device that a stage does not list is alone and keeps its value.
-    fn collective(&mut self, s: &Step, x: &ValueName, y: &str, call: impl Fn(&str, &str) -> String) -> Result<(), Error> {
-        let (id, x, groups) = (s.id(), self.names[x].clone(), self.groups(s)?);
+    fn collective(&mut self, s: &Step, x: &ValueName, call: impl Fn(&str, &str) -> String) -> Result<(), Error> {
+        let (id, x, y, groups) = (s.id(), format!("v.{}", self.names[x]), &s.placed.instr.out.name, self.groups(s)?);
         let (alone, together) = (groups.iter().any(|g| g.1.len() == 1), groups.iter().any(|g| g.1.len() > 1));
         if !together {
-            self.line(1, &format!("let {y} = {x}.clone();"));
+            self.keep(y, &format!("{x}.clone()"));
             return Ok(());
         }
         // arrays of different lengths have different types
         let same = groups.iter().all(|g| g.1.len() == groups[0].1.len());
         self.choose(1, "group", &strings(groups, |g| if same { format!("{g:?}") } else { format!("vec!{g:?}") }));
         let call = format!("{}.map_err(at(\"{id}\"))?", call(&self.call(s), &x));
-        self.line(1, &match alone {
-            true => format!("let {y} = if group.len() == 1 {{ {x}.clone() }} else {{ {call} }};"),
-            false => format!("let {y} = {call};"),
-        });
+        self.keep(y, &if alone { format!("if group.len() == 1 {{ {x}.clone() }} else {{ {call} }}") } else { call });
         Ok(())
     }
 
-    /// The instruction, its first result in the source, and the local shape of that.
-    pub(crate) fn site(&self, s: &Step) -> Result<(InstrRef, String, Vec<Num>), Error> {
-        let out = &s.placed.instr.out;
-        Ok((s.id(), self.names[&out.name].clone(), self.made()?.swap_remove(0)))
+    /// The instruction, and the local shape of its first result.
+    pub(crate) fn site(&self, s: &Step) -> Result<(InstrRef, Vec<Num>), Error> {
+        Ok((s.id(), self.made()?.swap_remove(0)))
     }
 
     /// The shape of what is read of every operand, and the cells of those of which only a part is read.
@@ -435,16 +524,11 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         Ok((inputs, cuts))
     }
 
-    /// Defines `in0`, `in1`, … as what is read of the operands, inside of a block.
-    pub(crate) fn bring(&mut self, s: &Step, cuts: Cuts) -> Result<(), Error> {
-        let operands = s.placed.instr.op.operands();
-        let tuple = |all: Vec<String>| if let [one] = &all[..] { one.clone() } else { format!("({})", all.join(", ")) };
-        // all values are read in one line, before any other name is defined
-        let numbers = (0..operands.len()).map(|k| format!("in{k}")).collect();
-        self.line(2, &format!("let {} = {};", tuple(numbers), tuple(operands.iter().map(|o| format!("&{}", self.names[&o.value])).collect())));
+    /// Cuts `in0`, `in1`, … to what is read of the operands, inside of a function.
+    pub(crate) fn bring(&mut self, cuts: Cuts) -> Result<(), Error> {
         for (k, cells) in cuts {
-            self.choose(2, "cells", &self.texts(cells, |f, c| f.block(c))?);
-            self.line(2, &format!("let in{k} = &in{k}.block(&cells);"));
+            self.choose(1, "cells", &self.texts(cells, |f, c| f.block(c))?);
+            self.line(1, &format!("let in{k} = &in{k}.block(&cells);"));
         }
         Ok(())
     }
@@ -460,35 +544,35 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         let (inputs, outputs) = (fixed(inputs)?, fixed(self.made()?)?);
         let text = emitter.write(&Site { op: c, inputs, outputs: outputs.clone(), out: &s.placed.instr.out.ty }).map_err(|reason| Error::Line { line: s.id(), reason })?;
         let tuple = |all: Vec<String>| if let [one] = &all[..] { one.clone() } else { format!("({})", all.join(", ")) };
-        let made: Vec<_> = outs.iter().map(|o| self.names[&o.name].clone()).collect();
-        let (made_as, id) = (tuple(made.clone()), s.id());
+        let made: Vec<_> = if outs.len() == 1 { vec!["made".to_string()] } else { (0..outs.len()).map(|k| format!("made{k}")).collect() };
+        let (types, id) = (tuple(vec!["Tensor".to_string(); outs.len()]), s.id());
         if collective {
             let groups = self.groups(s)?;
             let same = groups.iter().all(|g| g.1.len() == groups[0].1.len());
             self.choose(1, "group", &strings(groups, |g| if same { format!("{g:?}") } else { format!("vec!{g:?}") }));
-            let types = tuple(vec!["Tensor".to_string(); outs.len()]);
-            self.line(1, &format!("let {made_as} = (|net: &mut dyn Transport, call: &Call| -> Result<{types}, Reason> {{"));
-        } else {
-            self.line(1, &format!("let {made_as} = {{"));
         }
-        self.bring(s, cuts)?;
-        if collective {
-            self.line(2, "Ok({");
-            text.lines().for_each(|l| self.line(3, l));
-            self.line(2, "})");
-            let call = self.call(s);
-            self.line(1, &format!("}})(&mut *d.net, {call}).map_err(at(\"{id}\"))?;"));
-        } else {
-            text.lines().for_each(|l| self.line(2, l));
-            self.line(1, "};");
-        }
+        let call = self.function(s, &if collective { format!("Result<{types}, Reason>") } else { types }, |e| {
+            e.bring(cuts)?;
+            let depth = if collective { 2 } else { 1 };
+            if collective {
+                e.line(1, "Ok({");
+            }
+            text.lines().for_each(|l| e.line(depth, l));
+            if collective {
+                e.line(1, "})");
+            }
+            Ok(())
+        })?;
+        let failed = if collective { format!(".map_err(at(\"{id}\"))?") } else { String::new() };
+        self.line(1, &format!("let {} = {call}{failed};", tuple(made.clone())));
         for (name, shape) in made.iter().zip(&outputs) {
             self.line(1, &format!("assert_eq!({name}.shape(), {shape:?});"));
         }
-        if !collective {
-            for (o, (name, shape)) in outs.iter().zip(made.iter().zip(&outputs)) {
+        for (o, (name, shape)) in outs.iter().zip(made.iter().zip(&outputs)) {
+            if !collective {
                 self.fill(s, &o.ty, name, shape)?;
             }
+            self.rounded(s, o, name);
         }
         Ok(())
     }
@@ -510,8 +594,8 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
 
     pub(crate) fn pad(&mut self, s: &Step) -> Result<(), Error> {
         let c = &s.placed.instr.op;
-        let (_, y, shape) = self.site(s)?;
-        let (x, from) = (&c.operands()[0].value, self.shape_of(&c.operands()[0].value)?);
+        let (_, shape) = self.site(s)?;
+        let from = self.shape_of(&c.operands()[0].value)?;
         // the cells that are copied, and the piece of the result that they are a part of
         let cells = self.cases(|d| {
             let each = self.versions(|p, s| {
@@ -528,13 +612,13 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             Ok((d, all))
         });
         let cells = cells.collect::<Result<_, Error>>()?;
-        self.copy(x, &from, &y, &shape, &cells, &format!("{:?}", c.number("value")? as f64))
+        self.copy(s, &from, &shape, &cells, &format!("{:?}", c.number("value")? as f64))
     }
 
     pub(crate) fn trim(&mut self, s: &Step) -> Result<(), Error> {
         let c = &s.placed.instr.op;
-        let (id, y, shape) = self.site(s)?;
-        let (x, axis, from) = (&c.operands()[0].value, c.axis("axis")?, self.shape_of(&c.operands()[0].value)?);
+        let (id, shape) = self.site(s)?;
+        let (axis, from) = (c.axis("axis")?, self.shape_of(&c.operands()[0].value)?);
         let cells = self.cases(|d| {
             Ok(spans(&self.versions(|p, s| {
                 let c = p.compute(s, d)?;
@@ -544,13 +628,18 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
         cells.iter().try_for_each(|(_, c)| fits(&id, &lens(c), &shape))?;
         let text = |all: Vec<Span>| all.iter().map(|[from, to]| Ok([self.formulas.num(from)?, self.formulas.num(to)?])).collect::<Result<Vec<_>, Error>>();
         let cells = cells.into_iter().map(|(d, all)| Ok((d, text(all)?))).collect::<Result<_, Error>>()?;
-        self.copy(x, &from, &y, &shape, &cells, "0.0")
+        self.copy(s, &from, &shape, &cells, "0.0")
     }
 
-    /// Copies a block of cells of `x` to the start of a new value that is filled with `fill`. Every axis has a first cell and an end.
-    fn copy(&mut self, x: &ValueName, from: &[Num], y: &str, shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
-        self.line(1, &format!("let {y} = {{"));
-        self.line(2, &format!("let x = {}.data();", self.names[x]));
+    /// Copies a block of cells of the operand to the start of a new value that is filled with `fill`. Every axis has a first cell and an end.
+    fn copy(&mut self, s: &Step, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
+        let call = self.function(s, "Tensor", |e| e.copied(from, shape, cells, fill))?;
+        self.put(s, &call);
+        Ok(())
+    }
+
+    fn copied(&mut self, from: &[Num], shape: &[Num], cells: &Cases<Vec<[String; 2]>>, fill: &str) -> Result<(), Error> {
+        self.line(1, "let x = in0.data();");
         let (mut ranges, mut read, mut write) = (vec![], vec![], vec![]);
         for axis in 0..from.len() {
             let each = self.regroup(cells, |c| c[axis].clone());
@@ -558,7 +647,7 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             let (range, start) = match &each[..] {
                 [(_, [start, end])] => (format!("{start}..{end}"), start.clone()),
                 _ => {
-                    self.choose(2, &format!("(from{axis}, to{axis})"), &strings(each, |[start, end]| format!("({start}, {end})")));
+                    self.choose(1, &format!("(from{axis}, to{axis})"), &strings(each, |[start, end]| format!("({start}, {end})")));
                     (format!("from{axis}..to{axis}"), format!("from{axis}"))
                 }
             };
@@ -570,16 +659,15 @@ fn lines({d}: &mut Device) -> Result<Option<Tensor>, Error> {{
             });
             ranges.push(range);
         }
-        self.line(2, &format!("let mut y = vec![{fill}; {}];", self.formulas.num(&product(shape))?));
+        self.line(1, &format!("let mut y = vec![{fill}; {}];", self.formulas.num(&product(shape))?));
         for (axis, r) in ranges.iter().enumerate() {
-            self.line(2 + axis, &format!("for i{axis} in {r} {{"));
+            self.line(1 + axis, &format!("for i{axis} in {r} {{"));
         }
         let texts = |all: &[Num]| all.iter().map(|n| self.formulas.num(n)).collect::<Result<Vec<_>, _>>();
-        self.line(2 + from.len(), &format!("y[{}] = x[{}];", index(&write, &texts(shape)?), index(&read, &texts(from)?)));
-        (2..2 + from.len()).rev().for_each(|n| self.line(n, "}"));
-        self.line(2, &format!("Tensor::new(vec!{}, y)", self.formulas.list(shape)?));
-        self.line(1, "};");
-        Ok(())
+        self.line(1 + from.len(), &format!("y[{}] = x[{}];", index(&write, &texts(shape)?), index(&read, &texts(from)?)));
+        (1..1 + from.len()).rev().for_each(|n| self.line(n, "}"));
+        self.line(1, &format!("Tensor::new(vec!{}, y)", self.formulas.list(shape)?));
+                Ok(())
     }
 
     /// The cases of a part of a value.
@@ -636,8 +724,8 @@ fn index(at: &[String], shape: &[String]) -> String {
 }
 
 /// A Rust name for every value: `y.p` is `y_p`. If two values would get the same name, the later one gets a number.
-fn names<'a>(values: impl Iterator<Item = &'a ValueName>, taken: Vec<String>) -> HashMap<&'a ValueName, String> {
-    let mut used: HashSet<String> = TAKEN.split_whitespace().map(|s| s.to_string()).chain(taken).collect();
+fn names<'a>(values: impl Iterator<Item = &'a ValueName>) -> HashMap<&'a ValueName, String> {
+    let mut used: HashSet<String> = KEYWORDS.split_whitespace().map(|s| s.to_string()).collect();
     let mut names = HashMap::new();
     for v in values {
         let mut name: String = plain(v);
@@ -662,9 +750,9 @@ mod tests {
     #[test]
     fn values_get_different_names() {
         let values: Vec<ValueName> = ["y.p", "y_p", "W", "match", "d", "_", "2x", "가", "a@1.to1", "Some"].iter().map(|v| v.parse().unwrap()).collect();
-        let names = names(values.iter(), vec![]);
+        let names = names(values.iter());
         let got: Vec<_> = values.iter().map(|v| names[v].as_str()).collect();
-        assert_eq!(got, ["y_p", "y_p_2", "W", "match_2", "d_2", "v_", "v2x", "v__2", "a_1_to1", "Some_2"]);
+        assert_eq!(got, ["y_p", "y_p_2", "W", "match_2", "d", "v_", "v2x", "v__2", "a_1_to1", "Some"]);
     }
 
     #[test]
@@ -711,13 +799,53 @@ program
         assert!(e.starts_with("1 instructions cannot be built:\n  p0.prog: chip:h1: hop: the code that was added for this instruction needs numbers"), "{e}");
     }
 
+    /// A model of `layers` layers that are all the same.
+    fn model(layers: usize) -> String {
+        let mut text = "topology\n  level chip device\n  level node = chip × 2  nvswitch bw=900\n\nprogram\n".to_string();
+        (0..layers).for_each(|k| text += &format!("  chip:ld{0}: load w{k} ← ext → w{k} : {{h:4, f:4}} f32 ^\n", k + 1));
+        text += "  chip:ld0: load x0 ← ext → x0 : {t:2, h:4} f32 ^\n";
+        for k in 0..layers {
+            let after = if k == 0 { "chip:ld0".to_string() } else { format!("chip:e{k}") };
+            text += &format!("  chip:m{1}: matmul x{0}[t, h], w{0}[h, f] contract=h → y{0} : {{t:2, f:4}} f32 ^  after({after}, chip:ld{1})\n", k, k + 1);
+            text += &format!("  chip:e{1}: rename y{0}[t, f] f→h → x{1} : {{t:2, h:4}} f32 ^  after(chip:m{1})\n", k, k + 1);
+        }
+        text + &format!("  return x{layers}\n")
+    }
+
+    /// The numbers of lines of all functions, by their names.
+    fn functions(source: &str) -> BTreeMap<&str, usize> {
+        source.split("\nfn ").skip(1).map(|f| (&f[..f.find('(').unwrap()], f.lines().take_while(|l| *l != "}").count())).collect()
+    }
+
+    /// `rustc` needs much more than twice the time for a function that is twice as long, so more layers are more functions, and
+    /// not longer ones. What computes is there once.
+    #[test]
+    fn more_layers_make_no_function_longer() {
+        let [few, many] = [40, 80].map(|n| sources(&split(&model(n))).unwrap().programs.remove("p0").unwrap());
+        let (few, many) = (functions(&few), functions(&many));
+        assert_eq!(few.values().max(), many.values().max());
+        let computes = |all: &BTreeMap<&str, usize>| all.keys().filter(|n| n.contains('_')).map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!((computes(&few), computes(&many)), (vec!["matmul_1".to_string(), "rename_1".to_string()], vec!["matmul_1".to_string(), "rename_1".to_string()]));
+        // 121 and 241 lines
+        assert_eq!([&few, &many].map(|all| all.keys().filter(|n| n.starts_with("lines") && n.len() > 5).count()), [4, 8]);
+    }
+
+    /// Instructions with other sizes, or with another name, have functions of their own.
+    #[test]
+    fn functions_are_shared_by_their_code() {
+        let mut f = Functions::default();
+        let mut name = |mnemonic, code: &str| f.name(mnemonic, code.to_string());
+        assert_eq!([name("mul", "(a)"), name("mul", "(b)"), name("mul_1", "(a)"), name("mul", "(a)")], ["mul_1", "mul_2", "mul_1_1", "mul_1"]);
+        assert_eq!(f.text, "\nfn mul_1(a)\nfn mul_2(b)\nfn mul_1_1(a)");
+    }
+
     /// A value goes right after the last line that reads it, and what is returned stays.
     #[test]
     fn values_are_dropped_after_their_last_use() {
         let files = split(include_str!("../../../../examples/matmul-2-chips.system.moonlet"));
         let text = sources(&files).unwrap().programs.remove("p0").unwrap();
-        let lines = text.lines().map(str::trim).filter_map(|l| l.strip_prefix("// chip:").or(l.strip_prefix("// nvswitch:")).map(|l| l.split(':').next().unwrap()).or(l.starts_with("drop(").then_some(l)));
-        assert_eq!(lines.collect::<Vec<_>>(), ["ld1", "ld2", "m1", "drop(W);", "drop(x);", "ar1", "drop(y_p);"]);
+        let lines = text.lines().map(str::trim).filter_map(|l| l.strip_prefix("// chip:").or(l.strip_prefix("// nvswitch:")).map(|l| l.split(':').next().unwrap()).or(l.ends_with(".clear();").then_some(l)));
+        assert_eq!(lines.collect::<Vec<_>>(), ["ld1", "ld2", "m1", "v.W.clear();", "v.x.clear();", "ar1", "v.y_p.clear();"]);
     }
 
     #[test]

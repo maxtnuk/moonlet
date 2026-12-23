@@ -292,7 +292,7 @@ fn a_kind_with_its_own_program_does_not_need_an_executable() {
     let want = c.run("interpreted", &[]).unwrap();
     // the CPU runs p1
     let source = std::fs::read_to_string(c.dir.join("built/rust-source/src/p1.rs")).unwrap();
-    assert!(source.contains("group: &[device, 0], device, format: Format::standard(\"f64\") }, &x.block(&[0..8, 0..2])") && source.contains("group: &[device, 1], device, format: Format::standard(\"f64\") }, &x.block(&[0..8, 2..4])"), "{source}");
+    assert!(source.contains("group: &[device, 0], device, format: Format::standard(\"f64\") }, &v.x.block(&[0..8, 0..2])") && source.contains("group: &[device, 1], device, format: Format::standard(\"f64\") }, &v.x.block(&[0..8, 2..4])"), "{source}");
     std::fs::remove_file(c.dir.join("built/p1")).unwrap();
     assert!(c.run("missing", &["--built", &built]).unwrap_err().contains("p1 is missing"));
     assert!(c.run("mixed", &["--built", &built, "--device-program", &format!("cpu={MOONLET}")]).unwrap() == want);

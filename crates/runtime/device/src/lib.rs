@@ -25,6 +25,7 @@ mod options;
 mod program;
 mod run;
 mod sizes;
+mod slot;
 
 pub use all::Start;
 pub use error::{Error, OptionsError};
@@ -35,6 +36,7 @@ pub use options::{options, Options, DEVICE, SOURCE};
 pub use program::{at, id, main, main_sized, round, Device, Program};
 pub use run::{piece, run, Folders, Others, Part};
 pub use sizes::Bounds;
+pub use slot::Slot;
 
 /// Runs the Rust example of the README.
 #[cfg(doctest)]
