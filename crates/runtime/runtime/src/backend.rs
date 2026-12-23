@@ -42,6 +42,13 @@ pub trait Backend {
         Ok(vec![self.run(c, inputs)?])
     }
 
+    /// Like [`run_all`](Backend::run_all), and the inputs belong to this call. If nobody reads an input later, under any name, its cells are not shared, and
+    /// [`Tensor::data_mut`] changes them without a copy. So a result can take the place of an input; if the cells are shared, it copies them
+    /// first, and the result is the same.
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        self.run_all(c, &inputs.iter().collect::<Vec<_>>())
+    }
+
     /// How a collective instruction is executed, or why it cannot be. Without an implementation: `all_reduce` and `all_gather`.
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {
         Ok(standard_exchange(op)?)
@@ -75,6 +82,10 @@ impl<B: Backend + ?Sized> Backend for &B {
 
     fn run_all(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
         (**self).run_all(c, inputs)
+    }
+
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        (**self).run_over(c, inputs)
     }
 
     fn exchange(&self, op: &Op) -> Result<&dyn Exchange, Reason> {

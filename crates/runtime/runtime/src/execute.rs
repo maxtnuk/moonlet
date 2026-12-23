@@ -222,9 +222,11 @@ impl<'a> Ready<'a> {
                     Held::Host(backend, all) => (backend, all),
                     Held::Device(stored) => return stored.run(&c, i.outs(), done).map(|()| None),
                 };
-                let value = |v: &ValueName| all.get(v).ok_or_else(|| Error::NotHere { value: v.clone() });
+                let value = |v: &ValueName| all.get(v).cloned().ok_or_else(|| Error::NotHere { value: v.clone() });
                 let inputs = c.inputs.iter().map(|v| value(&v.name)).collect::<Result<Vec<_>, _>>()?;
-                return results(backend.run_all(&c, &inputs)?);
+                // the backend may write over the cells of a value that nobody has any more
+                all.retain(|v, _| !(done(v) && c.inputs.iter().any(|x| x.name == **v)));
+                return results(backend.run_over(&c, inputs)?);
             }
             Kind::Collective(_) => {
                 let m = Meeting::new(self.program, machine, around.values, i, (&id, &group, self.device), self.backend)?;

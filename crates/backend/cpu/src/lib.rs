@@ -63,6 +63,10 @@ impl Backend for Cpu {
         KERNELS.run_all(c, inputs)
     }
 
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        KERNELS.run_over(c, inputs)
+    }
+
     fn imitates_memories(&self) -> bool {
         KERNELS.imitates_memories()
     }
@@ -97,7 +101,7 @@ pub fn kernels() -> Kernels {
         all.add(def("flatten"), Same(regroup::regrouped)),
         all.add(def("select"), Loops(select::selected, select::select)),
         all.add(def("lookup"), Loops(lookup::rows, lookup::lookup)),
-        all.add(def("update"), Loops(lookup::written, lookup::update)),
+        all.add(def("update"), Rows),
         all.add_fn(def("position"), position::position),
         all.add_fn(def("pad"), padding::pad),
         all.add_fn(def("trim"), padding::trim),
@@ -140,6 +144,32 @@ impl Kernel for Same {
             return Loops(self.0, cells::copy).run(c, inputs);
         }
         Ok(vec![c.read(0, inputs)?.reshaped(shape)])
+    }
+}
+
+/// `update`. If the whole table is read, the rows are written over those of the table, which is copied only if somebody else needs it.
+struct Rows;
+
+impl Kernel for Rows {
+    fn supports(&self, c: &Compute) -> Result<(), Reason> {
+        Loops(lookup::written, lookup::update).supports(c)
+    }
+
+    fn run(&self, c: &Compute, inputs: &[&Tensor]) -> Result<Vec<Tensor>, Reason> {
+        self.run_over(c, inputs.iter().map(|x| (*x).clone()).collect())
+    }
+
+    fn run_over(&self, c: &Compute, inputs: Vec<Tensor>) -> Result<Vec<Tensor>, Reason> {
+        let plan = lookup::written(c)?;
+        let refs: Vec<&Tensor> = inputs.iter().collect();
+        let shape: Vec<usize> = c.block(c.out)?.iter().map(|r| r.len()).collect();
+        if inputs[0].shape() != shape || !plan.kept.keeps_places(shape.iter().product()) {
+            return Loops(lookup::written, lookup::update).run(c, &refs);
+        }
+        let [ids, value] = [c.read(1, &refs)?.into_owned(), c.read(2, &refs)?.into_owned()];
+        let mut table = inputs.into_iter().next().expect("the table was just read");
+        lookup::put(&plan, ids.data(), value.data(), table.data_mut()).result()?;
+        Ok(vec![table])
     }
 }
 
