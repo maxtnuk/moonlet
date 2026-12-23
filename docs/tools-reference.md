@@ -1,8 +1,24 @@
 # Tools reference
 
-The files and the exact behaviour of `moonlet split`, `join`, `run`, `build`, `compare` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
+The files and the exact behaviour of `moonlet show`, `split`, `join`, `run`, `build`, `compare` and `time`. For how to use them, with examples, see [Running](running.md) and [Comparing](comparing.md).
 
 **All of this is provisional.** It describes what the tools do today, and may change. Numbers in parentheses, such as (1.4), are sections of the [specification](../SPEC.md).
+
+## Showing a plan
+
+```text
+moonlet show <folder or system file> [--device <number>] [--width <columns>]
+```
+
+It prints tables for people, and nothing is run. [Reading the IR](reading-the-ir.md#what-each-device-does) has examples. The layout may change, so a program should not read it.
+
+- **Input.** A system file, or a folder of `moonlet split`. Both are checked first, and a mistake is reported instead of shown. The exit code is then 1, as for a device that does not exist.
+- **Shapes** are those of one device. `ffn:4(16)` is 4 of 16 cells, and `ffn:4` is all of them. `a:2(6▹8)` is a piece of 6 cells padded to 8. With `..`, only an upper bound of the size is known before the start, and all bytes are the most that there can be.
+- **Memory** is counted as `moonlet check --memory` counts it (3.10): what is there while a line runs, its results included. A shared memory has the bytes of all its devices. Without `memory` lines in the topology, `held` counts the values of the device without a limit.
+- **Repeated lines.** Lines that differ only in the number of the layer are shown once, also if they are written out in the file. The first round may read other values and the last one may make values with other names; a line below says so. The bytes in the memories are those of the first round, and the heading says if they are other ones later. If a single line is repeated, as `load` often is, they are those after its last round.
+- **All devices.** Devices with the same program share a column. Rows are in an order that fits all programs; two rows without a common communication between them say nothing about time. `in all` adds up what one device gives to and gets from each kind of link: the sizes of its values before and after, not the traffic of an algorithm, which [`moonlet-cost`](../crates/compiler/cost/README.md) estimates.
+- **Not done:** loops that go through the pieces of a value ([SPEC 1.7](../SPEC.md#17-loops-provisional)). A system with one is refused.
+- **Width.** 80 columns, or those of `--width`. Long names are cut in the middle, and columns that do not fit side by side are below each other. Shapes are never cut, so a very long one can make a line wider.
 
 ## Device programs
 

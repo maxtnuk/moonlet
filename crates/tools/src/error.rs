@@ -2,7 +2,7 @@
 //! behind it, so only the text is printed.
 
 use crate::USAGE;
-use moonlet::error::{ParseError, TopologyError, UnrollError};
+use moonlet::error::{FilledError, ParseError, TopologyError, UnrollError};
 use moonlet::{Name, Type};
 use moonlet_codegen::BuildError;
 use moonlet_device::OptionsError;
@@ -28,6 +28,12 @@ pub enum Error {
     OneSeed,
     #[error("--tolerance needs a number from 0 to less than 1: {given}")]
     Tolerance { given: String },
+    #[error("a loop goes through the pieces of a value, and `moonlet show` cannot show such rounds yet; `moonlet check --memory` says what they need")]
+    ShowPieces,
+    #[error("--device needs the number of a device: {given}")]
+    DeviceNumber { given: String },
+    #[error("--width needs a number of columns: {given}")]
+    Width { given: String },
     #[error("--repeat needs a number of runs: {given}")]
     Repeat { given: String },
     #[error("{option} needs {other}")]
@@ -88,6 +94,8 @@ pub enum Error {
     Parse(Box<ParseError>),
     #[error(transparent)]
     Unroll(#[from] UnrollError),
+    #[error(transparent)]
+    Filled(#[from] FilledError),
     #[error(transparent)]
     Topology(#[from] TopologyError),
     #[error(transparent)]

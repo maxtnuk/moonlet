@@ -45,6 +45,25 @@ $ grep -E ':m2:|:ar1:' mlp.system.moonlet
 - `+chip`: each chip summed only over its piece, so the values of all chips still have to be added.
 - `all_reduce … ^`: the links add them, and then every chip has the same whole value.
 
+`moonlet show` says the same from the side of one device: the real shapes, with the whole size in parentheses, the bytes that it holds, and with whom it communicates.
+
+```console
+$ moonlet show --device 1 mlp.system.moonlet
+device 1  chip:1      7 steps, the same on devices 0 1
+its cells: ffn 8..15 of 16
+step              from     makes     shape here(whole)   bytes  held
+ld1   load                 x         tok:8 hidden:4        128   128
+ld2   load                 up        hidden:4 ffn:8(16)    128   256
+ld3   load                 down      ffn:8(16) hidden:4    128   384
+m1    matmul      ld1 ld2  wide_dot  tok:8 ffn:8(16)       256   640
+e1    silu        m1       wide      tok:8 ffn:8(16)       256   640
+m2    matmul      e1 ld3   mlp.p     tok:8 hidden:4        128   512
+ar1   all_reduce  m2       mlp       tok:8 hidden:4        128   256
+      └ with 0, over nvswitch
+returns mlp
+most held: 640, at m1: wide_dot 256, x 128, up 128, down 128
+```
+
 Now run it, with one process for each chip, and compare with NumPy, which computes the model undivided:
 
 ```console

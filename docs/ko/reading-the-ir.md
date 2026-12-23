@@ -140,3 +140,61 @@ examples/matmul-4-cores-rounds.system.moonlet: 8 instructions, 0 violations, 0 n
 ### 찾지 못하는 것
 
 **글이 서로 맞는지를 볼 뿐, 뜻한 대로인지는 모른다.** `add` 를 쓰려다 `mul` 을 쓴 것은 타입이 같아서 알아채지 못한다. [`moonlet same` 과 `moonlet compare`](comparing.md) 는 알아챌 수 있다.
+
+## 장치마다 하는 일
+
+IR 의 한 줄은 모든 장치에 대한 말이다. `moonlet show` 는 그것이 장치마다 무엇인지를 보여 준다. 옵션이 없으면 모든 장치를 보여 주고, 같은 일을 하는 장치들은 한 칸에 모은다. [`prep-2-chips.system.moonlet`](../../examples/prep-2-chips.system.moonlet) 에서는 CPU 가 chip 둘의 입력을 준비한다.
+
+```console
+$ moonlet show examples/prep-2-chips.system.moonlet
+examples/prep-2-chips.system.moonlet: 3 devices, 2 different programs
+
+         devices 0 1 (train)                 device 2 (prep cpu:0)
+load     ·                                   2 values, 576
+compute  ·                                   1: matmul
+mv1      move x                              move x  tok:8 hidden:4, 256  2→0 1
+         tok:8 hidden:2(4), 128
+         2→0 1
+load     1 value, 256                        ·
+compute  1: matmul                           ·
+ar1      all_reduce y                        ·
+         tok:8 ffn:16, 1024
+         among 0 1
+return   y                                   ·
+
+in all   pcie ×1, gives 0, gets 128          pcie ×1, gives 256, gets 0
+         nvswitch ×1, gives 1024, gets 1024
+held     2048, at ar1                        832, at m1
+```
+
+- `ar1` 처럼 이름이 있는 줄은 통신이다: 명령, 장치 하나에서의 모양과 바이트, 함께하는 장치들. `2→0 1` 은 장치 2 가 장치 0 과 1 에 보낸다는 뜻이다.
+- `compute` 는 그런 두 줄 사이의 모든 계산이고, `·` 는 그 장치들이 거기서 하는 일이 없다는 뜻이다.
+- `held` 는 장치가 한 번에 가장 많이 들고 있는 양이다. 토폴로지에 메모리가 있으면 그 대신 메모리마다 한 줄이 나온다.
+
+`--device` 를 주면 장치 하나를 한 단계씩 보여 준다.
+
+```console
+$ moonlet show --device 1 examples/matmul-4-cores.system.moonlet
+device 1  core:1      7 steps, the same on devices 0-3
+its cells: h 128..255 of 512
+step            from    makes     shape here(whole)   bytes  dram ×4 scratch
+ld1  load               x         tok:64 h:128(512)  32 KiB  128 KiB       0
+ld2  load               W         h:128(512) o:512  256 KiB 1152 KiB       0
+cp1  copy       ld1     x.s       tok:64 h:128(512)  32 KiB 1152 KiB  32 KiB
+cp2  copy       ld2     W.s       h:128(512) o:512  256 KiB 1024 KiB 288 KiB
+m1   matmul     cp1 cp2 product.s tok:64 o:512      128 KiB        0 416 KiB
+cp3  copy       m1      product.p tok:64 o:512      128 KiB  512 KiB 128 KiB
+ar1  all_reduce cp3     product   tok:64 o:512      128 KiB 1024 KiB       0
+     └ with 0 2 3, over noc
+returns product
+most in dram: 1152 KiB of 16 GiB for 4 devices, at ld2: W 1 MiB, x 128 KiB
+most in scratch: 416 KiB of 512 KiB, at m1: W.s 256 KiB, product.s 128 KiB,
+    x.s 32 KiB
+```
+
+- `h:128(512)`: 512 칸 가운데 128 칸을 갖고 있다.
+- `from` 은 입력을 만든 단계들이다. 표가 너무 넓어지면 뺀다.
+- 마지막 칸들은 그 단계 동안 메모리마다 들어 있는 양이다. [`moonlet check --memory`](#장치의-메모리) 와 같이 센다. `dram ×4` 는 장치 넷이 함께 쓰는 메모리이고, 넷의 바이트를 모두 더한 것이다.
+- 레이어마다 되풀이되는 단계는 한 번만 나오고, 레이어 자리에 `@l` 을 적는다.
+
+자세한 것은 [도구 참조](../tools-reference.md#showing-a-plan) 에 있다.

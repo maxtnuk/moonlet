@@ -1,0 +1,227 @@
+//! `moonlet show`. One device of a small model is in the README, and all devices are in `docs/reading-the-ir.md`; see `docs.rs`.
+
+mod common;
+
+use common::{folder, moonlet, s, split};
+use moonlet_split::RunPlan;
+use std::path::{Path, PathBuf};
+use test_case::test_case;
+
+const CHIPS: &str = "topology\n  level chip device\n  level node = chip × 4  nvswitch bw=900\n";
+
+/// A CPU pads a value of which only an upper bound of the size is known, and gives every chip its piece.
+const MOVED: &str = "  element cpu[0] device
+  edge cpu[0] — chip[c]  pcie bw=64
+
+program prep on cpu[0]
+  cpu:ld1: load raw ← ext → raw : {tok:..10, h:4} f64 ^
+  cpu:e1: silu raw[tok, h] → s : {tok:..10, h:4} f64 ^  after(cpu:ld1)
+  cpu:pd1: pad s axis=tok ..10→×4 value=0 → x : {tok:..10▹×4{0}, h:4} f64 ^  after(cpu:e1)
+
+program train on chip[0..3]
+  pcie:mv1: move x from=prep → x : {tok:..10▹×4{0}/chip, h:4} f64  after(prep/cpu:pd1)
+  chip:e1: silu x[tok/chip, h] → y.s : {tok:..10▹×4{0}/chip, h:4} f64  after(pcie:mv1)
+  nvswitch:ag1: all_gather y.s group=chip axis=tok order=[0 1 2 3] → y : {tok:..10▹×4{0}, h:4} f64 ^  after(chip:e1)
+  return y
+";
+
+/// Every chip has all of `x`, and reads its piece of it.
+const PIECES: &str = "
+program
+  chip:ld1: load x ← ext → x : {h:64} f32 ^
+  chip:e1: silu x[h/chip] → y.s : {h:64/chip} f32  after(chip:ld1)
+  nvswitch:ag1: all_gather y.s group=chip axis=h order=[0 1 2 3] → y : {h:64} f32 ^  after(chip:e1)
+  return y
+";
+
+fn corpus() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../moonlet/tests/corpus")
+}
+
+/// What is printed for a system, without the first line for all devices, which has the name of the file.
+fn shown(name: &str, text: &str, options: &[&str]) -> String {
+    let file = folder(&format!("show-{name}")).join("x.system.moonlet");
+    std::fs::write(&file, text).unwrap();
+    let (code, out, err) = moonlet(&[&["show", s(&file)], options].concat());
+    assert_eq!((code, err.as_str()), (0, ""));
+    out
+}
+
+#[test_case("sender", &format!("{CHIPS}{MOVED}"), "4", "\
+device 4  prep cpu:0      4 steps, on no other device
+step        from  makes  shape here(whole)      bytes  held
+ld1   load        raw    tok:..10 h:4             320   320
+e1    silu  ld1   s      tok:..10 h:4             320   640
+pd1   pad   e1    x      tok:..12(..10▹×4) h:4    384   704
+mv1   move  pd1   x      tok:..12(..10▹×4) h:4    384   384
+      └ to 0-3, over pcie
+most held: 704, at pd1: x 384, s 320
+Sizes with .. are known when the program starts. All bytes are the most that
+there can be.
+"; "a device that only sends, and an upper bound")]
+#[test_case("receiver", &format!("{CHIPS}{MOVED}"), "1", "\
+device 1  train chip:1      3 steps, the same on devices 0-3
+its cells: tok piece 1 of 4
+step              from  makes  shape here(whole)      bytes  held
+mv1   move              x      tok:..3(..10▹×4) h:4      96    96
+      └ from 4, over pcie
+e1    silu        mv1   y.s    tok:..3(..10▹×4) h:4      96   192
+ag1   all_gather  e1    y      tok:..12(..10▹×4) h:4    384   480
+      └ with 0 2 3, over nvswitch, gives 96 and gets 384
+returns y
+most held: 480, at ag1: y 384, y.s 96
+Sizes with .. are known when the program starts. All bytes are the most that
+there can be.
+"; "a piece of what another program sends")]
+#[test_case("pieces", &format!("{CHIPS}{PIECES}"), "1", "\
+device 1  chip:1      3 steps, the same on devices 0-3
+its cells: h 16..31 of 64
+step              from  makes  shape here(whole)  bytes  held
+ld1   load              x      h:64                 256   256
+e1    silu        ld1   y.s    h:16(64)              64   384
+      └ reads only h:16(64) of x
+ag1   all_gather  e1    y      h:64                 256   320
+      └ with 0 2 3, over nvswitch, gives 64 and gets 256
+returns y
+most held: 384, at e1: x 256, the part read of x 64, y.s 64
+"; "a line that reads only a piece")]
+#[test_case("rounds", include_str!("../../moonlet/tests/corpus/loops/layers.system.moonlet"), "0", "\
+device 0  node:0 chip:0      17 steps, the same on devices 0 1
+its cells: ffn 0..2 of 6
+step               from          makes  shape here(whole)  bytes  held
+ld1    load                      x      tok:8 hidden:4       256   256
+ld2    load                      c      hidden:4              32   288
+-- l = 0..1: these 7 steps 2 times ---------------------------------------------
+ld1@l  load                      W@l    hidden:4 ffn:3(6)     96   384
+ld2@l  load                      V@l    ffn:3(6) hidden:4     96   480
+e1@l   mul         e2@l-1 ld2    n@l    tok:8 hidden:4       256   736
+       └ reads x the first time, then r@l-1
+m1@l   matmul      e1@l ld1@l    u@l    tok:8 ffn:3(6)       192   928
+m2@l   matmul      m1@l ld2@l    d@l.p  tok:8 hidden:4       256   832
+ar1@l  all_reduce  m2@l          d@l    tok:8 hidden:4       256   800
+       └ with 1, over nvswitch
+e2@l   add         e2@l-1 ar1@l  r@l    tok:8 hidden:4       256   800
+       └ reads x the first time, then r@l-1
+--------------------------------------------------------------------------------
+sd1@1  send        e2@1          r@1    tok:8 hidden:4       256   288
+       └ to 2, over ib
+most held: 928, at m1@0: x 256, n@0 256, u@0 192, W@0 96, V@0 96, and 1 more
+"; "layers")]
+fn one_device(name: &str, text: &str, device: &str, want: &str) {
+    assert_eq!(shown(name, text, &["--device", device]), want);
+}
+
+#[test_case("moved", &format!("{CHIPS}{MOVED}"), "80", ": 5 devices, 2 different programs
+
+         devices 0-3 (train)                 device 4 (prep cpu:0)
+load     ·                                   1 value, 320
+compute  ·                                   2: silu, pad
+mv1      move x                              move x
+         tok:..3(..10▹×4) h:4, 96            tok:..12(..10▹×4) h:4, 384
+         4→0-3                               4→0-3
+compute  1: silu                             ·
+ag1      all_gather y                        ·
+         tok:..12(..10▹×4) h:4, gives 96,
+           gets 384
+         among 0-3
+return   y                                   ·
+
+in all   pcie ×1, gives 0, gets 96           pcie ×1, gives 384, gets 0
+         nvswitch ×1, gives 96, gets 384
+held     480, at ag1                         704, at pd1
+"; "two programs side by side")]
+#[test_case("narrow", &format!("{CHIPS}{MOVED}"), "60", ": 5 devices, 2 different programs
+
+         devices 0-3 (train)
+mv1      move x  tok:..3(..10▹×4) h:4, 96  4→0-3
+compute  1: silu
+ag1      all_gather y
+         tok:..12(..10▹×4) h:4, gives 96, gets 384
+         among 0-3
+return   y
+
+in all   pcie ×1, gives 0, gets 96
+         nvswitch ×1, gives 96, gets 384
+held     480, at ag1
+
+         device 4 (prep cpu:0)
+load     1 value, 320
+compute  2: silu, pad
+mv1      move x  tok:..12(..10▹×4) h:4, 384  4→0-3
+
+in all   pcie ×1, gives 384, gets 0
+held     704, at pd1
+"; "one below the other")]
+fn all_devices(name: &str, text: &str, width: &str, want: &str) {
+    let out = shown(&format!("all-{name}"), text, &["--width", width]);
+    assert_eq!(out.split_once(".system.moonlet").unwrap().1, want);
+}
+
+/// Everything that can be split can be shown, and is not wider than it has to be.
+#[test]
+fn whatever_can_be_split() {
+    let mut files: Vec<PathBuf> = ["valid", "loops/layers.system.moonlet", "memory", "sections"].iter().flat_map(|d| {
+        let p = corpus().join(d);
+        if p.is_dir() { std::fs::read_dir(p).unwrap().map(|e| e.unwrap().path()).collect() } else { vec![p] }
+    }).collect();
+    files.sort();
+    assert!(files.len() > 20, "{files:?}");
+    for f in &files {
+        let parts = moonlet_split::split(&std::fs::read_to_string(f).unwrap()).unwrap();
+        if parts["system.moonlet"].contains(": loop ") {
+            assert_eq!(moonlet(&["show", s(f)]).0, 1, "{}", f.display());
+            continue;
+        }
+        let mut seen = vec![];
+        let first = RunPlan::parse("run.plan", &parts["run.plan"]).unwrap().devices.into_iter().filter(|d| {
+            let new = !seen.contains(&d.program);
+            seen.push(d.program.clone());
+            new
+        });
+        let devices: Vec<String> = first.map(|d| d.device.to_string()).collect();
+        for options in [vec![]].into_iter().chain(devices.iter().map(|d| vec!["--device", d.as_str()])) {
+            let (code, out, err) = moonlet(&[&["show", s(f)], &options[..]].concat());
+            assert_eq!((code, err.as_str()), (0, ""), "{}", f.display());
+            // the first line for all devices has the name of the file
+            let wide = out.lines().skip(1).find(|l| l.chars().count() > 80);
+            assert_eq!(wide, None, "{} {options:?}", f.display());
+        }
+    }
+}
+
+#[test]
+fn a_folder_of_programs() {
+    let dir = folder("show-folder");
+    let text = format!("{CHIPS}{PIECES}");
+    let parts = split(&dir, &text);
+    assert_eq!(moonlet(&["show", s(&parts), "--device", "2"]).1, shown("folder-file", &text, &["--device", "2"]));
+    // someone changed a program into another one that could be right
+    let program = parts.join("p0.prog");
+    let changed = std::fs::read_to_string(&program).unwrap().replace("silu", "copy");
+    std::fs::write(&program, changed).unwrap();
+    let (code, out, err) = moonlet(&["show", s(&parts)]);
+    assert!(code == 1 && out.is_empty() && err.contains("p0.prog"), "{code}: {err}");
+}
+
+#[test_case("4", 1, "there is no such device; there are 4"; "a device that is not there")]
+#[test_case("one", 2, "--device needs the number of a device: one"; "not a number")]
+fn no_such_device(device: &str, code: i32, says: &str) {
+    let file = folder(&format!("show-none-{device}")).join("x.system.moonlet");
+    std::fs::write(&file, format!("{CHIPS}{PIECES}")).unwrap();
+    let (found, out, err) = moonlet(&["show", s(&file), "--device", device]);
+    assert!(found == code && out.is_empty() && err.contains(says), "{found}: {err}");
+}
+
+/// Rounds over the pieces of a value stay in the device programs.
+#[test]
+fn a_loop_over_pieces() {
+    let (code, out, err) = moonlet(&["show", s(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/matmul-4-cores-rounds.system.moonlet"))]);
+    assert!(code == 1 && out.is_empty() && err.contains("a loop goes through the pieces of a value"), "{err}");
+}
+
+/// A program with a mistake is not shown as if it were right.
+#[test]
+fn a_program_with_a_mistake() {
+    let (code, out, err) = moonlet(&["show", s(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/matmul-2-chips-broken.system.moonlet"))]);
+    assert!(code == 1 && out.is_empty() && err.contains("OP2"), "{err}");
+}
