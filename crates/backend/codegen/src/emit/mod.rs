@@ -222,11 +222,11 @@ impl<'a> Emit<'a> {
                 self.keep(&out.name, &format!("d.load({:?}, &{whole}, &block, \"{}\").map_err(at(\"{id}\"))?", input_name(self.program, source), out.ty.elem));
             }
             Kind::Compute => match self.emitters.computed(op)? {
-                Writer::Own { write, .. } => write(self, s)?,
+                Writer::Own(o) => o.write(self, s)?,
                 Writer::Given(e) => self.given(s, &**e)?,
             },
             Kind::Collective(_) => match self.emitters.collective(op)? {
-                Writer::Own { write, .. } => write(self, s)?, // the transport rounds sums
+                Writer::Own(o) => o.write(self, s)?, // the transport rounds sums
                 Writer::Given(e) => self.given(s, &**e)?,
             },
             Kind::Loop { .. } => return Err(Error::Loop),

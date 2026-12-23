@@ -39,35 +39,44 @@ pub trait Emitter: Send + Sync {
     fn write(&self, site: &Site) -> Result<String, Reason>;
 }
 
-/// A closure as an [`Emitter`].
-struct Function<F>(F);
-
-impl<F: Fn(&Site) -> Result<String, Reason> + Send + Sync> Emitter for Function<F> {
+/// A closure writes every line of its instruction.
+impl<F: Fn(&Site) -> Result<String, Reason> + Send + Sync> Emitter for F {
     fn write(&self, site: &Site) -> Result<String, Reason> {
-        self.0(site)
+        self(site)
     }
 }
 
-/// Whether a line can be written.
-type Supports = Box<dyn Fn(&Compute) -> Result<(), PlanError> + Send + Sync>;
-/// Writes a line.
-type Write = Box<dyn Fn(&mut Emit, &Step) -> Result<(), Error> + Send + Sync>;
-
 pub(crate) enum Writer {
     /// Writes to the source itself, and knows about the devices.
-    Own { supports: Supports, write: Write },
+    Own(Box<dyn Own>),
     Given(Box<dyn Emitter>),
 }
 
+/// How an instruction with the loops of `moonlet-cpu` is written.
+pub(crate) trait Own: Send + Sync {
+    fn supports(&self, c: &Compute) -> Result<(), PlanError>;
+    fn write(&self, e: &mut Emit, s: &Step) -> Result<(), Error>;
+}
+
+/// What finds the loops, or why there are none, and what writes them.
+impl<P, W: Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync> Own for (Find<P>, W) {
+    fn supports(&self, c: &Compute) -> Result<(), PlanError> {
+        self.0(c).map(drop)
+    }
+
+    fn write(&self, e: &mut Emit, s: &Step) -> Result<(), Error> {
+        self.1(e, s, self.0)
+    }
+}
+
 impl Writer {
-    /// `plan` finds the loops, or why there are none, and `write` writes them.
-    fn own<P: 'static>(plan: Find<P>, write: fn(&mut Emit, &Step, Find<P>) -> Result<(), Error>) -> Writer {
-        Writer::Own { supports: Box::new(move |c| plan(c).map(drop)), write: Box::new(move |e, s| write(e, s, plan)) }
+    fn own<P: 'static>(plan: Find<P>, write: impl Fn(&mut Emit, &Step, Find<P>) -> Result<(), Error> + Send + Sync + 'static) -> Writer {
+        Writer::Own(Box::new((plan, write)))
     }
 
     /// Needs no loops of `moonlet-cpu`.
     fn alone(write: fn(&mut Emit, &Step) -> Result<(), Error>) -> Writer {
-        Writer::Own { supports: Box::new(|_| Ok(())), write: Box::new(write) }
+        Writer::own(|_| Ok(()), move |e, s, _| write(e, s))
     }
 }
 
@@ -136,12 +145,12 @@ impl Emitters {
 
     /// Like [`Emitters::add`], for a function that supports every line of the instruction.
     pub fn add_fn(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
-        self.add(def, Function(write))
+        self.add(def, write)
     }
 
     /// Adds a collective instruction. An error if there is one with the same name.
     pub fn add_exchange(&mut self, def: impl Into<Def>, write: impl Fn(&Site) -> Result<String, Reason> + Send + Sync + 'static) -> Result<(), EntryError> {
-        self.collective.add(def, Writer::Given(Box::new(Function(write))))
+        self.collective.add(def, Writer::Given(Box::new(write)))
     }
 
     pub(crate) fn computed(&self, op: &Op) -> Result<&Writer, EntryError> {
@@ -190,7 +199,7 @@ impl Backend for Emitters {
 
     fn supports(&self, c: &Compute) -> Result<(), Reason> {
         match self.computed.get(c.op)? {
-            Writer::Own { supports, .. } => Ok(supports(c)?),
+            Writer::Own(o) => Ok(o.supports(c)?),
             Writer::Given(e) => e.supports(c),
         }
     }
