@@ -5,7 +5,7 @@
 
 use crate::tensor::runs;
 use crate::{Format, NpyError, NpyReason, NumPy, Tensor};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;
 
@@ -21,7 +21,8 @@ pub fn shape(path: &Path) -> Result<Vec<usize>, NpyError> {
     named(path, header(path).map(|(_, shape)| shape))
 }
 
-/// Reads one block of an array of the given shape. Only the cells of the block are read, unless all cells share a scale. An
+/// Reads one block of an array of the given shape. Only the cells of the block are read, and those between
+/// them if that is faster, unless all cells share a scale. An
 /// error if a number is not one of the element type: it would have to be rounded, and only `convert` does that.
 pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: &Format) -> Result<Tensor, NpyError> {
     let cells = |block: &[Range<usize>]| -> Result<Tensor, NpyReason> {
@@ -31,9 +32,8 @@ pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: 
         let size = stored.size(&[1]);
         let mut bytes = vec![0; len * size * starts.len()];
         if len > 0 {
-            for (s, run) in starts.iter().zip(bytes.chunks_exact_mut(len * size)) {
-                file.seek(SeekFrom::Start(start + (s * size) as u64)).and_then(|_| file.read_exact(run))?;
-            }
+            let starts: Vec<_> = starts.iter().map(|s| start + (s * size) as u64).collect();
+            read_runs(&mut file, &starts, len * size, &mut bytes)?;
         }
         let x = stored.decode(&bytes, &block.iter().map(|r| r.len()).collect::<Vec<_>>())?;
         // whole numbers of 64 bits that a double does not have
@@ -53,6 +53,36 @@ pub fn read_block(path: &Path, shape: &[usize], block: &[Range<usize>], format: 
         false => cells(block),
     };
     named(path, read())
+}
+
+/// Runs with at most this many bytes between them are read together. Up to about 6 KiB, reading the bytes between and dropping
+/// them took less time than another call to the system.
+const GAP: u64 = 4 << 10;
+/// The most bytes that are read together, and so the most memory that this takes besides the block. More was not faster.
+const WINDOW: usize = 64 << 10;
+
+/// Reads runs of `len` bytes into `out`, one after the other. `starts` says where they are in the file, in ascending order. Nothing
+/// after the last run is read, so a file that has all runs is long enough.
+fn read_runs(file: &mut (impl Read + Seek), mut starts: &[u64], len: usize, mut out: &mut [u8]) -> io::Result<()> {
+    let mut window = vec![];
+    while let [first, ..] = *starts {
+        let end = |s: u64| (s - first) as usize + len;
+        let near = starts.windows(2).take_while(|s| s[1] - s[0] <= len as u64 + GAP && end(s[1]) <= WINDOW).count();
+        let (together, rest) = starts.split_at(near + 1);
+        let (to, more) = out.split_at_mut(together.len() * len);
+        file.seek(SeekFrom::Start(first))?;
+        if near == 0 {
+            file.read_exact(to)?;
+        } else {
+            window.resize(end(together[near]), 0);
+            file.read_exact(&mut window)?;
+            for (s, run) in together.iter().zip(to.chunks_exact_mut(len)) {
+                run.copy_from_slice(&window[end(*s) - len..end(*s)]);
+            }
+        }
+        (starts, out) = (rest, more);
+    }
+    Ok(())
 }
 
 fn all(shape: &[usize]) -> Vec<Range<usize>> {
@@ -142,4 +172,72 @@ fn array(header: &str) -> Result<(NumPy, Vec<usize>), NpyReason> {
     let sizes = field("shape")?.strip_prefix('(').and_then(|s| s.split_once(')')).ok_or(NpyReason::NoShape)?.0;
     let sizes = sizes.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).map(|s| s.parse().map_err(|_| NpyReason::Size { text: s.to_string() }));
     Ok((kind, sizes.collect::<Result<_, _>>()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    use test_case::test_case;
+
+    /// Counts the reads, and has the size of the largest one.
+    struct Counted {
+        file: Cursor<Vec<u8>>,
+        reads: usize,
+        most: usize,
+    }
+
+    impl Read for Counted {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            (self.reads, self.most) = (self.reads + 1, self.most.max(b.len()));
+            self.file.read(b)
+        }
+    }
+
+    impl Seek for Counted {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.file.seek(to)
+        }
+    }
+
+    const GAP: usize = super::GAP as usize;
+
+    fn file(bytes: usize) -> Vec<u8> {
+        (0..bytes).map(|i| (i * 31 + i / 251) as u8).collect()
+    }
+
+    /// `n` runs of `len` bytes with `gap` bytes between them, 5 bytes after the start, in a file that ends with the last one.
+    #[test_case(8, 8, 100 => (1, 1592); "near ones in one read")]
+    #[test_case(8, 0, 3 => (1, 24); "nothing between them")]
+    #[test_case(8, GAP, 3 => (1, 3 * 8 + 2 * GAP); "as far apart as allowed")]
+    #[test_case(8, GAP + 1, 3 => (3, 8); "too far apart")]
+    #[test_case(WINDOW / 2, 0, 5 => (3, WINDOW); "the window is full")]
+    #[test_case(WINDOW / 2, 1, 3 => (3, WINDOW / 2); "two do not fit into the window")]
+    #[test_case(2 * WINDOW, 8, 2 => (2, 2 * WINDOW); "longer than the window")]
+    #[test_case(8, 8, 1 => (1, 8); "a single one")]
+    fn runs_that_are_near_are_read_together(len: usize, gap: usize, n: usize) -> (usize, usize) {
+        let starts: Vec<_> = (0..n).map(|k| 5 + k * (len + gap)).collect();
+        let bytes = file(starts[n - 1] + len);
+        let want: Vec<u8> = starts.iter().flat_map(|s| &bytes[*s..s + len]).copied().collect();
+        let (mut f, mut out) = (Counted { file: Cursor::new(bytes), reads: 0, most: 0 }, vec![0; n * len]);
+        read_runs(&mut f, &starts.iter().map(|s| *s as u64).collect::<Vec<_>>(), len, &mut out).unwrap();
+        assert!(out == want);
+        (f.reads, f.most)
+    }
+
+    /// Near and far runs in turns, and a file that ends anywhere: the bytes and the error are those of reading every run by itself.
+    #[test]
+    fn a_file_that_ends_too_early() {
+        let starts = [3, 20, 21 + 8, 40 + GAP as u64, 60 + GAP as u64, 90 + 3 * GAP as u64];
+        let whole = file(98 + 3 * GAP);
+        for end in (0..120).chain(GAP..GAP + 120).chain(3 * GAP..whole.len() + 1) {
+            let mut f = Cursor::new(&whole[..end]);
+            let (mut alone, mut together) = ([0; 48], [0; 48]);
+            let want = starts.iter().zip(alone.as_chunks_mut::<8>().0).try_for_each(|(s, run)| f.seek(SeekFrom::Start(*s)).and_then(|_| f.read_exact(run)));
+            let found = read_runs(&mut f, &starts, 8, &mut together);
+            let said = |r: &io::Result<()>| r.as_ref().map_err(|e| (e.kind(), e.to_string())).copied();
+            assert_eq!(said(&found), said(&want), "{end}");
+            assert!(found.is_err() || together == alone, "{end}");
+        }
+    }
 }
