@@ -22,6 +22,12 @@ pub fn join(files: &Files) -> Result<String, Error> {
 pub fn join_with(files: &Files, known: &Instructions) -> Result<String, Error> {
     let text = files.get(SYSTEM).ok_or(Error::Missing { file: SYSTEM })?;
     let (system, layout) = load(text, known)?;
+    joined(files, text, system, &layout, known)?;
+    Ok(text.clone())
+}
+
+/// [`join_with`], for a system that has been read from `text` already.
+pub(crate) fn joined(files: &Files, text: &str, system: SystemFile, layout: &Layout, known: &Instructions) -> Result<(), Error> {
     let source = Fingerprint::of(text);
     // not always the text itself, because a number such as 1e-5 can be written in several ways
     let printed = system.to_string();
@@ -74,7 +80,7 @@ pub fn join_with(files: &Files, known: &Instructions) -> Result<String, Error> {
         lines(&system, &order, p, &mut found, |e| Error::Program { file: format!("{name}{PROGRAM}"), reason: format!("{name}{PROGRAM}: {e}") })?;
     }
     for (device, p) in on.iter().enumerate() {
-        values(&system, &layout, p, device, |reason| Error::Device { device, program: plan.devices[device].program.clone(), reason })?;
+        values(&system, layout, p, device, |reason| Error::Device { device, program: plan.devices[device].program.clone(), reason })?;
     }
     groups(&on)?;
 
@@ -89,7 +95,7 @@ pub fn join_with(files: &Files, known: &Instructions) -> Result<String, Error> {
     if joined != printed {
         return Err(Error::NotTheSystem);
     }
-    Ok(text.clone())
+    Ok(())
 }
 
 /// Every line is one of the system, and they are in its order. As every device then keeps one common order, the devices of
@@ -156,9 +162,13 @@ fn values(system: &SystemFile, layout: &Layout, p: &DeviceProgram, device: usize
 fn groups(on: &[&DeviceProgram]) -> Result<(), Error> {
     let mut all: Vec<HashMap<InstrRef, Vec<usize>>> = vec![];
     for (device, p) in on.iter().enumerate() {
+        let mut types: HashMap<&ValueName, &Type> = HashMap::new();
+        for v in p.steps.iter().filter(|s| s.section == p.section).flat_map(|s| s.placed.instr.outs()) {
+            types.entry(&v.name).or_insert(&v.ty);
+        }
         let mut mine = HashMap::new();
         for s in &p.steps {
-            let Some(group) = p.members(s, device)? else { continue };
+            let Some(group) = p.members_of(s, device, &|v| types.get(v).copied())? else { continue };
             mine.insert(s.id(), group);
         }
         all.push(mine);

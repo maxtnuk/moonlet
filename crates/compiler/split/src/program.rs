@@ -30,6 +30,9 @@ pub struct DeviceProgram {
     pub returns: Option<ValueName>,
 }
 
+/// How to find the type of a value.
+pub(crate) type TypeOf<'a, 'f> = &'f dyn Fn(&ValueName) -> Option<&'a Type>;
+
 /// One line of a device program: the line of the system, or the receiving side of a `send`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -126,8 +129,13 @@ impl DeviceProgram {
     /// The devices that take part in a line of this program together with `device`, or `None` if it is not communication.
     /// Like [`DeviceProgram::group`], and for a `move` first the sender and then the receivers.
     pub fn members(&self, s: &Step, device: usize) -> Result<Option<Vec<usize>>, Error> {
+        self.members_of(s, device, &|v| self.type_of(v))
+    }
+
+    /// Like [`DeviceProgram::members`], with another way than [`DeviceProgram::type_of`] to find types, which looks at all lines.
+    pub(crate) fn members_of<'a>(&self, s: &Step, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
         let i = &s.placed.instr;
-        let Kind::Move { from, .. } = i.op.kind() else { return self.group(i, device) };
+        let Kind::Move { from, .. } = i.op.kind() else { return self.group_of(i, device, type_of) };
         let to = self.crew(s.section.as_ref().ok_or(Error::Unnamed)?)?;
         let [sender] = self.crew(from)?.devices[..] else { return Err(unsupported("a move from several devices is not supported yet", &i.op)) };
         let mut all = vec![sender];
@@ -146,13 +154,17 @@ impl DeviceProgram {
     ///
     /// All numbers are those of the run.
     pub fn group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, Error> {
-        let Some(name) = &self.section else { return self.local_group(i, device) };
+        self.group_of(i, device, &|v| self.type_of(v))
+    }
+
+    fn group_of<'a>(&self, i: &Instr, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
+        let Some(name) = &self.section else { return self.local_group(i, device, type_of) };
         let crew = self.crew(name)?;
-        let group = self.local_group(i, self.local(device)?)?;
+        let group = self.local_group(i, self.local(device)?, type_of)?;
         Ok(group.map(|g| g.into_iter().map(|d| crew.devices[d]).collect()))
     }
 
-    fn local_group(&self, i: &Instr, device: usize) -> Result<Option<Vec<usize>>, Error> {
+    fn local_group<'a>(&self, i: &Instr, device: usize, type_of: TypeOf<'a, '_>) -> Result<Option<Vec<usize>>, Error> {
         let (m, op) = (&self.machine, &i.op);
         let c = match op.kind() {
             Kind::Load { .. } | Kind::Compute(_) => return Ok(None),
@@ -165,7 +177,7 @@ impl DeviceProgram {
             Kind::Collective(c) if c.root(op).is_some() => return Err(unsupported("not supported yet", op)),
             Kind::Collective(c) => c,
         };
-        let input = |x: &ValueName| self.type_of(x).ok_or_else(|| Error::NotMade { value: x.clone() });
+        let input = |x: &ValueName| type_of(x).ok_or_else(|| Error::NotMade { value: x.clone() });
         let inputs = op.inputs().into_iter().map(input).collect::<Result<Vec<_>, _>>()?;
         let group = match c.party(op, &inputs, &i.out.ty) {
             Party::Digits(digits) => m.group(&digits, device)?,

@@ -1,5 +1,6 @@
 //! System IR → device programs.
 
+use crate::join::joined;
 use crate::layout::Layout;
 use crate::*;
 use moonlet::ops::{Instructions, Kind};
@@ -17,12 +18,12 @@ pub fn split(text: &str) -> Result<Files, Error> {
 
 /// Like [`split`], with another table of instructions than the default one.
 pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
-    let given = SystemFile::parse_with(SYSTEM, text, known)?;
-    if given.has_loops() {
-        right(&given)?;
-        return split_with(&given.unroll()?.to_string(), known);
+    let system = SystemFile::parse_with(SYSTEM, text, known)?;
+    right(&system)?;
+    if system.has_loops() {
+        return split_with(&system.unroll()?.to_string(), known);
     }
-    let (system, layout) = load(text, known)?;
+    let layout = Layout::of(&system)?;
     let source = Fingerprint::of(text);
     let order = system.order();
     let mut programs: Vec<DeviceProgram> = vec![];
@@ -58,7 +59,7 @@ pub fn split_with(text: &str, known: &Instructions) -> Result<Files, Error> {
     let mut files: Files = programs.iter().enumerate().map(|(k, p)| (format!("p{k}{PROGRAM}"), p.to_string())).collect();
     files.insert(SYSTEM.to_string(), text.to_string());
     files.insert(PLAN.to_string(), RunPlan { source, devices }.to_string());
-    join_with(&files, known)?; // also stops at groups that cannot be determined
+    joined(&files, text, system, &layout, known)?; // also stops at groups that cannot be determined
     Ok(files)
 }
 
