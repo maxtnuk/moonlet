@@ -79,5 +79,6 @@ f(x : {t:4, hidden:8}, w : {head:4}):
   chip: t
 
 f(x : {t:4, hidden}):
+# ^ the axis hidden of x has no size, so f cannot be compiled
+# help: write hidden:<number> in its type, or a line dim hidden:<number>
   return unflatten(x, hidden -> head:2, hd)
-#        ^ not supported yet: f: an axis whose size is not a number is taken apart, in 'f = unflatten x {hidden → head:2, hd}'

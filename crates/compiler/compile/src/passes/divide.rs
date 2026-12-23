@@ -30,6 +30,7 @@ impl Pass for Divide {
     }
 
     fn run(&self, cx: &Context, ir: Flat) -> Result<(Divided, Vec<Problem>), Vec<Mistake>> {
+        crate::check_sizes(&cx.placement, &ir)?;
         let (mut plan, warnings) = crate::bind(&cx.placement, &ir, &cx.topology).map_err(|all| all.into_iter().map(Mistake::from).collect::<Vec<_>>())?;
         computed_axes(&mut plan, &ir)?;
         limits(&plan, cx)?;

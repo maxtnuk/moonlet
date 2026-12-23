@@ -61,6 +61,8 @@ pub struct FlatInput {
     pub path: String,
     /// If it is only one entry of the weights at that path: which one.
     pub entry: Option<(String, usize)>,
+    /// Of the input of the function that it is, or is a part of.
+    pub site: Site,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -212,3 +212,24 @@ fn placements_of_layers(outer: &str, model: &str, layer: &str) {
         same(&dir, &whole, &divided);
     }
 }
+
+/// Only what is placed needs all sizes. A missing one is said once, and not as a warning too.
+#[test_case(&["compile"], "{t, h:4}", false; "compile")]
+#[test_case(&["compile", "--check"], "{t, h:4}", false; "check")]
+#[test_case(&["compile", "--stop-after", "flatten"], "{t, h:4}", true; "only the model")]
+#[test_case(&["compile"], "{t:8, h:4}", true; "in another function")]
+fn an_axis_without_a_size(args: &[&str], shape: &str, good: bool) {
+    let dir = folder(&format!("compile-size-{}-{good}-{}", args.join("").replace('-', ""), shape.len()));
+    std::fs::write(dir.join("f.logical.moonlet"), format!("part(y : {{s, h}}):\n  return silu(y)\n\nf(x : {shape}):\n  return silu(x)\n")).unwrap();
+    std::fs::write(dir.join("one.topo.moonlet"), ALONE).unwrap();
+    let place = dir.join("f.place.moonlet");
+    std::fs::write(&place, "use f.logical.moonlet\nuse one.topo.moonlet\nplace f on G:\n").unwrap();
+    let o = Command::new(MOONLET).args(args).arg(&place).output().unwrap();
+    let err = String::from_utf8(o.stderr).unwrap();
+    assert_eq!((o.status.success(), o.stdout.is_empty()), (good, !good), "{err}");
+    if good {
+        assert!(err.contains("warning: the size of the axis s is not known"), "{err}");
+    } else {
+        assert!(err.contains("f.logical.moonlet:4:3: the axis t of x has no size, so f cannot be compiled") && !err.contains("warning"), "{err}");
+    }
+}

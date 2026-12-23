@@ -3,7 +3,7 @@
 use crate::logical::{show, show_all};
 use crate::{or_print, read, USAGE};
 use moonlet::Topology;
-use moonlet_compile::{bind, Context, Failure, Ir, Pipeline, Placement};
+use moonlet_compile::{bind, check_sizes, Context, Failure, Ir, Mistake, Pipeline, Placement};
 use moonlet_logical::{flatten, File, Options};
 use std::path::Path;
 
@@ -77,6 +77,11 @@ pub fn run() -> Result<bool, String> {
     let flattened = start.elapsed();
     let topology = Topology::parse(&topology, &topology_text).map_err(|e| e.to_string());
     let (Some((flat, warnings)), Some(topology)) = (or_print(flat), or_print(topology)) else { return Ok(false) };
+    let in_files = |all: &[Mistake]| show_all(all, |m| m.show((file, &text), (&logical, &logical_text)));
+    // before the warnings, which would say it again
+    if asked.stop_after.as_deref() != Some(FLATTEN) && or_print(check_sizes(&placement, &flat).map_err(|all| in_files(&all))).is_none() {
+        return Ok(false);
+    }
     if !warnings.is_empty() {
         eprintln!("{}", show(&warnings, &logical, &logical_text));
     }
@@ -103,7 +108,7 @@ pub fn run() -> Result<bool, String> {
         let cx = Context { threads: asked.threads.unwrap_or(1), ..Context::new(placement, topology) };
         let done = pipeline.watch(&cx, flat, asked.stop_after.as_deref(), &mut |name, ir| print(name, ir));
         let done = done.map_err(|e| match e {
-            Failure::Problems { problems, .. } => show_all(&problems, |m| m.show((file, &text), (&logical, &logical_text))),
+            Failure::Problems { problems, .. } => in_files(&problems),
             other => format!("{file}: {other}"),
         });
         let Some(done) = or_print(done) else { return Ok(false) };
