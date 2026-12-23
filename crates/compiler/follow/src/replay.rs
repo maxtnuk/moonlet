@@ -12,7 +12,7 @@
 //! If a cell differs by more than rounding explains, no other way to write the formula makes the run right. If none does, the results look equal, and
 //! that proves nothing: an eps can be too small for these inputs, or a bound too large.
 
-use crate::arith::{best, both, differ, largest, lines, most, product, softmax, summed, taken, Budget};
+use crate::arith::{best, highest, both, differ, largest, lines, most, product, softmax, summed, taken, Budget};
 use crate::compute::{elem, is_whole, Computer, Lost, Step};
 use crate::filled::{needed, Filled, Size};
 use crate::ir::{Moves, Program};
@@ -304,7 +304,7 @@ fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) ->
         "max" if outs.len() == 1 && *arg("other") == Arg::None => over(read("self")?, &largest),
         "max" if outs.len() == 2 => {
             let x = read("self")?;
-            if which == 0 { over(x, &largest) } else { lines(&x, dim(&x)?, budget, |l| best(l, 1).map(|b| b.1))?.reshaped(shape) }
+            if which == 0 { over(x, &largest) } else { lines(&x, dim(&x)?, budget, |l| best(l, 1))?.reshaped(shape) }
         }
         "argmax" | "argmin" => {
             let mut x = read("self")?;
@@ -313,7 +313,7 @@ fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) ->
             }
             // without a dimension the cells are counted in one line
             let (x, d) = if *arg("dim") == Arg::None { (x.reshaped(&[x.cells.len()])?, 0) } else { let d = dim(&x)?; (x, d) };
-            lines(&x, d, budget, |l| best(l, 1).map(|b| b.1))?.reshaped(shape)
+            lines(&x, d, budget, |l| best(l, 1))?.reshaped(shape)
         }
         "linalg_vector_norm" | "norm" => {
             let (x, order) = (read("self")?, arg(if op == "norm" { "p" } else { "ord" }));
@@ -336,7 +336,7 @@ fn computed(c: &Computer, outs: &[Rc<Tensor>], which: usize, budget: &Budget) ->
         }
         "topk" if [arg("largest"), arg("sorted")] == [&Arg::Bool(true); 2] => {
             let (x, k) = (read("self")?, arg("k").whole()? as usize);
-            lines(&x, dim(&x)?, budget, |l| best(l, k).map(|b| if which == 0 { b.0 } else { b.1 }))
+            lines(&x, dim(&x)?, budget, |l| if which == 0 { highest(l, k) } else { best(l, k) })
         }
         "silu" | "sqrt" | "abs" | "log" => both(op, digit, shape, &read("self")?, &one(0.0), budget),
         "rsqrt" => both("div", digit, shape, &one(1.0), &both("sqrt", digit, shape, &read("self")?, &one(0.0), budget)?, budget),
@@ -484,6 +484,14 @@ mod tests {
     #[test_case("f32", &["ge(self=%0, other=0) -> %3:bool[6]&3", "where(condition=%3, self=%0, other=%0) -> %4:T[6]&4", "abs(self=%4) -> %9:T[6]&9"] => "unclear"; "an input that can be a mask")]
     fn the_same_as_x(elem: &str, run: &[&str]) -> String {
         word(&alone(elem, &["maximum x[t], x[t] → y : {t:6}"], run)).into()
+    }
+
+    /// For negative inputs all cells are 0 behind the wrong bound, and `topk` has the same value more than once.
+    #[test_case("min=0" => "different"; "a bound that the system does not have")]
+    #[test_case("min=-1000" => "looks equal"; "the bound of the system")]
+    fn the_largest_of_equal_cells(bound: &str) -> String {
+        let run = [&format!("clamp(self=%0, {bound}, max=none) -> %3:T[6]&3"), "neg(self=%3) -> %4:T[6]&4", "neg(self=%4) -> %5:T[6]&5", "topk(self=%5, k=1, dim=-1, largest=true, sorted=true) -> [%6:T[1]&6, %7:int64[1]&7]", "squeeze(self=%6, dim=-1) -> %8:T[]&6", "alias(self=%8) -> %9:T[]&6"];
+        word(&alone("f32", &["clamp_min x[t] by=-1000 → a : {t:6}", "amax a[t] over=t → y : {}"], &run)).into()
     }
 
     /// Norms, of which the system has the formula, and mistakes in them. The last line of the system makes y.
