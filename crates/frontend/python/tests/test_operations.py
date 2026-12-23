@@ -11,7 +11,7 @@ from models import Mlp
 
 from moonlet import _native, ops
 from moonlet.dtypes import i32
-from moonlet.ops import dot, flatten, put, rename, rmsnorm, silu, softmax, top_k, unflatten
+from moonlet.ops import dot, flatten, put, rename, rmsnorm, silu, softmax, sort, top_k, unflatten
 
 # ---------------- which there are ----------------
 
@@ -96,6 +96,27 @@ def best_of[tok, hidden, best](x: {tok, hidden}, k: int) -> {tok}:
 
 def test_top_k():
     assert "v, i = top_k(x, over=hidden, k=best:2)" in text_of(best_of, {"tok": 8, "hidden": 4}, warnings=["nothing reads i"], k=2)
+
+
+def ordered[tok, hidden, best](x: {tok, hidden}, both: bool):
+    y = sort(sort(x, over=tok), over=hidden)
+    return best_of(y, 2) if both else y
+
+
+SORT = "op sort x{*, over} -> {*, over} whole over\n"
+TOP_K = "op top_k x{*, over} -> {*, k}, {*, k} i32 whole over, k <= over\n"
+
+
+@pytest.mark.parametrize("both, lines", [(False, SORT), (True, SORT + TOP_K)])
+def test_op_lines(both, lines):
+    # once, however often it is called, also in a function; and only for what this model calls
+    t = text_of(ordered, {"tok": 8, "hidden": 4}, warnings=["nothing reads best_of_i"] if both else (), both=both)
+    assert t.startswith(f"dim tok:8, hidden:4\n\n{lines}\n")
+    assert t.count("op ") == lines.count("op ")
+
+
+def test_no_op_line_for_a_standard_operation():
+    assert "op " not in text_of(own_softmax)
 
 
 def normed[tok, hidden](x: {tok, hidden}, eps: float):
