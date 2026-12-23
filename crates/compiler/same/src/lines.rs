@@ -1,0 +1,79 @@
+//! The lines of a system as expressions, whoever asks.
+
+use crate::expr::{text, Expr, Exprs, Id};
+use crate::Unclear;
+use moonlet::ops::{InParts, Instructions, Kind, Regroup};
+use moonlet::{Attr, InstrRef, Op, Placed, ValueName};
+use std::collections::HashMap;
+
+/// What only moves pieces, or adds them up: the whole value stays the same.
+pub(crate) const MOVES: [&str; 7] = ["all_reduce", "switch_reduce", "all_gather", "send", "copy", "pad", "trim"];
+
+pub(crate) struct Lines {
+    /// Instructions that are done in parts, by the name of the one that gives the result.
+    pub(crate) parts: HashMap<&'static str, (&'static str, InParts)>,
+    pub(crate) values: HashMap<ValueName, Id>,
+}
+
+pub(crate) fn at(p: &Placed) -> InstrRef {
+    InstrRef { section: None, binary: p.binary.clone(), id: p.instr.id.clone() }
+}
+
+impl Lines {
+    pub(crate) fn new(known: &Instructions) -> Lines {
+        let parts = known.names().into_iter().filter_map(|n| known.find(n)?.for_tools().parts.map(|p| (p.apply, (n, p)))).collect();
+        Lines { parts, values: HashMap::new() }
+    }
+
+    pub(crate) fn read(&self, by: impl ToString, v: &ValueName) -> Result<Id, Unclear> {
+        self.values.get(v).copied().ok_or_else(|| Unclear::Unread { at: by.to_string(), value: v.to_string() })
+    }
+
+    /// Notes what a line makes that computes, or that moves pieces. An error for every other line.
+    pub(crate) fn step(&mut self, exprs: &mut Exprs, p: &Placed) -> Result<(), Unclear> {
+        let i = &p.instr;
+        let unknown = |what: String| Unclear::Unknown { at: at(p).to_string(), what };
+        match i.op.kind() {
+            _ if MOVES.contains(&i.op.mnemonic()) => {
+                let id = self.read(at(p), &i.op.operands()[0].value)?;
+                self.values.insert(i.out.name.clone(), id);
+            }
+            Kind::Compute(_) => {
+                let reads = i.op.operands().iter().map(|o| self.read(at(p), &o.value)).collect::<Result<Vec<_>, _>>()?;
+                let attrs = attrs(&i.op).ok_or_else(|| unknown("a rename with a condition".into()))?;
+                for (result, o) in i.outs().enumerate() {
+                    let e = Expr { op: i.op.mnemonic().into(), attrs: attrs.clone(), reads: reads.clone(), result, elem: o.ty.elem.to_string() };
+                    let e = self.in_one(exprs, &i.op, &e).unwrap_or(e);
+                    self.values.insert(o.name.clone(), exprs.add(e));
+                }
+            }
+            _ => return Err(unknown(format!("what {} does to a whole value", i.op.mnemonic()))),
+        }
+        Ok(())
+    }
+
+    /// The instruction that this one is the last part of, if it reads the sum that belongs to it.
+    fn in_one(&self, exprs: &Exprs, op: &Op, e: &Expr) -> Option<Expr> {
+        let (whole, parts) = self.parts.get(op.mnemonic())?;
+        let (sum, reads) = e.reads.split_last()?;
+        let s = exprs.get(*sum);
+        // the axis, its size, which `moonlet check` looks at, and what the whole instruction has too
+        let [axis, _, rest @ ..] = &e.attrs[..] else { return None };
+        let fits = s.op == parts.sum && s.reads == reads && s.attrs == [axis.clone()];
+        fits.then(|| Expr { op: whole.to_string(), attrs: [std::slice::from_ref(axis), rest].concat(), reads: reads.to_vec(), ..e.clone() })
+    }
+}
+
+/// The attributes as [`crate::model`] writes them. `None` for a rename with a condition.
+fn attrs(op: &Op) -> Option<Vec<String>> {
+    Some(match op.attrs() {
+        [Attr::Axes(over)] if op.mnemonic() == "matmul" => text(over),
+        [Attr::Axis(axis)] if op.mnemonic() == "lookup" => vec![axis.to_string()],
+        [Attr::Renaming { range: Some(_), .. }] => return None,
+        [attr] if let Some(Regroup { from, to }) = attr.regroup() => {
+            let to = to.iter().map(|(a, n)| n.map_or(a.to_string(), |n| format!("{a}:{n}")));
+            from.iter().map(|a| a.to_string()).chain(to).collect()
+        }
+        _ => op.named_attrs().map(|(k, a)| format!("{k}={a}")).collect(),
+    })
+}

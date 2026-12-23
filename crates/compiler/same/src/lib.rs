@@ -9,9 +9,14 @@
 //! `moonlet::unroll` for loops, and on what an instruction says of its parts ([`InParts`](moonlet::ops::InParts)).
 
 mod expr;
+mod lines;
 mod model;
 mod system;
 mod trust;
+mod whole;
+
+pub use expr::{Expr, Id};
+pub use whole::Whole;
 
 use expr::Exprs;
 use moonlet::error::UnrollError;

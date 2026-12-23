@@ -2,19 +2,21 @@
 
 use std::collections::HashMap;
 
-pub(crate) type Id = usize;
+/// The number of an expression.
+pub type Id = usize;
 
 /// One computation. Two are equal if they do the same with the same.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Expr {
+pub struct Expr {
     /// The name of the instruction, or `input`.
-    pub(crate) op: String,
-    /// In a form that does not depend on how either side writes them.
-    pub(crate) attrs: Vec<String>,
-    pub(crate) reads: Vec<Id>,
+    pub op: String,
+    /// In a form that does not depend on how either side writes them: `over=h`, but only the axes of a `matmul`, a `rename`, an
+    /// `unflatten` (`f`, `a:2`, `b:4`) and a `flatten`.
+    pub attrs: Vec<String>,
+    pub reads: Vec<Id>,
     /// Which one, of an instruction with several results.
-    pub(crate) result: usize,
-    pub(crate) elem: String,
+    pub result: usize,
+    pub elem: String,
 }
 
 #[derive(Debug, Default)]
@@ -24,21 +26,34 @@ pub(crate) struct Exprs {
 }
 
 impl Exprs {
-    /// Axes have names, so the order of the factors of a product, and of the axes that are summed, does not matter.
-    pub(crate) fn add(&mut self, mut e: Expr) -> Id {
-        if matches!(e.op.as_str(), "matmul" | "mul" | "add") {
-            e.reads.sort_unstable();
-            e.attrs.sort_unstable();
-        }
-        *self.ids.entry(e).or_insert_with_key(|e| {
+    pub(crate) fn add(&mut self, e: Expr) -> Id {
+        *self.ids.entry(ordered(e)).or_insert_with_key(|e| {
             self.all.push(e.clone());
             self.all.len() - 1
         })
     }
 
+    /// The number of an expression that is there.
+    pub(crate) fn find(&self, e: Expr) -> Option<Id> {
+        self.ids.get(&ordered(e)).copied()
+    }
+
     pub(crate) fn get(&self, id: Id) -> &Expr {
         &self.all[id]
     }
+
+    pub(crate) fn all(&self) -> &[Expr] {
+        &self.all
+    }
+}
+
+/// Axes have names, so the order of the factors of a product, and of the axes that are summed, does not matter.
+fn ordered(mut e: Expr) -> Expr {
+    if matches!(e.op.as_str(), "matmul" | "mul" | "add") {
+        e.reads.sort_unstable();
+        e.attrs.sort_unstable();
+    }
+    e
 }
 
 pub(crate) fn text(all: &[impl ToString]) -> Vec<String> {
@@ -59,6 +74,8 @@ mod tests {
         let (x, y) = (all.add(e("input", &["x"], &[])), all.add(e("input", &["y"], &[])));
         assert_eq!(all.add(e("add", &[], &[x, y])), all.add(e("add", &[], &[y, x])));
         assert_eq!(all.add(e("matmul", &["a", "b"], &[x, y])), all.add(e("matmul", &["b", "a"], &[y, x])));
+        assert_eq!(all.find(e("add", &[], &[y, x])), Some(all.add(e("add", &[], &[x, y]))));
+        assert_eq!(all.find(e("add", &[], &[x, x])), None);
         // these are not symmetric: the table and the row numbers, and the axis that counts most
         assert_ne!(all.add(e("lookup", &["a"], &[x, y])), all.add(e("lookup", &["a"], &[y, x])));
         assert_ne!(all.add(e("flatten", &["a", "b", "c"], &[x])), all.add(e("flatten", &["b", "a", "c"], &[x])));
