@@ -118,7 +118,7 @@ class Log(TorchDispatchMode):
 
     def result(self, tensor: torch.Tensor) -> None:
         """Say that `tensor` is what the system returns, or the piece of it that this rank has."""
-        self._write(f"result {self._tensor(tensor)}")
+        self._write(f"result {self._tensor(tensor)} @ {self._place()}")
 
     def __enter__(self) -> Self:
         if Log._open is not None:

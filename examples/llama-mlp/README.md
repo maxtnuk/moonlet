@@ -151,7 +151,7 @@ torchrun --nproc-per-node 2 distributed.py logs/no-reduce
 ```console
 $ moonlet follow two-chips.system.moonlet logs/no-reduce --inputs inputs
 different
-  rank 0 1: the result is mlp.p, before the ranks added up their parts
+  rank 0 1, distributed.py:39: the result is mlp.p, before the ranks added up their parts
   rank 0 1: never does nvswitch:ar1: all_reduce of mlp.p
 ```
 

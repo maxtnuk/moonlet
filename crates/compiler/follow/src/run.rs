@@ -170,7 +170,7 @@ impl<'a> Run<'a> {
                 }
                 self.op(r, &call, &out);
             }
-            Event::Result { tensor } => self.result(r, &tensor)?,
+            Event::Result { tensor, place } => self.result(r, &tensor, &place)?,
             Event::Stopped { .. } | Event::Finished => {}
         }
         self.ranks[r].at += 1;
@@ -444,14 +444,14 @@ impl<'a> Run<'a> {
         format!("{} of {what}{shape}", s.name())
     }
 
-    fn result(&mut self, r: usize, t: &Tensor) -> Result<(), Error> {
+    fn result(&mut self, r: usize, t: &Tensor, place: &str) -> Result<(), Error> {
         let (id, name, ty) = &self.program.returns;
         self.ranks[r].results += 1;
-        let known = self.ranks[r].read(t, "", self.program);
+        let known = self.ranks[r].read(t, place, self.program);
         let want = self.program.piece(*id, ty, r)?;
         match known {
             Err(e) if e.told => {}
-            Err(e) => self.say(e.sure, r, "", format!("the result is not {name}: {}", because(&e, ""))),
+            Err(e) => self.say(e.sure, r, place, format!("the result is not {name}: {}", because(&e, place))),
             Ok(all) if all.contains(&want) => {}
             Ok(all) => {
                 let text = match all.iter().find(|p| p.of == *id) {
@@ -460,7 +460,7 @@ impl<'a> Run<'a> {
                     Some(_) => format!("the result is {name} with its cells in another order"),
                     None => format!("the result is {}, and {name} in the system", self.program.name(&all[0])),
                 };
-                self.say(true, r, "", text);
+                self.say(true, r, place, text);
             }
         }
         Ok(())

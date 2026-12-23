@@ -58,6 +58,15 @@ def test_tensors(tmp_path):
 
 
 @with_torch
+def test_the_line_of_the_result(tmp_path):
+    with log.Log(tmp_path) as out:
+        here = sys._getframe().f_lineno + 1
+        out.result(torch.ones(1))
+    text = (tmp_path / "rank0.log").read_text()
+    assert f"result %0 @ test_torch.py:{here}\n" in text
+
+
+@with_torch
 def test_nothing_is_kept_and_no_number_comes_back(tmp_path):
     a = torch.ones(1000)
     with log.Log(tmp_path) as out:

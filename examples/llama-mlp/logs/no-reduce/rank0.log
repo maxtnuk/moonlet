@@ -13,5 +13,5 @@ aten::mm(self=%0, mat2=%7) -> %8:float32[6,8]&6 @ distributed.py:18
 aten::mul(self=%6, other=%8) -> %9:float32[6,8]&7 @ distributed.py:18
 aten::t(self=%3) -> %10:float32[8,4]&3 @ distributed.py:19
 aten::mm(self=%9, mat2=%10) -> %11:float32[6,4]&8 @ distributed.py:19
-result %11
+result %11 @ distributed.py:39
 finished

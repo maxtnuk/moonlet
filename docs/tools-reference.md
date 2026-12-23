@@ -167,7 +167,7 @@ It reads all files in the folder that end in `.log`, one from each rank of one r
 | `aten::mm(self=%0, mat2=%1) -> %2:float64[8,16]&2 @ f.py:9` | an operation, its arguments and what it made; `!%2` is an argument that it writes to |
 | `begin 0 c10d::allreduce_(…) group 0 [0,1] reduce sum @ f.py:10` | a collective starts: its number, the name of the group, its ranks in order |
 | `began 0 -> …`, `waited 0`, `asked 0 is_completed` | the call came back; `wait()` came back; the program asked in another way |
-| `result %2` | what the system returns |
+| `result %2 @ matmul.py:28` | what the system returns, and the line that says so. The place can be missing: logs from before it was written are still read |
 | `finished`, `stopped <error>` | the end; without it, the process was killed |
 
 `%2` is a tensor. After it come its element type, its shape and the number of its memory, where they are new. **Not in the log:** operations of other threads, what a compiled function does inside, and what other libraries write to the memory of a tensor. After `numpy()` or `data_ptr()` during the log, nothing is assumed about that memory.
